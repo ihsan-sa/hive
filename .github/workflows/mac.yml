@@ -29,6 +29,8 @@ jobs:
         sed 's|"$SITE/install.sh"|"$SITE/get.sh"|' get-mac.sh > line.sh; ! cmp -s get-mac.sh line.sh
         # To a file, not a pipe: a VM program the script leaves behind would hold the pipe open and the step would run to its 42 minutes with no verdict.
         # No voice build in the rig: it starves the 3-core runner VM and the session never closes.
+        # A desktop app's public key, as the app hands it to the line: mac-check.sh checks root pinned it in the VM (a test key, not a secret).
+        HIVE_APP_KEY=BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4 \
         HIVE_VOICE=0 HIVE_CHECK_LINE=line.sh sh mac-check.sh > install.log 2>&1 < /dev/null || true
         tail -n 80 install.log
         grep -q '^done, 0 failed\.' install.log && ! grep -q '^done, [1-9][0-9]* failed' install.log

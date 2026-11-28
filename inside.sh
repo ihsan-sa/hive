@@ -30,10 +30,22 @@ STUB
 chmod +x /usr/local/bin/claude
 
 [ -n "${HIVE_BRANCH:-}" ] && export HIVE_BRANCH || unset HIVE_BRANCH  # a candidate branch; empty means the released tag
-if curl -fsSL "${INSTALL_URL:-$SITE/install.sh}" | HIVE_ACCEPT=1 sh > /tmp/install.out 2>&1; then ok "install from the site"; else bad "install from the site"; fi
+# Signed from the start, step 2: the line is handed a desktop app's public key (a fixed test key, P-256, base64url) and root pins it.
+APPKEY=BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4
+: > /tmp/get.sh
+if curl -fsSL "${INSTALL_URL:-$SITE/install.sh}" > /tmp/get.sh && HIVE_ACCEPT=1 HIVE_APP_KEY=$APPKEY sh < /tmp/get.sh > /tmp/install.out 2>&1; then ok "install from the site"; else bad "install from the site"; fi
 tail -n 25 /tmp/install.out | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/'
 note "$(bwrap --version 2>&1 | head -1)"
 id hive >/dev/null 2>&1 && HH=$(getent passwd hive | cut -d: -f6) || { echo "FAIL no hive user"; exit 1; }
+if grep -q HIVE_APP_KEY /tmp/get.sh; then   # an older candidate (a retry from before step 2) has no pinning to check
+  W=/var/lib/hive-word/hive; hid=$(sed -n 's/^.*Hive id: \([a-f0-9]\{32\}\).*$/\1/p' /tmp/install.out | head -n 1)
+  # Read as the Hive reads it: its own signed.py, as its user, which trusts the file only if root alone can change it and its folder.
+  got=$(as "cd ~/core && python3 -I -c 'import sys; sys.path.insert(0, \".\"); import signed; h, k = signed.hive_pins(); print(h, *[f for f, v in k.items() if v.get(\"device\") == \"app\" and not v.get(\"revoked\")])'" 2>&1)
+  fp=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import signed; print(signed.fingerprint(sys.argv[2]))' "$W" "$APPKEY" 2>&1)
+  [ -n "$hid" ] && [ "$got" = "$hid $fp" ] && [ "$(stat -c %U "$W/signed.py")" = root ] && ! as "touch $W/pins.json $W/signed.py $W/x" 2>/dev/null \
+    && ok "install pins app key: the Hive id is said, and the Hive's user reads the app's key from root's pins, which it can't change" \
+    || { bad "install pins app key"; note "id said: ${hid:-none}; the Hive reads: $got; key: $fp"; ls -la "$W" 2>&1 | sed 's/^/--   /'; }
+else note "this candidate's line doesn't pin an app key yet, so that check is skipped"; fi
 sleep 5
 U=$(id -u hive)
 for s in hive-starter hive-dash; do st=$(as "XDG_RUNTIME_DIR=/run/user/$U systemctl --user is-active $s" 2>/dev/null); [ "$st" = active ] && ok "$s active" || { bad "$s: $st"; as "XDG_RUNTIME_DIR=/run/user/$U journalctl --user -u $s -n 15 --no-pager" 2>&1 | tail -n 15; }; done

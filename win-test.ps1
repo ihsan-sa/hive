@@ -1,6 +1,8 @@
 # The candidate get.ps1 over a real v0 Hive on a real Windows, in Windows PowerShell 5.1. Throwaway runner, no logins.
 $env:WSL_UTF8 = '1'
 $env:HIVE_ACCEPT = '1'
+# Signed from the start, step 2: the line is handed a desktop app's public key (a fixed test key) for root in the Hive system to pin.
+$env:HIVE_APP_KEY = 'BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4'
 $script:bad = 0
 $ErrorActionPreference = 'Continue'  # the runner sets Stop, and a program's stderr then ends the script under 5.1
 function Head($t) { Write-Host ""; Write-Host "=== $t" }
@@ -75,6 +77,13 @@ $broken = ([string][char]0xE2 + [char]0x20AC) + '|' + ([string][char]0x393 + [ch
 Check 'no broken characters' ($t2 -notmatch $broken)
 Check 'marked done' ((Get-Content -Raw (Join-Path $r '.hive\v2-import')).Trim() -eq 'done')
 Check 'old folder still whole' (((& $sum) -join ',') -eq $before)
+if ($real -match 'HIVE_APP_KEY') {
+  # Read as the Hive reads it: its own signed.py, as its user, which trusts root's pins only if root alone can change them.
+  $hid = if ($t2 -match 'Hive id: ([a-f0-9]{32})') { $Matches[1] } else { '' }
+  $got = (InU 'cd ~/core && python3 -I -c ''import sys; sys.path.insert(0, "."); import signed; h, k = signed.hive_pins(); print(h, *[f for f, v in k.items() if v.get("device") == "app" and not v.get("revoked")])''; W=/var/lib/hive-word/$(id -un); touch $W/pins.json $W/signed.py $W/x 2>/dev/null && echo WRITABLE' | Out-String).Trim()
+  Check "install pins app key: the Hive id is said, and the Hive's user reads the app's key from root's pins, which it can't change" ($hid -and $got -eq "$hid fa42f706832694780989")
+  if (-not ($hid -and $got -eq "$hid fa42f706832694780989")) { "-- id said: $hid; the Hive reads: $got" | Write-Host }
+} else { Write-Host "--   this candidate's line doesn't pin an app key yet, so that check is skipped" }
 foreach ($l in Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Hive') -Filter '*.log' -Force -ErrorAction SilentlyContinue) {
   "log: $($l.FullName)"
   Check "$($l.Name) holds no key" (-not (Select-String -Path $l.FullName -Pattern 'login#|SEEDSECRET' -Quiet))
