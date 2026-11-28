@@ -14,6 +14,8 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   connect: address => ipcRenderer.send('connect', String(address)),
   openHive: id => ipcRenderer.send('open-hive', String(id)),
   removeHive: id => ipcRenderer.send('remove-hive', String(id)),
+  devices: id => ipcRenderer.invoke('devices', String(id)),
+  removeDevice: (id, fp) => ipcRenderer.invoke('remove-device', String(id), String(fp)),
   browserHive: () => ipcRenderer.send('browser-hive'),
   hives: () => ipcRenderer.send('hives'),
   setupLocal: () => ipcRenderer.send('setup-local'),

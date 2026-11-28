@@ -16,9 +16,16 @@
   textarea:focus { outline: 2px solid var(--fg); outline-offset: -1px; }
   button { border: 0; border-radius: 8px; padding: 0 16px; background: var(--btn); color: var(--onbtn); font: inherit; font-weight: 600; }
   button:disabled { opacity: .5; }
+  #signed.err { color: var(--err); }
+  #card { display: none; gap: 8px; flex: 1; min-height: 0; align-items: center; }
+  #card.on { display: flex; } form.off { display: none; }
+  #cardText { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #code { font: 600 16px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; white-space: nowrap; }
+  #card button { height: 32px; white-space: nowrap; } #card button.quiet { background: transparent; color: var(--fg); border: 1px solid var(--bd); }
 </style></head>
 <body>
-<div id="head"><span id="to">To a new thread</span><span>Signed by this app</span><span id="note" role="status"></span></div>
+<div id="head"><span id="to">To a new thread</span><span id="signed">Signed by this app</span><span id="note" role="status"></span></div>
+<div id="card" role="region" aria-live="polite"><span id="cardText"></span><button id="yes" type="button"></button><button id="no" class="quiet" type="button"></button></div>
 <form id="f"><textarea id="t" rows="1" aria-label="Message to your Hive" placeholder="Message your Hive"></textarea><button id="go" type="submit">Send</button></form>
 <script>
   // The thread comes from the app (it reads the Hive page's address), never from the page itself. The page can still change
@@ -49,6 +56,51 @@
     busy = false; $('go').disabled = false;
     if (r && r.ok) { $('t').value = ''; note('Sent, signed', 'ok'); } else note((r && r.why) || "Couldn't send it.", 'err');
   }
+  // Approve a device (step 4). The app tells this bar where this device stands for the Hive and which new devices ask; the
+  // card takes the box's place. Only the code is for comparing: the asker's name is its own word and the card says so.
+  let dev = { mine: '', why: '', code: '', cards: [] }, anyway = false, acting = false;
+  const spaced = c => String(c || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+  function cardShow(text, code, yes, no) {
+    const t = $('cardText'); t.textContent = text;
+    if (code) { const b = document.createElement('span'); b.id = 'code'; b.textContent = ' ' + spaced(code); t.append(b); }
+    $('yes').textContent = yes || ''; $('yes').style.display = yes ? '' : 'none';
+    $('no').textContent = no || ''; $('no').style.display = no ? '' : 'none';
+    $('card').className = 'on'; $('f').className = 'off';
+  }
+  function cardHide() { $('card').className = ''; $('f').className = ''; }
+  function drawDevice() {
+    const s = $('signed'), card = dev.mine === 'pinned' && dev.cards[0];
+    s.textContent = dev.mine === 'asking' ? 'Not approved yet' : dev.mine === 'removed' ? 'Removed from this Hive' : 'Signed by this app';
+    s.className = dev.mine === 'asking' || dev.mine === 'removed' ? 'err' : '';
+    if (dev.mine !== 'asking') anyway = false;
+    if (card) {
+      const more = dev.cards.length > 1 ? ' (' + (dev.cards.length - 1) + ' more after this one)' : '';
+      cardShow('New device asking: \u201c' + (card.name || 'no name') + '\u201d (name as given, not checked). Approve only if the new device shows the same code' + more + '. Its code:', card.code, 'Approve', 'Not mine');
+    } else if (dev.mine === 'asking' && !anyway) {
+      if (dev.code) cardShow('Not approved yet. On a device already approved for this Hive, check this code and click Approve there:', dev.code, '', 'Type a message anyway');
+      else cardShow(dev.why ? 'Not approved yet: ' + dev.why : 'Not approved yet. Open this Hive in the app on a device already approved for it, and a code will show here and there.', '', '', 'Type a message anyway');
+    } else cardHide();
+  }
+  if (window.bar && window.bar.onDevice) window.bar.onDevice(d => {
+    dev = { mine: String(d.mine || ''), why: String(d.why || ''), code: String(d.code || ''), cards: Array.isArray(d.cards) ? d.cards.filter(c => c && typeof c === 'object').map(c => ({ fp: String(c.fp || ''), name: String(c.name || ''), code: String(c.code || '') })) : [] };
+    if (!acting) drawDevice();
+  });
+  $('yes').addEventListener('click', async () => {
+    const card = dev.mine === 'pinned' && dev.cards[0];
+    if (!card || acting) return;
+    acting = true; $('yes').disabled = $('no').disabled = true; note('Approving\u2026');
+    let r; try { r = await window.bar.approve(card.fp, card.code); } catch { r = { ok: false, why: "Couldn't approve it." }; }
+    acting = false; $('yes').disabled = $('no').disabled = false;
+    if (r && r.ok) { dev.cards = dev.cards.filter(c => c.fp !== card.fp); note('Approved: \u201c' + card.name + '\u201d can post signed now', 'ok'); }
+    else note((r && r.why) || "Couldn't approve it.", 'err');
+    drawDevice();
+  });
+  $('no').addEventListener('click', () => {
+    const card = dev.mine === 'pinned' && dev.cards[0];
+    if (card) { window.bar.dismiss(card.fp); dev.cards = dev.cards.filter(c => c.fp !== card.fp); note('Not approved. It can ask again.'); }
+    else if (dev.mine === 'asking') { anyway = true; note('Until approved, the Hive shows these as "key not pinned"'); setTimeout(() => $('t').focus(), 0); }
+    drawDevice();
+  });
   $('f').addEventListener('submit', e => { e.preventDefault(); send(); });
   $('t').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 </script>

@@ -126,6 +126,7 @@ function sameApp(u, base) {
 function redact(text) {
   return String(text)
     .replace(/(https?:\/\/[^\s\/#]+\/login\/?#)\S+/g, '$1…')
+    .replace(/(hive:\/\/[^\s\/#]+\/?#)\S+/gi, '$1…')
     .replace(/((?:key|token|secret|password|authorization)["']?\s*[:=]\s*(?:bearer\s+)?["']?)[A-Za-z0-9_\-.~+\/]{8,}=*/gi, '$1…');
 }
 // Installers draw progress with carriage returns and colour codes; the screen wants plain lines.
@@ -271,6 +272,7 @@ function validHive(h) {
     out.url = a.url;
     if (!name) out.name = new URL(a.url).hostname;
     // Its sign-in gate (step 6), kept only in the one form the app reads; any other gate field is dropped.
+    if (h.hive !== undefined && !(typeof h.hive === 'string' && HIVE_ID.test(h.hive))) delete out.hive;   // its id, from a pin link root answered
     if (h.gate !== undefined) { const g = require('./gate').validGate(h.gate); if (g) out.gate = g; else delete out.gate; }
   } else if (h.kind === 'local') {
     if (typeof h.user !== 'string' || !/^[a-z_][a-z0-9_-]{0,31}$/.test(h.user)) return null;
@@ -469,9 +471,56 @@ function hiveIdFrom(text) {
   const ids = new Set([...plain(String(text)).matchAll(/^Hive id: ([a-f0-9]{32})\s*$/gm)].map(m => m[1]));
   return ids.size === 1 ? [...ids][0] : null;
 }
+// The one-time pin link (SIGNED-FROM-START.md, step 3) that root's installer prints for a Hive on a server:
+// hive://localhost:PORT/#s=SECRET&pin=TOKEN&hive=HIVEID. Only the app opens hive://, so a browser (whose key would come from
+// the Hive's own page) can't spend it. Returns { url (the usual sign-in address, http://127.0.0.1:PORT/#SECRET), pin, hive }, or null.
+const PIN_TAG = 'hive-pin-v1', PIN_OK_TAG = 'hive-pin-v1-ok';
+function pinLink(text) {
+  const m = /^hive:\/\/(localhost|127\.0\.0\.1):(\d{2,5})\/?#(.*)$/i.exec(String(text).trim());
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) return null;
+  const f = {};
+  for (const part of m[3].split('&')) { const i = part.indexOf('='); if (i < 1 || part.slice(0, i) in f) return null; f[part.slice(0, i)] = part.slice(i + 1); }
+  if (Object.keys(f).sort().join() !== 'hive,pin,s') return null;
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(f.s) || !/^[A-Za-z0-9_-]{32,128}$/.test(f.pin) || !HIVE_ID.test(f.hive)) return null;
+  return { url: `http://127.0.0.1:${Number(m[2])}/#${f.s}`, pin: f.pin, hive: f.hive };
+}
+const pinMac = (pin, ...parts) => crypto.createHmac('sha256', crypto.createHash('sha256').update(pin).digest()).update(parts.join('\n')).digest('hex');
+// What the app sends root's pinner (through the Hive's /api/pin): its key, with a MAC only the link's holder can make, so a
+// relay can't put another key in. The token itself is never sent.
+const pinRequest = (pin, hive, key) => ({ hive, key, mac: pinMac(pin, PIN_TAG, hive, key) });
+// True only if the answer is root's: it pinned this key (its fingerprint) for this Hive, with a MAC under the same token.
+function pinProofOk(pin, hive, key, a) {
+  if (!a || a.ok !== true || typeof a.fp !== 'string' || typeof a.proof !== 'string' || a.fp !== keyFingerprint(key)) return false;
+  const want = Buffer.from(pinMac(pin, PIN_OK_TAG, hive, a.fp)), got = Buffer.from(a.proof);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+// Approve a device (SIGNED-FROM-START.md, step 4), as core dist/hive_pin.py checks it. The new device B commits to n before a
+// pinned device A picks r; both show approveCode, and the owner approves on A only if the two match. Posts sign bytes that begin
+// SIG_TAG, never these tags, so a post signature can't stand in for an approval.
+const APPROVE_TAG = 'hive-approve-v1', COMMIT_TAG = 'hive-approve-commit-v1', REVOKE_TAG = 'hive-revoke-v1';
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const hex32 = () => crypto.randomBytes(16).toString('hex');
+const approveCommit = (key, n) => sha([COMMIT_TAG, key, n].join('\n'));
+const approveCode = (hive, key, c, r, n) => String(BigInt('0x' + sha([APPROVE_TAG, hive, key, c, r, n].join('\n'))) % 1000000n).padStart(6, '0');
+function signWith(dev, parts) {
+  for (const v of parts) if (typeof v !== 'string' || v.includes('\n')) throw new Error('a signed field is not one line');
+  const pk = crypto.createPrivateKey({ key: Buffer.from(dev.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
+  return b64u(crypto.sign('sha256', Buffer.from(parts.join('\n')), { key: pk, dsaEncoding: 'ieee-p1363' }));
+}
+// A's approval of the ask {key, c, r, n} it challenged. at and nonce are given by the tests only.
+function approveRequest(dev, { hive, key, c, r, n, at = new Date().toISOString(), nonce = b64u(crypto.randomBytes(16)) }) {
+  return { op: 'approve', hive, key, c, r, n, at, nonce, by: dev.key, s: signWith(dev, [APPROVE_TAG, hive, key, c, r, n, at, nonce]) };
+}
+function revokeRequest(dev, { hive, fp, at = new Date().toISOString(), nonce = b64u(crypto.randomBytes(16)) }) {
+  return { op: 'revoke', hive, fp, at, nonce, by: dev.key, s: signWith(dev, [REVOKE_TAG, hive, fp, at, nonce]) };
+}
+// The device name B gives (its own word, never checked): printable, one line, at most 40 characters.
+const deviceName = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(HIDDEN_ALL, '').slice(0, 40);
+
 // Characters that change what a text shows without showing themselves (bidi controls, zero-width marks): the bar won't sign
 // text holding them, since what the owner reads may not be what gets signed.
 const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
+const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, shortcut, SITE, openCommand, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, shortcut, SITE, openCommand, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

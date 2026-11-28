@@ -113,6 +113,56 @@ t('addresses', () => {
   assert.strictEqual(lib.plain('\x1b[32mok\x1b[0m\rnext'), 'next');
   assert.strictEqual(lib.plain('a\r\nb\n 10%\r 50%\r100%\nc'), 'a\r\nb\n100%\nc');
 });
+t('pin link: the one-time link root prints, and nothing like it', () => {
+  const S = 'S'.repeat(43), P = 'p'.repeat(43), H = 'a'.repeat(32);
+  assert.deepStrictEqual(lib.pinLink(`hive://localhost:8091/#s=${S}&pin=${P}&hive=${H}`), { url: `http://127.0.0.1:8091/#${S}`, pin: P, hive: H });
+  assert.deepStrictEqual(lib.pinLink(` hive://127.0.0.1:8091#hive=${H}&s=${S}&pin=${P}\n`).url, `http://127.0.0.1:8091/#${S}`);
+  for (const bad of [`hive://evil.example:8091/#s=${S}&pin=${P}&hive=${H}`, `http://localhost:8091/#s=${S}&pin=${P}&hive=${H}`,
+    `hive://localhost:8091/#s=${S}&pin=${P}`, `hive://localhost:8091/#s=${S}&pin=${P}&hive=${H}&x=1`, `hive://localhost:8091/#s=${S}&s=${S}&pin=${P}&hive=${H}`,
+    `hive://localhost:8091/#s=${S}&pin=short&hive=${H}`, `hive://localhost:8091/#s=${S}&pin=${P}&hive=${H.toUpperCase()}`, `hive://localhost:99999/#s=${S}&pin=${P}&hive=${H}`,
+    `hive://user@localhost:8091/#s=${S}&pin=${P}&hive=${H}`, `hive://localhost:8091/x#s=${S}&pin=${P}&hive=${H}`, ''])
+    assert.strictEqual(lib.pinLink(bad), null, bad);
+  assert.strictEqual(lib.redact(`open hive://localhost:8091/#s=${S}&pin=${P}&hive=${H} now`), 'open hive://localhost:8091/#… now');
+});
+t('pin request: a MAC over the key, and root\'s proof checked', () => {
+  const crypto = require('crypto'), P = 'p'.repeat(43), H = 'b'.repeat(32), dev = lib.newDeviceKey(), other = lib.newDeviceKey();
+  const k = crypto.createHash('sha256').update(P).digest(), mac = (...x) => crypto.createHmac('sha256', k).update(x.join('\n')).digest('hex');
+  const r = lib.pinRequest(P, H, dev.key);
+  assert.deepStrictEqual(r, { hive: H, key: dev.key, mac: mac('hive-pin-v1', H, dev.key) });   // as core dist/hive_pin.py checks it
+  assert.ok(!JSON.stringify(r).includes(P));
+  const fp = lib.keyFingerprint(dev.key), good = { ok: true, fp, proof: mac('hive-pin-v1-ok', H, fp) };
+  assert.ok(lib.pinProofOk(P, H, dev.key, good));
+  assert.ok(!lib.pinProofOk(P, H, other.key, good));                                   // root pinned another key
+  assert.ok(!lib.pinProofOk(P, 'c'.repeat(32), dev.key, good));                        // for another Hive
+  assert.ok(!lib.pinProofOk('q'.repeat(43), H, dev.key, good));                        // a page that never had the token
+  assert.ok(!lib.pinProofOk(P, H, dev.key, { ...good, ok: false }) && !lib.pinProofOk(P, H, dev.key, { ok: true, fp }) && !lib.pinProofOk(P, H, dev.key, null));
+  assert.ok(!lib.pinProofOk(P, H, dev.key, { ...good, proof: good.proof.slice(1) }));
+});
+t('approve a device: the same commitment, code and signed bytes as core\'s pinner', () => {
+  const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
+  const pin = [path.join(__dirname, '../../../core/dist/hive_pin.py'), path.join(require('os').homedir(), 'core/dist/hive_pin.py')].find(f => fs.existsSync(f));
+  const H = 'e'.repeat(32), a = lib.newDeviceKey(), b = lib.newDeviceKey(), n = lib.hex32(), r = lib.hex32(), c = lib.approveCommit(b.key, n);
+  assert.match(c, /^[a-f0-9]{64}$/); assert.match(n, /^[a-f0-9]{32}$/);
+  const code = lib.approveCode(H, b.key, c, r, n);
+  assert.match(code, /^\d{6}$/);
+  assert.notStrictEqual(lib.approveCode(H, b.key, c, lib.hex32(), n), code);   // warden: B given another r shows another code
+  const q = lib.approveRequest(a, { hive: H, key: b.key, c, r, n }), v = lib.revokeRequest(a, { hive: H, fp: lib.keyFingerprint(b.key) });
+  assert.deepStrictEqual(Object.keys(q), ['op', 'hive', 'key', 'c', 'r', 'n', 'at', 'nonce', 'by', 's']);
+  assert.ok(!lib.signPost(a, { hive: H, words: 'x' }).sig.s.startsWith('hive-') && lib.SIG_TAG !== lib.APPROVE_TAG);
+  assert.strictEqual(lib.deviceName('Sam\u202e\u0007\'s phone' + 'x'.repeat(60)).length, 40);
+  if (!pin) return console.log('  (core\'s hive_pin.py not here: checked in core instead)');
+  const py = `import sys,json;sys.path.insert(0,sys.argv[1]);import hive_pin as h;q,v,c,code,n,r=json.loads(sys.stdin.read())
+m=lambda *p:"\\n".join(p).encode()
+print(json.dumps([h.commit(q["key"],n)==c, h.code(q["hive"],q["key"],c,r,n)==code,
+ h.verify(q["by"],m(h.APPROVE,q["hive"],q["key"],c,r,n,q["at"],q["nonce"]),q["s"]), h.verify(v["by"],m(h.REVOKE,v["hive"],v["fp"],v["at"],v["nonce"]),v["s"])]))`;
+  const out = execFileSync('python3', ['-I', '-c', py, path.dirname(pin)], { input: JSON.stringify([q, v, c, code, n, r]) }).toString();
+  assert.deepStrictEqual(JSON.parse(out), [true, true, true, true]);
+});
+t('saved Hives: a remote Hive keeps its id only as 32 hex', () => {
+  const base = { id: '0123456789abcdef', kind: 'remote', url: 'http://127.0.0.1:8091/' };
+  assert.strictEqual(lib.validHive({ ...base, hive: 'd'.repeat(32) }).hive, 'd'.repeat(32));
+  assert.ok(!('hive' in lib.validHive({ ...base, hive: 'D'.repeat(32) })) && !('hive' in lib.validHive({ ...base, hive: 5 })));
+});
 console.log(`ok ${n} tests`);
 
 // Keys for zoom and reload where there is no menu.

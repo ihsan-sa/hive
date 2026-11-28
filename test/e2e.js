@@ -121,9 +121,96 @@ echo "Hive id: ${HIVE}"
 // A second Hive somewhere else (here another port of this computer), for a window with more than one (DESIGN-many-hives.md, step 3).
 // Its key is OTHERKEY. /login signs in with a cookie of its own; its pages show only to that cookie.
 let rport = 0; const rseen = [];
+// Its root pinner (SIGNED-FROM-START.md, step 3), as core dist/hive_pin.py answers through /api/pin: 'root' checks the MAC and
+// proves the pin under the token; 'fake' says ok with no proof (a page pretending); 'off' is a Hive with no pinner.
+const PIN = 'P'.repeat(43), PIN_HIVE = 'f'.repeat(32), pinAsked = []; let rpin = 'off';
+function remotePin(req, res) {
+  let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
+    const c = require('crypto'), k = c.createHash('sha256').update(PIN).digest(), mac = (...x) => c.createHmac('sha256', k).update(x.join('\n')).digest('hex');
+    let q = {}; try { q = JSON.parse(b); } catch { }
+    pinAsked.push({ body: b, dash: req.headers['x-hive-dash'] });
+    const fp = q.key ? c.createHash('sha256').update(Buffer.from(q.key, 'base64url')).digest('hex').slice(0, 20) : '';
+    res.setHeader('content-type', 'application/json');
+    if (q && typeof q === 'object' && 'op' in q) return res.end(JSON.stringify(q.op === 'id' ? (pinId ? { ok: true, hive: PIN_HIVE } : { ok: false, why: 'no id' }) : pinDevice(q)));
+    if (rpin === 'fake') return res.end(JSON.stringify({ ok: true, fp, proof: '0'.repeat(64) }));
+    if (rpin !== 'root') return res.end(JSON.stringify({ ok: false, why: 'no pin link is open for this Hive' }));
+    if (q.hive !== PIN_HIVE || q.mac !== mac('hive-pin-v1', q.hive, q.key)) return res.end(JSON.stringify({ ok: false, why: "that pin link doesn't match this key" }));
+    if (!devKeys[fp]) devKeys[fp] = { key: q.key, device: 'app', name: typeof q.name === 'string' ? q.name.slice(0, 40) : '', revoked: false, at: new Date().toISOString().slice(0, 19) + 'Z', by: 'pin-link' };
+    res.end(JSON.stringify({ ok: true, fp, proof: mac('hive-pin-v1-ok', q.hive, fp) }));
+  });
+}
+// Step 4's ops (approve a device), checked as core dist/hive_pin.py's device() checks them, with Node's own crypto rather than
+// the app's lib: the asks and the pinned keys are kept here, and an approval or a removal counts only when it is signed by a
+// key pinned already, over the very lines the pinner signs. 'id' (the dash's own answer) only once pinId is set.
+let pinId = false; const devKeys = {}, devAsks = {}, devSeen = new Set(), devDone = [];
+const sha = s => require('crypto').createHash('sha256').update(s).digest('hex');
+const fpOf = k => require('crypto').createHash('sha256').update(Buffer.from(k, 'base64url')).digest('hex').slice(0, 20);
+function p256(k) {
+  const b = typeof k === 'string' && /^[A-Za-z0-9_-]{87}$/.test(k) ? Buffer.from(k, 'base64url') : null;
+  if (!b || b.length !== 65 || b[0] !== 4) return null;
+  try { return require('crypto').createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: b.subarray(1, 33).toString('base64url'), y: b.subarray(33).toString('base64url') }, format: 'jwk' }); } catch { return null; }
+}
+const commitOf = (key, n) => sha(['hive-approve-commit-v1', key, n].join('\n'));
+const codeOf = (hive, key, c, r, n) => String(BigInt('0x' + sha(['hive-approve-v1', hive, key, c, r, n].join('\n'))) % 1000000n).padStart(6, '0');
+function pinDevice(q) {
+  const no = why => ({ ok: false, why }), live = fp => !!devKeys[fp] && !devKeys[fp].revoked, hex = (v, n) => typeof v === 'string' && new RegExp(`^[a-f0-9]{${n}}$`).test(v);
+  if (q.hive !== PIN_HIVE) return no('no Hive here has that id');
+  const signedBy = parts => {
+    const k = p256(q.by);
+    if (!k || !live(fpOf(q.by)) || devKeys[fpOf(q.by)].key !== q.by) return "the signer isn't a pinned device of this Hive";
+    if (typeof q.at !== 'string' || !(Math.abs(Date.now() - Date.parse(q.at)) <= 300000)) return 'the signed time is more than 5 min off';
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(q.nonce || '')) return 'no nonce';
+    if (!/^[A-Za-z0-9_-]{86}$/.test(q.s || '') || !require('crypto').verify('sha256', Buffer.from([...parts, q.at, q.nonce].join('\n')), { key: k, dsaEncoding: 'ieee-p1363' }, Buffer.from(q.s, 'base64url'))) return "the signature doesn't verify";
+    if (devSeen.has(q.nonce)) return 'that nonce was used already';
+    devSeen.add(q.nonce); return null;
+  };
+  if (q.op === 'list') return { ok: true, asks: Object.entries(devAsks).map(([fp, a]) => ({ fp, key: a.key, c: a.c, name: a.name, ...(a.r ? { r: a.r } : {}), ...(a.n ? { n: a.n } : {}) })),
+    keys: Object.entries(devKeys).map(([fp, v]) => ({ fp, device: v.device, name: v.name ?? null, revoked: v.revoked, at: v.at, by: v.by })) };
+  if (q.op === 'ask') {
+    if (!p256(q.key)) return no("that isn't a P-256 public key");
+    if (!hex(q.c, 64)) return no('an ask needs its commitment c');
+    const fp = fpOf(q.key);
+    if (live(fp)) return { ok: true, fp, pinned: true };
+    if (devKeys[fp]) return no("this device's key was withdrawn, so it stays withdrawn");
+    devAsks[fp] = { key: q.key, c: q.c, name: String(typeof q.name === 'string' ? q.name : '').slice(0, 40) };   // asking again starts over
+    return { ok: true, fp };
+  }
+  if (q.op === 'revoke') {
+    if (!hex(q.fp, 20) || !live(q.fp)) return no('no pinned device has that fingerprint');
+    const err = signedBy(['hive-revoke-v1', q.hive, q.fp]); if (err) return no(err);
+    if (Object.keys(devKeys).filter(live).length <= 1) return no("that is the Hive's last pinned device; pin another first");
+    devKeys[q.fp].revoked = true; devDone.push({ op: 'revoke', fp: q.fp, by: fpOf(q.by) });
+    return { ok: true, fp: q.fp };
+  }
+  const fp = q.op === 'approve' ? (p256(q.key) ? fpOf(q.key) : null) : (hex(q.fp, 20) ? q.fp : null), a = fp && devAsks[fp];
+  if (!['challenge', 'reveal', 'approve'].includes(q.op)) return no('not a pin request');
+  if (!a) return no('no device is asking with that key (asks last 10 min)');
+  if (q.op === 'challenge') {
+    if (!hex(q.r, 32)) return no('a challenge needs r, 32 hex');
+    if (a.r) return a.r === q.r ? { ok: true } : no('this ask already has its r; the asking device must ask again');
+    a.r = q.r; return { ok: true };
+  }
+  if (q.op === 'reveal') {
+    if (!a.r) return no('reveal only after a pinned device has opened the card');
+    if (!hex(q.n, 32) || commitOf(a.key, q.n) !== a.c) return no("that n doesn't open the commitment");
+    a.n = q.n; return { ok: true };
+  }
+  if (!a.n || q.c !== a.c || q.r !== a.r || q.n !== a.n || commitOf(q.key, q.n) !== q.c) return no("the approval doesn't name this ask's commitment, challenge and reveal");
+  const err = signedBy(['hive-approve-v1', q.hive, q.key, q.c, q.r, q.n]); if (err) return no(err);
+  delete devAsks[fp];
+  devKeys[fp] = { key: q.key, device: 'app', name: a.name, revoked: false, at: new Date().toISOString().slice(0, 19) + 'Z', by: 'approved:' + fpOf(q.by) };
+  devDone.push({ op: 'approve', fp, by: fpOf(q.by), q });
+  return { ok: true, fp };
+}
+// A device the test plays itself (step 4): a P-256 key as the app keeps one, {key: raw base64url, pkcs8: base64}.
+function simDevice() {
+  const { publicKey, privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' }), j = publicKey.export({ format: 'jwk' });
+  return { key: Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]).toString('base64url'), pkcs8: privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64') };
+}
 const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const remote = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/post') return remotePosts(req, res);
+  if (req.method === 'POST' && req.url === '/api/pin') return remotePin(req, res);
   if (req.url.startsWith('/api/proof?n=')) return res.end(require('crypto').createHmac('sha256', 'OTHERKEY').update(`proof:${rport}:${req.url.split('n=')[1]}`).digest('hex'));
   // Its logo (step 8b) is a picture only its signed-in pages can fetch, as a Hive's /api/brand/logo is.
   if (req.url === '/logo.png' && /(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.setHeader('content-type', 'image/png'); return res.end(Buffer.from(LOGO, 'base64')); }
@@ -141,7 +228,7 @@ const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof que
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -423,6 +510,113 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     own: (await session.fromPartition('persist:hive-' + rid).cookies.get({})).map(c => c.name) }), rid);
   assert.ok(jars.own.includes('hive') && !jars.def.includes('hive'), 'cookies apart: ' + JSON.stringify(jars));
   console.log('ok cookies apart');
+  // The installer's one-time pin link (step 3), typed on Connect as it would come from a hive:// click: the app sends its key
+  // with a MAC (never the token), counts the pin only with root's proof, and keeps the Hive's id with it.
+  {
+    const link = (hive = PIN_HIVE) => `hive://localhost:${rport}/#s=OTHERKEY&pin=${PIN}&hive=${hive}`;
+    await menuClick(app, 'hives-connect'); await setup.waitForSelector('#address');
+    assert.ok((await connectTo(link('nothex'))).includes("isn't whole"), 'a broken link is refused');
+    assert.ok((await connectTo(link())).includes('refused the link: no pin link is open'), 'the pinner\'s refusal is said');
+    rpin = 'fake';
+    assert.ok((await connectTo(link())).includes("didn't come from the server's root pinner"), 'an ok with no proof is not a pin');
+    assert.ok(!JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive, 'and no Hive id is kept for it');
+    rpin = 'root';
+    await setup.fill('#address', link()); await setup.click('#go');
+    for (let i = 0; i < 100 && !JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive; i++) await new Promise(r => setTimeout(r, 100));
+    assert.strictEqual(JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive, PIN_HIVE, 'root\'s pin keeps the Hive id: ' + hivesJson());
+    assert.ok((await showing(app))[0].startsWith(rorigin + '/'), 'and the window shows that Hive');
+    const links = pinAsked.filter(a => !JSON.parse(a.body).op), last = JSON.parse(links.at(-1).body), keyFile = path.join(userData, 'device-key.json');
+    assert.ok(links.length === 3 && pinAsked.every(a => a.dash === '1' && !a.body.includes(PIN)), 'three asks, each with the dash header and none with the token (and the device polls after)');
+    assert.ok(/^[A-Za-z0-9_-]{87}$/.test(last.key) && fs.existsSync(keyFile), 'it sent its device key');
+    const logged = fs.readFileSync(path.join(userData, 'app.log'), 'utf8');
+    assert.ok(!logged.includes(PIN) && !hivesJson().includes(PIN) && logged.includes('pinned this device'), 'the token is in no log or file');
+    console.log('ok link pins once (app)');
+  }
+  // Approve a device (SIGNED-FROM-START.md, step 4). A new device B asks with a commitment to n; this app, pinned by root's link,
+  // opens the ask with r; B reveals n; both screens show the same six digits, and Approve here sends a signature the pinner checks.
+  {
+    const until = async (fn, what, ms = WAIT) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(what); await new Promise(r => setTimeout(r, 150)); } };
+    const fpA = Object.keys(devKeys).find(f => devKeys[f].by === 'pin-link');
+    assert.ok(fpA && Object.keys(devKeys).length === 1, 'root\'s link pinned this app\'s key, and only it: ' + JSON.stringify(devKeys));
+    await bar.waitForFunction(() => document.querySelector('#signed').textContent === 'Signed by this app' && !document.querySelector('#card').className);
+    const B = simDevice(), fpB = fpOf(B.key);
+    const ask = (n, name = 'Test laptop') => { const c = commitOf(B.key, n); assert.ok(pinDevice({ op: 'ask', hive: PIN_HIVE, key: B.key, c, name }).ok, 'B asks'); return c; };
+    const opened = async (c, why) => { const r = await until(() => devAsks[fpB] && devAsks[fpB].c === c && devAsks[fpB].r, why); return r; };
+    const cardCode = () => bar.evaluate(() => document.querySelector('#card').className === 'on' && document.querySelector('#yes').textContent === 'Approve' ? document.querySelector('#code').textContent.trim() : '');
+    // First ask: the card shows B's name as its own word and B's code; Not mine sends nothing, and the same ask isn't opened again.
+    const n1 = lib.hex32(), c1 = ask(n1), r1 = await opened(c1, 'this app opens the ask (its challenge)');
+    assert.ok(pinDevice({ op: 'reveal', hive: PIN_HIVE, fp: fpB, n: lib.hex32() }).ok === false, 'a reveal that does not open the commitment is refused');
+    assert.ok(pinDevice({ op: 'reveal', hive: PIN_HIVE, fp: fpB, n: n1 }).ok, 'B reveals n');
+    const code1 = codeOf(PIN_HIVE, B.key, c1, r1, n1);
+    assert.strictEqual(await until(cardCode, 'the Approve card'), code1.slice(0, 3) + ' ' + code1.slice(3), 'the card shows the code B shows');
+    assert.match(await bar.locator('#cardText').textContent(), /“Test laptop” \(name as given, not checked\)/);
+    await bar.screenshot({ path: path.join(shots, '3c-approve-card.png') });
+    await bar.click('#no');
+    await bar.waitForFunction(() => !document.querySelector('#card').className && /Not approved/.test(document.querySelector('#note').textContent));
+    await new Promise(r => setTimeout(r, 2500));
+    assert.ok(!devDone.length && !(await cardCode()), 'Not mine approves nothing, and the card stays away');
+    // B asks again (a new n, so a new c): opened afresh. A stale code is refused by the app itself; Approve with the shown one pins B.
+    const n2 = lib.hex32(), c2 = ask(n2), r2 = await opened(c2, 'the new ask is opened');
+    assert.ok(pinDevice({ op: 'reveal', hive: PIN_HIVE, fp: fpB, n: n2 }).ok);
+    const code2 = codeOf(PIN_HIVE, B.key, c2, r2, n2);
+    assert.strictEqual(await until(cardCode, 'the card again'), code2.slice(0, 3) + ' ' + code2.slice(3));
+    const wrong = await bar.evaluate(([fp, c]) => window.bar.approve(fp, c), [fpB, code1 === '000000' ? '000001' : code1]);
+    assert.ok(wrong.ok === false && !devDone.length, 'an approval for a code not on the card is refused: ' + JSON.stringify(wrong));
+    await bar.click('#yes');
+    await bar.waitForFunction(() => /Approved: “Test laptop” can post signed now/.test(document.querySelector('#note').textContent));
+    const done = devDone.at(-1);
+    assert.ok(done && done.op === 'approve' && done.fp === fpB && done.by === fpA && devKeys[fpB].by === 'approved:' + fpA, 'the pinner took the approval, signed by this app\'s key: ' + JSON.stringify(devDone.map(d => [d.op, d.fp, d.by])));
+    assert.strictEqual(done.q.key, B.key, 'naming B\'s key');
+    assert.strictEqual(pinDevice(done.q).ok, false, 'and the same approval sent again does nothing');
+    assert.match(pinDevice({ ...done.q, s: lib.approveRequest(B, { hive: PIN_HIVE, key: simDevice().key, c: c2, r: r2, n: n2 }).s }).why, /doesn't name|isn't|verify|asking/, 'nor one with another signature');
+    assert.ok(!(await cardCode()), 'the card is gone');
+    console.log('ok device approved');
+    // The other way round, with two copies of the app at once (Linux: each its own HOME, so its own data and single-instance lock):
+    // a second app on this Hive, with no key pinned and no id kept, learns the id from the Hive, asks, and shows its code; this app
+    // shows the same code on its card, and once approved here the second app's bar says its messages are signed.
+    let fp2 = '';
+    if (process.platform === 'linux') {
+      const home2 = path.join(home, 'second'), data2 = path.join(home2, '.config', path.basename(userData));
+      fs.cpSync(userData, data2, { recursive: true, filter: f => !/(^|[\\/])(Singleton\w*|device-key\.json|app\.log)$/.test(f) });
+      const h2 = JSON.parse(fs.readFileSync(path.join(data2, 'hives.json'), 'utf8')); delete h2.hives.find(h => h.id === rid).hive;
+      fs.writeFileSync(path.join(data2, 'hives.json'), JSON.stringify(h2));
+      pinId = true;
+      const app2 = (await start({ HOME: home2, XDG_CONFIG_HOME: path.join(home2, '.config'), XDG_DATA_HOME: path.join(home2, '.local/share') })).app;
+      cur = setup;
+      try {
+        const bar2 = await until(() => app2.windows().find(p => /composer\.html$/.test(p.url().split(/[?#]/)[0])), 'the second app\'s bar, once the Hive told it its id');
+        await bar2.waitForFunction(() => document.querySelector('#signed').textContent === 'Not approved yet' && document.querySelector('#code'), null, { timeout: WAIT });
+        const theirs = (await bar2.locator('#code').textContent()).trim();
+        assert.strictEqual(await until(cardCode, 'this app\'s card for the second app'), theirs, 'both screens show the same code');
+        assert.ok(JSON.parse(fs.readFileSync(path.join(data2, 'hives.json'), 'utf8')).hives.find(h => h.id === rid).hive === PIN_HIVE, 'the second app kept the id the Hive gave');
+        await bar2.screenshot({ path: path.join(shots, '3d-asking.png') });
+        await bar.click('#yes');
+        await bar2.waitForFunction(() => document.querySelector('#signed').textContent === 'Signed by this app' && !document.querySelector('#card').className, null, { timeout: WAIT });
+        fp2 = devDone.at(-1).fp;
+        assert.ok(devDone.at(-1).op === 'approve' && devDone.at(-1).by === fpA && fp2 !== fpB && !devKeys[fp2].revoked, 'the second app is pinned, approved from this one');
+        console.log('ok device approved (two apps)');
+      } finally { await app2.close(); }
+    }
+    pinId = false;
+    // Hives > Manage > Devices: the keys pinned for the Hive, and Remove (asked twice) withdraws one with a signature from this app.
+    await menuClick(app, 'hives-manager');
+    await setup.click('#devices-' + rid);
+    const rows = () => setup.$$eval('#devs-' + rid + ' .dev span', xs => xs.map(x => x.textContent));
+    const listed = await until(async () => { const r = await rows(); return r.length === (fp2 ? 3 : 2) && r; }, 'the devices list');
+    assert.ok(listed.some(t => t === require('os').hostname().slice(0, 40) + ' (this one), since ' + new Date().toISOString().slice(0, 10) + ', by its pin link') && listed.some(t => /^Test laptop, since \d{4}-\d\d-\d\d, approved from this device$/.test(t)), 'each with how it was pinned: ' + listed);
+    await setup.screenshot({ path: path.join(shots, '10b-devices.png') });
+    assert.strictEqual(await setup.locator('#remove-dev-' + fpA).count(), 1, 'this device can be removed too, while it isn\'t the last');
+    await setup.click('#remove-dev-' + fpB);
+    assert.ok(!devKeys[fpB].revoked, 'one click does not remove it');
+    await setup.click('#remove-dev-' + fpB);
+    await until(() => devKeys[fpB].revoked, 'the removal reached the pinner');
+    assert.ok(devDone.at(-1).op === 'revoke' && devDone.at(-1).by === fpA, 'signed by this app');
+    await until(async () => { const r = await rows(); return r.length === (fp2 ? 2 : 1) && !r.some(t => /Test laptop/.test(t)); }, 'and it left the list');
+    assert.strictEqual(pinDevice({ op: 'ask', hive: PIN_HIVE, key: B.key, c: commitOf(B.key, lib.hex32()) }).ok, false, 'a removed key can\'t ask again');
+    console.log('ok devices list');
+    await menuClick(app, 'hive-' + rid);
+    await until(async () => (await showing(app))[0].startsWith(rorigin + '/'), 'back on the other Hive');
+  }
   // A window its page opens stays in its session, so it is signed in to that Hive (the cookie-only page shows).
   const [pop] = await Promise.all([app.waitForEvent('window'), rp.click('#pop')]);
   await pop.waitForSelector('#remote', { timeout: WAIT });

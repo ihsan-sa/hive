@@ -116,7 +116,8 @@ function display(W) {
   rail(W);
   if (v) {
     // The bar goes under the Hive's view in the list (they don't overlap), so the Hive's view stays the top one.
-    if (bar && !bw.contentView.children.includes(bar)) { bw.contentView.addChildView(bar, 0); barThread(W); }
+    if (bar && !bw.contentView.children.includes(bar)) bw.contentView.addChildView(bar, 0);
+    if (bar) { barThread(W); devSoon(); }
     if (!bw.contentView.children.includes(v)) bw.contentView.addChildView(v);
     layout(W);
     const t = v.webContents.getTitle();
@@ -145,13 +146,17 @@ function layout(W) {
 // own account, and draws its own composer bar under the local Hive's page, from its own file: the Hive's page can't read
 // or fill it, and tells it nothing but the open thread, which the app reads from the page's address. What the owner types
 // there is signed for this Hive (its id, from the installer), the thread, the time and a nonce, and posted to the Hive.
-// The bar shows only for a Hive whose installer gave it an id; today's installers give none, so it shows nowhere yet.
+// The bar shows for each Hive with an id (step 4: under a remote Hive's page too, and a Hive is asked for its id when it has none).
+// A device whose key isn't pinned there yet shows the approve code in the bar instead (devOne, below).
 const BAR = 76;
 const composerFile = path.join(__dirname, 'composer.html');
 const composerUrl = require('url').pathToFileURL(composerFile).href;
 const isComposer = u => String(u).split(/[?#]/)[0] === composerUrl;
-const barMeant = () => !!hiveUrl && lib.HIVE_ID.test(store.extra.localHive || '');
-const barWanted = W => W.chosen === local && !W.aside && barMeant();
+// A Hive's id: the local one's from its installer, a remote one's from its pin link, or for either (step 4) from the Hive's
+// own {"op": "id"}, which nothing rests on: an id that isn't the Hive's only makes the approve codes differ, and posts unprovable.
+const hiveOf = h => (h === local ? store.extra.localHive : h && h.saved && h.saved.hive) || '';
+const barMeant = (h = local) => lib.HIVE_ID.test(hiveOf(h)) && (h !== local || !!hiveUrl);
+const barWanted = W => !W.aside && barMeant(W.chosen);
 function barOf(W) {
   if (W.bar && !W.bar.webContents.isDestroyed()) return W.bar;
   const b = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'composer-preload.js'), partition: 'app', ...PREFS } });
@@ -167,8 +172,9 @@ function barOf(W) {
 }
 function barThread(W) {
   if (!alive(W) || !W.bar || W.bar.webContents.isDestroyed()) return;
-  const v = W.views.get(local.id);
+  const v = W.views.get(W.chosen.id);
   W.bar.webContents.send('thread', v ? lib.threadOf(v.webContents.getURL()) : '');
+  devPush(W);
 }
 // The key file: { v: 1, enc (safeStorage locked it), store (the backend that did, on Linux), key (the private key, PKCS8,
 // base64) }, only the owner's to read. On Linux with no keyring Electron falls back to a fixed password ("basic_text"): that
@@ -460,7 +466,7 @@ function create(h, rect, at) {
   bw.on('resize', later); bw.on('move', later);
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) bw.on(ev, () => layout(W));
   bw.on('page-title-updated', e => e.preventDefault());   // the title is the Hive's (display sets it)
-  bw.on('focus', () => { last = W; menu(); });
+  bw.on('focus', () => { last = W; menu(); devSoon(); });
   bw.on('close', () => { clearTimeout(W.tick); if (!quitting) saveAll(all().length > 1 ? W : null); });
   bw.on('closed', () => {
     for (const id of [...W.views.keys()]) closeView(W, id);
@@ -493,9 +499,9 @@ function viewFor(W, h) {
   guard(wc, h, W); keys(wc, W); menuFor(wc, h, W);
   // The Hive's page hides its own composer when the app's bar is under it: the app says so in the user agent (HiveBar/1), which the
   // dash's boot turns into html.app-bar (contract with the dash's looks, board 1128143557af). Set before the first load.
-  if (h === local && barMeant()) wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
+  if (barMeant(h)) wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
   wc.on('page-favicon-updated', (_e, urls) => takeIcon(h, wc, urls));
-  if (h === local) for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, () => { if (W.views.get(h.id) === v) barThread(W); });
+  for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, () => { if (W.views.get(h.id) === v && W.chosen === h) barThread(W); });
   wc.on('page-title-updated', (_e, t) => { if (alive(W) && W.chosen === h && !W.aside && W.views.get(h.id) === v) W.bw.setTitle(t || h.name); });
   wc.on('did-fail-load', (_e, code, desc, url, main) => {
     if (!main || code === -3 || W.views.get(h.id) !== v) return;
@@ -673,7 +679,7 @@ function showAside(W, state) {
   if (!alive(W)) return;
   W.aside = true; W.asideState = state;
   display(W);
-  render(W, state, state === 'hives' ? { list: hives().map(h => ({ id: h.id, name: h.name, current: h === W.chosen, where: where(h), remote: h.kind === 'remote' })), noLocal: !hasLocal() } : {});
+  render(W, state, state === 'hives' ? { list: hives().map(h => ({ id: h.id, name: h.name, current: h === W.chosen, where: where(h), remote: h.kind === 'remote', devices: !!pinUrl(h) && lib.HIVE_ID.test(hiveOf(h)) })), noLocal: !hasLocal() } : {});
   menu();
 }
 
@@ -686,6 +692,13 @@ async function connect(W, text) {
 }
 async function connectNow(W, t) {
   if (!t) return "Type the Hive's address.";
+  if (/^hive:/i.test(t)) {
+    const p = lib.pinLink(t);
+    if (!p) return "That Hive link isn't whole. Copy the whole hive:// line the installer printed, or ask root for a new one: sudo hive-admin pin-link USER.";
+    const why = await connectNow(W, p.url) || await pinKey(W, p);
+    if (why && alive(W)) showAside(W, 'connect');   // the Hive's view may be back over the Connect screen: show why over it
+    return why;
+  }
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) t = (/^(localhost|127\.|\[::1\])/i.test(t) ? 'http://' : 'https://') + t;
   t = lib.pin(t);
   const a = lib.addressRule(t);
@@ -730,6 +743,142 @@ async function connectNow(W, t) {
   keep(W, h, '');
   return '';
 }
+// The one-time pin link (SIGNED-FROM-START.md, step 3). The app sends its device key to root's pinner through the Hive's
+// /api/pin, with a MAC only the link's holder can make; the token itself is never sent, and the link goes into no log. The
+// answer counts only with root's MAC under the same token, so a page can't pretend the key was pinned. A pinned Hive's id
+// (proved by that MAC) is kept with it, so its signed bar knows which Hive it signs for.
+async function pinKey(W, p) {
+  const d = deviceKey();
+  if (!d) return devWhy === 'locked' ? "Your keychain isn't open yet, so the app has no key to pin. Open it, then open the link again." : "The app has no device key to pin.";
+  const at = new URL(p.url);
+  if (!await proves(p.url)) return "What answers at that address didn't show it is the Hive with that key, so the app sent it nothing.";
+  const got = await pinPost(p.url, { ...lib.pinRequest(p.pin, p.hive, d.key), name: lib.deviceName(require('os').hostname()) });   // the name only labels it in Devices; the mac covers hive and key
+  if (!got) { log('pin link: no answer from ' + at.host); return "The Hive didn't pass the link on to its pinner. It needs an update: sudo ./install.sh on the server."; }
+  if (got.ok !== true) { const why = String(got.why || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 200); log('pin link refused: ' + why); return 'The Hive\'s pinner refused the link: ' + why; }
+  if (!lib.pinProofOk(p.pin, p.hive, d.key, got)) { log('pin link: an answer without root\'s proof from ' + at.host); return "The answer didn't come from the server's root pinner, so the app doesn't count its key as pinned."; }
+  const h = hiveUrl && lib.sameHive(p.url, hiveUrl) ? local : remotes.find(x => lib.sameHive(p.url, x.saved.url));
+  if (h) gotHiveId(h, p.hive);
+  log('pinned this device (' + got.fp + ') for Hive ' + p.hive.slice(0, 8) + ' at ' + at.host);
+  return '';
+}
+// One request to root's pinner through the Hive's /api/pin (the dash relays it only from this computer, so only a Hive at a
+// local address, its own or one reached through a tunnel). Its answer, or null.
+function pinPost(url, req) {
+  let at; try { at = new URL(url); } catch { return Promise.resolve(null); }
+  const body = JSON.stringify(req);
+  return new Promise(res => {
+    const q = require('http').request({ host: '127.0.0.1', port: at.port, path: '/api/pin', method: 'POST', timeout: 10000,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-Hive-Dash': '1', 'X-H2-Dash': '1' } }, r => {
+      let b = ''; r.setEncoding('utf8');
+      r.on('data', x => { b += x; if (b.length > 65536) { q.destroy(); res(null); } });
+      r.on('end', () => { try { const j = r.statusCode === 200 ? JSON.parse(b) : null; res(j && typeof j === 'object' && typeof j.ok === 'boolean' ? j : null); } catch { res(null); } }); r.on('error', () => res(null));
+    });
+    q.on('error', () => res(null)); q.on('timeout', () => { q.destroy(); res(null); });
+    q.end(body);
+  });
+}
+const pinUrl = h => { const u = h === local ? hiveUrl : h && h.saved && h.saved.url; return u && lib.isLocal(u) ? u : ''; };
+const pinWhy = got => got ? String(got.why || 'no reason given').replace(/[\u0000-\u001f]/g, ' ').slice(0, 160) : "the Hive didn't pass it on (it may need sudo ./install.sh to update)";
+
+// Approve a device (SIGNED-FROM-START.md, step 4). Each Hive a window shows is polled through root's pinner. On a device whose
+// key isn't pinned for it, the app asks (committing to a random n), waits for a pinned device's r, then reveals n, and its bar
+// shows the code. On a pinned device the app opens each new ask with its own random r, and once the ask's n is in, its bar
+// shows the Approve card with the same code. Only the code is for the owner to compare; the name is the asker's own word.
+// The pinner checks everything; the app just never signs an approval it didn't draw. State lives only while the app runs.
+const devState = new Map();   // hive id -> { mine: 'pinned' | 'asking' | 'removed' | '', why, code, n, c, cards, opened: {fp: {c, r}}, dismissed: Set }
+const SHAPE = { key: /^[A-Za-z0-9_-]{87}$/, c: /^[a-f0-9]{64}$/, r: /^[a-f0-9]{32}$/, n: /^[a-f0-9]{32}$/, fp: /^[a-f0-9]{20}$/ };
+const shaped = (a, ks) => a && typeof a === 'object' && ks.every(k => typeof a[k] === 'string' && SHAPE[k].test(a[k]));
+let devTimer = null, devBusy = false, devNext = 0;
+function devSoon() { devNext = 0; if (!devTimer) devTimer = setInterval(devTick, 1000); setImmediate(devTick); }
+async function devTick() {
+  if (devBusy || Date.now() < devNext) return;
+  const shown = [...new Set(all().filter(W => alive(W) && barWanted(W) && W.views.get(W.chosen.id)).map(W => W.chosen))];
+  const ids = [...new Set(all().filter(W => alive(W) && !W.aside && W.views.get(W.chosen.id) && !barMeant(W.chosen) && pinUrl(W.chosen)).map(W => W.chosen))];
+  if (!shown.length && !ids.length) { clearInterval(devTimer); devTimer = null; return; }
+  devBusy = true;
+  try { for (const h of ids) await devId(h); for (const h of shown) await devOne(h); }
+  catch (e) { log('approve: ' + e.message); }
+  finally {
+    devBusy = false;
+    // Quick while something is under way (an ask, a card), slow while nothing is.
+    const busy = [...devState.values()].some(s => s.mine === 'asking' || Object.keys(s.opened).length);
+    devNext = Date.now() + (busy ? 3000 : Number(process.env.HIVE_APP_DEV_MS) || 15000);   // the tests shorten the slow wait
+  }
+}
+// A Hive with no id yet: ask the Hive for it, once a run, and give its open pages the bar.
+const idAsked = new Set();
+async function devId(h) {
+  if (idAsked.has(h)) return;
+  idAsked.add(h);
+  const got = await pinPost(pinUrl(h), { op: 'id' });
+  if (!got || got.ok !== true || !lib.HIVE_ID.test(got.hive || '') || barMeant(h)) return;
+  log('Hive id ' + got.hive.slice(0, 8) + ' from ' + (h === local ? 'this computer\'s Hive' : hostOf(h.saved.url)) + ' (its own word)');
+  gotHiveId(h, got.hive);
+}
+// A Hive's id is known now: keep it, and its open pages get the bar (told in the user agent, so they hide their own composer).
+function gotHiveId(h, hive) {
+  if (h === local) store.extra.localHive = hive; else h.saved.hive = hive;
+  saveHives();
+  for (const W of all()) {
+    const v = W.views.get(h.id), wc = v && v.webContents;
+    if (wc && !wc.isDestroyed() && barMeant(h) && !/\bHiveBar\//.test(wc.getUserAgent())) {
+      wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
+      let u = null; try { u = new URL(wc.getURL()); } catch { }
+      if (u && u.pathname === '/login') wc.loadURL(u.origin + '/'); else wc.reload();   // the sign-in page, with its key gone from the hash, would ask again
+    }
+    display(W);
+  }
+}
+async function devOne(h) {
+  const url = pinUrl(h), hive = hiveOf(h);
+  let d = null; try { d = deviceKey(); } catch (e) { log('device key: ' + e.message); }
+  if (!url || !d) return;
+  const st = devState.get(hive) || { mine: '', why: '', code: '', n: '', c: '', cards: [], opened: {}, dismissed: new Set() };
+  devState.set(hive, st);
+  const L = await pinPost(url, { op: 'list', hive });
+  if (!L || L.ok !== true || !Array.isArray(L.asks) || !Array.isArray(L.keys)) {   // no step 4 there yet: the bar signs as before
+    if (st.mine) { st.mine = ''; st.cards = []; devPushAll(h); }
+    return;
+  }
+  const fp = lib.keyFingerprint(d.key), me = L.keys.find(k => k && k.fp === fp), was = JSON.stringify([st.mine, st.why, st.code, st.cards.map(c => c.fp + c.code)]);
+  if (me && !me.revoked) {
+    if (st.mine === 'asking') log('this device is approved for Hive ' + hive.slice(0, 8));
+    Object.assign(st, { mine: 'pinned', why: '', code: '', n: '', c: '' });
+    const asks = L.asks.filter(a => shaped(a, ['fp', 'key', 'c']) && a.fp !== fp && lib.keyFingerprint(a.key) === a.fp);
+    for (const f of Object.keys(st.opened)) if (!asks.some(a => a.fp === f && a.c === st.opened[f].c)) delete st.opened[f];   // approved, gone, or asked again
+    for (const a of asks) {
+      if (a.r || st.dismissed.has(a.fp + a.c)) continue;
+      const r = lib.hex32(), got = await pinPost(url, { op: 'challenge', hive, fp: a.fp, r });
+      if (got && got.ok === true) { st.opened[a.fp] = { c: a.c, r }; log('opened the ask of device ' + a.fp); }
+    }
+    st.cards = asks.filter(a => shaped(a, ['r', 'n']) && st.opened[a.fp] && st.opened[a.fp].r === a.r && st.opened[a.fp].c === a.c && !st.dismissed.has(a.fp + a.c) && lib.approveCommit(a.key, a.n) === a.c)
+      .map(a => ({ fp: a.fp, name: lib.deviceName(a.name), code: lib.approveCode(hive, a.key, a.c, a.r, a.n), req: { hive, key: a.key, c: a.c, r: a.r, n: a.n } }));
+  } else if (me) {
+    Object.assign(st, { mine: 'removed', why: '', code: '', cards: [] });
+  } else {
+    st.cards = [];
+    const a = L.asks.find(x => x && x.fp === fp);
+    if (!a || !st.n || a.c !== st.c) {   // not asking yet, or the ask ran out (10 min), or it's from before the app started
+      st.n = lib.hex32(); st.c = lib.approveCommit(d.key, st.n); st.code = '';
+      const got = await pinPost(url, { op: 'ask', hive, key: d.key, c: st.c, name: lib.deviceName(require('os').hostname()) });
+      if (got && got.ok === true && got.pinned) st.mine = 'pinned';
+      else if (got && got.ok === true) { st.mine = 'asking'; st.why = ''; log('asked to be approved for Hive ' + hive.slice(0, 8)); }
+      else { st.mine = 'asking'; st.why = pinWhy(got); st.n = ''; }
+    } else if (shaped(a, ['r']) && !a.n) {
+      const got = await pinPost(url, { op: 'reveal', hive, fp, n: st.n });
+      if (got && got.ok === true) { st.code = lib.approveCode(hive, d.key, st.c, a.r, st.n); st.why = ''; } else st.why = pinWhy(got);
+    } else if (shaped(a, ['r'])) st.code = lib.approveCode(hive, d.key, st.c, a.r, st.n);   // always from this device's own n, never the list's
+    else st.code = '';
+  }
+  if (JSON.stringify([st.mine, st.why, st.code, st.cards.map(c => c.fp + c.code)]) !== was) devPushAll(h);
+}
+function devPush(W) {
+  if (!alive(W) || !W.bar || W.bar.webContents.isDestroyed()) return;
+  const st = devState.get(hiveOf(W.chosen));
+  W.bar.webContents.send('device', st ? { mine: st.mine, why: st.why, code: st.code, cards: st.cards.map(c => ({ fp: c.fp, name: c.name, code: c.code })) } : { mine: '', why: '', code: '', cards: [] });
+}
+const devPushAll = h => { for (const W of all()) if (W.chosen === h) devPush(W); };
+
 // A Hive just connected to joins the list, and window W shows it.
 function keep(W, h, note) {
   remotes.push(h);
@@ -986,12 +1135,13 @@ ipcMain.on('rosetta', e => { e.returnValue = !!fromSetup(e) && process.platform 
 ipcMain.on('chip-download', e => { if (fromSetup(e)) external(lib.downloadPage()); });
 // The composer bar's send (signed from the start, step 1): only from a window's own bar page, only to the local Hive it
 // sits under, and only into the thread the bar showed when the owner pressed send.
+const barSender = e => e.senderFrame && isComposer(e.senderFrame.url) && all().find(x => x.bar && e.sender === x.bar.webContents);
 ipcMain.handle('bar-send', async (e, text, thread) => {
-  const W = e.senderFrame && isComposer(e.senderFrame.url) && all().find(x => x.bar && e.sender === x.bar.webContents);
+  const W = barSender(e);
   if (!W) return { ok: false, why: 'Not from the bar.' };
   if (typeof text !== 'string' || !text.trim() || text.length > lib.WORDS_MAX || !text.isWellFormed()) return { ok: false, why: 'Nothing to send, or too long.' };
   if (lib.hiddenChars(text)) return { ok: false, why: 'It has hidden characters (bidi or zero-width) in it. Take them out, or type it.' };
-  const v = W.views.get(local.id);
+  const h = W.chosen, v = W.views.get(h.id);
   if (!barWanted(W) || !v) return { ok: false, why: "The Hive isn't open." };
   const now = v ? lib.threadOf(v.webContents.getURL()) : '';
   if (String(thread || '') !== now) { barThread(W); return { ok: false, why: 'The thread changed. Check it and send again.' }; }
@@ -999,13 +1149,40 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
   if (!key) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
   // The dash strips the text before it checks the signature (dash.py person_post), so sign the stripped words or a trailing newline breaks it.
-  try { body = lib.signPost(key, { hive: store.extra.localHive, thread: now, words: text.trim() }); }
+  try { body = lib.signPost(key, { hive: hiveOf(h), thread: now, words: text.trim() }); }
   catch (err) { log('bar sign: ' + err.message); return { ok: false, why: "Couldn't sign it." }; }
-  let url; try { url = new URL(hiveUrl).origin + '/api/post'; } catch { return { ok: false, why: "The Hive's address is wrong." }; }
-  const r = await postSigned(local, url, body);
+  let url; try { url = new URL(h === local ? hiveUrl : h.saved.url).origin + '/api/post'; } catch { return { ok: false, why: "The Hive's address is wrong." }; }
+  const r = await postSigned(h, url, body);
   if (!r.ok && devWhy === 'new') r.why += ' (This app made a new key after its old one could not be read, so the Hive needs it pinned again.)';
   log('bar post ' + (r.ok ? 'sent' : 'refused: ' + r.why) + (now ? ' to thread ' + now : ' to a new thread'));
   return r;
+});
+// Approve (step 4): only from a window's own bar, only a card that bar is showing now, with the code it showed. The app signs
+// the ask exactly as it drew it; the pinner checks the rest (this device pinned, the commitment, the time, the nonce).
+ipcMain.handle('bar-approve', async (e, fp, code) => {
+  const W = barSender(e);
+  if (!W || !barWanted(W)) return { ok: false, why: 'Not from the bar.' };
+  const h = W.chosen, st = devState.get(hiveOf(h)), url = pinUrl(h);
+  const card = st && st.mine === 'pinned' && st.cards.find(c => c.fp === String(fp) && c.code === String(code));
+  if (!card || !url) return { ok: false, why: 'That ask is gone. Ask again on the new device.' };
+  let d = null; try { d = deviceKey(); } catch { }
+  if (!d) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and approve again.' : "Couldn't sign it." };
+  const got = await pinPost(url, lib.approveRequest(d, card.req));
+  if (got && got.ok === true) {
+    st.cards = st.cards.filter(c => c !== card); delete st.opened[card.fp];
+    log('approved device ' + card.fp + ' for Hive ' + card.req.hive.slice(0, 8));
+    devPushAll(h); devSoon();
+    return { ok: true };
+  }
+  log('approve refused: ' + pinWhy(got));
+  return { ok: false, why: "The Hive's pinner refused it: " + pinWhy(got) };
+});
+ipcMain.on('bar-dismiss', (e, fp) => {
+  const W = barSender(e), st = W && devState.get(hiveOf(W.chosen)), card = st && st.cards.find(c => c.fp === String(fp));
+  if (!card) return;
+  st.dismissed.add(card.fp + card.req.c); st.cards = st.cards.filter(c => c !== card);
+  log('dismissed the ask of device ' + card.fp);
+  devPushAll(W.chosen);
 });
 // The setup screen asks once its listener is up, so a notice that arrived while the page was loading isn't lost.
 ipcMain.on('newer?', e => { if (fromSetup(e) && newer) e.sender.send('newer', newer); });
@@ -1021,6 +1198,28 @@ ipcMain.on('main-menu', (e, x, y) => { const W = fromSetup(e); if (W) mainMenu(W
 ipcMain.on('rail-fold', (e, on) => { if (fromSetup(e)) fold(!!on); });
 ipcMain.on('new-window', e => { const W = fromSetup(e); if (W) create(W.chosen); });
 ipcMain.on('remove-hive', (e, id) => { if (fromSetup(e)) removeHive(String(id)); });
+// The devices pinned for a Hive (step 4), from root's pinner, and Remove, which this device signs. The pinner refuses removing
+// the last one, and a removal from a device that isn't pinned itself.
+ipcMain.handle('devices', async (e, id) => {
+  const h = fromSetup(e) && hiveById(id), url = h && pinUrl(h), hive = h && hiveOf(h);
+  if (!url || !lib.HIVE_ID.test(hive)) return { ok: false, why: 'Devices show only for a Hive on this computer, or one reached through a tunnel.' };
+  const L = await pinPost(url, { op: 'list', hive });
+  if (!L || L.ok !== true || !Array.isArray(L.keys)) return { ok: false, why: "Couldn't list them: " + pinWhy(L) };
+  let mine = ''; try { const d = deviceKey(); if (d) mine = lib.keyFingerprint(d.key); } catch { }
+  const keys = L.keys.filter(k => shaped(k, ['fp'])), nameOf = fp => { const k = keys.find(x => x.fp === fp); return k && lib.deviceName(k.name) || fp; };
+  const by = b => /^approved:[a-f0-9]{20}$/.test(b) ? 'approved from ' + (b.slice(9) === mine ? 'this device' : nameOf(b.slice(9))) : b === 'pin-link' ? 'by its pin link' : '';
+  return { ok: true, keys: keys.map(k => ({ fp: k.fp, device: lib.deviceName(k.name), revoked: !!k.revoked,
+    at: String(k.at || '').slice(0, 10).replace(/[^0-9-]/g, ''), by: by(String(k.by || '')), me: k.fp === mine })) };
+});
+ipcMain.handle('remove-device', async (e, id, fp) => {
+  const h = fromSetup(e) && hiveById(id), url = h && pinUrl(h), hive = h && hiveOf(h);
+  if (!url || !lib.HIVE_ID.test(hive) || !SHAPE.fp.test(String(fp))) return { ok: false, why: "Can't remove it from here." };
+  let d = null; try { d = deviceKey(); } catch { }
+  if (!d) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and try again.' : "Couldn't sign it." };
+  const got = await pinPost(url, lib.revokeRequest(d, { hive, fp: String(fp) }));
+  if (got && got.ok === true) { log('removed device ' + fp + ' from Hive ' + hive.slice(0, 8)); devSoon(); return { ok: true }; }
+  return { ok: false, why: "The Hive's pinner refused it: " + pinWhy(got) };
+});
 ipcMain.on('browser-hive', e => { const W = fromSetup(e); if (W && W.chosen.kind === 'remote') external(W.chosen.saved.url); });
 ipcMain.on('hives', e => { const W = fromSetup(e); if (W) showAside(W, 'hives'); });
 ipcMain.on('connect-screen', e => { const W = fromSetup(e); if (W) { firstEnded('connect'); showAside(W, 'connect'); } });
@@ -1040,9 +1239,27 @@ ipcMain.on('setup-local', e => {
 
 // Windows ties notifications (and their clicks) to the Start menu shortcut by this ID; it must match the installer's appId.
 if (process.platform === 'win32') app.setAppUserModelId('cc.ihsan.hive');
+// hive:// links (the installer's one-time pin link) open the app: on the Mac as open-url, elsewhere as an argument to a
+// second start (or the first). The link is never logged.
+const linkArg = argv => (argv || []).map(String).find(a => /^hive:\/\//i.test(a)) || '';
+let linkWaiting = '';
+async function openLink(url) {
+  if (!started) { linkWaiting = url; return; }
+  const W = front() || create(home());
+  if (W.bw.isMinimized()) W.bw.restore();
+  W.bw.focus();
+  showAside(W, 'connect');
+  for (let i = 0; i < 100 && alive(W) && (W.bw.webContents.isLoading() || !isSetup(W.bw.webContents)); i++) await new Promise(r => setTimeout(r, 100));
+  connect(W, url);
+}
+if (app.isPackaged) app.setAsDefaultProtocolClient('hive');   // not from a test or dev run, which would claim hive:// for itself
+app.on('open-url', (e, url) => { e.preventDefault(); openLink(url); });
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
+  linkWaiting = linkArg(process.argv.slice(1));
+  app.on('second-instance', (_e, argv) => {
+    const link = linkArg(argv);
+    if (link) return void openLink(link);
     const W = front();
     if (!W) return void create(home());
     if (W.bw.isMinimized()) W.bw.restore();
@@ -1055,6 +1272,7 @@ else {
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
     open(); checkNewer();
+    if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
     app.on('activate', () => { if (!all().length) create(home()); });
   });
   // Closing the last window closes the app. The Hive itself keeps running in the background, as it does without the app.

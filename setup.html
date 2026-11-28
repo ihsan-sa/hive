@@ -52,6 +52,8 @@
   ul.hives li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--bd); border-radius: 10px; background: var(--row); }
   ul.hives .who { flex: 1; min-width: 0; } ul.hives .who b { display: block; overflow-wrap: anywhere; } ul.hives .who span { font-size: 14px; color: var(--small); overflow-wrap: anywhere; }
   ul.hives button { padding: 6px 14px; }
+  ul.hives li.devs { display: block; margin-left: 24px; } ul.hives li.devs p { margin: 0 0 6px; }
+  ul.hives .dev { display: flex; align-items: center; gap: 12px; padding: 4px 0; } ul.hives .dev span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   form.connect { margin-top: 16px; display: flex; gap: 12px; flex-wrap: wrap; }
   form.connect label { flex-basis: 100%; color: var(--p); }
   input { font: inherit; flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bd); background: var(--prebg); color: var(--fg); }
@@ -131,9 +133,39 @@ function hiveList(list) {
       rm.onclick = () => { if (rm.dataset.sure) return hive.removeHive(h.id); rm.dataset.sure = '1'; rm.textContent = 'Remove it and its sign-in'; };
       li.append(rm);
     }
+    if (h.devices) {   // the devices pinned for it, from root's pinner (signed from the start, step 4)
+      const dv = document.createElement('button'); dv.id = 'devices-' + h.id; dv.textContent = 'Devices'; dv.setAttribute('aria-label', 'Devices approved for ' + h.name);
+      dv.onclick = () => { const was = document.getElementById('devs-' + h.id); if (was) was.remove(); else devices(h, li); };
+      li.append(dv);
+    }
     ul.append(li);
   }
   return ul;
+}
+async function devices(h, li) {
+  const box = document.createElement('li'); box.className = 'devs'; box.id = 'devs-' + h.id; box.setAttribute('aria-live', 'polite');
+  const say = t => { const p = document.createElement('p'); p.textContent = t; return p; };
+  box.append(say('Asking the Hive…')); li.after(box);
+  let r; try { r = await hive.devices(h.id); } catch { r = null; }
+  box.replaceChildren();
+  if (!r || !r.ok) return box.append(say((r && r.why) || "Couldn't list them."));
+  const live = r.keys.filter(k => !k.revoked);
+  box.append(say(live.length ? 'Devices whose messages count as signed by you. A new one is approved from one of these, by its code.' : 'No device is approved for this Hive yet.'));
+  for (const k of live) {
+    const row = document.createElement('div'); row.className = 'dev';
+    const t = document.createElement('span'); t.textContent = (k.device || 'Device ' + k.fp) + (k.me ? ' (this one)' : '') + (k.at ? ', since ' + k.at : '') + (k.by ? ', ' + k.by : '');
+    row.append(t);
+    if (live.length > 1) {   // the last one can't be removed; removing asks once more on the button itself
+      const rm = document.createElement('button'); rm.id = 'remove-dev-' + k.fp; rm.textContent = 'Remove'; rm.setAttribute('aria-label', 'Remove ' + (k.device || k.fp));
+      rm.onclick = async () => {
+        if (!rm.dataset.sure) { rm.dataset.sure = '1'; rm.textContent = k.me ? 'Remove this device' : 'Remove it'; return; }
+        rm.disabled = true; let x; try { x = await hive.removeDevice(h.id, k.fp); } catch { x = null; }
+        if (x && x.ok) { box.remove(); devices(h, li); } else { rm.disabled = false; row.append(say((x && x.why) || "Couldn't remove it.")); }
+      };
+      row.append(rm);
+    }
+    box.append(row);
+  }
 }
 function connectForm() {
   const f = document.createElement('form'); f.className = 'connect';
