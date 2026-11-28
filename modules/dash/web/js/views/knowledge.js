@@ -53,9 +53,17 @@ function search(ctx) {
   clearTimeout(K.timer);
   const q = K.q.trim();
   if (q.length < 2) { K.res = null; return; }
+  // Names and ranked passages come back in tens of ms and draw at once; the lines inside files follow (up to a few seconds cold).
   K.timer = setTimeout(async () => {
-    try { const r = await jget("/api/kb/search?q=" + encodeURIComponent(q)); if (K.q.trim() === q) K.res = { names: [], hits: [], ...r }; }   // a reply without one of the lists still draws (no crash on the way back)
-    catch (e) { K.res = { q, names: [], hits: [], failed: e.message }; }
+    const url = part => "/api/kb/search?part=" + part + "&q=" + encodeURIComponent(q);
+    try { const r = await jget(url("fast")); if (K.q.trim() !== q) return; K.res = { names: [], hits: [], ...r }; }   // a reply without one of the lists still draws (no crash on the way back)
+    catch (e) { if (K.q.trim() === q) { K.res = { q, names: [], hits: [], failed: e.message }; ctx.update(); } return; }
+    ctx.update();
+    if (K.res.lines !== "later") return;   // a tag search, or a server that answered in one go
+    let more;
+    try { more = await jget(url("lines")); } catch (e) { more = { hits: [] }; }
+    if (K.q.trim() !== q || !K.res) return;
+    K.res = { ...K.res, hits: more.hits || [], more: !!more.more, busy: !!more.busy, lines: null };
     ctx.update();
   }, 250);
 }
@@ -266,15 +274,16 @@ function resultsView() {
         h("span", { class: "kb-hit-t" }, h("b", null, markWords(passageTitle(x), ws)), h("span", { class: "kb-src-tag", "data-src": x.source }, x.source)),
         h("span", { class: "kb-hit-x" }, markWords(x.text, ws)),
         h("span", { class: "meta" }, x.thread ? `post ${x.post}` : `~/${x.path}${x.line ? ":" + x.line : ""}`, x.date ? ` · ${x.date}` : "")))))) : null,
-    r.names.length || r.hits.length ? h("section", { class: "sec", "data-key": "plain" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Exact names and lines")),
+    r.names.length || r.hits.length || r.lines === "later" ? h("section", { class: "sec", "data-key": "plain" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Exact names and lines")),
       h("div", { class: "kb-plain" }, plainRows(r, ws))) : null,
-    !best.length && !r.names.length && !r.hits.length && !r.failed ? empty("Nothing found. Fewer or other words often help.") : null);
+    !best.length && !r.names.length && !r.hits.length && !r.failed && r.lines !== "later" ? empty("Nothing found. Fewer or other words often help.") : null);
 }
 function plainRows(r, ws) {
   const names = list(r.names.map(n => ({ key: "n:" + n.path, href: open(n.path), title: markWords(n.path.split("/").pop(), ws), text: parent(n.path), meta: ago(n.t * 1e3).replace(" ago", "") })), { dense: true, limit: 30 });
   const hits = list(r.hits.map(x => ({ key: `h:${x.path}:${x.line}`, href: open(x.path, x.line), title: x.path, text: markWords(x.text.trim(), ws), meta: String(x.line) })), { dense: true, limit: 100 });
   return [r.names.length ? h("h2", { class: "kb-sub", "data-key": "nh" }, "File names") : null, r.names.length ? names : null,
-    r.hits.length ? h("h2", { class: "kb-sub", "data-key": "hh" }, r.more ? "Inside files, first matches" : "Inside files") : null, r.hits.length ? hits : null];
+    r.hits.length ? h("h2", { class: "kb-sub", "data-key": "hh" }, r.more ? "Inside files, first matches" : "Inside files") : null, r.hits.length ? hits : null,
+    r.lines === "later" ? h("p", { class: "kb-sub", "data-key": "lines" }, "Searching inside files…") : null];
 }
 function searchRows() {
   const r = K.res, ws = words(), best = passages();
@@ -284,7 +293,7 @@ function searchRows() {
     r.busy ? h("p", { class: "kb-sub", "data-key": "busy" }, "Other searches are running. These are names only.") : null,
     best.length ? h("h2", { class: "kb-sub", "data-key": "bh" }, "Best matches") : null, best.length ? top : null,
     ...plainRows(r, ws),
-    !best.length && !r.names.length && !r.hits.length && !r.failed ? empty("Nothing found.") : null,
+    !best.length && !r.names.length && !r.hits.length && !r.failed && r.lines !== "later" ? empty("Nothing found.") : null,
   ];
 }
 function folderRows(dir, cur, ctx) {

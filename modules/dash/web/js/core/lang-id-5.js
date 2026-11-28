@@ -288,8 +288,6 @@ export default {
   "its model": "modelnya",
   "Model:": "Model:",
   "Effort:": "Upaya:",
-  "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again.":
-    "Menyimpan rahasia memerlukan mode penuh, yang berakhir setelah 30 menit tanpa menggunakan aplikasi. Tekan \"Terbatas · masuk untuk penuh\" di atas, lalu tekan gembok lagi.",
   "The microphone needs https, or this computer": "Mikrofon memerlukan https, atau komputer ini",
   "Add to the message": "Tambahkan ke pesan",
   "Your words go in the box to edit": "Kata-kata Anda masuk ke kotak untuk disunting",

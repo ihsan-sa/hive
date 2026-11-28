@@ -342,9 +342,14 @@ main() {
   PIN="${HIVE_TAG:-}"; [ -n "$PIN" ] || [ -n "${HIVE_BRANCH:-}" ] || PIN=$(curl -fsS -m 15 "$SITE/mac-pin" 2>/dev/null | head -n 1 || true)
   printf %s "$PIN" | grep -Eqx 'v2\.[0-9]+\.[0-9]+' || PIN=""
   [ -z "$PIN" ] || echo "The newest release hasn't passed its Mac test yet, so this installs $PIN, the last one that did. Its auto-update moves it to the newest, and steps back if that fails to install."
-  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" SITE="$SITE" sh -c \
+  # The desktop app's public key (signed from the start, step 2), for root in the VM to pin; anything but a 65-byte key in base64url is dropped.
+  KEY=${HIVE_APP_KEY:-}; [ ${#KEY} = 87 ] || KEY=""; case $KEY in *[!A-Za-z0-9_-]*) KEY="" ;; esac
+  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" sh -c \
     '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); curl -fsSL -o "$f" "$SITE/install.sh" && sh "$f"' </dev/null \
     || die "the install in the VM failed. Run this line again to retry"
+  # The Hive id root keeps in the VM's pins file, as its own line for the app to keep.
+  HID=$("$L" shell --workdir / "$VM" cat "/var/lib/hive-word/$U/pins.json" </dev/null 2>/dev/null | grep -oE '"hive": "[a-f0-9]{32}"' | head -n 1 | cut -d'"' -f4 || true)
+  [ -z "$HID" ] || echo "Hive id: $HID"
 
   STOP=""
   # One command name can't serve two Hives (users work and hive-work would both make hive-work).

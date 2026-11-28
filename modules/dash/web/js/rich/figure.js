@@ -68,7 +68,8 @@ async function drawFig(lz) {
     lz.dataset.failed = ""; box.dataset.failed = "";
     const srcB = box.querySelector("[data-src]"); srcB?.setAttribute("hidden", "");
     box.querySelectorAll("[data-zoom]").forEach(b => b.setAttribute("hidden", ""));
-    note.hidden = false; note.textContent = tr("Couldn't draw this, so this is the source.") + (why ? " " + String(why).slice(0, 180) : "");
+    note.hidden = false; note.replaceChildren(tr("Couldn't draw this, so this is the source."), ...(why ? [" ", h("span", { class: "rc-fig-why" }, String(why).slice(0, 180))] : []));
+    if (why) note.title = String(why).slice(0, 400); else note.removeAttribute("title");
     if (keep) lz.replaceChildren(lz._source); lz.style.minHeight = "";
   };
   let out;

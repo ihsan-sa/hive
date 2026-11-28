@@ -175,7 +175,8 @@ function drawChart(box, c) {
       root.append(s("path", { class: "g-grid", d: `M${L} ${sy(v).toFixed(1)}H${L + pw}` }));
       root.append(s("text", { class: "g-tick", x: L - 7, y: sy(v) + 4, "text-anchor": "end" }, tick(v)));
     }
-    for (const v of xt) root.append(s("path", { class: "g-grid", d: `M${sx(v).toFixed(1)} ${y0}V${y0 + panelH}` }));
+    for (const v of xt) root.append(s("path", { class: "g-grid g-gx", d: `M${sx(v).toFixed(1)} ${y0}V${y0 + panelH}` }));
+    root.append(s("path", { class: "g-axis", d: `M${L} ${y0 + panelH}H${L + pw}` }));
     // above the panel: a lone series is simply named; several get a legend, so nothing rests on colour alone
     const lg = legs[pi], ly = y0 - (lg.rows - 1) * 16;
     lg.at.forEach(({ label, x: lx, row, sw }, k) => {
@@ -221,7 +222,8 @@ function drawChart(box, c) {
     if (c.type === "line") {
       const ends = [];
       P.series.forEach((sr, k) => { for (let i = sr.vals.length - 1; i >= 0; i--) { const v = sr.vals[i]; if (isFinite(v)) { if (v >= r[0] && v <= r[1] && i >= (sr.vals.length - 1) * 0.9) ends.push({ k, v, x: sx(c.xs[i]), y: sy(v) }); break; } } });
-      for (const e of endLabels(ends, 13, y0 + 10, y0 + panelH - 4)) {
+      // an end the layout had to push away from its point would read as another line's, so it is left to the hover readout
+      for (const e of endLabels(ends, 13, y0 + 10, y0 + panelH - 4).filter(e => Math.abs(e.ty - e.y) <= 7)) {
         root.append(s("circle", { class: `g-f${e.k}`, cx: e.x.toFixed(1), cy: e.y.toFixed(1), r: 3 }));
         root.append(s("text", { class: "g-end", x: (e.x - 6).toFixed(1), y: (e.ty - 6).toFixed(1), "text-anchor": "end" }, tickOf(P.unit, fmtEnd)(e.v)));
       }
@@ -248,7 +250,7 @@ function nearest(c, px) {
 }
 
 function hoverable(host, c, read) {
-  const clear = () => { c.cross?.replaceChildren(); read.textContent = c.hint; };
+  const clear = () => { c.cross?.replaceChildren(); read.textContent = c.hint; read.dataset.idle = ""; };
   host.onpointermove = e => {
     const svg = host.querySelector("svg"); if (!svg || !c.geom) return;
     const rect = svg.getBoundingClientRect(), px = e.clientX - rect.left;
@@ -264,14 +266,14 @@ function hoverable(host, c, read) {
       });
       if (c.type === "stack") { const t = stackSums(g.P.series, c.xs.length).tot[i]; bits.push(`total = ${readOf(g.P.unit)(t)}`); }
     }
-    c.cross.replaceChildren(...kids); read.textContent = bits.join("  ·  ");
+    c.cross.replaceChildren(...kids); read.textContent = bits.join("  ·  "); delete read.dataset.idle;
   };
   host.onpointerleave = clear;
 }
 
 /** The frame around a drawing, once the data is ready: redraws on resize and keeps the readout under it. */
 export function mount(c, extras = []) {
-  const plot = h("div", { class: "rc-plotb" }), read = h("div", { class: "rc-plotread", "aria-live": "off" }, c.hint);
+  const plot = h("div", { class: "rc-plotb" }), read = h("div", { class: "rc-plotread", "aria-live": "off", "data-idle": "" }, c.hint);
   const redraw = () => { plot.replaceChildren(drawChart(plot, c)); };
   const wrap = h("div", null, plot, read, ...extras);
   hoverable(plot, c, read);
@@ -326,7 +328,7 @@ export function plotFigure(code, { title }) {
         for (const x of sliders) { delete vals[x.p.name]; x.set(x.p.def); }
         for (const q of c.panels) q.range = null; update();
       } }, "Reset"));
-      if (P.trig) notes.push(h("span", null, P.deg ? "sin, cos, tan and atan work in degrees here." : "sin, cos, tan and atan work in radians here."));
+      if (P.trig) notes.push(h("span", { class: "rc-trig" }, P.deg ? "sin, cos, tan and atan work in degrees here." : "sin, cos, tan and atan work in radians here."));
       m = mount(c, sliders.length || notes.length ? [h("div", { class: "rc-params" }, ...sliders.map(x => x.row), notes.length ? h("div", { class: "rc-paramsn" }, ...notes) : null)] : []);
       return { own: m.wrap };
     },

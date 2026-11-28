@@ -1,0 +1,225 @@
+/* Look A (dash rethink, thread 11281131e5a7; the person's pick: 3A, today's Hive lightened, with 3D's floating header and composer).
+   All of it hangs on html[data-look=a] (js/ui/looka.js sets it), so removing this file and that module takes the look out whole.
+   The rules: separate areas with space and tone, not lines; one soft shadow only for a layer that floats (the sidebar when it slides
+   out, the side panel, menus); no new colours, sizes or fonts beyond css/tokens.css. */
+
+/* the one soft shadow, for what floats (the sidebar when it slides out, the side panel, the menu): no ring round it in light; in dark a
+   shadow can't be seen, so the faint line of --e2 marks the edge instead */
+html[data-look=a]{--la-float:0 4px 12px oklch(0% 0 0 / .08),0 12px 32px oklch(0% 0 0 / .10)}
+html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
+@media (prefers-color-scheme:dark){html[data-look=a]:not([data-theme=light]){--la-float:var(--e2)}}
+
+/* ---- the chat page has no top bar: the sidebar carries the wordmark, New chat, what waits, the Hive's state and every page ---- */
+@media (min-width:701px){
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main{min-height:100dvh}
+  html[data-look=a] body:not([data-kb=open]):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main .cm{height:100dvh}
+  html[data-look=a] .cm{background:var(--bg)}
+
+  /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
+  html[data-look=a] .cm-side{border:0;margin:8px 0 8px 8px;border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
+  html[data-look=a] .cm-grip{opacity:0}
+  html[data-look=a] .cm-grip:hover,html[data-look=a] .cm-grip:focus-visible,html[data-look=a] .cm-grip[data-on]{opacity:1}
+
+  /* hidden by default (the person, 11281238a472): it slides out when the pointer reaches the left edge, or stays when pinned */
+  html[data-look=a] .cm[data-side=float]{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .cm[data-side=float] .cm-side{position:fixed;z-index:42;left:0;top:0;bottom:0;width:min(var(--cm-w,300px),340px);margin:8px;
+    box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
+    transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
+  html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
+  html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu)){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+  html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
+  html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
+  html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
+  html[data-look=a] .cm[data-side=float] .cm-convo{padding-left:44px}
+  html[data-look=a] .cm-head .cm-sidebtn{display:none}
+}
+
+/* ---- the sidebar's own parts (js/ui/looka.js) ---- */
+html[data-look=a] .la-top{display:grid;gap:2px;margin:0 0 var(--s2)}
+html[data-look=a] .la-brand{display:flex;align-items:center;gap:var(--s2);min-height:40px;margin:0 0 var(--s1)}
+html[data-look=a] .la-word{display:inline-flex;align-items:center;gap:8px;color:var(--ink);text-decoration:none;font-weight:var(--w-semi,600)}
+html[data-look=a] .la-word .brand-logo,html[data-look=a] .la-word svg{width:20px;height:20px}
+html[data-look=a] .la-row{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:var(--r-m,8px);color:var(--ink);text-decoration:none}
+html[data-look=a] .la-row:hover,html[data-look=a] .la-row[aria-current=page]{background:var(--tint)}
+html[data-look=a] .la-row svg{width:18px;height:18px;color:var(--ink-2)}
+html[data-look=a] .la-wait{justify-content:space-between}
+html[data-look=a] .la-n{min-width:22px;height:22px;padding:0 7px;border-radius:11px;display:inline-grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
+html[data-look=a] .la-viewb{display:flex;align-items:center;gap:4px;margin:var(--s1) 0 0;padding:4px 10px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
+html[data-look=a] .la-viewb:hover{color:var(--ink);background:var(--tint)}
+html[data-look=a] .la-viewb svg{width:14px;height:14px}
+html[data-look=a] .la-foot{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);padding:var(--s2) var(--s3) var(--s3);flex:none}
+/* usage left, a line of its own over the agents line; the whole line opens Usage */
+html[data-look=a] .la-use{flex:1 0 100%;display:flex;align-items:center;gap:8px;min-width:0;padding:2px 0;font-size:var(--fs-meta);color:var(--ink-2);text-decoration:none}
+html[data-look=a] .la-use>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+html[data-look=a] .la-use:hover{color:var(--ink)}
+html[data-look=a] .la-use[data-tone=bad]{color:var(--bad)}
+html[data-look=a] .la-use>.top-ring{width:14px;height:14px;flex:none}
+html[data-look=a] .la-pill{display:flex;align-items:center;gap:8px;min-width:0;flex:1;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .la-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-pill-b{margin-left:auto;padding:4px 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;text-decoration:none}
+html[data-look=a] .la-pill-b:hover{background:var(--tint)}
+html[data-look=a] .la-foot-r{display:flex;gap:2px;flex:none}
+html[data-look=a] .la-menu{position:absolute;z-index:45;left:var(--s2);right:var(--s2);bottom:calc(100% + 4px);display:grid;max-height:calc(100dvh - 96px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--la-float)}
+html[data-look=a] .la-mi{display:flex;align-items:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+html[data-look=a] .la-mi:hover,html[data-look=a] .la-mi:focus-visible{background:var(--tint)}
+html[data-look=a] .la-sep{height:6px}
+
+/* the list: no filter chrome in view, rows on the tone, no rules */
+html[data-look=a] .cm-filters{border:0;padding:var(--s2) var(--s2) var(--s1);background:none}
+html[data-look=a] .cm-search{border:0;background:var(--tint)}
+html[data-look=a] .cm-tl{background:none}
+html[data-look=a] .cm-tl :is(hr,.cm-sep){display:none}
+
+/* ---- the conversation: header and composer float over the messages, which run under them ---- */
+html[data-look=a] .cm-convo{background:var(--bg)}
+html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
+html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
+html[data-look=a] .cm-mw::before{top:0;background:linear-gradient(var(--bg),transparent)}
+html[data-look=a] .cm-mw::after{bottom:0;background:linear-gradient(transparent,var(--bg))}
+/* the head's tools fold behind More at every width (they were folded under 600 px only): title, search, panel, More */
+html[data-look=a] .cm-more-b{display:inline-flex}
+html[data-look=a] .cm-head:not([data-more]) .cm-tools>:is(.avs-w,.cm-files,.cm-showall,button.cm-aside-b,.rc-railbtn,.cm-board-b,.cm-tophide,.ink-pen[aria-pressed=false],.ink-eye:not([data-off])){display:none}
+html[data-look=a] .cm-count{display:none}
+
+/* person messages in a soft grey bubble; agents' replies sit on the page */
+html[data-look=a] .msg[data-who=me]>.msg-b{background:var(--sunken);border:0;border-radius:var(--r-xl)}
+
+/* the composer: one rounded grey box, no rule, the round amber Send */
+html[data-look=a] .cp{background:none}
+html[data-look=a] .cp-box{border:0;background:var(--sunken);box-shadow:none}
+html[data-look=a] .cp-box:focus-within{box-shadow:0 0 0 1px var(--edge)}
+/* in the desktop app a pinned Hive gets the app's own signed composer under the page (a884d, 1128143557af): ours hides, the header stays */
+html[data-look=a].app-bar .cp{display:none}
+
+/* ---- the side panel floats as a layer: inset, rounded, the one soft shadow ---- */
+@media (min-width:701px){
+  html[data-look=a] .pv{border:0;margin:8px;border-radius:var(--r-xl);box-shadow:var(--la-float);overflow:hidden}
+  html[data-look=a] .pv-h,html[data-look=a] .pv-f{border:0}
+}
+
+/* ---- side chats (js/ui/sidechat.js headA, listA): a plain chat, as a chat app's thread view is. What was asked about is a quote with a
+   rule beside it, not a card; the list is rows of question, words asked about and time; the marks in the chat are a small chat sign, not
+   numbered badges (the person, 11281459d01a: "Should be like a real chat"). ---- */
+html[data-look=a] .sc-ha .sc-back{margin-left:-6px}
+html[data-look=a] .sc-qa{gap:4px;padding:2px 0 2px 12px;border-radius:0;background:none;box-shadow:inset 2px 0 0 var(--line-2);outline:0}
+html[data-look=a] .sc-qa .sc-q{color:var(--ink-2)}
+html[data-look=a] .sc-qa-f{display:flex;gap:var(--s3)}
+html[data-look=a] .sc-qa-f:empty{display:none}
+html[data-look=a] .sc-qa .sc-more{color:var(--ink-3);font-weight:var(--w-reg,400)}
+html[data-look=a] .sc-qa .sc-more:hover{color:var(--ink)}
+html[data-look=a] .sc-dots>i{background:var(--ink-3)}
+html[data-look=a] .sc-list{gap:var(--s2)}
+html[data-look=a] .sc-acts{gap:2px;margin-left:-8px}
+html[data-look=a] .sc-row-b{padding:8px 10px;margin-left:-10px;width:calc(100% + 20px)}
+html[data-look=a] .sc-row-a[data-wait]{color:var(--ink-2)}
+html[data-look=a] .sc-none{margin:0}
+html[data-look=a] .sc-pin{min-width:22px;width:22px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--surface);color:var(--ink-3);box-shadow:none}
+html[data-look=a] .sc-pin>.ic{width:14px;height:14px}
+html[data-look=a] .sc-pin:hover,html[data-look=a] .sc-pin[data-hot]{transform:none;color:var(--ink);border-color:var(--ink-3)}
+html[data-look=a] .sc-pin[data-on]{color:var(--accent-ink);border-color:var(--accent);box-shadow:none}
+html[data-look=a] .sc-pin[data-wait]::after{top:-3px;right:-3px;width:6px;height:6px}
+html[data-look=a] .cm-sc-n{min-width:0;padding:0;background:none;color:var(--ink-2);font-weight:var(--w-med)}
+
+/* the composer's row: only what this message needs. The To chip names who it goes to, without the "To" label or the "+" mark for a new
+   agent; Model and Effort show while they are set away from the default, or while the box is in use (pointer over it, or typing). */
+html[data-look=a] .cp-to .cp-hp,html[data-look=a] .cp-to[data-new] .av{display:none}
+/* the pickers say their value, not a label before it: "Opus 5.5", and "Effort" until one is set (as on a phone). Fewer words, and the row
+   fits a narrow window (the person, 112814511023: Model and Effort ran into Stop and send). The full name stays in each one's label. */
+html[data-look=a] .cp-fbtn>.cp-lab,html[data-look=a] .cp-model:not(.cp-effort)>.cp-lab{display:none}
+html[data-look=a] .cp-effort:not([data-picked]) .cp-ev{display:none}
+@media (hover:hover){
+  html[data-look=a] .cp-box:not(:hover,:focus-within) .cp-model:not([data-picked],[aria-expanded=true]){display:none}
+}
+
+/* ---- Chat's home: the same rules. What waits and the focus cards sit on a tone with no outline; the spend line ("Where the work went",
+   with its dollars and percentages) stays on Usage, where the money is read. ---- */
+html[data-look=a] .cm-needs{border:0;background:none;gap:4px}
+html[data-look=a] .cm-need{border:0;border-radius:var(--r-l);background:var(--sunken)}
+html[data-look=a] .cm-need+.cm-need,html[data-look=a] .cm-need-all{border-top:0}
+html[data-look=a] .btn.cm-need-a{border-color:transparent;background:var(--tint)}
+html[data-look=a] .cm-home>.wkb{display:none}
+html[data-look=a] .fc{border:0;background:var(--sunken)}
+html[data-look=a] .fc .chip{border:0}
+html[data-look=a] .fc-tl ol{border:0}
+html[data-look=a] .fc-rows{border:0}
+
+/* the list marks only what is live or needs a look: a row that replied or went quiet has no mark (its state word says it), a focus with
+   no status has no empty ring, and no counts beside the names */
+html[data-look=a] .cm-tl .cm-row-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){display:none}
+html[data-look=a] .cm-tl .tm-sec-st>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone])){display:none}
+html[data-look=a] .cm-tl .tm-sec-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){padding-left:0}
+html[data-look=a] .cm-head :is(.cm-st-main,.cm-title-sub)>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone])){display:none}
+html[data-look=a] .tm-sec-n{display:none}
+html[data-look=a] .cm-foci-h :is(.sec-n,.cm-foci-new>i){display:none}
+
+/* ---- Mail and Orders, in Chat's frame (views/mail.js, views/orders.js): the same rules. Rows and cards part by space and tone, not rules;
+   an open message and each order sit on the sidebar's tone; what is only about the page (held mail, times, the agent) stays quiet. ---- */
+html[data-look=a] .page:is([data-key=mail],[data-key=orders]) .ph{margin-bottom:var(--s4)}
+html[data-look=a] .page[data-key=mail] .list{border:0;display:grid;gap:2px}
+html[data-look=a] .page[data-key=mail] .lr{border:0}
+html[data-look=a] .page[data-key=mail] .lr-in{padding:var(--s3);margin:0 calc(-1 * var(--s3));border-radius:var(--r-l)}
+html[data-look=a] .page[data-key=mail] button.lr-in{width:calc(100% + 2 * var(--s3))}
+html[data-look=a] .page[data-key=mail] .lr-in:hover{background:var(--tint)}
+html[data-look=a] .page[data-key=mail] .lr-in[aria-expanded=true]{background:var(--sunken)}
+html[data-look=a] .page[data-key=mail] .lr-t .meta{color:var(--ink-3)}
+html[data-look=a] .page[data-key=mail] .lr-x{color:var(--ink-3)}
+html[data-look=a] .page[data-key=mail] .lr-in[aria-expanded=true] .lr-x{margin-top:var(--s2);color:var(--ink);font-size:var(--fs-body)}
+html[data-look=a] .page[data-key=mail] .lr-in[aria-expanded=true] .lr-x>div{display:grid;gap:var(--s3)}
+html[data-look=a] .page[data-key=mail] .lr-x p{margin:0}
+html[data-look=a] .page[data-key=mail] .lr-x .meta{color:var(--ink-3)}
+html[data-look=a] .mail-att{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin:0;padding:0;list-style:none;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .mail-att span{margin-left:6px;color:var(--ink-3)}
+html[data-look=a] .mail-held{margin:var(--s4) 0 0;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .page[data-key=orders] .blk{border:0;padding:var(--s4) var(--s5);border-radius:var(--r-xl);background:var(--sunken)}
+html[data-look=a] .page[data-key=orders] .stack{gap:var(--s3)}
+html[data-look=a] .page[data-key=orders] .order-items{padding:0;list-style:none}
+html[data-look=a] .page[data-key=orders] .order-meta{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .page[data-key=orders] .order-meta a{color:inherit}
+html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:var(--s3)}
+
+/* the phone keeps its own top bar and tab bar, which already carry the wordmark, New chat, what waits and every page */
+@media (max-width:700px){
+  html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
+}
+
+/* Modules (js/views/modules.js): three plain lists with room between them; the "All connectors" / "Add a module" doors are quiet words, not underlined links; an empty list is one muted line, not a dashed box. */
+html[data-look=a] .mods .sec { margin-top: 28px; }
+html[data-look=a] .mods .sec:first-of-type { margin-top: 12px; }
+html[data-look=a] .mods .sec-h { padding-bottom: 6px; }
+html[data-look=a] .mods .sec-t { font-size: 13px; font-weight: 500; color: var(--ink-3); letter-spacing: 0; }
+html[data-look=a] .mods-all { font-size: 13px; color: var(--ink-3); text-decoration: none; }
+html[data-look=a] .mods-all:hover { color: var(--ink); }
+html[data-look=a] .mods .empty { border: 0; background: none; padding: 10px 0; text-align: left; font-size: 13px; color: var(--ink-3); }
+
+/* Tracks (js/ui/tracks.js): on a focus page, each active conversation is one row: its title, a lane of the last two weeks with a short
+   vertical mark per result (dark: new since you looked; grey: before; warning colour: stopped on you or blocked), and where it stands. */
+html[data-look=a] .tk-list{margin-top:var(--s2)}
+html[data-look=a] .tk-axis,html[data-look=a] .tk{display:grid;grid-template-columns:minmax(10rem,1.1fr) minmax(9rem,1fr) minmax(10rem,1.2fr);gap:var(--s4);align-items:center}
+html[data-look=a] .tk-axis{margin:0 0 2px;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .tk-axis span{grid-column:2;grid-row:1}
+html[data-look=a] .tk-axis span:last-child{justify-self:end}
+html[data-look=a] .tk-ul{list-style:none;margin:0;padding:0}
+html[data-look=a] .tk{padding:var(--s2) 0;border-top:1px solid var(--line)}
+html[data-look=a] .tk-t{display:flex;align-items:baseline;gap:var(--s2);min-width:0;color:var(--ink);text-decoration:none}
+html[data-look=a] .tk-t b{font-weight:500;min-width:0}
+html[data-look=a] .tk-t .t{flex:none;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .tk-t:hover b{text-decoration:underline}
+html[data-look=a] .tk-lane{position:relative;display:block;height:20px;border-bottom:1px solid var(--line)}
+html[data-look=a] a.tk-lane:hover{border-bottom-color:var(--ink-3)}
+html[data-look=a] .tk-m{position:absolute;bottom:0;width:2px;height:12px;margin-left:-1px;background:var(--ink-3);opacity:.5}
+html[data-look=a] .tk-m[data-new]{background:var(--ink);opacity:1}
+html[data-look=a] .tk-m:is([data-kind=person],[data-kind=blocked]){background:var(--bad);opacity:.6}
+html[data-look=a] .tk-m:is([data-kind=person],[data-kind=blocked])[data-new]{opacity:1}
+html[data-look=a] .tk-look{position:absolute;top:0;bottom:0;border-left:1px dashed var(--ink-3)}
+html[data-look=a] .tk-s{display:grid;min-width:0;font-size:var(--fs-small)}
+html[data-look=a] .tk-w{display:flex;align-items:center;gap:var(--s2);color:var(--ink)}
+html[data-look=a] .tk-x{color:var(--ink-3)}
+@media (max-width:900px){
+  html[data-look=a] .tk{grid-template-columns:1fr;gap:var(--s1)}
+  html[data-look=a] .tk-axis{display:none}
+  /* Touch: the title and a lane with results are each a 44px target; a lane with none says nothing here, so it goes. */
+  html[data-look=a] .tk-t{min-height:44px;align-items:center}
+  html[data-look=a] a.tk-lane{height:44px}
+  html[data-look=a] .tk-lane[data-empty]{display:none}
+}

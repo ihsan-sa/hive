@@ -48,7 +48,7 @@ def sig_nonce():
     try: s = json.loads(os.environ.get("HIVE_POST_SIG") or "null")
     except ValueError: return None
     n = s.get("nonce") if isinstance(s, dict) else None
-    return n if isinstance(n, str) and re.fullmatch(r"[0-9a-f]{8,64}", n) else None
+    return n if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", n) else None
 
 def sent_before(nonce, tail=1 << 21):
     """Id of the person's post in the board's last 2 MB that carries this signature nonce, or None. The same signed message sent twice
@@ -2005,7 +2005,7 @@ def cmd_help(a):
     hits = [x for x in topics if x.startswith(t)]
     if len(hits) != 1: sys.exit(f"hive help: no single topic {a.topic!r}; topics: {', '.join(topics)}")
     print((d / (hits[0] + ".md")).read_text().split("\n", 1)[1].strip())
-sp.add_parser("mcp", help="hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. The page: hive mcp guide (core/mcptool.py)")
+sp.add_parser("mcp", help="hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. Asked for a tool, skill or own tool that any new chat can use: connect it this way, not with a memory note. The sentence you give the person must be one you ran word for word in a new chat, copied from that test with nothing added such as \"say which tool\"; if you did not run it, say so. The page: hive mcp guide (core/mcptool.py)")
 p = sp.add_parser("help", help="hive help [TOPIC]: the on-demand parts of the orientation (board, agents, hive, core, h4, find): run with no topic for the list")
 p.add_argument("topic", nargs="?"); p.set_defaults(f=cmd_help)
 a = ap.parse_args(); a.f(a)

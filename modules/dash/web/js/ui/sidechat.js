@@ -18,6 +18,8 @@ import { openPreview, closePreview, previewKey, fullBtn } from "./preview.js";
 import { textOf, selected, askQuote } from "../rich/ask.js";
 
 const app = () => !!(S.app && S.app.app);
+// Look A (looka.js) draws the panel as a plain chat: no numbered badges, no help blocks (the person, 11281459d01a: "Should be like a real chat").
+const LA = () => document.documentElement.dataset.look === "a";
 const hashThread = () => { const m = /^#comms\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
 /** The main conversation on screen, if side chats can be opened from it here. */
 export const here = () => { const th = hashThread(); return th && app() && can("post") && !btwParent(th) ? th : null; };
@@ -264,6 +266,7 @@ function watchDrafts(th) {
 
 function headOf(it, kids) {
   const th = it.chat, i = kids.indexOf(th), f = i >= 0 ? firstOf(th) : null, a = th === "new" ? it.anchor : i >= 0 ? anchorOf(th) : null;
+  if (LA()) return headA(it, th, i, f && f.kind ? f : a, f);
   const title = th === "list" ? tr("Side chats") : th === "new" ? tr("New side chat") : f && f.q ? short(f.q.split("\n")[0], 80) : tr("Side chat");
   const fa = f && f.kind ? f : a;
   const about = fa && fa.kind ? `${HEADS[fa.kind] === "About" ? "About" : HEADS[fa.kind]} ${fa.who === "your" || fa.who === "the person" ? "your message" : said(fa.who)}` : th === "list" ? "" : "About the whole conversation";
@@ -277,6 +280,19 @@ function headOf(it, kids) {
       button("Previous side chat", () => cur.api.go(-1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
       h("span", { class: "meta" }, `${at + 1} / ${n}`),
       button("Next side chat", () => cur.api.go(1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
+    h("span", { class: "pv-tools" },
+      i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
+      fullBtn(),
+      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+}
+
+// Look A's head, as a chat app's thread view: back to the list, what was asked, whose message it is about, and the panel's tools.
+function headA(it, th, i, fa, f) {
+  const title = th === "list" ? tr("Side chats") : th === "new" ? tr("New side chat") : f && f.q ? short(f.q.split("\n")[0], 80) : tr("Side chat");
+  const meta = th === "list" ? "" : fa && fa.kind ? "On " + said(fa.who === "the person" ? "your" : fa.who) : "On the whole conversation";
+  return h("div", { class: "pv-t sc-ha" },
+    th === "list" ? null : button("All side chats", () => openSideList(it.main), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev sc-back" }),
+    h("div", { class: "pv-n" }, h("span", { class: "pv-fn", title }, title), meta ? h("span", { class: "meta" }, meta) : null),
     h("span", { class: "pv-tools" },
       i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
       fullBtn(),
@@ -303,7 +319,14 @@ function chatOf(it, posts, ds) {
     box.replaceChildren(wrap);
   }
   const [top, log, after] = wrap.children;
-  morph(top, h("div", { class: "sc-top" },
+  const show = postId ? () => showInChat(th === "new" ? null : th, postId, a) : null, more = () => { OPENQ.has(th) ? OPENQ.delete(th) : OPENQ.add(th); draw(); };
+  if (LA()) morph(top, h("div", { class: "sc-top" },
+    quote ? h("section", { class: "sc-about sc-qa", "data-kind": kind, "data-key": "about", "data-open": OPENQ.has(th) ? "" : null },
+      h("blockquote", { class: "sc-q" }, kind === "msg" ? short(quote.replace(/\s+/g, " "), OPENQ.has(th) ? 600 : 200) : quote),
+      h("div", { class: "sc-qa-f" },
+        long ? h("button", { type: "button", class: "sc-more", onclick: more }, OPENQ.has(th) ? "Show less" : "Show all") : null,
+        show ? h("button", { type: "button", class: "sc-more sc-show", onclick: show }, "Show in chat") : null)) : null));
+  else morph(top, h("div", { class: "sc-top" },
     kind ? h("section", { class: "sc-about", "data-kind": kind, "data-key": "about", "data-open": OPENQ.has(th) ? "" : null },
       h("div", { class: "sc-about-h" },
         icon(kind === "box" ? "marquee" : kind === "msg" ? "chat" : "pin"),
@@ -316,7 +339,7 @@ function chatOf(it, posts, ds) {
   const last = posts.at(-1), waiting = !ds.length && ((last && last.from === "person") || pend.some(x => x.state !== "failed"));
   morph(after, h("div", { class: "sc-after" },
     waiting ? h("p", { class: "sc-wait meta", "data-key": "wait" }, h("span", { class: "sc-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Thinking…") : null,
-    !posts.length && !pend.length ? h("div", { class: "sc-empty", "data-key": "empty" },
+    !posts.length && !pend.length && !LA() ? h("div", { class: "sc-empty", "data-key": "empty" },
       h("p", null, kind ? "Ask anything about this part of the conversation." : "Ask anything about this conversation."),
       h("p", { class: "meta" }, "A helper reads the conversation and answers here, so the main chat isn't interrupted. You can keep asking follow-ups.")) : null));
 }
@@ -362,6 +385,7 @@ function logOf(log, th, posts, f, pend, ds) {
 // The list of side chats: one row each, with New side chat and Draw a box above.
 function listOf(it, kids) {
   const main = it.main;
+  if (LA()) return listA(main, kids);
   return h("div", { class: "sc sc-list" },
     h("div", { class: "sc-acts", "data-key": "acts" },
       button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s" }),
@@ -382,6 +406,23 @@ function listOf(it, kids) {
         h("li", null, "Right-click a message and choose Draw a box, to box a table, a formula or part of a picture."),
         h("li", null, "Or start a side chat about the conversation as a whole.")),
       h("p", { class: "meta" }, "A helper answers in the side panel. The main conversation and its agent aren't interrupted, and what you asked about stays marked in the chat.")));
+}
+
+// Look A's list: rows as a chat list has them, the latest first; the words asked about in grey under each question.
+const lastT = t => { const d = S.threads.get(t), l = d && d.posts.at(-1); return (l && l.t) || firstT(t); };
+function listA(main, kids) {
+  return h("div", { class: "sc sc-list" },
+    h("div", { class: "sc-acts", "data-key": "acts" },
+      button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s", kind: "quiet" }),
+      button("Draw a box", () => { if (innerWidth < 700) closePreview(); startBox(main); }, { icon: "marquee", size: "s", kind: "quiet" })),
+    kids.length ? h("ul", { class: "sc-rows", "data-key": "rows" }, [...kids].sort((a, b) => lastT(b) - lastT(a)).map(t => {
+      const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1), waiting = last && last.from === "person";
+      return h("li", { "data-key": t }, h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
+        h("span", { class: "sc-row-t" },
+          h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
+          f.quote ? h("span", { class: "sc-row-s meta" }, short(f.quote.replace(/\s+/g, " "), 90)) : null),
+        h("span", { class: "meta sc-row-a", "data-wait": waiting ? "" : null }, waiting ? "Thinking…" : last ? ago(last.t) : "")));
+    })) : h("p", { class: "meta sc-none", "data-key": "how" }, "Select words in a message, or right-click one, to ask about it here."));
 }
 
 // Show in chat: scroll the conversation to the mark and make it blink.
@@ -441,9 +482,9 @@ function drawMarks() {
     const taken = used.get(art) || []; used.set(art, taken);
     while (taken.some(v => Math.abs(v - y) < 26)) y += 26;
     taken.push(y);
-    const f = firstOf(th), label = f && f.q ? `Side chat ${num}: ${short(f.q, 80)}` : `Side chat ${num}`;
+    const f = firstOf(th), n = LA() ? "" : " " + num, label = f && f.q ? `Side chat${n}: ${short(f.q, 80)}` : `Side chat${n}`;
     out.push(h("button", { type: "button", class: "sc-pin", "data-k": "pin:" + th, "data-th": th, "data-on": on, "data-flash": fl, "data-wait": waitingIn(th) ? "" : null, title: label, "aria-label": label,
-      style: `left:${ar.right - br.left - 13}px;top:${y - br.top - 2}px`, onclick: () => openSideChat(th, { main }) }, String(num)));
+      style: `left:${ar.right - br.left - 13}px;top:${y - br.top - 2}px`, onclick: () => openSideChat(th, { main }) }, LA() ? icon("chat") : String(num)));
   };
   kids.forEach((th, k) => { const a = anchorOf(th); if (a && a.post) add(th, k + 1, a); });
   if (open === "new" && cur && cur.it.chat === "new" && cur.it.anchor) add("new", "+", cur.it.anchor);
@@ -455,7 +496,7 @@ function drawMarks() {
     keep.add(o);
     for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
     for (const { name } of [...o.attributes]) if (name !== "data-hot" && !n.hasAttribute(name)) o.removeAttribute(name);
-    if (o.textContent !== n.textContent) o.textContent = n.textContent;
+    if (o.textContent !== n.textContent || o.childElementCount !== n.childElementCount) o.replaceChildren(...n.childNodes);
   }
   for (const el of had.values()) if (!keep.has(el)) el.remove();
 }
@@ -527,7 +568,7 @@ function openMenu(x, y, art, p) {
     item("Draw a box to ask…", "marquee", () => startBox(main)),
     item("New side chat", "plus", () => newSideChat(main, null)),
     onThis.length ? [h("hr"), h("p", { class: "meta sc-mh" }, "On this message"),
-      onThis.map(([t, k]) => { const f = firstOf(t); return item(short((f && f.q) || "Side chat", 46), "pin", () => openSideChat(t, { main }), String(k)); })] : null,
+      onThis.map(([t, k]) => { const f = firstOf(t); return item(short((f && f.q) || "Side chat", 46), LA() ? "chat" : "pin", () => openSideChat(t, { main }), LA() ? null : String(k)); })] : null,
     kids.length ? item(`All side chats (${kids.length})`, "bands", () => openSideList(main)) : null,
     h("p", { class: "meta sc-mfoot" }, "Shift + right-click: the browser's menu"));
   document.body.append(menu);

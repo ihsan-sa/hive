@@ -963,6 +963,8 @@ def threads_posted(name, thread, since, posts):
         if th and th not in out and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since: out.append(th)
     return out[:20]
 
+EARLIER_S = 6 * 3600   # how far before a run's start its file-and-title ask looks: a run that dies on a usage limit gets no Stop (aabe2, 11-28)
+
 def summary_nudges(name, thread, since, posts, st=None):
     """The summary reminders for a run: one per focus, over every thread it posted a result in, as the file ask does (rsi-lab-pickups: a keeper or a lab run posting its result in another focus's thread left that card stale)."""
     st, out, seen = (state() if st is None else st), [], set()
@@ -997,13 +999,19 @@ def _new_run_since(name, at):
         return ts(r.get("at")) > at and run_live(r)
     except (OSError, ValueError, KeyError, TypeError, AttributeError): return False
 
-def file_nudge(name, thread, since, posts=None, st=None):
+def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
     """For the inbox hook: one line, once per conversation ever, when `name` posted in `thread` since `since` and the thread is in no
     focus (nobody ever tagged it, so the person has not put it in Misc on purpose) or still has its board id for a title. The agent
     that worked in it files it and names it at its own hand-off: no hourly tidy pass (the person, 2026-11-08, post 1108153548ec,
-    time invariance). Asks are recorded in FILE_ASKED so the audit pass can see who was asked and did not. None otherwise."""
+    time invariance). Asks are recorded in FILE_ASKED so the audit pass can see who was asked and did not. None otherwise.
+    run_since: when since reaches back before this run, a thread `name` posted in only before run_since is asked about only if
+    `name` was never asked about it."""
     st = state() if st is None else st; posts = board_posts() if posts is None else posts
     if not any(p.get("thread") == thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since for p in posts): return None
+    if run_since is not None and not any(p.get("thread") == thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= run_since for p in posts):
+        try:
+            if any(r.get("thread") == thread and r.get("name") == name for r in map(json.loads, filter(str.strip, FILE_ASKED.read_text().splitlines()))): return None
+        except (OSError, ValueError): pass
     try:
         # asked within the hour, this agent or one still in the run it was asked in (it may yet act). One whose run is over did not
         # act, so the next agent to stop is asked: 11-23, a79ca was asked at 19:20 for its helpers' threads, stopped at 19:35, and

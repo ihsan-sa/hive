@@ -231,6 +231,10 @@ class _Forms(html.parser.HTMLParser):
         if tag == "form": self.cur = None
 
 
+SITE_SEARCH_PATH = re.compile(r"/search(?:[/._-]|$)", re.I)   # a search page's own box asks the whole site
+SITE_SEARCH_FORM_ID = re.compile(r"(?:google_cse\w*|search_(?:block_|api_page_)?form\w*|search_api\w*)$", re.I)   # Drupal's site-search form ids
+
+
 def directory_form(url):
     """(action URL, the text field's name, [(hidden name, value)]) of the search form a staff directory keeps for itself, or None. The form asks by GET for the page's own address (not the site's /search), and has one text field; its hidden fields go with every query, its drop-downs are left at all. Madison College's directory prints no one until it is asked: `/about/directory?name_title=career` lists its Director, Career & Employment Services, and Houston CC's profile listing wants `?keywords=workforce&showall=1` (fnwords157, 6z12x)."""
     r = net.get(url)
@@ -244,6 +248,7 @@ def directory_form(url):
         act = urllib.parse.urljoin(base, action or base)
         a = urllib.parse.urlsplit(act)
         if method != "get" or (a.hostname or "").lower() != (here.hostname or "").lower() or a.path.rstrip("/") != here.path.rstrip("/"): continue
+        if SITE_SEARCH_PATH.search(a.path) or any(n.lower() in ("cx", "cof") or (n == "form_id" and SITE_SEARCH_FORM_ID.match(v)) for t, ty, n, v in fields): continue   # a site-search box, not a directory: Germanna's /faculty-staff keeps a Google custom search box (hidden cx, google_cse_search_box_form) that asks for the page's own address, and fnwords157's 6z12y reload asked it for 'career' and 'workforce' (6z12za)
         text = [n for t, ty, n, v in fields if t in ("input", "textarea") and ty in ("text", "search", "textarea") and n]
         if len(text) != 1: continue
         hidden = [(n, v) for t, ty, n, v in fields if t == "input" and ty == "hidden" and n]

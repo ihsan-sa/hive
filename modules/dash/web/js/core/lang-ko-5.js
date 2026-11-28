@@ -287,8 +287,6 @@ export default {
   "its model": "해당 모델",
   "Model:": "모델:",
   "Effort:": "추론 강도:",
-  "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again.":
-    "시크릿을 저장하려면 전체 모드가 필요하며, 전체 모드는 앱을 30분간 사용하지 않으면 종료됩니다. 상단의 「제한 · 전체 모드로 로그인」을 누른 다음 자물쇠를 다시 누르세요.",
   "The microphone needs https, or this computer": "마이크는 https 또는 이 컴퓨터에서만 사용할 수 있습니다",
   "Add to the message": "메시지에 추가",
   "Your words go in the box to edit": "음성이 입력란에 들어가 수정할 수 있습니다",

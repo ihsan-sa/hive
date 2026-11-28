@@ -78,7 +78,7 @@ export async function post(path, body, o) {
   return j;
 }
 /** The words a form shows beside itself when full mode ended while it was open. */
-export const FULL_ENDED = "Full mode ended (it ends after 30 minutes without use), so this wasn't saved. What you typed is still here: press \"Limited · sign in for full\" at the top, sign in with Google, then save again.";
+export const FULL_ENDED = "Full mode ended (it ends with your sign-in), so this wasn't saved. What you typed is still here: press \"Limited · sign in for full\" at the top, sign in with Google, then save again.";
 export const fullEnded = e => !!(e && e.fullEnded);
 // The request never reached the Hive (offline, or the dashboard down): a form keeps what was typed and the next save tries again.
 export const unreached = e => !!(e && e.unreached);

@@ -2048,6 +2048,16 @@ def cut_orientation(name, text, path=None):
         return (out, ",".join(cut)) if HARD.search(out)[0] == HARD.search(text)[0] else (text, "skip")
     except Exception: return text, "skip"
 
+def near_note(name, thread, ended=None):
+    """A sleeper's wake: other agents, in other threads, that changed files it changed in the last day (overlap.near), or ""."""
+    try:
+        import overlap
+        try: since = epoch(ended) if ended else None
+        except (TypeError, ValueError): since = None
+        return overlap.near(name, thread, since)
+    except Exception as e:
+        log(event="near_note_failed", name=name, error=str(e)[:200]); return ""
+
 def neighbours_note(name, posts):
     """Live threads that share uncommon words with the posts being handed over (neighbours.py, hive-meta moving.md P3): up to 3 lines, or
     nothing. Only on a fresh start: a mid-run delivery and a resume already have their work. Never holds up or fails a start."""
@@ -2500,7 +2510,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                   # posted a wait, or answered a different question (a732a, a81d2, a87dc), or said done without checking (a38af).
                   "Do what that post asks first, in its thread, before your own rung or wait: answer its question, or do its work, "
                   "or say plainly why you can't. Check before you say something is done."
-                  + reply_back_note(name, posts) + first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts))
+                  + reply_back_note(name, posts) + first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
+                  + near_note(name, first.get("thread", first["id"]), slept.get("ended")))
     elif resume and woken and any(p.get("supersede") for p in woken["posts"]):
         sup = [p for p in woken["posts"] if p.get("supersede")]; other = [p for p in woken["posts"] if not p.get("supersede")]
         new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}" for p in sup)
@@ -3371,6 +3382,7 @@ def main():
                 note_seen(p)
                 if p.get("from") == "person": st["person_at"] = max(st.get("person_at", 0), epoch(p.get("at", "")) or 0)   # floor_ask_away_h: away = 3 h+ since this, as in rsi-lab roots.py
                 guarded("note_post", p, is_stop(p))
+                if (said := guarded("hive_pause", p)): thread_note(p.get("thread") or p.get("id"), said)  # a usage pause in one thread pauses every tier (friction D20)
                 if is_stop(p):
                     for hn in [hn for hn, hps in st.get("held", {}).items() if hn[:1] in SPAWN.values() and hps and hps[0].get("thread") == p.get("thread")]: st["held"].pop(hn)
                 if is_stop(p) and (gone := drop_spawns(st, p.get("thread"))):

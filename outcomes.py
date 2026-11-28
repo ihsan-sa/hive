@@ -631,6 +631,8 @@ def cmd_grade(a):
                 got = [d[r["key"]] for d in draws if r["key"] in d]
                 if not got: continue
                 g = settled(got)
+                # "cost" is this grade's share of the grader's model call, not the run's spend (a4f6b 11-28: summing it read $14 for 3 days
+                # against $2568 of run spend; per-run spend is in projects/improve-survey/grade_spend.py)
                 append(LEDGER, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
                                 "draws": [x["grade"] for x in got]}); graded += 1
                 try: drafts += bool(write_draft(g, r, mine))

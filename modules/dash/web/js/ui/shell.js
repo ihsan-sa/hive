@@ -87,11 +87,19 @@ const goPill = (to, say, attrs, ...kids) => h("span", { ...attrs, class: "top-pi
 /** Voice call with the Hive from any page: the same call as the composer's phone button, with nobody picked, so the Hive answers and can put you through. */
 const callBtn = () => phoneReady() && can("post") ? button("Call the Hive", () => { if (!inCall()) startCall({ to: null }); },
   { kind: "icon", size: "s", icon: "phone", cls: "top-call", title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something." }) : null;
+/** What's left on the accounts in use now, for the top bar's pill and look A's sidebar foot; null before usage is known. */
+export function usageLeft() {
+  const all = logins(), tot = totalUse(all), act = activeUse(S.usage || { logins: all });
+  if (!act) return null;
+  const left = Math.max(0, 100 - Math.round(act.pct)), left5 = act.five ? Math.max(0, 100 - Math.round(act.five.pct)) : null;
+  const names = act.ls.map(l => l.name + (l.plan ? " " + l.plan : "")).join(", ");
+  const ro = runOut(S.usage || { logins: all }), out = ro && ro.at != null ? ro.at : null;
+  const title = `Left on the accounts in use now (${names}): ${left}% of this week` + (left5 != null ? `, ${left5}% of the 5-hour window` : "") + (out != null ? `. At ${ro.how === "week" ? "this week's average" : "the last 6 hours'"} pace it runs out in about ${dur(out)}, ${clock(now() + out)}` : ro && ro.lasts ? ". At this pace it lasts until the week resets" : "") + (tot ? `. All accounts together: ${Math.max(0, 100 - Math.round(tot.pct))}% left` : "") + ". Open Usage";
+  return { left, left5, out, title, low: left <= 10 || (left5 != null && left5 <= 10) };
+}
+export { ring as usageRing };
 function appBits() {
-  const n = S.running.size, all = logins(), stop = hiveStopped(), tot = totalUse(all), act = activeUse(S.usage || { logins: all });
-  const left = act && Math.max(0, 100 - Math.round(act.pct)), left5 = act && act.five && Math.max(0, 100 - Math.round(act.five.pct));
-  const names = act && act.ls.map(l => l.name + (l.plan ? " " + l.plan : "")).join(", ");
-  const ro = act && runOut(S.usage || { logins: all }), out = ro && ro.at != null ? ro.at : null;
+  const n = S.running.size, stop = hiveStopped(), u = usageLeft();
   return [
     callBtn(),
     stop ? goPill(stop.why === "off" ? "settings" : "usage", stop.why === "off" ? "Settings" : "Usage", { "data-tone": "bad", title: stop.why === "off" ? "The Hive isn't running" : stop.own ? "Every account is past its usage line: agents wait, your own messages still start one" : "Every account is past its usage line" }, statusDot("limited"), stop.why === "off" ? "Not running" : "Stopped")
@@ -99,9 +107,8 @@ function appBits() {
       : (hn => goPill("now", "Agents: what each is doing", { title: "agents running now" + (hn ? ", and the helpers they started inside their runs" : "") + ": open Agents", "data-tone": n ? "good" : null }, statusDot("working", { live: n > 0 }),
         h("span", null, n ? [h("b", null, String(n)), n === 1 ? " agent" : " agents", h("span", { class: "sa-wk" }, " working")] : "No agents working", helperCount(hn))))(liveHelpers().filter(r => r.agent).length),
     // What's left on the accounts the hive can run on now (the person, 2026-11-04), weighted by plan; and the 5-hour window when one is open.
-    act ? goPill("usage", "Usage", { title: `Left on the accounts in use now (${names}): ${left}% of this week` + (act.five ? `, ${left5}% of the 5-hour window` : "") + (out != null ? `. At ${ro.how === "week" ? "this week's average" : "the last 6 hours'"} pace it runs out in about ${dur(out)}, ${clock(now() + out)}` : ro && ro.lasts ? ". At this pace it lasts until the week resets" : "") + (tot ? `. All accounts together: ${Math.max(0, 100 - Math.round(tot.pct))}% left` : "") + ". Open Usage",
-        "data-tone": left <= 10 || (left5 != null && left5 <= 10) ? "bad" : null },
-      ring(left), left + "% left", act.five ? h("span", { class: "top-pill-5" }, ` · 5h ${left5}%`) : null, out != null ? h("span", { class: "top-pill-5" }, ` · out in ${dur(out)}`) : null) : null,
+    u ? goPill("usage", "Usage", { title: u.title, "data-tone": u.low ? "bad" : null },
+      ring(u.left), u.left + "% left", u.left5 != null ? h("span", { class: "top-pill-5" }, ` · 5h ${u.left5}%`) : null, u.out != null ? h("span", { class: "top-pill-5" }, ` · out in ${dur(u.out)}`) : null) : null,
   ];
 }
 /** Developer: one mark per login, height = weekly use, red at or past its stop line. */
@@ -192,7 +199,7 @@ function modeBadge(mode) {
       m <= 10 ? `full, ${m} min left` : "full");
   }
   if (mode === "expired") return h("a", { class: "top-route", "data-mode": "limited", href: "/cdn-cgi/access/logout", onclick: signInAgain,
-    title: `Limited: full mode ended after 30 minutes without use, so commands, settings and logins are hidden. Click to sign in with Google and get full back. ${caps}` }, "Limited · sign in for full");
+    title: `Limited: full mode ended with your sign-in, so commands, settings and logins are hidden. Click to sign in with Google and get full back. ${caps}` }, "Limited · sign in for full");
   if (mode) return h("span", { class: "top-route", "data-mode": "limited", title: `Your sign-in is limited: you can read, post and stop agents. ${caps}` }, "Limited");
   return h("span", { class: "top-route", title: caps }, can("post") ? "outside access" : "read-only");
 }

@@ -196,7 +196,10 @@ ln -sf /etc/systemd/system/hive-no-windows.service /etc/systemd/system/multi-use
   # To a file first, because a failed curl piped into sh looks like success. HIVE_INSIDE keeps the Linux installer from printing an ending of its own.
   # HIVE_REPORT=1 (or 0) set in PowerShell says yes (or no) to sending a failure to the Hive's makers, as on Linux. If it stops on Windows or a Mac before Linux starts, only the step and the error go, with no log.
   $report = if ($env:HIVE_REPORT -in '0', '1') { "HIVE_REPORT=$($env:HIVE_REPORT) " } else { '' }
-  $getIt = 'f=$(mktemp) && curl -fsSL ' + $site + '/install.sh -o "$f" && ' + $report + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
+  # The desktop app's public key (signed from the start, step 2), for root in the Hive system to pin. It goes into a shell line, so only
+  # a 65-byte key in base64url (letters, digits, - and _) is passed; anything else is dropped.
+  $appKey = if ("$env:HIVE_APP_KEY" -cmatch '\A[A-Za-z0-9_-]{87}\z') { "HIVE_APP_KEY=$($env:HIVE_APP_KEY) " } else { '' }
+  $getIt = 'f=$(mktemp) && curl -fsSL ' + $site + '/install.sh -o "$f" && ' + $report + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
   $c = Invoke-InHive $getIt
   if ($c -eq 0) { Stage $null }
   if ($c -ne 0) { $ui.code = $c; Fail "The install inside the Hive system failed; the lines below say why. Fix that and run this again.$halfway"; return }

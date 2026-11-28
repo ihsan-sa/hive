@@ -271,7 +271,6 @@ export default {
   "Too many repeated shapes.": "Demasiadas formas repetidas.",
   "Takes you to the Google sign-in to get full access back.": "Te lleva al inicio de sesión de Google para recuperar el acceso completo.",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "Tu sesión es limitada, así que ves qué herramientas usó este agente, no sus comandos ni lo que dijo.",
-  "Commands and what this agent said are hidden: full mode ends after 30 minutes without using the app. Sign in again to see them.": "Los comandos y lo que dijo este agente están ocultos: el modo completo termina tras 30 minutos sin usar la app. Vuelve a iniciar sesión para verlos.",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "la imagen es demasiado grande. Marca Enviar solo la parte recuadrada, o deja fuera la imagen.",
   "the picture couldn't be made": "no se pudo hacer la imagen",
   "Removing": "Quitando",

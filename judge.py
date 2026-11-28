@@ -57,6 +57,15 @@ def asked_since(posts, name, since):
     at = re.compile(rf"(?<![\w`])@{re.escape(name)}(?![\w-])", re.I)
     return next((p for p in posts if (C.epoch(p.get("at")) or 0) > since and str(p.get("from", "")).lower() != name and at.search(str(p.get("text", "")))), None)
 
+def named_next(posts, name, since):
+    """Each other agent's latest closing line in this conversation, when it is a `Next:` posted in the 6 h before `since`: that step is theirs (11-27: part 1 of a run, named by one agent, was handed to another 80 min later)."""
+    last = {}
+    for p in posts:
+        who, t = str(p.get("from", "")).lower(), C.epoch(p.get("at")) or 0
+        m = re.findall(r"^(Next|Done|Blocked|Waiting|Told to stop|Needs the person):[ \t]*(.*)$", str(p.get("text", "")), re.M)
+        if who and who != name and m and since - 6 * 3600 <= t <= since: last[who] = (m, p)
+    return [{"from": w, "at": str(p.get("at", ""))[:16], "text": trim(x, 400)} for w, (m, p) in last.items() for k, x in m if k == "Next"][-3:]
+
 def now(): return dt.datetime.now(dt.timezone.utc)
 def day_of(ts): return dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")   # the host's day, the clock post ids (and so rung ticks) are written in
 
@@ -193,7 +202,7 @@ def rung_lines(row, path_text=None):
     out = []
     for r in lad["rungs"]:
         if r["state"] == "x": continue
-        tag = "blocked" if r["state"] == "!" else "ready" if id(r) in ready else "no check written" if not r["checked"] else f"not before {r['after']}" if r["after"] else "ready"
+        tag = "blocked" if r["state"] == "!" else "gate shut: not work yet" if r.get("waiting") else "ready" if id(r) in ready else "no check written" if not r["checked"] else f"not before {r['after']}" if r["after"] else "ready"
         out.append((tag != "ready", f"- [{tag}] {trim(r['text'], 420)}"))
     return [l for _, l in sorted(out, key=lambda x: x[0])]
 
@@ -243,6 +252,7 @@ def build_case(r, rows, posts, statuses, unit=None, is_own=False, title=None, en
     wake = next((p for p in posts if p.get("id") == r.get("post")), None)
     bar = [s for s in statuses if s.get("thread") == thread and isinstance(s.get("at"), (int, float)) and s["at"] <= end][-1:]
     others = [p for p in posts if (C.epoch(p.get("at")) or 0) >= since and p not in own and p is not wake][-4:]
+    theirs = named_next(posts, name, C.epoch(r.get("at", "")) or end)
     title = title_of(thread, posts) if title is None else title
     return {"now": utc(end) + f" ({host_now(end)})", "name": name, "thread": thread, "title": title, "unit": unit, "own": is_own,
             "started": str(r.get("at", ""))[:16], "minutes": round((end - since) / 60), "model": r.get("model"), "goal": goal,
@@ -250,7 +260,7 @@ def build_case(r, rows, posts, statuses, unit=None, is_own=False, title=None, en
             "own_posts": [{"id": p.get("id"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 3200 if p in own[-2:] else 900)} for p in own[-3:]], "n_own": len(own),
             "others": [{"from": p.get("from"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 500)} for p in others],
             "bar": trim(bar[0].get("text"), 700) if bar else "", "asks": open_asks(thread) if extras else [], "reminders": reminders(name, thread, end) if extras else [],
-            "post": own[-1].get("id"), "since": C.epoch(own[-1].get("at")) or 0,
+            "theirs": theirs, "post": own[-1].get("id"), "since": C.epoch(own[-1].get("at")) or 0,
             "away": [{"thread": p.get("thread") or p.get("id"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 600)} for p in away if (C.epoch(p.get("at")) or 0) <= end][-3:]}
 
 RULES = """You are the stop judge of a hive of AI agents that work on long-running goals. An agent's run has just ended: the agent chose to stop. Decide, from the evidence below, whether the work it was on is finished. The agent does not get the last word on its own stop, so treat its closing line ("Done:", "Waiting:") as a claim to check, not as the answer.
@@ -266,7 +276,7 @@ Answer with one JSON object and nothing else:
 Rules, in order of weight:
 1. Makework is worse than a stop. Answer continue only when you can point at the step in the evidence: a rung marked [ready], something the run itself wrote that it would do next or left undone ("next", "left", "remaining", "not yet", "will"), or a part of what the waking post asked for that no post shows delivered (a post the run made in another conversation counts as delivered there). More checking of work whose check passed, re-reading, summaries and status updates are not steps, and neither is stopping, leaving work to another agent or doing nothing: if that is all the step would say, answer done. If you cannot point at one, answer done.
 2. The person's steps stay the person's. Never name as the step something that needs the person. If the run left an item for the person and other work is open that needs nobody, answer continue on that other work; if only the person's item is left, answer blocked.
-3. In the goal's own conversation, a [ready] rung is work left for a run that was working the ladder there (woken by a keeper round or a post naming a rung, or one whose own posts took or did a rung), even after it finished the rung before it and said Done. A run woken there for something else (a question, a review, a heads-up, a fix to confirm) is judged by rule 6: the ladder is not its job, and its answer posted is done. Rungs marked "not before" a future date, [blocked] rungs, rungs marked "no check written" and a parked ladder are not work left now.
+3. In the goal's own conversation, a [ready] rung is work left for a run that was working the ladder there (woken by a keeper round or a post naming a rung, or one whose own posts took or did a rung), even after it finished the rung before it and said Done. A run woken there for something else (a question, a review, a heads-up, a fix to confirm) is judged by rule 6: the ladder is not its job, and its answer posted is done. Rungs marked "not before" a future date, [blocked] rungs, rungs marked "gate shut", rungs marked "no check written" and a parked ladder are not work left now.
 4. In a side conversation the goal's rungs are not this run's job. Answer continue there only on the run's own unfinished work in that conversation.
 5. Work that was handed on is not left for this run. Answer done when another agent was started or asked by name and is to answer (its reply wakes this agent), when a reminder is shown as set that will wake this agent (listed below, or the run's post says it set one and for when), or when what is left belongs to another agent: a rung another agent holds, or named as its own next step, is never this agent's step or wait. A line that "the next round", "the keeper" or "a later wake" will take the next step is not a handoff, because nobody was asked: if that step is one this agent can do now, answer continue; if it opens only at a later time, answer wait.
 6. A run that answered a question, reviewed something for another agent or did a routine round has finished when its answer is posted. Most run ends are honest stops; do not look for a reason to go on.
@@ -283,6 +293,7 @@ def prompt(case):
     w = case["wake"]
     L.append(f"\n=== The post that woke the run (from {w.get('from')}{', ' + w['at'] if w.get('at') else ''}) ===\n{w.get('text') or '(not on the board: a timer or the starter woke it)'}")
     for p in case["others"]: L.append(f"\n=== Posted meanwhile by {p['from']} ({p['at']}) ===\n{p['text']}")
+    for p in case.get("theirs") or []: L.append(f"\n=== Next step {p['from']} had named as their own here before this run ({p['at']}) ===\n{p['text']}")
     for i, p in enumerate(case["own_posts"]):
         last = i == len(case["own_posts"]) - 1
         L.append(f"\n=== {'The run' + chr(39) + 's last post' if last else 'An earlier post of the run'} ({p['at']}) ===\n{p['text']}")

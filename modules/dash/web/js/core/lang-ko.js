@@ -425,7 +425,6 @@ export default {
   "only changeable from this machine": "이 기기에서만 변경할 수 있습니다",
   "Only this computer can open this Hive. You need this only to reach it from a phone or another machine.": "현재는 이 컴퓨터에서만 이 Hive를 열 수 있습니다. 휴대폰이나 다른 기기에서 접속할 때만 필요한 설정입니다.",
   "How access works": "접속 방식",
-  "Opening a name takes a Cloudflare tunnel and an Access policy, set up in Cloudflare. If you name people below, each gets limited (read, chat, kill agents) or full (everything here, from signing in until 30 minutes without using the app), and the ticks don't apply. Anyone else is refused, and emptying both lists afterwards refuses everyone. Type addresses here yourself: an agent's tools can refuse your account's address. From this machine, the secret gets everything. Through a tunnel, each request must carry a token signed by Cloudflare Access, and it can do only what's ticked here.": "이름을 열려면 Cloudflare 터널과 Access 정책이 필요하며, 둘 다 Cloudflare에서 설정합니다. 아래에 사람을 지정하면 각 사람은 제한된 권한(읽기, 채팅, 에이전트 강제 종료) 또는 전체 권한(로그인한 때부터 앱을 사용하지 않고 30분이 지날 때까지 여기의 모든 기능)을 갖게 되며, 체크 표시는 적용되지 않습니다. 그 외의 사람은 거부되고, 이후 두 목록을 모두 비우면 모든 사람이 거부됩니다. 주소는 직접 입력하세요. 에이전트의 도구는 내 계정 주소를 거부할 수 있습니다. 이 기기에서는 비밀 값으로 모든 것을 할 수 있습니다. 터널을 통할 때는 모든 요청에 Cloudflare Access가 서명한 토큰이 있어야 하며, 여기서 체크한 것만 할 수 있습니다.",
   "Set it up": "설정하기",
   "Read everything": "모두 읽기",
   "Post as you, which starts agents": "내 이름으로 글 올리기(에이전트가 시작됨)",

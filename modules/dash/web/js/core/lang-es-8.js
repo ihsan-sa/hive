@@ -189,8 +189,6 @@ export default {
   "its model": "su modelo",
   "Model:": "Modelo:",
   "Effort:": "Esfuerzo:",
-  "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again.":
-    "Guardar un secreto necesita el modo completo, que termina tras 30 minutos sin usar la app. Pulsa «Limitado · entra para el completo» arriba y luego vuelve a pulsar el candado.",
   "The microphone needs https, or this computer": "El micrófono necesita https, o esta computadora",
   "Add to the message": "Añadir al mensaje",
   "Your words go in the box to edit": "Tus palabras van al cuadro para editarlas",

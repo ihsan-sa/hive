@@ -3,13 +3,13 @@
 // message(post, opts) returns the whole article. Its head (.msg-h) and receipt (.msg-rc) can be redrawn on their own with
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
-import { h, copyText, tr } from "../core/dom.js";
+import { h, copyText, tr, morph } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName, focusOf } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, ago, DAY, MIN, fix, int } from "../core/format.js";
-import { markdown, mdCut, filesNamed } from "./markdown.js";
+import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref, href } from "../core/router.js";
@@ -516,6 +516,31 @@ function stoppedMark(p, opts = {}) {
       line, ranFold(p), acts),
     simpleOn() || opts.canRetry ? null : h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" }, copyBtn(kept)));   // the last reply's Copy is in the row under it
 }
+// A post the Hive passed on from another conversation (a relay, or a copy for a thread the text named) is the system's doing, not a new
+// message: one quiet line saying who passed what on from where, the quoted words cut short; Show opens the whole post in place
+// (the person, 11281430c4d4: "anything system based shouldnt be sent as a chat from me ... in the background maybe one line").
+const RELAY_OPEN = new Set();
+function relayQuote(p) {
+  const t = String(p.text || ""), i = t.indexOf("\n\n");
+  const q = (i >= 0 && /^Passed on from /.test(t) ? t.slice(i + 2) : t).replace(/^> ?/gm, "");
+  return displayText({ ...p, text: q, disp: null });
+}
+function relayNote(p, opts = {}) {
+  const o = S.byId[p.relay_of], m = /^Passed on from (\S+) in thread (\S+) \(/.exec(String(p.text || ""));
+  const from = (o && o.th) || (m && m[2]), author = (o && o.from) || (m && m[1]);
+  const whose = author === "person" ? "your message" : author ? `a message from ${who(author)}` : "a message";
+  const by = p.relay_by ? capFirst(agentLabel(p.relay_by)) : p.from === "person" ? hiveName() : who(p.from);
+  const open = RELAY_OPEN.has(p.id), q = relayQuote(p);
+  const toggle = button(open ? "Hide" : "Show", (e, b) => { if (open) RELAY_OPEN.delete(p.id); else RELAY_OPEN.add(p.id); b.closest(".msg-relayed").replaceWith(relayNote(p, opts)); },
+    { kind: "quiet", size: "s", cls: "msg-relayed-t", title: open ? "Fold it back to one line" : "Show the whole post that was passed on" });
+  const line = h("p", { class: "msg-stop-l msg-relayed-l meta", title: p.relay_why ? `${by} says: ${p.relay_why}` : null },
+    icon("reply"), h("span", null, `${by} passed on ${whose}`, from ? [" from ", threadRef(from)] : null, open ? null : [": ", h("q", null, short(mdPlain(q), 110))]),
+    h("time", { class: "num", datetime: p.at, title: stamp(p.t) }, " · " + clock(p.t)), toggle);
+  return h("article", { class: "msg msg-stopped msg-relayed", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": `${by} passed on ${whose}, ${stamp(p.t)}` },
+    h("div", { class: "msg-c" }, line,
+      open && p.relay_why ? h("p", { class: "msg-relayed-why meta" }, `${by} says: ${p.relay_why}`) : null,
+      open ? h("div", { class: "msg-b msg-relayed-b" }, markBody(mdIn(q, p))) : null));
+}
 const STOP_OPTS = new Map();   // how each stop was last drawn (Retry, versions), for the redraw when its kept reply arrives
 // E203g: what it had started writing when you stopped it (kill_run keeps it with the steps, /api/ran returns it as said).
 function stoppedSaidText(p) { const e = RAN.get(p.id), t = e && e.v && e.v.said; return typeof t === "string" && t.trim() ? t : ""; }
@@ -533,6 +558,7 @@ function appMessage(p, opts) {
   if (btwOpener(p) && !opts.side) return btwMessage(p, ws);
   const call = phoneCall(p); if (call) return call;
   if (p.stopped && p.from === "dash" && EDIT.id !== p.id) return stoppedMark(p, opts);
+  if (p.relay_of && EDIT.id !== p.id && !opts.side) return relayNote(p, opts);   // a post the Hive passed on is a quiet line, not a chat bubble (the person, 11281430c4d4)
   if (EDIT.id !== p.id) { const ap = approvalLine(p); if (ap) return ap; }   // the person's yes:, yes, standing: or withdraw standing: as one line saying whether it counts
   const kind = SYS.has(p.from) || isScript(p.from) ? "sys" : p.from === "person" ? "me" : OUTSIDE.has(p.from) ? "out" : "agent";
   const asks = kind === "agent" && !simpleOn() && asksYou(p), split = kind === "agent" && !SOURCE.has(p.id) ? didSplit(p) : null;
@@ -948,14 +974,19 @@ function helperFold(k, opts) {
 }
 
 /** E11: the reply an agent is still writing (/api/live's draft, read from its streamed post command), drawn as its message will be and grown as it is written. */
-export function draftMessage(a) {
+/** A reply being written, or a run's steps. was: this draft's article from the last read, morphed in place rather than replaced; its text
+ *  is its own (data-own), drawn by mdStream, which changes only the part that grew (rethink slice 1). */
+export function draftMessage(a, was) {
   const t = String(a.draft ? a.draft.text || "" : "").replace(/^(?:[ \t]*@[\w.-]+[,:]?[ \t]+)+/, "");
   const steps = a.steps || [], run = steps.some(s => s.running);
   const p = { id: "draft:" + a.name, from: a.name, th: a.draft ? a.draft.thread : null, t: (a.draft ? a.draft.at : steps.length ? steps.at(-1).t || now() / 1e3 : now() / 1e3) * 1e3, men: [] };
-  return h("article", { class: "msg", "data-key": p.id, "data-who": "agent", "data-state": a.draft ? "draft" : "working", "aria-label": `${who(a.name)}, ${a.draft ? "writing" : "working"}`, "aria-busy": "true" },
+  const art = h("article", { class: "msg", "data-key": p.id, "data-who": "agent", "data-state": a.draft ? "draft" : "working", "aria-label": `${who(a.name)}, ${a.draft ? "writing" : "working"}`, "aria-busy": "true" },
     S.app.app ? msgAvatar(p, "agent") : null,
     h("div", { class: "msg-c" },
       h("div", { class: "msg-h" }, h("b", null, who(a.name)), h("span", { class: "msg-end" }, h("span", { class: "meta" }, a.draft ? "writing…" : run ? "running code…" : "working…"))),
-      a.draft ? h("div", { class: "msg-b" }, markdown(t)) : null,
+      a.draft ? h("div", { class: "msg-b", "data-own": "", "data-sig": "stream" }, h("div", { class: "md", "data-rich": "" })) : null,
       steps.length ? ranLiveFold(p, { steps, more: a.more || 0 }, run) : null));
+  const el = was ? morph(was, art) : art, md = a.draft && el.querySelector(":scope > .msg-c > .msg-b > .md");
+  if (md) mdStream(md, t);
+  return el;
 }

@@ -56,7 +56,7 @@ WHEN = "Use make_chart when asked for a chart as a picture or a file."
 
 The server sends it as its MCP `instructions`, which agents read before their first step. `hive mcp tools` shows it. A server made before
 this line existed needs `**({"instructions": WHEN} if WHEN else {})` added to what it answers to `initialize`.
-Give the person only words you tested: ask exactly those, with nothing added (no "use the tool", no "say which tool"), in a new chat on
+Give the person only words you tested, copied from your test command, never reworded: ask exactly those, with nothing added (no "use the tool", no "say which tool"), in a new chat on
 the model their chats use. If you haven't, say so. Words the app can already answer by itself (a chart drawn in the reply) may not reach your tool.
 
 ## Trying it

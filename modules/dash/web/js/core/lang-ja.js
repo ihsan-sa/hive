@@ -425,7 +425,6 @@ export default {
   "only changeable from this machine": "このマシンからのみ変更できます",
   "Only this computer can open this Hive. You need this only to reach it from a phone or another machine.": "このHiveを開けるのはこのコンピューターだけです。スマホなど別のマシンから接続する場合にのみ必要です。",
   "How access works": "アクセスの仕組み",
-  "Opening a name takes a Cloudflare tunnel and an Access policy, set up in Cloudflare. If you name people below, each gets limited (read, chat, kill agents) or full (everything here, from signing in until 30 minutes without using the app), and the ticks don't apply. Anyone else is refused, and emptying both lists afterwards refuses everyone. Type addresses here yourself: an agent's tools can refuse your account's address. From this machine, the secret gets everything. Through a tunnel, each request must carry a token signed by Cloudflare Access, and it can do only what's ticked here.": "名前を公開するには、Cloudflareで設定したCloudflareトンネルとAccessポリシーが必要です。下で人を指定すると、それぞれ制限付き（閲覧、チャット、エージェントの強制終了）または完全（サインインからアプリを30分使わなくなるまで、ここにあるすべて）のアクセスになり、チェックは適用されません。それ以外の人は拒否され、あとで両方のリストを空にするとすべての人が拒否されます。アドレスは自分で入力してください。エージェントのツールは、あなたのアカウントのアドレスを拒否することがあります。このマシンからは、シークレットですべてができます。トンネル経由では、すべてのリクエストにCloudflare Accessが署名したトークンが必要で、ここでチェックされたことだけができます。",
   "Set it up": "設定する",
   "Read everything": "すべて閲覧",
   "Post as you, which starts agents": "あなたとして投稿（エージェントが起動します）",

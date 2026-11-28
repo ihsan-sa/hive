@@ -73,7 +73,8 @@ function hexOf(css) {
 }
 function themeVars() {
   const v = n => hexOf(`var(--${n})`), font = getComputedStyle(document.documentElement).getPropertyValue("--font").trim() || "sans-serif";
-  const surface = v("surface"), sunken = v("sunken"), ink = v("ink"), ink2 = v("ink-2"), line = v("line-2"), accent = v("tier1"), held = v("tier2");
+  // a look can set --fig-bg, --fig-node and --fig-edge (css/rich-a.css); without them the drawing takes the page's own tones
+  const surface = v("fig-bg,var(--surface)"), sunken = v("fig-node,var(--sunken)"), ink = v("ink"), ink2 = v("fig-edge,var(--ink-2)"), line = v("fig-node-line,var(--line-2)"), accent = v("tier1"), held = v("tier2");
   return { fontFamily: font, fontSize: "13px", background: surface, mainBkg: sunken, primaryColor: sunken, primaryTextColor: ink, primaryBorderColor: line, secondaryColor: surface, secondaryTextColor: ink,
     secondaryBorderColor: line, tertiaryColor: surface, tertiaryTextColor: ink, tertiaryBorderColor: line, lineColor: ink2, textColor: ink, titleColor: ink, nodeTextColor: ink, edgeLabelBackground: surface,
     clusterBkg: surface, clusterBorder: line, noteBkgColor: sunken, noteTextColor: ink, noteBorderColor: line, actorBkg: sunken, actorBorder: line, actorTextColor: ink, actorLineColor: ink2,
