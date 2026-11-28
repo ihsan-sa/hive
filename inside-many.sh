@@ -35,7 +35,7 @@ pinned() {  # user: the Hive id the line said, and the app's key, as the Hive's 
     eval "HID_$(echo "$u" | tr -c 'a-z0-9\n' _)=$hid"; return 0; fi
   note "$u: id said: ${hid:-none}; the Hive reads: $got; key: $fp"; ls -la "$W" 2>&1 | sed 's/^/--   /'; return 1
 }
-show() { tail -n "${2:-15}" "/tmp/install-$1.out" | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/^/--   | /'; }
+show() { tail -n "${2:-15}" "/tmp/install-$1.out" | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/(s|pin)=[A-Za-z0-9_-]{20,}/\1=MASKED/g; s/^/--   | /'; }
 
 # The installers name no user of their own: every Hive's user comes from HIVE_USER.
 for f in get.sh install.sh remove.sh get-mac.sh remove-mac.sh get.ps1 remove.ps1; do curl -fsSL "$RAW/$f" -o "/tmp/src-$f" || bad "fetch $f"; done
@@ -67,7 +67,7 @@ P2=$(port hive-work); P3=$(port hive-two); note "ports: hive $P1, hive-work $P2,
 up hive && ok "first Hive still answers" || bad "first Hive still answers"
 note "ports list: $(tr '\n' ' ' < /var/lib/hive/ports)"
 [ "$(sort -u /var/lib/hive/ports | wc -l)" = 3 ] && [ "$(awk '{print $2}' /var/lib/hive/ports | sort -u | wc -l)" = 3 ] && ok "ports list: three Hives, three ports" || bad "ports list"
-grep -h -v '^[[:space:]]*$' /tmp/install-hive-work.out | grep -iE 'port|user|folder' | head -n 4 | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/^/--   said: /'
+grep -h -v '^[[:space:]]*$' /tmp/install-hive-work.out | grep -iE 'port|user|folder' | head -n 4 | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/(s|pin)=[A-Za-z0-9_-]{20,}/\1=MASKED/g; s/^/--   said: /'
 
 # 3. The same install again: nothing to do, nothing changed.
 W=$(home hive-work)
@@ -95,6 +95,42 @@ want = dict(zip(["hive", "hive-work", "hive-two"], sys.argv[1:4]))
 print("--   admin json:", json.dumps(hs)[:400]); sys.exit(0 if all(got.get(k) == v for k, v in want.items()) else 1)
 PY
 else bad "admin tool"; fi
+
+# 4b. Signed from the start, step 3: root's one-time pin link, spent once by the app through the Hive's own web app.
+if [ -x /usr/local/sbin/hive-pin ]; then
+  cat > /tmp/pin-ask.py <<'PY'
+# link key how [key the MAC is over]: sends the app's pin request (dash PORT = through the Hive's web app, direct = to root's port 857); never prints the link
+import base64, hashlib, hmac, json, socket, sys, urllib.request
+link, key, how = sys.argv[1], sys.argv[2], sys.argv[3]
+f = dict(p.split("=", 1) for p in link.split("#", 1)[1].split("&"))
+k = hashlib.sha256(f["pin"].encode()).digest(); mac = lambda *p: hmac.new(k, "\n".join(p).encode(), hashlib.sha256).hexdigest()
+req = json.dumps({"hive": f["hive"], "key": key, "mac": mac("hive-pin-v1", f["hive"], sys.argv[4] if len(sys.argv) > 4 else key)}).encode()
+if how.startswith("dash"):
+    r = urllib.request.Request(f"http://127.0.0.1:{how.split()[1]}/api/pin", req, {"Content-Type": "application/json", "X-Hive-Dash": "1", "X-H2-Dash": "1"})
+    out = json.loads(urllib.request.urlopen(r, timeout=20).read())
+else:
+    with socket.create_connection(("127.0.0.1", 857), timeout=20) as c: c.sendall(req + b"\n"); out = json.loads(c.makefile("rb").readline(4096))
+fp = hashlib.sha256(base64.urlsafe_b64decode(key + "=")).hexdigest()[:20]
+if out.get("ok"): print("ok " + fp if out.get("fp") == fp and hmac.compare_digest(str(out.get("proof")), mac("hive-pin-v1-ok", f["hive"], fp)) else "bad proof: " + json.dumps(out)[:200])
+else: print("no " + str(out.get("why"))[:200])
+PY
+  K2=BCAnz2tlGGpsBrChwotNA3JtmdLj00nCz3ElfYobCaxOdu4IvUpGnbr98hBcevk_EQLaqCyUa4uxFtTzZM7Y7EA   # two more test public keys, P-256, base64url
+  K3=BJqMzyTPTrw_3QsTu956zCXzxjY-etsMKyWo2fUiMdJiTlxG-cGGaxQgbFvaNqBGtYAHCm04YHj5cjv0rEcYjK8
+  LINK=$("$A" pin-link hive 2>/tmp/pin-link.err); note "pin-link: $(sed -E 's/(s|pin)=[A-Za-z0-9_-]+/\1=MASKED/g' /tmp/pin-link.err | head -c 300)"
+  case "$LINK" in "hive://localhost:$P1/#s="*"&pin="*"&hive=${HID_hive:-none}") ok "admin pin-link prints the app's link for hive (its port, its Hive id)";; *) bad "admin pin-link: $(echo "$LINK" | sed -E 's/(s|pin)=[A-Za-z0-9_-]+/\1=MASKED/g')";; esac
+  [ "$(stat -c '%U %a' /var/lib/hive-word/hive/pin-token.json 2>&1)" = "root 600" ] && ! as hive 'cat /var/lib/hive-word/hive/pin-token.json' >/dev/null 2>&1 && ! grep -qF "${LINK##*pin=}" /var/lib/hive-word/hive/pin-token.json \
+    && ok "the token's hash is root's alone, and the token isn't in it" || bad "pin-token.json: $(stat -c '%U %a' /var/lib/hive-word/hive/pin-token.json 2>&1)"
+  r1=$(python3 /tmp/pin-ask.py "$LINK" "$K3" "dash $P1" "$K2" 2>&1); r2=$(python3 /tmp/pin-ask.py "$LINK" "$K2" "dash $P1" 2>&1); r3=$(python3 /tmp/pin-ask.py "$LINK" "$K3" direct 2>&1)
+  fp2=$(as hive "cd ~/core && python3 -I -c 'import sys; sys.path.insert(0, \".\"); import signed; h, k = signed.hive_pins(); print(*[f for f, v in k.items() if v.get(\"device\") == \"app\" and not v.get(\"revoked\")])'" 2>&1)
+  by=$(python3 -c 'import json,sys; print(json.load(open("/var/lib/hive-word/hive/pins.json"))["keys"].get(sys.argv[1], {}).get("by"))' 17236a9f21f1f921c37f 2>&1)
+  note "swapped key: $r1; app: $r2; second use: $r3; the Hive reads: $fp2; by: $by"
+  case "$r1|$r2|$r3" in "no that pin link doesn't match this key|ok 17236a9f21f1f921c37f|no no pin link is open"*)
+    case " $fp2 " in *" 17236a9f21f1f921c37f "*) [ "$by" = pin-link ] && ok "link pins once: through the Hive's web app, a MAC over a swapped key is refused, the app's key is pinned with root's proof, the Hive reads it, and a second use is refused" || bad "link pins once: pinned by $by";; *) bad "link pins once: the Hive reads $fp2";; esac;;
+    *) bad "link pins once";; esac
+  L2=$("$A" pin-link hive-two 2>/dev/null); r4=$(python3 /tmp/pin-ask.py "$L2" "$K3" direct 2>&1); r5=$(python3 /tmp/pin-ask.py "$LINK" "$K3" direct 2>&1)
+  [ "$r4" = "ok a92b76c7690c7d721b60" ] && case "$r5" in "no no pin link is open"*) true;; *) false;; esac && ok "hive-two's own link pins on root's port directly, and hive's spent link stays spent" || bad "hive-two's link: $r4; hive's again: $r5"
+elif grep -q hive-pin /tmp/src-install.sh; then bad "the installer names hive-pin but didn't install it"
+else note "this candidate has no pin link yet, so those checks are skipped"; fi
 
 # 5. A project from one Hive into another, with its history.
 Z=$(as hive 'hive export demo' 2>/tmp/export.err | tail -n 1); note "export: $Z $(head -c 200 /tmp/export.err)"
