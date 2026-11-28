@@ -170,11 +170,13 @@ class P { static int Main(string[] a) {
   const r = require('child_process').spawnSync(csc, ['/nologo', `/out:${path.join(wslDir, 'wsl.exe')}`, path.join(wslDir, 'wsl.cs')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, 'compiling the stand-in wsl.exe: ' + r.stdout + r.stderr);
 }
-// Windows: the app keeps its Hives and windows in the real %APPDATA%\\Hive (as with LOCALAPPDATA, Electron won't take another).
-// The test's go at its start, its end and on a failure, so the next run (the packaged app's, real.js) doesn't open a Hive of the test's.
+// Windows and the Mac: the app keeps its Hives and windows in the real %APPDATA%\\Hive or ~/Library/Application Support/Hive
+// (Electron takes neither from the test's HOME). The test's go at its start, its end and on a failure, so the next run (the
+// packaged app's second pass, macdl.js, real.js) doesn't open a Hive of the test's: since step 5 the test leaves a remote-only
+// Hive at 127.0.0.1, which the next app opened as "Can't reach 127.0.0.1".
 function forgetHives() {
-  if (!win) return;
-  const d = path.join(process.env.APPDATA, 'Hive');
+  if (!win && !mac) return;
+  const d = win ? path.join(process.env.APPDATA, 'Hive') : path.join(os.userInfo().homedir, 'Library', 'Application Support', 'Hive');
   for (const f of ['hives.json', 'window-state.json']) fs.rmSync(path.join(d, f), { force: true });
   try { for (const p of fs.readdirSync(path.join(d, 'Partitions'))) if (p.startsWith('hive-')) fs.rmSync(path.join(d, 'Partitions', p), { recursive: true, force: true }); } catch { }
 }
@@ -936,7 +938,8 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   console.log('ok gate forward');
   gf.close(); remote.close();
 
-  if (win) { wipe(); forgetHives(); }
+  if (win) wipe();
+  forgetHives();
   server.close(); fs.rmSync(home, { recursive: true, force: true });
   console.log('ok e2e');
 })().catch(async e => { console.error('FAILED', e);
