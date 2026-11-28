@@ -12,8 +12,9 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
 /* ---- the chat page has no top bar: the sidebar carries the wordmark, New chat, what waits, the Hive's state and every page ---- */
 @media (min-width:701px){
   html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main{min-height:100dvh}
+  html[data-look=a] body:not([data-kb=open]):has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main{min-height:100dvh}
   html[data-look=a] body:not([data-kb=open]):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main .cm{height:100dvh}
+  html[data-look=a] body[data-kb=open]:not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
   html[data-look=a] .cm{background:var(--bg)}
 
   /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
@@ -35,6 +36,27 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
 
+/* ---- every other page (js/ui/looka.js laSide, mounted in #laside by app.js): the same sidebar, listing the pages where Chat lists its
+   conversations, and no top bar. The top bar still shows while it carries a warning (the line lost, a band), as on Chat. ---- */
+#laside:not(:has(.la-shell)){display:none}
+@media (max-width:700px){html[data-look=a] #laside{display:none}}
+html[data-look=a] body:has(#main .cm) #laside{display:none}
+@media (min-width:701px){
+  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))){--bar-h:0px}
+  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
+  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)) #main{margin-left:calc(var(--la-w,280px) + 16px)}
+  html[data-look=a] body:has(#laside .la-shell[data-side=float]):not(:has(#main .cm)) #main{margin-left:44px}
+  html[data-look=a] .la-side{position:fixed;z-index:42;left:0;top:0;bottom:0;width:var(--la-w,280px);margin:8px;display:flex;flex-direction:column;
+    border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
+  html[data-look=a] .la-side-in{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--s2) var(--s3) 0}
+  html[data-look=a] .la-pages{display:grid;gap:2px;margin-top:2px}
+  html[data-look=a] .la-pages .la-sep{height:10px}
+  html[data-look=a] .la-shell[data-side=float] .la-side{box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
+    transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
+  html[data-look=a] .la-shell[data-side=float] :is(.la-edge,.la-peekb):hover~.la-side,
+  html[data-look=a] .la-shell[data-side=float] .la-side:is(:hover,:has(:focus-visible)){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+}
+
 /* ---- the sidebar's own parts (js/ui/looka.js) ---- */
 html[data-look=a] .la-top{display:grid;gap:2px;margin:0 0 var(--s2)}
 html[data-look=a] .la-brand{display:flex;align-items:center;gap:var(--s2);min-height:40px;margin:0 0 var(--s1)}
@@ -45,7 +67,9 @@ html[data-look=a] .la-row:hover,html[data-look=a] .la-row[aria-current=page]{bac
 html[data-look=a] .la-row svg{width:18px;height:18px;color:var(--ink-2)}
 html[data-look=a] .la-wait{justify-content:space-between}
 html[data-look=a] .la-n{min-width:22px;height:22px;padding:0 7px;border-radius:11px;display:inline-grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
-html[data-look=a] .la-viewb{display:flex;align-items:center;gap:4px;margin:var(--s1) 0 0;padding:4px 10px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
+html[data-look=a] .la-viewl{display:flex;align-items:center;margin:var(--s1) 0 0}
+html[data-look=a] .la-scope{display:flex;align-items:center;margin:0 0 0 auto;padding:0}
+html[data-look=a] .la-viewb{display:flex;align-items:center;gap:4px;margin:0;padding:4px 10px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
 html[data-look=a] .la-viewb:hover{color:var(--ink);background:var(--tint)}
 html[data-look=a] .la-viewb svg{width:14px;height:14px}
 html[data-look=a] .la-foot{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);padding:var(--s2) var(--s3) var(--s3);flex:none}
@@ -178,9 +202,13 @@ html[data-look=a] .page[data-key=orders] .order-meta{font-size:var(--fs-meta);co
 html[data-look=a] .page[data-key=orders] .order-meta a{color:inherit}
 html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:var(--s3)}
 
-/* the phone keeps its own top bar and tab bar, which already carry the wordmark, New chat, what waits and every page */
+/* the phone has one bar, the tab bar at the bottom: it carries every page, and the More sheet Settings. The top strip (wordmark, agents
+   pill, Settings) goes, unless it carries a warning (the line lost, a band, Paused: no sidebar here to say it). */
 @media (max-width:700px){
   html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
+  html[data-look=a] body:not(:has(.top :is(.lost,.band))){--bar-h:0px}
+  html[data-look=a] body:not(:has(.top :is(.lost,.band))) #top{display:none}
+  html[data-look=a] body:not(:has(.top :is(.lost,.band))):not(:has(.cm[data-top=hidden])) #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
 }
 
 /* Modules (js/views/modules.js): three plain lists with room between them; the "All connectors" / "Add a module" doors are quiet words, not underlined links; an empty list is one muted line, not a dashed box. */
@@ -222,4 +250,71 @@ html[data-look=a] .tk-x{color:var(--ink-3)}
   html[data-look=a] .tk-t{min-height:44px;align-items:center}
   html[data-look=a] a.tk-lane{height:44px}
   html[data-look=a] .tk-lane[data-empty]{display:none}
+}
+
+/* The agent page in look A (views/agent.js agentPageA): a head, a row of tabs, one part at a time. */
+html[data-look=a] .agp-a{display:flex;flex-direction:column;gap:var(--s3)}
+html[data-look=a] .agh{display:flex;flex-direction:column;gap:6px}
+html[data-look=a] .agh-t{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+html[data-look=a] .agh-n{display:flex;align-items:center;gap:8px;min-width:0;margin:0;font-size:var(--fs-head);font-weight:var(--w-semi,600);line-height:1.2}
+html[data-look=a] .agh-n>span{overflow-wrap:anywhere}
+html[data-look=a] .agh-a{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+html[data-look=a] .agh-lead{margin:0;max-width:72ch;font-size:var(--fs-body);color:var(--ink)}
+html[data-look=a] .agh-lead[data-tone=bad]{color:var(--bad)}
+html[data-look=a] .agh-meta{margin:0;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .agt{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);margin-top:var(--s1)}
+html[data-look=a] .agt::-webkit-scrollbar{display:none}
+html[data-look=a] .agt button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-small);cursor:pointer;white-space:nowrap}
+html[data-look=a] .agt button:hover{color:var(--ink)}
+html[data-look=a] .agt button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink);font-weight:var(--w-semi,600)}
+html[data-look=a] .agt button i{font-style:normal;font-size:var(--fs-micro);color:var(--ink-3);font-variant-numeric:tabular-nums}
+html[data-look=a] .agt-body{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
+html[data-look=a] .agt-body .defs{margin:0}
+@media (max-width:640px){
+  html[data-look=a] .agh-a{margin-left:0;width:100%}
+  html[data-look=a] .agh-n{font-size:var(--fs-lead)}
+  html[data-look=a] .agt button{min-height:44px}
+}
+html[data-look=a] .agh-a .btn-stop{flex:none;width:44px;height:44px;min-height:0;padding:0;border-radius:50%}
+@media (min-width:641px){html[data-look=a] .agh-a .btn-stop{width:32px;height:32px}}
+@media (max-width:640px){html[data-look=a] .agt{mask-image:linear-gradient(to right,#000 85%,transparent);-webkit-mask-image:linear-gradient(to right,#000 85%,transparent)}}
+
+/* Usage's accounts: no letter avatar, so one column fewer; the plan sits right after the name, not floated to the far end */
+html[data-look=a] .u-accts{grid-template-columns:minmax(0,1fr) 180px auto auto}
+html[data-look=a] .u-acct-m .lr-t .meta{margin-left:0}
+@container app (width < 700px){
+  html[data-look=a] .u-accts{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .lr.u-acct{grid-template-columns:minmax(0,1fr) auto}
+  html[data-look=a] .lr.u-acct>.meter,html[data-look=a] .lr.u-acct>.u-acct-a{grid-column:1/-1}
+}
+
+/* Helpers whose agent has ended, and ones no agent started (helpers.js orphanGroup/looseGroup): outside the table, so no subgrid to borrow.
+   Each group's rows share one grid sized to what they say, so "6 calls so far" isn't cut and the empty end cell doesn't wrap to a row of its own. */
+@container (min-width:641px){
+  html[data-look=a] .sa-orph .sa-kids{grid-template-columns:minmax(0,1fr) repeat(4,max-content);column-gap:var(--s5)}
+  html[data-look=a] .sa-orph .sa-kids>li{grid-column:1/-1}
+  html[data-look=a] .sa-orph .sa-kid{grid-template-columns:subgrid;column-gap:var(--s5);--what-span:1}
+  html[data-look=a] .sa-orph .sa-kid>.sa-k-end{display:none}
+  html[data-look=a] .sa-orph .sa-kid>.sa-what+.sa-k-model{grid-column:span 3}   /* dev: one line in place of mode, model and calls */
+}
+html[data-look=a] .nowtbl.tg>.tb>.tr>.nt-st{white-space:nowrap}   /* now.js shortHead keeps it to "2 queued 23m"; the column takes its width, so it never wraps */
+
+/* Knowledge's home (views/knowledge.js shelves): the pages' sidebar is beside it, so its own file column steps aside and the shelves sit under the title.
+   Inside a folder or a file the column comes back: there it is the way through the tree. */
+@media (min-width:641px){
+  html[data-look=a] .kb[data-home]{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .kb[data-home]>.kb-side{display:none}
+}
+html[data-look=a] .kb-shelves{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s2);margin-top:var(--s3)}
+html[data-look=a] .kb-shelves a{display:inline-flex;align-items:center;gap:var(--s2);height:var(--ctl-s,28px);padding:0 var(--s3);border:1px solid var(--line);border-radius:var(--r-m);color:var(--ink);font-size:var(--fs-small);text-decoration:none}
+html[data-look=a] .kb-shelves a:hover{background:var(--hover)}
+html[data-look=a] .kb-shelves .ic{width:15px;height:15px;color:var(--ink-3)}
+html[data-look=a] .kb-shelves .kb-shelf-n{color:var(--ink-3);font-variant-numeric:tabular-nums}
+@media (max-width:640px){ html[data-look=a] .kb-shelves{display:none} }   /* the phone's home is the list itself */
+
+/* Design's keys line (views/design.js .dkeys): the label sits on the keys' line, and on a phone above them, so the keys wrap as one group. */
+html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
+@media (max-width:640px){
+  html[data-look=a] .dkeys>.meta{flex-basis:100%}
+  html[data-look=a] .dkeys>.dright{flex-basis:100%;justify-content:flex-start}
 }

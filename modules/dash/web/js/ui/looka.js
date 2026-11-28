@@ -33,9 +33,11 @@ export function laPin() { pinned = !pinned; try { localStorage.setItem(PIN, pinn
 
 // The list's filters (For you, Updates, the views, the scope) fold behind one quiet "View" line: most visits never need them.
 const V = { open: false };
-export function laView(ctx, body) {
-  return [h("button", { type: "button", class: "la-viewb", "data-key": "la-viewb", "aria-expanded": String(V.open), onclick: () => { V.open = !V.open; ctx.update(); } },
-      h("span", null, "View"), icon(V.open ? "chevron-up" : "chevron-down")),
+// right: what sits at the end of that line (comms.js: fold every section, All / Recent).
+export function laView(ctx, body, right = null) {
+  return [h("div", { class: "la-viewl", "data-key": "la-viewl" },
+      h("button", { type: "button", class: "la-viewb", "aria-expanded": String(V.open), onclick: () => { V.open = !V.open; ctx.update(); } },
+        h("span", null, "View"), icon(V.open ? "chevron-up" : "chevron-down")), right),
     V.open ? body() : null];
 }
 
@@ -60,7 +62,7 @@ export function sideTop(ctx, sideBtn) {
 }
 
 /** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page. */
-export function sideFoot(ctx) {
+export function sideFoot(ctx, withMenu = true) {
   upd = ctx.update;
   const n = S.running.size, stop = hiveStopped();
   const pill = !S.live ? null : stop ? h("div", { class: "la-pill", "data-tone": "bad" }, statusDot("limited"), h("span", null, stop.why === "off" ? "Paused" : "Stopped at a limit"),
@@ -73,24 +75,55 @@ export function sideFoot(ctx) {
     u ? h("a", { class: "la-use", href: href("usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,
-    h("div", { class: "la-foot-r" },
+    withMenu ? h("div", { class: "la-foot-r" },
       h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(M.open), title: "Settings and every page", "aria-label": "Settings and every page",
-        onclick: () => { M.open = !M.open; ctx.update(); } }, icon("more"))),
-    M.open ? menu() : null);
+        onclick: () => { M.open = !M.open; ctx.update(); } }, icon("more"))) : null,
+    withMenu && M.open ? menu() : null);
 }
 
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
 // Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
+// The same pages, in the same order, for the menu here and the page list on every other page (laSide).
+const PAGES = [["made", "Files"], ["docs", "Documents", () => can("files")], ["knowledge", "Knowledge"], null, ["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings"]];
 function menu() {
-  const go = (label, to, ok = true) => ok ? h("a", { class: "la-mi", href: to, onclick: () => { M.open = false; } }, label) : null;
   return h("div", { class: "la-menu", "data-key": "la-menu" },
-    go("Files", href("made")), go("Documents", href("docs"), can("files")), go("Knowledge", href("knowledge")),
-    h("div", { class: "la-sep" }),
-    go("Agents", href("now")), go("Usage", href("usage")),
-    h("div", { class: "la-sep" }),
-    go("Modules", href("modules")), go("Settings", href("settings")));
+    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null));
 }
+
+// Which entry a page lights: a tab's own pages and the pages that belong to it (core/nav.js) light that tab.
+const UNDER = { agents: "now", timeline: "now", mesh: "now", ledger: "now", progress: "now", flow: "now", agent: "now", jobs: "usage", rootwarden: "usage", kbtime: "knowledge", secrets: "settings" };
+
+/** Every page that isn't Chat (the person, 11281710c048: "the full UI overhaul… all small subpages"): the same sidebar, with the pages
+ * listed where Chat lists its conversations, so leaving Chat doesn't change the frame. app.js mounts it in #laside; css/look-a.css hides it
+ * where the page is Chat's own (.cm) and on a phone, where the bottom bar does this. */
+export function laSide(ctx, current) {
+  upd = ctx.update;
+  const on = UNDER[current] || current;
+  // Chat's width (its grip sets it), within what leaves a page room, so the frame doesn't move between Chat and the rest.
+  let w = 280; try { w = Math.min(400, Math.max(220, +localStorage.getItem("cm.side") || 280)); } catch (e) { /* default */ }
+  document.documentElement.style.setProperty("--la-w", w + "px");
+  const pin = h("button", { type: "button", class: "btn cm-sidebtn la-pinb", "data-kind": "icon", "aria-pressed": String(pinned), "aria-label": pinned ? "Hide the sidebar" : "Keep the sidebar open",
+    title: pinned ? "Hide the sidebar (Ctrl+\\)" : "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.", onclick: () => { toggle(); } }, icon("sidebar"));
+  const row = (id, label) => h("a", { class: "la-row", href: href(id), "data-key": "p-" + id, "aria-current": on === id ? "page" : null }, h("span", null, label));
+  return h("div", { class: "la-shell", "data-key": "la-shell", "data-side": pinned ? null : "float" },
+    pinned ? null : h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true" }),
+    pinned ? null : h("button", { type: "button", class: "btn cm-sidebtn la-peekb", "data-kind": "icon", "data-key": "la-peekb", "aria-label": "Keep the sidebar open", title: "Keep the sidebar open (Ctrl+\\)", onclick: () => { toggle(); } }, icon("sidebar")),
+    h("nav", { class: "la-side", "data-key": "la-side", "aria-label": "Pages" },
+      h("div", { class: "la-side-in" },
+        sideTop(ctx, pin),
+        h("a", { class: "la-row", href: href("comms"), "data-key": "p-comms" }, icon("chat"), h("span", null, "Chats")),
+        h("div", { class: "la-pages" }, PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? row(p[0], p[1]) : null))),
+      sideFoot(ctx, false)));
+}
+function toggle() {
+  laPin(); upd && upd();
+  requestAnimationFrame(() => { if (!pinned) document.activeElement?.blur?.(); document.querySelector(pinned ? "#laside .la-pinb" : "#laside .la-peekb")?.focus({ preventScroll: true }); });
+}
+if (typeof document !== "undefined") document.addEventListener("keydown", e => {
+  if (e.key !== "\\" || !(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !document.querySelector("#laside .la-side") || document.querySelector("#main .cm")) return;
+  e.preventDefault(); toggle();
+});
 
 function askPause() {
   confirm({ title: "Pause the Hive?", body: ["No new agents start until you resume. The ones running now finish their turn."], ok: "Pause", onOk: () => starter("stop") });

@@ -10,6 +10,7 @@ import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
 import { go, parse } from "./core/router.js";
 import { topBar } from "./ui/shell.js";
+import { lookA, laSide } from "./ui/looka.js";
 import { mobileNav, setView } from "./ui/mobilenav.js";
 import views, { APP_NAV, SIMPLE_NAV } from "./views/index.js";
 import { simpleOn } from "./core/simple.js";
@@ -24,6 +25,8 @@ import { inkWait } from "./ink/store.js";
 
 const byId = new Map(views.map(v => [v.id, v]));
 const top = document.getElementById("top"), main = document.getElementById("main");
+// Look A: the sidebar every page but Chat's own shares (ui/looka.js); empty in the old look. css/look-a.css places it and hides the top bar.
+const laside = main.parentNode.insertBefore(Object.assign(document.createElement("div"), { id: "laside" }), main);
 const mnav = document.body.appendChild(Object.assign(document.createElement("div"), { id: "mnav" }));   // phone bottom bar (css/phone.css hides it on wider screens)
 new ResizeObserver(() => { if (top.offsetHeight) document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px"); }).observe(top);   // phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
 const scrolls = {};
@@ -37,6 +40,7 @@ const ctx = { update: () => schedule(true), get arg() { return arg; } };
 function render(force) {
   brandIcon();
   mount(top, topBar({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
+  mount(laside, lookA() && S.app.app && !simpleOn() ? laSide(ctx, cur.id) : h("div", { hidden: true }));
   setView(cur.id, arg);   // body[data-view]: css/phone.css hides the bars in a conversation or a file
   mount(mnav, mobileNav({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
   if (!force && selecting()) return;          // hold still while text is selected

@@ -12,6 +12,7 @@ import { markdown } from "../ui/markdown.js";
 import { markWords } from "../ui/message.js";
 import { kbChat } from "./kbchat.js";
 import { oneKeyOn } from "../core/onekey.js";
+import { lookA } from "../ui/looka.js";
 
 const K = { map: null, mapAt: 0, topics: new Set(), allTopics: false, home: null, seen: new Map(), failed: new Map(), q: "", res: null, timer: 0, worktrees: false, limit: 300, view: { path: "", v: "" }, edit: null, shown: null, memo: {}, mentions: { key: "", v: [] } };
 const open = (path, line) => href("knowledge", line ? `${path}::${line}` : path);
@@ -386,6 +387,11 @@ function changedRows() {
   if (K.home.failed) return empty("Couldn't read what changed lately. It keeps trying.", { kind: "error" });
   return list((K.home.recent || []).filter(f => !hiveCode(f.path)).map(f => ({ key: f.path, href: open(f.path), title: f.title || f.name, text: parent(f.path), meta: ago(f.t * 1e3).replace(" ago", "") })), { empty: "Nothing yet." });
 }
+// Look A, the home: the shelves sit under the title, so the page needs no file column beside the pages' own sidebar.
+function shelves() {
+  const ss = K.home && !K.home.failed ? (K.home.shelves || []).filter(s => !hiveCode(s.path)) : [];
+  return ss.length ? h("nav", { class: "kb-shelves", "aria-label": "Shelves", "data-key": "shelves" }, ss.map(s => h("a", { href: open(s.path), "data-key": s.path, title: s.about || null }, icon("folder"), h("span", null, s.label), h("span", { class: "kb-shelf-n" }, String(s.n))))) : null;
+}
 function sideBody(path, ctx) {
   if (!path) {
     if (!K.home || K.home.failed) return waiting(K.home && K.home.failed, "Reading…", "your notes", "side");
@@ -479,7 +485,7 @@ export default {
     const main = h("div", { class: "kb-main", "data-key": "main" }, editing ? null : box,
       editing ? h("div", { class: "kb-note" }, editor(ctx))
         : K.q.trim().length >= 2 && K.qPath === path ? resultsView()
-        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Knowledge"), h("p", { class: "meta" }, "What the Hive has written down and built. Read-only, except project plans.")),
+        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Knowledge"), h("p", { class: "meta" }, "What the Hive has written down and built. Read-only, except project plans."), lookA() ? shelves() : null),
           kbChat(ctx), homeSections(ctx))
         : K.failed.has(path) ? h("div", { class: "kb-note", "data-key": "gone" }, h("a", { class: "btn kb-back", href: open(parent(path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(path).split("/").pop() || "Knowledge"), empty(K.failed.get(path) === "404" ? `~/${path} isn't here, or isn't shown here. Dotfiles and anything named like a key stay hidden.` : `Couldn't read ~/${path}.`, { kind: K.failed.get(path) === "404" ? "empty" : "error" }))
         : !d ? h("div", { class: "kb-none", "data-key": "wait" }, empty("Reading…", { kind: "loading" }))
@@ -494,6 +500,6 @@ export default {
         const pane = document.querySelector(`.kb-list [aria-current]`); if (pane && pane.scrollIntoView) pane.scrollIntoView({ block: "nearest" });
       });
     }
-    return h("div", { class: "kb", "data-key": "kb", "data-in": isFile || editing || (path && K.failed.has(path)) ? "" : null }, side, main);
+    return h("div", { class: "kb", "data-key": "kb", "data-home": !path && !searching && !editing && lookA() ? "" : null, "data-in": isFile || editing || (path && K.failed.has(path)) ? "" : null }, side, main);
   },
 };

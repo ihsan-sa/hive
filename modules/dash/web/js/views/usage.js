@@ -12,6 +12,7 @@ import { gaugeRows } from "../ui/gauge.js";
 import { openRef } from "../ui/refs.js";
 import { chart, carry } from "../ui/chart.js";
 import { askPause, askLimits, askProviderLine, askStopLine } from "../actions.js";
+import { lookA } from "../ui/looka.js";
 
 const LIST = "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.";
 
@@ -70,7 +71,7 @@ export function providerRow(name, p, checked) {
   const read = checked ? `read ${ago(checked * 1e3)}, every minute` : null;
   const btn = can("limits") && (p.kind === "codex" || p.kind === "key") ? [button(p.kind === "codex" ? "Stop line" : "Monthly limit", () => askProviderLine(name, p), { size: "s" })] : null;
   const base = { key: name, name, actions: btn };
-  const msg = text => ({ ...base, tag: p.kind === "codex" ? "Codex CLI" : "API", state: { key: "off", text: "not running here" }, note: read, message: text });
+  const msg = text => ({ ...base, tag: p.kind === "codex" ? "Codex CLI" : p.kind === "kimi" ? "Kimi CLI" : "API", state: { key: "off", text: "not running here" }, note: read, message: text });
   if (p.kind === "key") {
     if (p.error) return msg(p.error);
     const m = p.monthly || 0, cap = p.monthly_cap, b = p.budget, f = p.free && p.free.limit ? p.free : null;
@@ -248,9 +249,9 @@ function appAccounts(U, t, R) {
     const w = r.gauges.find(g => g.label === "Weekly"), f = r.gauges.find(g => g.label === "5-hour"), ms = r.gauges.filter(g => g.model), [tone, word] = acctWord(r);
     const reset = g => g && (g.lines || []).find(x => typeof x === "string");
     return h("div", { class: "lr u-acct", "data-key": r.key, "data-dim": r.dim ? "" : null },
-      h("span", { class: "av", "aria-hidden": "true" }, (r.name || "?")[0].toUpperCase()),
+      lookA() ? null : h("span", { class: "av", "aria-hidden": "true" }, (r.name || "?")[0].toUpperCase()),   // look A: no letter, the name says it
       h("span", { class: "u-acct-m" },
-        h("span", { class: "lr-t" }, h("b", null, r.name), r.tag ? h("span", { class: "meta" }, "Claude · " + r.tag) : null),
+        h("span", { class: "lr-t" }, h("b", null, r.name), r.tag ? h("span", { class: "meta" }, (lookA() ? "" : "Claude · ") + r.tag) : null),
         ((t2) => t2 ? h("span", { class: "lr-s" }, t2) : null)([w && w.value !== "?" ? `Week ${w.value}` : null, f ? `5 hours ${f.value}` : null, ...ms.map(g => `${g.label} ${g.value}`)].filter(Boolean).join(" · ")),   // E56b: no "Week ?" before the week is read; "not read yet" below says it
         h("span", { class: "gauge-rs meta" }, reset(w) || "not read yet"), f && reset(f) ? h("span", { class: "gauge-rs meta" }, "5 hours " + reset(f)) : null,
         // a model's own limit (Fable's): its reset shows once it's nearly full, and that its agents wait while the starter holds them

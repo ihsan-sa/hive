@@ -2861,6 +2861,26 @@ def dreamer(c, st, alive, login):
     post("@new Knowledge base dream: read ~/core/kb-dream.md and follow it. Work since the last one:\n" + due.stdout[:3000], ["new"], "kb-dream", "sonnet")
     log(event="kb-dream")
 
+def tidy_held(c, st):
+    """While the hive's rounds are held (every login paused or at its limit, a usage hold, the hive tier off), the tidy pass still
+    looks, since `tidy.py due` uses no model: a clean look is marked as a pass, so pickups_per_day keeps its >= 24 passes a day and
+    does not read None after a long pause (11-27 15:27Z to 11-28 18:54Z had no pass; rsi-lab 11-28). A look that finds misses marks
+    nothing: they wait for the first pass after the hold, which posts the audit and counts them once. Off unless tidy_held_count."""
+    every = c.get("tidy_every_s", 0)
+    if not every or not c.get("tidy_held_count"): return
+    t = time.time()
+    if t - st.setdefault("tidy_at", t) < every: return
+    st["tidy_at"] = t
+    try:
+        if subprocess.run([sys.executable, "-I", str(CORE / "tidy.py"), "due"], capture_output=True, text=True, timeout=120).returncode != 1: return
+        due = subprocess.run([sys.executable, "-I", str(CORE / "tidy.py"), "due", "--mark"], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired): return
+    if due.returncode == 1: log(event="tidy-clean", held=True); return
+    if due.returncode: log(event="tidy-failed", held=True); return
+    # misses landed between the two looks and are now marked: post the audit as tidier does; it waits in pending until the hold lifts
+    post("@new Tidy audit: read ~/core/tidy.md and follow it. Missed since the last pass:\n" + due.stdout[:3500], ["new"], "tidy", c.get("tidy_model", "sonnet"))
+    log(event="tidy", n=due.stdout.count("\n- ") + 1, held=True)
+
 def tidier(c, st, alive, login):
     """Every tidy_every_s, `tidy.py due --mark` (no model use) lists what agents should have done at their own hand-offs and didn't
     (a conversation in no focus, no title, a stale focus summary); only then one agent on ~/core/tidy.md fixes them and finds out why
@@ -3591,6 +3611,7 @@ def main():
                 dreamer(c, st, alive, login)
                 tidier(c, st, alive, login)
             warm_boot(c, st, login)
+        if hold or not login or tier_held(c, fid="hive"): tidy_held(c, st)
         save("starter.json", st)
         crash_mended()
         backup(c, st)

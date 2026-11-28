@@ -8,7 +8,7 @@ import { helperList, took } from "../ui/helpers.js";
 import { DAY, HOUR, MIN, ago, dur, firstSentence, mdPlain, money, now, pct, plural, short, stamp, toks, int } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { metrics, cols } from "../templates.js";
-import { button, defs, empty, legend, list, note, pageHeader, rank, section, share, staleNote, statusLabel, stats, wardenBadge, figPending } from "../ui/kit.js";
+import { button, defs, empty, legend, list, note, pageHeader, rank, section, share, staleNote, statusDot, statusLabel, stats, wardenBadge, figPending } from "../ui/kit.js";
 import { table } from "../ui/table.js";
 import { agentRef, copyButton, threadRef } from "../ui/refs.js";
 import { message, pollDelivered, fileUrl } from "../ui/message.js";
@@ -16,6 +16,7 @@ import { contacts, lifeChart, priceBuckets, stepFor, tokenLine } from "../ui/age
 import { feed } from "../ui/feed.js";
 import { killButton } from "../actions.js";
 import { agentActions } from "../ui/agentHover.js";
+import { lookA } from "../ui/looka.js";
 
 // ---- what the server reads for one agent at a time (the panel closes when the full page opens) ----
 // F: /api/agent, its latest tool calls and words. W: /api/agent-work, files it changed, commits, PRs and tokens per 5 min.
@@ -191,7 +192,7 @@ function piece(raw, i, total, openFirst) {
   if (t.length <= 300) return h("pre", { class: "in-pre" }, t);
   return h("details", { class: "in-det", "data-key": "it" + i, open: openFirst && i === 0 ? "" : null }, h("summary", null, sum), h("pre", { class: "in-pre" }, t));
 }
-function inputs(n, panel) {
+function inputs(n, panel, brief = false) {
   const d = IN.name === n ? IN.data : null;
   if (!d) return empty("Reading…", { kind: "loading" });
   const turns = (d.turns || []).slice().reverse();
@@ -208,8 +209,9 @@ function inputs(n, panel) {
   };
   const rows = turns.slice(0, panel ? 8 : 40), open = IN.open;
   const sum = t => t.parts.slice().sort((a, b) => b.n - a.n).map(p => `${p.label} ${toks(p.n)}`).join(", ") || "nothing new";
+  const why = "One row per model call, newest first. The totals are exact, from the session log. The pieces are what arrived since the call before, sized at about 4 characters a token, so they're an estimate; \"carried\" is everything already in the context. On a session's first call that is the system prompt, tool list, memory and the first message, which the log doesn't keep.";
   return h("div", { class: "stack" },
-    h("p", { class: "meta" }, "One row per model call, newest first. The totals are exact, from the session log. The pieces are what arrived since the call before, sized at about 4 characters a token, so they're an estimate; \"carried\" is everything already in the context. On a session's first call that is the system prompt, tool list, memory and the first message, which the log doesn't keep."),
+    brief ? h("p", { class: "meta", title: why }, "What went into each model call, newest first. Open one to see its pieces.") : h("p", { class: "meta" }, "One row per model call, newest first. The totals are exact, from the session log. The pieces are what arrived since the call before, sized at about 4 characters a token, so they're an estimate; \"carried\" is everything already in the context. On a session's first call that is the system prompt, tool list, memory and the first message, which the log doesn't keep."),
     h("ul", { class: "wf" }, rows.map(t => {
       const on = open === t.t, bits = t.parts.slice().sort((a, b) => b.n - a.n);
       return [h("li", { "data-key": "in" + t.t, class: "wf-f wf-in", role: "button", tabindex: 0, "aria-expanded": String(on),
@@ -300,6 +302,7 @@ function effortPicker(n, row, L) {
 /** The whole page for one agent. Used by the view and by the panel. */
 export function agentPage(n, host = "page") {
   if (!S.live) return h("div", { class: "page" }, empty("Reading…", { kind: "loading" }));
+  if (lookA() && host === "page") return agentPageA(n);
   const D = gather(n), L = S.running.get(n), st = agentStatus(n), panel = host === "panel";
   const { ss, mine, toMe, spend, contactRows, started, threads, toolList } = D;
   if (!D.life) D.life = life(n, D) || {};
@@ -360,6 +363,92 @@ export function agentPage(n, host = "page") {
       section({ fold: innerWidth < 640, title: "Latest posts", note: "what it wrote on the board" }, mine.length ? h("div", { class: "msg-col" }, mine.slice(panel ? -5 : -12).reverse().map(p => message(p))) : empty("No posts yet.")),
     ],
   }));
+}
+
+// ---- Look A (the overhaul, 11281710c048): the same parts, one tab at a time instead of one long scroll ----
+// The head says who it is, what it is on and what you can do; Overview holds its settings, figures, life and company; the rest is a tab each.
+const TABS = [["over", "Overview"], ["steps", "Steps"], ["calls", "Model calls"], ["changes", "Changes"], ["sessions", "Sessions"], ["posts", "Posts"]];
+const TB = { name: null, tab: "over" };
+function tabRow(counts) {
+  const pick = k => { TB.tab = k; again(); requestAnimationFrame(() => document.querySelector(`.agt [data-tab="${k}"]`)?.focus({ preventScroll: true })); };
+  return h("div", { class: "agt", role: "tablist", "aria-label": "Parts of this agent's page", "data-key": "agt",
+    onkeydown: e => {
+      const i = TABS.findIndex(t => t[0] === TB.tab), d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (d) { e.preventDefault(); pick(TABS[(i + d + TABS.length) % TABS.length][0]); }
+    } },
+    TABS.map(([k, l]) => h("button", { type: "button", role: "tab", "data-tab": k, "data-key": "t-" + k, "aria-selected": String(TB.tab === k), tabindex: TB.tab === k ? 0 : -1,
+      onclick: () => pick(k) }, l, counts[k] ? h("i", null, String(counts[k])) : null)));
+}
+function agentPageA(n) {
+  if (TB.name !== n) Object.assign(TB, { name: n, tab: "over" });
+  const D = gather(n), L = S.running.get(n), st = agentStatus(n);
+  const { ss, mine, toMe, spend, contactRows, started, threads, toolList } = D;
+  if (!D.life) D.life = life(n, D) || {};
+  const tk = spend.t, read = tk[0] + tk[2] + tk[3], byModel = Object.entries(spend.m || {}).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const w = W.name === n ? W.data : null;
+  const hp = helpersOf(n), hMs = hp.reduce((a, r) => a + (took(r) || 0), 0), hRun = hp.filter(r => r.state === "running").length;
+  const last = mine[mine.length - 1];
+  const say = agentSay(n, L ? L.thread : (S.lastSess[n] || {}).thread), task = L && S.byId[L.post];
+  const askText = task ? firstSentence(displayText(task)) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;
+  const lead = say ? (say.before ? "Was on: " : "") + say.text : asked ? asked : isWarden(n) ? WARDEN_HINT : last ? `Last said: ${short(mdPlain(displayText(last)), 220)}` : L ? "Starting" : null;
+  const stuck = L && agentState(L).key === "stuck";
+  const card = agentCard(n).map(r => !(isAgent(n) && !isWarden(n) && can("post")) ? r : r.k === "Model" ? { ...r, v: modelPicker(n, r, L) } : r.k === "Effort" ? { ...r, v: effortPicker(n, r, L) } : r);
+  const head = h("header", { class: "agh", "data-key": "agh" },
+    h("div", { class: "agh-t" },
+      h("h1", { class: "agh-n" }, st.key === "outside" ? null : statusDot(st.key, { live: isRunning(n) }), h("span", null, n), isAgent(n) ? copyButton("@" + n) : null, isWarden(n) ? wardenBadge(WARDEN_HINT) : null),
+      h("div", { class: "agh-a" },
+        L ? button("Open conversation", null, { href: threadHref(L.thread), size: "s", kind: "primary", title: "Open " + L.thread }) : null,
+        ...agentActions(n), L ? killButton(n) : null)),
+    lead ? h("p", { class: "agh-lead", "data-tone": stuck ? "bad" : null }, lead) : null,
+    h("p", { class: "agh-meta" }, [st.key === "outside" ? null : st.label || statusLabel(st.key).textContent, D.chain.length ? `started by ${D.chain.join(" → ")}` : null,
+      D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).join(" · ")),
+    (F.failed || W.failed || IN.failed) && F.name === n ? staleNote("Couldn't refresh this agent's steps, so this shows what it read last. It keeps trying.") : null,
+    nowBlock(n, L));
+  const costNote = costsPending() || !(tk[0] + tk[1] + tk[2] + tk[3]) ? null : `${toks(tk[0] + tk[1] + tk[2] + tk[3])} tokens, ${pct(tk[2], read)} from cache` + (spend.sub ? `; ${money(spend.sub)} helpers` : "");
+  const over = () => [
+    defs(card),
+    stats([
+      { label: "Cost", value: !S.usage || costsPending() ? figPending() : spend.usd > 0 ? money(spend.usd) : "–", note: costNote, title: `At API list prices, from the ${spend.src}.` + (byModel.length > 1 ? " " + byModel.map(([k, v]) => `${modelName(k)} ${money(v)}`).join(", ") + "." : "") + (L ? " A turn under way may not be counted yet." : "") },
+      { label: "Time running", value: ss.length ? dur(D.active) : "none", note: plural(ss.length, "session") + (spend.calls != null ? `, ${int(spend.calls)} model calls` : "") + (hMs ? `; helpers ${dur(hMs)}` : "") },
+      { label: "Posts", value: mine.length, note: `named in ${plural(toMe.length, "post")}` },
+      { label: "Changed", value: w ? plural(w.nfiles, "file") : figPending("6ch"), note: w ? [plural(w.ncommits, "commit"), w.prs.length ? plural(w.prs.length, "PR") : null, started.length ? `started ${plural(D.startedNames.length, "agent")}` : null].filter(Boolean).join(", ") : null },
+    ]),
+    D.life.chart ? section({ title: "Over its life", info: D.life.note }, D.life.chart) : null,
+    hp.length ? section({ title: "Helpers", note: `${plural(hp.length, "helper")}, last 7 days${hRun ? `, ${hRun} running` : ""}` }, helperList(n, hp, { update: () => again && again() })) : null,
+    cols(
+      section({ title: "Threads" }, table({
+        rows: threads.slice(0, 20), key: r => r.name, empty: "No threads.", caption: `${n}'s threads`,
+        columns: [
+          { label: "Thread", render: r => [threadRef(r.name), L && L.thread === r.name ? h("span", { class: "meta" }, " · on it now") : null] },
+          { label: "Posts", num: true, render: r => r.posts },
+          { label: "Runs", num: true, render: r => r.runs },
+          { label: "Last", num: true, render: r => ago(r.last) },
+        ],
+      })),
+      section({ title: "Who it talks to" }, contacts(contactRows, { limit: 16 }))),
+  ];
+  const body = {
+    over,
+    steps: () => [toolList.length ? share(toolList.map(([k, v]) => ({ key: k, label: k, value: v, tone: "data", text: String(v) })), { label: "Tool calls by tool" }) : null, feed(F.name === n ? F.items : null)],
+    calls: () => inputs(n, false, true),
+    changes: () => changed(n, D, "page"),
+    sessions: () => table({
+      rows: [...ss].reverse().slice(0, 40), key: x => String(x.start), empty: "No sessions.", caption: `${n}'s sessions`,
+      columns: [
+        { label: "Started", render: x => stamp(x.start) },
+        { label: "Thread", render: x => threadRef(x.thread) },
+        { label: "Woken by", render: x => [x.from && isAgent(x.from) ? agentRef(x.from) : x.from === "person" && S.app.app ? "you" : x.from || "?", x.resumed ? " (resumed)" : ""] },
+        { label: "Ran", num: true, render: x => dur(sEnd(x) - x.start) },
+        { label: "Cost", num: true, render: x => (x.out && D.byOut[x.out] != null ? money(D.byOut[x.out]) : "–") },
+        { label: "How it ended", render: x => h("span", { class: "sess-end", "data-tone": endTone(x) }, ended(x)) },
+      ],
+    }),
+    posts: () => [mine.length ? h("div", { class: "msg-col" }, mine.slice(-12).reverse().map(p => message(p))) : empty("No posts yet."),
+      mine.length > 12 ? h("p", null, h("a", { href: threadHref("@" + n) }, `All ${mine.length} posts`)) : null],
+  };
+  const counts = { sessions: ss.length, posts: mine.length, changes: w ? w.nfiles : 0 };
+  return h("div", { class: "page agp agp-a", "data-key": n, "data-host": "page" }, head, tabRow(counts),
+    h("div", { class: "agt-body", role: "tabpanel", "data-key": "tb-" + TB.tab, "aria-label": (TABS.find(t => t[0] === TB.tab) || [])[1] }, body[TB.tab]()));
 }
 
 export default {
