@@ -14,7 +14,9 @@ echo '{"type":"result","is_error":false,"session_id":"x"}'
 STUB
 chmod +x /usr/local/bin/claude
 [ -n "${HIVE_BRANCH:-}" ] && export HIVE_BRANCH || unset HIVE_BRANCH
-get() { curl -fsSL "$INSTALL_URL" | HIVE_ACCEPT=1 HIVE_USER="$1" sh > "/tmp/install-$1.out" 2>&1; }
+# Signed from the start, step 2: every line is handed a desktop app's public key, as the app does (a fixed test key, P-256, base64url), and root pins it.
+APPKEY=BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4
+get() { curl -fsSL "$INSTALL_URL" | HIVE_ACCEPT=1 HIVE_USER="$1" HIVE_APP_KEY=$APPKEY sh > "/tmp/install-$1.out" 2>&1; }
 home() { getent passwd "$1" | cut -d: -f6; }
 port() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['port'])" "$(home "$1")/.hive/web.json" 2>/dev/null; }
 as() { su - "$1" -c "$2"; }
@@ -23,6 +25,15 @@ up() {  # user: both services active and the app answering on its port (401 with
   for s in hive-starter hive-dash; do st=$(as "$u" "XDG_RUNTIME_DIR=/run/user/$id systemctl --user is-active $s" 2>/dev/null); [ "$st" = active ] || { echo "$u $s: $st"; return 1; }; done
   for i in $(seq 20); do c=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$(port "$u")/api/board"); [ "$c" = 401 ] && return 0; sleep 3; done
   echo "$u app on $(port "$u"): $c"; return 1
+}
+pinned() {  # user: the Hive id the line said, and the app's key, as the Hive's user reads them with its own signed.py from root's pins it can't change
+  local u=$1 W=/var/lib/hive-word/$1 hid got fp
+  hid=$(sed -n 's/^.*Hive id: \([a-f0-9]\{32\}\).*$/\1/p' "/tmp/install-$u.out" | head -n 1)
+  got=$(as "$u" "cd ~/core && python3 -I -c 'import sys; sys.path.insert(0, \".\"); import signed; h, k = signed.hive_pins(); print(h, *[f for f, v in k.items() if v.get(\"device\") == \"app\" and not v.get(\"revoked\")])'" 2>&1)
+  fp=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import signed; print(signed.fingerprint(sys.argv[2]))' "$W" "$APPKEY" 2>&1)
+  if [ -n "$hid" ] && [ "$got" = "$hid $fp" ] && [ "$(stat -c %U "$W/signed.py")" = root ] && ! as "$u" "touch $W/pins.json $W/signed.py $W/x" 2>/dev/null; then
+    eval "HID_$(echo "$u" | tr -c 'a-z0-9\n' _)=$hid"; return 0; fi
+  note "$u: id said: ${hid:-none}; the Hive reads: $got; key: $fp"; ls -la "$W" 2>&1 | sed 's/^/--   /'; return 1
 }
 show() { tail -n "${2:-15}" "/tmp/install-$1.out" | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/^/--   | /'; }
 
@@ -35,6 +46,8 @@ n=$(grep -nE -- '-i?u hive([^-a-z0-9_]|$)' /tmp/src-* | tee /tmp/u-hive.txt | wc
 get hive && ok "install hive" || { bad "install hive"; show hive 30; }
 up hive && ok "hive answers" || bad "hive answers"
 P1=$(port hive); H1=$(home hive); note "hive on port $P1"
+PIN=; grep -q HIVE_APP_KEY /tmp/src-get.sh && PIN=1 || note "this candidate's line doesn't pin an app key yet, so those checks are skipped"
+[ -z "$PIN" ] || { pinned hive && ok "install pins app key: the Hive id is said, and the Hive's user reads the app's key from root's pins, which it can't change" || bad "install pins app key"; }
 as hive 'mkdir -p ~/projects/demo && cd ~/projects/demo && git init -q -b main && echo one > a.txt && mkdir -p sub && echo two > sub/b.txt && git add -A && git -c user.name=t -c user.email=t@t commit -qm first && echo three >> a.txt && git -c user.name=t -c user.email=t@t commit -qam second'
 as hive 'hive post --thread many "a line on the first board"' >/dev/null 2>&1
 B1=$(wc -c < "$H1/board.jsonl"); S1=$(sha256sum "$H1/board.jsonl" | cut -c1-64); note "hive board: $B1 bytes"
@@ -45,6 +58,7 @@ wait $a && ok "install hive-work (at the same time as hive-two)" || { bad "insta
 wait $b && ok "install hive-two (at the same time as hive-work)" || { bad "install hive-two"; show hive-two 30; }
 up hive-work && ok "hive-work answers" || bad "hive-work answers"
 up hive-two && ok "hive-two answers" || bad "hive-two answers"
+[ -z "$PIN" ] || { pinned hive-two && [ -n "${HID_hive:-}" ] && [ "$HID_hive_two" != "$HID_hive" ] && ok "hive-two pinned the key too, with its own Hive id" || bad "hive-two pins: its own Hive id (${HID_hive_two:-none} vs ${HID_hive:-none})"; }
 P2=$(port hive-work); P3=$(port hive-two); note "ports: hive $P1, hive-work $P2, hive-two $P3"
 [ -n "$P2" ] && [ -n "$P3" ] && [ "$P2" != "$P3" ] && ok "two installs at once got different ports" || bad "two installs at once got different ports"
 [ "$P1" != "$P2" ] && [ "$P1" != "$P3" ] && ok "neither took the first Hive's port" || bad "neither took the first Hive's port"
