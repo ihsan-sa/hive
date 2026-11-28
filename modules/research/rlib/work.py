@@ -869,11 +869,13 @@ def unit_names(title):
     return out
 
 
-def unit_news_line(text, title, ai):
-    """The sentence of a page that names a careers or workforce unit of the person's title (unit_names), says an `ai` word and a careers action (CAREERS_ACTION), or ''. UF News's "Building a career-ready ecosystem" (2026-04-01): "In the case of the work done by the C3 staff, an AI-powered resume platform handles formatting and structural feedback ..." is the Career Connections Center's own AI work, told by the university."""
+def unit_news_line(text, title, ai, within=None):
+    """The sentence of a page that names a careers or workforce unit of the person's title (unit_names), says an `ai` word and a careers action (CAREERS_ACTION), or ''. UF News's "Building a career-ready ecosystem" (2026-04-01): "In the case of the work done by the C3 staff, an AI-powered resume platform handles formatting and structural feedback ..." is the Career Connections Center's own AI work, told by the university. With `within` (a stored excerpt) only a sentence that starts inside it counts: a stored signal is folded to lower case, so the unit's capitals are read from its page (Masten, South Texas: "offered through STC's Continuing Education and Workforce Development", fnwords157 org review)."""
     names = [re.compile(x) for x in unit_names(title)]
+    inside = " ".join(fold(within).split()) if within is not None else None
     for s in people.SENT_BREAK.split(prose_lines(unicodedata.normalize("NFKC", text or ""))):
         s = " ".join(s.split())
+        if inside is not None and " ".join(fold(s).split())[:40] not in inside: continue
         if 30 <= len(s) <= 500 and any(n.search(s) for n in names) and any(r.search(fold(s)) for r in ai) and CAREERS_ACTION.search(fold(s)): return s
     return ""
 
@@ -1993,11 +1995,11 @@ class Hunt:
         news = (NEWS_PAGE.search(host + u.path) or re.search(r"/news-and-events/|/news-releases?/", u.path)) and not listing_url(url)
         last = re.sub(r"\.\w+$", "", ([x for x in u.path.lower().split("/") if x] or [""])[-1])
         story = news and (path_year(url) or last.count("-") >= 2)
-        if story and "unit" in shapes and any(w in title for w in CAREER_WORDS) and registrable(host) == registrable(sh) and unit_news_line(excerpt, row.get("title", ""), ai) and unit_named(row.get("title", ""), sp.get("text", ""), url):
+        if story and "unit" in shapes and any(w in title for w in CAREER_WORDS) and registrable(host) == registrable(sh) and (unit_news_line(excerpt, row.get("title", ""), ai) or unit_news_line(sp.get("text", ""), row.get("title", ""), ai, within=excerpt)) and unit_named(row.get("title", ""), sp.get("text", ""), url):
             try: days = (dt.date.fromisoformat(str(row.get("read_on") or dt.date.today())[:10]) - dt.date.fromisoformat(str(signal_page_date(sp, url) or "")[:10])).days
             except ValueError: days = None
             if days is None or days > 365: return "", "the organisation's news of their unit is not from the year before it was read"
-            if (above := unit_post_above(row.get("title", ""), (self.case.page_at(src_url) or {}).get("text", ""))): return "", f"{self.NOT_UNIT_HEAD}: {above}"
+            if (above := unit_post_above(row.get("title", ""), (self.case.page_at(src_url) or {}).get("text", ""))) and (post_tier(row.get("title", "")) == 2 or FUNCTION_DIRECTOR.search(row.get("title", ""))): return "", f"{self.NOT_UNIT_HEAD}: {above}"   # news that names the unit in a director's title is that director's office's work, though a dean heads the division (Masten, Director of STC's Continuing Education and Workforce Development under its dean: CONFIRMED, fnwords157 org review); an assistant director or a function's director under the head is still refused
             return self.UNIT_NEWS_SHAPE, ""   # UF News's story of the C3's AI resume platform (2026-04-01) for Glover, its executive director: her own unit's work, current, where its own AI page was from 2022 (fnwords151 review, 6z12e)
         if story and registrable(host) == registrable(sh):
             if "news" not in shapes: return "", 'college news is listed only with org_signal_shapes "news" (reviewers split on it, two of four)'
@@ -2137,6 +2139,7 @@ class Hunt:
             row = dict(r, check_status=res["status"], check_quote=res["quote"], page_date=res["page_date"], read_on=res["as_of"], official_site="yes" if res["official"] else "no",
                        note="; ".join(x for x in [n for n in note_items(r.get("note")) if n.startswith(("the signal is the organisation's", "the person's own signal is from"))] + [res["note"]] if x))
             why = self.held_back(res, row, org, False, page.get("text", ""), page.get("links")) or self.stored_why(row)
+            if why and why == self.org_signal_only(row) and self.fresher_org_due(row) and self.fresher_org_signal(row): why = self.held_back(res, row, org, False, page.get("text", ""), page.get("links")) or self.stored_why(row)   # held on an organisation signal over a year old: the search for their unit's newer news runs here too, not only once a row is listed (Estes, VPCC: held on a 2024 symposium story, while that search found the 2026 seminar of his Workforce Development Center; fnwords157 org review)
             if not why and row.get("signal_near_person") != "yes" and str(row.get("signal", "")).startswith("(the organisation's") and not self.s.get("allow_org_signal"): why = self.org_signal_only(row) or self.shape_noted(row) and ""
             if not why and no_room:
                 why, full = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)", full + 1  # the spec passes them; only the cap holds them, and a freed slot brings them back

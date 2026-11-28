@@ -1,0 +1,92 @@
+/* Look A: how a reply's blocks draw (charts, plots, diagrams, tables, code, pages), on the person's word (thread 11281131e5a7):
+   "be very selective with every icon, word and line". Hangs on html[data-look=a] like css/look-a.css, after it.
+   The rules: a drawing sits on the page with no frame, box or white edge; a chart keeps only the lines that carry data (its values,
+   a faint level grid, the baseline); tools and labels show on hover or focus, and on touch only the one that opens it full screen.
+   Every kind takes its tones from the --fig-* variables below, so a later look changes them in one place. */
+
+html[data-look=a]{
+  --fig-bg:var(--bg);                                         /* what a drawing sits on: the page, not a card */
+  --fig-grid:color-mix(in oklch,var(--line) 60%,transparent); /* the level lines behind a chart */
+  --fig-axis:var(--line-2);                                   /* the one baseline */
+  --fig-node:color-mix(in oklch,var(--ink) 5%,var(--bg));    /* a diagram's box: a solid tone (mermaid reads it as a hex, so no alpha) */
+  --fig-node-line:color-mix(in oklch,var(--ink) 18%,var(--bg));
+  --fig-edge:var(--ink-3)                                     /* a diagram's arrows */
+}
+html[data-look=a] .pv{--fig-bg:var(--surface)}
+
+/* ---- the frame (js/rich/figure.js) ---- */
+html[data-look=a] .rc-stage{background-color:transparent}
+html[data-look=a] .rc-fig:not([data-full]){background:none}
+/* touch: no hover to bring the tools in, so only Full screen shows, as a small mark in the corner, not a row of words */
+@media (hover:none){
+  html[data-look=a] .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)){position:absolute;margin:0}
+  html[data-look=a] .rc-fig:not([data-full],[data-block=html]) .rc-tools>:not([data-fs]){display:none}
+}
+
+/* ---- charts and plots (js/rich/plot.js) ---- */
+html[data-look=a] .g-frame{stroke:none}
+html[data-look=a] .g-grid{stroke:var(--fig-grid)}
+html[data-look=a] .g-gx{display:none}
+html[data-look=a] .g-axis{stroke:var(--fig-axis)}
+html[data-look=a] .g-tick{fill:var(--ink-3)}
+/* the readout says nothing until the pointer is over the chart; its line stays so the page doesn't jump */
+html[data-look=a] .rc-plotread[data-idle]{visibility:hidden}
+html[data-look=a] .rc-plotread{font-size:var(--fs-meta);color:var(--ink-2)}
+/* sliders: side by side when they fit, each a name, the track and its value */
+html[data-look=a] .rc-params{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s5,24px)}
+html[data-look=a] .rc-param{flex:1 1 240px;max-width:360px}
+/* no line on how sin and cos read their angle: the formula says it ("angle: rad") when it matters */
+html[data-look=a] .rc-trig{display:none}
+
+/* ---- tables: a rule under the head only, the row under the pointer on a tone ---- */
+html[data-look=a] .md .rc-tbl td{border-bottom-color:transparent}
+html[data-look=a] .rc-tbl th{background:var(--fig-bg)}
+html[data-look=a] .rc-tbl tbody tr:hover{background:var(--tint)}
+
+/* ---- code: the language and Copy come in on hover ---- */
+@media (hover:hover){
+  html[data-look=a] .rc-block:not(.rc-fig)>.rc-bar :is(.rc-lang,.rc-tools){opacity:0;transition:opacity .12s}
+  html[data-look=a] .rc-block:not(.rc-fig):is(:hover,:focus-within)>.rc-bar :is(.rc-lang,.rc-tools){opacity:1}
+}
+
+/* ---- a live page: one Open on a tone, no outline, no explainer line ---- */
+html[data-look=a] .rc-fig[data-block=html]:not([data-full]){border:0;background:var(--sunken)}
+html[data-look=a] .rc-artc>span{display:none}
+html[data-look=a] .rc-artc{gap:var(--s2)}
+html[data-look=a] .rc-artgo[data-arttab]{display:none}
+html[data-look=a] .rc-fig[data-block=html]:is(:hover,:focus-within) .rc-artgo[data-arttab]{display:inline-flex}
+html[data-look=a] .rc-art .rc-paramsn{border-top:0}
+
+/* ---- what couldn't draw: the source, and one short line ---- */
+html[data-look=a] .rc-fig-note,html[data-look=a] .rc-failnote{color:var(--ink-3);font-size:var(--fs-meta)}
+html[data-look=a] .rc-fig-why{display:none}  /* the parser's words stay in the note's tooltip */
+
+/* ---- messages: no letter square beside a reply (the name over it says who), the time only on hover ---- */
+html[data-look=a] .msg:not([data-who=me]):has(>.msg-c){grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .msg:not([data-who=me]):has(>.msg-c)>.av{display:none}
+html[data-look=a] .msg.msg-stopped:not(.msg-stopped-said):has(>.msg-c){padding-left:var(--s2,8px)}
+@media (hover:hover){
+  html[data-look=a] .msg:not(:hover,:focus-within) .msg-h .msg-time{opacity:0}
+}
+
+/* ---- a timing diagram (js/rich/wave.js): its skin draws dark ink on white. The white goes, so it sits on the page; in dark the drawing is
+   turned light (inverted, with the hues turned back) since its ink and names can't be read on the dark page otherwise ---- */
+html[data-look=a] .rc-fig[data-block=wavedrom] svg :is([style*="fill:rgb(255, 255, 255)"],[style*="fill: rgb(255, 255, 255)"],[style*="fill:white"]){fill:transparent!important}
+html[data-look=a][data-theme=dark] .rc-fig[data-block=wavedrom] .rc-stage svg{filter:invert(1) hue-rotate(180deg)}
+@media (prefers-color-scheme:dark){html[data-look=a]:not([data-theme=light]) .rc-fig[data-block=wavedrom] .rc-stage svg{filter:invert(1) hue-rotate(180deg)}}
+
+/* ---- one column (fresh review, 2026-11-28): every figure keeps the text's column in look A; Full screen is how a wide one gets room ---- */
+@container chat (min-width:1240px){
+  html[data-look=a] .msg:not([data-who=me]) .md>.rc-fig:not([data-full]){width:auto;max-width:100%;margin-inline:0}
+}
+html[data-look=a] .rc-fig:not([data-full]) .rc-stage svg{max-width:100%;height:auto}
+/* an svg's own text with no fill set takes the page's ink, so it reads in dark too */
+html[data-look=a] .rc-fig[data-block=svg] .rc-stage svg{color:var(--ink);fill:currentColor}
+/* touch: Full screen sits above the drawing, never on it */
+@media (hover:none){
+  html[data-look=a] .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)){position:static;justify-content:flex-end;margin:0 0 2px}
+}
+/* a page that isn't open has nothing to collapse */
+html[data-look=a] .rc-fig[data-block=html]:not(:has(iframe)) .rc-tools>[data-fold]{display:none}
+/* the long report's sticky name line sits on the page's own tone, not a lighter band */
+html[data-look=a] .msg[data-report]:not([data-who=me])>.msg-c>.msg-h{background:var(--bg)}

@@ -4,6 +4,8 @@ import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { block, button, empty, pageHeader, section, statusLabel } from "../ui/kit.js";
+import { lookA } from "../ui/looka.js";
+import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
 const O = { v: null, err: "", t: 0, loading: false };
 const TONE = { drafted: "off", quoted: "off", waiting: "asks", approved: "working", ordered: "working", shipped: "working", arrived: "asks", stocked: "ended", returned: "ended", cancelled: "ended" };
@@ -20,7 +22,7 @@ async function load(ctx) {
 
 function card(o) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
-  const meta = [o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, o.agent, when].filter(Boolean).join(" · ");
+  const meta = [o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when].filter(Boolean).join(" · ");   // look A: the conversation link says where it came from; the agent's code says nothing more
   const go = o.url && https(o.url) && !OVER.has(o.state) && !o.test;
   return block({ title: o.shop || "Order", sub: o.total || null, state: statusLabel(TONE[o.state] || "off", o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),
@@ -32,23 +34,30 @@ function card(o) {
 }
 
 // Its name, label and tab rule are in views/index.js, which loads this file when the page opens.
+// Look A: the page sits in Chat's frame (no top bar, the sidebar beside it), as Mail does; the classic look keeps its own page.
+const inA = () => lookA() && S.live && S.app.app;
 export default {
   enter(ctx) { load(ctx); },
-  render(ctx) {
-    if (!can("logins")) return h("div", { class: "page", "data-width": "narrow" }, empty("Orders need full mode. Sign in again if your hour is up.", { kind: "page", title: "Orders" }));
-    const v = O.v;
-    if (!O.loading && Date.now() - O.t > 15000) setTimeout(() => load(ctx), 0);   // re-read while the page is open
-    const all = (v && v.orders) || [], over = o => OVER.has(o.state) || o.test, open = all.filter(o => !over(o)), done = all.filter(over);   // a Link test-mode buy moved no money: finished, never open
-    return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
-      pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link. Nothing on this page pays or sends anything." }),
-      O.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Couldn't read the orders: " + O.err) : null,
-      !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
-        : !v.installed ? empty("Orders come with the buy module (hive module add buy).")
-        : v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error)
-        : !all.length ? empty("No orders yet. When an agent drafts one with hive order, it shows here.")
-        : h("div", { class: "stack" },
-          open.length ? h("div", { class: "stack", "data-key": "orders-open" }, open.map(card)) : empty("Nothing open."),
-          done.length ? section({ title: "Finished", summary: String(done.length), fold: true, key: "orders-done" }, h("div", { class: "stack" }, done.map(card))) : null,
-          v.more ? h("p", { class: "muted" }, `${v.more} older orders aren't shown (hive order list --all).`) : null));
-  },
+  leave() { if (inA()) chatLeave(); },
+  escape() { if (inA()) chatEscape(); },
+  render(ctx) { const p = page(ctx); return inA() ? inChatPlace(ctx, "orders", p) : p; },
 };
+
+function page(ctx) {
+  const a = lookA();
+  if (!can("logins")) return h("div", { class: "page", "data-width": "narrow" }, empty("Orders need full mode. Sign in again if your hour is up.", { kind: "page", title: "Orders" }));
+  const v = O.v;
+  if (!O.loading && Date.now() - O.t > 15000) setTimeout(() => load(ctx), 0);   // re-read while the page is open
+  const all = (v && v.orders) || [], over = o => OVER.has(o.state) || o.test, open = all.filter(o => !over(o)), done = all.filter(over);   // a Link test-mode buy moved no money: finished, never open
+  return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
+    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link. Nothing on this page pays or sends anything." }),
+    O.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Couldn't read the orders: " + O.err) : null,
+    !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
+      : !v.installed ? empty("Orders come with the buy module (hive module add buy).")
+      : v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error)
+      : !all.length ? empty("No orders yet. When an agent drafts one with hive order, it shows here.")
+      : h("div", { class: "stack" },
+        open.length ? h("div", { class: "stack", "data-key": "orders-open" }, open.map(card)) : empty("Nothing open."),
+        done.length ? section({ title: "Finished", summary: a ? null : String(done.length), fold: true, key: "orders-done" }, h("div", { class: "stack" }, done.map(card))) : null,
+        v.more ? h("p", { class: "muted" }, `${v.more} older orders aren't shown (hive order list --all).`) : null));
+}

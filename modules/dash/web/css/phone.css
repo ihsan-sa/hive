@@ -132,11 +132,13 @@
   /* the composer never pushes the page sideways: its grid column and the focus menu may shrink (inputs at 16px make them wider) */
   .cp-box{grid-template-columns:minmax(0,1fr)}
   .cp-bar,.cp-r{min-width:0}
-  .cp-r>*{min-width:0}
+  .cp-r>.cp-topop{min-width:0}
   .cp-focus,.cm-focus-sel{min-width:0;flex:0 1 auto;max-width:40vw;text-overflow:ellipsis}
   .cp-fpick{height:40px;flex:0 1 auto;min-width:0}
   /* R13: one row; the Model pill and send keep their width (the pill's wrapper too, or the button spills under send), the focus name gets what is left; once a focus is picked its word "Focus" goes, so "A dashboard built…" reads, not "Get the…" */
   .cp-bar{flex-wrap:nowrap}
+  /* the pickers' chevrons go on a phone (the pill itself reads as a button), so Focus, Model, Effort and send share one row at 390px */
+  .cp-r :is(.dd,.cp-to)>.ic:last-child:not(.cp-ficon){display:none}
   .cp-fpick .cp-focus{max-width:none;flex:0 1 auto;min-width:0}
   .cp-mpop,.cp-model.dd{flex:none}
   .cp-fpop{min-width:0;flex:0 1 auto}

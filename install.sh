@@ -78,7 +78,10 @@ def hives():
                                "checked": up.get("checked") if type(up.get("checked")) in (int, float) else None}})
     return sorted(out, key=lambda h: (h["port"] is None, h["port"] or 0, h["user"]))
 a = sys.argv[1:]
-if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json]")
+if a[:1] == ["pin-link"] and len(a) == 2:   # a fresh one-time link that pins the Hive app opening it (hive-pin, signed from the start step 3)
+    if not os.path.isfile("/usr/local/sbin/hive-pin"): sys.exit("hive-admin: this machine has no pinner; rerun sudo ./install.sh to add it")
+    os.execv(sys.executable, [sys.executable, "-I", "/usr/local/sbin/hive-pin", "link", a[1]])
+if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json] | hive-admin pin-link USER")
 hs = hives()
 if a[1:] == ["--json"]: print(json.dumps({"v": 1, "hives": hs}, indent=1))
 else:
@@ -86,13 +89,76 @@ else:
     if not hs: print("No Hives here.")
 ADMIN
 }
+# Signed from the start (projects/word-shell/SIGNED-FROM-START.md, step 2). Root writes, per Hive, a pin file and a copy of the checker
+# that the Hive's user can read but not change: /var/lib/hive-word/<user>/pins.json {"hive": id, "keys": {fp: {"key", "device", "revoked", "at", "by"}}}.
+# The Hive id is made once and kept. The desktop app hands its public key in HIVE_APP_KEY (base64url P-256, 65 bytes), and it is pinned here,
+# so the owner's first message is signed and pinned with nothing to click. A key root withdrew stays withdrawn. Prints "Hive id: <id>".
+pin_app() {  # user
+  python3 -I - "${HIVE_WORD_DIR:-/var/lib/hive-word}" "$1" "${HIVE_APP_KEY:-}" "$CORE/signed.py" <<'PIN'
+import base64, json, os, re, secrets, sys, time
+top, user, key, checker = sys.argv[1:5]
+root = os.geteuid() == 0
+def mine(d):   # a folder only root can change, even if something else made it first
+    os.makedirs(d, mode=0o755, exist_ok=True)
+    if os.path.islink(d): sys.exit(f"hive install: {d} is a link, so the Hive's pins can't go there")
+    if root: os.chown(d, 0, 0)
+    os.chmod(d, 0o755)
+mine(top); d = os.path.join(top, user); mine(d)
+def put(name, data):
+    t = os.path.join(d, f".{name}.{os.getpid()}")
+    with open(t, "w") as f: f.write(data)
+    if root: os.chown(t, 0, 0)
+    os.chmod(t, 0o644); os.replace(t, os.path.join(d, name))
+f = os.path.join(d, "pins.json")
+try: old = json.load(open(f)) if not os.path.islink(f) else {}
+except (OSError, ValueError): old = {}
+if not isinstance(old, dict): old = {}
+hive = old.get("hive") if isinstance(old.get("hive"), str) and re.fullmatch(r"[a-f0-9]{32}", old["hive"]) else secrets.token_hex(16)
+keys = {k: v for k, v in (old.get("keys") if isinstance(old.get("keys"), dict) else {}).items() if isinstance(v, dict)}
+pinned = ""
+if key:
+    sys.path.insert(0, os.path.dirname(checker)); import signed
+    raw = signed.unb64(key) if re.fullmatch(r"[A-Za-z0-9_-]{87}", key) else b""
+    x, y = int.from_bytes(raw[1:33], "big"), int.from_bytes(raw[33:], "big")
+    if len(raw) != 65 or raw[0] != 4 or not (x < signed.P and y < signed.P) or (y * y - x ** 3 - signed.A * x - signed.B) % signed.P:
+        print("NOTE: the app's key isn't a P-256 public key, so it wasn't pinned; this Hive's messages show as unproved until a key is pinned")
+    else:
+        pinned = signed.fingerprint(key)
+        keys.setdefault(pinned, {"key": key, "device": "app", "revoked": False, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "by": "install"})
+put("signed.py", open(checker).read())
+put("pins.json", json.dumps({"hive": hive, "keys": keys}, indent=1) + "\n")
+print(f"Hive id: {hive}")
+if pinned: print(f"The app's key {pinned} is pinned{' (withdrawn earlier, so it stays withdrawn)' if keys[pinned].get('revoked') else ''}.")
+PIN
+}
+# Step 3: root's pinner (hive_pin.py), for a Hive on a server with no app beside it. One socket for every Hive here, on a port
+# below 1024 the Hives' users can't bind, on 127.0.0.1 only; each Hive's web app relays the app's request to it (POST /api/pin).
+pin_service() {
+  local sbin="${HIVE_SBIN:-/usr/local/sbin}" units="${HIVE_UNITS:-/etc/systemd/system}"
+  [ -d "${HIVE_SYSTEMD_RUN:-/run/systemd/system}" ] && command -v systemctl >/dev/null || { echo "NOTE: no systemd here, so no pin link: messages from the Hive app show as unproved until a key is pinned"; return 1; }
+  cp "$CORE/hive_pin.py" "$sbin/.hive-pin.$$" && chmod 755 "$sbin/.hive-pin.$$" && mv -f "$sbin/.hive-pin.$$" "$sbin/hive-pin" || return 1
+  printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link (hive-pin)" "[Socket]" "ListenStream=127.0.0.1:857" "Accept=yes" "MaxConnections=8" \
+    "[Install]" "WantedBy=sockets.target" > "$units/hive-pin.socket" || return 1
+  printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link, one request" "[Service]" "ExecStart=/usr/bin/python3 -I $sbin/hive-pin serve" \
+    "StandardInput=socket" "StandardOutput=socket" "StandardError=journal" "RuntimeMaxSec=20" "NoNewPrivileges=yes" "PrivateTmp=yes" \
+    "ProtectSystem=strict" "ProtectHome=yes" "ReadWritePaths=${HIVE_WORD_DIR:-/var/lib/hive-word}" > "$units/hive-pin@.service" || return 1
+  systemctl daemon-reload && systemctl enable --now hive-pin.socket >/dev/null 2>&1 || { echo "NOTE: the pinner's socket didn't start (systemctl status hive-pin.socket)"; return 1; }
+}
+# Whether this Hive has a key root pinned that isn't withdrawn: then no link is needed.
+pinned_key() { python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1])).get("keys") or {}; sys.exit(0 if any(isinstance(v, dict) and not v.get("revoked") for v in k.values()) else 1)' "${HIVE_WORD_DIR:-/var/lib/hive-word}/$1/pins.json" 2>/dev/null; }
 [ "${1:-}" != --port ] || { pick_port "$2" "$3"; exit; }   # the tests' way in
+[ "${1:-}" != --pin-service ] || { pin_service; exit; }
+[ "${1:-}" != --pin-app ] || { pin_app "$2"; exit; }
 [ "${1:-}" != --admin-tool ] || { admin_tool; exit; }
 if [ "$(id -u)" = 0 ]; then
   U="${1:-hive}"
   command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || die "install git, python3 and curl first"
   # hive-admin lists the Hives here for the app's manager: root-owned, rewritten on every run so a rerun updates it.
   admin_tool > /usr/local/sbin/hive-admin.$$ && chmod 755 /usr/local/sbin/hive-admin.$$ && mv -f /usr/local/sbin/hive-admin.$$ /usr/local/sbin/hive-admin || die "couldn't write /usr/local/sbin/hive-admin"
+  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
+  # Before the rerun's early exit, so a rerun handed a new app key pins it too.
+  pin_app "$U" || die "couldn't write the Hive's pins in /var/lib/hive-word"
+  PINNER=""; pin_service && PINNER=1
   id "$U" >/dev/null 2>&1 && [ -e "$(eval echo "~$U")/.hive-installed" ] && { echo "$U already has it: sudo -iu $U, then git -C ~/core pull"; exit 0; }
   new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s /bin/bash "$U"; new=1; }
   H="$(eval echo "~$U")"
@@ -119,6 +185,12 @@ if [ "$(id -u)" = 0 ]; then
   su - "$U" -c "$P"'PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u) ~/core/install.sh' \
     || die "the install as $U failed; fix the error above and rerun this"
   [ -n "${HIVE_PLAIN:-}" ] || { echo; echo "To print that address again:  sudo -iu $U hive web"; }
+  # No app handed a key (a Hive on a server): root prints the app's one-time link itself, so its token never passes the Hive's user.
+  # Not with HIVE_PLAIN, whose output goes to a log; the app and the Mac and Windows installers hand the key instead.
+  if [ -z "${HIVE_PLAIN:-}" ] && [ -n "$PINNER" ] && ! pinned_key "$U" && link=$(/usr/local/sbin/hive-pin link "$U"); then
+    echo; echo "In the Hive app, Add a Hive and paste this, so the messages you send are signed as yours (works once, within 24 hours; keep it to yourself):"
+    echo "  $link"; echo "A new one: sudo hive-admin pin-link $U"
+  fi
   exit 0
 fi
 for a in "$@"; do case "$a" in

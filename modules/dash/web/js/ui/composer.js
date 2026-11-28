@@ -963,7 +963,7 @@ function toChip(th, r) {
   const nm = !n || n === "new" || !agentish(n) || !(S.app && S.app.app) ? n : inConversation(th, () => agentLabel(n));
   const label = btw ? "a new agent, on the side" : f ? focusName(focusById(f.id)) + (n && n !== "new" ? ` → ${nm}` : " → a new agent") : n === "new" ? "a new agent" : nm || "…";
   const why = { reply: "you're replying to it", named: "named in your message", chosen: "you chose it" }[r.why];
-  return h("button", { type: "button", class: "cp-to", "aria-haspopup": "listbox", "aria-expanded": String(CP.menu === "to"),
+  return h("button", { type: "button", class: "cp-to", "data-new": !f && !(n && n !== "new" && agentish(n)) ? "" : null, "aria-haspopup": "listbox", "aria-expanded": String(CP.menu === "to"),
     title: btw ? "A side question: it answers in its own thread, and this one's agent never sees it." : `Who this goes to${why ? ` (${why})` : ""}. Change it here, or type @ and a name.`, onclick: toggle("to") },
     h("span", { class: "cp-hp" }, "To"), f ? av(null, "◆") : n && n !== "new" && agentish(n) ? inConversation(th, () => av(n)) : av(null, "+"), h("b", null, label), icon("chevron"));
 }
@@ -1065,7 +1065,7 @@ function secretClick(th) {
   if (SB.open && SB.th !== th) closeSecrets();
   SB.th = th;
   if (SB.open && SB.lost) { dropSecrets(); return; }
-  if (!can("secrets")) { SB.open = false; SB.tone = "bad"; SB.say = "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again."; refresh(); return; }
+  if (!can("secrets")) { SB.open = false; SB.tone = "bad"; SB.say = "Saving a secret needs full mode, which ends when your sign-in does. Press \"Limited · sign in for full\" at the top, then press the lock again."; refresh(); return; }
   if (SB.open) dropSecrets(); else openSecrets(th);
 }
 const secretsOn = () => can("secrets") || SB.lost || !!(S.app && S.app.secrets_on && S.app.mode === "expired");
@@ -1266,10 +1266,12 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
           simpleOn() ? null : effortPick(d, r, th),
           // E203g (the E203e reader): while its agent runs and the box is empty, Send is Stop, where the chat apps put it; typing turns it back into Send
           // E203k (the E203j reader: Send, Stop and Interrupt at once): with words, the choice is Send (read after this step) or Stop and send
+          // Stop and send and Send stay together when the row wraps (a narrow window left Send alone on a line)
+          h("span", { class: "cp-go", "data-key": "go" },
           busy && !empty && !armed && !approve && S.app && S.app.app ? stopSend(th, busy) : null,
           busy && empty && !armed && !approve && can("stop") && S.app && S.app.app ? sendStop(th, busy) : sendButton(sendWord, () => send(th), empty, approve ? (covers ? `${sendWord} (Enter). Opens a card that shows "${covers}", what the message you're answering asks. Confirm there sends it as your approval.` : `${sendWord} (Enter). Opens a card that shows these words; Confirm there sends them as your approval.`)
             : armed ? "Enter interrupts and sends · Esc cancels"
-            : busy ? `${sendWord} (Enter). ${Said(th, busy)} reads it after its current step` : side ? `${sendWord} (Enter). Shift+Enter for a new line.` : `${sendWord} (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.`, armed && !approve)))),
+            : busy ? `${sendWord} (Enter). ${Said(th, busy)} reads it after its current step` : side ? `${sendWord} (Enter). Shift+Enter for a new line.` : `${sendWord} (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.`, armed && !approve))))),
     // E203l (the E203k reader): what each of the two does is on screen, not only in a tooltip a phone never shows
     busy && !empty && !armed && !approve && S.app && S.app.app ? h("p", { class: "cp-wait", "data-key": "wait" }, "Send waits for the current step to end. Stop and send tries to cut that step short.") : null);
   CP.menu = held2;

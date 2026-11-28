@@ -517,6 +517,22 @@ WARN
 claude_get() { curl -fsSL https://claude.ai/install.sh 2>&3 | env HOME="$H" bash >&3 2>&3; [ -x "$H/.local/bin/claude" ]; }
 
 # Not fatal: the Hive that's there still works.
+# Signed from the start, step 2: the desktop app hands its public key in HIVE_APP_KEY, and root's install.sh pins it. Anything that
+# isn't a 65-byte key in base64url is dropped here, before it goes anywhere.
+app_key() { k=${HIVE_APP_KEY:-}; [ ${#k} = 87 ] || return 0; case $k in *[!A-Za-z0-9_-]*) return 0 ;; esac; printf %s "$k"; }
+# The Hive id root keeps in its pins file, said as its own line for the app to keep (lib.js hiveIdFrom).
+say_id() {
+  hid=$(grep -oE '"hive": "[a-f0-9]{32}"' "${HIVE_WORD_DIR:-/var/lib/hive-word}/$U/pins.json" 2>/dev/null | head -n 1 | cut -d'"' -f4 || true)
+  [ -z "$hid" ] || note "Hive id: $hid"
+}
+# A rerun pins too (a new app key, or a Hive from before the pins), with the install.sh of a fresh download: the one in the Hive's
+# home is its user's to change, so root never runs it.
+pin_again() {
+  [ -n "$(app_key)" ] || $ROOT test ! -e "${HIVE_WORD_DIR:-/var/lib/hive-word}/$U/pins.json" || return 0
+  [ -n "${T:-}" ] || STEPS=$((STEPS + 1))
+  clone
+  quietly $ROOT env HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" --pin-app "$U" || note "Couldn't pin the app's key just now, so this Hive's posts show as unproved. Run the same line again to try once more."
+}
 update_it() {
   step "Updating the Hive"
   UPDATED="The Hive was already here, and it's up to date."
@@ -567,6 +583,7 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
     begin "$OLD_A" "$OLD_A" "$OLD_A" 1 "$OLD_ROOT"
     if [ -n "$OLD_A" ]; then step "Getting what it needs"; deps; clone; old_remove; fi
     update_it
+    pin_again; say_id
     old_import "$U" "$UH"
     ending "$UPDATED"
     return 0
@@ -580,7 +597,8 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
   clone
   old_remove
   step "Setting up the Hive, Claude Code and Codex (a few minutes)"
-  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" "$T/hive/install.sh" "$U" || die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"
+  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" "$U" || die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"
+  say_id
   old_import "$U" "$(getent passwd "$U" | cut -d: -f6)"
   ending "The Hive is installed." new
 }

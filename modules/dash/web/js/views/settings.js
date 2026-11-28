@@ -10,6 +10,8 @@ import { canInstall, installApp, notifyBlocked, notifyOn, notifySupported, notif
 import { DEFAULT_NAME, brandLogo, brandName } from "../core/brand.js";
 import { form } from "../templates.js";
 import { LANGS, chooseLang, getLang } from "../core/lang.js";
+import { THEMES, getTheme, setTheme } from "../core/theme.js";
+import { lookA } from "../ui/looka.js";
 import { pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
@@ -141,7 +143,7 @@ function viewSection(ctx) {
       actions: button(on ? "Show everything" : "Turn on simple view", () => { setSimple(!on); ctx.update(); }, { size: "s" }) }),
     block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer." : "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.",
       actions: button(stillOn() ? "Let things move" : "Stop all motion", () => { setStill(!stillOn()); ctx.update(); }, { size: "s" }) }),
-    langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
+    lookA() ? themeBlock(ctx) : null, lookA() ? lookBlock() : null, langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
 }
 // Voice calls and memos: where they stand on this install (dash.py voice_view, projects/everyday/VOICE.md V1). The build runs in the
 // background after install, so this says Setting up, Didn't finish (with Try again) or Not on this install (with why) instead of a Call
@@ -204,6 +206,17 @@ function voiceBlock(ctx) {
     ...body, mic, msg("voice"));
 }
 // The interface language (core/lang.js): the app's own words; agents already answer in whatever language you write.
+// Look A keeps the theme and the way back to the classic look here, not in its short menu (the person, 11281433b5ef: the menu "looks cluttered").
+function themeBlock(ctx) {
+  const cur = getTheme();
+  return block({ title: "Theme", key: "theme", sub: "Auto follows this device's light or dark setting.",
+    actions: THEMES.map(([t, name]) => button(name, () => { setTheme(t); ctx.update(); }, { size: "s", ...(t === cur ? { kind: "primary" } : {}) })) });
+}
+function lookBlock() {
+  const q = new URLSearchParams(location.search); q.set("look", "off");
+  return block({ title: "Look", key: "look", sub: "This device keeps whichever look you pick.",
+    actions: button("Classic look", null, { size: "s", href: "?" + q + location.hash }) });
+}
 function langBlock() {
   const cur = getLang();
   return block({ title: "Language", key: "lang", sub: "The words on the screens. Agents answer in the language you write in, whatever this says.",
@@ -1001,7 +1014,7 @@ function accessSection(ctx) {
     names.length ? h("ul", { class: "plain", "data-key": "access-names" }, names.map(n => h("li", { "data-key": n }, h("b", { class: "mono" }, n), sites.includes(n) ? h("span", { class: "muted" }, " has its own sign-in rules. Change them under Names with their own sign-in, below.") : null))) : null,
     foot("Each part below saves as one set with its own button, because a half-typed sign-in rule could lock people out."),   // E56f: above the parts it speaks of
     blocks(block({ title: "How access works", key: "access-how", fold: true, open: F.accessHow, onToggle: o => { F.accessHow = o; } },
-      h("p", { class: "field-h" }, "Opening a name takes a Cloudflare tunnel and an Access policy, set up in Cloudflare. If you name people below, each gets limited (read, chat, kill agents) or full (everything here, from signing in until 30 minutes without using the app), and the ticks don't apply. Anyone else is refused, and emptying both lists afterwards refuses everyone. Type addresses here yourself: an agent's tools can refuse your account's address. From this machine, the secret gets everything. Through a tunnel, each request must carry a token signed by Cloudflare Access, and it can do only what's ticked here.")),
+      h("p", { class: "field-h" }, "Opening a name takes a Cloudflare tunnel and an Access policy, set up in Cloudflare. If you name people below, each gets limited (read, chat, kill agents) or full (everything here, from signing in until that sign-in ends), and the ticks don't apply. Anyone else is refused, and emptying both lists afterwards refuses everyone. Type addresses here yourself: an agent's tools can refuse your account's address. From this machine, the secret gets everything. Through a tunnel, each request must carry a token signed by Cloudflare Access, and it can do only what's ticked here.")),
       block({ title: o.hosts.length || o.team ? "Change the settings" : "Set it up", key: "access-edit", fold: true, open: F.accessOpen ?? !!(o.hosts.length || o.team || Object.keys(o.people || {}).length), onToggle: v => { F.accessOpen = v; } },
         h("div", { class: "checks", role: "group", "aria-label": "What outside requests may do" }, o.caps.map(c => check(CAPTEXT[c] || c, A.can.has(c), v => { v ? A.can.add(c) : A.can.delete(c); }))),
         h("div", { class: "fgrid" }, txt("Hostnames", "hosts", "hive.example.com"), txt("Access team domain", "team", "yourteam.cloudflareaccess.com"),

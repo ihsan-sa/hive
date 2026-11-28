@@ -274,7 +274,6 @@ export default {
   "Too many repeated shapes.": "दोहराई गई आकृतियाँ बहुत ज़्यादा हैं।",
   "Takes you to the Google sign-in to get full access back.": "पूर्ण पहुँच वापस पाने के लिए आपको Google साइन-इन पर ले जाता है।",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "आपका साइन-इन सीमित है, इसलिए आप देखते हैं कि इस एजेंट ने कौन-से टूल उपयोग किए, उसके कमांड या उसने क्या कहा, यह नहीं।",
-  "Commands and what this agent said are hidden: full mode ends after 30 minutes without using the app. Sign in again to see them.": "कमांड और इस एजेंट ने जो कहा वह छिपा है: ऐप उपयोग न करने पर 30 मिनट बाद पूर्ण मोड समाप्त हो जाता है। उन्हें देखने के लिए दोबारा साइन इन करें।",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "चित्र बहुत बड़ा है। \"केवल बॉक्स वाला हिस्सा भेजें\" चुनें, या चित्र छोड़ दें।",
   "the picture couldn't be made": "चित्र बनाया नहीं जा सका",
   "Removing": "हटाया जा रहा है",

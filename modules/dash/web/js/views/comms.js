@@ -6,6 +6,7 @@
 // The thread list and the message list are data-own: morph leaves them alone and sync() below writes them, once the
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
+import { lookA, laPinned, laPin, laView, sideTop, sideFoot } from "../ui/looka.js";
 import { h, morph, tr, replaceKeep } from "../core/dom.js";
 import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
@@ -69,13 +70,16 @@ const watchHead = () => { const n = document.querySelector(".cm-head"); if (head
 let sideHid = (() => { try { return localStorage.getItem("cm.sidehid") === "1"; } catch (e) { return false; } })();
 const railNow = () => document.documentElement.style.setProperty("--rail-now", sideHid ? "auto" : sideW + "px");
 railNow();
-function toggleSide() { sideHid = !sideHid; try { localStorage.setItem("cm.sidehid", sideHid ? "1" : "0"); } catch (e) {} railNow(); L.ctx && L.ctx.update(); }
+function toggleSide() { if (lookA()) { laPin(); L.ctx && L.ctx.update();
+    // keep focus on the button that now stands for the sidebar; leaving it inside a hidden sidebar would hold the sidebar out
+    requestAnimationFrame(() => { if (!laPinned()) document.activeElement?.blur?.(); document.querySelector(laPinned() ? ".la-pinb" : ".la-peekb")?.focus({ preventScroll: true }); }); return; } sideHid = !sideHid; try { localStorage.setItem("cm.sidehid", sideHid ? "1" : "0"); } catch (e) {} railNow(); L.ctx && L.ctx.update(); }
 if (typeof document !== "undefined") document.addEventListener("keydown", e => {
   if (e.key !== "\\" || !(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !document.querySelector(".cm .cm-side")) return;
   e.preventDefault(); toggleSide();
 });
-const sideBtn = () => h("button", { type: "button", class: "btn cm-sidebtn", "data-kind": "icon", "data-key": "sidebtn", "aria-pressed": String(!sideHid), "aria-label": sideHid ? "Show the conversation list" : "Hide the conversation list",
-  title: (sideHid ? "Show" : "Hide") + " the conversation list (Ctrl+\\)", onclick: toggleSide }, icon("sidebar"));
+const sideBtn = (cls = "") => { const hid = lookA() ? !laPinned() : sideHid;
+  return h("button", { type: "button", class: "btn cm-sidebtn" + cls, "data-kind": "icon", "data-key": "sidebtn" + cls, "aria-pressed": String(!hid), "aria-label": hid ? (lookA() ? "Keep the sidebar open" : "Show the conversation list") : (lookA() ? "Hide the sidebar" : "Hide the conversation list"),
+  title: lookA() ? (hid ? "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge." : "Hide the sidebar (Ctrl+\\)") : (hid ? "Show" : "Hide") + " the conversation list (Ctrl+\\)", onclick: toggleSide }, icon("sidebar")); };
 // Hide the whole top area (the app bar with Chat's pages, and the conversation's header and status line) so the page gets the height
 // (the person, 112720497dfd). A small button at the top corner brings it back. Kept on this device; it holds only while a conversation is open.
 let topHid = (() => { try { return localStorage.getItem("cm.tophid") === "1"; } catch (e) { return false; } })();
@@ -126,6 +130,14 @@ function conversation(arg) {
 }
 
 const words = s => s.toLowerCase().split(/\s+/).filter(Boolean);
+// The search box shows each key at once; the list searches once typing pauses (the person, k3337: a scan of every message on each key made
+// typing lag). Clearing the box, a single word's first letters, and an @question go through at once: nothing to scan, or nothing slow.
+const TQ_WAIT = 180;
+function typed(v, ctx) {
+  C.tqBox = v; clearTimeout(C.tqT);
+  const go = () => { C.tq = C.tqBox; ctx.update(); };
+  if (!v.trim() || v.trim().startsWith("@")) go(); else C.tqT = setTimeout(go, TQ_WAIT);
+}
 /** What a search looks through in a post: its text, author and attachment names. */
 const hay = p => (p.lc ??= [p.text, p.from, ...(p.files || []).map(f => f.name)].join(" ").toLowerCase());
 /** A word of a search found in a post: tag:x matches its tags (tag:focus:site that tag, tag:site that id under any kind, as the board search command does); any other word its hay. */
@@ -420,6 +432,7 @@ function syncOut(c, box) {
 // was the flicker the person saw (thread dash-message-flicker). Its steps still show.
 const toAgents = a => ((String(a.draft.text || "").match(/^\s*((?:@[\w.-]+[\s,:]*)+)/) || [])[1] || "").split(/[\s,:]+/).some(m => { const n = m.replace(/^@/, "").toLowerCase(); return n && n !== a.name && !OUTSIDE.has(n); });
 // E11: a reply still being written shows under the messages and grows each read (0.1-0.2 s while it is written, E11b/E41; else the 1.5 s poll); it goes once the post is on the board.
+const HOLD = 5000;
 function syncDrafts(c, box) {
   const th = c.thread; if (!th || !L.drafts) return;
   const posted = a => a.draft && (S.threads.get(th)?.posts || []).some(p => p.from === a.name && p.t > now() - 10 * MIN && String(p.text || "").includes(a.draft.text.trim().slice(0, 60)));
@@ -428,6 +441,17 @@ function syncDrafts(c, box) {
   const ds = [...fast.map(f => ({ ...(S.running?.get(f.name) || {}), name: f.name, draft: f.draft, steps: f.steps || [], more: f.more || 0 })),
     ...(S.live ? S.live.agents : []).filter(a => a.alive !== false && a.draft && a.draft.thread === th && !fast.some(f => f.name === a.name))]
     .map(a => posted(a) || (a.draft && !(maskFor(c) & SHOW.comms) && toAgents(a)) ? { ...a, draft: null } : a).filter(a => a.draft || (a.steps && a.steps.length));
+  // The handoff (rethink slice 1): a run's draft leaves the drafts read when its post command ends, and the post reaches this page a poll
+  // later, so the reply blinked out for a moment. A draft that was shown here stays, as it last read, until its post is on the page
+  // (posted) or for HOLD at most, and the board is read at once rather than at the next poll.
+  const held = L.held && L.held.th === th ? L.held.m : new Map(); L.held = { th, m: held };
+  for (const a of ds) if (a.draft) held.set(a.name, { a, gone: 0 });
+  for (const [n, x] of held) {
+    if (ds.some(a => a.name === n && a.draft) ) continue;
+    if (posted(x.a) || ds.some(a => a.name === n) || (x.gone && now() - x.gone > HOLD)) { held.delete(n); continue; }
+    if (!x.gone) { x.gone = now(); poll(); setTimeout(() => L.th === th && syncDrafts({ thread: th }, L.box), HOLD + 50); }
+    ds.push(x.a);
+  }
   const sig = ds.map(a => a.name + ":" + (a.draft ? a.draft.text.length : "-") + ":" + (a.steps || []).map(s => (s.running ? "r" : "d") + (s.out || "").length).join("/")).join();
   // E203o: steps with no reply being written sit where they happened: above the first message the person sent after the newest of them started,
   // on the board or still on its way (L.out)
@@ -442,11 +466,15 @@ function syncDrafts(c, box) {
   const kept = ([el, to]) => { let n = el.nextElementSibling; while (n && n !== to && n.matches('[data-key^="draft:"]')) n = n.nextElementSibling; return n === to; };
   if (full === L.draftSig && L.early.every(kept)) return;
   const stick = atEnd(box) || L.stuck; L.draftSig = full;
-  const els = ds.map(a => inConversation(th, () => draftMessage(a)));   // the same scope as message(): a run still writing is named as its posts are
-  for (const [el] of L.early) el.remove();
+  // Each draft's article from the last read is morphed, not replaced, and moved only when out of place: replacing them made a growing
+  // reply flicker and dropped any text selected in it (rethink slice 1).
+  const was = new Map([...L.drafts.children, ...L.early.map(([el]) => el)].map(el => [el.dataset.key, el]));
+  const els = ds.map(a => inConversation(th, () => draftMessage(a, was.get("draft:" + a.name))));   // the same scope as message(): a run still writing is named as its posts are
+  const keep = new Set(els);
+  for (const el of was.values()) if (!keep.has(el)) el.remove();
   L.early = [];
-  L.drafts.replaceChildren(...els.filter((el, i) => !above[i]));
-  els.forEach((el, i) => { if (!above[i]) return; above[i].before(el); L.early.push([el, above[i]]); });
+  els.filter((el, i) => !above[i]).forEach((el, i) => { const at = L.drafts.children[i]; if (at !== el) L.drafts.insertBefore(el, at || null); });
+  els.forEach((el, i) => { if (!above[i]) return; if (el.nextElementSibling !== above[i]) above[i].before(el); L.early.push([el, above[i]]); });
   if (stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
 }
 
@@ -612,7 +640,7 @@ function searchRows(c, ctx, ws) {
   found.sort((a, b) => a.rest.length - b.rest.length || b.hits.at(-1).t - a.hits.at(-1).t);   // a title or id that holds every search word before a thread that matched only in its posts (ae868, sidebar-sim)
   const all = C.tq.trim();
   return [
-    simpleOn() ? null : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : "Nothing matches", current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
+    simpleOn() ? (S.history ? null : { key: "(loading)", dim: true, title: found.length ? "Still loading older messages" : "Nothing yet, still loading older messages" }) : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: (found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : S.history ? "Nothing matches" : "Nothing yet") + (S.history ? "" : ", still loading older messages"), current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
     ...found.map(({ d, hits, rest }) => ({ key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: ago(hits.at(-1).t).replace(" ago", ""),
       lead: tierLead(d.name), onClick: open(d.name, rest.join(" ")),
       text: rest.length ? [`${hits.length > 1 ? hits.length + " · " : ""}${whoSaid(d.name, hits.at(-1).from)}: `, snippet(hits.at(-1), rest)] : `${d.posts.length} · name matches` })),
@@ -2035,9 +2063,12 @@ function frame(ctx, c, pane) {
         post && c.thread ? composer({ thread: c.thread, update: ctx.update, top: app() ? strip(c.thread) : null }) : null,
         post && c.all ? h("p", { class: "cm-hint meta", "data-key": "hint" }, "To start something new, use New conversation.") : null]);
     const noTop = topHid && !pane && !c.archived && !c.home && !!c.thread;   // the top area is put away (chrome css: .cm[data-top])
-    return h("div", { class: "cm", "data-key": "comms", "data-top": noTop ? "hidden" : null, "data-in": c.arg ? "" : null, "data-home": c.home && !c.list ? "" : null, "data-list": c.list ? "" : null, "data-side": sideHid && c.arg ? "hidden" : null, style: `--cm-w:${sideW}px` },
+    return h("div", { class: "cm", "data-key": "comms", "data-top": noTop ? "hidden" : null, "data-in": c.arg ? "" : null, "data-home": c.home && !c.list ? "" : null, "data-list": c.list ? "" : null, "data-side": lookA() ? (laPinned() ? null : "float") : sideHid && c.arg ? "hidden" : null, style: `--cm-w:${sideW}px` },
+      lookA() && !laPinned() ? h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true" }) : null,   // look A: the pointer at the left edge brings the sidebar out
+      lookA() && !laPinned() ? sideBtn(" la-peekb") : null,
       h("nav", { class: "cm-side", "aria-label": app() ? "Conversations" : "Threads" },
         h("div", { class: "cm-filters" },
+          lookA() ? sideTop(ctx, sideBtn(" la-pinb")) : null,
           // R14: the phone's way to the rail. Home has one row that opens it as a page; that page has a way back (css/phone.css shows these only there).
           app() && c.home && !c.list ? h("a", { class: "cm-listbtn only-phone", href: href("comms", "~list"), "data-key": "listbtn" }, icon("search"), h("span", null, "Conversations"), h("span", { class: "meta" }, "search, filter, by focus"), icon("chevron-right")) : null,
           app() && c.list ? h("div", { class: "cm-lhead only-phone", "data-key": "lhead" }, h("a", { class: "btn cm-back", href: href("comms"), "data-kind": "icon", "aria-label": "Chats", title: "Chats" }, icon("chevron-left")), h("h1", null, "Conversations")) : null,
@@ -2045,14 +2076,15 @@ function frame(ctx, c, pane) {
           post ? button("New conversation", null, { href: href("comms", "~new"), kind: "quiet", icon: "new", cls: "cm-newbtn" + (app() && !simpleOn() ? " only-phone" : "") }) : null,
           h("div", { class: "cm-srow" },
             h("div", { class: "cm-search" }, icon("search"),
-              input({ type: "search", placeholder: app() ? "Search, or @ to ask" : "Search threads", "aria-label": "Search all conversations by name or content. Start with @ to ask an agent, which answers here and brings up the conversations that help", value: C.tq, oninput: e => { C.tq = e.target.value; ctx.update(); }, onkeydown: e => { if (e.key === "Enter" && aiQ()) { e.preventDefault(); aiAsk(ctx); return; } if (e.key === "Escape") { e.stopPropagation(); C.tq = ""; e.target.value = ""; e.target.blur(); ctx.update(); } } })),
-            app() && !simpleOn() ? importantStar(ctx) : null,
+              input({ type: "search", placeholder: app() ? "Search, or @ to ask" : "Search threads", "aria-label": "Search all conversations by name or content. Start with @ to ask an agent, which answers here and brings up the conversations that help", value: C.tqBox ?? C.tq, oninput: e => typed(e.target.value, ctx), onkeydown: e => { if (e.key === "Enter" && aiQ()) { e.preventDefault(); aiAsk(ctx); return; } if (e.key === "Escape") { e.stopPropagation(); clearTimeout(C.tqT); C.tq = C.tqBox = ""; e.target.value = ""; e.target.blur(); ctx.update(); } } })),
+            app() && !simpleOn() && !lookA() ? importantStar(ctx) : null,
 ),
           app() && c.list && !simpleOn() ? viewBar(ctx) : null,
-          simpleOn() ? null : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
+          simpleOn() ? null : lookA() ? laView(ctx, () => showMenu(ctx)) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
           app() ? brought() : null,
           C.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null),
         h("div", { class: "cm-tl", "data-own": "", "data-sig": "own", tabindex: "-1" }),
+        lookA() ? sideFoot(ctx) : null,
         grip()),   // last, so Tab reaches it after the list it sits on the right edge of (WCAG 2.4.3)
       h("section", { class: "cm-convo", "aria-label": "Conversation", ...(post && c.thread ? dropZone(c.thread) : {}) },
         convo,

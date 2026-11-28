@@ -274,7 +274,6 @@ export default {
   "Too many repeated shapes.": "Terlalu banyak bentuk berulang.",
   "Takes you to the Google sign-in to get full access back.": "Membawa Anda ke halaman masuk Google untuk mendapatkan kembali akses penuh.",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "Sesi masuk Anda terbatas, jadi Anda melihat alat apa yang dipakai agen ini, bukan perintah atau ucapannya.",
-  "Commands and what this agent said are hidden: full mode ends after 30 minutes without using the app. Sign in again to see them.": "Perintah dan ucapan agen ini disembunyikan: mode penuh berakhir setelah 30 menit tanpa memakai aplikasi. Masuk lagi untuk melihatnya.",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "gambarnya terlalu besar. Centang Kirim hanya bagian yang dikotaki, atau jangan sertakan gambar.",
   "the picture couldn't be made": "gambar tidak dapat dibuat",
   "Removing": "Menghapus",

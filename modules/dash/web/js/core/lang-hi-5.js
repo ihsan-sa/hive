@@ -287,8 +287,6 @@ export default {
   "its model": "इसका मॉडल",
   "Model:": "मॉडल:",
   "Effort:": "प्रयास स्तर:",
-  "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again.":
-    "सीक्रेट सहेजने के लिए पूर्ण मोड चाहिए, जो ऐप का उपयोग किए बिना 30 मिनट बाद समाप्त हो जाता है। ऊपर “सीमित · पूर्ण के लिए साइन इन करें” दबाएँ, फिर ताले को दोबारा दबाएँ।",
   "The microphone needs https, or this computer": "माइक्रोफ़ोन के लिए https चाहिए, या यही कंप्यूटर",
   "Add to the message": "संदेश में जोड़ें",
   "Your words go in the box to edit": "आपके शब्द संपादित करने के लिए बॉक्स में जाते हैं",

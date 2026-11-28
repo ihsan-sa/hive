@@ -285,8 +285,6 @@ export default {
   "its model": "そのモデル",
   "Model:": "モデル:",
   "Effort:": "推論の強度:",
-  "Saving a secret needs full mode, which ends after 30 minutes without using the app. Press \"Limited · sign in for full\" at the top, then press the lock again.":
-    "シークレットの保存にはフルモードが必要です。フルモードはアプリを30分使わないと終了します。上部の「制限付き · サインインしてフルモード」を押してから、もう一度鍵アイコンを押してください。",
   "The microphone needs https, or this computer": "マイクにはhttps、またはこのコンピューターからのアクセスが必要です",
   "Add to the message": "メッセージに追加",
   "Your words go in the box to edit": "テキストは入力欄に入るので、編集できます",

@@ -323,6 +323,69 @@ def note_post(p, stopped):
     if stopped: hold(thread, at, p.get("id"))
     elif at > (stop_at(thread) or 0): stop_file(thread).unlink(missing_ok=True)
 
+# A pause the person gives for usage is a pause of the whole Hive: usage is the account's, not a thread's. On 2026-11-27 they paused
+# five threads one by one for usage (from 1127100031dc, "until my usage comes back tomorrow noon"); only their sixth-thread "pause all"
+# reached `hive tier pause all`, and at the 00:11Z window reset some 13 agents started on threads they never named (friction register D20).
+USAGE_WORD = re.compile(r"\busage\b|\bcredits?\b|\b(?:rate|weekly|session|usage|token) limits?\b|\bout of tokens\b", re.I)
+# "resume all" / "unpause all the stuff" / "usage is back"; not a scoped one ("resume all HW projects") or a note for later ("for when usage is back")
+RESUME_ALL = re.compile(r"\b(?:resume|un-?pause|restart|start)\s+(?:it\s+)?(?:all|everything)(?:\s+(?:the\s+)?(?:stuff|work|agents|of it))?(?=\s*(?:$|[.,!;:]|now\b|please\b|and\b|we\b|i\b))"
+                        r"|(?<!when )(?<!once )(?<!after )(?<!if )\busage(?:'s| is) back\b(?!\s+(?:at|by|on|tomorrow|tonight|later)\b)", re.I)
+# A usage pause is a sentence that asks for a pause and gives usage as its reason. Not one that keeps some work running to spend the usage
+# on ("pause the non-critical stuff so we can allocate remaining usage", 11060138e0fd; "...i need to focus on PLL", 112512359e85), talks of a
+# feature ("i should be able to click pause account", 110116189643), of stop points, or of pauses that were (30-day replay, 11-28).
+NOT_USAGE_PAUSE = re.compile(r"\b(?:be able to|is there a way|i (?:can|could|should|would) (?:also )?pause|i'?ll keep|i will keep|keep the rest|the pauses|"
+                             r"non-?critical|focus on|allocate|except|but not|keep \w+(?: \w+)? (?:running|going)|stop (?:points?|using at))\b", re.I)
+def usage_pause(text):
+    if re.match(r"\W*feedback on the app\b", text, re.I): return False   # the dash's feedback box: notes on the app, not orders
+    return any(G.PERSON_HOLD.search(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", text))
+# "pause all work", "pause everything", "pause it all": all of it, unless a scope follows ("pause everything on the voice board")
+ALL_WORK = re.compile(r"\b(?:pause|stop|halt)\s+(?:all\s+(?:the\s+)?(?:work|agents|of it)|it\s+all|everything|the\s+(?:whole\s+)?hive)\b(?!\s+(?:on|in|for|of|about|related|under|to do with|that|but)\b)", re.I)
+GO_LATER = re.compile(r"\b(?:un-?pause|resume|restart|start again|carry on|continue)[ds]?\s+(?:it\s+|work\s+)?(?:when|once|after|if)\b[^.,!?;\n]*", re.I)  # "resume when i say so"
+TOMORROW_AT = re.compile(r"\btomorrow\s+(?:at\s+)?(?:(noon|midday)|(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b)", re.I)
+
+def person_text(p):
+    text = re.sub(r"^(?:@[\w-]+\s+)*(?:reply to message [0-9a-f]+:\s*)?", "", str(p.get("text", "")))
+    return re.sub(r"^\((?:from [^,()]+, )?web app[^()]*\)", "", text.strip()).strip()
+
+def usage_until(text, at):
+    """The end a usage pause names ("tomorrow noon", "tomorrow 1pm"), as an epoch on this machine's clock, else None (until the person resumes)."""
+    m = TOMORROW_AT.search(text)
+    if not m: return None
+    day = dt.datetime.fromtimestamp(at).astimezone().date() + dt.timedelta(days=1)
+    hour, minute = (12, 0) if m.group(1) else (int(m.group(2)) % 12 + (12 if m.group(4).lower() == "p" else 0), int(m.group(3) or 0))
+    return dt.datetime.combine(day, dt.time(hour, minute)).astimezone().timestamp()
+
+def hive_pause(p, T=None):
+    """Every board post, in order. A person's pause that gives usage as its reason, or asks for all of it, pauses every tier (tiers.pause_all) until the time it
+    names, once; a later one that names a later end moves the end (one that names none leaves it). "resume all" lifts it. Returns the line to post in their thread, or None."""
+    if p.get("from") != "person" or p.get("relay_of"): return None
+    if T is None: import tiers as T
+    text, at = person_text(p), epoch(p.get("at")) or now().timestamp()
+    if now().timestamp() - at > 3600: return None  # a board replayed from an old offset: an old pause is not a new one
+    d = T.load(strict=True)
+    held = [t for t in d["tiers"] if (t.get("paused") or {}).get("all") and (t["paused"].get("until") is None or at < t["paused"]["until"])]
+    if RESUME_ALL.search(text) and not G.PERSON_HOLD.search(G.UNTIL_GO.sub("", text)):
+        if not held: return None
+        done, back = T.resume_all(d); T.save(d, "person", f"resume all (their post): {done}, back {back}", p.get("id"))
+        record("hive_resume", post=p.get("id"), tiers=done)
+        return "Resumed all work: every tier paused by the usage pause runs again."
+    if not (usage_pause(text) or ALL_WORK.search(text)) or G.hold_is_question(text) or G.PERSON_GO.search(GO_LATER.sub("", G.UNTIL_GO.sub("", text))): return None
+    until = usage_until(text, at)
+    if held:
+        later = [t for t in held if t["paused"].get("until") is not None and until is not None and until > t["paused"]["until"]]  # a post with no end leaves the named one
+        for t in later: t["paused"]["until"] = until
+        if later: T.save(d, "person", f"usage pause end moved to {until}", p.get("id")); record("hive_pause_moved", post=p.get("id"), until=until)
+        return None
+    done, _ = T.pause_all(d, until=until, why=f"person {p.get('id')}: paused for usage, so all work", by="person", now=at)
+    if not done: return None
+    T.save(d, "person", f"pause all for usage until {until}: {done}", p.get("id"))
+    record("hive_pause", post=p.get("id"), thread=p.get("thread"), until=until, tiers=done)
+    end = f"until {dt.datetime.fromtimestamp(until).astimezone():%a %-I:%M %p}, when it starts again by itself" if until else "until you say resume"
+    why = "your post gives usage as the reason, and usage is the whole account's" if usage_pause(text) else "your post asks to pause all of it"
+    return (f"Paused all work, not just this thread, {end}: {why}. "
+            "Agents at work finish the step they are on; nothing new starts, except for your own posts. "
+            "To lift it sooner, post \"resume all\" in any thread.")
+
 def stopped_thread(thread, posts=None):
     """True if the person has stopped this thread. Reads the board too, so a stop in the poll before this one counts, and persists a `Told to stop:` bar."""
     posts = thread_posts(thread) if posts is None else posts

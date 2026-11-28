@@ -9,15 +9,21 @@ What a mark means. The browser holds a non-extractable P-256 key per device and 
   bad       the signature is wrong, or it doesn't fit the post it's on (other thread, other time, a used nonce, words added in front).
   none      unsigned. That is every old post, every Slack post and every phone post: a claim, neither good nor bad.
 It is still evidence, not a word: the agents' user serves the dashboard, so an agent that patches the page's code can have the person's own key sign what it likes.
+
+Version 2 is the desktop app's (projects/word-shell/SIGNED-FROM-START.md): the app's own bar signs, outside the page, and the signed bytes
+also name the Hive (an id root made at install, in root's per-Hive pin file), so a post can't be carried to another Hive. Its n counts
+the words in UTF-8 bytes. A v2 post on a Hive with no id from root can't be pinned: "unpinned", whatever key signed it.
 """
-import base64, hashlib, json, re, stat, sys
+import base64, hashlib, json, os, re, stat, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 PINS = Path("/var/lib/h2warden/person-keys.json")   # root's, world-readable. Format: {"keys": {"<fingerprint>": {"device": "<name>", "revoked": false}}}
 WORDLOG = Path("/var/lib/h2word/posts.jsonl")   # the root-run word shell's record (design: projects/word-shell/DESIGN.md). One JSON per line: {"id", "sha256" (hex of the exact utf-8 text), "at", "device" (pinned key fingerprint), "yes"}; only id, sha256 and a non-empty device are read: a line with no pinned device gets no mark. Missing until that service exists.
+HIVE_WORD = Path("/var/lib/hive-word")   # root's, one folder per Hive user (dist/install.sh): <user>/pins.json {"hive": "<32 hex>", "keys": {"<fingerprint>": {"key", "device", "revoked"}}}
 WINDOW = 300     # seconds between the time signed and the time on the post
 TAG = "hive-post-v1"
+TAG2 = "hive-post-v2"
 # What person_post may put before the signed words, in the order it adds them. Nothing else may be in front of them.
 ADDED = re.compile(r"(?:@[A-Za-z0-9_-]+ )?(?:reply to message [0-9a-f]{6,20}: )?(?:\((?:from [^()\n]{1,100}, )?web app(?:, [^\n]*)?\) )?")
 
@@ -69,6 +75,28 @@ def message(sig, words):
     """The exact bytes the browser signs (web/js/core/sign.js). Newlines can't be in the first five fields: the times and names are checked, the words come last."""
     return "\n".join([TAG, sig["at"], sig["nonce"], sig["thread"], sig["reply_to"], words]).encode()
 
+def message2(sig, words):
+    """The bytes the desktop app signs (projects/hive-app/lib.js signedBytes): v1's with the Hive's id after the nonce."""
+    return "\n".join([TAG2, sig["at"], sig["nonce"], sig["hive"], sig["thread"], sig["reply_to"], words]).encode()
+
+def hive_file():
+    try: import pwd; user = pwd.getpwuid(os.getuid()).pw_name
+    except (ImportError, KeyError): return None
+    return HIVE_WORD / user / "pins.json"
+
+def hive_pins(path=None, need_root=True):
+    """(this Hive's id, its keys) from root's per-Hive pin file, or ("", {}) if it's missing or anyone but root could have changed it."""
+    path = path or hive_file()
+    try:
+        st, dt = path.stat(), path.parent.stat()
+        if need_root and any(x.st_uid != 0 or x.st_mode & (stat.S_IWGRP | stat.S_IWOTH) for x in (st, dt)): return "", {}
+        j = json.loads(path.read_text())
+    except (OSError, ValueError, AttributeError, TypeError): return "", {}
+    if not isinstance(j, dict): return "", {}
+    hive = j.get("hive") if isinstance(j.get("hive"), str) and re.fullmatch(r"[a-f0-9]{32}", j["hive"]) else ""
+    keys = j.get("keys") if isinstance(j.get("keys"), dict) else {}
+    return hive, {k: v for k, v in keys.items() if isinstance(v, dict)}
+
 def pins(path=PINS, need_root=True):
     """Root's key file, or {} if it's missing or anyone but root could have written it."""
     try:
@@ -110,18 +138,36 @@ def first_nonces(posts):
         if isinstance(s, dict) and isinstance(s.get("nonce"), str): out.setdefault(s["nonce"], p.get("id"))
     return out
 
-def check(p, first=None, pinned=None):
-    """{"state", "why", "fp", "device", "words", "added"} for a post. first: first_nonces(board), pinned: pins()."""
+def split2(text, n):
+    """(added, words) with words the last n UTF-8 bytes of the text, or None if that cuts a character."""
+    b = text.encode("utf-8", "surrogatepass")
+    if not 0 < n <= len(b): return None
+    try: return b[:-n].decode("utf-8"), b[-n:].decode("utf-8")
+    except UnicodeDecodeError: return None
+
+def this_account(home=None):
+    """True in a --this-account install (dist/get.sh writes .hive-account in the Hive's folder): the Hive runs as its owner, so nothing
+    the agents can't also do stands between them and a signature, and no mark can mean the owner wrote it (SIGNED-FROM-START.md)."""
+    return Path(home or os.environ.get("HIVE_HOME") or Path.home(), ".hive-account").exists()
+
+def check(p, first=None, pinned=None, hive=None):
+    """{"state", "why", "fp", "device", "words", "added"} for a post. first: first_nonces(board), pinned: pins() (for v2, with
+    hive_pins()'s keys), hive: this Hive's id (hive_pins()'s, for v2)."""
     s = p.get("sig")
     if not s: return {"state": "none"}
     bad = lambda why, **more: {"state": "bad", "why": why, **more}
-    if not isinstance(s, dict) or s.get("v") != 1 or not all(isinstance(s.get(k), str) for k in ("key", "at", "nonce", "thread", "reply_to", "s")) or type(s.get("n")) is not int:
+    v = s.get("v") if isinstance(s, dict) else None
+    fields = ("key", "at", "nonce", "thread", "reply_to", "s") + (("hive",) if v == 2 else ())
+    if v not in (1, 2) or not all(isinstance(s.get(k), str) for k in fields) or type(s.get("n")) is not int:
         return bad("the signature isn't in the expected form")
-    if any("\n" in s[k] for k in ("at", "nonce", "thread", "reply_to")): return bad("the signature isn't in the expected form")
+    if any("\n" in s[k] for k in fields if k not in ("key", "s")): return bad("the signature isn't in the expected form")
     text = str(p.get("text", ""))
-    if not 0 < s["n"] <= len(text): return bad("the signed length doesn't fit the text")
-    added, words = text[:-s["n"]], text[-s["n"]:]
-    try: fp = fingerprint(s["key"]); good = verify(unb64(s["key"]), message(s, words), unb64(s["s"]))
+    if v == 1:
+        if not 0 < s["n"] <= len(text): return bad("the signed length doesn't fit the text")
+        added, words = text[:-s["n"]], text[-s["n"]:]
+    elif (cut := split2(text, s["n"])): added, words = cut
+    else: return bad("the signed length doesn't fit the text")
+    try: fp = fingerprint(s["key"]); good = verify(unb64(s["key"]), (message if v == 1 else message2)(s, words), unb64(s["s"]))
     except (ValueError, TypeError, OverflowError): return bad("the signature can't be read")
     if not good: return bad("the signature doesn't match the words", fp=fp)
     more = {"fp": fp, "words": words, "added": added}
@@ -133,6 +179,14 @@ def check(p, first=None, pinned=None):
     except ValueError: return bad("the signed time can't be read", **more)
     if gap > WINDOW: return bad(f"signed {int(gap)} s from the post's time", **more)
     if first is not None and first.get(s["nonce"], p.get("id")) != p.get("id"): return bad(f"a copy: this signature was first used on {first[s['nonce']]}", **more)
+    if v == 2:
+        if hive is None or pinned is None:
+            hid, hkeys = hive_pins()
+            hive = hid if hive is None else hive
+            if pinned is None: pinned = {**pins(), **hkeys}
+        if not hive: return {"state": "unprovable" if this_account() else "unpinned", **more}   # nothing from root says which Hive this is, so nothing rules out a copy from another
+        if s["hive"] != hive: return bad("signed for another Hive", **more)
+    if this_account(): return {"state": "unprovable", **more}
     pin = (pins() if pinned is None else pinned).get(fp)
     if not isinstance(pin, dict): return {"state": "unpinned", **more}
     if pin.get("revoked"): return {"state": "revoked", "device": pin.get("device"), **more}
@@ -144,6 +198,7 @@ def line(r, p=None):
     if st == "none": return ""
     if st == "bad": return f"✗ BAD SIGNATURE: {r['why']}"
     who = f"key {r['fp']}" + (f", {r['device']}" if r.get("device") else "")
+    if st == "unprovable": return "~ signed, but messages can't be proved here: this Hive runs in its owner's own account, so its agents could have made this signature too"
     if st == "revoked": return f"✗ signed with a withdrawn key ({who})"
     if st == "unpinned": return f"~ signed, key not pinned ({who}): any agent can make such a key, so this shows nothing about who wrote it"
     tail = "".join([f"; the dash added in front, unsigned: {r['added'][:60]!r}" if r.get("added") else "", "; its files aren't signed" if p and p.get("files") else ""])

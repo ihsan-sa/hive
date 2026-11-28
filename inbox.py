@@ -686,7 +686,10 @@ def focus_nudge(name, rec):
         except (OSError, ValueError): pass
         posts = focus.board_posts(); st = focus.state()  # once: a state() per thread posted in took ~1.3 s each, and a run in 9 threads (aef1b, 11-23 19:08) ran the Stop hook past its 10 s timeout, so it was killed before asking
         summary = "\n\n".join(focus.summary_nudges(name, thread, results_from, posts, st=st))
-        msg = "\n\n".join(x for x in (summary, *(focus.file_nudge(name, th, since, posts, st=st) for th in focus.threads_posted(name, thread, since, posts))) if x)
+        back = since - focus.EARLIER_S
+        ths = focus.threads_posted(name, thread, since, posts)
+        ths += [th for th in focus.threads_posted(name, thread, back, posts) if th not in ths]  # this run's first
+        msg = "\n\n".join(x for x in (summary, *(focus.file_nudge(name, th, back, posts, st=st, run_since=since) for th in ths)) if x)
     except Exception: return None
     if not msg: return None
     if summary:
@@ -858,6 +861,14 @@ def stopped_note(payload, ps):
     return ("\n\nYour wait loop was stopped so the person's post could reach you: it did not fail. Read the post first; if you still "
             "need the wait, use `hive wait --until 'CMD' --timeout 590`, which returns as soon as a post arrives.")
 
+def overlap_note(name, rec, payload):
+    """Logs this call's edits; says so when another agent in another thread changed the same files in the last day (core/overlap.py)."""
+    if os.environ.get("HIVE_DOOR"): return ""
+    try:
+        import overlap
+        return overlap.note(name, rec, payload, STATE / "overlap-told" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}")
+    except Exception: return ""  # a note never holds up a tool call
+
 def main():
     name = os.environ.get("HIVE_NAME", "").lower()
     if not name: return
@@ -884,6 +895,7 @@ def main():
                 import livecheck
                 note = "\n\n".join(x for x in (livecheck.check(payload), note) if x)
             except Exception: pass
+            note = "\n\n".join(x for x in (note, overlap_note(name, rec, payload)) if x)
         if note: print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": note}}))
         return
     lines, done = read_new(name, rec)
@@ -901,6 +913,7 @@ def main():
             import livecheck
             if (lc := livecheck.check(payload)): check = "\n\n".join(x for x in (lc, check) if x)
         except Exception: pass
+    if event == "PostToolUse": check = "\n\n".join(x for x in (check, overlap_note(name, rec, payload)) if x) or None
     sk = ""
     if event == "PostToolUse":  # a learned skill whose trigger this command matched: point at it once a run (core/skills.py; off unless config.json "skill_pointer")
         try:

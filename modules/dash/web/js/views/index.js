@@ -29,6 +29,7 @@ import design from "./design.js";
 import made from "./made.js";
 import docs from "./docs.js";
 import progress from "./progress.js";
+import modules from "./modules.js";   // look A's one page for what modules add
 import page from "./page.js";   // an html file full screen (the file panel's Open on a phone)
 
 // A page only its own route uses loads when it opens (views/lazy.js): its name and tab rule live here, so the bar draws without it.
@@ -64,6 +65,7 @@ export default [
   agent,
   system,
   deck,
+  modules,
   page,
 ];
 

@@ -39,15 +39,131 @@ const isDark = () => {
   const c = getComputedStyle(document.documentElement).colorScheme;
   return c === "dark" || (c !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
 };
+// The house kit (the person, 11281335 and 11281327: "maximal choice but we help it look nice and fit into the ui"). A page gets the chat's
+// tones as CSS variables (--ink, --ink-2, --ink-3, --line, --sunken, --tint, --accent, --on-accent, --bg, --surface, --good, --bad, and
+// --s0..--s2 for series), plain buttons, fields, tables and headings in the chat's look, and the same tones as hex in hive.color for a
+// canvas. It is all in @layer hive, so any CSS of the page's own wins over it. core/help/draw.md tells agents about it.
+const KIT_TONES = ["ink", "ink-2", "ink-3", "line", "line-2", "sunken", "tint", "accent", "on-accent", "bg", "surface", "good", "bad"];
+const KIT_SERIES = ["var(--tier1, var(--accent))", "oklch(52% .15 255)|oklch(72% .12 250)", "oklch(62% .1 180)|oklch(66% .1 180)"];
+let PAL = null;
+function palette() {   // both themes' tones as #rrggbb or rgba(), read once: a probe in each colour scheme, its colour drawn to a 1x1 canvas
+  if (PAL) return PAL;
+  const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d", { willReadFrequently: true });
+  const probe = document.createElement("i"); probe.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  document.body.append(probe);
+  const read = (scheme, v) => {
+    probe.style.colorScheme = scheme; probe.style.color = ""; probe.style.color = v;
+    const css = getComputedStyle(probe).color; if (!g) return css;
+    g.clearRect(0, 0, 1, 1); g.fillStyle = "#000"; g.fillStyle = css; g.fillRect(0, 0, 1, 1);
+    const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data, hx = n => n.toString(16).padStart(2, "0");
+    return a === 255 ? "#" + hx(r) + hx(gr) + hx(b) : `rgba(${r},${gr},${b},${(a / 255).toFixed(3)})`;
+  };
+  PAL = {};
+  for (const [scheme, k] of [["light", "l"], ["dark", "d"]]) {
+    const o = PAL[k] = {};
+    for (const t of KIT_TONES) o[t] = read(scheme, `var(--${t})`);
+    KIT_SERIES.forEach((v, i) => { const [l, d] = v.split("|"); o["s" + i] = read(scheme, k === "d" && d ? d : l); });
+  }
+  probe.remove();
+  return PAL;
+}
+// The kit's drawing helpers. This runs inside the page (it goes in as source text, so it may use nothing from this file):
+//   hive.svg(tag, attrs, ...children)  an SVG element, children as elements or text
+//   hive.chart(where, {x, y, type, unit, focus, zero, height})  a plain chart in the house look, appended to where (an element or a
+//     selector) and returned. y is an array or {name: values}; type "line" (the default) or "bar"; focus names the one series in the
+//     accent with the rest in grey. Lines are labelled at their ends, so no legend. It is a starting point: restyle or redraw it freely.
+function kitDraw() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = (tag, a, ...kids) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a || {}) if (a[k] != null) e.setAttribute(k, a[k]);
+    for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return e;
+  };
+  const steps = (lo, hi) => {
+    if (!(hi > lo)) hi = lo + 1;
+    const raw = (hi - lo) / 4, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p, st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p, out = [];
+    for (let v = Math.floor(lo / st) * st; v <= Math.ceil(hi / st) * st + st / 1e6; v += st) out.push(+v.toPrecision(12));
+    return out;
+  };
+  const num = v => { const a = Math.abs(v); return a >= 1e6 ? +(v / 1e6).toPrecision(3) + "M" : a >= 1e4 ? +(v / 1e3).toPrecision(3) + "k" : String(+v.toPrecision(4)); };
+  hive.svg = svg;
+  // drawn at the host's width in pixels (so its type stays the page's size), and again when that width changes
+  hive.chart = (where, o = {}) => {
+    const host = (typeof where === "string" ? document.querySelector(where) : where) || document.body;
+    let g = draw(host, o), w = host.clientWidth;
+    if (g && window.ResizeObserver) new ResizeObserver(() => { const n = host.clientWidth; if (Math.abs(n - w) < 4 || !g.isConnected) return; w = n; const ng = draw(host, o); if (ng) { g.replaceWith(ng); g = ng; } }).observe(host);
+    if (g) host.append(g);
+    return g;
+  };
+  function draw(host, o) {
+    const ys = Array.isArray(o.y) ? { "": o.y } : o.y || {}, names = Object.keys(ys), bar = o.type === "bar", unit = o.unit || "";
+    const n = Math.max(0, ...names.map(k => ys[k].length)), xs = o.x || Array.from({ length: n }, (_, i) => i);
+    const vals = names.flatMap(k => ys[k]).filter(Number.isFinite);
+    if (!vals.length) return null;
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (bar || o.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    const T = steps(lo, hi); lo = T[0]; hi = T[T.length - 1];
+    const W = Math.max(240, host.clientWidth || 560), H = o.height || 220, ink = s => `fill:var(--${s})`;
+    const lab = !bar && names.some(Boolean), L = 10 + 7 * Math.max(...T.map(t => (num(t) + unit).length));
+    const R = lab ? 14 + 7 * Math.max(...names.map(k => k.length)) : 8, top = 8, B = 26, iw = W - L - R, ih = H - top - B;
+    const tone = (k, i) => o.focus ? (k === o.focus ? "var(--accent)" : "var(--ink-3)") : names.length === 1 ? "var(--accent)" : i < 3 ? `var(--s${i})` : "var(--ink-3)";   // past three lines the rest are grey: more hues stop telling things apart
+    const numX = !bar && xs.every(v => typeof v === "number"), x0 = numX ? Math.min(...xs) : 0, x1 = numX ? Math.max(...xs) : n - 1;
+    const band = iw / Math.max(1, n), X = i => bar ? L + band * (i + .5) : L + (numX ? (xs[i] - x0) / ((x1 - x0) || 1) : i / Math.max(1, n - 1)) * iw;
+    const Y = v => top + (hi - v) / ((hi - lo) || 1) * ih;
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": o.title || null, style: "display:block;max-width:100%;height:auto;font:11px var(--font);overflow:visible" });
+    for (const t of T) g.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: `stroke:var(--${t === 0 || t === lo ? "line-2" : "line"})` }),
+      svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end", style: ink("ink-3") }, num(t) + unit));
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 64))));
+    for (let i = 0; i < n; i += every) g.append(svg("text", { x: X(i), y: H - 8, "text-anchor": bar ? "middle" : i === 0 ? "start" : "middle", style: ink("ink-3") }, xs[i]));
+    if (bar) {
+      const gw = Math.min(band * .72, 40 * names.length), bw = gw / names.length, base = Y(Math.max(lo, Math.min(0, hi)));
+      names.forEach((k, j) => ys[k].forEach((v, i) => { if (!Number.isFinite(v)) return;
+        const x = X(i) - gw / 2 + j * bw, y = Math.min(Y(v), base);
+        g.append(svg("rect", { x: x + .5, y, width: Math.max(1, bw - 1), height: Math.max(.5, Math.abs(base - Y(v))), rx: 2, style: `fill:${tone(k, j)}` }, svg("title", null, `${k ? k + " " : ""}${xs[i]}: ${v}${unit}`)));
+      }));
+    } else {
+      const ends = [];
+      names.forEach((k, j) => {
+        let d = "", up = false;
+        ys[k].forEach((v, i) => { if (!Number.isFinite(v)) { up = false; return; } d += (up ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); up = true; });
+        g.append(svg("path", { d, style: `fill:none;stroke:${tone(k, j)};stroke-width:2;stroke-linejoin:round;stroke-linecap:round` }));
+        const li = ys[k].map(Number.isFinite).lastIndexOf(true);
+        if (k && li >= 0) ends.push({ k, y: Y(ys[k][li]), x: X(li), c: tone(k, j) });
+      });
+      ends.sort((a, b) => a.y - b.y).forEach((e, i, a) => { if (i && e.y - a[i - 1].y < 13) e.y = a[i - 1].y + 13; });
+      for (const e of ends) g.append(svg("text", { x: e.x + 6, y: e.y + 4, style: `fill:${e.c}` }, e.k));
+    }
+    return g;
+  }
+}
+// scheme: "light" or "dark" in the chat (it follows the dash's theme), "light dark" in a tab of its own (it follows the system)
+function kit(scheme) {
+  let P; try { P = palette(); } catch (e) { P = null; }
+  const ok = v => typeof v === "string" && /^(#[0-9a-f]{6}|rgba\([0-9.,]+\))$/.test(v);
+  const vars = P ? Object.keys(P.l).filter(k => ok(P.l[k]) && ok(P.d[k])).map(k => `--${k}:light-dark(${P.l[k]},${P.d[k]})`).join(";") : "";
+  const js = P ? JSON.stringify({ l: P.l, d: P.d }) : "null";
+  return `<style>@layer hive{:root{color-scheme:${scheme};${vars};--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);accent-color:var(--accent)}`
+    + `h1,h2,h3{margin:0 0 .5em;font-weight:600;line-height:1.3}h1{font-size:20px}h2{font-size:16px}h3{font-size:14px}`
+    + `a{color:inherit;text-decoration-color:var(--ink-3)}code,pre,kbd{font-family:var(--mono);font-size:.92em}`
+    + `button{font:inherit;color:var(--ink);background:var(--tint);border:0;border-radius:8px;padding:6px 12px;cursor:pointer}button:hover{background:var(--line)}`
+    + `button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}`
+    + `input:not([type=range],[type=checkbox],[type=radio],[type=color]),select,textarea{font:inherit;color:inherit;background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:5px 8px}`
+    + `table{border-collapse:collapse}th{text-align:left;font-weight:600;border-bottom:1px solid var(--line-2)}td,th{padding:6px 10px}`
+    + `hr{border:0;border-top:1px solid var(--line)}}</style>`
+    + `<script>(()=>{const P=${js};if(!P||!window.hive)return;const q=matchMedia("(prefers-color-scheme: dark)"),cs=${JSON.stringify(scheme)};`
+    + `const pick=()=>cs==="dark"||(cs!=="light"&&q.matches)?P.d:P.l;Object.defineProperty(hive,"color",{get:pick,enumerable:true});hive.dark=()=>pick()===P.d;})();<\/script>`
+    + `<script>window.hive&&(${kitDraw})();<\/script>`;
+}
 const docOf = (code, dark) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">`
-  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${code}`;
+  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${kit(dark ? "dark" : "light")}${code}`;
 
 // A page in a tab of its own: a small wrapper page from this tab (a blob: address) holding the same sandboxed frame, so the page
 // still runs with no origin and no network. It isn't told the dash's theme or asked for its height: it follows the system, like any page.
 const TABS = new Map();
 const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 export function tabDoc(code, title) {
-  const inner = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">${code}`;
+  const inner = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title || inner.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Interactive page")}</title>`
     + `<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head>`
     + `<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;

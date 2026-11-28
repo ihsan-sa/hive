@@ -135,6 +135,12 @@ main() {
   say "VM: $(vm uname -m | tr -d '\r') $(vm sh -c '. /etc/os-release; echo $PRETTY_NAME' | tr -d '\r'), Lima $("$L" --version 2>/dev/null | cut -d' ' -f3), Claude Code $(as_hive 'claude --version' 2>/dev/null | head -n 1 | tr -d '\r')"
   check "the VM uses Apple's framework" sh -c "'$L' list hive --format '{{.VMType}}' | grep -qx vz"
   check "the app answers on this Mac" answers_soon
+  # Signed from the start: a key handed to the line (HIVE_APP_KEY, as the desktop app does) is pinned in the VM by root, out of the hive user's reach.
+  # This file comes with the release it checks, so a release that has this check also pins.
+  if [ -n "${HIVE_APP_KEY:-}" ]; then
+    check "the line pinned the app's key, in a file only root can change" vm sudo python3 -c "import json,os,sys; d='/var/lib/hive-word/hive'; p=json.load(open(d+'/pins.json')); ok=any(v.get('key')=='$HIVE_APP_KEY' for v in p['keys'].values()); st=[os.stat(d+'/'+f) for f in ('pins.json','signed.py')]; sys.exit(0 if ok and all(x.st_uid==0 and not x.st_mode&0o022 for x in st) else 1)"
+    check "the hive user can't change the pins" sh -c "! '$L' shell --workdir / hive sudo -iu hive sh -c 'echo x >> /var/lib/hive-word/hive/pins.json' 2>/dev/null"
+  fi
 
   say; say "--- what agents can't reach"
   u=$(id -un)

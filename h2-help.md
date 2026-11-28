@@ -216,7 +216,7 @@ hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief 
 
 ## hive mcp
 
-hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. The page: hive mcp guide (core/mcptool.py)
+hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. Asked for a tool, skill or own tool that any new chat can use: connect it this way, not with a memory note. The sentence you give the person must be one you ran word for word in a new chat, copied from that test with nothing added such as "say which tool"; if you did not run it, say so. The page: hive mcp guide (core/mcptool.py)
 
 ## hive help
 

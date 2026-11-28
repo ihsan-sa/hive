@@ -26,6 +26,8 @@ import { jump } from "../ui/message.js";
 import { openQuick } from "../ui/quick.js";
 import { uploadFile } from "../core/upload.js";
 import { loadTiers, pauseOf, askPause, pausedStrip, PAUSE_SAYS } from "../ui/worktiers.js";
+import { lookA } from "../ui/looka.js";
+import { tracks } from "../ui/tracks.js";
 
 const idOf = arg => (arg === "misc" ? null : arg);
 const say = t => (simpleOn() ? plainPills(t) : pills(t));
@@ -271,6 +273,14 @@ function page(ctx) {
     !f.misc && can("config") ? focusMore(f, name, ctx, { cls: "btn fp-menu", key: "fp-menu", attrs: { "data-kind": "icon", "data-size": "s" }, after: () => go("comms") }) : null);
   const allDone = checks.length && done.length === checks.length;
   const extra = quiet.length + arch.length;
+  // Look A: the active ones as tracks (ui/tracks.js), each a lane of its last two weeks of results and where it stands, second on the page after
+  // what needs the person: they are what the page is for. The box stays low, above the history, where the person put it.
+  const trA = lookA() && !f.misc;
+  const convs = sec("convs", "fp-convs", trA ? "Tracks" : "Conversations", active.length ? `${active.length} active this week` : null,
+    !active.length ? h("p", { class: "fp-calm" }, "Nothing active this week.") : trA ? tracks(active, since) : h("ul", { class: "list", "data-dense": "" }, active.map(threadRow)),
+    extra ? [FP.more ? h("ul", { class: "list", "data-dense": "", "data-key": "fp-quiet" }, [...quiet, ...arch].map(threadRow)) : null,
+      h("p", { class: "fp-more" }, h("button", { type: "button", class: "btn", "data-kind": "quiet", "data-size": "s", "aria-expanded": String(FP.more), onclick: () => { FP.more = !FP.more; ctx.update(); } },
+        FP.more ? "Show only the active ones" : [quiet.length ? `Quiet (${quiet.length})` : null, quiet.length && arch.length ? " and " : null, arch.length ? `${quiet.length ? "archived" : "Archived"} (${arch.length})` : null]))] : null);
   return h("div", { class: "page fp", "data-key": "fp:" + (id || "misc") },
     h("header", { class: "fp-hd" },
       h("div", { class: "fp-hd-t" },
@@ -290,16 +300,13 @@ function page(ctx) {
           h("ul", null, waits.map(w => askRow(w, w.hidden ? "Reads as yours, from Now" : w.src === "summary" ? "From the summary" : needSource(w), ctx, since))))
           : f.misc ? null : h("p", { class: "fp-calm", "data-key": "fp-calm" }, h("span", { class: "st", "data-tone": "quiet", "aria-hidden": "true" }), "Nothing waits on you here."),
         laterSec(id, ctx),
+        trA ? convs : null,
         f.misc ? null : h("section", { class: "fp-sec", "data-key": "fp-now", "aria-label": "Now", tabindex: "-1" }, head("Now", null, sum && sum.from ? h("span", { class: "fp-by meta" }, "by ", simpleOn() ? plainName(sum.from) : agentRef(sum.from, { pill: true }), sum.at ? ` \u00b7 ${ago(sum.at * 1e3)}` : null) : null),
           now.length ? tl("now", now, since) : h("p", { class: "fp-calm" }, sum ? "Nothing listed as moving." : "No summary yet. The agents on this focus write one as they work; until then, its conversations below show what runs.")),
         f.misc ? null : sec("todo", null, "To do", checks.length ? (allDone ? null : `${checks.filter(finished).length} of ${checks.length} done`) : null,
           checks.length ? todoSec(checks, id, ctx) : h("p", { class: "fp-calm" }, "Nothing on the to-do list here.")),
         yoursSec(f, ctx),
-        sec("convs", "fp-convs", "Conversations", active.length ? `${active.length} active this week` : null,
-          active.length ? h("ul", { class: "list", "data-dense": "" }, active.map(threadRow)) : h("p", { class: "fp-calm" }, "Nothing active this week."),
-          extra ? [FP.more ? h("ul", { class: "list", "data-dense": "", "data-key": "fp-quiet" }, [...quiet, ...arch].map(threadRow)) : null,
-            h("p", { class: "fp-more" }, h("button", { type: "button", class: "btn", "data-kind": "quiet", "data-size": "s", "aria-expanded": String(FP.more), onclick: () => { FP.more = !FP.more; ctx.update(); } },
-              FP.more ? "Show only the active ones" : [quiet.length ? `Quiet (${quiet.length})` : null, quiet.length && arch.length ? " and " : null, arch.length ? `${quiet.length ? "archived" : "Archived"} (${arch.length})` : null]))] : null),
+        trA ? null : convs,
         f.misc || !lately.length ? null : sec("lately", null, "Lately", null, tl("lately", lately, since))),
       f.misc ? null : h("aside", { class: "fp-side", "aria-label": "Who and how much" },
         briefSec(f, ctx),

@@ -3337,7 +3337,7 @@ CAPS = ("read", "post", "stop", "tier", "limits", "logins", "config", "modules",
 LIMITED_CAN = ("read", "post", "stop")
 LIMITED_FILES = STATE / "limited-files"  # this file present: limited sign-ins here may also read the Knowledge page. Off unless a Hive has decided to, since limited people differ per install.
 FULL_FOR_S = 3600  # full rights need an Access token issued this recently; after that the same session is limited until they sign in again,
-FULL_IDLE_S = 1800  # unless it stays in use: a full session that sees the person's own input (X-Hive-Active, or a POST) at least this often stays full
+FULL_IDLE_S = 30 * 86400  # unless it stays in use: a full session that sees the person's own input (X-Hive-Active, or a POST) at least this often stays full. 30 days, so in practice the Access session decides (the person asked to stay signed in for good, thread 11281131e5a7)
 FULL_KEEP = STATE / "full-active.json"  # {sha256 of email|iat|aud: last input}, so a dash restart doesn't drop a busy person to limited
 OPEN_CAN = ("read", "stop", "tier", "limits")
 WEB = STATE / "web.json"
@@ -4140,7 +4140,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     for k, v in (("edit", edit_of), ("retry", retry_of)):
         if v is not None and (not thread or not re.fullmatch(r"[0-9a-f]{6,20}", str(v))): raise ValueError(f"the message to {k} isn't one in this conversation")
     if retry_of: text, notice, interrupt, reply_to, uploads = "", True, False, None, ()
-    sig = {**sig, "n": len(text)} if isinstance(sig, dict) and text and not BTW.fullmatch(text) else None
+    sig = {**sig, "n": len(text.encode()) if sig.get("v") == 2 else len(text)} if isinstance(sig, dict) and text and not BTW.fullmatch(text) else None   # v2 (the desktop app) counts UTF-8 bytes
     if edit_of:   # the page puts the note in front itself and signs it with the words, so the edit's signature holds (core/signed.py lets nothing else in front)
         reply_to, note = None, EDIT_NOTE.format(v=edit_of)
         if not text.startswith(note): text = note + text
@@ -4695,11 +4695,17 @@ def kb_tagged(q, n=40):
     return {"passages": out, "words": [w for w in q.lower().split() if not w.startswith("tag:")], "total": len(posts), "spelling": None}
 
 
-def kb_search(q):
+KB_LINES_MEMO = {}   # q -> (time, hits, more): a repeat search within two minutes doesn't scan again
+
+
+def kb_search(q, part=None):
     """Names first, then lines inside files. A plain string, any case; a hard time limit, and never in worktrees or toolchains.
-    A tag: word makes it a tag search (kb_tagged): only posts, no names or lines."""
+    A tag: word makes it a tag search (kb_tagged): only posts, no names or lines.
+    part="fast" answers with names and ranked passages only (tens of ms), part="lines" with the lines inside files only, so the page
+    draws the first at once and fills in the second (the person, 112814589459: "key data displayed and updated fast")."""
     q = str(q or "").strip()[:200]
     if len(q) < 2: return {"q": q, "names": [], "hits": [], "more": False}
+    if part == "lines": return {"q": q, **kb_lines(q)}
     tagged = kb_tagged(q)
     if tagged is not None: return {"q": q, "names": [], "hits": [], "more": False, "ranked": tagged}
     ranked = kb_ranked(q)
@@ -4709,16 +4715,24 @@ def kb_search(q):
         if all(w in low for w in ws): names.append({"path": path, "t": int(t)})
         if len(names) >= 60: break
     names.sort(key=lambda x: (not x["path"].startswith("kb/"), x["path"].count("/"), -x["t"]))
-    if not KB_SEARCH.acquire(timeout=4): return {"q": q, "names": names, "hits": [], "more": True, "busy": True, "ranked": ranked}
+    if part == "fast": return {"q": q, "names": names, "hits": [], "more": False, "ranked": ranked, "lines": "later"}
+    return {"q": q, "names": names, "ranked": ranked, **kb_lines(q)}
+
+
+def kb_lines(q):
+    """Lines inside files that hold q, {hits, more[, busy]}. Not in projects/: its 300 GB took 46 s cold, far past the 6 s limit, and
+    ranked search already holds the project docs. A finished scan is kept for two minutes."""
+    now = time.time()
+    got = KB_LINES_MEMO.get(q)
+    if got and now - got[0] < 120: return {"hits": got[1], "more": got[2]}
+    if not KB_SEARCH.acquire(timeout=4): return {"hits": [], "more": True, "busy": True}
     hits, more, deadline = [], False, time.time() + 6
     try:
         dirs = [d for d in ("kb", "core", "modules", "investigations", "archive", "files") if (HOME / d).is_dir() and not (HOME / d).is_symlink()]
-        try: dirs += [f"projects/{e.name}" for e in os.scandir(PROJECTS) if kb_name_ok(e.name) and e.is_dir(follow_symlinks=False) and not kb_is_worktree(Path(e.path))]
-        except OSError: pass
         skip = sorted(KB_SKIP)
         cmd = (["rg", "--no-config", "--no-ignore-parent", "-FinH", "--no-heading", "--color=never", "--max-count=3", "--max-filesize=1M", "--max-columns=400", *[f"--glob=!{d}" for d in skip], "-e", q, "--", *dirs]
                if shutil.which("rg") else ["grep", "-rFinIH", "-m3", *[f"--exclude-dir={d}" for d in skip], "--exclude-dir=.*", "-e", q, "--", *dirs])
-        if not dirs: return {"q": q, "names": names, "hits": [], "more": False, "ranked": ranked}
+        if not dirs: return {"hits": [], "more": False}
         pr = subprocess.Popen(cmd, cwd=HOME, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         timer = threading.Timer(6, pr.kill); timer.start()
         try:
@@ -4730,9 +4744,11 @@ def kb_search(q):
             more = more or time.time() > deadline
         finally:
             timer.cancel(); pr.kill(); pr.wait(); pr.stdout.close()
+        KB_LINES_MEMO[q] = (time.time(), hits, more)
+        while len(KB_LINES_MEMO) > 64: KB_LINES_MEMO.pop(next(iter(KB_LINES_MEMO)), None)
     except OSError: pass
     finally: KB_SEARCH.release()
-    return {"q": q, "names": names, "hits": hits, "more": more, "ranked": ranked}
+    return {"hits": hits, "more": more}
 
 
 # Ranked search and the notes map. Ranked search reuses kb's own index (~/core/kb.py, SQLite FTS5 under ~/.cache/hive-kb): the same
@@ -7579,6 +7595,33 @@ def _shops():
 def orders_installed(): return ORDER_PY.is_file() and not ORDER_PY.is_symlink()
 
 
+# A module's own page in the app (dash rethink, thread 11281131e5a7): its module.json says
+#   "provides": {"pages": [{"label": "Mail", "href": "#mail", "can": "files", "order": 10}]}
+# and look A's More menu lists it under Modules while the module is installed, to a sign-in with that right. Nothing in the dash names it.
+# href is an app page ("#mail") or a same-site path ("/call/"); can is one right from the sign-in's list, or none.
+PAGE_HREF = re.compile(r"#[a-z][a-z0-9_/-]{0,40}|/[a-z][a-z0-9_-]{0,30}/")
+_pages_c = {"k": None, "v": []}
+
+
+def module_pages():
+    """[{label, href, can, order, module}] from every installed module's provides.pages, sorted by order; read again when a module.json changes."""
+    fs = [f for f in sorted((HOME / "modules").glob("*/module.json")) if not f.parent.name.startswith(("_", "."))]
+    try: key = tuple((str(f), f.stat().st_mtime_ns) for f in fs)
+    except OSError: key = None
+    if key is not None and key == _pages_c["k"]: return _pages_c["v"]
+    out = []
+    for f in fs:
+        for p in ((((jload(f, {}) or {}).get("provides") or {}).get("pages")) or [])[:4]:
+            if not isinstance(p, dict): continue
+            label, href, need, order = p.get("label"), p.get("href"), p.get("can"), p.get("order", 100)
+            if not (isinstance(label, str) and 0 < len(label.strip()) <= 24 and isinstance(href, str) and PAGE_HREF.fullmatch(href)): continue
+            if need is not None and not (isinstance(need, str) and re.fullmatch(r"[a-z]{1,20}", need)): continue
+            out.append({"label": label.strip(), "href": href, "can": need, "order": order if isinstance(order, (int, float)) and not isinstance(order, bool) else 100, "module": f.parent.name})
+    out.sort(key=lambda x: (x["order"], x["label"].lower()))
+    _pages_c.update(k=key, v=out)
+    return out
+
+
 def orders_view():
     if not orders_installed(): return {"installed": False}
     try:
@@ -7608,6 +7651,26 @@ def link_json(out):
     except ValueError: return None
     if isinstance(j, list): j = j[-1] if j else None
     return j if isinstance(j, dict) else None
+
+
+# What /api/pin passes to root's pinner (core dist/hive_pin.py): the step 3 pin link (hive, key, mac) or one of step 4's device ops.
+# Each field's shape is checked here; what they mean (signatures, the commitment) is checked by the pinner, never by this relay.
+PIN_OPS = {"ask": ("hive", "key", "c", "name"), "list": ("hive",), "challenge": ("hive", "fp", "r"), "reveal": ("hive", "fp", "n"),
+           "approve": ("hive", "key", "c", "r", "n", "at", "nonce", "by", "s"), "revoke": ("hive", "fp", "at", "nonce", "by", "s")}
+PIN_FIELD = {"hive": r"[a-f0-9]{32}", "key": r"[A-Za-z0-9_-]{87}", "by": r"[A-Za-z0-9_-]{87}", "mac": r"[a-f0-9]{64}", "c": r"[a-f0-9]{64}",
+             "fp": r"[a-f0-9]{20}", "r": r"[a-f0-9]{32}", "n": r"[a-f0-9]{32}", "s": r"[A-Za-z0-9_-]{86}", "nonce": r"[A-Za-z0-9_-]{16,64}",
+             "at": r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z", "name": r"[^\x00-\x1f\x7f]{0,120}"}
+
+
+def pin_hive_id():
+    """This Hive's id from root's pin file (/var/lib/hive-word/<user>/pins.json, dist/install.sh), for the app's {"op": "id"}: a new device
+    needs it to ask to be approved. It's no secret and nothing rests on it: an id that isn't this Hive's only makes the two devices' codes differ."""
+    try:
+        f = Path(os.environ.get("HIVE_WORD_DIR") or "/var/lib/hive-word") / pwd.getpwuid(os.getuid()).pw_name / "pins.json"
+        h = json.loads(f.read_text()).get("hive")
+        if isinstance(h, str) and re.fullmatch(r"[a-f0-9]{32}", h): return {"ok": True, "hive": h}
+    except (OSError, ValueError, KeyError, AttributeError): pass
+    return {"ok": False, "why": "this Hive has no id from root yet (it comes with sudo ./install.sh)"}
 
 
 class LinkSignIn:
@@ -8305,6 +8368,7 @@ def serve(port):
             if self.route != "open" and "modules" in self.can: info["features"] = ["slack-door"]; info["slack_door"] = slack_door_view()  # Settings > Modules > slack-door "Set up" (POST /api/slack-door)
             if self.route in ("local", "tailnet"): info["phone_link"] = phone_qr(web)   # E122: the QR code in Settings › This device; not to an outside visitor, who may be a friend and needn't learn the other names
             if self.route != "open" and "logins" in self.can and orders_installed(): info["orders"] = True   # the Orders page (views/orders.js)
+            if self.route != "open": info["pages"] = [{"label": p["label"], "href": p["href"]} for p in module_pages() if not p["can"] or p["can"] in self.can]   # modules' own pages (module_pages)
             if self.route != "open" and install_id(): info["install"] = install_id()   # the report module's install code, shown at the foot of Settings so the owner can match this Hive to its reports
             if self.route != "open": info["who"] = hashlib.sha256(f"{self.route}\n{self.email}".encode()).hexdigest()[:16]   # E207: tags the chats a phone keeps for offline reading; the copy goes when a different sign-in reads this device
             if self.route != "open": info["default_model"] = default_model(); info["voice"] = voice_ready(); info["phone"] = phone_ready() and "post" in self.can
@@ -8403,7 +8467,7 @@ def serve(port):
             elif u.path == "/api/progress":
                 self.send(json.dumps(PROGRESS.get(), default=str).encode(), J)
             elif u.path == "/api/kb/search":
-                self.send(json.dumps(kb_search(q.get("q", [""])[0])).encode(), J)
+                self.send(json.dumps(kb_search(q.get("q", [""])[0], q.get("part", [None])[0])).encode(), J)
             elif u.path == "/api/kb/open":
                 v = kb_open(q.get("path", [""])[0])
                 if v is None: return self.deny(404, "that isn't here, or isn't shown")
@@ -8616,6 +8680,22 @@ def serve(port):
                 except (ValueError, AttributeError): return self.send_error(400)
                 if not hmac.compare_digest(given.encode(), str(web["secret"]).encode()): return self.deny(401, "wrong secret")
                 return self.send(b'{"ok":true}', "application/json", cookie=f"{cookie_name(port)}={session_value(web)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
+            if u.path == "/api/pin":   # the desktop app's one-time pin link, relayed to root's pinner (core dist/hive_pin.py); the MAC in it is what counts, not this relay
+                if self.route != "local" or not 0 < n <= 2048: return self.send_error(403)
+                try:
+                    q = json.loads(self.rfile.read(n))
+                    if q.get("op") == "id": return self.send(json.dumps(pin_hive_id()).encode(), "application/json")
+                    fields = PIN_OPS[q["op"]] if "op" in q else ("hive", "key", "mac")   # an unknown op is a KeyError
+                    req = {k: q[k] for k in fields if k != "name" or k in q}   # a missing field is a KeyError; a device name is optional
+                    if not all(re.fullmatch(PIN_FIELD[k], v) for k, v in req.items()): raise ValueError
+                    if "op" in q: req = {"op": q["op"], **req}
+                except (ValueError, TypeError, KeyError, AttributeError): return self.send_error(400)
+                try:
+                    with socket.create_connection(("127.0.0.1", int(os.environ.get("HIVE_PIN_PORT") or 857)), timeout=5) as c:   # the port only the tests change
+                        c.sendall(json.dumps(req).encode() + b"\n"); got = c.makefile("rb").readline(65536)
+                    out = json.loads(got); assert isinstance(out, dict) and isinstance(out.get("ok"), bool)
+                except (OSError, ValueError, AssertionError): out = {"ok": False, "why": "this machine's pinner didn't answer (it comes with sudo ./install.sh)"}
+                return self.send(json.dumps(out).encode(), "application/json")
             if self.route != "open" and not self.signed: return self.deny(401, "sign in: run hive web")
             if u.path in LOCAL_ONLY:
                 if self.route != "local": return self.send_error(403)

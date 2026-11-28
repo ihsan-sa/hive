@@ -11,7 +11,7 @@ export function feedHiddenNote(items) {
   const limited = S.app.mode === "limited";
   return note({ key: "feed-hidden", actions: limited ? null : button("Sign in again", signInAgain, { size: "s", href: "/cdn-cgi/access/logout", title: "Takes you to the Google sign-in to get full access back." }) },
     limited ? "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said."
-      : "Commands and what this agent said are hidden: full mode ends after 30 minutes without using the app. Sign in again to see them.");
+      : "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.");
 }
 
 /** items: [{t, k: "tool"|"said", tool, x}], oldest first as the server sends them. null: still loading. */

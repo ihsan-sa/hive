@@ -2,7 +2,7 @@
 // and images stay links because this page loads nothing from elsewhere. Single line breaks are kept, as the board means them.
 // Emphasis is stricter than GFM on purpose: `*` has to open after a space or bracket, so globs and products stay as written.
 // A plain post costs what it always did: maths, footnotes and fences build only light placeholders; js/rich/ draws them near the screen.
-import { h } from "../core/dom.js";
+import { h, morph } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { S } from "../core/store.js";
 import { threadHref } from "../core/router.js";
@@ -275,6 +275,40 @@ export function markdown(text, files, post, opts) {
     h("ol", null, got.map(([id, n]) => h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body))))) : null;
   notes = known = slugs = null; says = anchors = false; rx = INLINE;
   return h("div", { class: "md", "data-rich": "" }, body, end);
+}
+
+/** A reply still being written (rethink slice 1, thread 11281131e5a7): draw text into md, a div.md, changing only what changed since the
+ *  last call. The text is cut into parts at blank lines outside a fence or a $$ formula where no list item, quote or indented line
+ *  carries on (mdParts); a part whose text is the same as last time is not parsed or touched, and the rest is drawn again and morphed
+ *  over what is there, so a finished paragraph is never replaced and a selection in it survives. Footnotes refer across parts: a text
+ *  with any is drawn whole, still morphed in place. md._st keeps the parts and their nodes. */
+export function mdStream(md, text) {
+  const t = String(text ?? "").replace(/\r\n?/g, "\n"), st = md._st ||= { parts: [] };
+  const srcs = t.includes("[^") ? [t] : mdParts(t), old = st.parts;
+  let i = 0; while (i < srcs.length && i < old.length && old[i].src === srcs[i] && i < srcs.length - 1) i++;
+  const was = old.slice(i).flatMap(x => x.nodes), fresh = srcs.slice(i).map(src => ({ src, nodes: [...markdown(src).childNodes] })), flat = fresh.flatMap(x => x.nodes);
+  const at = was.length ? was[was.length - 1].nextSibling : null, put = [];
+  for (let j = 0; j < flat.length; j++) put.push(j < was.length ? morph(was[j], flat[j]) : md.insertBefore(flat[j], at));
+  for (let j = flat.length; j < was.length; j++) was[j].remove();
+  let k = 0; for (const x of fresh) { x.nodes = put.slice(k, k + x.nodes.length); k += x.nodes.length; }
+  st.parts = old.slice(0, i).concat(fresh);
+  return md;
+}
+const DOLLARS = /^ {0,3}\$\$[ \t]*$/;
+export function mdParts(t) {
+  const ls = t.split("\n"), out = []; let from = 0, fence = null, math = false;
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i], m = math ? null : l.match(FENCE);
+    if (fence) { if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) fence = null; continue; }
+    if (m) { fence = m[1]; continue; }
+    if (DOLLARS.test(l)) { math = !math; continue; }
+    if (math || l.trim() || i === from) continue;
+    const nx = ls[i + 1];
+    if (nx == null || !nx.trim() || /^[ \t]/.test(nx) || ITEM.test(nx) || QUOTE.test(nx)) continue;
+    out.push(ls.slice(from, i).join("\n")); from = i + 1;
+  }
+  out.push(ls.slice(from).join("\n"));
+  return out;
 }
 
 /** The files a list of posts names by full path or attaches, by bare name; a later mention wins. */

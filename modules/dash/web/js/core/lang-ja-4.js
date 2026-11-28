@@ -274,7 +274,6 @@ export default {
   "Too many repeated shapes.": "繰り返しの図形が多すぎます。",
   "Takes you to the Google sign-in to get full access back.": "Google のサインインに移動して、フルアクセスを取り戻します。",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "サインインが制限されているため、このエージェントが使ったツールは見えますが、コマンドや発言内容は見えません。",
-  "Commands and what this agent said are hidden: full mode ends after 30 minutes without using the app. Sign in again to see them.": "コマンドとこのエージェントの発言は非表示です。フルモードはアプリを30分使わないと終了します。表示するには、もう一度サインインしてください。",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "画像が大きすぎます。「枠内のみ送信」にチェックを入れるか、画像を含めないでください。",
   "the picture couldn't be made": "画像を作成できませんでした",
   "Removing": "削除中",
