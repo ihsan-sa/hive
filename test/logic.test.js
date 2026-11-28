@@ -9,6 +9,11 @@ t('windows: Hive', () => {
   const c = lib.openCommand('win32', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, has('C:\\Users\\a\\AppData\\Local\\Hive\\bin\\hive.cmd'));
   assert.strictEqual(c.file, 'wsl.exe'); assert.deepStrictEqual(c.args.slice(0, 4), ['-d', 'Hive', '-u', 'hive']); assert.strictEqual(c.args.at(-1), 'hive open --print');
 });
+t('bar agent: HiveBar/1 added once', () => {
+  assert.strictEqual(lib.barAgent('Mozilla/5.0 Chrome/1'), 'Mozilla/5.0 Chrome/1 HiveBar/1');
+  assert.strictEqual(lib.barAgent('Mozilla/5.0 HiveBar/1'), 'Mozilla/5.0 HiveBar/1');
+  assert.strictEqual(lib.barAgent(''), 'HiveBar/1');
+});
 t('update notice: only a newer x.y.z from the version file', () => {
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.2.0"}'), '0.2.0');
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.1.10"}'), '0.1.10');
@@ -166,6 +171,15 @@ t('right-click menu: link, box, selection', () => {
   const { SITE } = require('../lib');
   if (!process.env.HIVE_SITE) assert.strictEqual(SITE, 'https://hivelab.ca');
   console.log('ok site name');
+}
+
+// How the first screen ended: one of four words in the path, nothing else (main.js firstEnded; installs.py counts them)
+{
+  const { firstScreenUrl, FIRST_ENDS, SITE } = require('../lib');
+  assert.deepStrictEqual(FIRST_ENDS, ['install', 'connect', 'notnow', 'closed']);
+  for (const w of FIRST_ENDS) assert.strictEqual(firstScreenUrl(w), SITE + '/app-first/' + w);
+  for (const w of ['', 'Install', 'install?x=1', '../app-version.json', undefined]) assert.strictEqual(firstScreenUrl(w), null, String(w));
+  console.log('ok first screen url');
 }
 
 {

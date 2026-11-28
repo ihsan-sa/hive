@@ -150,7 +150,8 @@ const BAR = 76;
 const composerFile = path.join(__dirname, 'composer.html');
 const composerUrl = require('url').pathToFileURL(composerFile).href;
 const isComposer = u => String(u).split(/[?#]/)[0] === composerUrl;
-const barWanted = W => W.chosen === local && !W.aside && !!hiveUrl && lib.HIVE_ID.test(store.extra.localHive || '');
+const barMeant = () => !!hiveUrl && lib.HIVE_ID.test(store.extra.localHive || '');
+const barWanted = W => W.chosen === local && !W.aside && barMeant();
 function barOf(W) {
   if (W.bar && !W.bar.webContents.isDestroyed()) return W.bar;
   const b = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'composer-preload.js'), partition: 'app', ...PREFS } });
@@ -320,11 +321,27 @@ function checkNewer() {
     .catch(() => { });
 }
 
+// How the first screen ended, counted (Windows opens that never reached an install, 2026-11-28: nobody could tell Not now from
+// a closed window). A launch that shows the first screen asks the site once more when it ends: lib.firstScreenUrl, one of four
+// words in the path and nothing else, through the same fetch as the version check. Once a launch; the answer is ignored.
+let firstScreen = '', firstSent = null;   // '' not shown, 'shown' showing, 'ended' told
+function firstShown() {
+  if (!firstScreen && all().some(W => W.chosen === local && !W.aside)) firstScreen = 'shown';
+}
+function firstEnded(how) {
+  if (firstScreen !== 'shown') return;
+  firstScreen = 'ended';
+  log('first screen ' + how);
+  const { net } = require('electron');
+  firstSent = net.fetch(lib.firstScreenUrl(how), { redirect: 'error', signal: AbortSignal.timeout(3000), cache: 'no-store' })
+    .then(r => r.arrayBuffer(), () => { }).catch(() => { }).finally(() => { firstSent = null; });
+}
+
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
 async function open() {
   const cmd = lib.openCommand(process.platform, process.env);
-  if (!cmd) return showSetup('welcome');
+  if (!cmd) { await showSetup('welcome'); return firstShown(); }
   await showSetup('starting');
   let url = cmd.url || null, said = '';
   if (cmd.keep && !kept) {
@@ -474,6 +491,9 @@ function viewFor(W, h) {
   W.views.set(h.id, v); W.recent = [h.id, ...W.recent.filter(x => x !== h.id)];
   const wc = v.webContents;
   guard(wc, h, W); keys(wc, W); menuFor(wc, h, W);
+  // The Hive's page hides its own composer when the app's bar is under it: the app says so in the user agent (HiveBar/1), which the
+  // dash's boot turns into html.app-bar (contract with the dash's looks, board 1128143557af). Set before the first load.
+  if (h === local && barMeant()) wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
   wc.on('page-favicon-updated', (_e, urls) => takeIcon(h, wc, urls));
   if (h === local) for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, () => { if (W.views.get(h.id) === v) barThread(W); });
   wc.on('page-title-updated', (_e, t) => { if (alive(W) && W.chosen === h && !W.aside && W.views.get(h.id) === v) W.bw.setTitle(t || h.name); });
@@ -955,7 +975,7 @@ app.on('select-client-certificate', (e, _wc, _url, _list, cb) => { e.preventDefa
 
 // A message from a window's own app page: that window, or nothing for any other sender.
 const fromSetup = e => (e.senderFrame && isSetupUrl(e.senderFrame.url) && all().find(W => e.sender === W.bw.webContents)) || null;
-ipcMain.on('install', (e, accept) => { if (fromSetup(e)) install(accept); });
+ipcMain.on('install', (e, accept) => { if (fromSetup(e)) { firstEnded('install'); install(accept); } });
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
 ipcMain.on('copy', (e, text) => { if (fromSetup(e)) clipboard.writeText(lib.redact(text).slice(0, 200000) + '\n\nApp log (latest):\n' + lib.tailLog(logFile())); });
 ipcMain.on('version', e => { e.returnValue = fromSetup(e) ? app.getVersion() : ''; });
@@ -978,7 +998,8 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
   let body;
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
   if (!key) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
-  try { body = lib.signPost(key, { hive: store.extra.localHive, thread: now, words: text }); }
+  // The dash strips the text before it checks the signature (dash.py person_post), so sign the stripped words or a trailing newline breaks it.
+  try { body = lib.signPost(key, { hive: store.extra.localHive, thread: now, words: text.trim() }); }
   catch (err) { log('bar sign: ' + err.message); return { ok: false, why: "Couldn't sign it." }; }
   let url; try { url = new URL(hiveUrl).origin + '/api/post'; } catch { return { ok: false, why: "The Hive's address is wrong." }; }
   const r = await postSigned(local, url, body);
@@ -989,7 +1010,7 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
 // The setup screen asks once its listener is up, so a notice that arrived while the page was loading isn't lost.
 ipcMain.on('newer?', e => { if (fromSetup(e) && newer) e.sender.send('newer', newer); });
 // Close (Not now, Don't install) closes this window; with it the last, the app.
-ipcMain.on('quit', e => { const W = fromSetup(e); if (!W) return; if (all().length > 1) W.bw.close(); else app.quit(); });
+ipcMain.on('quit', e => { const W = fromSetup(e); if (!W) return; firstEnded('notnow'); if (all().length > 1) W.bw.close(); else app.quit(); });
 // Many Hives (steps 3 and 4): connect by address, open, remove, the rail, and the app's own screens for them.
 const hiveById = id => hives().find(h => h.id === String(id));
 ipcMain.on('connect', (e, text) => { const W = fromSetup(e); if (W) connect(W, text); });
@@ -1002,7 +1023,7 @@ ipcMain.on('new-window', e => { const W = fromSetup(e); if (W) create(W.chosen);
 ipcMain.on('remove-hive', (e, id) => { if (fromSetup(e)) removeHive(String(id)); });
 ipcMain.on('browser-hive', e => { const W = fromSetup(e); if (W && W.chosen.kind === 'remote') external(W.chosen.saved.url); });
 ipcMain.on('hives', e => { const W = fromSetup(e); if (W) showAside(W, 'hives'); });
-ipcMain.on('connect-screen', e => { const W = fromSetup(e); if (W) showAside(W, 'connect'); });
+ipcMain.on('connect-screen', e => { const W = fromSetup(e); if (W) { firstEnded('connect'); showAside(W, 'connect'); } });
 ipcMain.on('back', e => { const W = fromSetup(e); if (W) { W.aside = false; display(W); menu(); } });
 ipcMain.on('retry-hive', e => { const W = fromSetup(e); if (W) choose(W, W.chosen); });
 // A gated Hive's sign-in screen (step 6): sign in in the browser (again, while waiting, opens the page again), or stop waiting.
@@ -1038,7 +1059,10 @@ else {
   });
   // Closing the last window closes the app. The Hive itself keeps running in the background, as it does without the app.
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => {
+  app.on('before-quit', e => {
+    // Closed with the first screen still up: said too, and the quit waits for it (3 s at most).
+    firstEnded('closed');
+    if (firstSent) { e.preventDefault(); firstSent.then(() => app.quit()); return; }
     quitting = true; saveAll();
     if (child) { try { process.platform === 'win32' ? child.kill() : process.kill(-child.pid); } catch { } }
   });

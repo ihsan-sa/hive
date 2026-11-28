@@ -199,6 +199,9 @@ function newerApp(mine, text) {
   return null;
 }
 // The page's #update part says how to update on each system; the update notice opens there.
+// How the app's first screen ended, as the address the app asks once (main.js firstEnded): one of four words, nothing else.
+const FIRST_ENDS = ['install', 'connect', 'notnow', 'closed'];
+const firstScreenUrl = how => FIRST_ENDS.includes(how) ? SITE + '/app-first/' + how : null;
 const downloadPage = part => SITE + '/download' + (part ? '#' + part : '');
 
 // The right-click menu: with no menu Electron shows none, so selected text, a sign-in link or a box couldn't be copied with the mouse.
@@ -404,6 +407,9 @@ function validIcons(d) {
 const crypto = require('crypto');
 const SIG_TAG = 'h2-post-v2', SIG_WINDOW = 300, WORDS_MAX = 20000;
 const HIVE_ID = /^[a-f0-9]{32}$/;
+// The token the app adds to the local Hive view's user agent when its signed bar sits under the page (the dash hides its own composer).
+const BAR_UA = 'HiveBar/1';
+const barAgent = ua => (String(ua || '').split(/\s+/).includes(BAR_UA) ? String(ua) : `${String(ua || '').trim()} ${BAR_UA}`.trim());
 const b64u = b => Buffer.from(b).toString('base64url');
 function signedBytes(f, words) { return Buffer.from([SIG_TAG, f.at, f.nonce, f.hive, f.thread, f.reply_to, words].join('\n')); }
 // A new device key, as {pkcs8 (base64), key (the raw public key, base64url)}.
@@ -468,4 +474,4 @@ function hiveIdFrom(text) {
 const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 
-module.exports = { SIG_TAG, HIVE_ID, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, shortcut, SITE, openCommand, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, shortcut, SITE, openCommand, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

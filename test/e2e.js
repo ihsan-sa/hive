@@ -112,6 +112,7 @@ echo "Hive id: ${HIVE}"
   else if (req.url === '/v2.json') { res.setHeader('content-type', 'application/json'); res.end('{"version":"99.0.0"}'); }
   else if (req.url === '/app-version.json' && !appVersion) { siteAsked.push(req.url); res.statusCode = 404; res.end(); }
   else if (req.url === '/app-version.json' && appVersion) { siteAsked.push(req.url); res.setHeader('content-type', 'application/json'); res.end(appVersion); }
+  else if (req.url.startsWith('/app-first/')) { firstAsked.push(req.url); res.statusCode = 404; res.end(); }   // how the first screen ended (the real site 404s too)
   else if (req.url === '/file.txt') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-disposition', 'attachment; filename="notes.txt"'); res.end('hello from the hive'); }
   else if (req.url === '/away') { res.statusCode = 302; res.setHeader('location', 'https://example.com/'); res.end(); }
   else if (req.url === '/thread') { res.setHeader('content-type', 'text/html'); res.end('<h1 id="thread">A thread</h1>'); }
@@ -136,7 +137,7 @@ const remote = http.createServer((req, res) => {
 // A wait for the installer to run: a cold runner under emulation (HIVE_TEST_SLOW=1, Windows on ARM) starts PowerShell slowly, each time.
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
 let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, slowInstall = false, siteOverride = '';
-const asked = [], seen = [], siteAsked = [];   // the proof questions, and the page loads, the stand-in server got
+const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
@@ -250,6 +251,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   if (mac) assert.ok(kj.enc === false && kj.store === 'file', 'the Mac keeps the key in its 0600 file, not the keychain, while the app is ad-hoc signed');
   assert.ok(!kf.includes(pin), 'the key file holds the private key only');
   assert.strictEqual(await page.evaluate(() => typeof window.bar), 'undefined', 'the Hive\'s page has no way to the bar');
+  assert.match(await page.evaluate(() => navigator.userAgent), /\bHiveBar\/1$/, 'the page is told the bar is under it, so the dash hides its own composer');
   await bar.waitForFunction(() => document.querySelector('#to').textContent === 'To a new thread');
   await page.evaluate(() => { location.hash = '#comms/abc'; });
   await bar.waitForFunction(() => document.querySelector('#to').textContent === 'To thread: abc');
@@ -843,6 +845,36 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   console.log('ok no update notice');
   console.log('ok update notice');
   appVersion = '';
+
+  // How the first screen ended is counted (2026-11-28: a Windows opener left it, and nobody could tell how): Install, Connect,
+  // Not now and a closed window each ask the site once, /app-first/<how>, and nothing else; a launch that opens a Hive asks nothing.
+  const firstWait = async f0 => { for (let i = 0; i < 50 && firstAsked.length === f0; i++) await new Promise(r => setTimeout(r, 100)); };
+  for (const how of ['connect', 'notnow', 'closed', 'install']) {
+    wipe(); const f0 = firstAsked.length;
+    ({ app, page } = await start());
+    await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
+    const gone = new Promise(r => app.process().once('exit', r));
+    if (how === 'install') {
+      await page.getByRole('button', { name: 'Install' }).click();
+      await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Before it installs', null, { timeout: WAIT }).then(() => page.getByRole('button', { name: 'Accept and install' }).click()).catch(() => {});
+      await hive(app, undefined, WAIT);
+    } else if (how === 'connect') {
+      await page.getByRole('button', { name: 'Connect to a Hive…' }).click();
+      await page.waitForSelector('#address');
+    } else if (how === 'notnow') await page.getByRole('button', { name: 'Not now' }).click();
+    else await app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.close(); });
+    await firstWait(f0);
+    if (how === 'notnow' || how === 'closed') await gone; else await app.close();
+    assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/' + how], `the first screen's end said once: ${how}`);
+  }
+  {
+    const f0 = firstAsked.length;   // the Hive the install case left: this launch opens it, with no first screen
+    ({ app, page } = await start());
+    await hive(app, undefined, WAIT);
+    await app.close();
+    assert.deepStrictEqual(firstAsked.slice(f0), [], 'a launch that opens a Hive says nothing');
+  }
+  console.log('ok first screen counted');
 
   // Only a Hive somewhere else (step 5): on the first screen, Connect instead of Install. Nothing is installed, no rail shows
   // (there is one Hive), the next start opens that Hive, and the Hives screen still offers a Hive on this computer.
