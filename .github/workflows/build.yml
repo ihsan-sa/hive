@@ -224,3 +224,35 @@ jobs:
           page=$(curl -fsSL -m 20 "$a"); echo "page: ${#page} bytes, title: $(printf '%s' "$page" | grep -o '<title>[^<]*' | head -n 1 | sed 's/<title>//')"
           [ "${#page}" -gt 500 ] || { echo "FAILED the page is nearly empty: $page"; exit 1; }
           echo "ok linux arm64: the web app answers at ${a%%[#?]*}"
+  # A Linux person pastes the site's install line into a terminal: not root, no HIVE_INSIDE, both ways the site shows
+  # (the line alone makes a hive user with sudo; --this-account installs in ~/hive). HIVE_ACCEPT=1 stands in for the yes
+  # they type, since a runner has no terminal. The check is what they do next: open the address it ends on.
+  linux-line:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        how: ['', '--this-account']
+    steps:
+      - run: uname -m; . /etc/os-release; echo "$PRETTY_NAME"; id -un
+      - name: the site's install line, as a Linux person pastes it
+        shell: bash
+        env:
+          HIVE_ACCEPT: '1'
+        run: |
+          set -o pipefail
+          # The address carries this throwaway Hive's key after # or ?: the log keeps the part before it.
+          curl -fsSL https://hivelab.ca/install.sh | sh -s -- ${{ matrix.how }} 2>&1 | tee "$RUNNER_TEMP/out.txt" | sed 's/\(http:[^ #?]*\)[#?][^ ]*/\1#(key)/g'
+      - name: the address it ends on, and the web app's first page there
+        shell: bash
+        run: |
+          a=$(sed -n 's/^  \(http:[^ ]*\).*/\1/p' "$RUNNER_TEMP/out.txt" | head -n 1)
+          [ -n "$a" ] || { echo "FAILED the install line ended without an address"; tail -n 20 "$RUNNER_TEMP/out.txt"; exit 1; }
+          echo "address: ${a%%[#?]*}"
+          page=$(curl -fsSL -m 20 "$a"); echo "page: ${#page} bytes, title: $(printf '%s' "$page" | grep -o '<title>[^<]*' | head -n 1 | sed 's/<title>//')"
+          [ "${#page}" -gt 500 ] || { echo "FAILED the page is nearly empty"; exit 1; }
+          echo "ok linux line ${{ matrix.how || 'new user' }}: the web app answers at ${a%%[#?]*}"
+      - name: the install log when it failed
+        if: failure()
+        run: tail -n 60 "$HOME/.hive-install.log" 2>/dev/null || true
