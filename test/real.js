@@ -2,6 +2,7 @@
 // machine, the packaged app runs the site's real installer, shows its warning, takes the yes, and ends in the Hive's own
 // web app in the window. It installs a Hive into this account, so it refuses to run unless HIVE_APP_REAL=1.
 const fs = require('fs');
+const path = require('path');
 const { _electron } = require('playwright-core');
 const quit = require('./quit');
 const bin = process.argv[2];
@@ -39,6 +40,9 @@ const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[
     if (t === 'Before it installs' && !accepted) { accepted = true; await shot('accept'); await page.getByRole('button', { name: 'Accept and install' }).click(); }
     else if (['The install stopped', "The Hive didn't start", 'Restart Windows'].includes(t) || Date.now() > end) {
       await shot('stopped');
+      // the app's own log says how each ask for the Hive ended
+      const appLog = await app.evaluate(({ app: a }) => a.getPath('userData')).then(d => fs.readFileSync(path.join(d, 'app.log'), 'utf8')).catch(e => 'no app log: ' + e.message);
+      console.log("the app's log:\n" + String(appLog).slice(-4000));
       throw new Error(`ended at "${t}":\n` + await page.locator('#log').textContent().catch(() => ''));
     }
     await new Promise(r => setTimeout(r, 2000));

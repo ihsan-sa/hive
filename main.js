@@ -345,7 +345,7 @@ function firstEnded(how) {
 
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
-async function open() {
+async function open(installed = false) {
   const cmd = lib.openCommand(process.platform, process.env);
   if (!cmd) { await showSetup('welcome'); return firstShown(); }
   await showSetup('starting');
@@ -356,11 +356,21 @@ async function open() {
   }
   if (!url) {
     // A Mac's or Windows' Linux system can take a couple of minutes to wake after a boot.
-    let r = await run(cmd, null, 240000);
+    const ask = async () => { const t0 = Date.now(), r = await run(cmd, null, 240000);
+      if (!lib.localUrl(r.text)) log(`hive ${cmd.args.join(' ')} ended ${r.code} after ${Math.round((Date.now() - t0) / 1000)} s with no address: ${lib.redact(lib.plain(r.text)).trim().split('\n').pop().slice(0, 300)}`);
+      return r; };
+    let r = await ask();
     if (!lib.localUrl(r.text) && lib.vmSshDown(process.platform, r.text)) {
       log("the Hive's VM refused ssh, so the app restarts the VM once");
       await run({ file: cmd.file, args: ['vm', 'stop'] }, null, 120000);
-      r = await run(cmd, null, 240000);
+      r = await ask();
+    }
+    // Right after an install the Mac's VM can be between states for a moment, so `hive web` ends at once with only Lima's
+    // start warning (run 46299043631, 19 s after the install; the next open of the same Hive worked). Like the installer,
+    // ask again for a minute before saying it didn't start. Only then: a Hive that won't start at any other time says so at once.
+    for (let i = 0; installed && process.platform === 'darwin' && !lib.localUrl(r.text) && i < 6; i++) {
+      await new Promise(res => setTimeout(res, 10000));
+      r = await ask();
     }
     url = lib.localUrl(r.text); said = lib.redact(lib.plain(r.text)).trim();
   }
@@ -439,7 +449,7 @@ async function install(accept) {
     const id = lib.hiveIdFrom(r.text);
     if (id) store.extra.localHive = id; else delete store.extra.localHive;
     saveHives();
-    return open();
+    return open(true);
   }
   localState = [what, ''];
   sendLocal('state', what, { platform: process.platform, note: '' });
