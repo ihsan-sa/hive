@@ -50,6 +50,15 @@ if [ $rc != 0 ] && [ "$EXPECT" = hive ]; then
   [ -f "$LH/hive/ha.pid" ] && echo "ha.pid: $(cat "$LH/hive/ha.pid")"
   [ -f "$LH/hive/ha.stderr.log" ] && { echo "--- errors and warnings in ha.stderr.log"; grep -E '"level":"(error|warning|fatal|panic)"' "$LH/hive/ha.stderr.log" | grep -v LIMA_CIDATA | tail -n 20
     echo "--- last lines of ha.stderr.log that aren't UDP or time sync"; grep -v -E 'udp|UDP|Time sync' "$LH/hive/ha.stderr.log" | tail -n 25; }
+  # Run 46270513677: the same hostagent still held its ssh and 8077 sockets, both CLOSED (not LISTEN), as were its older
+  # outbound ones: the sockets went from under it, Lima never closed them. The live app may predate the app's own way back
+  # (064c54d: on that refusal, `hive vm stop` once, then ask again); does that way bring the Hive back from this state?
+  HC="$HOME/.hive/bin/hive"
+  if [ -x "$HC" ] && grep -q 'Connection refused' "$W/out"; then
+    lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # macOS has no timeout(1); a wedged hostagent must not hang the step
+    echo "--- the app's way back: hive vm stop, then hive web"; lim 180 "$HC" vm stop 2>&1 | tail -n 3; echo "(stop ended ${PIPESTATUS[0]})"; out=$(lim 300 "$HC" web 2>&1 | tr -d '\r')
+    echo "$out" | tail -n 3; echo "after the restart: VM $(vm), ssh port $(LIMA_HOME="$LH" "$LC" list hive --format '{{.SSHLocalPort}}' 2>/dev/null | tail -n 1), $(echo "$out" | grep -q 'http://127.0.0.1' && echo 'the Hive answers again' || echo 'still no Hive')"
+  fi
 fi
 [ $rc = 0 ] && grep -q '^ok mac download launch' "$W/out" || fail "test/macdl.js on the live file ended $rc (above)"
 [ -e /Applications/Hive.app ] && fail "/Applications/Hive.app is still there after the test"
