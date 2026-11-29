@@ -106,6 +106,11 @@ t('addresses', () => {
   assert.strictEqual(lib.localUrl('https://evil.example/\n'), null);
   assert.strictEqual(lib.localUrl('http://localhost.evil.example:8077/\n'), null);
   assert.strictEqual(lib.localUrl("The web app isn't set up"), null);
+  // The Intel runner's `hive web` when the VM's ssh was down (run 46253581330): only a Mac restarts its VM for it.
+  const refused = 'time="2026-11-29T11:08:13Z" level=warning msg="provisioning scripts should not reference the LIMA_CIDATA variables"\nssh: connect to host 127.0.0.1 port 49753: Connection refused\n';
+  assert.ok(lib.vmSshDown('darwin', refused));
+  assert.ok(!lib.vmSshDown('linux', refused));
+  assert.ok(!lib.vmSshDown('darwin', 'curl: (7) Failed to connect to 127.0.0.1 port 8077: Connection refused'));
   assert.ok(lib.sameApp('http://localhost:8077/t/1', 'http://localhost:8077/login#x'));
   assert.ok(!lib.sameApp('http://localhost:9000/', 'http://localhost:8077/login#x'));
   assert.ok(!lib.sameApp('https://example.com/', 'http://localhost:8077/'));

@@ -356,7 +356,12 @@ async function open() {
   }
   if (!url) {
     // A Mac's or Windows' Linux system can take a couple of minutes to wake after a boot.
-    const r = await run(cmd, null, 240000);
+    let r = await run(cmd, null, 240000);
+    if (!lib.localUrl(r.text) && lib.vmSshDown(process.platform, r.text)) {
+      log("the Hive's VM refused ssh, so the app restarts the VM once");
+      await run({ file: cmd.file, args: ['vm', 'stop'] }, null, 120000);
+      r = await run(cmd, null, 240000);
+    }
     url = lib.localUrl(r.text); said = lib.redact(lib.plain(r.text)).trim();
   }
   if (!url) return showSetup('nostart', said.slice(-2000));
