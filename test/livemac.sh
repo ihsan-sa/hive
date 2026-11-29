@@ -57,7 +57,8 @@ if [ $rc != 0 ] && [ "$EXPECT" = hive ]; then
   if [ -x "$HC" ] && grep -q 'Connection refused' "$W/out"; then
     lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # macOS has no timeout(1); a wedged hostagent must not hang the step
     echo "--- the app's way back: hive vm stop, then hive web"; lim 180 "$HC" vm stop 2>&1 | tail -n 3; echo "(stop ended ${PIPESTATUS[0]})"; out=$(lim 300 "$HC" web 2>&1 | tr -d '\r')
-    echo "$out" | tail -n 3; echo "after the restart: VM $(vm), ssh port $(LIMA_HOME="$LH" "$LC" list hive --format '{{.SSHLocalPort}}' 2>/dev/null | tail -n 1), $(echo "$out" | grep -q 'http://127.0.0.1' && echo 'the Hive answers again' || echo 'still no Hive')"
+    # hive web prints http://localhost:8077/login#KEY (run 46273860302): match it as lib.isLocal does, and keep the key out of the log
+    echo "$out" | tail -n 3 | sed 's/#.*/#(key)/'; echo "after the restart: VM $(vm), ssh port $(LIMA_HOME="$LH" "$LC" list hive --format '{{.SSHLocalPort}}' 2>/dev/null | tail -n 1), $(echo "$out" | grep -q -E 'http://(127\.0\.0\.1|localhost):8077' && echo 'the Hive answers again' || echo 'still no Hive')"
   fi
 fi
 [ $rc = 0 ] && grep -q '^ok mac download launch' "$W/out" || fail "test/macdl.js on the live file ended $rc (above)"
