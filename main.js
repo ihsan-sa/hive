@@ -473,7 +473,7 @@ const bg = () => require('electron').nativeTheme.shouldUseDarkColors ? '#111111'
 function create(h, rect, at) {
   const f = front(), fb = !rect && f ? f.bw.getNormalBounds() : null;
   const place = rect ? { width: rect.width, height: rect.height, ...('x' in rect ? { x: rect.x, y: rect.y } : {}) }
-    : fb ? { width: fb.width, height: fb.height, x: fb.x + 28, y: fb.y + 28 } : {};
+    : fb ? lib.nextWindow(fb, screen.getDisplayMatching(fb).workArea) : {};
   const bw = new BrowserWindow({
     width: 1280, height: 860, ...place, minWidth: 380, minHeight: 500, title: 'Hive', backgroundColor: bg(),
     // Windows and Linux show the menu bar, since its Hives menu is how you move between Hives (DESIGN-many-hives.md, step 3).

@@ -9,6 +9,13 @@ t('windows: Hive', () => {
   const c = lib.openCommand('win32', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, has('C:\\Users\\a\\AppData\\Local\\Hive\\bin\\hive.cmd'));
   assert.strictEqual(c.file, 'wsl.exe'); assert.deepStrictEqual(c.args.slice(0, 4), ['-d', 'Hive', '-u', 'hive']); assert.strictEqual(c.args.at(-1), 'hive open --print');
 });
+t('new window: down and right of the front one, inside the screen', () => {
+  const wa = { x: 0, y: 25, width: 1024, height: 684 };
+  assert.deepStrictEqual(lib.nextWindow({ x: 100, y: 100, width: 600, height: 500 }, wa), { x: 128, y: 128, width: 600, height: 500 });
+  assert.deepStrictEqual(lib.nextWindow({ x: 0, y: 25, width: 1024, height: 684 }, wa), { x: 28, y: 53, width: 996, height: 656 });
+  assert.deepStrictEqual(lib.nextWindow({ x: 600, y: 200, width: 424, height: 509 }, wa), { x: 0, y: 25, width: 424, height: 509 });
+  assert.deepStrictEqual(lib.nextWindow({ x: 10, y: 10, width: 800, height: 600 }), { x: 38, y: 38, width: 800, height: 600 });
+});
 t('bar agent: HiveBar/1 added once', () => {
   assert.strictEqual(lib.barAgent('Mozilla/5.0 Chrome/1'), 'Mozilla/5.0 Chrome/1 HiveBar/1');
   assert.strictEqual(lib.barAgent('Mozilla/5.0 HiveBar/1'), 'Mozilla/5.0 HiveBar/1');

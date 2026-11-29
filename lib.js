@@ -172,6 +172,17 @@ function windowState(saved, displays) {
   return out;
 }
 
+// Where a new window goes: step px down and right of the front window f, made smaller so it still fits the screen's work
+// area wa (a window as big as the screen would be pushed straight back on top of the first, run 46288611203). If even the
+// smallest window (380 x 500) can't fit there, it starts again at the work area's corner.
+function nextWindow(f, wa, step = 28) {
+  const x = f.x + step, y = f.y + step;
+  if (!wa) return { x, y, width: f.width, height: f.height };
+  const width = Math.min(f.width, wa.x + wa.width - x), height = Math.min(f.height, wa.y + wa.height - y);
+  if (width >= 380 && height >= 500) return { x, y, width, height };
+  return { x: wa.x, y: wa.y, width: Math.min(f.width, wa.width), height: Math.min(f.height, wa.height) };
+}
+
 // The app's own log (in its data folder): redacted lines, one file kept as .1 once it passes max bytes.
 function appendLog(file, text, max = 1000000) {
   const fs = require('fs');
@@ -529,4 +540,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
