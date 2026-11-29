@@ -13,8 +13,17 @@ F=${1:-Hive-mac-arm64.zip}; SITE=${2:-https://hivelab.ca}; EXPECT=${HIVE_LIVE_EX
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'
 D="$HOME/Downloads"; mkdir -p "$D"; W=$(mktemp -d)
 fail() { echo "FAILED live download darwin: $*"; exit 1; }
-V=$(curl -fsS "$SITE/app-version.json" | sed -n 's/.*"version" *: *"\([0-9.]*\)".*/\1/p')
+# The Mac's own name lookup, in words: twice (runs 46279314130, 46279541871) the Intel runner could not resolve the site
+# after test/real.js, so say what the resolver holds and whether other names resolve, and wait up to 2 min for it.
+host=${SITE#*://}; host=${host%%/*}
+dns() { echo "nameservers $(scutil --dns 2>/dev/null | awk '/nameserver\[/ {print $3}' | sort -u | tr '\n' ' ')"; for h in "$host" github.com; do echo "  $h: $(dscacheutil -q host -a name "$h" 2>/dev/null | awk '/ip_address/ {print $2}' | head -n 2 | tr '\n' ' ')"; done; }
+for i in 1 2 3 4 5; do
+  V=$(curl -fsS "$SITE/app-version.json" | sed -n 's/.*"version" *: *"\([0-9.]*\)".*/\1/p')
+  [ -n "$V" ] && break
+  echo "no version from $SITE (try $i); the Mac's name lookup: $(dns)"; [ $i = 5 ] || sleep 25
+done
 [ -n "$V" ] || fail "no version in $SITE/app-version.json"
+[ $i = 1 ] || echo "the site answered on try $i"
 curl -fsSL -A "$UA" "$SITE/download" | grep -q "href=\"/downloads/$F\"" || fail "$SITE/download has no $F link"
 curl -fsSL -A "$UA" -o "$D/$F" "$SITE/downloads/$F" || fail "the download failed"
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$D/$F"
