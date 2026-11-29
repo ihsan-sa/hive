@@ -153,7 +153,8 @@ jobs:
       # The README's "Remove it" steps, run after the real install: nothing of the Hive may be left.
       - if: runner.os == 'Linux'
         run: HIVE_APP_REAL=1 node test/remove.js
-      - if: runner.os == 'Windows' || matrix.os == 'macos-15-intel'
+      # It runs even when an earlier check failed (the real install is there either way), so one flaky check can't hide it.
+      - if: ${{ !cancelled() && (runner.os == 'Windows' || matrix.os == 'macos-15-intel') }}
         continue-on-error: true
         timeout-minutes: 30
         env: { HIVE_APP_REAL: "1" }

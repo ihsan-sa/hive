@@ -104,6 +104,14 @@ async function ownPage(app) {
   }
   return app.firstWindow();
 }
+// When the window never reaches the Hive: the app's own log and what the Hive system says, so a CI failure shows why.
+// wsl.exe gets no stdin (it would pass the job's input on to Linux).
+function whyNotOpen() {
+  const logF = path.join(process.env.APPDATA || '', 'Hive', 'app.log');
+  try { console.log('  app.log, last lines:\n' + fs.readFileSync(logF, 'utf8').split('\n').slice(-40).map(l => '    ' + l).join('\n')); } catch (e) { console.log(`  no app.log (${e.code || e.message})`); }
+  const sh = 'systemctl is-system-running; systemctl --failed --no-pager; ss -ltnp | grep -E ":8077\\b" || echo "nothing listens on 8077"; journalctl -b -n 60 --no-pager';
+  try { console.log('  the Hive system says:\n' + execFileSync('wsl.exe', ['-d', 'Hive', '-u', 'root', '--', 'sh', '-c', sh], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }).toString().replace(/\0/g, '').split('\n').map(l => '    ' + l).join('\n')); } catch (e) { console.log(`  wsl -d Hive could not be asked: ${(e.stderr || e.message || '').toString().replace(/\0/g, '').trim().slice(0, 400)}`); }
+}
 const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[0] === at);
 async function openFromStart(start, shot) {
   const app = await within(`${shot}: starting ${start.Target}`, _electron.launch({ executablePath: start.Target, args: start.Args ? start.Args.split(/\s+/) : [], env: { ...process.env, HIVE_APP_TEST: '1' } }), 120);
@@ -119,7 +127,7 @@ async function openFromStart(start, shot) {
   fs.mkdirSync('test/shots', { recursive: true });
   await within(`${shot}: screenshot`, (frontPage(app, at) || page).screenshot({ path: `test/shots/${shot}-${process.arch}.png` }), 30).catch(() => { });
   const reached = hiveAt.test(at) ? `the Hive at ${at}` : t === 'Set up the Hive' ? 'the setup screen (no Hive on this machine)' : '';
-  if (!reached) { await within(`${shot}: closing the app`, quit(app), 60).catch(() => { }); throw new Error(`the installed app never showed the Hive or its setup screen (at "${at}", "${t}")`); }
+  if (!reached) { await within(`${shot}: closing the app`, quit(app), 60).catch(() => { }); whyNotOpen(); throw new Error(`the installed app never showed the Hive or its setup screen (at "${at}", "${t}")`); }
   return { app, reached };
 }
 const bounds = app => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return w ? w.getNormalBounds() : null; });
