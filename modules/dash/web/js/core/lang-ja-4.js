@@ -55,12 +55,10 @@ export default {
   "Nodes": "ノード",
   "Nothing finished in the last day.": "過去1日に完了したものはありません。",
   "Nothing here.": "ここには何もありません。",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "オフ:動作中のエージェントは呼吸するように動き、マップは各投稿を表示し、読み込み中は光ります。オンにすると、自動で動くものがすべて止まります。",
+  "Off: live dots, Map rings and loading shimmer move.": "オフ: ライブの点、マップの輪、読み込みのきらめきが動きます。",
   "Oldest open ask, days": "最も古い未完了の依頼、日数",
   "On GitHub": "GitHub 上",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "オン:? でショートカット一覧、F で全画面、/ でナレッジの検索に移動します。ページに話しかけたときなど、誤って作動する場合はオフにしてください。",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "オン: ? でショートカット一覧、F で全画面、/ でナレッジを検索。",
   "One-key shortcuts": "1キーのショートカット",
   "Only on this machine": "このマシンのみ",
   "Options": "オプション",
@@ -88,8 +86,7 @@ export default {
   "Spent, $": "支出、$",
   "Stuck-work alarms": "作業停滞のアラーム",
   "Talk most": "やり取りが多い",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "Hive に話しかけられます。音声通話と音声メモは、どのチャットでも + メニューにあります。音声はこのマシン上で文字に変換され、外に出ることはありません。",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "音声通話と音声メモはどのチャットの + メニューにもあります。音声はこのマシンで文字になり、外に出ません。",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "トンネルが起動すると、次の名前でインターネットから Cloudflare 経由でこの Hive に接続できます。",
   "This folder has no README. Pick a file from the list.": "このフォルダーには README がありません。一覧からファイルを選んでください。",
@@ -378,7 +375,6 @@ export default {
   "notes, modules, scripts and files": "ノート、モジュール、スクリプト、ファイル",
   "accounts, modules, access": "アカウント、モジュール、アクセス",
   "when each agent ran": "各エージェントが実行された時間",
-  "where the agents are: a graph of threads and the agents working in them": "エージェントの居場所:スレッドとそこで作業するエージェントのグラフ",
   "what waits on you, and what got done": "あなたの対応待ちと、完了したこと",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "このノートPCの USB 経由でボードを書き込み、設定とテストを行い、エージェントがそのコンソールを使えるようにします",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "root の監視役。エージェントにできないマシン作業を担当します。動作状況、実行内容、各ジョブの結果、ログを確認できます",
@@ -404,7 +400,6 @@ export default {
   "Put back": "元に戻す",
   "Play": "再生",
   "Arrow: who started whom. Bar: share of the cost.": "矢印:誰が誰を起動したか。バー:コストの割合。",
-  "Thicker: more posts. Bar: share of the cost.": "太いほど投稿が多いことを示します。バー:コストの割合。",
   "live": "ライブ",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html); test/hand_set_words.mjs scans those too.
   "Voice speed": "音声の速度",

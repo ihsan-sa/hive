@@ -1,0 +1,10 @@
+[Unit]
+Description=Hive sleep-compact trial, every 2 minutes, so a 55-58 min sleep is always seen (hive-meta L175)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

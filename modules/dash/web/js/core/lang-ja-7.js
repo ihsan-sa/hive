@@ -105,7 +105,6 @@ export default {
   "· warden": "· 監視役",
   "an hour": "1時間",
   "last action": "最後の操作",
-  "the map": "マップ",
 
   // deck/control.js
   "This browser has no Web MIDI. Use Chrome or Edge on the laptop.": "このブラウザーはWeb MIDIに対応していません。ノートPCのChromeまたはEdgeを使ってください。",

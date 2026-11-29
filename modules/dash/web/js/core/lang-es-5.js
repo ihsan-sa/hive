@@ -50,12 +50,10 @@ export default {
   "Nodes": "Nodos",
   "Nothing finished in the last day.": "Nada terminado en el último día.",
   "Nothing here.": "Aquí no hay nada.",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "Desactivado: los agentes activos respiran, el Mapa muestra cada mensaje y lo que carga brilla. Actívalo para parar todo lo que se mueve solo.",
+  "Off: live dots, Map rings and loading shimmer move.": "Desactivada: los puntos en vivo, los anillos del Mapa y el brillo de carga se mueven.",
   "Oldest open ask, days": "Petición abierta más antigua, días",
   "On GitHub": "En GitHub",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "Activado: ? muestra los atajos, F pone pantalla completa y / salta a la búsqueda en Conocimiento. Desactívalos si se disparan sin querer, por ejemplo cuando le hablas a la página.",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "Activados: ? muestra los atajos, F pone pantalla completa, / busca en Conocimiento.",
   "One-key shortcuts": "Atajos de una tecla",
   "Only on this machine": "Solo en esta máquina",
   "Options": "Opciones",
@@ -83,8 +81,7 @@ export default {
   "Spent, $": "Gastado, $",
   "Stuck-work alarms": "Alarmas de trabajo atascado",
   "Talk most": "Hablan más",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "Habla con tu Hive: Llamada de voz y Nota de voz están en el menú + de cualquier chat. Tu voz se convierte en palabras en esta máquina y nunca sale de ella.",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "Llamada de voz y Nota de voz están en el menú + de cualquier chat. La voz se convierte en texto en esta máquina y nunca sale de ella.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "Estos nombres pueden llegar a este Hive desde internet, a través de Cloudflare, cuando su túnel esté activo:",
   "This folder has no README. Pick a file from the list.": "Esta carpeta no tiene README. Elige un archivo de la lista.",
@@ -374,7 +371,6 @@ export default {
   "notes, modules, scripts and files": "notas, módulos, scripts y archivos",
   "accounts, modules, access": "cuentas, módulos, acceso",
   "when each agent ran": "cuándo funcionó cada agente",
-  "where the agents are: a graph of threads and the agents working in them": "dónde están los agentes: un grafo de los hilos y los agentes que trabajan en ellos",
   "what waits on you, and what got done": "lo que te espera, y lo que se hizo",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "grabar una placa por el USB de este portátil, configurarla y probarla, y dejar que los agentes usen su consola",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "el guardián root, que hace los trabajos de máquina que los agentes no pueden: si está en marcha, qué ejecutó, cómo acabó cada trabajo, y sus registros",
@@ -400,7 +396,6 @@ export default {
   "Put back": "Volver a poner",
   "Play": "Reproducir",
   "Arrow: who started whom. Bar: share of the cost.": "Flecha: quién inició a quién. Barra: parte del coste.",
-  "Thicker: more posts. Bar: share of the cost.": "Más gruesa: más mensajes. Barra: parte del coste.",
   "live": "en vivo",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html); test/hand_set_words.mjs scans those too.
   "Voice speed": "Velocidad de la voz",

@@ -195,8 +195,7 @@ export default {
   "Connectors": "Konektor",
   "other apps that can reach you, or that the agent can read": "aplikasi lain yang dapat menghubungi Anda, atau yang dapat dibaca agen",
   "Connect other apps": "Hubungkan aplikasi lain",
-  "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.":
-    "Siapkan peringatan ponsel dengan ntfy, Gotify, atau push web, dan biarkan agen membaca kalender, feed, atau Home Assistant. Aplikasi obrolan dua arah seperti Telegram atau email juga ikut, tetapi memerlukan akun terpisah sebelum bisa dinyalakan. Satu kali Tambah membawa semuanya; masing-masing tetap mati sampai Anda menyiapkannya.",
+  "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.": "Atur peringatan ponsel dengan ntfy, Gotify, atau web push, dan biarkan agen membaca kalender, feed, atau Home Assistant. Aplikasi chat seperti Telegram butuh akun terpisah dulu. Masing-masing tetap mati sampai Anda mengaturnya.",
   "Adding the connectors…": "Menambahkan konektor…",
   "Removing the connectors…": "Menghapus konektor…",
   "Added the connectors. Each row below says what it still needs.": "Konektor ditambahkan. Setiap baris di bawah menjelaskan apa yang masih diperlukan.",

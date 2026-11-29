@@ -57,7 +57,6 @@ export default {
   "Zoom": "Zoom",
   "Zoom in (or Ctrl + wheel, or pinch)": "Vergrößern (oder Ctrl + Mausrad, oder zusammenziehen)",
   "Fit the graph to the panel and let dragged nodes go": "Den Graphen ans Feld anpassen und gezogene Knoten loslassen",
-  "Map: loading": "Karte: lädt",
   "This month (UTC)": "Dieser Monat (UTC)",
   "Free models today (UTC)": "Kostenlose Modelle heute (UTC)",
   "5-hour": "5 Stunden",

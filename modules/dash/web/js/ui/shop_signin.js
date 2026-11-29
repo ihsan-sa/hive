@@ -156,7 +156,7 @@ export function sitesBlock(here, update) {
         button("Sign in again", () => go(x.base, x.base), { size: "s", kind: "quiet" }),
         button("Forget", () => forget(x), { size: "s", kind: "quiet", busy: J.busy === x.base })) : null));
   return block({ title: "Sign in to a site", key: "web-signin",
-      sub: "For a site that turns agents away, like Etsy, eBay, Best Buy or Mouser. You sign the Hive's browser in once; agents then read its pages signed in. They never buy, post, message or change anything there. Banks and payment sites stay out." },
+      sub: "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites." },
     here ? h("form", { class: "frow", "data-key": "web-signin-form", onsubmit: e => { e.preventDefault(); go(J.url); } },
       h("div", { class: "frow-grow" }, field("Site address", input({ type: "text", inputmode: "url", enterkeyhint: "go", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "etsy.com", value: J.url, oninput: (e, n) => { J.url = n.value; } }))),
       button("Sign in", null, { type: "submit", size: "s", kind: "primary", busy: !!J.dlg || J.busy === "start" }))

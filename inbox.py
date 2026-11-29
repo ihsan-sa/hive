@@ -289,7 +289,7 @@ def open_at_stop(name, rec):
 
 STOP_WORDS = ("Done", "Blocked", "Needs the person", "Waiting", "Told to stop", "Next")  # how a stop reason starts, as the last line of the status bar
 STOP_FRESH_S = 900  # a reason older than this was written before the work that came after it
-STOP_ASKS = 3       # asked this often with no reason given, a run is let go: a hook that never lets go is a loop
+STOP_ASKS = 1       # asked this often with no reason given, a run is let go: a hook that never lets go is a loop. 3 until 2026-11-29: keeper withering step 2 (projects/hive-meta/moving.md "What to remove when P1 holds"; 11-20..11-28 one ask bought the line in 261 of 308 asked runs)
 STOP_LOG = "stop-gate.jsonl"
 STOP_HOLD_S = 600   # another agent's bar this fresh is theirs: a reason given by post is accepted and the bar left alone (hive-meta load P8)
 

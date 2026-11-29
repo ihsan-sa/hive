@@ -107,7 +107,6 @@ export default {
   "In the last day": "過去1日",
   "No agent has been on this in the last day.": "過去1日にこれを担当したエージェントはいません。",
   "New conversation": "新しいスレッド",
-  "This focus in Flow": "Flow でこのフォーカスを見る",
   "Conversations not filed under a focus.": "フォーカスに属していないスレッドです。",
   "Try now": "今すぐ試す",
   "Needs you": "対応が必要",

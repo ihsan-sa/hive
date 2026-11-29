@@ -10,7 +10,7 @@ export default {
   "It goes in by itself once it has been out for 12 hours, at most one a day.": "रिलीज़ को जारी हुए 12 घंटे हो जाने पर यह अपने आप इंस्टॉल हो जाती है, दिन में अधिकतम एक बार।",
   "This is the newest.": "यह सबसे नया है।",
   "Last try:": "पिछला प्रयास:",
-  "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer.": "चालू: कुछ भी अपने आप नहीं हिलता, न लाइव बिंदु, न मानचित्र के छल्ले और न लोडिंग की झिलमिलाहट।",
+  "On: nothing moves by itself.": "चालू: कुछ भी अपने आप नहीं हिलता।",
   "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
     "आपका Hive आपके अपने खाते के एक फ़ोल्डर में है, इसलिए वह वहाँ कई GB का वॉइस बिल्ड अपने आप शुरू नहीं करता। वॉइस कॉल चाहिए हों तो किसी एजेंट से उन्हें सेट अप करने को कहें।",
   "voice calls need Linux.": "वॉइस कॉल के लिए Linux चाहिए।",

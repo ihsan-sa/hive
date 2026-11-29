@@ -55,12 +55,10 @@ export default {
   "Nodes": "नोड",
   "Nothing finished in the last day.": "पिछले एक दिन में कुछ पूरा नहीं हुआ।",
   "Nothing here.": "यहाँ कुछ नहीं है।",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "बंद: सक्रिय एजेंट साँस लेते हुए दिखते हैं, मानचित्र हर पोस्ट दिखाता है, और लोड होते समय चमक आती है। अपने आप चलने वाली हर चीज़ रोकने के लिए इसे चालू करें।",
+  "Off: live dots, Map rings and loading shimmer move.": "बंद: लाइव बिंदु, मैप के छल्ले और लोडिंग की चमक हिलते हैं।",
   "Oldest open ask, days": "सबसे पुराना खुला अनुरोध, दिन",
   "On GitHub": "GitHub पर",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "चालू: ? शॉर्टकट की सूची दिखाता है, F पूर्ण स्क्रीन करता है, और / ज्ञान-आधार में खोज पर ले जाता है। अगर ये गलती से चल जाएँ, जैसे पेज से बात करते समय, तो इन्हें बंद कर दें।",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "चालू: ? शॉर्टकट दिखाता है, F पूरी स्क्रीन करता है, / नॉलेज में खोजता है।",
   "One-key shortcuts": "एक-कुंजी शॉर्टकट",
   "Only on this machine": "केवल इसी मशीन पर",
   "Options": "विकल्प",
@@ -88,8 +86,7 @@ export default {
   "Spent, $": "खर्च, $",
   "Stuck-work alarms": "अटके काम की चेतावनियाँ",
   "Talk most": "सबसे ज़्यादा बात करने वाले",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "अपने Hive से बात कीजिए: वॉइस कॉल और वॉइस मेमो किसी भी चैट के + मेनू में हैं। आपकी आवाज़ इसी मशीन पर शब्दों में बदली जाती है और बाहर नहीं जाती।",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "वॉइस कॉल और वॉइस मेमो हर चैट के + मेनू में हैं। आवाज़ इसी मशीन पर टेक्स्ट बनती है और कभी बाहर नहीं जाती।",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "टनल चालू होने पर ये नाम इंटरनेट से Cloudflare के ज़रिए इस Hive तक पहुँच सकते हैं:",
   "This folder has no README. Pick a file from the list.": "इस फ़ोल्डर में कोई README नहीं है। सूची से कोई फ़ाइल चुनें।",
@@ -378,7 +375,6 @@ export default {
   "notes, modules, scripts and files": "नोट, मॉड्यूल, स्क्रिप्ट और फ़ाइलें",
   "accounts, modules, access": "खाते, मॉड्यूल, पहुँच",
   "when each agent ran": "हर एजेंट कब चला",
-  "where the agents are: a graph of threads and the agents working in them": "एजेंट कहाँ हैं: थ्रेड और उनमें काम कर रहे एजेंटों का ग्राफ़",
   "what waits on you, and what got done": "आपकी प्रतीक्षा में क्या है, और क्या पूरा हुआ",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "इस लैपटॉप के USB से बोर्ड फ़्लैश करें, उसे सेट अप करें और टेस्ट करें, और एजेंटों को उसका कंसोल उपयोग करने दें",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "root निगरानीकर्ता, जो वे मशीनी काम करता है जो एजेंट नहीं कर सकते: चल रहा है या नहीं, उसने क्या चलाया और हर काम कैसे समाप्त हुआ, और उसके लॉग",
@@ -404,7 +400,6 @@ export default {
   "Put back": "वापस रखें",
   "Play": "चलाएँ",
   "Arrow: who started whom. Bar: share of the cost.": "तीर: किसने किसे शुरू किया। बार: लागत का हिस्सा।",
-  "Thicker: more posts. Bar: share of the cost.": "मोटा: ज़्यादा पोस्ट। बार: लागत का हिस्सा।",
   "live": "लाइव",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html); test/hand_set_words.mjs scans those too.
   "Voice speed": "आवाज़ की गति",

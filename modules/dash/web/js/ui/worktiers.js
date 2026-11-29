@@ -200,7 +200,7 @@ export function tiersSection(ctx) {
   const done = ctx.update;
   if (T.data && T.sel.size) { const have = new Set(allKeys()); [...T.sel].forEach(k => { if (!have.has(k)) T.sel.delete(k); }); }
   const body = !T.data ? waiting(T.err, "Reading…", "the tiers")
-    : [h("p", { class: "tier-intro" }, "Every focus, thread and timer sits in a tier. Pause a tier and nothing new in it starts; what is already running finishes. A pause with an end lifts by itself. To move several, tick them, or drag a row onto another tier."),
+    : [h("p", { class: "tier-intro" }, "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it."),
       selBar(done),
       T.say ? h("p", { class: "fmsg", "data-tone": T.say.tone, role: "status" }, T.say.text) : null,
       blocks(...tiers().map(t => tierBlock(t, done)), logBlock()),

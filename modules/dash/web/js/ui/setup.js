@@ -323,7 +323,7 @@ const enforced = pg => pg.settings.sandbox === "on" && pg.sandbox_check.state ==
 export function powerPart(update) {
   const pg = shown(), cur = pg.settings.power, a = pg.accounts, claude = a.claude.some(l => l.signed_in);
   return [
-    h("p", null, enforced(pg) ? "Agents run in a sandbox on this machine. This sets who decides when one needs a step outside it, like installing something or changing a file elsewhere on this computer."
+    h("p", null, enforced(pg) ? "Agents run in a sandbox. This sets who decides when one needs a step outside it."
       : "This sets who decides when an agent wants to do something bigger. Read the sandbox note below: without a working sandbox, this is an instruction to the agents, and nothing on this machine holds them to it."),
     claude ? null : h("p", { class: "fmsg", "data-tone": "warn", "data-key": "no-warden" }, "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set."),
     h("div", { class: "checks cards", role: "radiogroup", "aria-label": "How much power the Hive has" }, POWER.map(([n, label, hint, loose]) => h("label", { class: "check", "data-key": "power-" + n },
@@ -331,7 +331,7 @@ export function powerPart(update) {
       h("span", null, `${n}. ${label}`, h("span", { class: "field-h" }, (!enforced(pg) && loose) || hint))))),
     saveLine("power"),
     h("p", { "data-key": "always" }, h("b", null, "At every level, these stay your call: "), ALWAYS.join(", ") + "."),
-    h("p", { "data-key": "approve-word" }, "When a step comes to you, you answer in the conversation with approve step and the step's code. The code isn't a password and doesn't say what the step does, so read the step first. It ties your answer to that exact script, only you can give it, and it works once."),
+    h("p", { "data-key": "approve-word" }, "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script."),
     localOnly(), saveErr()];
 }
 export function sandboxPart(update) {
@@ -343,7 +343,7 @@ export function sandboxPart(update) {
   if (bare) body = [h("p", null, statusLabel("limited", "Off: you chose to run without the sandbox.")), h("p", null, BARE), h("p", null, "The levels above are only instructions here. Nothing on this machine enforces them."),
     local() ? h("div", { class: "frow" }, button("Turn the sandbox back on", back, { size: "s", busy: P.saving.sandbox > 0 })) : null];
   else if (c.state === "works") body = [h("p", null, statusLabel("working", "The sandbox works on this machine.")),
-    h("p", null, "Each agent runs shut in. It can't reach this machine's services or your private network, and your other logins, ~/.ssh and the rest of your home aren't there. One thing it can read: the sign-in of the login it runs on."),
+    h("p", null, "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login."),
     leaveBtn()];
   else if (c.state === "broken") body = [h("p", null, statusLabel("failed", "The sandbox doesn't work on this machine.")), c.why ? h("p", null, c.why) : null, c.fix ? h("p", null, h("b", null, "What you can do: "), c.fix) : null,
     h("p", null, "Agents won't start until it works, or until you choose to run without it. Without it, nothing on this machine enforces the levels above."), leaveBtn()];

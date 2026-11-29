@@ -170,6 +170,25 @@ function foldSameAct(rows, briefNeeds) {
     }
   }
 }
+/** Blocked on the person, or an agent would like their thoughts while the work goes on (the person, 112814511023: "there are sometimes where
+ *  it's more of like hive is still working but would appreciate your thoughts or something. VS actually blocked"). Blocked: every row the
+ *  register, a status bar or a focus summary puts to them; a run that stopped in trouble; a post with a "For you:" line or that closed on
+ *  "Needs the person:", "Blocked:" or a "Waiting:" that names them; a thread whose bar says it needs them. Anything else (a question, or a
+ *  reply to them, that closed on Done or a Waiting on someone else) is "thoughts". A row that folds in a blocked one is blocked. */
+const NAMES_THEM = /\b(?:the person|you|your)\b/i, STOPS = new Set(["needs the person", "blocked"]);
+export function waitKind(w) {
+  if (!w) return "blocked";
+  if ((w.folded || []).some(x => waitKind(x) === "blocked")) return "blocked";
+  if (w.src !== "live") return "blocked";
+  const st = w.st || {}; if (st.key !== "asks" && st.key !== "foryou") return "blocked";
+  const p = st.post || (w.post && S.byId[w.post]); if (!p) return "blocked";
+  const t = displayText(p); if (FOR_YOU.test(t)) return "blocked";
+  const b = stRead(p.reason).state || stRead(t).state;
+  if (b && (STOPS.has(b.kind) || (b.kind === "waiting" && NAMES_THEM.test(b.tail)))) return "blocked";
+  const bar = (S.threadStatus || {})[w.th], bs = bar && bar.at * 1e3 >= p.t - 30 * MIN ? stRead(bar.text).state : null;   // a bar set with the post (agents set it just before)
+  return bs && STOPS.has(bs.kind) ? "blocked" : "thoughts";
+}
+export const isBlocked = w => waitKind(w) === "blocked";
 /** Older things leave the needs-you list and fold into one "Stuff to address" group, to go through with an agent when the person has time
  * (the person, 11081245f002: needs-me piles up, and often it went obsolete or is no longer the focus). How old is older depends on how
  * fast that work moves (the person, 110813526b10): an ask on work that moved on a lot since (MOVED posts in its conversation or its
@@ -205,6 +224,8 @@ export const waitingNow = () => waitingOn().filter(w => !isOlder(w));
 export const waitingOlder = () => waitingOn().filter(isOlder);
 /** The one number: how many things wait on the person now (the older ones are in Stuff to address, not counted). */
 export const needsN = () => waitingNow().length;
+/** The count split for the new look's side list: what blocks on the person, and where their thoughts are welcome. */
+export const needsKinds = () => { const w = waitingNow(), b = w.filter(isBlocked).length; return { blocked: b, thoughts: w.length - b }; };
 /** Whether the count can be trusted yet: without the focuses (Later, Not needed, each focus's asks) and the summary it is a different number, 11 where the answer was 5.
  *  So is it before the older board and log are in (S.history): 2 where the answer was 5. The Chat badge is on every page, so it asks for both (at most every 20 s and 5 min); a page outside Chat doesn't load them itself.
  *  And before the thread marks and status bars: a faded thread counts until the marks say it's faded, 6 where the answer was 5 (R62). */

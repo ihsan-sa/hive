@@ -524,6 +524,37 @@ def order_hint(p):
         return m.hint(p, BOARD)
     except Exception: return None
 
+UPKEEP = ("tick", "focus_done", "focus_add", "status")
+def upkeep_given(a): return any(getattr(a, k, None) for k in UPKEEP)
+
+def post_upkeep(a, p, pid):
+    """The hop's board upkeep in the post's own call (hive-meta L172): a keeper round spent 17 calls a round on it against 4.7,
+    each its own call at about 58 k context (L171). Each step runs the command an agent would have run, with this post's id
+    where one is wanted, and a failed step costs only itself: the post is on the board already. Returns how many failed."""
+    py = [sys.executable, "-I"]; steps = []
+    for r in getattr(a, "tick", None) or []:
+        steps.append((f"--tick {r!r}", py + [str(CORE / "goals.py"), "--tick", pid, "--rung", r] + (["--file", a.goals] if getattr(a, "goals", None) else []), None))
+    for c in getattr(a, "focus_done", None) or []:
+        steps.append((f"--focus-done {c}", py + [str(CORE / "focus.py"), "check", "done", c], None))
+    for fa in getattr(a, "focus_add", None) or []:
+        foc, _, txt = fa.partition(":")
+        steps.append((f"--focus-add {fa!r}", py + [str(CORE / "focus.py"), "check", "add", foc.strip(), txt.strip()], None))
+    if (st := getattr(a, "status", None)):
+        lines = [l.strip() for l in st.replace("\\n", "\n").splitlines() if l.strip()]
+        stop = p.get("reason")   # the post's stop line stays the bar's last: split off in a person's chat, still in the text in a work thread
+        if not stop:
+            import inbox
+            tl = [l.strip().strip("*_ ").strip() for l in str(p.get("text", "")).strip().splitlines() if l.strip()]
+            while len(tl) > 1 and re.fullmatch(r"(?:@[\w.-]+[\s,.]*)+", tl[-1]): tl.pop()
+            if tl and inbox.has_stop_line(tl[-1]): stop = tl[-1]
+        if stop and (not lines or lines[-1] != stop): lines.append(stop)
+        steps.append(("--status", py + [str(CORE / "hive"), "status", p["thread"]], "\n".join(lines) + "\n"))
+    bad = 0
+    for what, cmd, inp in steps:
+        r = subprocess.run(cmd, input=inp, text=True, stdin=None if inp is not None else subprocess.DEVNULL)
+        if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone", file=sys.stderr, flush=True)
+    return bad
+
 def cmd_post(a):
     text = " ".join(a.text) if a.text and a.text != ["-"] else sys.stdin.read()   # a lone - means stdin; agents write it, and it once went out as the whole message
     if SHELL_BODY.fullmatch(text.strip()):
@@ -531,7 +562,7 @@ def cmd_post(a):
     if (bad := [f for f in a.file or [] if os.path.exists(f) and (not os.path.isfile(f) or not os.path.getsize(f))]):
         sys.exit(f"hive post: nothing posted. {', '.join(bad)}: not a file with anything in it, so there is nothing to attach.")
     me0 = os.environ.get("HIVE_NAME", "")
-    if HASH_NAME.fullmatch(me0.lower()) and not a.as_ and a.thread and not a.to and not a.file and not getattr(a, "done", None) and (bare := bare_reason({"id": "", "thread": a.thread, "from": me0, "text": text})):
+    if HASH_NAME.fullmatch(me0.lower()) and not a.as_ and a.thread and not a.to and not a.file and not getattr(a, "done", None) and not upkeep_given(a) and (bare := bare_reason({"id": "", "thread": a.thread, "from": me0, "text": text})):
         prev, line = bare   # nothing posted: the line is the reason of the reply before it, on the bar, where the stop gate reads it
         if os.environ.get("HIVE_BROKER"):   # the box's own bar, which the stop gate in here reads; the broker's hive post comes this way too and writes the real one
             STATE.mkdir(parents=True, exist_ok=True)
@@ -542,6 +573,8 @@ def cmd_post(a):
         print(f"hive post: no new message. A post that is only a reason line goes to the status bar as the reason of your reply {prev['id']}, "
               "so the person reads one message. Next time end the reply itself with the line." + (" --end has no post to end on: the run stops at its next Stop." if getattr(a, "end", False) else ""), file=sys.stderr, flush=True)
         return
+    if os.environ.get("HIVE_BROKER") and upkeep_given(a):   # the box's goals.md, focus store and bar are not the ones outside
+        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check and hive status as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "text": text}, a.file or [])
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
@@ -676,6 +709,7 @@ def cmd_post(a):
         subprocess.run([sys.executable, "-I", str(CORE / "asks.py"), "done", k, "--evidence", pid])
     if getattr(a, "done", None):  # a closed ask's durable part goes in the kb, linked back to this post, so the focus page can list it
         print(f"Filed? Put what should outlast this thread in the kb, linked back: kb file \"TITLE\" --from {pid} <<'X' ... X", flush=True)
+    upkeep_bad = post_upkeep(a, p, pid) if upkeep_given(a) else 0
     if not a.as_: remind_asks(pid, p["thread"])
     if not a.as_: remind_own(p["thread"])
     receipt(list(dict.fromkeys(to)), ignored, ext, me)
@@ -687,6 +721,7 @@ def cmd_post(a):
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := paused_untiered_note(text, p["thread"])): print(w, file=sys.stderr, flush=True)
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := unwoken_ask_note(text, list(dict.fromkeys(to)), me, p["thread"])): print(w, file=sys.stderr, flush=True)
     if (w := effort_hint(to, a)): print(w, file=sys.stderr)
+    if upkeep_bad: sys.exit(1)
 
 def cmd_model(a):
     """Carry on with this conversation on another model (the person, 2026-11-04): a post to itself with --model, which the starter queues until this run ends."""
@@ -1706,23 +1741,77 @@ def cmd_status(a):
                 if r.get("thread") == th: best = r
         except OSError: pass
         print(best["text"] if best else "(no status yet)"); return
-    text = "\n".join([l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()][:6])[:900]
+    full = "\n".join([l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()][:6])
+    text = status_cut(full)
     if not text: sys.exit("hive status: empty text; give two short lines on stdin: what the thread is about, then where it stands now")
     if not any(p.get("thread") == th for p in posts()): sys.exit(f"hive status: no thread named {th} on the board")
+    prev = None   # the bar this one replaces, for the dropped-lines hint below
+    try:
+        for ln in f_.read_text().splitlines():
+            try: r = json.loads(ln)
+            except ValueError: continue
+            if r.get("thread") == th: prev = r
+    except OSError: pass
     if os.environ.get("HIVE_BROKER"): forward({"verb": "bar", "thread": th, "text": text})  # in the sandbox ~/.hive is the box's own: the dash would never see this bar (projects/everyday E30)
     rec = {"thread": th, "from": os.environ.get("HIVE_NAME", "anon"), "text": text, "at": time.time(), **({"via": a.via} if getattr(a, "via", None) else {})}
     STATE.mkdir(parents=True, exist_ok=True)
     with open(f_, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(rec) + "\n")
     print(f"status set on {th}")
+    if text != full: print(f"hive status: the bar is {len(full)} characters and keeps {STATUS_MAX}; its last line stays whole and the lines above it were cut. Set it again in fewer words if a cut line still matters.", file=sys.stderr)
     try:
         import away
         if w := away.done_but_open(th, text): print(w, file=sys.stderr)
-        elif not any(away.REASON.match(l.strip().strip("*_ ")) for l in text.splitlines()):  # bench k4-status-bars: 0 of 6 bars said where the thread stands
+        elif not any(away.REASON.match(l.strip().strip("*_ ")) or l.strip().strip("*_ ").startswith("Next:") for l in text.splitlines()):  # bench k4-status-bars: 0 of 6 bars said where the thread stands; a chain hop's Next: line is one too (inbox.STOP_WORDS, L172)
             print(f"hive status: no line says where {th} stands. Set it again with a last line that starts Done:, Waiting:, Blocked:, Needs the person: or Told to stop: and what is left.", file=sys.stderr)
     except Exception: pass  # a warning: never costs the bar that was just written
     leak = status_leaks(text.splitlines()[0])
     if leak: print(f"hive status: warning: line 1 shows on the person's home card and holds {', '.join(leak)}; say it in plain words (agents as @name, no rung, post or test ids)", file=sys.stderr)
+    try:
+        if gone := status_dropped(prev, text):
+            ago = max(1, int((time.time() - float(prev.get("at") or 0)) / 60))
+            print(f"hive status: the bar you replaced ({prev.get('from', '?')}, {ago} min ago) also said:\n" + "\n".join(f"  {l}" for l in gone) +
+                  "\nThe bar replaces the whole bar. If a finished result or side line there still holds, set it again with that line kept (HA-28c: 5 of 5 readers missed a result a newer bar dropped).", file=sys.stderr)
+    except Exception: pass  # a hint: never costs the bar that was just written
+
+STATUS_MAX = 900
+STATUS_DONE_RE = re.compile(r"^(?:[-*\u2022]\s*)?done\b[^:\n]{0,24}:", re.I)
+
+def status_cut(text, n=STATUS_MAX):
+    """A bar cut to n characters keeps its last line whole (up to n/2): the page reads the state there (dash model.js stRead), and a plain
+    [:900] cut the Waiting line off a long bar, so the page said Quiet (HA-28d, projects/ui-redesign). A "Done (date):" line right above it
+    is kept too: it says what is proven so far, and cutting the head from the end dropped it first (HA-28k). It takes all the room but line 1's
+    (up to n/6), ending at a word with an ellipsis if it must be cut, so the middle lines go first (HA-28l: an n/3 cap clipped it mid-word). The lines between are
+    cut at a line end where one is close, else mid-line with an ellipsis. The dash's bar_cut (modules/dash/dash.py) is the same cut, for bars written another way."""
+    if len(text) <= n: return text
+    head, _, last = text.rstrip().rpartition("\n")
+    last = last[:n // 2]
+    keep, (above, _, prev) = "", head.rpartition("\n")
+    if above and STATUS_DONE_RE.match(prev.strip()):
+        first = above.split("\n", 1)[0][:n // 6]                       # line 1 (what it is about) still fits beside it
+        cap = max(n // 3, n - len(last) - len(first) - 3)               # the Done line goes before the middle lines (HA-28l)
+        keep = prev if len(prev) <= cap else prev[:cap - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026"
+        head = above
+    room = n - len(last) - 2 - (len(keep) + 1 if keep else 0)
+    if not head or room <= 0: return text[:n]
+    cut = head[:room]
+    if len(head) > room:
+        i = cut.rfind("\n")
+        cut = cut[:i] if i > room // 2 else cut.rstrip() + "\u2026"
+    return cut + ("\n" + keep if keep else "") + "\n" + last
+
+def status_dropped(prev, text, hours=24):
+    """Lines of the replaced bar (not its line 1, not its reason line) that share under a third of their words with the new bar, if it is under `hours` old. A hint for hive status, never a block."""
+    if not prev or not prev.get("text") or prev.get("via") or time.time() - float(prev.get("at") or 0) > hours * 3600: return []   # via: a hook copied a post line, which stays on the board
+    import away
+    def words(s): return {w for w in re.findall(r"[a-z0-9][a-z0-9.%-]{2,}", s.lower()) if w not in {"the", "and", "for", "with", "that", "this", "from", "are", "was", "has", "its", "now", "not", "but"}}
+    new = words(text); out = []
+    for l in prev["text"].splitlines()[1:]:
+        l = l.strip()
+        if not l or away.REASON.match(l.strip("*_ ")): continue
+        w = words(l)
+        if len(w) >= 3 and len(w & new) < len(w) / 3: out.append(l[:200])
+    return out[:4]
 
 def cmd_foryou(a):
     """hive foryou list | close: the For you lines open on the person, and retracting one (core/away.py)."""
@@ -1875,6 +1964,11 @@ p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edi
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
+p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")
+p.add_argument("--goals", metavar="GOALS_MD", help="with --tick: the goals.md to tick in")
+p.add_argument("--focus-done", dest="focus_done", action="append", metavar="ID", help="after posting, tick this focus to-do (c0123), as hive focus check done ID (repeatable)")
+p.add_argument("--focus-add", dest="focus_add", action="append", metavar="FOCUS:TEXT", help="after posting, add a to-do to the focus, as hive focus check add FOCUS TEXT (repeatable)")
+p.add_argument("--status", metavar="TEXT", help="after posting, set the thread's status bar to TEXT (lines split on newlines or \\n), as hive status THREAD does; the post's stop line is put last by itself")
 p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop (it needs the stop line as last line; anything after it in the same command still runs)")
 p.add_argument("--tag", action="append", metavar="KIND:ID", help="tag the post (repeatable): focus:site, agent:a5c83, thread:release-train. The thread's focus and the agents and threads named are added by themselves; hive search tag:focus:site finds them")
 p.add_argument("--interrupt", action="store_true", help="for the person: a running agent named gets this now; a long command it is waiting on is stopped when that can be done cleanly")

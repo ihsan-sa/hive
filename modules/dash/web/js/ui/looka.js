@@ -7,7 +7,7 @@
 import { h } from "../core/dom.js";
 import { dur } from "../core/format.js";
 import { S, can, post, loadApp } from "../core/store.js";
-import { needsN, needsKnown } from "../core/needs.js";
+import { needsKinds, needsKnown } from "../core/needs.js";
 import { href } from "../core/router.js";
 import { icon, statusDot } from "./kit.js";
 import { confirm } from "./dialog.js";
@@ -15,12 +15,26 @@ import { brandMark } from "../core/brand.js";
 import { hiveStopped, usageLeft, usageRing } from "./shell.js";
 
 const KEY = "hive.look";
+// Look A's sub-looks (the person, 112814589459: "you can make several sub looks live and i can test them"); css/look-a-sub.css.
+// ?sub=compact once, or Settings › This device › Look. Kept in this browser.
+const SUB = "hive.look.sub";
+export const SUBS = [["", "Standard", "As designed"], ["compact", "Compact", "More rows on a screen"], ["mono", "Mono", "Figures and times in a fixed-width font"],
+  ["flat", "Flat", "No shadows or animation; lines mark the edges"]];
+export const getSub = () => (typeof document !== "undefined" && document.documentElement.dataset.sub) || "";
+export function setSub(v) {
+  if (!SUBS.some(x => x[0] === v)) v = "";
+  if (v) document.documentElement.dataset.sub = v; else delete document.documentElement.dataset.sub;
+  try { if (v) localStorage.setItem(SUB, v); else localStorage.removeItem(SUB); } catch (e) { /* this page only */ }
+}
 (() => {
   if (typeof document === "undefined") return;
   let v = null;
   try { v = new URLSearchParams(location.search).get("look"); } catch (e) { /* no address */ }
   try { if (v === "a") localStorage.setItem(KEY, "a"); else if (v === "off") localStorage.removeItem(KEY); if (v == null) v = localStorage.getItem(KEY); } catch (e) { /* this page only */ }
   if (v === "a") document.documentElement.dataset.look = "a";
+  let sub = null;
+  try { sub = new URLSearchParams(location.search).get("sub"); } catch (e) { /* no address */ }
+  if (sub != null) setSub(sub); else try { sub = localStorage.getItem(SUB); if (SUBS.some(x => x[0] === sub)) document.documentElement.dataset.sub = sub; } catch (e) { /* this page only */ }
 })();
 export const lookA = () => typeof document !== "undefined" && document.documentElement.dataset.look === "a";
 
@@ -53,7 +67,7 @@ addEventListener("keydown", e => { if (e.key !== "Escape" || !M.open || e.defaul
 /** The sidebar's top: its toggle and the wordmark, New chat, and the one line on what waits on the person. */
 export function sideTop(ctx, sideBtn) {
   upd = ctx.update;
-  const n = can("post") && needsKnown() ? needsN() : 0, at = location.hash || "#comms";
+  const k = can("post") && needsKnown() ? needsKinds() : { blocked: 0, thoughts: 0 }, at = location.hash || "#comms";
   return h("div", { class: "la-top", "data-key": "la-top" },
     h("div", { class: "la-brand" }, sideBtn, h("a", { class: "la-word", href: href("comms"), title: "Home" }, brandMark())),
     can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null }, icon("new"), h("span", null, "New chat")) : null,
@@ -61,8 +75,11 @@ export function sideTop(ctx, sideBtn) {
     // Maybe some of these should appear under new chat above waiting on you?"): what you write, what the Hive keeps, what agents made.
     TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: tip, "data-key": "t-" + id,
       "aria-current": at.split("/")[0] === href(id) || UNDER[at.slice(1).split("/")[0]] === id ? "page" : null }, icon(ic), h("span", null, label)) : null),
-    n ? h("a", { class: "la-row la-wait", href: href("yours", "waits"), "aria-current": at.startsWith("#yours") ? "page" : null, title: "What waits on you, newest first" },
-      icon("inbox"), h("span", null, "Waiting on you"), h("b", { class: "la-n" }, String(n))) : null);
+    // Blocked apart from "would like your thoughts" (the person, 112814511023): the first stops work until they act, the second lets it go on.
+    k.blocked ? h("a", { class: "la-row la-wait", href: href("yours", "waits"), "data-key": "w-b", "aria-current": at.startsWith("#yours/waits") ? "page" : null, title: "Work that can't go on until you act" },
+      icon("inbox"), h("span", null, "Blocked on you"), h("b", { class: "la-n" }, String(k.blocked))) : null,
+    k.thoughts ? h("a", { class: "la-row la-wait", href: href("yours", "thoughts"), "data-key": "w-t", "data-kind": "thoughts", "aria-current": at.startsWith("#yours/thoughts") ? "page" : null, title: "Agents would like your view; the work goes on meanwhile" },
+      icon("chat"), h("span", null, "Your thoughts wanted"), h("b", { class: "la-n" }, String(k.thoughts))) : null);
 }
 
 /** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page. */

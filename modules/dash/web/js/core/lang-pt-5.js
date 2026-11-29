@@ -86,7 +86,6 @@ export default {
   "Zoom": "Zoom",
   "Zoom in (or Ctrl + wheel, or pinch)": "Ampliar (ou Ctrl + roda, ou pinça)",
   "Fit the graph to the panel and let dragged nodes go": "Ajustar o grafo ao painel e soltar os nós arrastados",
-  "Map: loading": "Mapa: carregando",
   "This month (UTC)": "Este mês (UTC)",
   "Free models today (UTC)": "Modelos gratuitos hoje (UTC)",
   "5-hour": "5 horas",

@@ -55,12 +55,10 @@ export default {
   "Nodes": "노드",
   "Nothing finished in the last day.": "지난 하루 동안 완료된 것이 없습니다.",
   "Nothing here.": "여기에는 아무것도 없습니다.",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "꺼짐: 작동 중인 에이전트가 숨 쉬듯 움직이고, 지도에 각 게시물이 표시되며, 로딩 중에는 반짝입니다. 켜면 저절로 움직이는 모든 것이 멈춥니다.",
+  "Off: live dots, Map rings and loading shimmer move.": "꺼짐: 실시간 점, 지도의 고리, 로딩 반짝임이 움직입니다.",
   "Oldest open ask, days": "가장 오래된 미완료 요청, 일",
   "On GitHub": "GitHub에서",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "켜짐: ?는 단축키 목록, F는 전체 화면, /는 지식 베이스 검색으로 이동합니다. 페이지에 말을 걸 때처럼 실수로 작동하면 꺼 두세요.",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "켜짐: ?는 단축키 목록, F는 전체 화면, /는 지식 검색.",
   "One-key shortcuts": "한 키 단축키",
   "Only on this machine": "이 컴퓨터에서만",
   "Options": "옵션",
@@ -88,8 +86,7 @@ export default {
   "Spent, $": "지출, $",
   "Stuck-work alarms": "작업 정체 알림",
   "Talk most": "대화가 가장 많음",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "Hive와 대화하세요. 음성 통화와 음성 메모는 모든 채팅의 + 메뉴에 있습니다. 음성은 이 컴퓨터에서 글로 변환되며 외부로 나가지 않습니다.",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "음성 통화와 음성 메모는 모든 채팅의 + 메뉴에 있습니다. 음성은 이 컴퓨터에서 텍스트로 바뀌며 밖으로 나가지 않습니다.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "터널이 시작되면 다음 이름으로 인터넷에서 Cloudflare를 통해 이 Hive에 접속할 수 있습니다.",
   "This folder has no README. Pick a file from the list.": "이 폴더에는 README가 없습니다. 목록에서 파일을 선택하세요.",
@@ -378,7 +375,6 @@ export default {
   "notes, modules, scripts and files": "노트, 모듈, 스크립트, 파일",
   "accounts, modules, access": "계정, 모듈, 접근",
   "when each agent ran": "각 에이전트가 실행된 시간",
-  "where the agents are: a graph of threads and the agents working in them": "에이전트의 위치: 스레드와 그 안에서 작업하는 에이전트의 그래프",
   "what waits on you, and what got done": "사용자를 기다리는 일과 완료된 일",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "이 노트북의 USB로 보드에 펌웨어를 기록하고 설정과 테스트를 한 뒤 에이전트가 콘솔을 쓰게 합니다",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "root 감시자: 에이전트가 할 수 없는 컴퓨터 작업을 처리합니다. 실행 여부, 실행한 작업과 각 작업의 결과, 로그를 볼 수 있습니다",
@@ -404,7 +400,6 @@ export default {
   "Put back": "되돌리기",
   "Play": "재생",
   "Arrow: who started whom. Bar: share of the cost.": "화살표: 누가 누구를 시작했는지. 막대: 비용 비중.",
-  "Thicker: more posts. Bar: share of the cost.": "굵을수록 게시물이 많습니다. 막대: 비용 비중.",
   "live": "실시간",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html); test/hand_set_words.mjs scans those too.
   "Voice speed": "음성 속도",

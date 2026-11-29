@@ -55,12 +55,10 @@ export default {
   "Nodes": "Nodi",
   "Nothing finished in the last day.": "Niente di finito nell'ultimo giorno.",
   "Nothing here.": "Qui non c'è niente.",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "Disattivato: gli agenti attivi respirano, la Mappa mostra ogni messaggio e il caricamento luccica. Attivalo per fermare tutto ciò che si muove da solo.",
+  "Off: live dots, Map rings and loading shimmer move.": "Disattivata: i punti dal vivo, gli anelli della Mappa e il luccichio di caricamento si muovono.",
   "Oldest open ask, days": "Richiesta aperta più vecchia, giorni",
   "On GitHub": "Su GitHub",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "Attivato: ? mostra le scorciatoie, F passa a schermo intero e / salta alla ricerca in Conoscenza. Disattivale se scattano per errore, per esempio quando parli alla pagina.",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "Attive: ? elenca le scorciatoie, F va a schermo intero, / cerca in Conoscenza.",
   "One-key shortcuts": "Scorciatoie a un tasto",
   "Only on this machine": "Solo su questa macchina",
   "Options": "Opzioni",
@@ -88,8 +86,7 @@ export default {
   "Spent, $": "Speso, $",
   "Stuck-work alarms": "Allarmi di lavoro bloccato",
   "Talk most": "Parlano di più",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "Parla con il tuo Hive: Chiamata vocale e Nota vocale sono nel menu + di ogni chat. La tua voce diventa testo su questa macchina e non la lascia mai.",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "Chiamata vocale e Memo vocale sono nel menu + di ogni chat. La voce diventa testo su questa macchina e non ne esce mai.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "Questi nomi possono raggiungere questo Hive da internet, tramite Cloudflare, quando il loro tunnel è attivo:",
   "This folder has no README. Pick a file from the list.": "Questa cartella non ha un README. Scegli un file dall'elenco.",
@@ -378,7 +375,6 @@ export default {
   "notes, modules, scripts and files": "note, moduli, script e file",
   "accounts, modules, access": "account, moduli, accesso",
   "when each agent ran": "quando ha funzionato ciascun agente",
-  "where the agents are: a graph of threads and the agents working in them": "dove sono gli agenti: un grafo dei thread e degli agenti che ci lavorano",
   "what waits on you, and what got done": "ciò che aspetta te, e ciò che è stato fatto",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "flasha una scheda sull'USB di questo portatile, configurala e provala, e lascia che gli agenti usino la sua console",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "il guardiano root, che svolge i lavori di macchina che gli agenti non possono fare: se è in esecuzione, cosa ha eseguito, come è finito ogni lavoro, e i suoi log",
@@ -403,7 +399,6 @@ export default {
   "Put back": "Rimetti",
   "Play": "Riproduci",
   "Arrow: who started whom. Bar: share of the cost.": "Freccia: chi ha avviato chi. Barra: quota del costo.",
-  "Thicker: more posts. Bar: share of the cost.": "Più spessa: più messaggi. Barra: quota del costo.",
   "live": "dal vivo",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html)
   "Voice speed": "Velocità della voce",

@@ -86,7 +86,6 @@ export default {
   "Zoom": "ज़ूम",
   "Zoom in (or Ctrl + wheel, or pinch)": "ज़ूम इन करें (या Ctrl + व्हील, या पिंच)",
   "Fit the graph to the panel and let dragged nodes go": "ग्राफ़ को पैनल में फ़िट करें और खींचे गए नोड छोड़ दें",
-  "Map: loading": "मानचित्र: लोड हो रहा है",
   "This month (UTC)": "इस महीने (UTC)",
   "Free models today (UTC)": "आज के मुफ़्त मॉडल (UTC)",
   "5-hour": "5 घंटे",

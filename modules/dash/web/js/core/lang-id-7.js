@@ -114,7 +114,6 @@ export default {
   "· warden": "· penjaga",
   "an hour": "satu jam",
   "last action": "tindakan terakhir",
-  "the map": "peta",
 
   // deck/control.js
   "This browser has no Web MIDI. Use Chrome or Edge on the laptop.": "Peramban ini tidak mendukung Web MIDI. Gunakan Chrome atau Edge di laptop.",

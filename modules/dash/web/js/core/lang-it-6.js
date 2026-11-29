@@ -10,7 +10,7 @@ export default {
   "It goes in by itself once it has been out for 12 hours, at most one a day.": "Si installa da sola quando è uscita da 12 ore, al massimo una al giorno.",
   "This is the newest.": "Questa è la più recente.",
   "Last try:": "Ultimo tentativo:",
-  "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer.": "Attivo: niente si muove da solo, né i punti in tempo reale, né gli anelli della Mappa, né il riflesso di caricamento.",
+  "On: nothing moves by itself.": "Attivata: niente si muove da solo.",
   "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
     "il tuo Hive sta in una cartella del tuo account, quindi non avvia da solo lì una compilazione vocale di vari GB. Chiedi a un agente di configurare le chiamate vocali se le vuoi.",
   "voice calls need Linux.": "le chiamate vocali richiedono Linux.",

@@ -84,7 +84,6 @@ export default {
   "Zoom": "ズーム",
   "Zoom in (or Ctrl + wheel, or pinch)": "拡大(Ctrl + ホイール、またはピンチ)",
   "Fit the graph to the panel and let dragged nodes go": "グラフをパネルに合わせ、ドラッグしたノードを解放",
-  "Map: loading": "マップ: 読み込み中",
   "This month (UTC)": "今月(UTC)",
   "Free models today (UTC)": "本日の無料モデル(UTC)",
   "5-hour": "5時間",

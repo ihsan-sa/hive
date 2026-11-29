@@ -195,8 +195,7 @@ export default {
   "Connectors": "커넥터",
   "other apps that can reach you, or that the agent can read": "나에게 연락할 수 있거나 에이전트가 읽을 수 있는 다른 앱",
   "Connect other apps": "다른 앱 연결",
-  "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.":
-    "ntfy, Gotify 또는 웹 푸시로 휴대폰 알림을 설정하고, 에이전트가 캘린더, 피드, Home Assistant를 읽게 할 수 있습니다. Telegram이나 이메일 같은 양방향 채팅 앱도 포함되지만, 켜려면 별도의 계정이 필요합니다. '추가'를 한 번 누르면 모두 추가되며, 설정하기 전까지는 각각 꺼진 상태로 유지됩니다.",
+  "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.": "ntfy, Gotify, 웹 푸시로 휴대폰 알림을 설정하고, 에이전트가 캘린더, 피드, Home Assistant를 읽게 하세요. Telegram 같은 채팅 앱은 먼저 별도 계정이 필요합니다. 각각 설정하기 전까지는 꺼져 있습니다.",
   "Adding the connectors…": "커넥터 추가 중…",
   "Removing the connectors…": "커넥터 제거 중…",
   "Added the connectors. Each row below says what it still needs.": "커넥터를 추가했습니다. 아래 각 행에 아직 필요한 것이 나와 있습니다.",

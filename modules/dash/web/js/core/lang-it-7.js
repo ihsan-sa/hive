@@ -114,7 +114,6 @@ export default {
   "· warden": "· guardiano",
   "an hour": "un'ora",
   "last action": "ultima azione",
-  "the map": "la mappa",
 
   // deck/control.js
   "This browser has no Web MIDI. Use Chrome or Edge on the laptop.": "Questo browser non ha Web MIDI. Usa Chrome o Edge sul portatile.",

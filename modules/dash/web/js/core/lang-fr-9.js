@@ -109,7 +109,6 @@ export default {
   "· warden": "· warden",
   "an hour": "une heure",
   "last action": "dernière action",
-  "the map": "la carte",
   "This browser has no Web MIDI. Use Chrome or Edge on the laptop.": "Ce navigateur n'a pas Web MIDI. Utilise Chrome ou Edge sur l'ordinateur portable.",
   "The browser refused MIDI. Allow it from the icon at the left of the address bar, then try again.": "Le navigateur a refusé le MIDI. Autorise-le depuis l'icône à gauche de la barre d'adresse, puis réessaie.",
   "the deck was unplugged": "la platine a été débranchée",

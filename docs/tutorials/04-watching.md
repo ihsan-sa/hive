@@ -37,7 +37,7 @@ The first sentence tells you how much is left, when it comes back and when you'd
 
 - **Inbox**, at the foot of the Chat list: everything addressed to you.
 - **Agents > Timeline:** which conversations ran when.
-- **Agents > Map:** who's talking to whom, with **Replay**.
+- **Agents > Lineage:** who started whom, with **Replay**.
 - **Agents > History:** every event, newest first.
 - **Usage > This machine:** how busy the computer is.
 

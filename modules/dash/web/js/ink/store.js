@@ -73,12 +73,17 @@ function save(th, now = false) {
   if (now) flush(); else { clearTimeout(writeT); writeT = setTimeout(flush, Math.max(0, Math.min(WRITE_GAP, dirtyAt + WRITE_MAX - Date.now()))); }
   say(th, true);
 }
+// A count that goes up whenever a sheet's unsent ink changes (or every sheet's in a chat: a send, another tab): over.js redraws a
+// message's ink when its count moved, instead of comparing all the pending ink, as text, on every scroll frame (k3335).
+const PV = new Map(); let pvN = 0;
+const touch = (th, sid) => PV.set(sid == null ? th : th + "\0" + sid, ++pvN);
+export const pendVer = (th, sid) => Math.max(PV.get(th) || 0, PV.get(th + "\0" + sid) || 0);
 const pSheet = (th, sid, meta) => { const v = pend(th); return own(v.sheets, sid) || (v.sheets[sid] = { strokes: [], erase: [], ...(meta || {}) }); };
 // Undo and redo stay in this page: [{th, sid, add: stroke} | {th, sid, erase: id} | {th, sid, drop: stroke}]
 const UNDO = [], REDO = [];
 export function addStroke(th, sid, st, meta) {
   const p = pSheet(th, sid, meta); if (meta) Object.assign(p, meta);
-  p.strokes.push(st); UNDO.push({ th, sid, add: st }); REDO.length = 0; save(th);
+  p.strokes.push(st); UNDO.push({ th, sid, add: st }); REDO.length = 0; touch(th, sid); save(th);
 }
 /** The eraser: the person's own strokes only. One not sent yet goes; a sent one is named in the next message's erase list. */
 export function eraseStroke(th, sid, id) {
@@ -86,13 +91,13 @@ export function eraseStroke(th, sid, id) {
   if (i >= 0) { const [st] = p.strokes.splice(i, 1); UNDO.push({ th, sid, drop: st, at: i }); }
   else if (!p.erase.includes(id)) { p.erase.push(id); UNDO.push({ th, sid, erase: id }); }
   else return;
-  REDO.length = 0; save(th);
+  REDO.length = 0; touch(th, sid); save(th);
 }
 export function dropStroke(th, sid, id) {   // a loop handed to a side chat, or Clear in the bubble: gone without an undo step
   const p = own(pend(th).sheets, sid); if (!p) return;
   p.strokes = p.strokes.filter(x => x.id !== id);
   for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && l[i].sid === sid && (l[i].add || l[i].drop || {}).id === id) l.splice(i, 1);
-  save(th);
+  touch(th, sid); save(th);
 }
 /** Pending strokes moved where the ground under them went (over.js: a picture above them loaded): {id: [dx, dy]}, in units.
  *  The stroke objects are the ones undo and redo hold, so they move too. */
@@ -104,14 +109,14 @@ export function shiftStrokes(th, sid, moves) {
     st.p = st.p.map(q => [r(q[0] + d[0]), r(q[1] + d[1]), q[2]]);
     if (st.at) st.at = [st.at[0], r(st.at[1] + d[0]), r(st.at[2] + d[1]), st.at[3]];   // the picture it sits by (over.js pinOf)
   }
-  save(th);
+  touch(th, sid); save(th);
 }
 function apply(op, back) {
   const p = pSheet(op.th, op.sid);
   if (op.add) { if (back) p.strokes = p.strokes.filter(x => x.id !== op.add.id); else p.strokes.push(op.add); }
   else if (op.drop) { if (back) p.strokes.splice(Math.min(op.at, p.strokes.length), 0, op.drop); else p.strokes = p.strokes.filter(x => x.id !== op.drop.id); }
   else if (op.erase) { if (back) p.erase = p.erase.filter(x => x !== op.erase); else p.erase.push(op.erase); }
-  save(op.th);
+  touch(op.th, op.sid); save(op.th);
 }
 export const canUndo = th => UNDO.some(o => o.th === th), canRedo = th => REDO.some(o => o.th === th);
 export function undo(th) { for (let i = UNDO.length - 1; i >= 0; i--) if (UNDO[i].th === th) { const [o] = UNDO.splice(i, 1); apply(o, true); REDO.push(o); return true; } return false; }
@@ -129,7 +134,7 @@ export function clearPending(th, sid, { sent = false } = {}) {
   if (sent) { const hd = HOLD.get(th) || HOLD.set(th, {}).get(th); for (const k of sid ? [sid] : Object.keys(v.sheets)) if (v.sheets[k]) hd[k] = { strokes: v.sheets[k].strokes, erase: v.sheets[k].erase, t: Date.now() }; }
   if (sid) delete v.sheets[sid]; else v.sheets = {};
   for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && (!sid || l[i].sid === sid)) l.splice(i, 1);
-  save(th, true);
+  touch(th, sid); save(th, true);
 }
 /** After a send: only the strokes and erasures that went (packed, from snap.js inkPack) leave pending; they are held on screen
  *  until the board brings them back. Ink drawn while the message was being packed stays for the next one. */
@@ -142,11 +147,11 @@ export function clearSent(th, packed) {
     p.strokes = p.strokes.filter(x => !ids.has(x.id)); p.erase = p.erase.filter(e => !er.has(e));
     for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) { const o = l[i]; if (o.th === th && o.sid === sid && (ids.has((o.add || o.drop || {}).id) || er.has(o.erase))) l.splice(i, 1); }
   }
-  save(th, true);
+  touch(th); save(th, true);
 }
 /** Every sheet with ink in this chat: on the board, pending, or sent and not back yet. */
 export const sheetIds = th => new Set([...fold(th).sheets.keys(), ...Object.keys(pend(th).sheets), ...Object.keys(HOLD.get(th) || {})]);
-addEventListener("storage", e => { if (e.key && e.key.startsWith("ink:") && e.key !== "ink:played") { const th = e.key.slice(4); PEND.delete(th); DIRTY.delete(th); say(th, true); } });
+addEventListener("storage", e => { if (e.key && e.key.startsWith("ink:") && e.key !== "ink:played") { const th = e.key.slice(4); PEND.delete(th); DIRTY.delete(th); touch(th); say(th, true); } });
 
 export const sid = () => Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6);
 
@@ -240,7 +245,7 @@ export function ownStrokes(th, sid) {
   const s = fold(th).sheets.get(sid), p = own(pend(th).sheets, sid), sentGone = new Set(), sent = [];
   if (s) for (const l of s.layers) if (l.own) { for (const e of l.erase) sentGone.add(e); for (const st of l.strokes) sent.push(st); }
   const hd = HOLD.get(th), held = own(hd, sid), have = new Set(sent.map(x => x.id));
-  if (held && (Date.now() - held.t > 120e3 || (held.strokes.every(x => have.has(x.id)) && held.erase.every(e => sentGone.has(e))))) delete hd[sid];
+  if (held && (Date.now() - held.t > 120e3 || (held.strokes.every(x => have.has(x.id)) && held.erase.every(e => sentGone.has(e))))) { delete hd[sid]; touch(th, sid); }
   const live = own(hd, sid), gone = new Set([...sentGone, ...(p ? p.erase : []), ...(live ? live.erase : [])]);
   const out = sent.filter(st => !gone.has(st.id));
   if (live) for (const st of live.strokes) if (!have.has(st.id) && !gone.has(st.id)) out.push(st);

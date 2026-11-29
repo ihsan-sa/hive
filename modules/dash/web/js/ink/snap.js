@@ -85,7 +85,7 @@ async function msgShot(th, sid, p) {
       ctx.save(); ctx.setTransform(base);
       if (x0 < 0 || x1 > W) { ctx.fillStyle = out; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
       ctx.fillStyle = fill; ctx.fillRect(0, y0, W, y1 - y0); ctx.restore();
-      paintHtml(ctx, art, base.multiply(new DOMMatrix([k, 0, 0, k, -ar.left * k, -ar.top * k])), base, { skip: ".ink-over,.ink-mark,.sc-layer,.ink-bubble,.katex-mathml,script,style" });
+      paintHtml(ctx, art, base.multiply(new DOMMatrix([k, 0, 0, k, -ar.left * k, -ar.top * k])), base, { skip: ".ink-over,.ink-mark,.sc-in,.ink-bubble,.katex-mathml,script,style" });
       const wr = svg.getBoundingClientRect();
       paintSvg(ctx, svg, base.multiply(new DOMMatrix([W / wr.width, 0, 0, W / wr.width, -wr.left * W / wr.width, -wr.top * W / wr.width])));
     } });
@@ -127,7 +127,7 @@ export const frameOf = art => art.querySelector(":scope > .msg-c > .msg-b") || a
 export const zoomOf = el => { const w = el.getBoundingClientRect().width; return w ? Math.round(Math.max(1, Math.min(3, .85 * W / w)) * 100) / 100 : 1; };
 /** @"words" over a message: their box in that message's units. */
 function findIn(art, words, k) {
-  const R = wordsRect(art, words, ".ink-over,.sc-layer,svg,.katex-mathml,button"); if (!R) return null;
+  const R = wordsRect(art, words, ".ink-over,.sc-in,svg,.katex-mathml,button"); if (!R) return null;
   const A = frameOf(art).getBoundingClientRect();
   return { x: (R.left - A.left) * k, y: (R.top - A.top) * k, w: R.width * k, h: R.height * k };
 }
@@ -216,7 +216,7 @@ function paper(ctx, base, kind, H, el, from = 0, x0 = 0, x1 = W) {
 // ---------- HTML: boxes, words, pictures ----------
 const CLEAR = c => !c || c === "transparent" || /rgba\([^)]*,\s*0\)$/.test(c);
 /** Paint root's visible boxes and words. T maps screen px to canvas px. */
-export function paintHtml(ctx, root, T, _base, { skip = ".ink-over,.ink-mark,.sc-layer,.katex-mathml,script,style" } = {}) {
+export function paintHtml(ctx, root, T, _base, { skip = ".ink-over,.ink-mark,.sc-in,.katex-mathml,script,style" } = {}) {
   ctx.save(); ctx.setTransform(T);
   const inv = T.inverse(), clip = { l: inv.e, t: inv.f, r: inv.e + ctx.canvas.width * inv.a, b: inv.f + ctx.canvas.height * inv.d };
   const near = r => r.right >= clip.l && r.left <= clip.r && r.bottom >= clip.t && r.top <= clip.b;

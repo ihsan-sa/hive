@@ -67,7 +67,7 @@ const whoOf = p => (p.from === "person" ? "your" : p.from + "'s");
 const said = (who) => (who === "your" ? "your message" : who.replace(/'s$/, "") + "'s message");
 
 // ---- the text of a message, as offsets: what a mark holds on to ----
-const SKIP = "button,input,textarea,.rc-bar,.rc-tools,.rc-fig-note,svg,.katex-mathml,annotation,style,script,.sc-layer,.ink-over,.ink-sheet-h";
+const SKIP = "button,input,textarea,.rc-bar,.rc-tools,.rc-fig-note,svg,.katex-mathml,annotation,style,script,.sc-in,.ink-over,.ink-sheet-h";
 export const bodyOf = art => art && (art.querySelector(".msg-b .md") || art.querySelector(".msg-b") || art.querySelector(".md"));
 function texts(root) {
   const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement && n.parentElement.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
@@ -437,9 +437,11 @@ function showInChat(th, postId, a) {
   setTimeout(() => { FLASH = null; paint(); }, 1600);
 }
 
-// ---- the marks in the chat: a layer over the messages ----
+// ---- the marks in the chat: inside each message ----
+// Each message's marks sit in a box of their own inside its article (.sc-in, data-ext so a re-render leaves it alone), placed against the
+// article: they scroll with the words, so a scroll draws nothing (the person, 11281131e5a7: the boxes must stay anchored on the chat).
 let raf = 0;
-/** Draw the marks again (soon): after a render, a scroll, a new side chat. */
+/** Draw the marks again (soon): after a render, a resize, a new side chat. */
 export function paint() { if (!raf) raf = requestAnimationFrame(drawMarks); }
 const RCACHE = new Map();   // thread -> {art, n, r}: the range found last time, while the message's text is the same
 function marksOf(th, a, art) {
@@ -451,82 +453,100 @@ function marksOf(th, a, art) {
   RCACHE.set(th, { art, n, r });
   return r;
 }
+let ro = null;
+const sized = new Set();   // the articles with marks, watched for a change of size (an image loading, the column narrowing)
 function drawMarks() {
   raf = 0;
-  const layer = document.querySelector("#main .sc-layer"), box = document.querySelector("#main .cm-msgs");
-  if (!layer || !box) return;
-  const main = here();
-  if (!main || box.dataset.key !== "m:" + main) { if (layer.firstChild) layer.replaceChildren(); return; }
-  const mw = layer.parentElement.getBoundingClientRect(), br = box.getBoundingClientRect();
-  Object.assign(layer.style, { left: br.left - mw.left + "px", top: br.top - mw.top + "px", width: box.clientWidth + "px", height: br.height + "px" });
-  const pk = previewKey(), open = pk && pk.startsWith("chat:") ? pk.slice(5) : null;
-  const kids = sideChats(main), out = [], used = new Map();
-  const add = (th, num, a) => {
-    const art = box.querySelector(`article.msg[data-key="${CSS.escape(a.post)}"]`);
-    if (!art) return;
-    const ar = art.getBoundingClientRect();
-    if (ar.bottom < br.top - 200 || ar.top > br.bottom + 200) return;
-    const on = th === open ? "" : null, fl = th === FLASH ? "" : null;
-    const r = a.kind !== "msg" ? marksOf(th, a, art) : null;
-    const rs = r ? [...r.getClientRects()].filter(x => x.width > 1 && x.height > 1) : [];
-    let y = ar.top + 8;
-    if (rs.length) y = rs[0].top;
-    if (a.kind === "text") rs.forEach((x, j) => out.push(h("i", { class: "sc-hl", "data-k": `hl:${th}:${j}`, "data-th": th, "data-on": on, "data-flash": fl, style: `left:${x.left - br.left}px;top:${x.top - br.top}px;width:${x.width}px;height:${x.height}px` })));
-    if (a.kind === "box") {
-      let L, T, R, B;
-      if (a.box && Math.abs(a.box.aw - ar.width) < 2) { L = ar.left + a.box.x; T = ar.top + a.box.y; R = L + a.box.w; B = T + a.box.h; }
-      else if (rs.length) { L = Math.min(...rs.map(x => x.left)) - 6; T = Math.min(...rs.map(x => x.top)) - 4; R = Math.max(...rs.map(x => x.right)) + 6; B = Math.max(...rs.map(x => x.bottom)) + 4; }
-      if (L != null) { out.push(h("i", { class: "sc-box", "data-k": "box:" + th, "data-th": th, "data-on": on, "data-flash": fl, style: `left:${L - br.left}px;top:${T - br.top}px;width:${R - L}px;height:${B - T}px` })); y = T; }
-    }
-    // the pin: at the message's right edge, level with the mark; pins on one message stack so none hides another
-    const taken = used.get(art) || []; used.set(art, taken);
-    while (taken.some(v => Math.abs(v - y) < 26)) y += 26;
-    taken.push(y);
-    const f = firstOf(th), n = LA() ? "" : " " + num, label = f && f.q ? `Side chat${n}: ${short(f.q, 80)}` : `Side chat${n}`;
-    out.push(h("button", { type: "button", class: "sc-pin", "data-k": "pin:" + th, "data-th": th, "data-on": on, "data-flash": fl, "data-wait": waitingIn(th) ? "" : null, title: label, "aria-label": label,
-      style: `left:${ar.right - br.left - 13}px;top:${y - br.top - 2}px`, onclick: () => openSideChat(th, { main }) }, LA() ? icon("chat") : String(num)));
-  };
-  kids.forEach((th, k) => { const a = anchorOf(th); if (a && a.post) add(th, k + 1, a); });
-  if (open === "new" && cur && cur.it.chat === "new" && cur.it.anchor) add("new", "+", cur.it.anchor);
-  // Keep the marks already there and move them: a scroll changes only where they are, so a pin keeps focus and hover.
-  const had = new Map([...layer.children].map(el => [el.dataset.k, el])), keep = new Set();
-  for (const n of out) {
-    const o = had.get(n.dataset.k);
-    if (!o) { layer.append(n); continue; }
-    keep.add(o);
-    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
-    for (const { name } of [...o.attributes]) if (name !== "data-hot" && !n.hasAttribute(name)) o.removeAttribute(name);
-    if (o.textContent !== n.textContent || o.childElementCount !== n.childElementCount) o.replaceChildren(...n.childNodes);
+  const box = document.querySelector("#main .cm-msgs"), main = here(), want = new Map();
+  if (box && main && box.dataset.key === "m:" + main) {
+    const pk = previewKey(), open = pk && pk.startsWith("chat:") ? pk.slice(5) : null;
+    const used = new Map();
+    const add = (th, num, a) => {
+      const art = box.querySelector(`article.msg[data-key="${CSS.escape(a.post)}"]`);
+      if (!art) return;
+      const out = want.get(art) || []; want.set(art, out);
+      const ar = art.getBoundingClientRect(), ox = ar.left + art.clientLeft, oy = ar.top + art.clientTop;
+      const on = th === open ? "" : null, fl = th === FLASH ? "" : null;
+      const r = a.kind !== "msg" ? marksOf(th, a, art) : null;
+      const rs = r ? [...r.getClientRects()].filter(x => x.width > 1 && x.height > 1) : [];
+      let y = 8;
+      if (rs.length) y = rs[0].top - oy;
+      if (a.kind === "text") rs.forEach((x, j) => out.push(h("i", { class: "sc-hl", "data-k": `hl:${th}:${j}`, "data-th": th, "data-on": on, "data-flash": fl, style: `left:${x.left - ox}px;top:${x.top - oy}px;width:${x.width}px;height:${x.height}px` })));
+      if (a.kind === "box") {
+        let L, T, W, H;
+        // the box as drawn while the message is as wide as it was; narrower or wider, around its words, or scaled across if it has none
+        if (a.box && (Math.abs(a.box.aw - ar.width) < 2 || !rs.length)) { const k = a.box.aw ? ar.width / a.box.aw : 1; L = a.box.x * k; T = a.box.y; W = a.box.w * k; H = a.box.h; }
+        else if (rs.length) { L = Math.min(...rs.map(x => x.left)) - 6 - ox; T = Math.min(...rs.map(x => x.top)) - 4 - oy; W = Math.max(...rs.map(x => x.right)) + 6 - ox - L; H = Math.max(...rs.map(x => x.bottom)) + 4 - oy - T; }
+        if (L != null) { out.push(h("i", { class: "sc-box", "data-k": "box:" + th, "data-th": th, "data-on": on, "data-flash": fl, style: `left:${L}px;top:${T}px;width:${W}px;height:${H}px` })); y = T; }
+      }
+      // the pin: at the message's right edge, level with the mark; pins on one message stack so none hides another
+      const taken = used.get(art) || []; used.set(art, taken);
+      while (taken.some(v => Math.abs(v - y) < 26)) y += 26;
+      taken.push(y);
+      const f = firstOf(th), n = LA() ? "" : " " + num, label = f && f.q ? `Side chat${n}: ${short(f.q, 80)}` : `Side chat${n}`;
+      out.push(h("button", { type: "button", class: "sc-pin", "data-k": "pin:" + th, "data-th": th, "data-n": LA() ? null : String(num), "data-on": on, "data-flash": fl, "data-wait": waitingIn(th) ? "" : null, title: label, "aria-label": label,
+        style: `left:${ar.width - 13}px;top:${y - 2}px`, onclick: e => { e.stopPropagation(); openSideChat(th, { main }); } }, LA() ? icon("chat") : null));
+    };
+    sideChats(main).forEach((th, k) => { const a = anchorOf(th); if (a && a.post) add(th, k + 1, a); });
+    if (open === "new" && cur && cur.it.chat === "new" && cur.it.anchor) add("new", "+", cur.it.anchor);
   }
-  for (const el of had.values()) if (!keep.has(el)) el.remove();
+  for (const [art, out] of want) {
+    let w = art.querySelector(":scope > .sc-in");
+    if (!w) { w = h("div", { class: "sc-in", "data-ext": "" }); art.append(w); }
+    // keep the marks already there: a pin keeps focus and hover
+    const had = new Map([...w.children].map(el => [el.dataset.k, el])), keep = new Set();
+    for (const n of out) {
+      const o = had.get(n.dataset.k);
+      if (!o) { w.append(n); continue; }
+      keep.add(o);
+      for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+      for (const { name } of [...o.attributes]) if (name !== "data-hot" && !n.hasAttribute(name)) o.removeAttribute(name);
+      if (o.childElementCount !== n.childElementCount) o.replaceChildren(...n.childNodes);
+      o.onclick = n.onclick;
+    }
+    for (const el of had.values()) if (!keep.has(el)) el.remove();
+    if (ro && !sized.has(art)) { sized.add(art); ro.observe(art); }
+  }
+  for (const w of document.querySelectorAll("#main .sc-in")) if (!want.has(w.parentNode)) w.remove();
+  for (const art of sized) if (!want.has(art)) { sized.delete(art); if (ro) ro.unobserve(art); }
 }
 const waitingIn = th => { const d = S.threads.get(th), l = d && d.posts.at(-1); return !!(l && l.from === "person"); };
 
 // Hovering a pin lights up its mark; a click on highlighted words opens their side chat.
 document.addEventListener("pointerover", e => {
-  const pin = e.target.closest && e.target.closest(".sc-layer .sc-pin"), layer = document.querySelector("#main .sc-layer");
-  if (!layer) return;
-  const th = pin ? pin.dataset.th : null;
-  for (const el of layer.children) el.toggleAttribute("data-hot", !!th && el.dataset.th === th);
+  const pin = e.target.closest && e.target.closest(".sc-in .sc-pin"), th = pin ? pin.dataset.th : null;
+  for (const el of document.querySelectorAll("#main .sc-in > *")) { const on = !!th && el.dataset.th === th; if (el.hasAttribute("data-hot") !== on) el.toggleAttribute("data-hot", on); }
 });
 document.addEventListener("click", e => {
   if (e.defaultPrevented || e.button !== 0 || !here() || document.body.hasAttribute("data-sc-box")) return;
   if (!e.target.closest || !e.target.closest("#main .cm-msgs article.msg") || e.target.closest("a,button,input,textarea,summary,[contenteditable]")) return;
   const s = getSelection(); if (s && !s.isCollapsed) return;
-  for (const el of document.querySelectorAll("#main .sc-layer .sc-hl")) {
+  for (const el of document.querySelectorAll("#main .sc-in .sc-hl")) {
     const r = el.getBoundingClientRect();
     if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { openSideChat(el.dataset.th, { main: here() }); return; }
   }
 });
+// A change in the messages draws the marks again; the marks' own changes and the pen's (ink/over.js) don't.
+const OWN = ".sc-in,.ink-mark,.ink-live";
+const ownNode = n => n.nodeType === 1 && n.matches(OWN);
+const ownRec = r => { const t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+  if (t && t.closest(OWN)) return true;
+  return r.type === "childList" && [...r.addedNodes].every(ownNode) && [...r.removedNodes].every(n => n.nodeType === 1 && n.matches(".ink-mark,.ink-live")); };
 let mo = null, moBox = null;
 function watch() {
   const box = document.querySelector("#main .cm-msgs");
   if (box === moBox) return;
   if (mo) mo.disconnect();
-  moBox = box; mo = null;
-  if (box) { mo = new MutationObserver(() => { RCACHE.clear(); paint(); }); mo.observe(box, { childList: true, subtree: true, characterData: true }); }
+  if (ro) ro.disconnect();
+  sized.clear();
+  moBox = box; mo = null; ro = null;
+  if (!box) return;
+  mo = new MutationObserver(rs => { if (rs.every(ownRec)) return; RCACHE.clear(); paint(); });
+  mo.observe(box, { childList: true, subtree: true, characterData: true });
+  let w = -1;
+  ro = new ResizeObserver(es => { for (const e of es) if (e.target !== box || Math.round(e.contentRect.width) !== w) { if (e.target === box) w = Math.round(e.contentRect.width); RCACHE.clear(); paint(); return; } });
+  ro.observe(box);
 }
-addEventListener("scroll", e => { if (e.target === document || (e.target.closest && e.target.closest("#main"))) paint(); }, { capture: true, passive: true });
 addEventListener("resize", () => { RCACHE.clear(); paint(); });
 addEventListener("previewchange", () => { if (cur && !cur.api.alive()) stop(); else paint(); });
 addEventListener("hashchange", () => { closeMenu(); stopBox(); paint(); });

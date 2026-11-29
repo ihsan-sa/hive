@@ -1,0 +1,11 @@
+[Unit]
+Description=Hive sleep-compact trial: compact a sleeping session on a warm cache (sleep_compact.py tick; does nothing without ~/.hive/sleep_compact.json)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%h/.cache/hive-tmp
+Nice=15
+MemoryMax=1500M
+TimeoutStartSec=15min
+ExecStart=/usr/bin/python3 -I %h/core/sleep_compact.py tick

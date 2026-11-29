@@ -667,7 +667,10 @@ def wake_note(k, thread, heir):
             "End your result post with the next `Next: <one concrete step, with its check>` if there is one you can take, or with a `Done:`, `Blocked:`, `Needs the person:` or `Waiting:` line if not; when that post is your last act, send it with `hive post --end` so the run stops there.\n"
             f"Before you write that line, re-read the ladder in {ladder_path(thread)} against what you just learned: tick what is done, and add, split or strike rungs if the goal "
             "has moved (the person, 2026-10-14 and k0492: goals get re-evaluated as work gets done, by the agent that did it, not by a round that comes later). "
-            "Say in the post which rungs changed, on a line starting `Rungs:` (`Rungs: none changed, because ...` when none did).")
+            "Say in the post which rungs changed, on a line starting `Rungs:` (`Rungs: none changed, because ...` when none did). "
+            # hive-meta L172: upkeep was 17 calls a keeper round against 4.7, each its own call at about 58 k context (L171)
+            "Do the hop's upkeep in that same call, not in calls of their own: `hive post --end --tick \"words from the rung\"` (repeatable) ticks the rung with the post's id, "
+            "`--focus-done c0123` and `--focus-add FOCUS:\"next step\"` keep the focus to-do list, and `--status 'what the thread is about'` sets the bar with the post's last line under it.")
     return head + (f"\n\nThe ladder this thread works from, for what comes after that step:\n{b}" if heir and (b := ladder_brief(thread)) else "")
 
 def judge_note(k, j, thread, heir):

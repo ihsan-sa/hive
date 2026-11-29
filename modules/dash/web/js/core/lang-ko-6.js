@@ -10,7 +10,7 @@ export default {
   "It goes in by itself once it has been out for 12 hours, at most one a day.": "공개된 지 12시간이 지나면 자동으로 설치됩니다. 하루에 최대 한 번입니다.",
   "This is the newest.": "이것이 최신입니다.",
   "Last try:": "마지막 시도:",
-  "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer.": "켜짐: 실시간 점, 지도의 링, 로딩 반짝임 등 저절로 움직이는 것이 모두 멈춥니다.",
+  "On: nothing moves by itself.": "켜짐: 저절로 움직이는 것이 없습니다.",
   "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
     "Hive가 사용자 계정의 폴더에 있으므로 수 GB 규모의 음성 빌드를 자동으로 시작하지 않습니다. 음성 통화가 필요하면 에이전트에게 설정을 요청하세요.",
   "voice calls need Linux.": "음성 통화에는 Linux가 필요합니다.",

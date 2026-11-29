@@ -86,7 +86,6 @@ export default {
   "Zoom": "확대/축소",
   "Zoom in (or Ctrl + wheel, or pinch)": "확대(또는 Ctrl + 휠, 또는 핀치)",
   "Fit the graph to the panel and let dragged nodes go": "그래프를 패널에 맞추고 드래그한 노드를 놓습니다",
-  "Map: loading": "지도: 불러오는 중",
   "This month (UTC)": "이번 달(UTC)",
   "Free models today (UTC)": "오늘의 무료 모델(UTC)",
   "5-hour": "5시간",

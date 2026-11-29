@@ -86,7 +86,6 @@ export default {
   "Zoom": "Zoom",
   "Zoom in (or Ctrl + wheel, or pinch)": "Perbesar (atau Ctrl + roda, atau cubit)",
   "Fit the graph to the panel and let dragged nodes go": "Sesuaikan grafik dengan panel dan lepaskan node yang diseret",
-  "Map: loading": "Peta: memuat",
   "This month (UTC)": "Bulan ini (UTC)",
   "Free models today (UTC)": "Model gratis hari ini (UTC)",
   "5-hour": "5 jam",

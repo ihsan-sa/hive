@@ -41,6 +41,7 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
    conversations, and no top bar. The top bar still shows while it carries a warning (the line lost, a band), as on Chat. ---- */
 #laside:not(:has(.la-shell)){display:none}
 @media (max-width:700px){html[data-look=a] #laside{display:none}}
+@media (max-width:700px){html[data-look=a] .la-viewb{min-height:40px}}   /* a phone tap target, not 26 px */
 html[data-look=a] body:has(#main .cm) #laside{display:none}
 @media (min-width:701px){
   html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))){--bar-h:0px}
@@ -68,6 +69,7 @@ html[data-look=a] .la-row:hover,html[data-look=a] .la-row[aria-current=page]{bac
 html[data-look=a] .la-row svg{width:18px;height:18px;color:var(--ink-2)}
 html[data-look=a] .la-wait .la-n{margin-left:auto}
 html[data-look=a] .la-n{min-width:22px;height:22px;padding:0 7px;border-radius:11px;display:inline-grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
+html[data-look=a] .la-wait[data-kind=thoughts] .la-n{background:var(--sunken);color:var(--ink-2)}
 html[data-look=a] .la-viewl{display:flex;align-items:center;margin:var(--s1) 0 0}
 html[data-look=a] .la-scope{display:flex;align-items:center;margin:0 0 0 auto;padding:0}
 html[data-look=a] .la-viewb{display:flex;align-items:center;gap:4px;margin:0;padding:4px 10px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
@@ -375,3 +377,30 @@ html[data-look=a] .set-s>[data-key=install]{margin-top:var(--s4)}
 @container (min-width:641px){html[data-look=a] .stats{grid-template-columns:repeat(auto-fill,minmax(224px,1fr))}}
 /* History: a name chip runs straight into its colon ("Project 66: route", not "Project 66 : route"); the words after a chip bring their own space */
 html[data-look=a] .lg-b .ref{margin-right:0}
+
+/* Settings, calmer (k3400, the person: "feels too clunky"): a section is its title and plain rows, as the Claude app's settings are. No tag
+   line under the title (the person: "tag lines etc sound very ai"), no running pill (the nav's dot says it), no card box: hairlines between
+   rows. A switch stays on its row's right on a phone instead of dropping to a line of its own. */
+html[data-look=a] .set-s .sec[data-level="1"]>.sec-h>:is(.sec-n,.sec-a){display:none}
+html[data-look=a] .set-s .sec[data-level="1"]>.sec-h{margin-bottom:var(--s2)}
+html[data-look=a] .set-s .sec[data-level="1"]>.sec-h>.sec-t{font-size:var(--fs-h2,18px);font-weight:var(--w-semi,600)}
+html[data-look=a] .set-s .blks{border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+html[data-look=a] .set-s .blk{padding:14px 0}
+html[data-look=a] .set-s .blk:last-child{border-bottom:0}
+html[data-look=a] .set-s .blk-t{font-weight:var(--w-med,500)}
+html[data-look=a] .set-s .blk-gh{padding:18px 0 6px;border-top:0;background:none;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .set-s .set-sub{margin:var(--s5) 0 var(--s2);font-size:var(--fs-meta);font-weight:var(--w-med,500);color:var(--ink-3)}
+html[data-look=a] .set-s .blk textarea.input{min-height:64px}
+@media (max-width:640px){
+  html[data-look=a] .set-s .blk-h:has(>.blk-a>.switch:only-child){grid-template-columns:minmax(0,1fr) auto}
+  html[data-look=a] .set-s .blk-h:has(>.blk-a>.switch:only-child)>.blk-a{grid-column:2;grid-row:1/span 2;margin-top:0}
+}
+html[data-look=a] .set-s .blk[data-key=projects] .frow{flex-wrap:nowrap;align-items:center;margin-top:var(--s2)}
+html[data-look=a] .set-s .blk[data-key=projects] .frow>.input{flex:1;min-width:0;width:auto}
+html[data-look=a] .set-s .blk[data-key=projects] .frow>.btn{flex:none}
+/* on a phone the open section's chip sits right above it, so its heading only repeats the chip: kept for screen readers */
+@container app (width < 700px){html[data-look=a] .set-s>.sec:is([data-level="1"],:not(:has(>.sec-h>.sec-a:not(:empty))))>.sec-h{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}html[data-look=a] .set-s>.sec:is([data-level="1"],:not(:has(>.sec-h>.sec-a:not(:empty))))>.sec-h+.blks{border-top:0}}
+/* loose sentences in a section (the tiers note, power, sandbox) read as notes, not body text, so the rows lead */
+html[data-look=a] .set-s .sec p:not([class]),html[data-look=a] .set-s .tier-intro{font-size:var(--fs-meta);color:var(--ink-2);line-height:1.5}
+html[data-look=a] .set-s [data-key=approve-word]{margin-top:var(--s2)}
+html[data-look=a] .set-s .blk-s{font-size:var(--fs-meta);color:var(--ink-2)}
