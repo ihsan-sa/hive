@@ -42,6 +42,14 @@ if [ $rc != 0 ] && [ "$EXPECT" = hive ]; then
   [ -f "$LH/hive/ha.stderr.log" ] && { echo "--- ssh, vsock and forwarder lines in ha.stderr.log"; grep -i -E 'vsock|forwarder|ssh|accept' "$LH/hive/ha.stderr.log" | grep -v -E 'Time sync|Not forwarding UDP' | tail -n 30; }
   p=$([ -x "$LC" ] && LIMA_HOME="$LH" "$LC" list hive --format '{{.SSHLocalPort}}' 2>/dev/null | tail -n 1)
   echo "--- the VM's ssh port: ${p:-unknown}; listening there:"; [ -n "$p" ] && { lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>&1 || echo "(nothing)"; }
+  # On Intel, ssh goes through the hostagent's in-process gvisor forwarder (127.0.0.1:port -> the guest's 22; the vsock try
+  # fails as 24.04's systemd is older than 256), which Lima 2.2.1 closes only when the VM stops. Is it the same hostagent,
+  # still alive, and what TCP does it hold; its errors and warnings over the whole log; the last lines that aren't UDP noise.
+  echo "--- hostagent processes:"; pgrep -fl 'limactl.*hostagent' || echo "(none)"
+  for h in $(pgrep -f 'limactl.*hostagent'); do echo "--- TCP held by hostagent $h:"; lsof -nP -a -p "$h" -iTCP 2>&1 | head -n 20; done
+  [ -f "$LH/hive/ha.pid" ] && echo "ha.pid: $(cat "$LH/hive/ha.pid")"
+  [ -f "$LH/hive/ha.stderr.log" ] && { echo "--- errors and warnings in ha.stderr.log"; grep -E '"level":"(error|warning|fatal|panic)"' "$LH/hive/ha.stderr.log" | grep -v LIMA_CIDATA | tail -n 20
+    echo "--- last lines of ha.stderr.log that aren't UDP or time sync"; grep -v -E 'udp|UDP|Time sync' "$LH/hive/ha.stderr.log" | tail -n 25; }
 fi
 [ $rc = 0 ] && grep -q '^ok mac download launch' "$W/out" || fail "test/macdl.js on the live file ended $rc (above)"
 [ -e /Applications/Hive.app ] && fail "/Applications/Hive.app is still there after the test"

@@ -290,6 +290,8 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
 
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r)); port = server.address().port; buildWsl(); forgetHives();
+  // Electron fetches its own binary the first time its path is asked for (no install script since 45): ask before the clock starts.
+  if (!process.env.HIVE_APP_BIN) require('electron');
   const t0 = Date.now();
   let { app, page } = await start();
 
