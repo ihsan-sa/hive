@@ -31,7 +31,7 @@ let ROW = [];
 /** shell.js: the row for the page being drawn, as nav.js rowItems() gives it ([] for none). */
 export const setPageRow = items => { ROW = items || []; };
 /** The row's links (nav.subnav), or null where the page has none: pass it as pageHeader's subnav, or put it at the top of a page with no head. */
-export const pageNav = () => ROW.length ? h("nav", { class: "subnav", "aria-label": "Pages here" },
+export const pageNav = () => ROW.length ? h("nav", { class: "subnav", "aria-label": "Pages here", "data-keep": "data-l data-end" },   // data-keep: app.js tabEdge marks the scrolled edges (look A)
   ROW.map(x => h("a", { href: href(x.id), "data-key": x.id, "aria-current": x.current ? "page" : null }, x.label))) : null;
 
 /** A line that says a refresh failed and the page shows what it read last (or leaves a part out). Goes in pageHeader's after. */
@@ -55,7 +55,7 @@ export function infoButton(name, text, { size } = {}) {
 
 const FOLDS = new Map();
 /** Section: a titled block. {title, note, actions, id, level} + body nodes. level 1: a part of a long page, with a rule under its title. */
-export function section({ title, note, info, actions, id, key, level, fold, summary }, ...body) {
+export function section({ title, name, note, info, actions, id, key, level, fold, summary }, ...body) {   // name: the English name the page keys on (a slug, a nav entry) when the shown title differs
   // fold: a closed row that opens (summary is its quiet one-line count); info: the long sentence, behind an "i" button.
   // A fold remembers being opened (by key, else title): a refresh re-renders it, and morph drops an open the new tree lacks.
   const fk = fold && (key || id || title);
@@ -64,7 +64,7 @@ export function section({ title, note, info, actions, id, key, level, fold, summ
   // this fold only: toggle is caught on the way down, so a <details> inside the body passed through here too.
   if (fold) return h("details", { class: "fold-row", id: id || null, "data-key": key || null, open: FOLDS.get(fk) ? "" : null, ontoggle: (e, n) => { if (e.target === n) FOLDS.set(fk, n.open); } },
     h("summary", { onclick: (e, n) => { FOLDS.set(fk, !n.parentNode.open); } }, icon("chevron-right"), title, summary ? h("small", null, summary) : null), h("div", { class: "fold-in" }, body));
-  return h("section", { class: "sec", id: id || null, "data-key": key || null, "data-level": level || null, "aria-label": title || null, "data-name": title || null },
+  return h("section", { class: "sec", id: id || null, "data-key": key || null, "data-level": level || null, "aria-label": title || null, "data-name": name || title || null },
     title ? h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, title), info ? infoButton("About " + title, info) : null, note ? h("span", { class: "sec-n", title: typeof note === "string" ? note : null }, note) : null, actions ? h("div", { class: "sec-a" }, actions) : null) : null,
     body);
 }

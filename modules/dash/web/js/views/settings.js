@@ -427,7 +427,7 @@ function brandBlocks(ctx) {
   const logo = brandLogo();
   const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml", hidden: true, class: "brand-pick", onchange: (e, n) => { pick(n.files[0]); n.value = ""; } });
   return [
-    block({ title: "Name", key: "name", sub: "Shown in the top bar and the browser tab. Empty uses the default.",
+    block({ title: "Name", key: "name", sub: lookA() ? "Shown in the sidebar and the browser tab. Empty uses the default." : "Shown in the top bar and the browser tab. Empty uses the default.",
       actions: [savedMark("Name"), input({ type: "text", maxlength: 40, placeholder: DEFAULT_NAME, "aria-label": "Hive name", value: F.name, oninput: (e, n) => { F.name = T.name = n.value; }, onchange: saveName, onfocusout: saveName })] }),
     block({ title: "Logo", sub: "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.",
       actions: [logo ? h("img", { class: "brand-logo set-logo", src: logo, alt: "Current logo", "data-key": "preview" }) : h("span", { class: "set-logo set-logo-none", "aria-hidden": "true" }), file,
@@ -906,7 +906,7 @@ function modulesSection(ctx) {
         h("p", { class: "muted mod-none" }, "A module's code runs with the same rights as your agents, so only add ones you trust.")),
     ];
   };
-  return section({ title: "Modules", level: 1, note: "tools and skills your agents can use" },
+  return section({ title: lookA() ? "Skills and modules" : "Modules", name: "Modules", level: 1, note: "tools and skills your agents can use" },   // look A: the sidebar's Modules is the modules' pages, so this tab says what it holds (two links named Modules went to two places)
     F.mods == null ? (F.modsErr ? [empty(`Couldn't read the modules: ${F.modsErr}`, { kind: "error" }), button("Try again", () => { F.modsErr = null; ctx.update(); return loadMods(ctx); }, { size: "s" })] : empty("Reading…", { kind: "loading" })) : [F.modsErr ? staleNote("Couldn't refresh the modules, so this shows what it read last. It keeps trying.") : null, F.mods.length ? shelves() : empty("No modules listed.")],
     F.slack ? slackSetup(ctx) : null,
     msg("mods"));
@@ -1076,13 +1076,13 @@ export default {
     const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), kbWipeSection(ctx)].filter(Boolean);
     const header = pageHeader({ title: "Settings" });
     if (!secs.length) return form({ header, sections: [empty("This connection can't change any settings.")] });
-    const nav = secs.map(n => n.dataset.name || n.getAttribute("aria-label")),   // data-name: the English title, which the interface language (core/lang.js) leaves alone, so #settings/this-device works in any language
+    const nav = secs.map(n => n.dataset.name || n.getAttribute("aria-label")), label = new Map(secs.map(n => [n.dataset.name || n.getAttribute("aria-label"), n.getAttribute("aria-label") || n.dataset.name])),   // data-name: the English title, which the interface language (core/lang.js) leaves alone, so #settings/this-device works in any language
     dots = navDots(ctx);
     // One section at a time (#settings/<slug>); #settings, or a slug nobody can see, shows the first. The nav is real links, so Back works.
     const slugOf = t => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const now = nav.find(t => slugOf(t) === slug) || nav[0];
     if (F.navShown !== now) { F.navShown = now; requestAnimationFrame(() => { const n = document.querySelector(".set-n"), a = n && n.querySelector("a[aria-current=page]"); if (n && a && n.scrollWidth > n.clientWidth) n.scrollLeft = a.offsetLeft - (n.clientWidth - a.offsetWidth) / 2; }); }   // a phone's one-row chips: the open section's chip comes into view, once per section, so a hand scroll stays put
-    const item = t => h("a", { href: href("settings", slugOf(t)), "data-key": t, "aria-current": t === now ? "page" : null, title: dots[t] ? dots[t][1] : null }, h("span", null, t), dots[t] ? statusDot(dots[t][0]) : null, dots[t] ? h("span", { class: "vh" }, dots[t][1]) : null);
+    const item = t => h("a", { href: href("settings", slugOf(t)), "data-key": t, "aria-current": t === now ? "page" : null, title: dots[t] ? dots[t][1] : null }, h("span", null, label.get(t) || t), dots[t] ? statusDot(dots[t][0]) : null, dots[t] ? h("span", { class: "vh" }, dots[t][1]) : null);
     return h("div", { class: "page set", "data-width": "narrow", "data-key": "settings" }, header,
       h("div", { class: "set-b" },
         h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, nav.map(t => t === "Set once" ? [h("hr", { class: "set-rule" }), item(t)] : item(t))),

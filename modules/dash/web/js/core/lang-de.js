@@ -340,6 +340,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "Ein anderes Claude-Modell. Dein Tarif enthält es vielleicht nicht.",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "Ein Agent wechselt beim nächsten Start oder Aufwachen. Einer, der schon arbeitet, beendet seine Arbeit mit dem Modell, das er hat. Wenn Agenten nach einer Änderung nicht starten, enthält dein Tarif das Modell vielleicht nicht, wähle dann ein anderes.",
   "Shown in the top bar and the browser tab. Empty uses the default.": "Wird in der oberen Leiste und im Browser-Tab angezeigt. Leer nimmt den Standard.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "Wird in der Seitenleiste und im Browser-Tab angezeigt. Leer nimmt den Standard.",
   "Logo": "Logo",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "Wird neben dem Namen und als Symbol des Tabs angezeigt. PNG, JPEG, GIF, WebP oder SVG, bis 2 MB. Ein quadratisches Bild funktioniert am besten.",
   "Upload": "Hochladen",

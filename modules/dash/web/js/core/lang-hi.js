@@ -385,6 +385,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "कोई और Claude मॉडल। हो सकता है आपके प्लान में यह शामिल न हो।",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "एजेंट अगली बार शुरू होने या जागने पर बदलता है। जो पहले से काम कर रहा है वह अपने मौजूदा मॉडल पर पूरा करता है। बदलाव के बाद एजेंट शुरू न हों, तो हो सकता है आपके प्लान में वह मॉडल न हो; दूसरा चुनें।",
   "Shown in the top bar and the browser tab. Empty uses the default.": "ऊपरी पट्टी और ब्राउज़र टैब में दिखता है। खाली छोड़ने पर डिफ़ॉल्ट इस्तेमाल होता है।",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "साइडबार और ब्राउज़र टैब में दिखता है। खाली छोड़ने पर डिफ़ॉल्ट इस्तेमाल होता है।",
   "Logo": "लोगो",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "नाम के बगल में और टैब के आइकन के रूप में दिखता है। PNG, JPEG, GIF, WebP या SVG, 2 MB तक। वर्गाकार चित्र सबसे अच्छा रहता है।",
   "Upload": "अपलोड करें",

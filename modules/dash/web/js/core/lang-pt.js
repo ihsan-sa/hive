@@ -384,6 +384,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "Outro modelo do Claude. Seu plano pode não incluí-lo.",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "Um agente muda na próxima vez que começar ou acordar. Um que já esteja trabalhando termina com o modelo que tem. Se os agentes não iniciarem depois de uma mudança, seu plano pode não incluir esse modelo, então escolha outro.",
   "Shown in the top bar and the browser tab. Empty uses the default.": "Mostrado na barra superior e na aba do navegador. Vazio usa o padrão.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "Mostrado na barra lateral e na aba do navegador. Vazio usa o padrão.",
   "Logo": "Logotipo",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "Mostrado ao lado do nome e como ícone da aba. PNG, JPEG, GIF, WebP ou SVG, até 2 MB. Uma imagem quadrada funciona melhor.",
   "Upload": "Enviar arquivo",

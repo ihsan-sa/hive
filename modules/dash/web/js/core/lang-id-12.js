@@ -8,7 +8,17 @@ const agoId = w => w === "just now" ? "baru saja" : unitId(w.replace(/ ago$/, ""
 // the Outbox page and its card (lang-es-outbox.js): a relative time, and the two automatic kinds
 const outAgo = s => s === "just now" ? "baru saja" : s.replace(/^(\d+(?:[.,]\d)?)([smhd]) ago$/, (_, n, u) => `${n} ${{s:"dtk",m:"mnt",h:"jam",d:"hari"}[u]} lalu`);
 const outAuto = { quotes: "penawaran", "follow-ups": "tindak lanjut" };
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["pesan Anda","pesan $1"],"On":["Pada pesan Anda","Pada pesan $1"],"About":["Tentang pesan Anda","Tentang pesan $1"],"Highlighted in":["Disorot di pesan Anda","Disorot di pesan $1"],"Boxed in":["Dikotaki di pesan Anda","Dikotaki di pesan $1"],"Ink on":["Tinta di pesan Anda","Tinta di pesan $1"],"In the box ·":"Di kotak","About ·":"Tentang","Highlighted ·":"Disorot"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 export default {
+  "Skills and modules": "Skill dan modul",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, untuk pembelian oleh agen; Anda menyetujui setiap pembelian di ponsel",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Sudah masuk ke Link. Agen kini bisa meminta pembelian; setiap pembelian tetap menunggu persetujuan Anda di aplikasi Link.",
   "Signing in and the delivery details work only from your own app opened through Cloudflare (full mode) or a Tailscale device, not from this connection. Agents on this machine can reach it, so it can't start a sign-in.": "Proses masuk dan data pengiriman hanya berfungsi dari aplikasi Anda sendiri yang dibuka lewat Cloudflare (mode penuh) atau perangkat Tailscale, tidak dari koneksi ini. Agen di mesin ini bisa menjangkaunya, jadi dari sini proses masuk tidak bisa dimulai.",
@@ -234,7 +244,7 @@ export default {
   "Whiteboard": "Papan tulis",
   "Write": "Tulis",
   "Write here": "Tulis di sini",
-  "Write here with your Pencil": "Tulis di sini dengan Pencil Anda",
+  "Tap to open, or write with your Pencil": "Ketuk untuk membuka, atau tulis dengan Pencil Anda",
   "Write on": "Tulis di",
   "Write on this sheet with a finger": "Tulis di lembar ini dengan jari",
   "Writing space": "Ruang menulis",
@@ -251,7 +261,7 @@ export default {
   "a writing space": "sebuah ruang menulis",
   "and sign in with your Link account.": "dan masuk dengan akun Link Anda.",
   "at API prices, not billed": "dengan harga API, tidak ditagih",
-  "drag to draw": "seret untuk menggambar",
+  "drag to draw, click to open": "seret untuk menggambar, klik untuk membuka",
   "ended mid-turn, most likely killed": "berakhir di tengah giliran, kemungkinan besar dihentikan paksa",
   "give it a name first": "beri nama dulu",
   "housekeeping run": "tugas pemeliharaan",
@@ -343,6 +353,50 @@ export default {
   "Quote first": "Penawaran dulu",
   "Refuses one-time cards": "Menolak kartu sekali pakai",
   "Payment unknown": "Pembayaran tidak diketahui",
+  "Add a module": "Tambah modul",
+  "All connectors": "Semua konektor",
+  "Auto follows this device's light or dark setting.": "Otomatis mengikuti pengaturan terang atau gelap perangkat ini.",
+  "Boards": "Papan",
+  "Classic look": "Tampilan klasik",
+  "Connect an app": "Hubungkan aplikasi",
+  "Draw a box": "Gambar kotak",
+  "Drawings and layouts": "Gambar dan tata letak",
+  "Every address and folder": "Setiap alamat dan folder",
+  "Fold it back to one line": "Lipat jadi satu baris",
+  "Hide the sidebar": "Sembunyikan bilah samping",
+  "Keep the sidebar open": "Biarkan bilah samping terbuka",
+  "Model calls": "Panggilan model",
+  "New chat": "Obrolan baru",
+  "No module brings a page yet.": "Belum ada modul yang membawa halaman.",
+  "No new agents start until you resume. The ones running now finish their turn.": "Tidak ada agen baru yang dimulai sampai Anda melanjutkan. Yang sedang berjalan menyelesaikan gilirannya.",
+  "No results in the last two weeks.": "Tidak ada hasil dalam dua minggu terakhir.",
+  "None set up yet.": "Belum ada yang disiapkan.",
+  "Nothing yet, still loading older messages": "Belum ada, pesan lama masih dimuat",
+  "On the whole conversation": "Pada seluruh percakapan",
+  "Overview": "Ringkasan",
+  "Parts of this agent's page": "Bagian halaman agen ini",
+  "Searching inside files…": "Mencari di dalam berkas…",
+  "Select words in a message, or right-click one, to ask about it here.": "Pilih kata di sebuah pesan, atau klik kanan pada salah satunya, untuk bertanya tentangnya di sini.",
+  "Settings and every page": "Pengaturan dan semua halaman",
+  "Shelves": "Rak",
+  "Show the whole post that was passed on": "Tampilkan seluruh kiriman yang diteruskan",
+  "Still loading older messages": "Pesan lama masih dimuat",
+  "Talk to your Hive by voice": "Bicara dengan Hive Anda lewat suara",
+  "The boards on the bench": "Papan di meja uji",
+  "The deck controller": "Pengendali deck",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus.",
+  "This device keeps whichever look you pick.": "Perangkat ini mempertahankan tampilan yang Anda pilih.",
+  "Tracks": "Jalur",
+  "View": "Tampilan",
+  "What the Hive drafted or ordered": "Apa yang disusun atau dipesan Hive",
+  "What waits on you, newest first": "Yang menunggu Anda, terbaru dulu",
+  "What went into each model call, newest first. Open one to see its pieces.": "Apa yang masuk ke setiap panggilan model, terbaru dulu. Buka satu untuk melihat bagian-bagiannya.",
+  "2 weeks ago": "2 minggu lalu",
+  "every page, connector and module a module adds": "setiap halaman, konektor, dan modul yang ditambahkan sebuah modul",
+  "One message is held back and not shown here.": "Satu pesan ditahan dan tidak ditampilkan di sini.",
+  "1 agent working": "1 agen bekerja",
+  "the words are taking over 30 minutes": "transkripsi memakan waktu lebih dari 30 menit",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Sudah masuk di sini ${agoId(w)}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Agen boleh meminta hingga ${c === "the cap" ? "batasnya" : c} per pembelian. Masing-masing menunggu Anda di aplikasi Link; tidak ada di sini yang menyetujuinya.`],
@@ -394,5 +448,12 @@ export default {
     [/^The best shop for this, (.+) at (\S*\d[\d,.]*(?: [A-Z]{3})?), can't take a Link card$/, "Toko terbaik untuk ini, $1 seharga $2, tidak menerima kartu Link"],
     [/^Shop choice: (.+) is best at (\S*\d[\d,.]*(?: [A-Z]{3})?) but can't take Link$/, "Pilihan toko: $1 terbaik dengan $2 tetapi tidak menerima Link"],
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Belum ada yang diminta di Link dan belum ada yang dibayar. Balas di utas dengan 1, 2, atau 3; $1 melanjutkan dari jawaban Anda."],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `${n} pesan ditahan dan tidak ditampilkan di sini.` : "pesan ditahan dan tidak ditampilkan di sini."],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} agen bekerja` : "agen bekerja"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "@N@% tersisa minggu ini".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· habis dalam @D@".replace("@D@", o === "under a minute" ? "kurang dari semenit" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Tidak ada kata yang terdengar dalam rekaman itu. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Itu tidak terdengar seperti suara Anda yang terdaftar, jadi tidak ada kata yang ditambahkan. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "Suara tidak dapat diubah menjadi teks (@X@), jadi rekaman dilampirkan sebagai memo suara. Kirim, atau hapus.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "transkripsi memakan waktu lebih dari 30 menit" : x)],
   ],
 };

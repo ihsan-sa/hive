@@ -7,7 +7,17 @@ const what = w => READ[w] || w;
 // the Outbox page and its card (lang-es-outbox.js): a relative time, and the two automatic kinds
 const outAgo = s => s === "just now" ? "방금" : s.replace(/^(\d+(?:[.,]\d)?)([smhd]) ago$/, (_, n, u) => `${n}${{s:"초",m:"분",h:"시간",d:"일"}[u]} 전`);
 const outAuto = { quotes: "견적 요청", "follow-ups": "후속 메일" };
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["내 메시지","$1의 메시지"],"On":["내 메시지 기준","$1의 메시지 기준"],"About":["내 메시지에 대해","$1의 메시지에 대해"],"Highlighted in":["내 메시지에서 강조","$1의 메시지에서 강조"],"Boxed in":["내 메시지에서 상자 표시","$1의 메시지에서 상자 표시"],"Ink on":["내 메시지에 쓴 잉크","$1의 메시지에 쓴 잉크"],"In the box ·":"상자","About ·":"대상","Highlighted ·":"강조"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 export default {
+  "Skills and modules": "스킬 및 모듈",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(에이전트 구매용). 구매는 한 건씩 휴대폰에서 승인합니다",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link에 로그인했습니다. 이제 에이전트가 구매를 요청할 수 있습니다. 모든 구매는 Link 앱에서 승인해야 진행됩니다.",
   "Signing in and the delivery details work only from your own app opened through Cloudflare (full mode) or a Tailscale device, not from this connection. Agents on this machine can reach it, so it can't start a sign-in.": "로그인과 배송 정보는 Cloudflare(전체 모드)로 연 본인의 앱이나 Tailscale 기기에서만 사용할 수 있으며, 이 연결에서는 사용할 수 없습니다. 이 컴퓨터의 에이전트가 이 연결에 접근할 수 있어 로그인을 시작할 수 없습니다.",
@@ -233,7 +243,7 @@ export default {
   "Whiteboard": "화이트보드",
   "Write": "쓰기",
   "Write here": "여기에 쓰기",
-  "Write here with your Pencil": "Pencil로 여기에 쓰기",
+  "Tap to open, or write with your Pencil": "탭하여 열거나 Pencil로 쓰기",
   "Write on": "쓰기 대상:",
   "Write on this sheet with a finger": "손가락으로 이 시트에 쓰기",
   "Writing space": "필기 공간",
@@ -250,7 +260,7 @@ export default {
   "a writing space": "필기 공간",
   "and sign in with your Link account.": "열고 Link 계정으로 로그인하세요.",
   "at API prices, not billed": "API 요금 기준, 청구되지 않음",
-  "drag to draw": "드래그하여 그리기",
+  "drag to draw, click to open": "드래그하여 그리기, 클릭하여 열기",
   "ended mid-turn, most likely killed": "턴 도중에 종료됨, 강제 종료된 것으로 보임",
   "give it a name first": "먼저 이름을 지정하세요",
   "housekeeping run": "정리 작업 실행",
@@ -342,6 +352,50 @@ export default {
   "Quote first": "견적 먼저",
   "Refuses one-time cards": "일회용 카드 거부",
   "Payment unknown": "결제 방식 알 수 없음",
+  "Add a module": "모듈 추가",
+  "All connectors": "모든 커넥터",
+  "Auto follows this device's light or dark setting.": "'자동'은 이 기기의 밝게/어둡게 설정을 따릅니다.",
+  "Boards": "보드",
+  "Classic look": "클래식 모양",
+  "Connect an app": "앱 연결",
+  "Draw a box": "상자 그리기",
+  "Drawings and layouts": "도면과 레이아웃",
+  "Every address and folder": "모든 주소와 폴더",
+  "Fold it back to one line": "한 줄로 접기",
+  "Hide the sidebar": "사이드바 숨기기",
+  "Keep the sidebar open": "사이드바 열어 두기",
+  "Model calls": "모델 호출",
+  "New chat": "새 채팅",
+  "No module brings a page yet.": "아직 페이지를 제공하는 모듈이 없습니다.",
+  "No new agents start until you resume. The ones running now finish their turn.": "다시 시작할 때까지 새 에이전트가 시작되지 않습니다. 지금 실행 중인 에이전트는 현재 차례를 마칩니다.",
+  "No results in the last two weeks.": "최근 2주간 결과가 없습니다.",
+  "None set up yet.": "아직 설정된 것이 없습니다.",
+  "Nothing yet, still loading older messages": "아직 없습니다. 이전 메시지를 불러오는 중입니다",
+  "On the whole conversation": "대화 전체에 대해",
+  "Overview": "개요",
+  "Parts of this agent's page": "이 에이전트 페이지의 구성",
+  "Searching inside files…": "파일 안을 검색하는 중…",
+  "Select words in a message, or right-click one, to ask about it here.": "메시지에서 단어를 선택하거나 마우스 오른쪽 버튼으로 클릭하면 여기서 질문할 수 있습니다.",
+  "Settings and every page": "설정과 모든 페이지",
+  "Shelves": "서가",
+  "Show the whole post that was passed on": "전달된 글 전체 보기",
+  "Still loading older messages": "이전 메시지를 불러오는 중입니다",
+  "Talk to your Hive by voice": "음성으로 Hive와 대화하기",
+  "The boards on the bench": "작업대 위의 보드",
+  "The deck controller": "덱 컨트롤러",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요.",
+  "This device keeps whichever look you pick.": "이 기기는 선택한 모양을 그대로 유지합니다.",
+  "Tracks": "트랙",
+  "View": "보기",
+  "What the Hive drafted or ordered": "Hive가 초안을 쓰거나 주문한 것",
+  "What waits on you, newest first": "내가 처리할 일, 최신순",
+  "What went into each model call, newest first. Open one to see its pieces.": "각 모델 호출에 들어간 내용, 최신순. 하나를 열면 구성 요소를 볼 수 있습니다.",
+  "2 weeks ago": "2주 전",
+  "every page, connector and module a module adds": "모듈이 추가하는 모든 페이지, 커넥터, 모듈",
+  "One message is held back and not shown here.": "메시지 1개가 보류되어 여기에 표시되지 않습니다.",
+  "1 agent working": "작업 중인 에이전트 1개",
+  "the words are taking over 30 minutes": "텍스트 변환에 30분이 넘게 걸리고 있습니다",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `여기에 로그인됨 · ${ago(w)}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `에이전트는 구매 1건당 최대 ${c === "the cap" ? "상한" : c}까지 요청할 수 있습니다. 각 건은 Link 앱에서 승인을 기다리며, 여기서는 아무것도 승인되지 않습니다.`],
@@ -393,5 +447,12 @@ export default {
     [/^The best shop for this, (.+) at (\S*\d[\d,.]*(?: [A-Z]{3})?), can't take a Link card$/, "가장 좋은 상점($1, $2)은 Link 카드를 받지 않습니다"],
     [/^Shop choice: (.+) is best at (\S*\d[\d,.]*(?: [A-Z]{3})?) but can't take Link$/, "상점 선택: $1이(가) $2로 가장 좋지만 Link를 받지 않습니다"],
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link에서 요청한 것도, 결제한 것도 없습니다. 스레드에 1, 2, 3 중 하나로 답하세요. $1이(가) 답변에 따라 이어서 진행합니다."],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `메시지 ${n}개가 보류되어 여기에 표시되지 않습니다.` : "메시지 가 보류되어 여기에 표시되지 않습니다."],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `작업 중인 에이전트 ${n}개` : "작업 중인 에이전트"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "이번 주 @N@% 남음".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@ 후 소진".replace("@D@", o === "under a minute" ? "1분 미만" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "이 녹음에서는 단어가 들리지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "등록된 사용자의 음성으로 인식되지 않아 단어가 추가되지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "음성을 텍스트로 바꾸지 못해서 (@X@) 녹음을 음성 메모로 대신 첨부했습니다. 보내거나 삭제하세요.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "텍스트 변환에 30분이 넘게 걸리고 있습니다" : x)],
   ],
 };

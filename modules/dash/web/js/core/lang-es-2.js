@@ -235,6 +235,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "Otro modelo de Claude. Puede que tu plan no lo incluya.",
   ...MODEL_WORDS,
   "Shown in the top bar and the browser tab. Empty uses the default.": "Se muestra en la barra superior y en la pestaña del navegador. Vacío usa el predeterminado.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "Se muestra en la barra lateral y en la pestaña del navegador. Vacío usa el predeterminado.",
   "Logo": "Logotipo",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "Se muestra junto al nombre y como icono de la pestaña. PNG, JPEG, GIF, WebP o SVG, hasta 2 MB. Una imagen cuadrada queda mejor.",
   "Upload": "Subir",

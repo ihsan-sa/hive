@@ -28,7 +28,8 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
     box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
     transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
   html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
-  html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu)){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+  html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu)),
+  html[data-look=a] body:has(>.lr-menu) .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
@@ -318,3 +319,36 @@ html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
   html[data-look=a] .dkeys>.meta{flex-basis:100%}
   html[data-look=a] .dkeys>.dright{flex-basis:100%;justify-content:flex-start}
 }
+
+/* Tab rows on a phone (js/app.js centreTab): scrolled from their start they fade at the left as at the right; at their end, only the left */
+@container app (width < 700px){
+  html[data-look=a] .subnav[data-l]{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+  html[data-look=a] .subnav[data-l][data-end]{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px);mask-image:linear-gradient(to right,transparent,#000 28px)}
+}
+
+/* The preview's head on a phone: "Open in new tab" is its icon alone (its aria-label and title keep the words), so the row holds one line */
+@media (max-width:520px){
+  html[data-look=a] .pv-a>.pv-newtab .ic{display:inline-flex}
+  html[data-look=a] .pv-a>.pv-newtab .pv-nt-l{display:none}
+  html[data-look=a] .pv-a>.pv-newtab{padding-inline:0;width:36px;justify-content:center;border-color:transparent;background:none}
+}
+
+/* A chat's More row on a phone: nine tools at 40 px ran 4 px past a 390 px screen. Icons at 36 px, no "with" before the faces (the stack
+   names them on a tap), a margin each side; a chat with still more tools wraps rather than running off the screen */
+@media (max-width:599px){
+  html[data-look=a] .cm-head[data-more]>.cm-tools{flex-wrap:wrap;row-gap:2px;padding-inline:8px;box-sizing:border-box}
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.btn[data-kind=icon]{width:36px;min-width:36px}
+  html[data-look=a] .cm-tools .avs::before{content:none}
+  html[data-look=a] .cm-head[data-more]>.cm-tools>:is(.cm-showall,.ink-pen):not([aria-pressed=true]){border-color:transparent;background:none}
+}
+
+/* Any page's list on a phone, as the Inbox already does: a row with a line under its title gives the title a whole line, the rest goes
+   under it. Side by side, Documents left a title as "Re…" beside its number and revision. */
+@container (max-width:640px){
+  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted){flex-wrap:wrap;row-gap:2px}
+  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted)>b{flex:1 1 calc(100% - 24px);min-width:0}
+  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted)>.muted{flex:0 1 auto;min-width:0;max-width:calc(100% - 76px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+/* A phone's To picker is its face alone (phone.css hides the name and chevron), so a new agent keeps its "+" there: with the mark hidden too
+   (above) the button was an empty 12 px sliver (drive_app_a11y_pages, 390 #comms) */
+@container app (width < 700px){html[data-look=a] .cp-to[data-new] .av{display:inline-grid}}

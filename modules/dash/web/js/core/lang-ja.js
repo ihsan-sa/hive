@@ -385,6 +385,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "別のClaudeモデルです。お使いのプランに含まれない場合があります。",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "エージェントは、次に起動または再開するときに切り替わります。すでに作業中のものは、今のモデルのまま終了します。変更後にエージェントが起動しない場合は、プランにそのモデルが含まれていない可能性があるので、別のモデルを選んでください。",
   "Shown in the top bar and the browser tab. Empty uses the default.": "上部バーとブラウザーのタブに表示されます。空欄なら既定の名前を使います。",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "サイドバーとブラウザーのタブに表示されます。空欄なら既定の名前を使います。",
   "Logo": "ロゴ",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "名前の横とタブのアイコンに表示されます。PNG、JPEG、GIF、WebP、SVGで2 MBまで。正方形の画像が最適です。",
   "Upload": "アップロード",

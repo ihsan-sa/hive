@@ -30,12 +30,28 @@ def own_step(path):
     if path.startswith(H + "/"): return any(path.startswith(H + r) for r in ("/.cache/", "/files/"))   # a home under TMPDIR (the tests') is still judged by where in it
     return any(path.startswith(r.rstrip("/") + "/") for r in (tmp, "/tmp"))
 
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
+SHELLS = re.compile(r"(?:^|[|;&(\s])(?:ba|z|da)?sh(?:\s+-\w+)*\s*<<")
+
+def strip_heredocs(cmd):
+    """cmd without the bodies of its here-documents: a post (`hive post <<'HIVE_MESSAGE'`) or an edit script (`python3 - <<'P'`) is text
+    the agent wrote, not commands it ran. K95 (hive-meta, 2026-11-28) found about 5 of 34 same-topic other-way records fired on
+    such a body naming grep or the query's words. A body fed to a shell (`bash <<X`) is kept: its lines run. Live from core K124."""
+    out, end = [], None
+    for line in cmd.split("\n"):
+        if end is not None:
+            if line.strip() == end: end = None
+            continue
+        out.append(line)
+        if (m := HEREDOC.search(line)) and not SHELLS.search(line): end = m.group(2)
+    return "\n".join(out)
+
 def other_way(cmd):
     """cmd looks something up another way (OTHER_WAY), not counting a grep that only filters the output of the command before
     its pipe (`ps | grep pytest`, `git diff | grep x`, `kb drafts | grep -c`): K101 (hive-meta, 2026-11-26) found those were 5 of 10
     hand-read records and at least 29 of 157 (18%) overall. Live from 2026-11-26 19:38Z (core dca6b46); records before it include them."""
     kept = []
-    for seg in re.split(r"&&|\|\||;|\n", cmd):
+    for seg in re.split(r"&&|\|\||;|\n", strip_heredocs(cmd)):
         parts = seg.split("|")
         kept.append(" | ".join([parts[0]] + [p for p in parts[1:] if not PIPE_FILTER.match(p)]))
     return bool(OTHER_WAY.search(" ; ".join(kept)))
@@ -144,6 +160,7 @@ def reads_of(tool, inp, cwd):
         return [(p, None, None)] if lo is None and inp.get("limit") is None else [(p, int(lo or 1), int(lo or 1) + int(inp.get("limit") or 2000) - 1)]
     cmd = inp.get("command") or ""
     if tool != "Bash" or not isinstance(cmd, str) or not READERS.search(cmd): return []
+    cmd = strip_heredocs(cmd)
     out = []; here = cwd or H
     for seg in re.split(r"&&|\|\||[;|\n]", cmd):
         if m := re.search(r"\bh2\s+read\b.*?--id\s+(\S+)", seg): out.append(("board:" + m.group(1), None, None)); continue
@@ -186,7 +203,7 @@ def observe(who, p):
         if e["kind"] == "find" and 1 <= e["calls"] <= OTHER_CALLS and not e["touched"] and not e.get("other") and ok:   # an unread find, then within 3 calls a grep/gh/hive search, or a read of a path it didn't show
             cmd = inp.get("command") if tool == "Bash" and isinstance(inp.get("command"), str) else ""
             if "kb find" not in cmd and "kb open" not in cmd and (other_way(cmd) or any(not shows(e, rp, lo, hi) and not own_step(rp) for rp, lo, hi in reads)):
-                said = (cmd + " " + " ".join(rp for rp, _, _ in reads)).lower()   # K94 (hive-meta): how many of the find's query words the lookup names; 0 is likely the agent's next, unrelated step
+                said = (strip_heredocs(cmd) + " " + " ".join(rp for rp, _, _ in reads)).lower()   # K94 (hive-meta): how many of the find's query words the lookup names; 0 is likely the agent's next, unrelated step
                 e["other"] = True; log({"other": tool, "find": e["id"], "calls": e["calls"], "session": sid, "qhit": sum(1 for w in qwords(e.get("q")) if w in said)})
     for path, lo, hi in reads:
         m = [e for e in reversed(st["live"]) if e["calls"] >= 1 and now - e["t"] <= WINDOW and shows(e, path, lo, hi)]

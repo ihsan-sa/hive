@@ -7,7 +7,17 @@ const what = w => READ[w] || w;
 // the Outbox page and its card (lang-es-outbox.js): a relative time, and the two automatic kinds
 const outAgo = s => s === "just now" ? "अभी-अभी" : s.replace(/^(\d+(?:[.,]\d)?)([smhd]) ago$/, (_, n, u) => `${n} ${{s:"सेकंड",m:"मिनट",h:"घंटे",d:"दिन"}[u]} पहले`);
 const outAuto = { quotes: "कोटेशन अनुरोध", "follow-ups": "फ़ॉलो-अप" };
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["आपका संदेश","$1 का संदेश"],"On":["आपके संदेश पर","$1 के संदेश पर"],"About":["आपके संदेश के बारे में","$1 के संदेश के बारे में"],"Highlighted in":["आपके संदेश में हाइलाइट","$1 के संदेश में हाइलाइट"],"Boxed in":["आपके संदेश में बॉक्स","$1 के संदेश में बॉक्स"],"Ink on":["आपके संदेश पर स्याही","$1 के संदेश पर स्याही"],"In the box ·":"बॉक्स में","About ·":"के बारे में","Highlighted ·":"हाइलाइट"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 export default {
+  "Skills and modules": "स्किल और मॉड्यूल",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, एजेंटों की खरीद के लिए; आप हर खरीद को अपने फ़ोन पर स्वीकृत करते हैं",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link में साइन इन हो गया। अब एजेंट खरीदने का अनुरोध कर सकते हैं; हर खरीद फिर भी Link ऐप में आपकी स्वीकृति की प्रतीक्षा करती है।",
   "Signing in and the delivery details work only from your own app opened through Cloudflare (full mode) or a Tailscale device, not from this connection. Agents on this machine can reach it, so it can't start a sign-in.": "साइन-इन और डिलीवरी का विवरण सिर्फ़ Cloudflare (पूर्ण मोड) से खोले गए आपके अपने ऐप या किसी Tailscale डिवाइस से काम करते हैं, इस कनेक्शन से नहीं। इस मशीन के एजेंट इस कनेक्शन तक पहुँच सकते हैं, इसलिए यह साइन-इन शुरू नहीं कर सकता।",
@@ -233,7 +243,7 @@ export default {
   "Whiteboard": "व्हाइटबोर्ड",
   "Write": "लिखें",
   "Write here": "यहाँ लिखें",
-  "Write here with your Pencil": "यहाँ अपनी Pencil से लिखें",
+  "Tap to open, or write with your Pencil": "खोलने के लिए टैप करें, या अपनी Pencil से लिखें",
   "Write on": "इस पर लिखें:",
   "Write on this sheet with a finger": "इस शीट पर उँगली से लिखें",
   "Writing space": "लिखने की जगह",
@@ -250,7 +260,7 @@ export default {
   "a writing space": "एक लिखने की जगह",
   "and sign in with your Link account.": "और अपने Link खाते से साइन इन करें।",
   "at API prices, not billed": "API की कीमतों पर, बिल नहीं किया जाता",
-  "drag to draw": "बनाने के लिए खींचें",
+  "drag to draw, click to open": "बनाने के लिए खींचें, खोलने के लिए क्लिक करें",
   "ended mid-turn, most likely killed": "बीच में ही खत्म हो गया, संभवतः रोका गया",
   "give it a name first": "पहले इसे एक नाम दें",
   "housekeeping run": "रखरखाव रन",
@@ -342,6 +352,50 @@ export default {
   "Quote first": "पहले कोटेशन",
   "Refuses one-time cards": "एक बार वाले कार्ड नहीं लेती",
   "Payment unknown": "भुगतान अज्ञात",
+  "Add a module": "मॉड्यूल जोड़ें",
+  "All connectors": "सभी कनेक्टर",
+  "Auto follows this device's light or dark setting.": "“स्वचालित” इस डिवाइस की हल्के या गहरे रंग की सेटिंग का पालन करता है।",
+  "Boards": "बोर्ड",
+  "Classic look": "क्लासिक रूप",
+  "Connect an app": "ऐप कनेक्ट करें",
+  "Draw a box": "बॉक्स बनाएँ",
+  "Drawings and layouts": "ड्रॉइंग और लेआउट",
+  "Every address and folder": "हर पता और फ़ोल्डर",
+  "Fold it back to one line": "एक पंक्ति में समेटें",
+  "Hide the sidebar": "साइडबार छिपाएँ",
+  "Keep the sidebar open": "साइडबार खुला रखें",
+  "Model calls": "मॉडल कॉल",
+  "New chat": "नई चैट",
+  "No module brings a page yet.": "अभी कोई मॉड्यूल पेज नहीं लाता।",
+  "No new agents start until you resume. The ones running now finish their turn.": "आपके दोबारा शुरू करने तक कोई नया एजेंट शुरू नहीं होगा। जो अभी चल रहे हैं वे अपनी बारी पूरी करेंगे।",
+  "No results in the last two weeks.": "पिछले दो हफ़्तों में कोई नतीजा नहीं।",
+  "None set up yet.": "अभी कुछ सेट नहीं है।",
+  "Nothing yet, still loading older messages": "अभी कुछ नहीं, पुराने संदेश अब भी लोड हो रहे हैं",
+  "On the whole conversation": "पूरी बातचीत पर",
+  "Overview": "सारांश",
+  "Parts of this agent's page": "इस एजेंट के पेज के हिस्से",
+  "Searching inside files…": "फ़ाइलों के अंदर खोज रहे हैं…",
+  "Select words in a message, or right-click one, to ask about it here.": "किसी संदेश में शब्द चुनें, या किसी पर राइट-क्लिक करें, ताकि यहाँ उसके बारे में पूछ सकें।",
+  "Settings and every page": "सेटिंग और हर पेज",
+  "Shelves": "शेल्फ़",
+  "Show the whole post that was passed on": "आगे भेजी गई पूरी पोस्ट दिखाएँ",
+  "Still loading older messages": "पुराने संदेश अब भी लोड हो रहे हैं",
+  "Talk to your Hive by voice": "आवाज़ से अपने Hive से बात करें",
+  "The boards on the bench": "बेंच पर रखे बोर्ड",
+  "The deck controller": "डेक कंट्रोलर",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।",
+  "This device keeps whichever look you pick.": "यह डिवाइस वही रूप रखता है जो आप चुनते हैं।",
+  "Tracks": "ट्रैक",
+  "View": "दृश्य",
+  "What the Hive drafted or ordered": "Hive ने जो ड्राफ़्ट किया या ऑर्डर किया",
+  "What waits on you, newest first": "आपकी प्रतीक्षा में क्या है, सबसे नया पहले",
+  "What went into each model call, newest first. Open one to see its pieces.": "हर मॉडल कॉल में क्या गया, सबसे नया पहले। उसके हिस्से देखने के लिए एक खोलें।",
+  "2 weeks ago": "2 हफ़्ते पहले",
+  "every page, connector and module a module adds": "हर पेज, कनेक्टर और मॉड्यूल जो कोई मॉड्यूल जोड़ता है",
+  "One message is held back and not shown here.": "एक संदेश रोका गया है और यहाँ नहीं दिखता।",
+  "1 agent working": "1 एजेंट काम कर रहा है",
+  "the words are taking over 30 minutes": "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `यहाँ साइन इन है, ${w === "just now" ? "अभी-अभी" : dh(w.replace(/ ago$/, "")) + " पहले"}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `एजेंट हर खरीदारी के लिए ${c === "the cap" ? "अधिकतम सीमा" : c} तक का अनुरोध कर सकते हैं। हर अनुरोध Link ऐप में आपका इंतज़ार करता है; यहाँ से कुछ भी स्वीकृत नहीं होता।`],
@@ -393,5 +447,12 @@ export default {
     [/^The best shop for this, (.+) at (\S*\d[\d,.]*(?: [A-Z]{3})?), can't take a Link card$/, "इसके लिए सबसे अच्छी दुकान, $1 ($2), Link कार्ड नहीं ले सकती"],
     [/^Shop choice: (.+) is best at (\S*\d[\d,.]*(?: [A-Z]{3})?) but can't take Link$/, "दुकान का चुनाव: $1 $2 पर सबसे अच्छी है, पर Link नहीं ले सकती"],
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link में कुछ नहीं माँगा गया और कुछ भुगतान नहीं हुआ। थ्रेड में 1, 2 या 3 लिखकर जवाब दें; $1 आपके जवाब से आगे बढ़ेगा।"],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `${n} संदेश रोके गए हैं और यहाँ नहीं दिखते।` : "संदेश रोके गए हैं और यहाँ नहीं दिखते।"],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} एजेंट काम कर रहे हैं` : "एजेंट काम कर रहे हैं"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "इस हफ़्ते @N@% बचा".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@ में समाप्त".replace("@D@", o === "under a minute" ? "1 मिनट से कम" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "उस रिकॉर्डिंग में कोई शब्द सुनाई नहीं दिया। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "यह आपकी पंजीकृत आवाज़ जैसी नहीं लगी, इसलिए कोई शब्द नहीं जोड़े गए। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "आवाज़ को टेक्स्ट में नहीं बदला जा सका (@X@), इसलिए रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है। इसे भेजें, या हटा दें।".replace("@X@", () => x === "the words are taking over 30 minutes" ? "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं" : x)],
   ],
 };

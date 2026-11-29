@@ -37,12 +37,12 @@ const SELF = {
   "Whiteboard": "Pizarra",
   "Write": "Escribir",
   "Write here": "Escribe aquí",
-  "Write here with your Pencil": "Escribe aquí con tu Pencil",
+  "Tap to open, or write with your Pencil": "Toca para abrir o escribe con tu Pencil",
   "Write on": "Escribir en",
   "Write on this sheet with a finger": "Escribe en esta hoja con un dedo",
   "Writing space": "Espacio de escritura",
   "Your work on": "Tu trabajo en",
-  "drag to draw": "arrastra para dibujar",
+  "drag to draw, click to open": "arrastra para dibujar, haz clic para abrir",
   "to read again": "para volver a leer",
 };
 export default SELF;

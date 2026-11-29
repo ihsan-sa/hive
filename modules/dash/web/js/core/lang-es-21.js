@@ -4,7 +4,17 @@
 const rcA = a => /^the agent$/i.test(a) ? "el agente" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agente $1").replace(/ and /g, " y ");
 const rcC = a => { const w = rcA(a); return w.charAt(0).toUpperCase() + w.slice(1); };
 const to = w => w.startsWith("el ") ? "al " + w.slice(3) : "a " + w;
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["tu mensaje","mensaje de $1"],"On":["En tu mensaje","En el mensaje de $1"],"About":["Sobre tu mensaje","Sobre el mensaje de $1"],"Highlighted in":["Resaltado en tu mensaje","Resaltado en el mensaje de $1"],"Boxed in":["Recuadrado en tu mensaje","Recuadrado en el mensaje de $1"],"Ink on":["Tinta en tu mensaje","Tinta en el mensaje de $1"],"In the box ·":"En el recuadro","About ·":"Sobre","Highlighted ·":"Resaltado"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 const SELF = {
+  "Skills and modules": "Skills y módulos",
   "A skill your agents can use.": "Una habilidad que tus agentes pueden usar.",
   "Adding…": "Añadiendo…",
   "Agents can use it from their next run.": "Los agentes pueden usarlo desde su próxima ejecución.",
@@ -41,6 +51,50 @@ const SELF = {
   "your skills are under Skills": "tus habilidades están en Habilidades",
   "Stop and send": "Parar y enviar",
   "Send waits for the current step to end. Stop and send tries to cut that step short.": "Enviar espera a que termine el paso actual. Parar y enviar intenta cortar ese paso.",
+  "Add a module": "Añadir un módulo",
+  "All connectors": "Todos los conectores",
+  "Auto follows this device's light or dark setting.": "Automático sigue el ajuste claro u oscuro de este dispositivo.",
+  "Boards": "Placas",
+  "Classic look": "Aspecto clásico",
+  "Connect an app": "Conectar una app",
+  "Draw a box": "Dibujar un recuadro",
+  "Drawings and layouts": "Dibujos y diseños",
+  "Every address and folder": "Cada dirección y carpeta",
+  "Fold it back to one line": "Plegar en una sola línea",
+  "Hide the sidebar": "Ocultar la barra lateral",
+  "Keep the sidebar open": "Mantener abierta la barra lateral",
+  "Model calls": "Llamadas al modelo",
+  "New chat": "Nuevo chat",
+  "No module brings a page yet.": "Ningún módulo aporta una página todavía.",
+  "No new agents start until you resume. The ones running now finish their turn.": "No empiezan agentes nuevos hasta que reanudes. Los que están en marcha terminan su turno.",
+  "No results in the last two weeks.": "Sin resultados en las últimas dos semanas.",
+  "None set up yet.": "Ninguno configurado todavía.",
+  "Nothing yet, still loading older messages": "Nada todavía, aún se cargan mensajes anteriores",
+  "On the whole conversation": "En toda la conversación",
+  "Overview": "Resumen",
+  "Parts of this agent's page": "Partes de la página de este agente",
+  "Searching inside files…": "Buscando dentro de los archivos…",
+  "Select words in a message, or right-click one, to ask about it here.": "Selecciona palabras en un mensaje, o haz clic derecho en una, para preguntar aquí sobre él.",
+  "Settings and every page": "Ajustes y todas las páginas",
+  "Shelves": "Estantes",
+  "Show the whole post that was passed on": "Mostrar el mensaje completo que se reenvió",
+  "Still loading older messages": "Aún se cargan mensajes anteriores",
+  "Talk to your Hive by voice": "Habla con tu Hive por voz",
+  "The boards on the bench": "Las placas del banco",
+  "The deck controller": "El controlador del deck",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala.",
+  "This device keeps whichever look you pick.": "Este dispositivo conserva el aspecto que elijas.",
+  "Tracks": "Pistas",
+  "View": "Vista",
+  "What the Hive drafted or ordered": "Lo que el Hive redactó o pidió",
+  "What waits on you, newest first": "Lo que te espera, lo más reciente primero",
+  "What went into each model call, newest first. Open one to see its pieces.": "Lo que entró en cada llamada al modelo, lo más reciente primero. Abre una para ver sus partes.",
+  "2 weeks ago": "Hace 2 semanas",
+  "every page, connector and module a module adds": "cada página, conector y módulo que añade un módulo",
+  "One message is held back and not shown here.": "Un mensaje está retenido y no se muestra aquí.",
+  "1 agent working": "1 agente trabajando",
+  "the words are taking over 30 minutes": "la transcripción tarda más de 30 minutos",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Interrupt sent · asking (.+) to stop its step$/, (_, a) => `Interrupción enviada · pidiendo ${to(rcA(a))} que pare su paso`],
     [/^Sent · asking (.+) to stop its step$/, (_, a) => `Enviado · pidiendo ${to(rcA(a))} que pare su paso`],
@@ -49,6 +103,13 @@ const SELF = {
     [/^Read · (.+?) stopped its step at (.+)$/, (_, a, t) => `Leído · ${rcA(a)} paró su paso a las ${t}`],
     [/^Read · (.+?) stopped its step$/, (_, a) => `Leído · ${rcA(a)} paró su paso`],
     [/^Stop .+ now and send this, without waiting for its step to end$/, () => "Pararlo ya y enviar esto, sin esperar a que termine su paso"],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `${n} mensajes están retenidos y no se muestran aquí.` : "mensajes están retenidos y no se muestran aquí."],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} agentes trabajando` : "agentes trabajando"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "@N@% restante esta semana".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· se acaba en @D@".replace("@D@", o === "under a minute" ? "menos de un minuto" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "No se oyó ninguna palabra en esa grabación. La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala."],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Eso no sonó como tu voz registrada, así que no se añadió ninguna palabra. La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala."],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "No se pudo pasar la voz a texto (@X@), así que la grabación queda adjunta como nota de voz. Envíala o quítala.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "la transcripción tarda más de 30 minutos" : x)],
   ],
 };
 export default SELF;
