@@ -2006,6 +2006,10 @@ html[data-shell] .cm-home::after,html[data-shell] .stp::after{content:"";display
 .msg[data-who=me]>.msg-end time{display:inline;order:-1;margin-right:6px;margin-left:0}
 .msg-q .ic{width:14px;height:14px;color:var(--ink-3)}
 .msg-q{display:flex;align-items:center;gap:6px;max-width:100%}
+/* who it answers stays on one line, cut with … when long; the quoted words take the rest (the person, 1128170510c6) */
+.msg-q b{flex:0 1 auto;max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-q span{flex:1 1 0;min-width:0}
+.msg-q .ic{flex:none}
 .cp-sp{flex:1}
 .cp-send .ic{width:18px;height:18px}
 .cp-send>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -4016,17 +4020,17 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .dv[data-side] .dv-page{width:calc(var(--z) * 100%)}
 .pv-zoom{min-width:44px;font-variant-numeric:tabular-nums}
 .dv:not([data-side]) .dv-general{position:static}   /* full page: the Conversation section follows it in the same column */
-/* ---- a note as printed pages (js/preview/paged.js): Letter sheets on a grey desk, paper stays paper in dark mode ---- */
-.pv-pg{min-height:100%;padding:20px 0 28px;background:color-mix(in srgb,var(--sunken) 80%,var(--ink) 6%);box-sizing:border-box}
+/* ---- a note as printed pages (js/preview/paged.js): Letter sheets on a thin grey desk (k3427: little margin anywhere), paper stays paper in dark mode ---- */
+.pv-pg{min-height:100%;padding:8px 0 12px;touch-action:pan-x pan-y;background:color-mix(in srgb,var(--sunken) 80%,var(--ink) 6%);box-sizing:border-box}
 .pv-pg[data-paging]{min-height:60vh}
 .pv-pg>.pv-cut{text-align:center}
-.pg-sheets{display:flex;flex-direction:column;align-items:center;gap:20px;width:816px;margin:0 auto}
+.pg-sheets{display:flex;flex-direction:column;align-items:center;gap:10px;width:816px;margin:0 auto}
 .pg-measure{position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none}
-.pg-sheet{position:relative;flex:none;width:816px;height:1056px;padding:72px;box-sizing:border-box;background:#fff;color:#1d1d1f;color-scheme:light;
+.pg-sheet{position:relative;flex:none;width:816px;height:1056px;padding:48px;box-sizing:border-box;background:#fff;color:#1d1d1f;color-scheme:light;
   border-radius:2px;box-shadow:0 1px 2px rgb(0 0 0/.12),0 4px 18px rgb(0 0 0/.10);overflow:hidden}
 .pg-sheet[data-tall]{height:auto;min-height:1056px}
-.pg-n{position:absolute;left:0;right:0;bottom:30px;text-align:center;font:11px/1 ui-sans-serif,system-ui,sans-serif;color:#8a8a8e;letter-spacing:.04em}
-.pg-c{position:relative;display:flow-root;height:912px;font:13.5px/1.5 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif;font-kerning:normal;
+.pg-n{position:absolute;left:0;right:0;bottom:18px;text-align:center;font:11px/1 ui-sans-serif,system-ui,sans-serif;color:#8a8a8e;letter-spacing:.04em}
+.pg-c{position:relative;display:flow-root;height:960px;font:13.5px/1.5 Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif;font-kerning:normal;
   font-variant-ligatures:common-ligatures;hyphens:auto;overflow-wrap:break-word}
 .pg-sheet[data-tall] .pg-c{height:auto}
 .pg-c>:first-child{margin-top:0!important}
@@ -4301,6 +4305,13 @@ body:has(.ink-bubble) .msg-tools{visibility:hidden}
 body:has(.cm[data-top=hidden]):not(:has(.top .lost)) #top,.cm[data-top=hidden] .cm-head{display:none}
 body:has(.cm[data-top=hidden]):not(:has(.top .lost)) #main{min-height:100dvh}
 body:not([data-kb=open]):not(:has(.top .lost)) #main .cm[data-top=hidden]{height:100dvh;padding-top:env(safe-area-inset-top,0px)}
+/* The on-screen keyboard on a tablet (the person, 112816552b55: the text box was cut off). Phones are in phone.css; from 700px wide the
+   conversation still took the full screen height, so the composer sat under the keyboard. --vvh is the height the keyboard leaves (mobilenav.js). */
+@media (min-width:700px){
+  body[data-kb=open] #main{min-height:0}
+  body[data-kb=open] #main .cm{height:calc(var(--vvh,100dvh) - var(--bar-h))}
+  body[data-kb=open]:not(:has(.top .lost)) #main .cm[data-top=hidden]{height:var(--vvh,100dvh);padding-top:env(safe-area-inset-top,0px)}
+}
 body:has(.cm[data-top=hidden]):not(:has(.top .lost)) .ink-tb[data-dock=float]{top:calc(env(safe-area-inset-top,0px) + 56px)}
 .cm .cm-convo>.cm-topshow{position:absolute;z-index:30;top:calc(env(safe-area-inset-top,0px) + 6px);left:50%;translate:-50% 0;background:var(--surface);border:1px solid var(--line-2);box-shadow:0 2px 8px rgb(0 0 0 / .14);width:44px;height:32px}
 .ink-tb[data-dock=head]{position:static;height:var(--ctl);padding:0 2px;gap:0;border-radius:var(--r-m);box-shadow:0 0 0 1px var(--line)}

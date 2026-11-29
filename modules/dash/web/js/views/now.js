@@ -17,6 +17,7 @@ import { chart } from "../ui/chart.js";
 import { signInWords } from "../ui/shell.js";
 import { armInterrupt } from "../ui/composer.js";
 import { helperKids, helperChip, looseGroup, orphanGroup, ownerEnded, showHelpers, showSwitch } from "../ui/helpers.js";
+import { lookA } from "../ui/looka.js";
 
 const V = {};
 
@@ -68,6 +69,9 @@ export function onWords(say) {
   return [say.before ? "before this run: " : "on ", why && t.length > why[0].length ? t.slice(why[0].length) : t];
 }
 
+// Look A: the State column holds one line, so "job in the queue 4m" reads "queued 4m" ("2 jobs…" reads "2 queued 23m"); the hover keeps the whole sentence.
+const shortHead = t => lookA() ? t.replace(/^(?:(\d+) jobs|job) in the queue /, (m, n) => (n ? n + " " : "") + "queued ") : t;
+
 // Running agents as rows, not cards: one line to scan, the same columns all the way down, however many there are.
 // An agent whose conversation waits on the person says so, and sorts first.
 function agentRows(run, states, t, waits, hp, update) {   // hp: helpers() below; their rows sit under their agent's, in the agent's columns
@@ -76,14 +80,14 @@ function agentRows(run, states, t, waits, hp, update) {   // hp: helpers() below
     columns: [
       { label: "Agent", lead: true, cls: "nt-a", width: "minmax(8rem,16rem)", render: a => [agentRef(a.name), hp.show ? null : helperChip((hp.by.get(a.name) || []).length)] },
       { label: "Conversation", cls: "nt-th", width: "minmax(6rem,15rem)", render: a => threadRef(a.thread) },
-      { label: "State", cls: "nt-st", width: "minmax(5rem,6.5rem)", render: a => { const st = states.get(a.name), head = st.text.split(", ")[0]; return h("span", { title: [head !== st.text ? st.text : null, status(st.key).hint].filter(Boolean).join("\n") || null }, waits.has(a.thread) ? tag("info", "waits on you") : tag(TONE[st.key], head)); } },   // the narrow column says the first part ("2 jobs running"); the rest is in the hover, where seven wrapped lines were (R-1111a-e)
+      { label: "State", cls: "nt-st", width: lookA() ? "max-content" : "minmax(5rem,6.5rem)", render: a => { const st = states.get(a.name), head = shortHead(st.text.split(", ")[0]); return h("span", { title: [head !== st.text ? st.text : null, status(st.key).hint].filter(Boolean).join("\n") || null }, waits.has(a.thread) ? tag("info", "waits on you") : tag(TONE[st.key], head)); } },   // the narrow column says the first part ("2 jobs running"); the rest is in the hover, where seven wrapped lines were (R-1111a-e)
       { label: "Model", cls: "nt-md meta now-model", render: a => (cardRows(a.name)[0] || {}).short || "–" },   // kept quiet, but kept: the person asked for the model here (11062230cb09); design 1125 §7 tags it now-model
       { label: "Doing now", cls: "nt-do", clip: true, render: a => {   // the spare width goes here, where the words are, not to the gap after State (1110h)
         const task = S.byId[a.post], say = nowSay(a);   // what it says it is on, in its own words; the command it happens to be running is only in the hover (the person, 11081450f3e1)
         const asked = askedLine(task, a.from);
         return h("div", { title: [say && say.own ? `Its own words, said ${ago(say.at)}${say.before ? ", before this run" : ""}` : null, a.doing ? "Last step: " + a.doing : null].filter(Boolean).join("\n") || null },
           say ? h("div", { class: "nt-now" + (say.own ? " nt-on" : "") }, ...(([lead, text]) => [say.own ? h("span", { class: "meta" }, lead) : null, railSay(labelCodes(text), 200)])(onWords(say)), say.own ? h("span", { class: "meta" }, " · " + ago(say.at).replace(/ ago$/, "")) : null) : null,
-          asked ? h("div", { class: say ? "nt-ask meta" : "nt-now", title: task.text }, asked) : say ? null : h("span", { class: "muted" }, "–"));
+          asked ? h("div", { class: say ? "nt-ask meta" : "nt-now", title: task.text }, asked) : say || lookA() ? null : h("span", { class: "muted" }, "–"));   // look A: an empty cell, not a dash
       } },
       { label: "Up", num: true, cls: "meta", render: a => dur(t - a.since * 1e3) },
       { label: h("span", { class: "vh" }, "Actions"), cls: "nt-x", render: a => [waits.has(a.thread) ? button("Answer", null, { size: "s", kind: "primary", href: threadHref(a.thread), cls: "now-answer" }) : null, a.alive ? h("span", { class: "now-stop" }, killButton(a.name)) : null] },

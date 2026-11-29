@@ -31,7 +31,7 @@ export function editor(it, text, version) {
   const dirty = () => ta.value !== base;
   const say = (t, kind) => { state.textContent = tr(t); state.dataset.k = kind || ""; };
   const mark = () => { save.disabled = busy || !dirty(); if (!busy && state.dataset.k !== "err" && state.dataset.k !== "conflict") say(dirty() ? "Not saved yet" : "Saved", dirty() ? "" : "ok"); };
-  const draw = () => { if (node.dataset.wide != null) side.replaceChildren(paged(ta.value)); };
+  const draw = () => { if (node.dataset.wide != null) { const top = side.scrollTop, left = side.scrollLeft, u = Number(side.firstElementChild?.dataset.u) || 1; side.replaceChildren(paged(ta.value, { zoom: u })); side.addEventListener("pg-laid", () => { side.scrollTop = top; side.scrollLeft = left; }, { once: true }); } };   // keeps the reader's zoom and place as they type
 
   async function go(force) {
     if (busy || (!dirty() && !force)) return;

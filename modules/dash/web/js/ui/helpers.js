@@ -7,6 +7,7 @@ import { agentCost, agentLabel, modelName, sEnd } from "../core/model.js";
 import { ago, dur, int, money, now, plural, stamp, MIN } from "../core/format.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { button } from "./kit.js";
+import { lookA } from "./looka.js";
 import { agentRef, copyButton, threadRef } from "./refs.js";
 
 export const HX = { "claude-code": ["cc", "Claude Code"], codex: ["cx", "Codex"] };
@@ -64,7 +65,7 @@ function kid(r, dev) {
   const calls = r.calls ? `${plural(r.calls, "call")} so far` : r.mode === "process" || (took(r) || 0) > 2 * MIN ? "running" : "starting";
   const line = [hModel(r), modeWord(r), r.calls ? plural(r.calls, "call") : null].filter(x => x && x !== "–").join(" · ");
   return h("li", { class: "sa-kid", "data-depth": (r.depth || 1) > 1 ? "2" : null, "data-key": helperKey(r) }, what(r),
-    dev ? h("span", { class: "sa-k-model sa-meta", title: calls }, line) : [h("span", { class: "sa-k-mode sa-meta" }, modeWord(r)), h("span", { class: "sa-k-model sa-meta" }, hModel(r)), h("span", { class: "sa-k-st sa-meta" }, calls)],
+    dev ? h("span", { class: "sa-k-model sa-meta", title: calls }, line) : [h("span", { class: "sa-k-mode sa-meta" }, lookA() && r.mode === "process" ? null : modeWord(r)), h("span", { class: "sa-k-model sa-meta" }, lookA() && hModel(r) === "–" ? null : hModel(r)), h("span", { class: "sa-k-st sa-meta" }, calls)],
     h("span", { class: "sa-k-line" }, line), h("span", { class: "sa-time" }, tookText(r)), h("span", { class: "sa-k-end" }));
 }
 /** An owner's running helpers, three shown and the rest behind "N more helpers · 5 general-purpose, 1 web-fetch". */

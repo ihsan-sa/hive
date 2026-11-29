@@ -14,6 +14,12 @@ It asks for your password once, makes a Linux user called `hive`, installs git, 
 - On Ubuntu 24.04 it adds an AppArmor profile so that bubblewrap can make the sandbox. It applies to every user of the machine and widens the kernel's attack surface for them. Uninstalling doesn't remove it, but prints the command that does.
 - Checked on Ubuntu 24.04, Debian 12 and Fedora: a fresh install with a real systemd user session (in containers, using the own-account install below) left no failed units, and every scheduled job ran clean when started by hand.
 
+**Signing the desktop app's messages.** On a main install (not `--this-account`), root keeps a Hive id and the app keys it has pinned in `/var/lib/hive-word/<user>/pins.json`, which the Hive's user can read but not change. When the Hive app runs the install line, it passes its public key, root pins it, and the installer says the Hive id. Running the line again pins a new app key too; a key root withdrew stays withdrawn.
+- With systemd, running `sudo ./install.sh` also sets up a small root service on `127.0.0.1:857` (`hive-pin.socket`) that takes the app's pin requests, relayed by the Hive's web app.
+- On a server where no app handed over a key, a first install with `sudo ./install.sh` prints a `hive://` link at the end. In the Hive app, choose Add a Hive and paste it. It works once, within 24 hours, so keep it to yourself.
+- For a new link, run `sudo hive-admin pin-link USER`; it replaces any older one. The one-line installer doesn't print the link, so use this command there. If it says the machine has no pinner, run `sudo ./install.sh` again.
+- With `--this-account` the Hive runs as you, so its messages can't be proved there.
+
 **Windows 10 or 11**, in PowerShell:
 ```powershell
 irm https://hivelab.ca/install.ps1 | iex

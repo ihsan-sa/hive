@@ -1314,7 +1314,7 @@ function places() {
     can("files") ? link("Documents", "doc", href("docs"), 0, "The library's PDFs: comment on one and an agent revises it") : null,
     null));
 }
-TOPX.chat = () => app() ? places() : null;
+TOPX.chat = () => app() && !lookA() ? places() : null;   // look A: New chat and Waiting on you head the sidebar, the rest is in its menu
 // The choices about the list, always open over it (the person, 110819287bb8, after 11071400de5b had put them behind one button):
 // what shows, how it is grouped, whether the not-needed ones are listed, fold and reach.
 function showMenu(ctx) {
@@ -1322,11 +1322,13 @@ function showMenu(ctx) {
   return h("div", { class: "cm-menu cm-show-m", role: "menu", "data-key": "showmenu", "aria-label": "Show and group" },
     showChips(ctx),   // three rows, no kickers (Nov 9 handoff §B)
     app() && !searching && C.conv !== "~list" ? viewBar(ctx) : null,   // the phone's list page has the toggle in sight
-    searching ? null : h("div", { class: "cm-scope" }, h("span", null, app() ? "Conversations" : "Threads"),
-      h("button", { type: "button", class: "cm-foldall", hidden: foldNone(), title: foldWord(), "aria-label": "Fold or open every section", onclick: () => foldAll(ctx) }, icon("expand")),
-      h("button", { type: "button", class: "cm-scope-b", title: C.scope === "recent" ? (app() ? "Only the last 7 days are listed. Show every conversation." : "Only the last 24 hours are listed. Show every thread.") : "List only the recent ones",
-        onclick: () => { C.scope = C.scope === "recent" ? "all" : "recent"; ctx.update(); } }, C.scope === "recent" ? "All" : "Recent")));
+    searching || lookA() ? null : h("div", { class: "cm-scope" }, h("span", null, app() ? "Conversations" : "Threads"), scopeBtns(ctx)));
 }
+// Fold every section, and All / Recent. Look A puts them on its View line, so they stay in reach with the filters folded and take no row of their own.
+const scopeBtns = ctx => [
+  h("button", { type: "button", class: "cm-foldall", hidden: foldNone(), title: foldWord(), "aria-label": "Fold or open every section", onclick: () => foldAll(ctx) }, icon("expand")),
+  h("button", { type: "button", class: "cm-scope-b", title: C.scope === "recent" ? (app() ? "Only the last 7 days are listed. Show every conversation." : "Only the last 24 hours are listed. Show every thread.") : "List only the recent ones",
+    onclick: () => { C.scope = C.scope === "recent" ? "all" : "recent"; ctx.update(); } }, C.scope === "recent" ? "All" : "Recent")];
 // What shows: For you, Updates, Agent comms, each on or off: three toggles, in the Show menu since 2026-11-07 (first over the list: the person, 11040113eacf).
 const tmetaSig = () => Object.entries(S.threadMeta || {}).map(([k, v]) => k + (v.important || 0) + (v.pin || 0) + (v.faded || 0)).join();
 function showChips(ctx) {
@@ -2080,7 +2082,7 @@ function frame(ctx, c, pane) {
             app() && !simpleOn() && !lookA() ? importantStar(ctx) : null,
 ),
           app() && c.list && !simpleOn() ? viewBar(ctx) : null,
-          simpleOn() ? null : lookA() ? laView(ctx, () => showMenu(ctx)) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
+          simpleOn() ? null : lookA() ? laView(ctx, () => showMenu(ctx), words(C.tq).length ? null : h("span", { class: "cm-scope la-scope" }, scopeBtns(ctx))) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
           app() ? brought() : null,
           C.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null),
         h("div", { class: "cm-tl", "data-own": "", "data-sig": "own", tabindex: "-1" }),

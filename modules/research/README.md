@@ -23,6 +23,7 @@ Every command prints JSON or a report; `research <command> --help` lists the fla
 | Update a base rate with evidence | `research odds 0.2 3 0.5` |
 | Keep and score your predictions | `research predict add "question" --p 0.7 --due 2027-01-01`, `resolve --id 1 --outcome yes`, `score` |
 | Rank rows from past outcomes | `research rank list.csv --features a,b --outcome won` |
+| Find a legal free copy of a paper (author's PDF, repository, arXiv) and save it | `research paper "TITLE or DOI" --get DIR` (no copy: it says how to get one; set `RESEARCH_LIBRARY_PROXY` to your library's proxy prefix, e.g. `https://login.proxy.lib.example.edu/login?url=`, for a signed-in link) |
 | Which sources work right now | `research sources --test` |
 
 ## What the statuses mean
@@ -97,7 +98,7 @@ Each setting below is checked before anything is searched. "Exit 2" means the hu
 
 ## The sources
 
-- No key: DuckDuckGo, Bing web and news, Google News, Wikipedia, Hacker News, arXiv, OpenAlex, Crossref, GitHub search.
+- No key: DuckDuckGo, Bing web and news, Google News, Wikipedia, Hacker News, arXiv, OpenAlex, Crossref, Semantic Scholar (for `paper`), GitHub search. `paper` never searches, offers or fetches shadow libraries (Sci-Hub, LibGen and the like).
 - `social` looks for X and Reddit pages, and `people` for LinkedIn and similar pages, through those same engines: public pages an engine has indexed, not live posts.
 - With your own key in the environment: `BRAVE_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`. These have run only against a fake server here. A key may cost money, so adding one is the owner's choice.
 

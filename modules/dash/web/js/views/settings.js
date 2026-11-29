@@ -501,9 +501,9 @@ function hiveSection(ctx) {
       key: "memory", actions: toggle("Use memory in new chats", !!mem.on, v => memSet({ memory_on: v }, v ? "Turning memory on" : "Turning memory off")) },
     memN ? h("ul", { class: "list mem-list", "aria-label": "What new chats are told about you" }, mem.items.map(i => h("li", { class: "lr", "data-key": "mem-" + i.id },
       h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, i.text, h("span", { class: "lr-s" }, " · ", memDay(i.date), " · ", i.how === "asked" ? "you asked" : "kept by the agent", " · ", memWhere(i))),
-        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting from memory"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + i.text })))))) :
+        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting from memory"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + i.text + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
       h("p", { class: "field-h" }, mem.on ? "Nothing yet. Tell a chat \"remember that…\" and it shows here." : "Nothing kept."),
-    memN ? h("p", { class: "field-h" }, "Delete: " + DELETE_SAYS) : null,
+    memN && !lookA() ? h("p", { class: "field-h" }, "Delete: " + DELETE_SAYS) : null,
     memN ? h("div", { class: "frow" }, button("Delete all…", () => confirm({ title: "Delete all of memory?", body: [`All ${plural(memN, "line")} go: new chats won't be given any of them. The chats where you said them still have them, as does the Hive's backup, and an agent can still find them there.`],
       ok: "Delete all", kind: "danger", onOk: () => memSet({ memory_forget: "all" }, "Deleting all of memory") }), { size: "s", kind: "danger", busy: isBusy("memory"), title: "Delete all of memory" })) : null,
     msg("memory"));
@@ -1087,6 +1087,6 @@ export default {
       h("div", { class: "set-b" },
         h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, nav.map(t => t === "Set once" ? [h("hr", { class: "set-rule" }), item(t)] : item(t))),
         h("div", { class: "set-s" }, secs.filter(n => (n.dataset.name || n.getAttribute("aria-label")) === now))),
-      S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install), " · this Hive's id in the reports it sends") : null);
+      S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install), lookA() ? null : " · this Hive's id in the reports it sends") : null);
   },
 };

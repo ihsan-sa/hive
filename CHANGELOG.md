@@ -4,6 +4,14 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Messages from the Hive app, signed from the first one
+
+The one-line installers pass the desktop app's key to root, so a Hive the app installs is pinned from the first message. For a Hive on a server, running `sudo ./install.sh` prints a one-time `hive://` link: open it in the app and your messages are signed. `sudo hive-admin pin-link USER` prints a fresh one. A device already signed in can approve a new one by comparing a six-digit code (the app side comes next). The Devices list in the app names each approved device, including the one pinned by its link. Messages sent from the app's bar keep their signature and show as signed. A Hive installed in its owner's own account now says plainly that messages can't be proved there. The [install page](docs/install.md) has the details.
+
+## Agents hear about each other's work
+
+An agent editing a file another agent changed in the last day is told who, in which thread, and to coordinate there. An agent woken from sleep is told which other agents changed the same files while it was away.
+
 ## More than one Hive on a machine
 
 Put `HIVE_USER=name` in front of the Windows or Mac install line to add a second Hive beside the first, with its own command (`hive-name`). The first Hive is left as it was. The same word in front of the uninstall line removes just that Hive, after saying how many the system holds; the system goes with its last one. Each Hive's port is picked under a lock and kept in a list only root writes, so two Hives installed at the same time get two ports, a reinstall keeps its own, and removing a Hive gives its port back. On Windows, two Hives can be installed at the same time; each writes its own install log. As root, `hive-admin list` shows every Hive on the machine, with its user, port, version, whether it is running, and its update state (`--json`). The [install page](docs/install.md) has the lines to run.
@@ -19,6 +27,12 @@ The pen keeps up on a page full of ink, where it used to stutter and stall. A wr
 ## More room in a chat, and writing spaces open with a tap
 
 The up arrow at the end of a conversation's header hides the top bar, the header and the status line; the down arrow brings them back, and the choice is remembered on that device. Tapping or clicking a writing space now opens its page.
+
+## Smaller fixes, 2026-11-28
+
+- When you pause some work because you are running out of usage, all work now pauses until the time you name. Saying "resume all" lifts it.
+- After each release, Bing and the other IndexNow search engines now hear about pages that changed, not only new pages.
+- The Mac check now checks that the install line pins the desktop app's key.
 
 ## Smaller fixes, 2026-11-27
 

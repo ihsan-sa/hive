@@ -7,12 +7,12 @@ import { h, copyText, tr, morph } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
-import { focusById, focusName, focusOf } from "../core/foci.js";
+import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
-import { agentHref, threadHref, href } from "../core/router.js";
+import { agentHref, threadHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
 import { replyTo, quoteRef } from "./composer.js";
 import { pickBar, picked } from "./pick.js";
@@ -402,18 +402,18 @@ export function relayLine(p) {
   for (const id of p.foci || []) { const f = focusById(id); out.push(h("span", { class: "msg-relay" }, "For the focus ", f ? focusName(f) : id)); }
   return out.length ? h("div", { class: "msg-relays" }, ...out) : null;
 }
-// R8: the post's tags (hive post --tag, plus the thread's focus, the agents and threads it names), one small chip each, in plain words: the focus's name,
-// the agent's name, the conversation's title. A chip opens the focus page, the agent's own thread (its page when it has none) or the conversation.
+// R8: the post's tags (hive post --tag, plus the thread's focus, the agents and threads it names), one small chip each, in plain words:
+// the agent's name, the conversation's title. A chip opens the agent's own thread (its page when it has none) or the conversation.
 // A focus this page doesn't know, or a kind it can't name, is left off: no raw ids on a chip. The simple view has none.
-// The conversation's own focus is left off too: the header already says it, and every post in it carries it (the person, 11090228efdc).
+// No focus chips at all: the conversation's header says its focus, and another focus's chip under a message was noise (the person,
+// 11090228efdc, then 1128170510c6). tag:focus:x in a search still finds the posts.
 export function tagChips(p) {
   if (!(p.tags || []).length || simpleOn()) return null;
   const chips = [];
   for (const t of p.tags) {
     const i = String(t).indexOf(":"), kind = String(t).slice(0, i).toLowerCase(), id = String(t).slice(i + 1);
     if (i < 1 || !id) continue;
-    if (kind === "focus") { const f = focusById(id.toLowerCase()); if (f && f.id !== focusOf(p.th)) chips.push([kind, focusName(f), href("focus", f.id), `Open the focus ${focusName(f)}`]); }
-    else if (kind === "agent") { const app = S.app && S.app.app; if (!(app && p.from === "person" && (p.men || []).includes(id))) chips.push([kind, who(id), agentHref(id), `Open ${app ? agentLabel(id) : id}`]); }   // the agent a person's own message went to needs no chip under it (E10)
+    if (kind === "agent") { const app = S.app && S.app.app; if (!(app && p.from === "person" && (p.men || []).includes(id))) chips.push([kind, who(id), agentHref(id), `Open ${app ? agentLabel(id) : id}`]); }   // the agent a person's own message went to needs no chip under it (E10)
     else if (kind === "thread") { if (id !== p.th) chips.push([kind, threadTitle(id), threadHref(id), `Open the conversation ${threadTitle(id)}`]); }
   }
   return chips.length ? h("div", { class: "msg-tags", "aria-label": "Tags" }, chips.map(([kind, label, to, title]) => h("a", { class: "msg-tag", "data-kind": kind, href: to, title }, h("span", null, label)))) : null;

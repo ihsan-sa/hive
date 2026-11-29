@@ -866,7 +866,8 @@ def reaped_signalled(log, posts, t0, t1):
 # Bare "noticed" was 3 of 3 noise 11-08..11-22 (outreach drafts "I noticed you write...", "dig into my neck i noticed"), so it is gone.
 # "still not the same / as / quite" is a comparison in design notes ("a server is still not the same challenge as a switch", 11-25), not a report: the only noise match 10-26..11-25.
 # "broken" as the head of a compound ("the broken-test example", resume feedback 11-22) is a noun phrase, not a report: the only match 11-22..23 and noise.
-NOTICED = re.compile(r"\b(?:hello\?|status\?|not seeing|isn.t working|broken(?![-\w])|nothing happen|why am i not|still (?:not(?! (?:the same|as|quite)\b)|no|isn|doesn|waiting|nothing|broken|missing)\b|why (?:is|are|does|do)\b[^?.!\n]{0,60}?\b(?:not|no|isn.t|doesn.t|don.t|only|gap|wrong|missing)\b)", re.I)
+# "shouldn't happen", "didn't notice", "isn't good" (11-28: 11281429a8fa, 11281436beed, missed by keeper_checks): over all 3574 person posts to 11-28 they matched 4 posts, all real. Bare "not good" was taste feedback ("that's not good" about a look), so only "isn't good".
+NOTICED = re.compile(r"\b(?:hello\?|status\?|not seeing|isn.?t working|should(?:n.?t| not) (?:have )?(?:happen|be happening)|did(?:n.?t| not) notice|isn.?t good\b|broken(?![-\w])|nothing happen|why am i not|still (?:not(?! (?:the same|as|quite)\b)|no|isn|doesn|waiting|nothing|broken|missing)\b|why (?:is|are|does|do)\b[^?.!\n]{0,60}?\b(?:not|no|isn.t|doesn.t|don.t|only|gap|wrong|missing)\b)", re.I)
 
 # Words inside quotes are a page or a post the person is pointing at, not their report: 'a box around "... catch a broken circuit"' (11-25) was the only match 11-25..26.
 QUOTED = re.compile(r'"[^"\n]{1,300}"|\u201c[^\u201d\n]{1,300}\u201d')
@@ -879,7 +880,7 @@ def noticed_in(text):
 def board_in(posts, t0, t1):
     ps = [p for p in posts if t0 <= p.get("at", "") <= t1]
     person = [p for p in ps if p.get("from") == "person"]
-    noticed = sum(1 for p in person if noticed_in(p.get("text", "")))
+    noticed = sum(1 for p in person if not p.get("relay_of") and noticed_in(p.get("text", "")))  # a relay is an agent passing on a post already counted (112814306b3f, 11-28)
     return len(ps), len(person), noticed
 
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")

@@ -6,6 +6,7 @@ import { simpleOn } from "../core/simple.js";
 import { href } from "../core/router.js";
 import { brandName } from "../core/brand.js";
 import { button, statusLabel, waiting } from "../ui/kit.js";
+import { lookA } from "../ui/looka.js";
 import { startSignin, signinBox, signingIn, terminalRoute } from "../ui/signin.js";
 import { act, activityLog, isBusy } from "../ui/activity.js";
 import { firstJobs, closeLine, FIRST_JOBS } from "../ui/firstjobs.js";
@@ -178,7 +179,7 @@ export default {
       signed && can("post") ? (out.some(it => it.state !== "failed") ? closeLine() : !out.length && !hasSent() ? firstJobs() : null) : null,
       activityLog({ hideEmpty: true }),
       h("div", { class: "st-know" },
-        button(F.know ? "Hide what's good to know" : "Good to know before you start", () => { F.know = !F.know; ctx.update(); }, { kind: "quiet", size: "s" }),
+        button(F.know && !lookA() ? "Hide what's good to know" : "Good to know before you start", () => { F.know = !F.know; ctx.update(); }, { kind: "quiet", size: "s", icon: lookA() ? (F.know ? "chevron-up" : "chevron-down") : null }),
         F.know ? h("ul", { class: "plain" },
           h("li", null, cfgd ? "What agents may do on this computer, and whether the sandbox works here, is under Power in Settings." : "Agents can do anything this computer account can do, so give Hive an account of its own."),
           h("li", null, "They use your account's limits on their own. New agents stop at a usage line you set in Settings. With API billing, set a spending limit in the Anthropic Console too."),

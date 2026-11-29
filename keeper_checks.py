@@ -21,8 +21,9 @@ from pathlib import Path
 
 HOME = Path.home()
 NOTICED = re.compile(r"\b(?:hello\?|status\?|not seeing|noticed|isn.t working|broken|nothing happen|why am i not|still (?:not|no|isn|doesn|waiting|nothing|broken|missing)\b|why (?:is|are|does|do)\b[^?.!\n]{0,60}?\b(?:not|no|isn.t|doesn.t|don.t|only|gap|wrong|missing)\b)", re.I)
+QUOTED = re.compile(r'"[^"\n]{1,300}"|\u201c[^\u201d\n]{1,300}\u201d')  # quoted text is a page the person points at, not their report
 try:  # the one definition, when progress.py imports cleanly; the copy above is its 11-19 text
-    sys.path.insert(0, str(HOME / "core")); from progress import NOTICED  # noqa: F811
+    sys.path.insert(0, str(HOME / "core")); from progress import NOTICED, QUOTED  # noqa: F811
 except Exception: pass
 
 def rows(path):
@@ -46,7 +47,7 @@ def report(posts, outcomes, watchdog, since, now, lint_line=""):
     wd = [p for p in posts if p.get("thread") == "watchdog" and p.get("at", "") > since]
     out.append(f"watchdog: watchdog.json {age}; {len(wd)} posts in thread watchdog since {since[:16]}")
     for p in wd[-5:]: out.append(f"  {p['id']} {p.get('from')}: {clip(p.get('text', ''), 110)}")
-    hits = [p for p in posts if p.get("from") == "person" and p.get("at", "") > since and NOTICED.search(str(p.get("text", "")))]
+    hits = [p for p in posts if p.get("from") == "person" and not p.get("relay_of") and p.get("at", "") > since and NOTICED.search(QUOTED.sub(" ", str(p.get("text", ""))))]
     out.append(f"noticed: {len(hits)} person posts read as finding a problem first; each real one is a missing watchdog check")
     for p in hits: out.append(f"  {p['id']} ({p.get('thread')}): {clip(p.get('text', ''), 110)}")
     bad = [r for r in outcomes if r.get("grade") in ("silent", "nothing") and str(r.get("started", "")) > since]
