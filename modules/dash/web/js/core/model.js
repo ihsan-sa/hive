@@ -809,7 +809,7 @@ export function threadState(th, read) {
 // ---- where a conversation stands: its summary read against the needs list and what is happening now ----
 // An agent ends its summary (`status`) with one state line: "Waiting: ...", "Done: ...", "Needs the person: ...", "Blocked: ...", "Told to stop: ...".
 // The head used to show the summary's first line, which says what the conversation is about (its title says that already), and hid the state line.
-const ST_RE = /^(needs the person|blocked|waiting|done|told to stop):\s*(.*)$/i, ST_TAG = /\s*\(a[0-9a-f]{4,5}\)/g;
+const ST_RE = /^(?:(needs the person|blocked|told to stop)|(waiting|done)(?:\s*\([^)]{0,40}\))?):\s*(.*)$/i, ST_TAG = /\s*\(a[0-9a-f]{4,5}\)/g;
 // "Waiting on others", the focus overview's word for it (comms.js FO_GROUPS): a bare "Waiting" can read as waiting on the person, which is "Needs you".
 const ST_KIND = { "needs the person": ["asks", "Needs you"], blocked: ["stuck", "Blocked"], waiting: ["quiet", "Waiting on others"], done: ["done", "Done"], "told to stop": ["ended", "Stopped"] };
 /** How long a summary's "Needs the person:" line counts as an open ask (needs.js NEEDS_FOR is this). */
@@ -817,7 +817,8 @@ export const ASK_FOR = 7 * DAY;
 /**
  * A summary's text as {lines, about, state, last}. The one reader of a state line: the needs list (needs.js standLine) and the head (threadStand) both
  * use it, so they can't disagree about whether a summary asks.
- * state is the LAST non-blank line when it starts with a state label and a colon ({kind, key, word, tail, line, full}), or null: a label further up is a
+ * state is the LAST non-blank line when it starts with a state label and a colon (Waiting and Done may carry a short bracket first, "Waiting (11-26): ...",
+ * HA-28d; an ask may not, as needs_you.py counts only "Needs the person:") ({kind, key, word, tail, line, full}), or null: a label further up is a
  * note the agent wrote on the way, not where the conversation stands. tail is the line's words without the label and without the agent's name tag
  * ("(a1b2c)"); line is the line as written; full and last are it without the tag. about is every other line.
  */
@@ -825,8 +826,26 @@ export function stRead(text) {
   const lines = String(text || "").split("\n").map(l => l.trim()).filter(Boolean), at = lines.length - 1;
   const last = at < 0 ? "" : lines[at].replace(ST_TAG, "").trim(), m = ST_RE.exec(last);
   if (!m) return { lines, about: lines, state: null, last };
-  const kind = m[1].toLowerCase(), [key, word] = ST_KIND[kind];
-  return { lines, about: lines.slice(0, at), state: { kind, key, word, tail: m[2].trim(), line: lines[at], full: last }, last };
+  const kind = (m[1] || m[2]).toLowerCase(), [key, word] = ST_KIND[kind];
+  return { lines, about: lines.slice(0, at), state: { kind, key, word, tail: m[3].trim(), line: lines[at], full: last }, last };
+}
+/**
+ * HA-28d: the newest finished result a summary's lines hold, for the head's second fact (threadStand's detail), or "". Agents write a Done line (or
+ * "Done by 11-25:", or a "Done:" heading over bullets, whose last bullet is the newest) above the line they are waiting on; the head showed only
+ * the summary's last line, so in 4 of the 5 misses of reading 20261128-2040 the finished result was on the lines behind a click. Without a Done
+ * line, the newest line with a figure of a result (a percentage, dB, "12/12", "3 of 10", tests, passed, verified). Line 0 is what the conversation
+ * is about, which the title says, so it is never the result. about: stRead's about lines, oldest first.
+ */
+const RES_DONE = /^(?:[-*•]\s*)?done\b[^:]{0,24}:\s*(.*)$/i, RES_BULLET = /^[-*•]\s/;
+const RES_FIG = /\d\s*(?:%|dB\b)|\b\d+\s*\/\s*\d+\b(?!\s*[-/]\d)|\b\d+ of \d+\b|\b\d+\s+tests?\b|\b(?:passed|verified|confirmed)\b/i;
+export function stResult(about) {
+  for (let i = about.length - 1; i >= 1; i--) {
+    const m = RES_DONE.exec(about[i]); if (!m) continue;
+    if (m[1].trim()) return about[i];
+    const b = about.slice(i + 1).filter(l => RES_BULLET.test(l)); if (b.length) return b.at(-1);
+  }
+  for (let i = about.length - 1; i >= 1; i--) if (RES_FIG.test(about[i])) return about[i];
+  return "";
 }
 /**
  * HA-24: the jobs a conversation's head shows, each with the newest line it wrote (dash.py job_lines, /api/live "joblines"). A job belongs to the
@@ -906,8 +925,9 @@ export function threadStand(th, read, waits) {
   const d = S.threads.get(th);
   if (!has && !waits && !RUN_WORD[cur.key] && !NOW_BAD.has(cur.key) && !(d && d.posts.length)) return null;
   const at = has ? (r.at || 0) * 1e3 : 0, sr = stRead(has ? r.text : ""), b = sr.state;
-  // a summary opens with what the conversation is about, which its title says already: that line is a second fact only when it is the whole summary
-  const first = sr.about[0] || "", detail = sr.about.length > 1 ? sr.about.at(-1) : "", only = sr.about.at(-1) || "";
+  // a summary opens with what the conversation is about, which its title says already: that line is a second fact only when it is the whole summary.
+  // The second fact is the newest finished result the summary holds, else its last line (HA-28d: the result sat behind a click).
+  const first = sr.about[0] || "", detail = sr.about.length > 1 ? stResult(sr.about) || sr.about.at(-1) : "", only = sr.about.at(-1) || "";
   const Name = n => { const l = (n && agentLabel(n)) || "the agent"; return CODE_NAME.test(l) ? l : capFirst(l); };
   // since: the messages after the summary. you: the person's own last message after it (the store's lastYou also counts the mail box and the other Hives,
   // which are not the person answering). back: an agent's last message after that.
@@ -953,6 +973,9 @@ export function threadStand(th, read, waits) {
     // Nothing written yet: when this run began is the one fact there is (the line under it names the agent and its step). One still waiting to
     // start has no fact to add, so its word stands alone.
     if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `started ${ago(began)}` : "on it now", offAlso);
+    // HA-28j: queued under its own ask, with nothing else to say (no reply, not busy elsewhere): the ask is the text and the newest finished result
+    // the second fact. "Waiting to start · Asked: …" alone hid the result the conversation had reached (cases 6 and 8 of reading 20261128-2040).
+    if (asked && !you && !again && b.tail) return out(cur.key, w, `Asked: ${b.tail}`, offAlso || detail, b.line);
     if (asked) return out(cur.key, w, you ? "carrying on after your reply" : again, offAlso || (b.tail ? `Asked: ${b.tail}` : detail));
     // "Waiting: on my test run" from an agent that is running is its own note of what it is on; Done, Blocked and Told to stop are from before this run
     if (b && b.kind === "waiting") return b.tail ? out(cur.key, w, b.tail, offAlso || detail, b.line) : out(cur.key, w, only, offAlso, only);

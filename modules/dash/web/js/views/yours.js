@@ -4,7 +4,8 @@
 import { h } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
-import { waitingOn, waitingLater, waitingMoot, needsPage, olderWhy, needsN, needsSplit } from "../core/needs.js";
+import { waitingOn, waitingLater, waitingMoot, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
+import { lookA } from "../ui/looka.js";
 import { quickPanel, closeQuick, laterButtons, setLater, quickIs } from "../ui/quick.js";
 import { answerer, flat, chatPlace } from "./comms.js";
 import { agentRef } from "../ui/refs.js";
@@ -30,7 +31,10 @@ const who = p => (p.from === "person" ? "You" : simpleOn() ? hiveName() : flat(a
 
 /** #yours/waits: the one list itself (core/needs.js, what the badge counts), each entry with its reason in words, newest first;
  *  the R6 review found the stream of exchanges here didn't say why a thing waited. A search cuts it by the words. */
-const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => !k || `${threadTitle(w.th)} ${w.text || ""}`.toLowerCase().includes(k)); };
+const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind) && (!k || `${threadTitle(w.th)} ${w.text || ""}`.toLowerCase().includes(k))); };
+// The new look splits the list in two (the person, 112814511023): Blocked on you (#yours/waits) and Your thoughts wanted (#yours/thoughts). Set per draw.
+const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work that can't go on until you act, newest first. Each one opens in its conversation, at that message."],
+  thoughts: ["Your thoughts wanted", "No agent is asking for your thoughts.", "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message."] };
 /** What waits now, then Stuff to address: the older ones (core/needs.js olderWhy: a day on work that moved on, two on quiet work),
  *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). */
 function waitParts(rows, ctx) {
@@ -40,13 +44,13 @@ function waitParts(rows, ctx) {
     h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, `${title} \u00b7 ${list.length}`),
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)] : [];
   return h("div", { "data-key": "wparts" },
-    now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
+    now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, Y.kind ? KIND[Y.kind][1] : rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
     ...part("older", "Stuff to address", "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
     ...part("later", "Later", "You put these off. They stay out of the count until you bring one back.", later),
     ...part("moot", "Not needed", "You said these aren't needed. They're kept here in case you want one back.", moot));
 }
 const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(w.th)} ${w.text || ""}`.toLowerCase().includes(k); };
-const putOff = (src, q) => src().filter(match(q));
+const putOff = (src, q) => src().filter(w => (!Y.kind || waitKind(w) === Y.kind) && match(q)(w));
 const focusFor = w => w.focus || focusOf(w.th) || "";
 /** By focus: one small heading per focus, in the order its newest item came, then that focus's items newest first. */
 function grouped(rows, key, ctx) {
@@ -95,18 +99,22 @@ function stream(items, ctx) {
 }
 
 function page(ctx) {
-  const waits = ctx.arg === "waits";
+  const waits = ctx.arg === "waits" || ctx.arg === "thoughts";
+  Y.kind = waits && lookA() ? (ctx.arg === "thoughts" ? "thoughts" : "blocked") : null;
   const all = yoursPosts(), base = waits ? waitRows("") : all, rows = waits ? waitRows(Y.q) : Y.q ? yoursSearch(Y.q, all) : all;
   const threads = new Set(rows.map(p => p.th)).size;
-  const title = waits ? "Waits on you" : "Yours";
-  const lead = waits
+  const title = Y.kind ? KIND[Y.kind][0] : waits ? "Waits on you" : "Yours";
+  const lead = Y.kind ? KIND[Y.kind][2] : waits
     ? "What waits on you, newest first: each one opens in its conversation, at that message."
     : "Every exchange you had, newest first: what you said, what was said to you, and each agent's answer. An entry opens in its conversation, at that message.";
   const split = needsSplit();   // the switch below counts the recent ones only: say both halves, so 5 there and 47 here don't look like a mistake
-  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match")} of ${base.length}` : waits ? `${split.recent} recent, ${split.older} older, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
+  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match")} of ${base.length}` : Y.kind ? `${rows.filter(w => !olderWhy(w)).length} recent, ${rows.filter(w => olderWhy(w)).length} older, in ${plural(threads, "conversation")}` : waits ? `${split.recent} recent, ${split.older} older, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
   // One switch between the two lists (the Nov 8 handoff §4.2); the full Needs you page stays reachable from the home's "All".
   const n = needsN();
-  const actions = h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
+  const kn = Y.kind ? needsKinds() : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
+  const actions = Y.kind ? h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
+    segB(Y.kind === "blocked", "waits", "Blocked", kn.blocked), segB(Y.kind === "thoughts", "thoughts", "Thoughts", kn.thoughts), segB(false, undefined, "Everything"))
+    : h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
     h("button", { type: "button", class: "seg-b", "aria-pressed": String(!waits), onclick: () => go("yours") }, "Everything"),
     h("button", { type: "button", class: "seg-b", "aria-pressed": String(waits), onclick: () => go("yours", "waits") }, "Waits on you", n ? h("i", { class: "n" }, String(n)) : null));
   const ORDER = [["new", "Newest first"], ["focus", "By focus"]];
@@ -122,7 +130,7 @@ function page(ctx) {
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), order);
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length)) ? empty(Y.q ? "Nothing of yours has those words." : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx) : stream(yoursItems(rows), ctx);
   const held = !waits && !Y.q && !S.history && !S.failed && performance.now() - Y.at < HOLD_MS;   // a failed read has nothing coming: say so now
   const px = heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !waits && !Y.q && Y.limit === 40 });

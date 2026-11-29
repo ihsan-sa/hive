@@ -2059,6 +2059,25 @@ def tool_trial(name, sid="", path=None, quiet=False):
         return list(t.get("tools") or []) if on else []
     except Exception: return None
 
+def keep_launch(sid, cmd, prompt, env):
+    """With the sleep-compact trial on (~/.hive/sleep_compact.json, hive-meta L175), keep a run's launch, without its prompt, for
+    sleep_compact.py: its compaction reads the warm cache only with the same system prompt, tools, model and effort, and the system prompt
+    is built here (system_for), not reproducible from outside. Never fails a launch."""
+    try:
+        if not (STATE / "sleep_compact.json").exists(): return
+        d = STATE / "sleep_compact" / "spec"; d.mkdir(parents=True, exist_ok=True)
+        keep = [x for i, x in enumerate(cmd) if not (prompt is not None and i == 2)]
+        (d / f"{sid}.json").write_text(json.dumps({"at": now(), "cmd": keep, "env": {k: v for k, v in env.items() if k.startswith(("CLAUDE_", "ANTHROPIC_", "ENABLE_", "BASH_MAX"))}}))
+    except Exception: pass
+
+def compacting(n):
+    """sleep_compact.py is compacting this agent's session (its lock names a live pid, at most 10 min old): its wake waits a tick, or the
+    run and the compaction would write the same session at once."""
+    try:
+        pid, at = (STATE / "sleep_compact" / f"{n}.lock").read_text().split()[:2]
+        return time.time() - float(at) < 600 and Path(f"/proc/{int(pid)}").exists()
+    except (OSError, ValueError): return False
+
 def cache_trial(name, sid="", path=None, quiet=False):
     """A trial of the split prompt cache (hive-meta L26/L27): ~/.hive/cache_split.json holds {"name", "until", "share"}, and that share of agents by a stable
     hash of their name run with the conversation on the 5-minute cache while the system prompt and tools stay on 1 hour (a cache write costs 12.5 read units
@@ -2521,6 +2540,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
                    *(["--model", prov[2] if prov else model] if model else []),
                    *(["--max-budget-usd", str(c["max_budget_usd"])] if c.get("max_budget_usd") and not prov else []), *(["--mcp-config", str(HOME / "mcp.json")] if (HOME / "mcp.json").is_file() and not prov else []), *c["claude_args"],
                    *(["--include-partial-messages"] if "stream-json" in c["claude_args"] and "--include-partial-messages" not in c["claude_args"] else [])]  # per-run cap; 0/absent = none; mcp.json: the servers the person ticked at setup; partial messages: the dash shows a post while it is written (E11)
+    if not prov and not argv: keep_launch(sid, cmd, prompt, env)
     if sb:  # the delivered file is mounted by inode, so it's emptied before the run rather than removed after
         sb.prepare(name)
         if not resume: (STATE / "delivered" / name).write_text("")
@@ -3359,6 +3379,34 @@ def fallback(c, st, n, posts, claude_ok, cache):
     log(event="fallback", name=n, model=model, why="free" if free else "claude limits")
     return True
 
+def burst_prov(c, posts):
+    """The fallback provider (login) a hive run of these posts, or of a resume entry, starts on when config.json fallback.burst caps it, else None.
+    The person's posts and free agents aren't capped."""
+    fb = c.get("fallback") or {}
+    if not fb.get("burst") or any(p.get("from") in fb.get("for", ["person"]) for p in posts): return None
+    m = next((p.get("model") for p in posts if p.get("fallback") == "fallback"), None)
+    return m.split(":", 1)[0] if m and provider_of(c, m) else None
+
+def burst_held(c, st, n, posts):
+    """config.json fallback.burst (off when unset): at most that many hive runs start on one fallback provider in any fallback.burst_s
+    (default 300) seconds, so a single room read can't spread one fresh window over every queued post (11-27 21:06Z: 17 runs went onto
+    Codex in 85 s on one read and 11 died on its limit 13 s later; projects/rsi-lab/REPORT.md). Checked where runs launch, not where
+    fallback() marks posts: a marked post can wait (memory pacing) and then start uncounted, and a limit-stopped Codex run resumes
+    without fallback() (review adee9, rsi-burst-review). True while run n waits; burst_started counts a launch."""
+    prov = burst_prov(c, posts)
+    if not prov: return False
+    fb, now_ = c["fallback"], time.time()
+    bursts = st.setdefault("fallback_burst", {})
+    seen = bursts[prov] = [t for t in bursts.get(prov, []) if now_ - t < fb.get("burst_s", 300)]
+    paced_ = st.setdefault("fallback_paced", {})
+    for k in [k for k in paced_ if k not in st.get("pending", {}) and k not in st.get("resume", {})]: paced_.pop(k)
+    if len(seen) < fb["burst"]: paced_.pop(n, None); return False
+    if not paced_.get(n): paced_[n] = True; log(event="fallback_paced", name=n, provider=prov, started=len(seen))
+    return True
+
+def burst_started(c, st, posts):
+    if (prov := burst_prov(c, posts)): st.setdefault("fallback_burst", {}).setdefault(prov, []).append(time.time())
+
 def load_stamp():
     """Whether the last starter was told to stop in this boot. Read once: a machine restart has another boot id, so its runs carry on."""
     f = STATE / "stopped"
@@ -3611,7 +3659,7 @@ def main():
             st["resume"].pop(n); log(event="fallback_back_to_claude", name=n, resume=True); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         drop_stale_resumes(st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # resume limit-stopped sessions first, same name and session
-            if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")): continue
+            if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")) or compacting(n): continue
             if paced(c, st, n, [{"from": r.get("from")}]): continue
             if r.get("from") != "person" and tier_held(c, r.get("thread")): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
             own, limits = r.get("login"), st.get("limits")
@@ -3622,7 +3670,7 @@ def main():
                 # not at the reset days away (a0f4b sat on Fable's limit to 2026-11-21 while the person asked to unpause, 11160905b69a)
                 r["model"], r["reset"] = ask, 0; log(event="resume_model_switched", name=n, model=ask)
             if (pv := provider_of(c, r.get("model"))):  # a provider run resumes on its provider, never on a Claude login
-                if time.time() < r["reset"] or provider_hold(c, st, n, pv, pcache, r.get("thread")): continue
+                if time.time() < r["reset"] or provider_hold(c, st, n, pv, pcache, r.get("thread")) or burst_held(c, st, n, [r]): continue
                 to = own
             elif own in room and time.time() >= r["reset"] and pick_login(c, {own: room[own]}, limits, model=r.get("model")): to = own  # its login has room again
             elif r.get("wait") and time.time() < r["reset"]: continue  # stopped on something other than its login: moving wouldn't help
@@ -3653,6 +3701,7 @@ def main():
             if "shells" in r or r.get("reaped"): waiting = not_handed(n, waiting)
             # a queued post that asked for a model holds here too: a parked agent woken for it comes back on that model
             model = r.get("model") if pv else next((p["model"] for p in waiting if p.get("model") in MODELS), r.get("model"))
+            burst_started(c, st, [r])
             start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
                   woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"))
@@ -3660,7 +3709,7 @@ def main():
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)
         for n in ([] if hold else list(st["pending"])):
-            if n in alive or n in st.get("resume", {}): continue
+            if n in alive or n in st.get("resume", {}) or compacting(n): continue
             if hold_posts(c, st, n): continue
             got = STATE / "delivered" / n  # posts the inbox hook already handed this agent mid-run
             if got.exists():
@@ -3686,7 +3735,7 @@ def main():
                 else: to = login_for(c, room, st.get("limits"), st["pending"][n], login)
                 if not to and not any(p.get("claude") for p in st["pending"][n]) and fallback(c, st, n, st["pending"][n], False, pcache):
                     to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread")) else "provider"
-            if to and len(alive) < (c.get("max_sessions") or float("inf")) and not paced(c, st, n, st["pending"][n]):
+            if to and len(alive) < (c.get("max_sessions") or float("inf")) and not paced(c, st, n, st["pending"][n]) and not burst_held(c, st, n, st["pending"][n]):
                 ps = st["pending"].pop(n)
                 if any(p.get("continue") for p in ps):
                     ps = guarded("before_launch", n, ps, st, c, alive) or [p for p in ps if not p.get("continue")]  # on an error, a continuation is what goes
@@ -3694,6 +3743,7 @@ def main():
                     save("starter.json", st)  # a crash from here loses this step rather than launching it twice
                 if (who := wake(c, st, n, ps, to, room)):
                     alive[who] = {"name": who, "thread": ps[0].get("thread")}
+                    burst_started(c, st, ps)
                     if any(p.get("continue") for p in ps): guarded("launched", who, ps)
         if not hold:
             work = login or ("fallback" if fallback_model(c, st, agents_chain(c), pcache) else None)  # the hive's own rounds run on whichever has room

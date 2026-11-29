@@ -24,6 +24,7 @@ export default ["A helper answers in the side panel. The main conversation and i
 "Draw a box to ask",
 "Draw a box to ask…",
 "File it under a focus without opening it",
+"For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.",
 "Goals need the card. Sent from root's box, this one doesn't count.",
 "Hide the top area",
 "Hide the top area: the bar, this header and the status line",

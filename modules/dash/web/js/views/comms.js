@@ -652,7 +652,8 @@ const NEED = new Set(["asks", "foryou", "stuck", "failed", "limited"]);
 const fadeWhy = th => { const m = tmeta(th); return m.fadedBy ? `Marked by ${m.fadedBy === "auto" ? "the hive" : m.fadedBy}${m.fadedWhy ? ": " + m.fadedWhy : ""}. Write in it, or choose Needed again under More, and it comes back.` : "You marked this as not needed. Write in it, or choose Needed again under More, and it comes back."; };
 const fadeTag = th => (faded(th) ? h("span", { class: "tm-faded", title: fadeWhy(th) }, "Likely not needed") : null);
 // Needs you holds exactly what the one list counts (core/needs.js): a row there and a count that disagree was the R6 review's first finding.
-const secOf = (th, st) => (pinned(th) ? "pin" : important(th) && !archived(th) ? "imp" : archived(th) ? "arch" : st && waitsOn(th) ? "need" : "rest");
+// The new look has no Important section, star or filter (the person, 112814511023: "i never use important filtering"): a marked row sits where it would anyway.
+const secOf = (th, st) => (pinned(th) ? "pin" : important(th) && !archived(th) && !lookA() ? "imp" : archived(th) ? "arch" : st && waitsOn(th) ? "need" : "rest");
 // "@question" in the side search asks the sidebar agent (dash.py, side_ask): a normal agent in the hidden thread `side` that answers in one line, shown here, and brings threads up with `hive show` into the box above the list.
 // Enter sends it; plain words search as before. A sign-in that can't post can't wake an agent, so it asks Haiku which threads fit (thread_find.py).
 const AI = { q: "", st: "", res: [], tag: "", at: 0 };
@@ -745,7 +746,7 @@ function threadRows(c, ctx) {
   };
   const dress = (r, th = r.key.replace(/~recent$/, "")) => {
     const im = important(th), pn = pinned(th), m = tmeta(th);
-    if (im) r.lead = [h("span", { class: "tm-imp", title: m.impWhy ? `Important, from ${m.impBy || "an agent"}: ${m.impWhy}` : m.impBy ? `Important, marked by ${m.impBy}` : "Important" }, icon("star")), r.lead];
+    if (im && !lookA()) r.lead = [h("span", { class: "tm-imp", title: m.impWhy ? `Important, from ${m.impBy || "an agent"}: ${m.impWhy}` : m.impBy ? `Important, marked by ${m.impBy}` : "Important" }, icon("star")), r.lead];
     if (pn && !im) r.lead = [h("span", { class: "tm-pin", title: "Pinned to the top" }, icon("pin")), r.lead];   // star and pin are set from the conversation's title menu (R6 review: two hover buttons on every row was clutter)
     if (app() && !simpleOn() && can("post")) r.acts = rowMore(th, ctx);   // the person, 11081252a9c1 / 110812537bec: one ⋯ on the right of the row, on hover, with pin, star, archive, not needed
     return r;
@@ -769,9 +770,28 @@ function threadRows(c, ctx) {
     if (C.imp || r.sec === rest || r.sec === "arch") return [r, ...kidRows(d, r.sec), ...own];
     return [r, dress({ ...mk(d), key: d.name + "~recent", sec: rest }), ...kidRows(d, rest), ...own];
   });
+  if (topic && S.foci) noteMoves(rowsOut, c);   // not before the foci are read: every row would seem to move out of Other
   if (L.here && !topic) for (const r of rowsOut) if (r.href && focusSec(r.key.replace(/~recent$/, "").split("/").pop()) === L.here) r.here = true;   // Recent, with a focus page open beside it: its conversations marked
   if (!app()) rowsOut.unshift({ key: "(everything)", href: href("comms", "~all"), title: "Everything", text: `${S.posts.length} posts, newest last`, current: c.all });
   return rowsOut;
+}
+// A chat filed under a focus after it was listed elsewhere (the person, 112814511023: "i create a new chat and it goes in other and then it disappears
+// ... maybe when chats get moved it should like open the focus and shade it until i open it"). The section each conversation was last listed in is
+// kept in this browser; when it changes from Other to a focus, that focus's section opens and the row is shaded and says "Moved here" until the chat is opened.
+const MOVE_KEY = "hive.comms.moves";
+const MV = (() => { try { const o = JSON.parse(localStorage.getItem(MOVE_KEY) || "{}"); return { at: o.at || {}, moved: o.moved || {} }; } catch (e) { return { at: {}, moved: {} }; } })();
+function noteMoves(rows, c) {
+  let dirty = false;
+  for (const r of rows) {
+    if (!r.href || !r.sec || !r.sec.startsWith("f:") || r.depth) continue;
+    const th = r.key, was = MV.at[th];
+    if (was !== r.sec) { MV.at[th] = r.sec; dirty = true;
+      if (was === "f:" && r.sec !== "f:" && th !== c.thread) { MV.moved[th] = r.sec; if (FOLD.delete(r.sec)) saveFold(); } }
+    if (th === c.thread && MV.moved[th]) { delete MV.moved[th]; dirty = true; }
+    if (MV.moved[th] === r.sec) { r.moved = true; r.text = [h("span", { class: "tm-moved" }, "Moved here"), " · ", r.text]; }
+  }
+  for (const o of [MV.at, MV.moved]) for (const th of Object.keys(o)) if (!S.threads.has(th)) { delete o[th]; dirty = true; }
+  if (dirty) try { localStorage.setItem(MOVE_KEY, JSON.stringify(MV)); } catch (e) { /* this page only */ }
 }
 const KIDS = new Set();   // conversations whose helper fold is open, this page only
 // Folded sections (the person, 11040202d77c): kept in this browser.
@@ -1117,7 +1137,7 @@ let rowM = null;
 function closeRowMenu() { if (!rowM) return; rowM.nodes.forEach(n => n.remove()); for (const x of new Set([rowM.btn, ...document.querySelectorAll(".lr-more-b[data-open]")])) { x.setAttribute("aria-expanded", "false"); x.removeAttribute("data-open"); } document.removeEventListener("keydown", rowM.key, true); window.removeEventListener("scroll", rowM.scroll, true); rowM = null; }
 function rowMore(th, ctx) {
   const open = !!rowM && rowM.th === th;   // drawn from the open menu, so a poll's re-render of the row while it is open doesn't reset the button (churn walk, 390, 2026-11-21)
-  return h("button", { type: "button", class: "lr-more-b", "aria-haspopup": "true", "aria-expanded": open ? "true" : "false", "data-open": open ? "" : null, title: "Pin, mark important, move, archive", "aria-label": "Actions for this conversation",
+  return h("button", { type: "button", class: "lr-more-b", "aria-haspopup": "true", "aria-expanded": open ? "true" : "false", "data-open": open ? "" : null, title: lookA() ? "Pin, move, archive" : "Pin, mark important, move, archive", "aria-label": "Actions for this conversation",
     onclick: e => { e.preventDefault(); e.stopPropagation(); const b = e.target.closest(".lr-more-b"), was = rowM && rowM.btn === b; closeRowMenu(); if (!was) openRowMenu(b, th, ctx); } }, icon("more"));
 }
 // "New focus…" in both move lists (E201c, GAPS row 28): a newcomer has no focus to move a chat into, and both chat apps make a project from the move.
@@ -1208,7 +1228,7 @@ function openRowMenu(b, th, ctx) {
   const it = (label, ic, patch, tip) => h("button", { type: "button", class: "menu-i", role: "menuitem", title: tip || null, onclick: e => { e.stopPropagation(); closeRowMenu(); tryMeta(th, patch, ctx); } }, icon(ic), h("span", { class: "menu-i-t" }, label));
   const m = h("div", { class: "menu lr-menu", role: "menu", "aria-label": "Conversation actions" },
     it(pn ? "Unpin" : "Pin to the top", "pin", { pin: !pn }),
-    it(im ? "Not important" : "Mark important", "star", { important: !im }),
+    lookA() ? null : it(im ? "Not important" : "Mark important", "star", { important: !im }),
     h("div", { class: "menu-sep", role: "separator" }),
     it(fd ? "Needed again" : "Not needed", "check", { faded: !fd }, fd ? null : "Grey it in the list; back by itself when something new is for you"),
     it(ar ? "Unarchive" : "Archive", "archive", { archived: !ar }, ar ? null : "Out of the list until something new is for you"));
@@ -1263,7 +1283,7 @@ function titleMenu(c, n, d, off, ctx) {
   const own = full ? part(
     mine ? act("Rename", "edit", () => renameDialog(th), "Give it a name of your own. Only the dash shows it.") : null,
     mine ? act(pin ? "Unpin" : "Pin to the top", "pin", () => tryMeta(th, { pin: !pin }, ctx), pin ? "Back among the others" : "Keep it at the top of the list, whatever is on") : null,
-    mine ? act(im ? "Not important" : "Mark important", "star", () => tryMeta(th, { important: !im }, ctx), im ? "Take the important mark off" : "Keep it above the others in the list") : null) : [];
+    mine && !lookA() ? act(im ? "Not important" : "Mark important", "star", () => tryMeta(th, { important: !im }, ctx), im ? "Take the important mark off" : "Keep it above the others in the list") : null) : [];
   const more = full ? part(
     mine ? act(arch ? "Unarchive" : "Archive", "archive", () => { tryMeta(th, { archived: !arch }, ctx); if (!arch) go("comms"); }, arch ? "Back in the list" : "Out of the list until something new is for you") : null,
     // while it waits on the person, the Not needed above (topActs) is the one: two of that name in one menu would do different things
@@ -1900,7 +1920,7 @@ function fociGrid(ctx, settled) {
   const hs = S.foci.home_seen, canNew = !!(hs && hs.since), onlyNew = canNew && NEWONLY.on, shown = onlyNew ? fs.filter(f => !f.misc && cardNews(f)) : fs;
   if (!fs.length) return h("p", { class: "meta cm-foci-msg" }, "No focus yet. Agents make one when work has a goal; every conversation is in the list on the left.");
   if (FV.drawn !== view) { FV.drawn = view; store(FOCI_DRAWN_KEY, view); }   // so the next visit's grey stand-in has the same shape
-  return [workBar(S.foci.activity), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h" }, h("h2", { class: "sec-t" }, "Focuses"), h("span", { class: "sec-n" }, String(fs.filter(f => !f.misc).length)), fociNews(fs), canNew ? newOnlyPick(ctx) : null, fociPick(view, ctx), h("a", { href: href("flow") }, "Flow")),
+  return [workBar(S.foci.activity), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h" }, h("h2", { class: "sec-t" }, "Focuses"), h("span", { class: "sec-n" }, String(fs.filter(f => !f.misc).length)), fociNews(fs), canNew ? newOnlyPick(ctx) : null, fociPick(view, ctx)),
     onlyNew && !shown.length && !looseShown(true).length ? h("p", { class: "cm-foci-none", "data-key": "foci-none", role: "status" }, "Nothing new since you last looked, ", when(hs.since * 1e3, "t"), ".")
     : list ? h("div", { class: "cm-foci", "data-key": "foci", "data-view": "list", "data-new-only": onlyNew ? "" : null, style: room }, fociTold(ctx), fociList(shown, onlyNew))
       : h("div", { class: "cm-foci", "data-key": "foci", "data-new-only": onlyNew ? "" : null, style: room }, shown.map(f => focusCard(f, ctx, onlyNew)))];
@@ -2056,7 +2076,6 @@ function frame(ctx, c, pane) {
         // Keyed by conversation: another one is a new element, so it opens at its end. Wrapped so that swap doesn't move the composer, which would drop focus.
         h("div", { class: "cm-mw", "data-key": "mw" },
           h("div", { class: "cm-msgs", "data-key": "m:" + (c.arg || ""), "data-own": "", "data-sig": "own", role: "log", "aria-live": "off", "aria-label": "Messages", tabindex: "0" }),
-          h("div", { class: "sc-layer", "data-key": "sc", "data-own": "", "data-sig": "sc" }),   // side chats' marks over the messages (ui/sidechat.js)
           h("div", { class: "ink-over", "data-key": "ink", "data-own": "", "data-sig": "ink", "aria-hidden": "true" }),   // ink on the messages (ink/over.js)
           c.thread && INK.pen && can("post") ? penStrip(c.thread) : null),
         c.thread && app() && !(post && c.thread) ? strip(c.thread) : null,

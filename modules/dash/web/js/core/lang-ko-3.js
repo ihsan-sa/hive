@@ -107,7 +107,6 @@ export default {
   "In the last day": "최근 하루",
   "No agent has been on this in the last day.": "최근 하루 동안 이 작업을 맡은 에이전트가 없습니다.",
   "New conversation": "새 대화",
-  "This focus in Flow": "플로에서 이 포커스 보기",
   "Conversations not filed under a focus.": "포커스에 속하지 않은 대화입니다.",
   "Try now": "지금 시도",
   "Needs you": "확인 필요",

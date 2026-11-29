@@ -11,7 +11,7 @@ import { DEFAULT_NAME, brandLogo, brandName } from "../core/brand.js";
 import { form } from "../templates.js";
 import { LANGS, chooseLang, getLang } from "../core/lang.js";
 import { THEMES, getTheme, setTheme } from "../core/theme.js";
-import { lookA } from "../ui/looka.js";
+import { lookA, SUBS, getSub, setSub } from "../ui/looka.js";
 import { pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
@@ -120,7 +120,7 @@ function versionBlocks(ctx, save) {
     block({ title: "Look for new releases", sub: "How often this Hive looks. It installs what it finds if Update by itself is on.",
       actions: h("select", { class: "input", value: every, "aria-label": "Look for new releases", title: "Look for new releases", onchange: e => { const was = U.update_every_s, v = +e.target.value; U.update_every_s = v; save({ update_every_s: v }, () => { U.update_every_s = was; }); } },
         opts.map(([v, label]) => h("option", { value: v }, label))) }),
-    block({ title: "How often to update", sub: "Every release installs each one as soon as it's out. About once a day waits until a release has been out for 12 hours and installs at most one a day. Update now always takes the newest.",
+    block({ title: "How often to update", sub: "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.",
       actions: h("select", { class: "input", value: U.update_pace, "aria-label": "How often to update", title: "How often to update", onchange: e => { const was = U.update_pace, v = e.target.value; U.update_pace = v; save({ update_pace: v }, () => { U.update_pace = was; }); } },
         [["every", "Every release"], ["daily", "About once a day"]].map(([v, label]) => h("option", { value: v }, label))) }),
   ];
@@ -139,11 +139,11 @@ const check = (label, on, onChange, hint) => h("label", { class: "check" }, h("i
 function viewSection(ctx) {
   const on = simpleOn();
   return section({ title: "This device", note: "this browser only", level: 1 },
-    blocks(block({ title: "Simple view", key: "simple", sub: on ? "On: you see a chat, and your Hive talks to you in plain words." : "Off: you see every tab, and what the agents say to each other. Turn it on for just a chat and what's been made, with agents told to use plain words.",
+    blocks(block({ title: "Simple view", key: "simple", sub: on ? "On: you see a chat, and your Hive talks to you in plain words." : "Off: every tab, and what the agents say to each other.",
       actions: button(on ? "Show everything" : "Turn on simple view", () => { setSimple(!on); ctx.update(); }, { size: "s" }) }),
-    block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer." : "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.",
+    block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself." : "Off: live dots, Map rings and loading shimmer move.",
       actions: button(stillOn() ? "Let things move" : "Stop all motion", () => { setStill(!stillOn()); ctx.update(); }, { size: "s" }) }),
-    lookA() ? themeBlock(ctx) : null, lookA() ? lookBlock() : null, langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
+    lookA() ? themeBlock(ctx) : null, lookA() ? lookBlock(ctx) : null, langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
 }
 // Voice calls and memos: where they stand on this install (dash.py voice_view, projects/everyday/VOICE.md V1). The build runs in the
 // background after install, so this says Setting up, Didn't finish (with Try again) or Not on this install (with why) instead of a Call
@@ -183,7 +183,7 @@ function voiceBlock(ctx) {
   if (V.failed) { state = "Unknown"; sub = `Couldn't read whether voice calls are set up: ${V.failed}.`; actions = button("Try again", () => loadVoice(ctx), { size: "s" }); }
   else if (V.state === "ready") {
     state = "Ready";
-    sub = V.memos ? "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it."
+    sub = V.memos ? "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it."
       : `Voice call is in the + menu of any chat. Voice memos aren't ready yet${V.ffmpeg ? "" : ": they need ffmpeg installed on the machine"}.`;
   } else if (V.state === "building") {
     state = "Setting up";
@@ -212,10 +212,13 @@ function themeBlock(ctx) {
   return block({ title: "Theme", key: "theme", sub: "Auto follows this device's light or dark setting.",
     actions: THEMES.map(([t, name]) => button(name, () => { setTheme(t); ctx.update(); }, { size: "s", ...(t === cur ? { kind: "primary" } : {}) })) });
 }
-function lookBlock() {
-  const q = new URLSearchParams(location.search); q.set("look", "off");
+// Look A's sub-looks (ui/looka.js SUBS, css/look-a-sub.css), each saying in its hover what it changes, and the way back to the classic look.
+function lookBlock(ctx) {
+  const q = new URLSearchParams(location.search); q.set("look", "off"); q.delete("sub");
+  const cur = getSub();
   return block({ title: "Look", key: "look", sub: "This device keeps whichever look you pick.",
-    actions: button("Classic look", null, { size: "s", href: "?" + q + location.hash }) });
+    actions: [...SUBS.map(([k, name, tip]) => button(name, () => { setSub(k); ctx.update(); }, { size: "s", title: tip, ...(k === cur ? { kind: "primary" } : {}) })),
+      button("Classic look", null, { size: "s", kind: "quiet", href: "?" + q + location.hash })] });
 }
 function langBlock() {
   const cur = getLang();
@@ -226,7 +229,7 @@ function langBlock() {
 function keysBlock(ctx) {
   const on = oneKeyOn(), label = "One-key shortcuts";
   return block({ title: label, key: "onekey",
-    sub: on ? "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page." : "Off: ?, F and / type nothing special. Shortcuts with Ctrl or ⌘ still work.",
+    sub: on ? "On: ? lists the shortcuts, F goes full screen, / searches Knowledge." : "Off: ?, F and / type nothing special. Shortcuts with Ctrl or ⌘ still work.",
     actions: [savedMark(label), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": label, checked: on,
       onchange: (e, n) => { setOneKey(n.checked); flash(label, ctx.update); ctx.update(); } })] });
 }
@@ -235,7 +238,7 @@ function signBlock(ctx) {
   if (F.signFp === undefined) { F.signFp = null; deviceFingerprint().then(fp => { F.signFp = fp || ""; ctx.update(); }); }
   if (F.signFp === null) return null;
   return block({ title: "Signing your messages", key: "signing",
-    sub: F.signFp ? `This browser signs what you send with a key only it holds, so an agent can't simply write a message in your name. Its fingerprint is ${F.signFp}. It counts once root has pinned it.` : "This browser can't sign messages, so what you send from it goes unsigned.",
+    sub: F.signFp ? `Signs what you send with a key only this browser holds, so an agent can't write in your name. Fingerprint ${F.signFp}; it counts once root pins it.` : "This browser can't sign messages, so what you send from it goes unsigned.",
     actions: F.signFp ? copyButton(F.signFp) : null });
 }
 // Phone alerts: the server sends one line through ntfy.sh when a post to you goes unread, so it works with this page closed. Off until switched on here.
@@ -256,7 +259,7 @@ function phoneBlock(ctx) {
   const sub = P.on && P.preview ? "On, with the first line of each reply. It shows on your phone's lock screen and passes through ntfy.sh, a public service. Anyone who learns the topic below can read those lines, so keep it to yourself."   // E208
     : P.on
     ? `On. When something is waiting for you and you haven't seen it, your Hive sends one line to ntfy.sh${P.line ? `: "${P.line}"` : ""}. That is all it sends: no names, no words from your agents${P.link ? ", and a link back to this address" : ""}. Anyone who learns the topic below can read those lines, so keep it to yourself.`
-    : `Off. Turn it on to get a line on your phone when your Hive asks you something or finishes a job, even with this page closed. It uses ntfy.sh, a free public service with no account: your Hive sends it one line${P.line ? ` ("${P.line}")` : ""} and nothing else.`;
+    : "Off: turn on for one line on your phone when your Hive asks something or finishes a job. Sent through ntfy.sh, a free public service.";
   return block({ title: "Phone alerts", key: "phone", sub,
     actions: [button(P.on ? "Turn off" : "Turn on phone alerts", () => phoneDo(ctx, P.on ? "off" : "on", P.on ? "Off." : "On."), { size: "s" }),
       P.on ? button("Send a test", () => phoneDo(ctx, "test"), { size: "s" }) : null] },
@@ -285,8 +288,8 @@ function phoneLinkBlock() {
     sub: "Your phone can't open this Hive yet: only this computer can. It needs an address the phone can reach, either a name on the internet set up under Access from outside, or this computer on your tailnet (Tailscale).",
     actions: S.app.route === "local" && S.app.outside ? h("a", { class: "btn", "data-size": "s", href: href("settings", "access-from-outside"), "data-key": "phone-link-go" }, "Access from outside") : null });
   return block({ title: "Open on your phone", key: "phone-link",
-    sub: L.via === "outside" ? "Point your phone's camera at the code. It opens your Hive at its internet address, where you sign in as set up under Access from outside."
-      : "Point your phone's camera at the code. This address works only on your tailnet: the phone needs the Tailscale app signed in, and to be one of the devices let in." },
+    sub: L.via === "outside" ? "Scan the code with your phone's camera to open your Hive at its internet address."
+      : "Scan the code with your phone's camera. It opens only with the Tailscale app signed in on the phone." },
     h("div", { class: "qr-box" }, qrSvg(L.qr, "QR code"), h("p", null, h("code", { "data-key": "phone-link-url" }, L.url), " ", copyButton(L.url))));
 }
 // Add to home screen (E56c): how to put the Hive on a phone's home screen, so it opens full screen like an app. Hidden once it is running
@@ -308,7 +311,7 @@ function notifyBlock(ctx) {
   return block({ title: "Notifications", key: "notify",
     sub: blocked ? "Your browser is blocking notifications for this page. Allow them in the browser's site settings, then come back here."
       : on ? "On: this browser shows a notification when your Hive asks you something or finishes a job, while this page isn't in front."
-      : "Off. Turn them on and your browser asks once; then you hear about questions and finished jobs without watching this page.",
+      : "Off: turn on to hear about questions and finished jobs while this page is in the background.",
     actions: blocked ? null : [
       button(on ? "Turn off" : "Turn on notifications", async () => { await setNotify(!on); ctx.update(); }, { size: "s" }),
       on ? button("Send a test", () => notifyTest().catch(() => {}), { size: "s" }) : null] });
@@ -387,13 +390,13 @@ function projectsBlock(ctx) {
     } catch (e) { say("projects", `${f.name} wasn't brought in: ${e.message}`, "bad"); }
     ctx.update();
   };
-  return block({ title: "Projects", key: "projects", sub: "Move a project to another Hive, with its history. Export saves one as a zip on this device; Bring in adds one from such a zip." },
+  return block({ title: "Projects", key: "projects", sub: "Move a project and its history to another Hive, as a zip." },
     h("div", { class: "frow" },
       h("select", { class: "input", "aria-label": "Project to export", title: "Project to export", value: PM.pick, disabled: !names.length || busy, onchange: (e, n) => { PM.pick = n.value; } },
         names.length ? names.map(n => h("option", { value: n }, n)) : h("option", { value: "" }, S.projects === "loading" ? "Reading…" : Array.isArray(S.projects) ? "No projects yet" : "Couldn't read the projects")),
       button("Export", out, { size: "s", icon: "download", disabled: !names.length, busy, title: "Export the project as a zip" })),
     h("div", { class: "frow" },
-      input({ type: "text", maxlength: 64, placeholder: "its name here (optional)", "aria-label": "Name for the project brought in", value: PM.as, oninput: (e, n) => { PM.as = n.value; } }),
+      input({ type: "text", maxlength: 64, placeholder: "Name (optional)", "aria-label": "Name for the project brought in", value: PM.as, oninput: (e, n) => { PM.as = n.value; } }),
       h("input", { type: "file", accept: ".zip,application/zip", hidden: true, class: "proj-pick", onchange: (e, n) => { bring(n.files[0]); n.value = ""; } }),
       button("Bring in a project…", (e, n) => n.parentNode.querySelector(".proj-pick").click(), { size: "s", busy, title: "Bring in a project from a zip" })),
     msg("projects"),
@@ -546,9 +549,9 @@ function hiveSection(ctx) {
     F.cfg.default_model ? [h("h3", { class: "set-sub", "data-key": "model-h" }, "Model"), modelPart(ctx.update, F.cfg.default_model)] : null,
     blocks(brand[0], brand[1],
       versionBlocks(ctx, save),
-      block({ title: "Update by itself", sub: F.up && F.up.installed ? "Installs new releases as often as you chose above. Keeps your settings and goes back if it fails. When it's off, this Hive still looks and says so above, and you choose when to update." : "Installs each new release. Keeps your settings and goes back if it fails.",
+      block({ title: "Update by itself", sub: F.up && F.up.installed ? "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out." : "Installs each new release. Keeps your settings and goes back if it fails.",
         actions: toggle("Update by itself", E.au, v => { E.au = v; save({ auto_update: v }, () => { E.au = !v; }, "Update by itself"); }) }),
-      block({ title: "Budget per run", sub: E.bud === "" ? "Empty means no cap. A cap stops a run that reaches it (counted at API prices) and says so in its thread. Applies from each run's next start." : `Each run stops at $${E.bud}, counted at API prices, and says so in its thread. Applies from each run's next start. Empty removes the cap.`,
+      block({ title: "Budget per run", sub: E.bud === "" ? "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread." : `Each run stops at $${E.bud}, counted at API prices, and says so in its thread. Applies from each run's next start. Empty removes the cap.`,
         actions: [savedMark("Budget per run"), input({ type: "number", min: 0, step: "any", placeholder: "no cap", "aria-label": "Budget per run in dollars", value: E.bud, ...invalid("err-bud", F.bad.bud), oninput: (e, n) => { E.bud = n.value; F.badIn.bud = n.validity.badInput; }, onchange: saveBud, onfocusout: saveBud })] },
         fieldErr("err-bud", F.bad.bud), keptNote("bud")),
       block({ title: "Daily cap", sub: spent + (E.day === "" ? "Empty means no cap. A cap holds new agents from starting once a day's spend reaches it; running ones finish." : `No new agents start once a day's spend reaches $${E.day}; running ones finish. Empty removes the cap.`),
@@ -777,7 +780,7 @@ function connectorsSection(ctx) {
         msg("conn-" + x.name)));
   };
   const body = () => !C.installed
-    ? block({ title: "Connect other apps", sub: "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.",
+    ? block({ title: "Connect other apps", sub: "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.",
         actions: button("Add", () => bundle("add"), { size: "s", kind: "primary", busy: F.busy.reach }) },
         h("p", { class: "muted mod-none" }, "A module's code runs with the same rights as your agents, so only add ones you trust."))
     : [h("ul", { class: "list conn-list" }, C.rows.map(row)),

@@ -76,7 +76,7 @@ When setup is finished, the app offers a short guided tour. It says what to clic
 
 ![The first step of the tour, in a small window over the Chat page](https://hivelab.ca/img/guide/tour.png)
 
-The top bar has **Chat, Knowledge, Agents** and **Usage**, with **Settings** as the sliders icon at the right and a **More** menu (**Flow** is in the Agents row). A **Start** tab comes first until setup is finished. Some tabs have a row of pages under the bar (see [Pages inside a tab](#pages-inside-a-tab)). Press **Ctrl+K** anywhere for the quick switcher, a box that finds a conversation, an agent or a page and goes there, and press **?** for the list of keyboard shortcuts. On a phone the tabs are in a bar at the bottom. On the right it shows how many agents are working and how much of the week is used, and it has the colour theme and full-screen buttons.
+The top bar has **Chat, Knowledge, Agents** and **Usage**, with **Settings** as the sliders icon at the right and a **More** menu. A **Start** tab comes first until setup is finished. Some tabs have a row of pages under the bar (see [Pages inside a tab](#pages-inside-a-tab)). Press **Ctrl+K** anywhere for the quick switcher, a box that finds a conversation, an agent or a page and goes there, and press **?** for the list of keyboard shortcuts. On a phone the tabs are in a bar at the bottom. On the right it shows how many agents are working and how much of the week is used, and it has the colour theme and full-screen buttons.
 
 If the Hive has stopped starting agents, a band under the bar says why and where to look. Every band and note at the top has a × (or its own **Later**): once put away it stays away until what it says changes. A note leaves by itself after six hours. "Can't reach your Hive" has no ×; it goes when the connection is back.
 
@@ -215,19 +215,19 @@ Settings shows one section at a time. The list on the left has **The hive, Accou
 
 ### Pages inside a tab
 
-Some tabs have a row of pages under the top bar. Chat has none: its pages are the links at the foot of its list, and a focus's page opens from its row or card on the home. **Flow** is in the Agents row.
+Some tabs have a row of pages under the top bar. Chat has none: its pages are the links at the foot of its list, and a focus's page opens from its row or card on the home.
 
 - **Agents > Now:** who is working and what on.
 - **Agents > All agents:** every agent that has run. Search, filter and sort.
 - **Agents > Timeline:** one row per conversation and one bar per agent session. Zoom with Ctrl+scroll and drag sideways.
-- **Agents > Map:** a live map of who is talking to whom. Layouts: Bands, Web, Orbit, and Lineage (threads down the left, agents in columns by hand-off generation, arrows from parent to child). In the free layouts, drag a node to move it, drag empty space or use the wheel to pan, Ctrl + wheel (or pinch) to zoom, and **Fit** to see it all again. **Replay** plays it back.
+- **Agents > Lineage** (called Map before): who started whom, as the one graph. Threads run down the left, agents sit in columns by hand-off generation, and arrows run from parent to child. Drag a node to move it, drag empty space or use the wheel to pan, Ctrl + wheel (or pinch) to zoom, and **Fit** to see it all again. **Replay** plays it back.
 - **Agents > History:** every event in order, with filters. Use it to see exactly what happened.
 - **Usage > This machine:** how busy the computer is, and the big work agents are running on it.
 - **Usage > Rootwarden:** what the machine's admin helper was asked, and what it answered.
 - **Yours:** every exchange you had, newest first. Open it from **Yours** at the foot of the Chat list.
 - **Inbox:** every message an agent addressed to you, newest first, with **Mark all read**. Open it from **Inbox** at the foot of the Chat list.
 - **Files:** the files and links from your conversations, at the foot of the Chat list.
-- **Flow,** in the Agents row: the same work as a live timeline, one lane per project over the last hours (zoom from 2 hours to a day): each bar is one agent's run, a diamond where one agent handed off to another, a tick where a result or an ask landed, a green line at now with what comes next on each project after it. A lane opens its project's card beside the chart (what it did today, what comes next, what it needs from you); a bar opens the agent. Nothing moves when nothing happened, so a quiet hive looks quiet.
+- **Flow,** no longer in the Agents row (find it with Ctrl+K): the same work as a live timeline, one lane per project over the last hours (zoom from 2 hours to a day): each bar is one agent's run, a diamond where one agent handed off to another, a tick where a result or an ask landed, a green line at now with what comes next on each project after it. A lane opens its project's card beside the chart (what it did today, what comes next, what it needs from you); a bar opens the agent. Nothing moves when nothing happened, so a quiet hive looks quiet.
 
   ![Flow: a lane per project, bars for runs, a diamond at each hand-off, the now line and what comes next](https://hivelab.ca/img/guide/flow.png)
 

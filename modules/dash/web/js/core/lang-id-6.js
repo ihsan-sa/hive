@@ -10,7 +10,7 @@ export default {
   "It goes in by itself once it has been out for 12 hours, at most one a day.": "Rilis dipasang sendiri setelah terbit selama 12 jam, paling banyak satu per hari.",
   "This is the newest.": "Ini yang terbaru.",
   "Last try:": "Percobaan terakhir:",
-  "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer.": "Aktif: tidak ada yang bergerak sendiri, termasuk titik langsung, cincin Peta, dan kilau pemuatan.",
+  "On: nothing moves by itself.": "Nyala: tak ada yang bergerak sendiri.",
   "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
     "Hive Anda berada di folder akun Anda sendiri, jadi ia tidak memulai build suara berukuran beberapa GB di sana secara otomatis. Minta agen untuk menyiapkan panggilan suara jika Anda menginginkannya.",
   "voice calls need Linux.": "panggilan suara memerlukan Linux.",

@@ -195,8 +195,7 @@ export default {
   "Connectors": "Conectores",
   "other apps that can reach you, or that the agent can read": "outros apps que podem avisar você, ou que o agente pode ler",
   "Connect other apps": "Conectar outros apps",
-  "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.":
-    "Configure alertas no celular com ntfy, Gotify ou push da web, e deixe o agente ler um calendário, feeds ou o Home Assistant. Apps de chat de mão dupla, como Telegram ou e-mail, também vêm, mas precisam de uma conta separada antes de poderem ser ligados. Um único Adicionar traz todos; cada um fica desligado até você configurar.",
+  "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.": "Configure alertas no celular com ntfy, Gotify ou web push, e deixe os agentes lerem um calendário, feeds ou o Home Assistant. Apps de chat como o Telegram precisam antes de uma conta separada. Cada um fica desligado até você configurar.",
   "Adding the connectors…": "Adicionando os conectores…",
   "Removing the connectors…": "Removendo os conectores…",
   "Added the connectors. Each row below says what it still needs.": "Conectores adicionados. Cada linha abaixo diz o que ainda falta.",

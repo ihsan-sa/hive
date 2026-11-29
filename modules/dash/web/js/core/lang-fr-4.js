@@ -110,7 +110,6 @@ export default {
   "In the last day": "Dans le dernier jour",
   "No agent has been on this in the last day.": "Aucun agent n'a travaillé là-dessus dans le dernier jour.",
   "New conversation": "Nouvelle conversation",
-  "This focus in Flow": "Ce focus dans Flow",
   "Conversations not filed under a focus.": "Conversations qui ne sont dans aucun focus.",
   "Try now": "Essayer maintenant",
   "Needs you": "A besoin de toi",

@@ -39,7 +39,10 @@ function artAt(x, y) {
 // ---------- drawing ----------
 let cur = null;   // {th, sid, art, id, t, c, w, p, lasso, erase, pid, x0, y0, t0, moved, live, holdT, holdAt, snap, stylus}
 let stylusAt = 0;
-const unitPt = (art, e) => { const r = frameOf(art).getBoundingClientRect(), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? (e.pressure || .5) : .5]; };
+// the frame's place is read once a stroke, not on every point: each read made the browser lay the page out again (k3335). A
+// scroll, a resize or any change that redraws the ink (draw below) reads it afresh.
+const frameRect = art => { if (cur && cur.art === art) return cur.fr || (cur.fr = frameOf(art).getBoundingClientRect()); return frameOf(art).getBoundingClientRect(); };
+const unitPt = (art, e) => { const r = frameRect(art), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? (e.pressure || .5) : .5]; };
 const wants = e => e.pointerType === "pen" || (e.pointerType === "mouse" && K.TOOL.pen && e.button === 0);
 
 document.addEventListener("pointerdown", e => {
@@ -47,7 +50,7 @@ document.addEventListener("pointerdown", e => {
   if (!e.target.closest("#main .cm-msgs") || e.target.closest(NO_START)) return;
   const th = chatTh(), art = th && artAt(e.clientX, e.clientY); if (!art) return;
   if (e.pointerType === "pen" && !K.TOOL.pencil) K.setTool("pencil", true);
-  closeBubble();
+  closeBubble(); K.handMoved();   // redraws nobody asked for wait while the pen is on the chat (app.js schedule): one under a stroke stalled it
   e.preventDefault();   // no text selection, no focus change; a mouse click still follows a tap, a Pencil's is made on pointerup
   const sid = "m-" + art.dataset.key, t = K.TOOL.t;
   steady(art); follow(art);
@@ -62,7 +65,7 @@ document.addEventListener("pointerdown", e => {
 
 function move(e) {
   if (!cur || e.pointerId !== cur.pid) return;
-  e.preventDefault();
+  e.preventDefault(); K.handMoved();
   if (!cur.moved && Math.hypot(e.clientX - cur.x0, e.clientY - cur.y0) < 6) return;
   if (!cur.moved) { cur.moved = true; document.body.setAttribute("data-ink-drawing", ""); K.setInkOff(false); }   // a stroke brings hidden drawings back, a tap does not
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -132,48 +135,53 @@ addEventListener("touchmove", claim, { passive: false, capture: true });
 let LIVE = null;   // the stroke being drawn: an <svg> over its message
 function liveDraw() {
   const L = layerEl(); if (!L || !cur) return;
-  const r = place(cur.art, L); if (!r) return;
-  if (!LIVE || !LIVE.isConnected) {
+  const r = cur.pl || (cur.pl = place(cur.art, L)); if (!r) return;
+  const fresh = !LIVE || !LIVE.isConnected;
+  if (fresh) {
     const path = s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[cur.c] || K.PENS.ink}` });
     LIVE = s("svg", { class: "ink-mark ink-live", "aria-hidden": "true" }, path);
     L.append(LIVE);
   }
-  LIVE.setAttribute("viewBox", `0 0 ${W} ${r.H}`);
-  Object.assign(LIVE.style, r.css);
+  if (fresh || LIVE._r !== r) { LIVE.setAttribute("viewBox", `0 0 ${W} ${r.H}`); Object.assign(LIVE.style, r.css); LIVE._r = r; }
   LIVE.firstChild.setAttribute("d", outline(cur));
 }
 /** Where message art's frame (snap.js frameOf) sits in the layer: {css, H (its height in units), k (px per unit), ar (its rect)}. */
 function place(art, L) {
-  const ar = frameOf(art).getBoundingClientRect(), lr = L.getBoundingClientRect(); if (!ar.width) return null;
+  const ar = frameRect(art), lr = L.getBoundingClientRect(); if (!ar.width) return null;
   const k = ar.width / W, z = Math.round(Math.max(1, Math.min(3, .85 / k)) * 100) / 100;
   return { k, z, H: Math.max(1, Math.round(ar.height / k)), ar, css: { left: ar.left - lr.left + "px", top: ar.top - lr.top + "px", width: ar.width + "px", height: ar.height + "px" } };
 }
 
 const MARKS = new Map();   // sid -> {svg, sig}
-let raf = 0;
-export function paint() { if (!raf) raf = requestAnimationFrame(draw); }
+let raf = 0, full = false;
+/** Redraw the ink on the next frame. onlyScroll: nothing changed but where the view is (see draw). */
+export function paint(onlyScroll) { if (!onlyScroll) full = true; if (!raf) raf = requestAnimationFrame(draw); }
 function draw() {
-  raf = 0;
+  raf = 0; const all = full; full = false;
+  if (cur) cur.fr = cur.pl = null;
   const L = layerEl(), b = box(); if (!L || !b) return;
   const th = chatTh();
   if (!th) { if (L.firstChild) L.replaceChildren(); MARKS.clear(); return; }
   const mw = L.parentElement.getBoundingClientRect(), br = b.getBoundingClientRect();
   Object.assign(L.style, { left: br.left - mw.left + "px", top: br.top - mw.top + "px", width: b.clientWidth + "px", height: br.height + "px" });
   const f = K.fold(th), sids = [...K.sheetIds(th)].filter(k => k.startsWith("m-"));
-  const keep = new Set(), pj = JSON.stringify(K.pend(th).sheets), hid = sid => [...K.hidden(th, sid)].join();
+  const keep = new Set(), hid = sid => [...K.hidden(th, sid)].join();
   for (const sid of sids) {
     const art = artOf(sid.slice(2)); if (!art) continue;
-    const r = place(art, art), was = MARKS.get(sid);
-    if (!r) continue;
+    const was = MARKS.get(sid), on = was && was.svg.parentNode === art;
+    // a scroll moves the ink already in its message with it: only ink coming near the view is put in (k3335: every scroll
+    // frame read every message's place and compared all the unsent ink, and an iPad dropped frames)
+    if (on && !all) { keep.add(sid); continue; }
     // near the view by the whole message, not its text: ink beside its pictures lies below the text, and it vanished
     // whenever the text was scrolled off (person, thread 11261907a87c)
-    if (!(was && was.svg.parentNode === art)) { const a = art.getBoundingClientRect(); if (a.bottom < br.top - 300 || a.top > br.bottom + 300) continue; }
+    if (!on) { const a = art.getBoundingClientRect(); if (a.bottom < br.top - 300 || a.top > br.bottom + 300) continue; }
+    const r = place(art, art); if (!r) continue;
     steady(art); seen(art); if (!(cur && cur.art === art)) follow(art);
-    const sig = [th, f.n, f.last, pj.length, pj.includes(sid) ? pj : "", Math.round(r.ar.width), r.H, hid(sid), K.ownStrokes(th, sid).length].join("|");
+    const sig = [th, f.n, f.last, K.pendVer(th, sid), Math.round(r.ar.width), r.H, hid(sid)].join("|");
     let m = MARKS.get(sid);
     if (!m || m.sig !== sig || m.svg.parentNode !== art) {
       const svg = inkLayerSvg(th, sid, r.H, { find: w => findIn(art, w, W / r.ar.width), play: true, z: r.z });
-      svg.classList.add("ink-mark"); svg.dataset.sid = sid;
+      svg.classList.add("ink-mark"); svg.dataset.sid = sid; svg.setAttribute("data-ext", "");
       // inside its message, placed against the message: it scrolls with the page itself, so it can't trail behind a fast scroll
       // (it was a layer over the list, moved on each scroll event, and on an iPad it lagged; person, thread 112515205dbf)
       if (m && m.svg.parentNode === art) m.svg.replaceWith(svg); else { if (m) m.svg.remove(); art.append(svg); }
@@ -286,8 +294,8 @@ function seen(el) {
 let MOB = null;
 const MO = typeof MutationObserver !== "undefined" ? new MutationObserver(() => { for (const m of MARKS.values()) if (!m.svg.isConnected) { paint(); break; } }) : null;
 function watch(b) { if (MO && MOB !== b) { MO.disconnect(); MOB = b; MO.observe(b, { childList: true, subtree: true }); } }
-addEventListener("scroll", e => { if (e.target === document || (e.target.closest && e.target.closest("#main"))) paint(); }, { capture: true, passive: true });
-addEventListener("resize", () => paint());
+addEventListener("scroll", e => { if (e.target === document || (e.target.closest && e.target.closest("#main"))) { if (cur) cur.fr = cur.pl = null; paint(true); } }, { capture: true, passive: true });
+addEventListener("resize", () => { if (cur) cur.fr = cur.pl = null; paint(); });
 addEventListener("ink:change", () => { if (!K.writePage()) paint(); });
 addEventListener("hashchange", () => { closeBubble(); paint(); });
 /** After the chat view renders (comms.js frame). */

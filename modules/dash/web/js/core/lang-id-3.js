@@ -105,7 +105,6 @@ export default {
   "In the last day": "Dalam sehari terakhir",
   "No agent has been on this in the last day.": "Tidak ada agen yang mengerjakan ini dalam sehari terakhir.",
   "New conversation": "Percakapan baru",
-  "This focus in Flow": "Fokus ini di Alur",
   "Conversations not filed under a focus.": "Percakapan yang tidak diarsipkan di fokus mana pun.",
   "Try now": "Coba sekarang",
   "Needs you": "Butuh Anda",

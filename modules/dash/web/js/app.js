@@ -28,7 +28,7 @@ const top = document.getElementById("top"), main = document.getElementById("main
 // Look A: the sidebar every page but Chat's own shares (ui/looka.js); empty in the old look. css/look-a.css places it and hides the top bar.
 const laside = main.parentNode.insertBefore(Object.assign(document.createElement("div"), { id: "laside" }), main);
 const mnav = document.body.appendChild(Object.assign(document.createElement("div"), { id: "mnav" }));   // phone bottom bar (css/phone.css hides it on wider screens)
-new ResizeObserver(() => { if (top.offsetHeight) document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px"); }).observe(top);   // phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
+new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px")).observe(top);   // follows the bar down to 0 when a look hides it; phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
 const scrolls = {};
 // Where an empty address lands: the chat in the app, Now on the developer route.
 const home = () => byId.get(S.app.app ? "comms" : "now");

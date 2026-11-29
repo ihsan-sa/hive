@@ -97,7 +97,6 @@ export default {
   "Progress": "Progreso",
   "Agents": "Agentes",
   "Timeline": "Cronología",
-  "Map": "Mapa",
   "History": "Historial",
   "This machine": "Esta máquina",
   "Keyboard shortcuts": "Atajos de teclado",
@@ -135,7 +134,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "qué puede empezar trabajo nuevo, y hasta cuándo",
-  "Every focus, thread and timer sits in a tier. Pause a tier and nothing new in it starts; what is already running finishes. A pause with an end lifts by itself. To move several, tick them, or drag a row onto another tier.": "Cada enfoque, conversación y temporizador está en un nivel. Pausa un nivel y nada nuevo empieza en él; lo que ya está en marcha termina. Una pausa con fin se levanta sola. Para mover varios, márcalos o arrastra una fila a otro nivel.",
+  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "Pausa un nivel y no empieza nada nuevo en él; lo que está en marcha termina. Marca filas o arrastra una para moverla.",
   "Runs until your accounts reach their own limits.": "Funciona hasta que tus cuentas llegan a sus propios límites.",
   "Stop point, name and more": "Punto de parada, nombre y más",
   "Make default": "Hacer predeterminado",
@@ -178,7 +177,7 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "quién decide qué pueden hacer los agentes, y qué los obliga a cumplirlo; los cambios se guardan al hacerlos",
-  "Agents run in a sandbox on this machine. This sets who decides when one needs a step outside it, like installing something or changing a file elsewhere on this computer.": "Los agentes se ejecutan en un entorno aislado en esta máquina. Esto fija quién decide cuando uno necesita un paso fuera de él, como instalar algo o cambiar un archivo en otra parte de esta computadora.",
+  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "Los agentes corren en un entorno aislado. Esto fija quién decide cuando uno necesita un paso fuera de él.",
   "1. Ask me first": "1. Pregúntame primero",
   "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "Los agentes trabajan solos dentro del entorno aislado. Un paso que tenga que salir de él te llega a ti y espera tu respuesta.",
   "2. A warden decides": "2. Decide un guardián",
@@ -187,10 +186,10 @@ export default {
   "A warden settles it without you, and you're told what happened afterwards.": "Un guardián lo resuelve sin ti, y después se te cuenta qué pasó.",
   "At every level, these stay your call:": "En todos los niveles, esto sigue siendo decisión tuya:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "gastar dinero, credenciales, abrir esta máquina a la red, cualquier cosa enviada fuera de esta máquina con tus cuentas o claves (git push, gh, publicar, correo, mensajes), publicar datos privados, borrar repositorios, commits o historial.",
-  "When a step comes to you, you answer in the conversation with approve step and the step's code. The code isn't a password and doesn't say what the step does, so read the step first. It ties your answer to that exact script, only you can give it, and it works once.": "Cuando te llega un paso, respondes en la conversación con approve step y el código del paso. El código no es una contraseña y no dice qué hace el paso, así que lee el paso primero. Une tu respuesta a ese script exacto, solo tú puedes darla y sirve una vez.",
+  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "Para aprobar un paso, responde en su conversación con approve step y el código del paso. Lee el paso antes: el código vale una vez, para ese script exacto.",
   "Sandbox": "Entorno aislado",
   "The sandbox works on this machine.": "El entorno aislado funciona en esta máquina.",
-  "Each agent runs shut in. It can't reach this machine's services or your private network, and your other logins, ~/.ssh and the rest of your home aren't there. One thing it can read: the sign-in of the login it runs on.": "Cada agente se ejecuta encerrado. No puede llegar a los servicios de esta máquina ni a tu red privada, y tus otras cuentas, ~/.ssh y el resto de tu carpeta personal no están ahí. Una cosa sí puede leer: el inicio de sesión de la cuenta con la que se ejecuta.",
+  "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "Cada agente corre aislado: sin servicios de la máquina, red privada, otras cuentas ni ~/.ssh. Solo lee el inicio de sesión de su propia cuenta.",
   "Run without the sandbox": "Ejecutar sin entorno aislado",
   "How much power the Hive has": "Cuánto poder tiene el Hive",
 
@@ -246,11 +245,11 @@ export default {
   "Look for new releases": "Buscar versiones nuevas",
   "How often this Hive looks. It installs what it finds if Update by itself is on.": "Cada cuánto busca este Hive. Instala lo que encuentra si Actualizar solo está activado.",
   "How often to update": "Cada cuánto actualizar",
-  "Every release installs each one as soon as it's out. About once a day waits until a release has been out for 12 hours and installs at most one a day. Update now always takes the newest.": "Cada versión instala cada una en cuanto sale. Más o menos una vez al día espera a que una versión lleve 12 horas publicada e instala como mucho una al día. Actualizar ahora siempre toma la más nueva.",
+  "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "Cada versión instala cada una al salir. Más o menos una vez al día instala como mucho una al día, 12 horas después de salir.",
   "Update by itself": "Actualizar solo",
-  "Installs new releases as often as you chose above. Keeps your settings and goes back if it fails. When it's off, this Hive still looks and says so above, and you choose when to update.": "Instala las versiones nuevas con la frecuencia que elegiste arriba. Conserva tus ajustes y vuelve atrás si falla. Si está desactivado, este Hive sigue buscando y lo dice arriba, y tú eliges cuándo actualizar.",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "Instala versiones nuevas tan a menudo como elegiste arriba, conserva tus ajustes y vuelve atrás si una falla. Desactivado: solo avisa de que hay una versión.",
   "Budget per run": "Presupuesto por ejecución",
-  "Empty means no cap. A cap stops a run that reaches it (counted at API prices) and says so in its thread. Applies from each run's next start.": "Vacío significa sin tope. Un tope para la ejecución que lo alcanza (contado a precios de la API) y lo dice en su conversación. Se aplica desde el próximo inicio de cada ejecución.",
+  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "Vacío significa sin límite. Una ejecución que llega al límite (a precios de API) se detiene y lo dice en su hilo.",
   "Daily cap": "Tope diario",
   "Which model new agents use": "Qué modelo usan los agentes nuevos",
   "Hive name": "Nombre del Hive",

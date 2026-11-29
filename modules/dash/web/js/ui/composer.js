@@ -343,7 +343,9 @@ function inkUndoChip(th) {
       window.dispatchEvent(new CustomEvent("ink:change", { detail: { th } })); refresh();
     } }, "Undo"));
 }
-addEventListener("ink:change", e => { const th = e.detail && e.detail.th; if (!writePage() && (CP.update || CP.side) && document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || ""))}"]`)) refresh(); });
+// The box shows the ink waiting to go a moment after the pen lifts, once for a run of strokes: a render at each pen-up held up the next stroke.
+let inkT = 0;
+addEventListener("ink:change", e => { const th = e.detail && e.detail.th; if (!writePage() && (CP.update || CP.side) && document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || ""))}"]`)) { clearTimeout(inkT); inkT = setTimeout(refresh, 180); } });
 // Send work on a writing space (ink/sheet.js).
 addEventListener("ink:send", e => {
   const { th } = e.detail || {}; if (!th) return;

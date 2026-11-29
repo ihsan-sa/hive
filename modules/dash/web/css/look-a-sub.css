@@ -1,0 +1,33 @@
+/* Look A's sub-looks (the person, 112814589459: "you can make several sub looks live and i can test them"). Each is a set of overrides on
+   look A, picked in Settings › This device › Look and kept in this browser (js/ui/looka.js sets html[data-sub]). Standard has no rules.
+   Removing this file and the picker takes them out whole. */
+
+/* Compact: more rows on a screen. One type step down, shorter rows and controls, less space between blocks. Wide screens only: on a phone
+   the controls keep their 40px touch size. */
+@media (min-width:701px){
+  html[data-look=a][data-sub=compact]{--fs-micro:10px;--fs-meta:11px;--fs-small:12px;--fs-body:13px;--fs-read:14px;--fs-title:14px;--fs-lead:15px;
+    --fs-head:18px;--fs-figure:22px;--lh:1.4;--lh-read:1.5;--row:30px;--row-tight:26px;--ctl:28px;--ctl-s:24px;--ctl-l:34px;
+    --s4:12px;--s5:16px;--s6:20px;--s7:24px;--s8:32px;--gutter:20px}
+  html[data-look=a][data-sub=compact] .lr-in{padding-top:4px;padding-bottom:4px}
+  html[data-look=a][data-sub=compact] .la-row{min-height:28px}
+}
+
+/* Mono: every figure, time and count in the fixed-width font with even digits, so columns of numbers line up and change without the text
+   jumping; small corners. */
+html[data-look=a][data-sub=mono]{--r-s:2px;--r-m:3px;--r-l:4px;--r-xl:6px}
+html[data-look=a][data-sub=mono] body{font-variant-numeric:tabular-nums}
+html[data-look=a][data-sub=mono] :is(.meta,.stat-v,.stat-w,.stat-n,.la-n,.la-use,.la-pill,time,td,.badge,.chip,.tag,.lr-in>.meta,kbd){font-family:var(--mono);letter-spacing:0}
+html[data-look=a][data-sub=mono] :is(.meta,.lr-in>.meta,.la-use,.la-pill){font-size:calc(var(--fs-meta) - 1px)}
+
+/* Flat: nothing floats or moves. No shadows (a line marks every edge instead), no slide or fade, the sidebar flush to the edge with a
+   rule beside it, boxes drawn with a line rather than a tint. */
+html[data-look=a][data-sub=flat]{--la-float:0 0 0 1px var(--line-2);--e1:none;--e2:0 0 0 1px var(--line-2);--e3:0 0 0 1px var(--line-2);--r-l:6px;--r-xl:8px}
+html[data-look=a][data-sub=flat] :is(*,::before,::after){transition-duration:0s!important}
+@media (min-width:701px){
+  html[data-look=a][data-sub=flat] .cm-side,html[data-look=a][data-sub=flat] .la-side{margin:0;border-radius:0;background:var(--bg);border-right:1px solid var(--line)}
+  html[data-look=a][data-sub=flat] .cm[data-side=float] .cm-side,html[data-look=a][data-sub=flat] .la-shell[data-side=float] .la-side{border-right:0}
+  html[data-look=a][data-sub=flat] body:has(#laside .la-shell:not([data-side=float])):not(:has(#main .cm)) #main{margin-left:var(--la-w,280px)}
+  html[data-look=a][data-sub=flat] .pv{margin:0;border-radius:0;border-left:1px solid var(--line)}
+}
+html[data-look=a][data-sub=flat] :is(.cp-box,.cm-need,.fc,.msg[data-who=me]>.msg-b,.page[data-key=orders] .blk){background:transparent;border:1px solid var(--line-2)}
+html[data-look=a][data-sub=flat] .la-wait[data-kind=thoughts] .la-n{background:transparent;box-shadow:inset 0 0 0 1px var(--line-2)}

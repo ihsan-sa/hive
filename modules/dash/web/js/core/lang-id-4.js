@@ -55,12 +55,10 @@ export default {
   "Nodes": "Simpul",
   "Nothing finished in the last day.": "Tidak ada yang selesai dalam sehari terakhir.",
   "Nothing here.": "Tidak ada apa-apa di sini.",
-  "Off: live agents breathe, the Map shows each post, and loading shimmers. Turn it on to stop everything that moves by itself.":
-    "Mati: agen yang aktif \"bernapas\", Peta menampilkan setiap pesan, dan pemuatan berkilau. Nyalakan untuk menghentikan semua yang bergerak sendiri.",
+  "Off: live dots, Map rings and loading shimmer move.": "Mati: titik langsung, cincin Peta, dan kilau pemuatan bergerak.",
   "Oldest open ask, days": "Permintaan terbuka tertua, hari",
   "On GitHub": "Di GitHub",
-  "On: ? lists the shortcuts, F goes full screen, and / jumps to search in Knowledge. Turn them off if they go off by accident, for example when you talk to the page.":
-    "Nyala: ? menampilkan daftar pintasan, F masuk layar penuh, dan / melompat ke pencarian di Pengetahuan. Matikan jika terpicu tanpa sengaja, misalnya saat Anda berbicara ke halaman.",
+  "On: ? lists the shortcuts, F goes full screen, / searches Knowledge.": "Nyala: ? menampilkan pintasan, F layar penuh, / mencari di Pengetahuan.",
   "One-key shortcuts": "Pintasan satu tombol",
   "Only on this machine": "Hanya di mesin ini",
   "Options": "Opsi",
@@ -88,8 +86,7 @@ export default {
   "Spent, $": "Terpakai, $",
   "Stuck-work alarms": "Alarm pekerjaan macet",
   "Talk most": "Paling banyak bicara",
-  "Talk to your Hive: Voice call and Voice memo are in the + menu of any chat. Your voice is turned into words on this machine and never leaves it.":
-    "Bicara dengan Hive Anda: Panggilan suara dan Memo suara ada di menu + pada setiap obrolan. Suara Anda diubah menjadi teks di mesin ini dan tidak pernah keluar darinya.",
+  "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "Panggilan suara dan Memo suara ada di menu + setiap obrolan. Suara diubah jadi teks di mesin ini dan tak pernah keluar.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "Nama-nama ini dapat menjangkau Hive ini dari internet, melalui Cloudflare, setelah terowongannya aktif:",
   "This folder has no README. Pick a file from the list.": "Folder ini tidak punya README. Pilih berkas dari daftar.",
@@ -378,7 +375,6 @@ export default {
   "notes, modules, scripts and files": "catatan, modul, skrip, dan berkas",
   "accounts, modules, access": "akun, modul, akses",
   "when each agent ran": "kapan setiap agen berjalan",
-  "where the agents are: a graph of threads and the agents working in them": "di mana agen berada: grafik utas dan agen yang bekerja di dalamnya",
   "what waits on you, and what got done": "apa yang menunggu Anda, dan apa yang sudah selesai",
   "flash a board on this laptop's USB, set it up and test it, and let agents use its console": "flash papan lewat USB laptop ini, siapkan dan uji, lalu biarkan agen memakai konsolnya",
   "the root warden, which does the machine jobs agents can't: whether it is running, what it ran and how each job ended, and its logs": "penjaga root, yang mengerjakan tugas mesin yang tidak bisa dilakukan agen: apakah berjalan, apa yang dijalankannya dan bagaimana setiap tugas berakhir, serta lognya",
@@ -404,7 +400,6 @@ export default {
   "Put back": "Kembalikan",
   "Play": "Putar",
   "Arrow: who started whom. Bar: share of the cost.": "Panah: siapa memulai siapa. Batang: bagian dari biaya.",
-  "Thicker: more posts. Bar: share of the cost.": "Lebih tebal: lebih banyak pesan. Batang: bagian dari biaya.",
   "live": "langsung",
   // HTML: the call screens' words, built into innerHTML strings (ui/phone.js, call.js, call.html); test/hand_set_words.mjs scans those too.
   "Voice speed": "Kecepatan suara",

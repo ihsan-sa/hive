@@ -984,6 +984,23 @@ def thread_shown(thread):
 # `hive status THREAD` appends to ~/.hive/thread-status.jsonl; newest entry per thread: {thread: {text, from, at}}.
 THREAD_STATUS = STATE / "thread-status.jsonl"
 
+BAR_MAX = 900
+
+def bar_cut(text, n=BAR_MAX):
+    """A bar cut to n characters keeps its last line whole: that is where the page reads the state (model.js stRead), and a plain
+    [:900] cut it off a long bar, so the head said Quiet over a bar that ended in Waiting (HA-28d, case 14 of reading 20261128-2040).
+    The lines above it are cut at a line end where one is close, else mid-line with an ellipsis."""
+    if len(text) <= n: return text
+    head, _, last = text.rstrip().rpartition("\n")
+    last = last[:n // 2]
+    room = n - len(last) - 2
+    if not head or room <= 0: return text[:n]
+    cut = head[:room]
+    if len(head) > room:
+        i = cut.rfind("\n")
+        cut = cut[:i] if i > room // 2 else cut.rstrip() + "…"
+    return cut + "\n" + last
+
 def thread_status():
     out = {}
     try: lines = THREAD_STATUS.read_text().splitlines()[-3000:]
@@ -992,7 +1009,7 @@ def thread_status():
         try: r = json.loads(ln)
         except ValueError: continue
         if isinstance(r, dict) and THREAD_NAME.fullmatch(str(r.get("thread") or "")) and r.get("text"):
-            try: out[r["thread"]] = {"text": str(r["text"])[:900], "from": str(r.get("from") or "")[:40], "at": float(r.get("at") or 0)}
+            try: out[r["thread"]] = {"text": bar_cut(str(r["text"])), "from": str(r.get("from") or "")[:40], "at": float(r.get("at") or 0)}
             except (TypeError, ValueError): pass
     return out
 

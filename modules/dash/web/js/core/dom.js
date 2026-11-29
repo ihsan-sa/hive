@@ -89,21 +89,25 @@ export function morph(a, b) {
   morphKids(a, b);
   return a;
 }
+// data-ext: an element another module put in (a side chat's marks in a message, ui/sidechat.js; ink, ink/over.js). Morph steps over it and
+// leaves it in place: a re-render of the message mustn't drop the marks and make them flicker back.
+const ext = n => n && n.nodeType === 1 && n.hasAttribute("data-ext");
+const real = n => { while (ext(n)) n = n.nextSibling; return n; };
 function morphKids(a, b) {
   const next = [...b.childNodes], keyed = new Map(), kept = new Set();
   for (const c of next) if (c.nodeType === 1 && c.hasAttribute("data-key")) kept.add(c.getAttribute("data-key"));
   // Drop what's going first: otherwise the nodes after it get moved in front of it, and moving a node takes focus out of it.
-  for (const c of [...a.childNodes]) if (c.nodeType === 1 && c.hasAttribute("data-key")) { const k = c.getAttribute("data-key"); if (kept.has(k)) keyed.set(k, c); else c.remove(); }
-  let cur = a.firstChild;
+  for (const c of [...a.childNodes]) if (c.nodeType === 1 && c.hasAttribute("data-key") && !ext(c)) { const k = c.getAttribute("data-key"); if (kept.has(k)) keyed.set(k, c); else c.remove(); }
+  let cur = real(a.firstChild);
   for (const nb of next) {
     const k = nb.nodeType === 1 ? nb.getAttribute("data-key") : null;
     let m = null;
     if (k != null) { m = keyed.get(k) || null; if (m) keyed.delete(k); }
     else if (cur && !(cur.nodeType === 1 && cur.hasAttribute("data-key"))) m = cur;
-    if (m) { if (m !== cur) a.insertBefore(m, cur); cur = morph(m, nb).nextSibling; }
+    if (m) { if (m !== cur) a.insertBefore(m, cur); cur = real(morph(m, nb).nextSibling); }
     else a.insertBefore(live(nb), cur);
   }
-  while (cur) { const n = cur.nextSibling; cur.remove(); cur = n; }
+  while (cur) { const n = real(cur.nextSibling); cur.remove(); cur = n; }
 }
 /** Put tree into container, morphing over what is there. */
 export function mount(container, tree) {

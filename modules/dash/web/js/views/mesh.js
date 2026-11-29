@@ -1,7 +1,7 @@
-// Map: where the hive's agents are, as a graph with no time axis (Timeline is the view for "when"). Threads are cards in tier
-// bands; each agent is drawn once, fanned out right of its main thread with a spoke whose width says how much it posted, and a
-// faint "ghost" beside any other thread it posted in. The layout is fixed by the data (mesh-layout.js), never random. Hand-off
-// lines appear only for the selection. The window picks who appears; replay shows the graph as it was at the cut.
+// Lineage (Map before 2026-11-28): the dashboard's one graph (the person, 11281453b1ab: "make lineage the only graph view and just simplify
+// and remove stuff"; Bands, Web and Orbit went, and Flow left the Agents row). Threads down the left; agents in columns by hand-off
+// generation, so who started whom reads left to right (mesh-layouts.js lineageLayout). The layout is fixed by the data, never random.
+// The window picks who appears; replay shows the graph as it was at the cut.
 import { h, tr } from "../core/dom.js";
 import { S, OUTSIDE, SYS, subscribe, getPref, setPref, loadHelpers } from "../core/store.js";
 import { agentLabel, agentStatus, isAgent, isRunning, isWarden, modelName, sEnd, threadTitle, tierOf, fileInfo, spendSince, helpersOf } from "../core/model.js";
@@ -14,15 +14,15 @@ const navBox = () => { const n = pageNav(); return n && h("div", { class: "cvp-n
 import { killButton } from "../actions.js";
 import { openPanel } from "../ui/panel.js";
 import { showTip, hideTip } from "../ui/tip.js";
-import { TIERS, layout, spokePath, linkPath } from "./mesh-layout.js";
-import { LAYOUTS, graphLayout } from "./mesh-layouts.js";
+import { TIERS, spokePath, linkPath } from "./mesh-layout.js";
+import { graphLayout } from "./mesh-layouts.js";
 
 const WINS = [["1h", HOUR], ["6h", 6 * HOUR], ["24h", DAY], ["3d", 3 * DAY], ["All", 0]];
 const WIN_NAME = { [HOUR]: "hour", [6 * HOUR]: "6 hours", [DAY]: "24 hours", [3 * DAY]: "3 days" };
 const TIER_ORDER = { tier1: 0, tier2: 1, held: 2, other: 3 };
 const PLAY_MS = 12000;
 const M = {
-  win: getPref("meshWin", 6 * HOUR), lay: LAYOUTS.some(l => l[0] === getPref("meshLayout")) ? getPref("meshLayout") : "lineage", active: !!getPref("meshActive", 1), cut: null, playing: false, q: "",
+  win: getPref("meshWin", 6 * HOUR), lay: "lineage", active: !!getPref("meshActive", 1), cut: null, playing: false, q: "",
   sel: null, lanes: [], more: [], D: null, count: "", seenVer: -1, lastBuild: 0, update: () => {},
   showMore: false, allHand: false, timer: 0, root: null,
 };
@@ -206,14 +206,14 @@ const zoomBy = f => { const V = GS.view; zoomAt(V.k * f, scroller.clientWidth / 
 const zoomEl = h("div", { class: "map-zoom", role: "group", "aria-label": "Zoom" },
   h("button", { type: "button", class: "btn", "data-size": "s", title: "Zoom in (or Ctrl + wheel, or pinch)", "aria-label": "Zoom in", onclick: () => zoomBy(1.25) }, "+"),
   h("button", { type: "button", class: "btn", "data-size": "s", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(0.8) }, "−"),
-  h("button", { type: "button", class: "btn", "data-size": "s", title: "Fit the graph to the panel and let dragged nodes go", onclick: () => refit() }, "Fit"));
+  h("button", { type: "button", class: "btn", "data-size": "s", title: "Fit the graph to the panel and let dragged nodes go", onclick: () => { GS.fitAll = true; refit(); } }, "Fit"));
 const stage = h("div", { class: "map-stage", "data-key": "stage", "data-own": "", "data-sig": "mesh" }, capEl, zoomEl, scroller, legendEl);   // zoom before the map: drawn over its top, so Tab reaches it first (WCAG 2.4.3)
 const EL = new Map(), SPK = new Map();
 const spG = document.createElementNS(SVGNS, "g"), topG = document.createElementNS(SVGNS, "g"), ringG = document.createElementNS(SVGNS, "g");
 svg.append(ringG, spG, topG);
-new ResizeObserver(() => { const w = scroller.clientWidth, hh = scroller.clientHeight; if (w && (Math.abs(w - GS.w) > 2 || (M.lay !== "bands" && Math.abs(hh - GS.h) > 2)) && M.D) { syncGraph(M.D); } }).observe(scroller);
+new ResizeObserver(() => { const w = scroller.clientWidth, hh = scroller.clientHeight; if (w && (Math.abs(w - GS.w) > 2 || Math.abs(hh - GS.h) > 2) && M.D) { syncGraph(M.D); } }).observe(scroller);
 
-// ---- the free view (Web, Orbit, Lineage): fitted to the panel, wheel zooms, drag the background to pan, drag a node to move it ----
+// ---- the graph: fitted to the panel, wheel zooms, drag the background to pan, drag a node to move it ----
 const free = () => scroller.hasAttribute("data-free");
 // Level of detail. Past TILE_K a mesh isn't drawn smaller: it's laid out again as tiles (opt.tile in mesh-layouts.js), small grey thread boxes and bare agent dots packed
 // close together and scaled up to fill the panel. Zooming out past TILE_K goes there, zooming far enough in comes back.
@@ -224,14 +224,15 @@ function viewBox(L) {
   const add = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
   for (const cl of L.clusters) add(cl.card.x, cl.card.y, cl.card.x + cl.card.w, cl.card.y + cl.card.h);
   for (const n of L.nodes) L.tile ? add(n.x - n.r - 2, n.y - n.r - 2, n.x + n.r + 2, n.y + n.r + 2) : add(n.x - 12, n.y - 12, n.labelX + Math.max(40, n.labelW) + 8, n.y + 14);
-  for (const r of L.rings || []) if (r.ox) add(r.cx - r.ox, r.cy - r.oy - 20, r.cx + r.ox, r.cy + r.oy);
   for (const c of (L.olderCount && L.older.chips) || []) add(c.x, c.y - 30, c.x + c.w, c.y + c.h);
   return { x0, y0, x1, y1 };
 }
 // a small graph grows to fill the panel; a big one shrinks to fit whole
-// On a phone a graph is not shrunk below PHONE_MIN_K to fit the panel (R-1110d-a: whole, the 26-agent Lineage drew at 0.26, 3 px labels): it opens at the top left at a readable size and is panned, or zoomed out by hand.
-const PHONE_MIN_K = 0.85;
-const fitK = (L, b) => { const k = Math.max(0.1, Math.min(L.tile ? 1.4 : 1.25, (scroller.clientWidth - 64) / (b.x1 - b.x0), (scroller.clientHeight - 64) / (b.y1 - b.y0))); return scroller.clientWidth < 760 && !L.tile ? Math.max(k, PHONE_MIN_K) : k; };
+// A graph is not shrunk below READ_K to fit the panel, at any width (R-1110d-a: whole, the 26-agent Lineage drew at 0.26, 3 px labels; at 1440 it
+// opened as rows of unnamed grey squares): it opens at the top left with its names readable and is panned, or zoomed out by hand to tiles.
+// Only Fit, pressed by hand, and a display tile (M.tile), too small to pan, fit it whole.
+const READ_K = 0.85;
+const fitK = (L, b) => { const k = Math.max(0.1, Math.min(L.tile ? 1.4 : 1.25, (scroller.clientWidth - 64) / (b.x1 - b.x0), (scroller.clientHeight - 64) / (b.y1 - b.y0))); return !L.tile && !M.tile && !GS.fitAll ? Math.max(k, READ_K) : k; };   // Fit, by hand, fits it whole
 function fitView(L) {
   const B = viewBox(L), { x0, y0, x1, y1 } = B;
   if (x0 > x1) { GS.view = { k: 1, x: 0, y: 0, user: false }; return; }
@@ -247,6 +248,7 @@ function setTile(on, px, py) {
     for (const n of L.nodes) see(n.id, n.x, n.y);
     for (const cl of L.clusters) see("c:" + cl.thread.id, cl.port.x, cl.port.y);
   }
+  if (!on) GS.fitAll = false;
   GS.tile = on; GS.pos = null; GS.pin = new Map(); GS.sig = ""; GS.view = { ...V, user: true };   // by hand, so a new post doesn't flip it back
   syncGraph(M.D);
   if (on) { fitView(GS.L); GS.view.user = true; applyView(); return; }
@@ -317,23 +319,22 @@ function nowLine(a) {
 function agentMeta(a) { return [[a.model, a.cost >= 0.005 ? money(a.cost) : null].filter(Boolean).join(" · "), a.from ? "from " + agentLabel(a.from) : null].filter(Boolean).join(" "); }   // no "·" before "from": this line wraps there, and a dot would dangle
 
 function syncGraph(D) {
-  const w = scroller.clientWidth || GS.w || 960, phone = w < 760, isFree = M.lay !== "bands", hh = isFree ? scroller.clientHeight : 0;
+  const w = scroller.clientWidth || GS.w || 960, phone = w < 760, hh = scroller.clientHeight;
   const sig = [M.lastBuild, M.q, M.sel && M.sel.kind + M.sel.id, w, hh, M.active, M.lay].join("|");
   if (sig === GS.sig) return; GS.sig = sig;
   if (GS.lay !== M.lay || Math.abs(w - GS.w) > 40 || Math.abs(hh - GS.h) > 40) { GS.pos = null; GS.pin = new Map(); GS.view.user = false; }  // a new layout or panel size starts the graph afresh; else it settles from where it was
   GS.w = w; GS.h = hh; GS.lay = M.lay;
   const override = phone ? { pad: 12, run: 28, minColW: 300 } : null;
   const input = graphInput(D);
-  if (!isFree) GS.tile = false;
-  else if (w && hh && !GS.view.user) {                        // does this mesh need tiles? Asked of the card layout, so the answer doesn't depend on the answer
+  if (w && hh && !GS.view.user) {                        // does this mesh need tiles? Asked of the card layout, so the answer doesn't depend on the answer
     const key = [M.lay, w, hh, input.threads.length, input.agents.length].join("|");
     if (key !== GS.tileKey) {
       GS.tileKey = key;
-      const probe = graphLayout(input, { width: w, height: hh, override, free: true }, M.lay), b = viewBox(probe), on = !phone && b.x0 <= b.x1 && fitK(probe, b) < FIT_TILE_K;   // a phone keeps its labels: rows of bare squares say nothing
+      const probe = graphLayout(input, { width: w, height: hh, override, free: true }, M.lay), b = viewBox(probe), on = (M.tile || GS.fitAll) && b.x0 <= b.x1 && fitK(probe, b) < FIT_TILE_K;   // only a display tile opens as tiles: on the page rows of bare squares say nothing
       if (on !== !!GS.tile) { GS.tile = on; GS.pos = null; GS.pin = new Map(); }
     }
   }
-  const L = !isFree ? layout(input, { width: w, override }) : graphLayout(input, { width: w, height: hh, override, prev: GS.pos, pin: GS.pin, free: true, tile: !!GS.tile }, M.lay);
+  const L = graphLayout(input, { width: w, height: hh, override, prev: GS.pos, pin: GS.pin, free: true, tile: !!GS.tile }, M.lay);
   GS.pos = L.pos || null;
   GS.L = L; GS.nodes = new Map(L.nodes.map(n => [n.id, n]));
   const S2 = litOf(L, D), seen = new Set(), lines = L.D.lines, compact = L.density === "compact";
@@ -342,9 +343,6 @@ function syncGraph(D) {
   fx.setAttribute("viewBox", `0 0 ${w} ${L.height}`); fx.setAttribute("width", w); fx.setAttribute("height", L.height);
   cv.toggleAttribute("data-dim", S2.on); cv.toggleAttribute("data-compact", compact);
   const lit = k => (S2.on && S2.lit.has(k) ? true : null);
-  // the bands
-  for (const b of L.bands) put(seen, "b:" + b.tier, "div", "map-band", b.x, b.y, { "data-tier": b.tier, style: `width:${w - 2 * L.D.pad}px` },
-    [h("i", { class: "map-tsw", "data-tier": b.tier }), `${b.name} · ${plural(b.count, "thread")}`]);
   // the cards
   for (const cl of L.clusters) {
     const t = cl.thread, sel = M.sel && M.sel.kind === "thread" && M.sel.id === t.id;
@@ -382,7 +380,6 @@ function syncGraph(D) {
   requestAnimationFrame(() => { for (const el of EL.values()) el.classList.remove("map-in"); });
   // the lines: spokes, then the selection's links on top
   const t = now(), rg = [], path = [], spSeen = new Set();
-  for (const r of L.rings || []) if (r.ox) rg.push(`<ellipse class="map-ring" cx="${r.cx}" cy="${r.cy}" rx="${r.ox.toFixed(1)}" ry="${r.oy.toFixed(1)}"/><text class="map-ring-t" x="${r.cx}" y="${(r.cy - r.oy + 14).toFixed(1)}">${r.name}</text>`);
   for (const hd of L.heads || []) rg.push(`<text class="map-gen" x="${hd.x - 6}" y="${hd.y}">${hd.text}</text>`);
   // spokes are kept by key, so a moved node's line eases to its new place with it (CSS `d`)
   for (const sp of L.spokes) {
@@ -397,8 +394,8 @@ function syncGraph(D) {
   for (const k of L.handoffs || []) path.push(`<path class="map-ho" marker-end="url(#map-ah2)" data-k="${k.to}" d="${k.d}"/>`);
   for (const k of S2.links) path.push(`<path class="map-ln"${k.ghost ? " data-ghost" : ` marker-end="url(#map-ah)"`} d="${linkPath(k.p, k.q)}"/>`);
   ringG.innerHTML = rg.join(""); topG.innerHTML = path.join("");
-  scroller.toggleAttribute("data-free", isFree); zoomEl.hidden = !isFree;
-  if (isFree) { if (!GS.view.user) fitView(L); applyView(); } else { cv.style.transform = ""; cv.removeAttribute("data-lod"); }
+  scroller.setAttribute("data-free", ""); zoomEl.hidden = false;
+  if (!GS.view.user) fitView(L); applyView();
   syncCap(D);
   stage.setAttribute("aria-label", `${tr("Graph of the hive")}: ${tr(M.count)}. ${tr(`Tab walks ${S.app.app ? "conversations" : "threads"} and agents; Enter selects, Escape clears.`)}`);
   if (M.q !== GS.q) { GS.q = M.q; if (S2.hits[0] && !isFree) scroller.scrollTo({ top: Math.max(0, S2.hits[0].y - 60), behavior: reduced() ? "auto" : "smooth" }); }
@@ -420,7 +417,7 @@ function legend(L) {
     h("span", null, g("ghost"), "also posts here"),
     L.nodes.some(n => n.agent && !n.ghost && n.agent.helpers.length) ? h("span", { title: "What an agent starts inside its own run; filled while running" }, h("i", { class: "map-hp" }, h("i", { "data-run": "" }), h("i")), "helpers") : null,
     ...Object.entries(outs).sort((x, y) => y[1] - x[1]).map(([k, n]) => h("span", null, h("span", { class: "map-chip" }, k + " ", h("b", null, String(n)))), ) , Object.keys(outs).length ? h("span", null, "outside posts") : null].filter(Boolean));
-  legendEl.title = tr(L.mode === "lineage" ? "Arrow: who started whom. Bar: share of the cost." : "Thicker: more posts. Bar: share of the cost.");
+  legendEl.title = tr("Arrow: who started whom. Bar: share of the cost.");
 }
 
 // ---- pointer and keys on the graph ----
@@ -671,16 +668,10 @@ function sidePane(D) {
 // ---- toolbar ----
 function setWin(w) { M.win = w; setPref("meshWin", w); M.cut = null; M.playing = false; build(); syncReplay(); M.update(); }
 function setActive(on) { M.active = on; setPref("meshActive", on ? 1 : 0); build(); M.update(); }
-function setLay(k) {
-  M.lay = k; setPref("meshLayout", k);
-  cv.setAttribute("data-move", ""); clearTimeout(GS.moveT); GS.moveT = setTimeout(() => cv.removeAttribute("data-move"), 700);
-  M.update();
-}
 function toolbar() {
   return h("div", { class: "map-tb" },
     seg(WINS.map(([l, w]) => [w, l]), M.win, setWin, { label: "Window" }),
     toolsButton(M.tools, () => { M.tools = !M.tools; M.update(); }, (M.active ? 0 : 1) + (M.q ? 1 : 0)),
-    toolsMore(seg(LAYOUTS.map(([k, l, t]) => [k, l, t, null, k]), M.lay, setLay, { label: "Layout" })),
     h("label", { class: "map-sw tools-more" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: M.active, "aria-label": "Running only", onchange: (e, n) => setActive(n.checked) }), "Running only"),
     h("label", { class: "map-search tools-more" }, icon("search"), h("input", { class: "input", type: "search", placeholder: "Find an agent or thread", "aria-label": "Find an agent or thread", value: M.q,
       oninput: (e, n) => { M.q = n.value.trim().toLowerCase(); M.update(); },
@@ -708,8 +699,8 @@ const G = {
 export { G as graph };
 /** What a display tile says in its head. */
 export const meshNote = () => M.count;
-/** A display tile keeps the Map tab's window; 6 hours until the TV picks one. */
-export function meshForDisplay() { M.tile = true; M.win = getPref("meshWin", 6 * HOUR); if (M.lay === "bands") M.lay = "lineage"; }   // a TV can't scroll: Bands runs past the tile, so it gets the newest layout
+/** A display tile keeps the Lineage page's window; 6 hours until the TV picks one. */
+export function meshForDisplay() { M.tile = true; M.win = getPref("meshWin", 6 * HOUR); }
 let unsub = null;
 // The deck: BROWSE walks the agents in map order; crossfader and left jog scrub the replay; far right is live.
 const walk = () => M.lanes.flatMap(l => l.tracks.filter(t => t.kind === "run").map(t => t.a));
@@ -726,18 +717,18 @@ const meshDeck = {
 };
 export default {
   deck: meshDeck,
-  id: "mesh", label: () => (S.app.app ? "Map" : "Mesh"), about: "where the agents are: a graph of threads and the agents working in them", tab: true,
+  id: "mesh", label: () => (S.app.app ? "Lineage" : "Mesh"), about: "who started whom: threads and the agents working in them", tab: true,
   enter(ctx) {
     M.update = ctx.update;
     // live: a new post pulses its agent's dot; the map rebuilds at most every 2 s
     unsub = subscribe(w => { if (M.cut != null || !w.posts || !w.posts.length) return; for (const p of w.posts) emit(p); clearTimeout(M.timer); M.timer = setTimeout(() => M.update(), 950); });
   },
-  leave() { if (unsub) unsub(); unsub = null; M.tile = false; M.playing = false; clearTimeout(M.timer); hideTip(); },
+  leave() { if (unsub) unsub(); unsub = null; M.tile = false; GS.fitAll = false; M.playing = false; clearTimeout(M.timer); hideTip(); },
   escape() { if (M.sel) { M.sel = null; M.update(); return true; } },
   render(ctx) {
     M.update = ctx.update;
     // before the live feed has answered, "nobody is running" would be a guess: say it's loading, and build nothing yet
-    if (!S.live) return h("div", { class: "map", "data-key": "mesh", "aria-label": "Map: loading" }, navBox(), waiting(S.failed, "Reading…", "the map"));
+    if (!S.live) return h("div", { class: "map", "data-key": "mesh", "aria-label": "Lineage: loading" }, navBox(), waiting(S.failed, "Reading…", "the graph"));
     if (now() - (M.hAt || 0) > 30e3) { M.hAt = now(); loadHelpers(false); }   // helpers of the last 7 days (dots under their owners); the server reads them at most every 45 s
     if (!M.D || (M.cut == null && M.seenVer !== S.ver && now() - M.lastBuild >= 2000) || (M.cut == null && now() - M.lastBuild > 30000)) { M.seenVer = S.ver; build(); }
     else if (M.cut == null && M.seenVer !== S.ver) { clearTimeout(M.timer); M.timer = setTimeout(() => M.update(), 2000 - (now() - M.lastBuild)); }
@@ -747,7 +738,7 @@ export default {
     const showEmpty = !M.lanes.length && (M.active || !M.more.length);
     if (!showEmpty) syncGraph(D);
     const chart = h("div", { class: "map-chart" }, showEmpty ? emptyEl(D) : keep(stage), M.tile ? null : replayEl);
-    const root = h("div", { class: "map", "data-key": "mesh", "data-tile": M.tile ? "" : null, "aria-label": tr("Map") + ": " + tr(M.count) },
+    const root = h("div", { class: "map", "data-key": "mesh", "data-tile": M.tile ? "" : null, "aria-label": tr("Lineage") + ": " + tr(M.count) },
       M.tile ? null : navBox(), M.tile ? null : toolbar(), h("div", { class: "map-bd" }, chart, M.tile ? null : sidePane(D)));
     // the live element is found after the page puts it in place
     requestAnimationFrame(() => {

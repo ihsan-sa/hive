@@ -105,7 +105,6 @@ export default {
   "In the last day": "पिछले एक दिन में",
   "No agent has been on this in the last day.": "पिछले एक दिन में कोई एजेंट इस पर नहीं रहा।",
   "New conversation": "नई बातचीत",
-  "This focus in Flow": "फ़्लो में यह फ़ोकस",
   "Conversations not filed under a focus.": "वे बातचीतें जो किसी फ़ोकस में दर्ज नहीं हैं।",
   "Try now": "अभी आज़माएँ",
   "Needs you": "आपकी ज़रूरत है",

@@ -10,7 +10,7 @@ export default {
   "It goes in by itself once it has been out for 12 hours, at most one a day.": "公開から12時間たつと自動で入ります。1日に1回までです。",
   "This is the newest.": "これが最新です。",
   "Last try:": "前回の試行:",
-  "On: nothing moves by itself, not the live dots, the Map's rings or the loading shimmer.": "オン: ライブの点、マップのリング、読み込み中の光沢など、自動で動くものはすべて止まります。",
+  "On: nothing moves by itself.": "オン: 何も自動では動きません。",
   "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
     "お使いの Hive は自分のアカウントのフォルダにあるため、数GBの音声ビルドを自動では始めません。音声通話が必要なら、エージェントに設定を依頼してください。",
   "voice calls need Linux.": "音声通話には Linux が必要です。",

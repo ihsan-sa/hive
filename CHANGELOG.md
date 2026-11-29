@@ -30,6 +30,8 @@ The up arrow at the end of a conversation's header hides the top bar, the header
 
 ## Smaller fixes, 2026-11-28
 
+- The Windows uninstall line answers "Type delete" reliably again when its answer is piped in.
+- The docs install page is now in the site map, so search engines are told about it.
 - When you pause some work because you are running out of usage, all work now pauses until the time you name. Saying "resume all" lifts it.
 - After each release, Bing and the other IndexNow search engines now hear about pages that changed, not only new pages.
 - The Mac check now checks that the install line pins the desktop app's key.

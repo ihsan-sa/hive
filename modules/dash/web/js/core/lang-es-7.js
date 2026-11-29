@@ -51,7 +51,6 @@ const SELF = {
   "Zoom": "Ampliación",
   "Zoom in (or Ctrl + wheel, or pinch)": "Acercar (o Ctrl + rueda, o pellizca)",
   "Fit the graph to the panel and let dragged nodes go": "Ajustar el grafo al panel y soltar los nodos arrastrados",
-  "Map: loading": "Mapa: cargando",
   "This month (UTC)": "Este mes (UTC)",
   "Free models today (UTC)": "Modelos gratuitos hoy (UTC)",
   "5-hour": "5 horas",

@@ -195,8 +195,7 @@ export default {
   "Connectors": "कनेक्टर",
   "other apps that can reach you, or that the agent can read": "अन्य ऐप जो आप तक पहुँच सकते हैं, या जिन्हें एजेंट पढ़ सकता है",
   "Connect other apps": "अन्य ऐप जोड़ें",
-  "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.":
-    "ntfy, Gotify या वेब पुश से फ़ोन अलर्ट सेट करें, और एजेंट को कैलेंडर, फ़ीड या Home Assistant पढ़ने दें। Telegram या ईमेल जैसे दो-तरफ़ा चैट ऐप भी आते हैं, पर उन्हें चालू करने से पहले अलग खाता चाहिए। एक बार \"जोड़ें\" दबाने से सब आ जाते हैं; हर एक तब तक बंद रहता है जब तक आप उसे सेट अप नहीं करते।",
+  "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.": "ntfy, Gotify या वेब पुश से फ़ोन अलर्ट सेट करें, और एजेंटों को कैलेंडर, फ़ीड या Home Assistant पढ़ने दें। Telegram जैसे चैट ऐप को पहले अलग खाता चाहिए। हर एक तब तक बंद रहता है जब तक आप उसे सेट न करें।",
   "Adding the connectors…": "कनेक्टर जोड़े जा रहे हैं…",
   "Removing the connectors…": "कनेक्टर हटाए जा रहे हैं…",
   "Added the connectors. Each row below says what it still needs.": "कनेक्टर जोड़ दिए गए। नीचे की हर पंक्ति बताती है कि उसे अभी क्या चाहिए।",

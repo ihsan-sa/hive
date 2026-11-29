@@ -195,8 +195,7 @@ export default {
   "Connectors": "コネクタ",
   "other apps that can reach you, or that the agent can read": "あなたに連絡できる、またはエージェントが読み取れる、ほかのアプリ",
   "Connect other apps": "ほかのアプリを接続",
-  "Set up phone alerts with ntfy, Gotify or web push, and let the agent read a calendar, feeds or Home Assistant. Two-way chat apps like Telegram or email come too, but they need a separate account before they can be on. One Add brings them all; each stays off until you set it up.":
-    "ntfy、Gotify、ウェブプッシュでスマートフォンへの通知を設定し、エージェントにカレンダー、フィード、Home Assistantを読み取らせることができます。Telegramやメールなどの双方向チャットアプリも含まれますが、オンにするには別のアカウントが必要です。「追加」を1回押すとすべて追加され、設定するまではそれぞれオフのままです。",
+  "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.": "ntfy、Gotify、Web プッシュで電話への通知を設定し、エージェントにカレンダー、フィード、Home Assistant を読ませます。Telegram などのチャットアプリには先に別のアカウントが必要です。どれも設定するまでオフのままです。",
   "Adding the connectors…": "コネクタを追加中…",
   "Removing the connectors…": "コネクタを削除中…",
   "Added the connectors. Each row below says what it still needs.": "コネクタを追加しました。各行に、まだ必要なものが書かれています。",
