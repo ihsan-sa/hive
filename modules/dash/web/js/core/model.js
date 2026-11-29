@@ -956,8 +956,12 @@ export function threadStand(th, read, waits) {
   // 1. the count has it as something to answer or read: the list's words lead, whatever the summary says
   if (counted && !trouble) {
     const text = wtext || (asked && b.tail) || `${Name(live.who)} waits for your answer`, same = asked && sameWords(text, b.tail);
-    // the summary's own ask, when it words it differently, is the second fact; else its state line (a newer Done or Waiting), else what it is on
-    return out("asks", "Needs you", text, asked ? (same || !b.tail ? detail : `Asked: ${b.tail}`) : b ? b.line : detail, same ? b.line : undefined);
+    // the summary's own ask, when it words it differently, is the second fact; else its state line (a newer Done or Waiting), else what it is on.
+    // HA-28m: under an ask the summary doesn't hold (a link to approve), a Waiting line gave way to nothing: the head read "Needs you · <link> ·
+    // Waiting: ..." and the summary's Done line (built, reviewed) never showed (case 16 of reading 20261128-2040, 0 of 3 readers in run 1). So under
+    // a Waiting line the newest finished result is the second fact when there is one; the Waiting line stays in the open summary.
+    const res = sr.about.length > 1 ? stResult(sr.about) : "";
+    return out("asks", "Needs you", text, asked ? (same || !b.tail ? detail : `Asked: ${b.tail}`) : b ? (b.kind === "waiting" && res ? res : b.line) : detail, same ? b.line : undefined);
   }
   // 2. an agent stopped answering
   if (cur.key === "stuck") return out("stuck", "Stuck", String(cur.label || "").replace(/^stuck:\s*/, "") || `${Name(cur.who)} stopped answering`, offAlso || (b ? b.line : detail));

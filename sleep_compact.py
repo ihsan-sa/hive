@@ -10,15 +10,20 @@ Each tick (a 2-minute user timer; `tick` does nothing unless ~/.hive/sleep_compa
   held), it did not end with `hive done` (~/.hive/done/NAME), it ran on Claude Code (no provider), its session's last main-chain call was 55 to 58 min
   ago (the cache's clock; a 2-minute tick sees each sleep once or twice), that call's context is at least 45 k, and nothing was compacted or logged
   for that session since. The arm is a fixed hash of trial name and session id against "share".
-  Treated: lock ~/.hive/sleep_compact/NAME.lock (the starter holds that agent's wake while it names a live pid: starter.compacting), check again that
-  no run started, then `claude -p "/compact ..." --resume SID` with the run's own launch (argv and CLAUDE_* env the starter kept in
+  Treated: lock ~/.hive/sleep_compact/NAME.lock (the starter holds that agent's wake while it names a live pid: starter.compacting), then skip if
+  the starter marked a wake for it in the last 5 min (NAME.waking, written by starter.compacting before it reads the lock: each side writes its own
+  mark, then reads the other's, so they can't both go), or no run started, or its last call moved or passed 57 min while earlier rows ran.
+  Then a one-line warm-up turn (L175c: a /compact straight after launch measured cold, 66 k as input; after a resumed turn it read 82 k warm),
+  then `claude -p "/compact ..." --resume SID`, both with the run's own launch (argv and CLAUDE_* env the starter kept in
   ~/.hive/sleep_compact/spec/SID.json): the same system prompt, tools, model and effort are what make the compaction read the warm cache instead of
   sending ~60 k as input. Hooks are off for it (--settings disableAllHooks); the PreCompact ask of the summary-length trial is passed in the
   /compact line instead. No spec (a run started before the starter kept them): skipped, logged as such.
-  Usage: `/compact`'s json usage is zero (L175a), so it is read from the session's cost-state record written by the compacting process.
-  Control: logged once per sleep, not compacted.
-  Gate: once 10 compactions are logged, a median cost over 0.6 M Opus cache-read units (the context billed as input, not read) renames the flag to
-  sleep_compact.json.gated and the trial stops.
+  Usage: `/compact`'s json usage is zero (L175a); the session's cost-state record holds the session's running totals (kept across resumes), so
+  each step's usage is the last record after it minus the last one before it, per model and field, priced by modules/cost (thinking is already
+  inside output) in Opus 5.5 cache-read units ($0.20/M).
+  Control: logged once per sleep, not compacted. A treated row skipped as "woke while locking" stays in the treated arm (intent to treat).
+  Gate: once 10 compactions are logged, a median warm share (cache read / all input, compaction step) under 0.6, or a median cost (warm-up plus
+  compaction) over 0.6 M units, renames the flag to sleep_compact.json.gated and the trial stops.
 Log: ~/.hive/sleep_compact.log, one json line per decision.
 
 Usage: sleep_compact.py tick | sleep_compact.py dry [--any]   (dry: list what a tick would do now, flag or not; --any: every sleeping session
@@ -30,8 +35,11 @@ from pathlib import Path
 HOME = Path(os.environ.get("SLEEP_COMPACT_HOME") or Path.home())
 STATE, LOGF, RUN = HOME / ".hive", HOME / "log.jsonl", HOME / "run"
 FLAG, OUT, DIR = STATE / "sleep_compact.json", STATE / "sleep_compact.log", STATE / "sleep_compact"
-LO, HI, FLOOR, GATE_N, GATE_UNITS = 55 * 60, 58 * 60, 45000, 10, 600000
-ENV_KEEP = re.compile(r"^(CLAUDE_|ANTHROPIC_|ENABLE_|DISABLE_|BASH_MAX|MAX_THINKING|MCP_)")
+LO, HI, FLOOR, GATE_N, GATE_UNITS, GATE_WARM = 54 * 60, 57 * 60, 45000, 10, 600000, 0.6  # HI: the assistant timestamp trails the cache refresh by the response time
+ENV_PREFIXES = ("CLAUDE_", "ANTHROPIC_", "ENABLE_", "DISABLE_", "BASH_MAX", "MAX_THINKING", "MCP_")  # same list as starter.keep_launch
+ENV_KEEP = re.compile("^(" + "|".join(ENV_PREFIXES) + ")")
+WARM = "(Housekeeping while you sleep, not a task: reply with only the word ok and use no tools.)"
+WAKING_S = 300
 
 def now(): return time.time()
 def iso(t=None): return dt.datetime.fromtimestamp(now() if t is None else t, dt.timezone.utc).isoformat(timespec="seconds")
@@ -136,36 +144,66 @@ def candidates(any_idle=False):
                 if bnd: row["why"] = "already compacted since its last call"
                 elif seen.get(sid, 0) >= last: row["why"] = "already logged for this sleep"
                 elif ctx < FLOOR: row["why"] = f"context {ctx // 1000} k under {FLOOR // 1000} k"
-                elif not LO <= t0 - last <= HI: row["why"] = "outside 55-58 min idle"
+                elif not LO <= t0 - last <= HI: row["why"] = f"outside {LO // 60}-{HI // 60} min idle"
         row["spec"] = bool(sid) and (DIR / "spec" / f"{sid}.json").exists()
-        if any_idle or not row["why"] or row["why"] == "outside 55-58 min idle" and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)
+        if any_idle or not row["why"] or row["why"].startswith("outside ") and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)
     return rows
 
 def log(**k):
     DIR.mkdir(parents=True, exist_ok=True)
     with OUT.open("a") as f: f.write(json.dumps({"ts": iso(), **k}) + "\n")
 
+sys.path.insert(1, str(Path.home() / "modules" / "cost"))
+try: from cost import price as _price
+except Exception: _price = None
+FIELDS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens")
+
 def units(mu):
-    """Opus 5.5 cache-read units of a cost-state modelUsage (read 1, input 20, 5-min write 25, 1-hour write 40, output 100; Sonnet half)."""
+    """Opus 5.5 cache-read units ($0.20/M) of a modelUsage, each model at its own price (modules/cost); thinkingTokens is inside outputTokens.
+    Without modules/cost, Opus 5.5 rates for all: read 1, input 20, 5-min write 25, 1-hour write 40, output 100."""
     tot = 0.0
     for model, u in (mu or {}).items():
-        k = 0.5 if "sonnet" in model else (0.2 if "haiku" in model else 1.0)
-        tot += k * ((u.get("inputTokens") or 0) * 20 + (u.get("cacheCreationEphemeral5mInputTokens") or 0) * 25
-                    + (u.get("cacheCreationEphemeral1hInputTokens") or 0) * 40 + (u.get("cacheReadInputTokens") or 0)
-                    + ((u.get("outputTokens") or 0) + (u.get("thinkingTokens") or 0)) * 100)
+        g = lambda k: u.get(k) or 0
+        if _price:
+            tot += _price(model, {"input_tokens": g("inputTokens"), "output_tokens": g("outputTokens"), "cache_read_input_tokens": g("cacheReadInputTokens"),
+                                  "cache_creation": {"ephemeral_5m_input_tokens": g("cacheCreationEphemeral5mInputTokens"),
+                                                     "ephemeral_1h_input_tokens": g("cacheCreationEphemeral1hInputTokens")}}) / 0.20e-6
+        else:
+            tot += (g("inputTokens") * 20 + g("cacheCreationEphemeral5mInputTokens") * 25 + g("cacheCreationEphemeral1hInputTokens") * 40
+                    + g("cacheReadInputTokens") + g("outputTokens") * 100)
     return tot
 
-def usage_since(path, t_ms):
-    """The modelUsage and $ of the last cost-state record a process started at or after t_ms wrote to the transcript."""
+def warm_share(mu):
+    """Cache read over all input of a modelUsage: near 1 when the step read the warm cache, low when the context went in as input or a write."""
+    tot = rd = 0
+    for u in (mu or {}).values():
+        rd += u.get("cacheReadInputTokens") or 0
+        tot += sum(u.get(k) or 0 for k in FIELDS if k != "outputTokens")
+    return rd / tot if tot else None
+
+def cost_state(path, upto=None):
+    """The last cost-state record's modelUsage in the transcript's first `upto` bytes (all of it when None), and the transcript's size."""
     best = None
     try:
-        for l in Path(path).open(errors="replace"):
-            if '"cost-state"' not in l: continue
-            try: e = json.loads(l)
-            except ValueError: continue
-            if (e.get("startTime") or 0) >= t_ms - 2000: best = e
-    except OSError: pass
-    return (best.get("modelUsage"), best.get("totalCostUSD")) if best else (None, None)
+        with Path(path).open("rb") as f:
+            data = f.read() if upto is None else f.read(upto)
+    except OSError: return None, 0
+    for l in data.decode(errors="replace").splitlines():
+        if '"cost-state"' not in l: continue
+        try: best = json.loads(l).get("modelUsage") or {}
+        except ValueError: pass
+    return best, len(data)
+
+def usage_diff(before, after):
+    """after minus before, per model and field: the session's running totals across one step. A field that went down (a reset) counts in full."""
+    if after is None: return None
+    out = {}
+    for m, u in after.items():
+        b = (before or {}).get(m) or {}
+        d = {k: (u.get(k) or 0) - (b.get(k) or 0) for k in FIELDS}
+        if any(v < 0 for v in d.values()): d = {k: u.get(k) or 0 for k in FIELDS}
+        if any(d.values()): out[m] = d
+    return out
 
 def ask_text(name, sid):
     """The summary-length trial's PreCompact ask for this agent (precompact.py), since hooks are off for the compaction."""
@@ -175,16 +213,37 @@ def ask_text(name, sid):
         return r.stdout.strip()
     except Exception: return ""
 
-def command(spec, sid, line):
-    """The run's own argv (the starter keeps it without its prompt) with the /compact line as the prompt, resuming sid, json out, hooks off."""
+def command(spec, sid, line, turns=None):
+    """The run's own argv (the starter keeps it without its prompt) with `line` as the prompt, resuming sid, json out, hooks off; turns caps
+    the agent loop (the warm-up turn: 1). --max-turns is client-side, so the request prefix, and the cache it reads, stay the run's own."""
     a = list(spec["cmd"]); out = [a[0], "-p", line]
-    skip = {"-p", "--include-partial-messages", "--verbose"}; two = {"--input-format", "--resume", "--session-id", "--output-format"}
+    skip = {"-p", "--include-partial-messages", "--verbose"}; two = {"--input-format", "--resume", "--session-id", "--output-format", "--max-turns"}
     k = 1
     while k < len(a):
         if a[k] in two: k += 2; continue
         if a[k] not in skip: out.append(a[k])
         k += 1
-    return out + ["--resume", sid, "--output-format", "json", "--settings", json.dumps({"disableAllHooks": True})]
+    return out + (["--max-turns", str(turns)] if turns else []) + ["--resume", sid, "--output-format", "json", "--settings", json.dumps({"disableAllHooks": True})]
+
+def waking(n):
+    """The starter marked a wake for this agent in the last WAKING_S seconds (starter.compacting writes NAME.waking before it reads the lock)."""
+    try: return now() - float((DIR / f"{n}.waking").read_text().split()[0]) < WAKING_S
+    except (OSError, ValueError, IndexError): return False
+
+def still_asleep(row):
+    """Nothing moved since the row was read: same last call, inside the window, no newer start of the agent."""
+    ts = tail_state(Path(row["path"]))
+    if not ts or ts[0] != row["last"] or ts[3] or not LO <= now() - ts[0] <= HI: return False
+    r = last_runs().get(row["name"]) or {}
+    return r.get("ended") is not None and T(r["start"]["at"]) <= row["last"]
+
+def step(spec, row, sid, line, env, turns=None):
+    """Run one `claude -p` step on the session; (rc, its usage, secs)."""
+    before, size = cost_state(row["path"]); t1 = now()
+    try: rc = subprocess.run(command(spec, sid, line, turns), cwd=row.get("cwd") or str(HOME), env=env, capture_output=True, text=True, timeout=300).returncode
+    except subprocess.TimeoutExpired: rc = "timeout"
+    after, _ = cost_state(row["path"])
+    return rc, usage_diff(before, after), round(now() - t1)
 
 def compact(row, t):
     n, sid = row["name"], row["session"]
@@ -192,19 +251,23 @@ def compact(row, t):
     lock = DIR / f"{n}.lock"; DIR.mkdir(parents=True, exist_ok=True)
     lock.write_text(f"{os.getpid()} {now()}\n")
     try:
-        time.sleep(3)  # a wake the starter launched just before the lock shows up as a run by now
-        if alive(n) or n in queued():
-            log(trial=t["name"], name=n, session=sid, arm=True, did="skipped", why="woke while locking"); return
-        line = "/compact" + ((" " + ask) if (ask := ask_text(n, sid)) else "")
+        time.sleep(3)  # a wake the starter launched just before the lock shows up as a run or a waking mark by now
+        why = ("woke while locking" if alive(n) or n in queued() or waking(n) else
+               "moved or passed the window while earlier rows ran" if not still_asleep(row) else None)
+        if why:
+            log(trial=t["name"], name=n, session=sid, arm=True, did="skipped", why=why); return
         env = {k: v for k, v in os.environ.items() if not ENV_KEEP.match(k) and k not in ("HIVE_NAME", "HIVE_THREAD")}
         env.update({k: v for k, v in spec.get("env", {}).items() if ENV_KEEP.match(k)})
-        t_ms = int(now() * 1000); t1 = now()
-        try: r = subprocess.run(command(spec, sid, line), cwd=row.get("cwd") or str(HOME), env=env, capture_output=True, text=True, timeout=300); rc = r.returncode
-        except subprocess.TimeoutExpired: rc = "timeout"
-        mu, usd = usage_since(row["path"], t_ms)
+        # L175e: the first /compact of a resumed run reads the live run's cache up to its next-to-last message (measured 0.95 warm on an agent-shaped
+        # session), so the warm-up turn is off unless the flag sets "warm_up": true; the gate still stops a trial whose compactions read cold
+        wrc, wmu, wsecs = step(spec, row, sid, WARM, env, turns=1) if t.get("warm_up") else (None, None, None)
+        ask = ask_text(n, sid)
+        rc, mu, secs = step(spec, row, sid, "/compact" + ((" " + ask) if ask else ""), env)
         ts = tail_state(Path(row["path"]))
-        log(trial=t["name"], name=n, session=sid, arm=True, did="compacted" if ts and ts[3] else "failed", rc=rc, secs=round(now() - t1),
-            idle_min=round(row["idle"], 1), ctx=row["ctx"], usage=mu, usd=usd, units=round(units(mu)) if mu else None)
+        tot = units(wmu) + units(mu) if (wmu is not None or mu is not None) else None
+        log(trial=t["name"], name=n, session=sid, arm=True, did="compacted" if ts and ts[3] else "failed", rc=rc, warm_rc=wrc, secs=secs, warm_secs=wsecs,
+            idle_min=round(row["idle"], 1), ctx=row["ctx"], ask=bool(ask), warm_usage=wmu, usage=mu, warm=warm_share(mu),
+            warm_units=round(units(wmu)) if wmu else None, units=round(tot) if tot is not None else None)
     finally: lock.unlink(missing_ok=True)
 
 def gate(t):
@@ -212,11 +275,14 @@ def gate(t):
     try:
         for l in OUT.read_text().splitlines():
             e = json.loads(l)
-            if e.get("trial") == t["name"] and e.get("did") == "compacted" and e.get("units"): done.append(e["units"])
+            if e.get("trial") == t["name"] and e.get("did") == "compacted": done.append((e.get("units"), e.get("warm")))
     except (OSError, ValueError): pass
-    if len(done) >= GATE_N and statistics.median(done) > GATE_UNITS:
+    if len(done) < GATE_N: return False
+    u = [x for x, _ in done if x is not None]; w = [x for _, x in done if x is not None]
+    mu_, mw = (statistics.median(u) if u else None), (statistics.median(w) if w else None)
+    if len(u) < GATE_N // 2 or mu_ > GATE_UNITS or mw is None or mw < GATE_WARM:  # usage unread on most rows: can't show it pays, so stop too
         FLAG.rename(FLAG.with_name("sleep_compact.json.gated"))
-        log(trial=t["name"], did="gated", n=len(done), median_units=statistics.median(done)); return True
+        log(trial=t["name"], did="gated", n=len(done), median_units=mu_, median_warm=mw); return True
     return False
 
 def prune():

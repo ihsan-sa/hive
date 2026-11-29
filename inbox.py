@@ -884,13 +884,32 @@ def _holding(name, rec, t):
     except (KeyError, ValueError): return None
     try: d = json.loads((STATE / "tiers.json").read_text())
     except (OSError, ValueError): return None
-    return d, {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict)
-               and (x["paused"].get("at") or 0) > start and (x["paused"].get("until") is None or t < x["paused"]["until"])
-               and str(x["paused"].get("by", "")).lower() != name}
+    fresh = {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict)
+             and (x["paused"].get("at") or 0) > start and (x["paused"].get("until") is None or t < x["paused"]["until"])
+             and str(x["paused"].get("by", "")).lower() != name}
+    return d, {**fresh, **_offs(d, name, start)}
+
+def _offs(d, name, start):
+    """{"off:<key>": its pause} for each thread, pattern or focus moved into the Off tier after this run began, by anyone but this run,
+    and still there. That is what Pause on a conversation or focus in the dash does (worktiers.js askPause -> tiers.py set KEY off),
+    and the Off tier itself has no pause time, so _holding missed it: the person pressed Pause and the agent at work went on.
+    The time and who come from tiers-log.jsonl, read only when tiers.json changed after the run began."""
+    try:
+        if (STATE / "tiers.json").stat().st_mtime <= start: return {}
+        rows = (STATE / "tiers-log.jsonl").read_text(errors="replace").splitlines()[-400:]
+    except OSError: return {}
+    out = {}
+    for ln in rows:
+        try: r = json.loads(ln)
+        except ValueError: continue
+        m = re.fullmatch(r"set (\S+) \S+ -> off", str(r.get("what", "")))
+        if m and (r.get("at") or 0) > start: out["off:" + m[1]] = {"at": r["at"], "by": r.get("who") or "person", "until": None}
+    return {k: v for k, v in out.items() if d.get("place", {}).get(k[4:]) == "off" and str(v["by"]).lower() != name}
 
 def _thread_tier(d, thread):
     """The thread's tier id as the starter reads it (starter.thread_tier): tiers.tier_of with the thread's focus, from focus.py's
-    state, else its first post's parent in the board's last 2000 posts. Called only when some tier was paused after this run began."""
+    state, else its first post's parent in the board's last 2000 posts. Called only when some tier was paused after this run began.
+    In the Off tier it is "off:<the key that put it there>" (thread:X, the longest matching thread:GLOB, or focus:F), as _offs keys it."""
     import tiers
     fid = None
     try:
@@ -903,7 +922,15 @@ def _thread_tier(d, thread):
                 except ValueError: pass
             fid = focus.focus_of(fst, thread, ps)
     except Exception: fid = None
-    return tiers.tier_of({"place": {}, **d}, thread, fid)  # a hand-written tiers.json may have no place (tiers.load fills it in)
+    d = {"place": {}, **d}  # a hand-written tiers.json may have no place (tiers.load fills it in)
+    tid = tiers.tier_of(d, thread, fid)
+    if str(tid) != tiers.OFF: return tid
+    pl = d["place"]
+    if pl.get(f"thread:{thread}") is not None: return f"off:thread:{thread}"
+    import fnmatch
+    g = next((g for g in sorted((k[7:] for k in pl if k.startswith("thread:") and any(c in k for c in "*?[")), key=len, reverse=True)
+              if fnmatch.fnmatchcase(thread or "", g)), None)
+    return f"off:thread:{g}" if g else f"off:focus:{fid}"
 
 def pause_note(name, rec, t=None, tier_of_thread=None):
     """A pause reaches work that is already running. A tier pause (hive tier pause, pause all, the person's worded or usage pause in

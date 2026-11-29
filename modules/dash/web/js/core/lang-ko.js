@@ -284,7 +284,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "새 작업을 시작할 수 있는 대상과 기한",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "티어를 일시 중지하면 새 작업은 시작되지 않고, 실행 중인 작업은 끝납니다. 행을 선택하거나 끌어서 옮기세요.",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "티어를 일시 중지하면 새 작업은 시작되지 않고, 실행 중인 작업에는 멈추라고 요청합니다. 행을 선택하거나 끌어서 옮기세요.",
   "Runs until your accounts reach their own limits.": "계정이 각자의 한도에 도달할 때까지 실행됩니다.",
   "Stop point, name and more": "중단 지점, 이름 등",
   "Make default": "기본으로 지정",
@@ -613,7 +613,7 @@ export default {
     [/^Tier for (.+)$/, "$1의 티어"],
     [/^Removing (.+)$/, "$1 삭제 중"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1도 이 계정으로 실행되므로, 여기서 일시 중지해도 $1은(는) 멈추지 않습니다."],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "$1 일시 중지: 새 작업은 시작되지 않으며 실행 중인 작업은 끝까지 진행됩니다"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "$1 일시 중지: 새 작업은 시작되지 않으며 실행 중인 작업에는 멈추라고 요청합니다"],
     [/^Pause (.+)$/, "$1 일시 중지"],
     [/^Stop point for (.+)$/, "$1의 중단 지점"],
     [/^Name of (.+)$/, "$1의 이름"],

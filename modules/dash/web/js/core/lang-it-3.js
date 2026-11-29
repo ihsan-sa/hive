@@ -271,7 +271,7 @@ export default {
   "It stays paused until you press Resume here.": "Resta in pausa finché non premi Riprendi qui.",
   "Last 24 hours: nothing yet": "Ultime 24 ore: ancora niente",
   "Let agents start on it again": "Lascia che gli agenti ricomincino qui",
-  "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.": "Non parte niente di nuovo. Un agente già al lavoro continua finché non si ferma. Un messaggio che scrivi ne avvia comunque uno.",
+  "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.": "Non parte niente di nuovo. A un agente al lavoro viene chiesto di salvare e fermarsi, e viene fermato se dopo 90 secondi è ancora attivo. Un messaggio che scrivi ne avvia comunque uno.",
   "Sending": "Invio",
   "Sends": "Invia",
   "To see or change every pause, open Settings, Work tiers.": "Per vedere o cambiare tutte le pause, apri Impostazioni, Livelli di lavoro.",

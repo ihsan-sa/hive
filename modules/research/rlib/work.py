@@ -669,7 +669,7 @@ def is_post(line):
 
 
 JOB_BOARD = re.compile(r"(?:^|\.)(?:indeed|glassdoor|ziprecruiter|simplyhired|monster|linkedin|careerbuilder|higheredjobs)\.", re.I)
-SKIP_HOSTS = ("linkedin.com", "zoominfo.com", "rocketreach.co", "wiza.co", "facebook.com", "glassdoor.com")   # never gave a lead in any run, and took the read time: in fnwords66, 109 of 203 browser pages were LinkedIn (2478 browser-seconds), and zoominfo, rocketreach and wiza were 16 of the 60 blocked reads; over fnwords60 to 68, facebook took 50 browser reads and glassdoor 29, with no lead or near miss
+SKIP_HOSTS = ("linkedin.com", "zoominfo.com", "rocketreach.co", "wiza.co", "facebook.com", "glassdoor.com", "instagram.com")   # never gave a lead in any run, and took the read time: in fnwords66, 109 of 203 browser pages were LinkedIn (2478 browser-seconds), and zoominfo, rocketreach and wiza were 16 of the 60 blocked reads; over fnwords60 to 68, facebook took 50 browser reads and glassdoor 29, with no lead or near miss; instagram took 75 of fnwords158's 544 browser reads and no row in any list (2807 lead rows) ever rested on it
 
 
 def skipped_host(url, hosts=SKIP_HOSTS):
@@ -1609,6 +1609,9 @@ QUOTE_MARK = re.compile(r"[\"\u201c\u201d]")
 SPOKEN = re.compile(r"[\"\u201c\u201e\u00ab][^\"\u201c\u201d\u201e\u00ab\u00bb]{20,}|^[^\"\u201c\u201d\u201e\u00ab\u00bb]{20,}[\"\u201d\u00bb]")   # a quotation of their words, opened or closed in this sentence, not a scare-quoted word: "online chat-bots to \u201csmart\u201d home appliances" is the writer's (Estrella, fnwords120-133)
 OWN_NEXT = re.compile(r"(?:he|she|they|his|her|their)\b", re.I)  # a sentence after a quote that still speaks of the person
 FEED_HEAD = re.compile(r"^(?:recent|latest|related|more|popular|featured)(?: blog)? (?:posts|news|articles|stories|blogs)$", re.I)   # a list of post titles under a staff card: its last title sits just above the next person's name (Wesleyan's "Recent Posts" above Munafo, fnwords117 and fnwords118 reviews)
+BROAD_MUST = ("innovation", "innovations", "innovative", "technology", "technologies", "digital", "strategy", "strategic", "transformation")   # must words that name half a university's offices: a library's "Technology & Resource Innovation" director is not a tech-transfer head (Collura, Replay 12); counted only when the spec's must list also has a narrower word
+ANCHOR_WORDS = re.compile(r"\b(?:research|licens(?:e|es|ing)|commerciali[sz]\w*|tech(?:nology)?[- ]transfer)\b", re.I)   # beside one of these a broad word names a tech-transfer, commercialization, research or licensing unit ("Vice President for Research and Innovation")
+BROAD_ONLY = "the only must word near them is a broad one ({}), and neither it nor their title names a research, licensing, commercialization or tech-transfer unit"
 UNIT_LINE = "their own words on the page don't use the term; the signal is the story's line about their unit"
 NARRATES = re.compile(r"\b(?:explain(?:s|ed)?|discuss(?:es|ed)?|shared?|shares|talk(?:s|ed)? (?:about|with|through)|describe[sd]?|reflect(?:s|ed)? on|joins?|joined by|offer(?:s|ed)?|outline[sd]?|breaks? down|emphasi[sz]e[sd]?|stress(?:es|ed)|recommend(?:s|ed)?|highlight(?:s|ed)?|point(?:s|ed) out|walks? (?:us |listeners )?through|makes? (?:a|the) (?:\w+ )?case|unpacks?|dives? into|sits? down)\b", re.I)   # a host's or writer's summary of what someone said ("Jane Doe of Triton College explains why ... an AI-driven job market"), not their words
 SPEAKER_LINE = re.compile(r"^\s*(?:(?:dr|mr|mrs|ms|prof)\.?\s+)?[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,3}\s*:\s*$")   # a transcript's speaker label on a line of its own ("Meredith Metsker:")
@@ -1641,6 +1644,7 @@ class Hunt:
         if isinstance(m, str): m = [m]  # one word given bare: not a list of its letters
         if not isinstance(m, list) or not all(isinstance(x, str) for x in m): raise ValueError("spec must is a list of words (or one word)")
         self.must = list(m)
+        self.broad = {fold(x) for x in BROAD_MUST} if any(fold(x) not in BROAD_MUST for x in self.must) else set()   # a spec whose must words are all broad means them (must ["innovation"] alone): the rule is for a broad word beside narrower ones
         fw = spec.get("function_words") or []
         if isinstance(fw, str): fw = [fw]
         if not isinstance(fw, list) or not all(isinstance(x, str) for x in fw): raise ValueError("spec function_words is a list of words (or one word)")
@@ -3101,6 +3105,7 @@ class Hunt:
     def searched_signal_why(self, pg, url, sig, row):
         """Why a person's own signal found by a search can't stand, or '': its page is a Wayback copy of one now gone, has no date (nor its item for the person), or is older than max_age_years; or the sentence names them interim head of a unit another named head at the organisation now leads (Iverson, interim director of UF's Career Connections Center in a 2023 panel blurb; Glover leads it now: fnwords115 review)."""
         if gone_live(pg, url): return "its page is an archived copy of one now gone"
+        if (broad := self.broad_only(sig, row.get("title", ""), self.must)): return BROAD_ONLY.format(broad)   # a search's sentence is held to the rule weigh holds a page's to: Kent State Online's "for Dr. Hollis, innovation isn't about flashy tools" took the slot Collura left (Replay 12)
         unit = interim_post(sig, row["name"], row["organisation"])
         if unit and any(x is not row and x.get("organisation") == row["organisation"] and not people.same_person(x["name"], row["name"]) and heads_unit(x.get("title", ""), unit, row["organisation"])
                         for x in list(self.leads.values()) + list(self.near.values())): return f"it names them interim head of the {' '.join(unit)}, which another head now leads"
@@ -3618,6 +3623,7 @@ class Hunt:
             mine = False
             sig = people.sentences_with(people.without_boilerplate(text), hit_terms, near, limit=500, blank=people.without_events) if hit_terms else ""  # tested without event names, stored with them; whole up to 500, as at 300 a story line ended mid-list (Newell, fnwords126 review)
             close = bool(sig) and bool(near.search(fold(sig)))
+            evidence = sig if close else ""   # the words that made them close, for the broad-word test below
             if not close and hit_terms:
                 reach = 300  # a heading further off is about the site, not this person (a UTEP research-assessment director under a tech-transfer banner)
                 lines = [fold(x) for x in clean.split("\n") if x.strip()]
@@ -3632,12 +3638,14 @@ class Hunt:
                         if any(rx.search(nx) for nm, rx in others if not people.same_person(nm, per["name"])): break   # the next person's name ends this one's block: Ganapathy's "Vice Provost for Research and Innovation" four lines under Brad Chandler, Director of Athletics (wright.edu leadership), and a "Senior Advisor, Translational Innovation" under Alex Bates (cancer.osu.edu; Replay 11)
                         after.append(nx)
                     ctx = above[-reach:] + " " + ln[max(0, m.start() - reach):m.end() + reach] + " " + " ".join(after)[:reach]  # the next few lines are the person's block; further down is the next unit
-                    if any(people.term_regex(t).search(ctx) for t in hit_terms): close = True; break
-            if not close and hit_terms and per.get("how") == "directory" and any(people.term_regex(t).search(fold(page.get("title") or "")) for t in hit_terms): close = True  # a contact block on a page titled for the signal: the listed head is the program's contact
-            if hit_terms and not (sig and near.search(fold(sig))) and (own := self.own_sentence(text, per["name"], org, hit_terms)): sig, close, mine = own, True, True
-            elif hit_terms and sig and not QUOTE_MARK.search(sig) and (NARRATES.search(sig) or paraphrased(sig, per["name"])) and (own := self.own_sentence(text, per["name"], org, hit_terms)) and (QUOTE_MARK.search(own) or not (NARRATES.search(own) or paraphrased(own, per["name"]))): sig, close, mine = own, True, True   # the story's "Doe explained that artificial intelligence serves as a helpful tool" gives way to her own quote below it, '"You can use AI to get some really good responses," Doe said.' (Arminio, WHIO, fnwords127 review)  # "Campbell also addressed ... 'Employers now expect graduates to use AI tools,' she said." (fnwords89 review). Also when the word sits near their name but the stored sentence doesn't name them: Oswego's story stored a coach's "he came up with ... an artificial intelligence (AI) tool named 'Carl'" for Morris, whose own quote was "Artificial intelligence is transforming how organizations recruit, hire and operate." (fnwords119 review)
+                    if any(people.term_regex(t).search(ctx) for t in hit_terms): close, evidence = True, ctx; break
+            if not close and hit_terms and per.get("how") == "directory" and any(people.term_regex(t).search(fold(page.get("title") or "")) for t in hit_terms) and not self.DIRECTORY_URL.search(urllib.parse.urlsplit(page.get("final_url") or page["url"]).path): close, evidence = True, page.get("title") or ""  # a contact block on a page titled for the signal: the listed head is the program's contact; a staff directory titled for its office lists everyone, not the program's contact (Replay 11: Hammel on UToledo's research directory)
+            if hit_terms and not (sig and near.search(fold(sig))) and (own := self.own_sentence(text, per["name"], org, hit_terms)): sig, close, mine, evidence = own, True, True, own
+            elif hit_terms and sig and not QUOTE_MARK.search(sig) and (NARRATES.search(sig) or paraphrased(sig, per["name"])) and (own := self.own_sentence(text, per["name"], org, hit_terms)) and (QUOTE_MARK.search(own) or not (NARRATES.search(own) or paraphrased(own, per["name"]))): sig, close, mine, evidence = own, True, True, own   # the story's "Doe explained that artificial intelligence serves as a helpful tool" gives way to her own quote below it, '"You can use AI to get some really good responses," Doe said.' (Arminio, WHIO, fnwords127 review)  # "Campbell also addressed ... 'Employers now expect graduates to use AI tools,' she said." (fnwords89 review). Also when the word sits near their name but the stored sentence doesn't name them: Oswego's story stored a coach's "he came up with ... an artificial intelligence (AI) tool named 'Carl'" for Morris, whose own quote was "Artificial intelligence is transforming how organizations recruit, hire and operate." (fnwords119 review)
             if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not people.names_unit(sig, per["title"], org) and not people.byline(text, near): close = False   # on another site's story, a sentence that names neither them nor their unit is the writer's own (Kostenbauder's "While AI can help read X-rays ...", after a quote of hers without the word; fnwords122 review); one about the whole college is the college's, not theirs ("The community college has used that money ... to build out an AI lab" for Griffith, a VP of workforce development; fnwords123 review); an article they wrote is theirs throughout (Roark)
             if hit_terms and not sig and not res["official"]: close = False  # only a menu says it, as on a namesake's site
+            broad_only = self.broad_only(evidence, per["title"], hit_terms) if close else ""
+            if broad_only: close = False   # a broad word alone ("Technology & Resource Innovation", a library's office) doesn't make a tech-transfer head; beside "Research" or "Commercialization" it does (Collura held, Bochenek kept: Replay 12)
             row = dict(name=per["name"], title=people.drop_code(per["title"]), organisation=org, official_site="yes" if res["official"] else "no", signal=sig, signal_near_person="yes" if close else "no", source_url=page.get("final_url") or page["url"], via=res["via"], page_date=res["page_date"], read_on=res["as_of"], check_status=res["status"], check_quote=res["quote"], angle=angle, note=res["note"])
             if close and sig and (tu := teaser_link(page, sig)): self.teaser_signal(row, tu, listing=page)   # a listing's headline is the article's: its address and date, not the listing's (Dranka, fnwords135 review)
             if close and sig and not mine and not near.search(fold(sig)) and self.quoted_here(text, per["name"]): row["note"] = "; ".join(x for x in (row.get("note"), UNIT_LINE) if x)   # kept: the rubric takes an organisation's signal, but the reader is told the words are the story's, not theirs (Newell, whose quote on SDSU's story had no "AI", fnwords126 review)
@@ -3646,10 +3654,11 @@ class Hunt:
             self.dir_entry = per.get("how") == "directory"
             far = bool(hit_terms and not close)
             org_sig = staff_sig  # per person: the first head on a page who took the org's signal left staff_sig set, and everyone below them was held as "the signal isn't near this person" (HCCC's directory: Belle listed, 8 held; fnwords59)
-            if far and res["official"] and not org_sig and org in self.org_signal and self.function_fit(row["title"], row.get("check_quote") or ""):
+            if far and not broad_only and res["official"] and not org_sig and org in self.org_signal and self.function_fit(row["title"], row.get("check_quote") or ""):
                 org_sig, far = self.org_signal[org], False  # an official page with a careers head on it, and the org has a signal page of its own: the signal is the org's, as with a (site) head
             if org_sig and self.own_on_org_page(row, org_sig[0]): org_sig = None   # the org's signal page names them beside the word: theirs (Guarin-Klein hosted Brooklyn's AI-careers panel, fnwords89 review)
             why = self.held_back(res, row, org, far, text, page.get("links"))
+            if broad_only and why in ("", self.LEAKED_FAR): why = BROAD_ONLY.format(broad_only)
             if no_sig and not why: why = self.NO_SIGNAL
             if org_sig:
                 row.update(signal=f"(the organisation's, from {org_sig[0]}) {org_sig[1]}", signal_near_person="no")
@@ -3665,6 +3674,9 @@ class Hunt:
             if not why and (res["status"] == "secondary" or self.old_page(res["page_date"])): why, row["departure_read"] = self.left_elsewhere(per["name"], org), dt.date.today().isoformat()
             beside = angle.startswith("(contact block)")  # the head of a lead's own unit, named on that lead's signal page, is listed beside the lead: past per_org, and nobody gives up a slot (De La Rosa beside Masten, fnwords158 review)
             if why or (len(self.leads) >= self.target and self.org_count(org) < self.per_org) or not (beside or self.room_for(org, row["title"])):
+                if not why and not (beside or self.room_for(org, row["title"])):   # held at a full organisation with no reason of its own: say so, as the held-signal path does, so the note isn't empty and stored_readmits can bring them back once a slot frees (Snider behind Bochenek at UToledo, per_org 1: an empty note in out12, out23 and out26; Replay 13)
+                    w = self.worst_lead(org); why = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)" + (f"; the slot is held by: {self.leads[w].get('title', '')}" if w else "")
+                elif not why: why = self.LIST_FULL
                 if why: row["note"] = "; ".join(x for x in (f"not listed: {why}", row["note"]) if x)
                 if not self.near_twin(per["name"], org, k): self.near.setdefault(k, row)
                 continue
@@ -3677,6 +3689,16 @@ class Hunt:
             self.log(f"  + {per['name']} — {per['title'][:70]} ({org}) [{res['status']}]")
         if not got and is_official: got += self.follow_held(org, page)
         return got
+
+    def broad_only(self, evidence, title, hit_terms):
+        """The broad must words (BROAD_MUST) that alone made a person close, joined, or '': every must word in the evidence is broad, and neither the evidence nor their title holds an anchor (ANCHOR_WORDS, or a must word that isn't broad). Krishna's "lead Ohio State's Innovation team" stands, as her title names the Enterprise for Research; Collura's "Technology & Resource Innovation" does not."""
+        if not self.broad: return ""
+        ev = fold(evidence)
+        found = [t for t in hit_terms if people.term_regex(t).search(ev)] or list(hit_terms)
+        if not found or not all(fold(t) in self.broad for t in found): return ""
+        if ANCHOR_WORDS.search(ev) or ANCHOR_WORDS.search(fold(title)): return ""
+        if any(fold(t) not in self.broad and people.term_regex(t).search(fold(title)) for t in self.must): return ""
+        return ", ".join(found)
 
     DIRECTORY_PAGE = re.compile(r"director(?:y|ies)|staff|profile|people|personnel", re.I)
     LEADER_LINK = re.compile(r"(?:the\s+)?(?:president'?s\s+)?(?:senior\s+(?:management|leadership|administration)(?:\s+team)?|cabinet|(?:executive|college|district)\s+(?:leadership\s+)?(?:team|cabinet|council|leadership)|leadership\s+(?:team|council|cabinet))", re.I)
@@ -3877,7 +3899,10 @@ class Hunt:
                 note = f"was {row['check_status']} on {row['source_url']}; verified on the organisation's own site" + (f", where the title is now {title} (was {row['title']})" if title != row["title"] else "")
                 if current: note += f" ({current}; no departure found)"
                 if page.get("roster_from"): note += f" (its staff list, which the page's script reads from {page['roster_from']})"
-                if row.get("signal_near_person") in ("yes", "roster"):  # the quote stays the signal: say where it is from, and how old
+                if row.get("signal_near_person") in ("yes", "roster") and (aged := self.title_outdates(row, title)):  # the quote is older than max_age_years and the title on the organisation's page says the word: the title is the signal now, as for a head found on a staff page (Schelhorn's 2006 appointment story, Replay 12)
+                    note += f"; the quote on {row.get('signal_url') or row['source_url']} is from {aged}, older than {self.max_age} years, so the signal is now their title on this page"
+                    row.update(signal="", signal_url=h["url"], signal_date=res["page_date"] or "", signal_near_person="yes")
+                elif row.get("signal_near_person") in ("yes", "roster"):  # the quote stays the signal: say where it is from, and how old
                     row["signal_url"] = row.get("signal_url") or row["source_url"]
                     note += f"; the quote is from {row['signal_url']}" + (f", dated {row['page_date']}" if row.get("page_date") and row["signal_url"] == row["source_url"] else "")
                     if row["signal_url"] == row["source_url"] and not row.get("signal_date"): row["signal_date"] = row.get("page_date") or ""   # the quote's date goes with it: Arminio's WHIO quote (2026-10-07) kept an empty signal_date once his profile page (2026-07-30) became the source (fnwords119 review)
@@ -3889,6 +3914,18 @@ class Hunt:
                 row.update(title=title, official_site="yes", source_url=h["url"], via=res["via"], page_date=res["page_date"], read_on=res["as_of"], check_status="verified", check_quote=res["quote"], note="; ".join(x for x in (note, row.get("note")) if x))
                 return True
         return False
+
+    def title_outdates(self, row, title):
+        """The date of a row's stored signal when it is older than max_age_years and `title` says a must word that counts on its own (one not in BROAD_MUST, or a broad one beside a research, licensing, commercialization or tech-transfer word); else ''."""
+        if not self.max_age or not self.must: return ""
+        when = row.get("signal_date") or (row.get("page_date") if (row.get("signal_url") or row["source_url"]) == row["source_url"] else "")
+        try: days = (dt.date.today() - dt.date.fromisoformat(str(when)[:10])).days
+        except (ValueError, TypeError): return ""
+        if days <= self.max_age * 365: return ""
+        t = fold(title)
+        said = [m for m in self.must if people.term_regex(m).search(t)]
+        if not said or self.broad_only(title, title, said): return ""
+        return str(when)[:10]
 
     def has_work(self, org, upto=None):
         """Whether this org has a given page, one of its first `upto` angles, or its site search still to run."""

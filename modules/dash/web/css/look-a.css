@@ -19,7 +19,7 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
 
   /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
   html[data-look=a] .cm-side{border:0;margin:8px 0 8px 8px;border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
-  html[data-look=a] .cm-grip{opacity:0}
+  html[data-look=a] .cm-grip{opacity:0;right:0}   /* inside the rounded pane: its overflow:hidden clipped the outer half, and the chat covered the rest, so a mouse could not grab it */
   html[data-look=a] .cm-grip:hover,html[data-look=a] .cm-grip:focus-visible,html[data-look=a] .cm-grip[data-on]{opacity:1}
 
   /* hidden by default (the person, 11281238a472): it slides out when the pointer reaches the left edge, or stays when pinned */
@@ -28,12 +28,13 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
     box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
     transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
   html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
-  html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu)),
+  html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu),:has([data-tour])),
   html[data-look=a] body:has(>.lr-menu) .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
   html[data-look=a] .cm[data-side=float] .cm-convo{padding-left:44px}
+  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-head{left:44px}   /* the floating head keeps clear of the sidebar button, like the padded column */
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
 
@@ -56,7 +57,7 @@ html[data-look=a] body:has(#main .cm) #laside{display:none}
   html[data-look=a] .la-shell[data-side=float] .la-side{box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
     transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
   html[data-look=a] .la-shell[data-side=float] :is(.la-edge,.la-peekb):hover~.la-side,
-  html[data-look=a] .la-shell[data-side=float] .la-side:is(:hover,:has(:focus-visible)){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+  html[data-look=a] .la-shell[data-side=float] .la-side:is(:hover,:has(:focus-visible),:has(.la-menu),:has([data-tour])){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
 }
 
 /* ---- the sidebar's own parts (js/ui/looka.js) ---- */
@@ -90,6 +91,8 @@ html[data-look=a] .la-foot-r{display:flex;gap:2px;flex:none}
 html[data-look=a] .la-menu{position:absolute;z-index:45;left:var(--s2);right:var(--s2);bottom:calc(100% + 4px);display:grid;max-height:calc(100dvh - 96px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--la-float)}
 html[data-look=a] .la-mi{display:flex;align-items:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 html[data-look=a] .la-mi:hover,html[data-look=a] .la-mi:focus-visible{background:var(--tint)}
+html[data-look=a] .la-mi .la-kbd{margin-left:auto;padding-left:var(--s2,8px);color:var(--ink-3);font:inherit;font-size:var(--fs-meta,12px)}
+html[data-look=a] button.la-mi{width:100%}
 html[data-look=a] .la-sep{height:6px}
 
 /* the list: no filter chrome in view, rows on the tone, no rules */
@@ -101,6 +104,10 @@ html[data-look=a] .cm-tl :is(hr,.cm-sep){display:none}
 /* ---- the conversation: header and composer float over the messages, which run under them ---- */
 html[data-look=a] .cm-convo{background:var(--bg)}
 html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
+/* k3342: the messages reach the top of the window and scroll under the head, as in the Claude app; the head fades them out (comms.js sets --cm-head-h) */
+html[data-look=a] .cm-convo>.cm-head{position:absolute;top:0;left:0;right:12px;background:linear-gradient(var(--bg) 70%,color-mix(in oklch,var(--bg) 0%,transparent))}
+html[data-look=a] .cm-convo>.cm-mw>.cm-msgs{padding-top:calc(var(--cm-head-h,64px) + 4px);scroll-padding-top:var(--cm-head-h,64px)}
+html[data-look=a] .cm-convo>.cm-mw::before{display:none}
 html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
 html[data-look=a] .cm-mw::before{top:0;background:linear-gradient(var(--bg),transparent)}
 html[data-look=a] .cm-mw::after{bottom:0;background:linear-gradient(transparent,var(--bg))}
@@ -154,7 +161,12 @@ html[data-look=a] .cp-to .cp-hp,html[data-look=a] .cp-to[data-new] .av{display:n
 /* the pickers say their value, not a label before it: "Opus 5.5", and "Effort" until one is set (as on a phone). Fewer words, and the row
    fits a narrow window (the person, 112814511023: Model and Effort ran into Stop and send). The full name stays in each one's label. */
 html[data-look=a] .cp-fbtn>.cp-lab,html[data-look=a] .cp-model:not(.cp-effort)>.cp-lab{display:none}
-html[data-look=a] .cp-effort:not([data-picked]) .cp-ev{display:none}
+html[data-look=a] .cp-effort:not([data-shown]) .cp-ev{display:none}
+/* k3340: the bar keeps + and the microphone; text size, the formatting bar, the secret and the approval box are in the + menu */
+html[data-look=a] .cp-aapop,html[data-look=a] .cp-lock,html[data-look=a] .cp-wordbox{display:none}
+html[data-look=a] .cp .only-a{display:block}
+html[data-look=a] .cp-effort[data-shown] .cp-ev{display:inline}
+html[data-look=a] .cp .cp-addmenu .only-phone{display:none}
 @media (hover:hover){
   html[data-look=a] .cp-box:not(:hover,:focus-within) .cp-model:not([data-picked],[aria-expanded=true]){display:none}
 }
@@ -404,3 +416,17 @@ html[data-look=a] .set-s .blk[data-key=projects] .frow>.btn{flex:none}
 html[data-look=a] .set-s .sec p:not([class]),html[data-look=a] .set-s .tier-intro{font-size:var(--fs-meta);color:var(--ink-2);line-height:1.5}
 html[data-look=a] .set-s [data-key=approve-word]{margin-top:var(--s2)}
 html[data-look=a] .set-s .blk-s{font-size:var(--fs-meta);color:var(--ink-2)}
+/* home: Finished, with since last visit / 7 days / 30 days (comms.js homeRecap) */
+html[data-look=a] .cm-rc{margin-top:var(--s5);display:grid;gap:var(--s2)}
+html[data-look=a] .cm-rc-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
+html[data-look=a] .cm-rc-h>h2{margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
+html[data-look=a] .cm-rc-sum{margin:0;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .cm-rc-bars{margin:0;display:grid;gap:2px}
+html[data-look=a] .cm-rc-bars svg{width:100%;height:28px;display:block}
+html[data-look=a] .cm-rc-bars rect{fill:var(--accent)}
+html[data-look=a] .cm-rc-bars rect[data-zero]{fill:var(--line)}
+html[data-look=a] .cm-rc-bars figcaption{display:flex;justify-content:space-between;font-size:var(--fs-meta);color:var(--ink-3, var(--ink-2))}
+html[data-look=a] .cm-rc-g{border-top:1px solid var(--line);padding-top:var(--s2)}
+html[data-look=a] .cm-rc-g>h3{margin:0 0 var(--s1);font-size:var(--fs-small);font-weight:var(--w-bold)}
+html[data-look=a] .cm-rc-g .cm-old-l{margin:0}
+html[data-look=a] .cm-rc-more{margin:var(--s1) 0 0 calc(-1 * var(--s2))}

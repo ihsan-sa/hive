@@ -10,9 +10,12 @@ import { S, can, post, loadApp } from "../core/store.js";
 import { needsKinds, needsKnown } from "../core/needs.js";
 import { href } from "../core/router.js";
 import { icon, statusDot } from "./kit.js";
-import { confirm } from "./dialog.js";
 import { brandMark } from "../core/brand.js";
 import { hiveStopped, usageLeft, usageRing } from "./shell.js";
+import { HELP, startTour } from "./tour.js";
+import { openShortcuts } from "./switcher.js";
+import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
+import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "./worktiers.js";
 
 const KEY = "hive.look";
 // Look A's sub-looks (the person, 112814589459: "you can make several sub looks live and i can test them"); css/look-a-sub.css.
@@ -55,12 +58,13 @@ export function laView(ctx, body, right = null) {
     V.open ? body() : null];
 }
 
-const M = { open: false };
+const M = { open: false };   // false, or which foot's menu is open: "c" Chat's sidebar, "p" every other page's (#laside, rendered under Chat too)
 let upd = null;
 if (typeof document !== "undefined") document.addEventListener("pointerdown", e => {
   if (!M.open || e.target.closest?.(".la-menu, .la-moreb")) return;
   M.open = false; upd && upd();
 }, true);
+if (typeof window !== "undefined") addEventListener("hashchange", () => { if (M.open) { M.open = false; upd && upd(); } });   // a menu doesn't follow you to the next page
 addEventListener("keydown", e => { if (e.key !== "Escape" || !M.open || e.defaultPrevented) return;
   M.open = false; upd && upd(); requestAnimationFrame(() => document.querySelector(".la-moreb")?.focus({ preventScroll: true })); });
 
@@ -82,24 +86,31 @@ export function sideTop(ctx, sideBtn) {
       icon("chat"), h("span", null, "Your thoughts wanted"), h("b", { class: "la-n" }, String(k.thoughts))) : null);
 }
 
-/** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page. */
-export function sideFoot(ctx, withMenu = true) {
+/** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page, and to Help. Where the pages are
+ *  listed already (laSide: pages = false) the same button holds Help alone. */
+export function sideFoot(ctx, pages = true) {
+  const key = pages ? "c" : "p", open = M.open === key;
   upd = ctx.update;
-  const n = S.running.size, stop = hiveStopped();
-  const pill = !S.live ? null : stop ? h("div", { class: "la-pill", "data-tone": "bad" }, statusDot("limited"), h("span", null, stop.why === "off" ? "Paused" : "Stopped at a limit"),
+  const n = S.running.size, stop = hiveStopped(), mayTier = can("tier");
+  if (mayTier) loadTiers(ctx.update);
+  // Pause here is the work-tier pause for everything (core 5d2fd63): agents at work are asked to stop, not left to finish (k3345).
+  const held = mayTier && !stop && allPaused();
+  const pill = !S.live ? null : held ? h("div", { class: "la-pill", "data-tone": "bad", "data-key": "la-paused" }, statusDot("limited"), h("span", { title: PAUSE_SAYS }, n ? `Paused · ${n} still running` : "Paused"),
+      h("button", { type: "button", class: "la-pill-b", onclick: () => resumeAll(ctx.update) }, "Resume"))
+    : stop ? h("div", { class: "la-pill", "data-tone": "bad" }, statusDot("limited"), h("span", null, stop.why === "off" ? "Paused" : "Stopped at a limit"),
       stop.why === "off" && can("config") ? h("button", { type: "button", class: "la-pill-b", onclick: () => starter("start") }, "Resume") : h("a", { class: "la-pill-b", href: href("usage") }, "Usage"))
     : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("span", null, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working"),
-      can("config") ? h("button", { type: "button", class: "la-pill-b", title: "Stop starting new agents. Running ones finish their turn.", onclick: askPause }, "Pause") : null);
+      mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null);
   // What's left on the accounts in use, as the top bar says it (the person, 11281500a4a5: "nice to see the usage pill down here too").
   const u = S.live && !stop ? usageLeft() : null;
   return h("div", { class: "la-foot", "data-key": "la-foot" },
     u ? h("a", { class: "la-use", href: href("usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,
-    withMenu ? h("div", { class: "la-foot-r" },
-      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(M.open), title: "Settings and every page", "aria-label": "Settings and every page",
-        onclick: () => { M.open = !M.open; ctx.update(); } }, icon("more"))) : null,
-    withMenu && M.open ? menu() : null);
+    h("div", { class: "la-foot-r" },
+      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(open), title: pages ? "Settings, every page and help" : "Help", "aria-label": pages ? "Settings, every page and help" : "Help",
+        onclick: () => { M.open = open ? false : key; ctx.update(); } }, icon("more"))),
+    open ? menu(pages) : null);
 }
 
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
@@ -110,9 +121,17 @@ const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX wi
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["made", "Made", "file", "Files and links agents made for you"]];
 const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings"]];
-function menu() {
+// Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.
+function menu(pages = true) {
+  const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
+    h("span", null, label), kbd ? h("kbd", { class: "la-kbd" }, kbd) : null);
   return h("div", { class: "la-menu", "data-key": "la-menu" },
-    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null));
+    pages ? PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null) : null,
+    pages ? h("div", { class: "la-sep", "data-key": "sep-help" }) : null,
+    h("a", { class: "la-mi", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
+    S.app && S.app.app ? act("tour", "Take the tour", startTour) : null,
+    act("shortcuts", "Keyboard shortcuts", openShortcuts, "?"),
+    canFeedback() ? act("feedback", "Send feedback", openFeedback, FEEDBACK_KEY) : null);
 }
 
 // Which entry a page lights: a tab's own pages and the pages that belong to it (core/nav.js) light that tab.
@@ -149,9 +168,6 @@ if (typeof document !== "undefined") document.addEventListener("keydown", e => {
   e.preventDefault(); toggle();
 });
 
-function askPause() {
-  confirm({ title: "Pause the Hive?", body: ["No new agents start until you resume. The ones running now finish their turn."], ok: "Pause", onOk: () => starter("stop") });
-}
 async function starter(what) {
   await post("/api/starter", { do: what });
   await new Promise(r => setTimeout(r, what === "stop" ? 500 : 4000));

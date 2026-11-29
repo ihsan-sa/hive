@@ -134,7 +134,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "qué puede empezar trabajo nuevo, y hasta cuándo",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "Pausa un nivel y no empieza nada nuevo en él; lo que está en marcha termina. Marca filas o arrastra una para moverla.",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Pausa un nivel y no empieza nada nuevo en él; a lo que está en marcha se le pide que pare. Marca filas o arrastra una para moverla.",
   "Runs until your accounts reach their own limits.": "Funciona hasta que tus cuentas llegan a sus propios límites.",
   "Stop point, name and more": "Punto de parada, nombre y más",
   "Make default": "Hacer predeterminado",
@@ -437,7 +437,7 @@ export default {
     [/^Tier for (.+)$/, "Nivel de $1"],
     [/^Removing (.+)$/, "Quitando $1"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 también funciona con esta cuenta, y pausarla aquí no para $1."],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "Pausar $1: nada nuevo empieza en él; lo que está en marcha termina"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "Pausar $1: nada nuevo empieza en él; a lo que está en marcha se le pide que pare"],
     [/^Pause (.+)$/, "Pausar $1"],
     [/^Stop point for (.+)$/, "Punto de parada de $1"],
     [/^Name of (.+)$/, "Nombre de $1"],

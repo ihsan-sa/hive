@@ -445,7 +445,7 @@ def not_before(line, t=None):
     t = t or now().timestamp()
     step = re.split(r"check:", line, maxsplit=1, flags=re.I)[0]
     m = NEXT_AFTER.search(step) or G.CHECK_ON.search(line)
-    if not m: return short_date(step, t)
+    if not m: return short_date(step, t) or time_only(step, t)
     try: when = dt.datetime.fromisoformat(f"{m.group(1)}T{(m.group(2) if m.re is NEXT_AFTER and m.group(2) else '00:00')}+00:00").timestamp()
     except ValueError: return None
     return min(when, t + DEFER_MAX_D * 86400) if when > t else None
@@ -536,6 +536,18 @@ def short_date(step, t):
         when = when.timestamp()
         return min(when, t + DEFER_MAX_D * 86400) if when > t else None
     return None
+
+TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+def time_only(step, t):
+    """not_before's last reading: a step dated by a UTC time and no day ("after 18:00Z", "after 09:50 UTC today") waits for that time today; one
+    already past today launches now (it may mean tomorrow, but holding it a day on a guess costs more than one early hop). Only Z or UTC times count:
+    a bare "after 18:00" could be local. 4 of 6 launches on 11-08..11-29 whose Next named only a time woke before it: ad59f 11-08 08:18 and 11-18
+    08:10, nightly 11-10 09:20, a3536 11-29 05:21 on "after 18:00Z" (hive-meta keeper round 2026-11-29)."""
+    if step_days(step, t) or not (m := TIME_ONLY.search(step)): return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59: return None
+    when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
+    return when if when > t else None
 
 def chain_of(r, post):
     """(chain, hop) for a step: the chain of the launch this run came from, else a new one named for its thread and first post."""

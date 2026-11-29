@@ -143,6 +143,7 @@ export class Sheet {
       c.addEventListener("pointermove", e => this.move(e), sig);
       c.addEventListener("pointerup", e => this.up(e), sig);
       c.addEventListener("pointercancel", e => this.up(e, true), sig);
+      c.addEventListener("pointerleave", () => this.unhover(), sig);
       // A tap or a plain click on the sheet (or its title line) opens its page (the person, 112720497dfd); a scroll sends no click, a drag still draws.
       if (mode === "msg") this.el.addEventListener("click", e => {
         const tap = this.tap; this.tap = false;
@@ -216,17 +217,25 @@ export class Sheet {
     const s = this.base / W, sw = Math.ceil(sc.clientWidth / s / G) * G, sh = Math.ceil(sc.clientHeight / s / G) * G;
     this.view = union(this.view, [-sw, -sh, W + sw, this.H + sh]); this.lay();
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s;
+    this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
     sc.addEventListener("scroll", () => this.roam(), { passive: true, signal: this.ac.signal });
-    addEventListener("resize", () => this.turn(), { signal: this.ac.signal });
+    // the scroller's own size, not the window's: on a phone the bars around it settle after the resize event
+    const ro = new ResizeObserver(() => this.turn()); ro.observe(sc); this.ac.signal.addEventListener("abort", () => ro.disconnect());
   }
   fit() { this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
   /** A turned iPad or a resized window: what was in the middle of the view stays there. */
   turn() {
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
+    if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
     const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + h / 2) / s;
     this.fit(); this.lay();
-    const s2 = this.base / W; sc.scrollLeft = (x - v[0]) * s2 - this.size[0] / 2; sc.scrollTop = (y - v[1]) * s2 - this.size[1] / 2;
-    this.roam();
+    // more paper can bring in a scrollbar, which narrows the view: centre again until the size holds
+    for (let i = 0; i < 3; i++) {
+      const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, v2 = this.view; this.size = [cw, ch];
+      sc.scrollLeft = (x - v2[0]) * s2 - cw / 2; sc.scrollTop = (y - v2[1]) * s2 - ch / 2;
+      this.roam();
+      if (sc.clientWidth === cw && sc.clientHeight === ch && this.view === v2) break;
+    }
   }
   /** Endless paper: whenever the view comes within half a screen of an edge, a screen more is laid there. */
   roam() {
@@ -376,6 +385,7 @@ export class Sheet {
     this.hold(at);
   }
   move(e) {
+    if (e.pointerType === "pen" && !e.buttons && !this.cur) { this.hover(e); return; }   // a Pencil held above the glass (iPad Pro): a dot shows where it will write
     if (this.pan && this.touches && this.touches.has(e.pointerId)) {
       if (this.curType === "pen" && (this.cur || Date.now() - (this.penAt || 0) < 600)) { this.touches.set(e.pointerId, [e.clientX, e.clientY]); return; }   // a palm moving as the Pencil writes must not slide the paper
       const was = this.touches.get(e.pointerId), sc = this.c.closest(".ink-focus-s");
@@ -399,6 +409,15 @@ export class Sheet {
     const y = this.cur.p.at(-1)[1];
     if (this.mode !== "focus" && y > this.H - LINE * 1.2) { this.extra += 2 * LINE; this.paint(); }   // writing nears the bottom: the paper grows two lines
   }
+  hover(e) {
+    if (!this.th) return;
+    const [x, y] = this.pt(e), t = K.TOOL.t;
+    let d = this.hoverEl;
+    if (!d || !d.isConnected) { d = this.hoverEl = s("circle", { class: "ink-hover" }); this.gLive.append(d); }
+    d.setAttribute("cx", x); d.setAttribute("cy", y); d.setAttribute("r", t === "eraser" || t === "hl" ? 8 : 2);
+    d.setAttribute("data-t", t); d.style.color = t === "hl" ? "var(--pen-hl)" : K.PENS[K.TOOL.c] || K.PENS.ink;
+  }
+  unhover() { if (this.hoverEl) { this.hoverEl.remove(); this.hoverEl = null; } }
   moved(e) { const q = this.press; if (q && e.pointerId === q.id) q.far = Math.max(q.far, Math.hypot(e.clientX - q.x, e.clientY - q.y)); }
   hold(p) {
     this.holdAt = p; clearTimeout(this.holdT);

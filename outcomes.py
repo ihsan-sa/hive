@@ -108,7 +108,7 @@ def runs(log, since="", until=""):
         # a parked run restarted for new posts keeps the post it was first started on; "woke" lists the ones that actually woke it
         out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), "post": (s.get("woke") or [s.get("post")])[0],
                     "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}),
-                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"),
+                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}),
                     **({"next": v[i]} if (i := bisect.bisect_right(v := by_name.get(s.get("name"), []), s.get("at", ""))) < len(v) else {})})
     return out
 
@@ -607,17 +607,18 @@ def cmd_grade(a):
         elif post and (so := switch_origin(r, post, log)):   # resumed on its own switch post: the switching run's posts are this run's too
             r = {**r, "switch_of": so}; post, mine, after = posts_of({**r, "started": so}, posts, by_id)
         sw = switch_only(r, mine, log) or switch_carried(r, mine, log); sup = not sw and superseded(r, log, by_id); pz = not (sw or sup) and person_paused(r, mine, pauses)
-        rp = not (sw or sup or pz) and bool(reap_resumed(r, log)); lc = None if sw or sup or pz or rp or not mine else limit_cut(r, log, until)
+        rp = not (sw or sup or pz) and bool(reap_resumed(r, log)); pk = not (sw or sup or pz or rp) and bool(r.get("killed"))   # the person stopped it from the dashboard: its ask is theirs to drop
+        lc = None if sw or sup or pz or rp or pk or not mine else limit_cut(r, log, until)
         if lc == "": held.append(r["ended"]); continue   # cut by a limit, nothing resumed yet: graded on a later hour, once the reset brings it back or doesn't
         if parked(r, log):
             r = {**r, "parked": True}
-            if not (sw or sup or pz or rp or lc) and (pt := parked_through(r, log, until)):
+            if not (sw or sup or pz or rp or pk or lc) and (pt := parked_through(r, log, until)):
                 if not pt[0]: held.append(r["ended"]); continue   # its resume is still running: graded on a later hour, with that run's posts
                 r = {**r, "parked_through": pt[0]}; mine, after = posts_of({**r, "ended": pt[0], "next": pt[1]}, posts, by_id)[1:]
         post = ask
-        g = "not_asked" if sw or sup or pz or rp or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine)
+        g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine)
         if g:
-            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
+            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
                 else "the post asked nothing" if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1

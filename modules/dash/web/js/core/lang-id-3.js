@@ -272,7 +272,7 @@ export default {
   "It stays paused until you press Resume here.": "Tetap dijeda sampai Anda menekan Lanjutkan di sini.",
   "Last 24 hours: nothing yet": "24 jam terakhir: belum ada",
   "Let agents start on it again": "Biarkan agen mulai lagi di sini",
-  "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.": "Tidak ada yang baru dimulai. Agen yang sudah bekerja terus sampai berhenti. Pesan yang Anda tulis tetap memulai satu agen.",
+  "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.": "Tidak ada yang baru dimulai. Agen yang sedang bekerja diminta menyimpan dan berhenti, dan dihentikan jika masih berjalan 90 detik kemudian. Pesan yang Anda tulis tetap memulai satu agen.",
   "Sending": "Mengirim",
   "Sends": "Mengirim",
   "To see or change every pause, open Settings, Work tiers.": "Untuk melihat atau mengubah semua jeda, buka Pengaturan, Tingkat kerja.",

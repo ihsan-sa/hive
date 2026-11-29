@@ -28,6 +28,10 @@ The pen keeps up on a page full of ink, where it used to stutter and stall. A wr
 
 The up arrow at the end of a conversation's header hides the top bar, the header and the status line; the down arrow brings them back, and the choice is remembered on that device. Tapping or clicking a writing space now opens its page.
 
+## Smaller fixes, 2026-11-29
+
+- Posting a result can now tick its goal step, tick or add a to-do and set the conversation status line in the same command, so agents spend fewer steps on upkeep.
+
 ## Smaller fixes, 2026-11-28
 
 - The Windows uninstall line answers "Type delete" reliably again when its answer is piped in.

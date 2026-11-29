@@ -284,7 +284,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "apa yang boleh memulai pekerjaan baru, dan sampai kapan",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "Jeda satu tingkat dan tak ada yang baru dimulai di sana; pekerjaan yang berjalan tetap selesai. Centang baris atau seret satu untuk memindahkannya.",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Jeda satu tingkat dan tak ada yang baru dimulai di sana; pekerjaan yang berjalan diminta berhenti. Centang baris atau seret satu untuk memindahkannya.",
   "Runs until your accounts reach their own limits.": "Berjalan sampai akun Anda mencapai batasnya sendiri.",
   "Stop point, name and more": "Titik henti, nama, dan lainnya",
   "Make default": "Jadikan bawaan",
@@ -614,7 +614,7 @@ export default {
     [/^Tier for (.+)$/, "Tingkat untuk $1"],
     [/^Removing (.+)$/, "Menghapus $1"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 juga berjalan di akun ini, dan menjeda di sini tidak menghentikan $1."],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "Jeda $1: tidak ada yang baru mulai di dalamnya; yang sedang berjalan selesai"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "Jeda $1: tidak ada yang baru mulai di dalamnya; yang sedang berjalan diminta berhenti"],
     [/^Pause (.+)$/, "Jeda $1"],
     [/^Stop point for (.+)$/, "Titik henti untuk $1"],
     [/^Name of (.+)$/, "Nama $1"],

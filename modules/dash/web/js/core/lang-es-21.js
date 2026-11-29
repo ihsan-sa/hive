@@ -101,7 +101,15 @@ const SELF = {
   "1 agent working": "1 agente trabajando",
   "the words are taking over 30 minutes": "la transcripción tarda más de 30 minutos",
   "Kimi CLI": "Kimi CLI",
+  // k3341: look A's Finished block on the home (views/comms.js homeRecap)
+  "Since last visit": "Desde la última visita",
+  "7 days": "7 días",
+  "30 days": "30 días",
+  "How far back": "Desde cuándo",
+  "Nothing finished since your last visit.": "Nada terminado desde tu última visita.",
   __patterns: [
+    [/^Nothing finished in the last (\d+) days\.$/, "Nada terminado en los últimos $1 días."],
+    [/^(\d+) conversations? finished(?: in (\d+) focus(?:es)?)?$/, (_, n, f) => (n === "1" ? "1 conversación terminada" : n + " conversaciones terminadas") + (f ? " en " + f + (f === "1" ? " enfoque" : " enfoques") : "")],
     [/^Interrupt sent · asking (.+) to stop its step$/, (_, a) => `Interrupción enviada · pidiendo ${to(rcA(a))} que pare su paso`],
     [/^Sent · asking (.+) to stop its step$/, (_, a) => `Enviado · pidiendo ${to(rcA(a))} que pare su paso`],
     [/^(.+?) stopped its step · it reads this now$/, (_, a) => `${rcC(a)} paró su paso · lo lee ahora`],

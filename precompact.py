@@ -30,6 +30,9 @@ def main():
     lim = c["limit"] if on else c.get("base_limit")
     try: h = json.load(sys.stdin)
     except ValueError: h = {}
+    if h.get("trigger") == "sleep":  # sleep_compact.py asks for the text before it knows the compaction will run; it logs its own (L175c)
+        if lim: print(ASK.format(limit=lim))
+        return
     try:
         with LOG.open("a") as f: f.write(json.dumps({"ts": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "trial": c["name"], "name": name, "on": on, "session": h.get("session_id"), "trigger": h.get("trigger"), "limit": lim}) + "\n")
     except OSError: pass

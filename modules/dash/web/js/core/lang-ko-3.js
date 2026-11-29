@@ -274,7 +274,7 @@ export default {
   "It stays paused until you press Resume here.": "여기서 다시 시작을 누를 때까지 일시정지됩니다.",
   "Last 24 hours: nothing yet": "최근 24시간: 아직 없음",
   "Let agents start on it again": "에이전트가 다시 시작하도록 허용",
-  "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.": "새 작업은 시작되지 않습니다. 이미 일하는 에이전트는 멈출 때까지 계속합니다. 직접 쓴 메시지는 여전히 에이전트를 시작합니다.",
+  "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.": "새 작업은 시작되지 않습니다. 일하는 중인 에이전트에게 저장하고 멈추라고 요청하며, 90초 뒤에도 계속하면 멈춥니다. 직접 쓴 메시지는 여전히 에이전트를 시작합니다.",
   "Sending": "보내는 중",
   "Sends": "보냄",
   "To see or change every pause, open Settings, Work tiers.": "모든 일시정지를 보거나 바꾸려면 설정의 작업 등급을 여세요.",

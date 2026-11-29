@@ -814,14 +814,25 @@ def stop_paused_steps(c, alive, t=None):
     except Exception: return {}
     paused = {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict) and x["paused"].get("at")
               and (x["paused"].get("until") is None or t < x["paused"]["until"])}
+    def began(r):
+        try: a = dt.datetime.fromisoformat(str(r["at"])); return (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except (KeyError, ValueError): return None
+    # Pause on a conversation or focus in the dash moves it into the Off tier, which has no pause time: inbox._offs reads when, and
+    # by whom, from tiers-log.jsonl ("off:<key>"), the same pauses the hook asks about (k3345)
+    try:
+        import inbox
+        s0 = min((b for r in alive.values() if r.get("at") and (b := began(r)) is not None), default=None)
+        if s0 is not None: paused.update(inbox._offs(d, "", s0))
+    except Exception: inbox = None
     if not paused: return {}
     newest, did = max(p["at"] for p in paused.values()), {}
     for n, r in alive.items():
         if not r.get("thread") or not r.get("at") or is_warden(n) or r.get("harness", "claude-code") != "claude-code" or r.get("by") == "phone": continue
-        try: a = dt.datetime.fromisoformat(str(r["at"])); start = (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp()
-        except ValueError: continue
+        if (start := began(r)) is None: continue
         if newest <= start: continue   # the cheap test first: thread_tier reads focus state
-        try: tid = str(thread_tier(r["thread"], t))
+        try:
+            tid = str(thread_tier(r["thread"], t))
+            if tid == worktiers.OFF and inbox: tid = str(inbox._thread_tier(d, r["thread"]))   # which key put it in Off, as _offs keys it
         except Exception: continue
         p = paused.get(tid)
         if not p or p["at"] <= start or str(p.get("by", "")).lower() == n: continue
@@ -2067,12 +2078,18 @@ def keep_launch(sid, cmd, prompt, env):
         if not (STATE / "sleep_compact.json").exists(): return
         d = STATE / "sleep_compact" / "spec"; d.mkdir(parents=True, exist_ok=True)
         keep = [x for i, x in enumerate(cmd) if not (prompt is not None and i == 2)]
-        (d / f"{sid}.json").write_text(json.dumps({"at": now(), "cmd": keep, "env": {k: v for k, v in env.items() if k.startswith(("CLAUDE_", "ANTHROPIC_", "ENABLE_", "BASH_MAX"))}}))
+        pre = ("CLAUDE_", "ANTHROPIC_", "ENABLE_", "DISABLE_", "BASH_MAX", "MAX_THINKING", "MCP_")  # same list as sleep_compact.ENV_PREFIXES
+        (d / f"{sid}.json").write_text(json.dumps({"at": now(), "cmd": keep, "env": {k: v for k, v in env.items() if k.startswith(pre)}}))
     except Exception: pass
 
 def compacting(n):
     """sleep_compact.py is compacting this agent's session (its lock names a live pid, at most 10 min old): its wake waits a tick, or the
-    run and the compaction would write the same session at once."""
+    run and the compaction would write the same session at once. With the trial on, it first marks the wake (NAME.waking): the compaction
+    writes its lock, then reads this mark, and this reads the lock after writing the mark, so the two can't both go ahead (L175c)."""
+    d = STATE / "sleep_compact"
+    try:
+        if (STATE / "sleep_compact.json").exists(): d.mkdir(parents=True, exist_ok=True); (d / f"{n}.waking").write_text(f"{time.time()}\n")
+    except OSError: pass
     try:
         pid, at = (STATE / "sleep_compact" / f"{n}.lock").read_text().split()[:2]
         return time.time() - float(at) < 600 and Path(f"/proc/{int(pid)}").exists()

@@ -284,7 +284,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "क्या नया काम शुरू कर सकता है, और कब तक",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "किसी टियर को रोकें तो उसमें कुछ नया शुरू नहीं होता; चल रहा काम पूरा होता है। पंक्तियाँ चुनें या किसी एक को खींचकर ले जाएँ।",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "किसी टियर को रोकें तो उसमें कुछ नया शुरू नहीं होता; चल रहे काम से रुकने को कहा जाता है। पंक्तियाँ चुनें या किसी एक को खींचकर ले जाएँ।",
   "Runs until your accounts reach their own limits.": "तब तक चलता है जब तक आपके खाते अपनी सीमा तक न पहुँच जाएँ।",
   "Stop point, name and more": "रोक बिंदु, नाम और अन्य",
   "Make default": "डिफ़ॉल्ट बनाएँ",
@@ -613,7 +613,7 @@ export default {
     [/^Tier for (.+)$/, "$1 का स्तर"],
     [/^Removing (.+)$/, "$1 को हटा रहे हैं"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 भी इसी खाते पर चलता है, और यहाँ रोकने से $1 नहीं रुकता।"],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "$1 को रोकें: इसमें कुछ नया शुरू नहीं होता; जो चल रहा है वह पूरा होता है"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "$1 को रोकें: इसमें कुछ नया शुरू नहीं होता; जो चल रहा है उससे रुकने को कहा जाता है"],
     [/^Pause (.+)$/, "$1 को रोकें"],
     [/^Stop point for (.+)$/, "$1 का रोक बिंदु"],
     [/^Name of (.+)$/, "$1 का नाम"],

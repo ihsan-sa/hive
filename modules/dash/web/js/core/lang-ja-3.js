@@ -273,7 +273,7 @@ export default {
   "It stays paused until you press Resume here.": "ここで「再開」を押すまで一時停止のままです。",
   "Last 24 hours: nothing yet": "過去24時間：まだなし",
   "Let agents start on it again": "エージェントの開始を再び許可する",
-  "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.": "新しい作業は始まりません。すでに作業中のエージェントは止まるまで続けます。あなたが書いたメッセージは引き続きエージェントを開始します。",
+  "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.": "新しい作業は始まりません。作業中のエージェントには保存して止まるよう伝え、90秒後もまだ動いていれば止めます。あなたが書いたメッセージは引き続きエージェントを開始します。",
   "Sending": "送信中",
   "Sends": "送信します",
   "To see or change every pause, open Settings, Work tiers.": "すべての一時停止の確認・変更は、設定の作業ティアで行えます。",
