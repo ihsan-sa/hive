@@ -1,0 +1,118 @@
+/* settings-a: look A's Settings in six sections (js/views/settings.js saRender; frames p06a–p06i, projects/dash-rethink). The section list on
+   the left, one section beside it; on a phone the list, then the section. Rows are the old page's blocks, set plain: a name on the left,
+   its control on the right, groups parted by one hairline. */
+html[data-look=a] .page.set.sa{max-width:960px;padding-top:var(--s7,48px)}
+html[data-look=a] .sa>.ph{margin-bottom:var(--s6,32px)}
+html[data-look=a] .sa .set-b{display:grid;grid-template-columns:200px minmax(0,600px);gap:64px;align-items:start;margin:0}
+
+/* the section list */
+html[data-look=a] .sa .set-n{position:sticky;top:var(--s5);display:grid;gap:2px;margin:0;padding:0;overflow:visible;mask-image:none}
+html[data-look=a] .sa .set-n a.sa-navl{display:flex;align-items:center;gap:var(--s2);min-height:34px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font-size:var(--fs-small);font-weight:400;text-decoration:none;white-space:normal}
+html[data-look=a] .sa .set-n a.sa-navl:hover{background:none;color:var(--ink)}
+html[data-look=a] .sa .set-n a.sa-navl[aria-current=page]{color:var(--ink);font-weight:var(--w-semi,600)}
+html[data-look=a] .sa .set-n a.sa-navl>span:first-child{flex:none}
+html[data-look=a] .sa .set-n a.sa-navl>.ic:last-child{display:none}
+html[data-look=a] .sa .sa-back{display:none}
+
+/* the open section */
+html[data-look=a] .sa .set-s{display:block;min-width:0}
+html[data-look=a] .sa .set-s>.sa-sec{margin:0}
+html[data-look=a] .sa .sa-sec>.sec-h{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal;margin:0;padding:0 0 var(--s4);border-bottom:1px solid var(--line)}
+html[data-look=a] .sa .sa-sec>.sec-h>.sec-t{font-size:var(--fs-h2,17px);font-weight:var(--w-semi,600);margin:0}
+html[data-look=a] .sa .sa-g{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);padding:18px 0;border-bottom:1px solid var(--line)}
+html[data-look=a] .sa .sa-g:last-child{border-bottom:0}
+html[data-look=a] .sa .sa-g .sa-g{padding:0;border:0}
+html[data-look=a] .sa .sa-h3{margin:0 0 var(--s1);font-size:var(--fs-small);font-weight:var(--w-semi,600)}
+html[data-look=a] .sa .set-s .blks{border:0;border-radius:0;background:none;margin:0}
+html[data-look=a] .sa .set-s .blks+.blks{margin:0}
+html[data-look=a] .sa .set-s .blk{padding:6px 0;border:0;background:none;box-shadow:none}
+html[data-look=a] .sa .set-s .blk-h{padding-inline:0;min-height:34px;align-items:center;column-gap:var(--s5)}
+html[data-look=a] .sa .set-s .blk-b{padding-inline:0}
+html[data-look=a] .sa .set-s .blk-t{font-size:var(--fs-small);font-weight:var(--w-semi,600)}
+html[data-look=a] .sa .set-s .blk-gh{padding:var(--s3) 0 var(--s1);border:0;background:none}
+html[data-look=a] .sa .set-s .sec{margin:0}
+html[data-look=a] .sa .set-s details.fold-row{border:0}
+html[data-look=a] .sa .set-s textarea.input{width:100%;min-height:72px;border-radius:var(--r-m,8px);background:var(--surface)}
+html[data-look=a] .sa .set-s select.input{min-width:min(220px,100%)}
+html[data-look=a] .sa .set-s .chip{height:auto;padding:0;background:none;box-shadow:none;border:0}
+html[data-look=a] .sa .set-s>[data-key=install]{margin-top:var(--s5);color:var(--ink-3)}
+
+/* memory: one line a thing, quiet Delete */
+html[data-look=a] .sa [data-key=memory] li{min-height:36px;border:0}
+html[data-look=a] .sa [data-key=memory] li .btn{border:0;background:none;box-shadow:none;color:var(--ink-2)}
+
+/* the logins and their week */
+html[data-look=a] .sa .sa-acct{display:grid;gap:6px;padding:10px 0}
+html[data-look=a] .sa .sa-acct-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s2) var(--s4);flex-wrap:wrap}
+html[data-look=a] .sa .sa-acct-n{display:flex;align-items:baseline;gap:var(--s1) var(--s3);flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;font-size:var(--fs-small)}
+html[data-look=a] .sa .sa-dim{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa .sa-sw{display:flex;align-items:center;gap:var(--s3);font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .sa .set-s p.sa-pct{margin:0;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa .sa-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:34px;font-size:var(--fs-small)}
+
+/* connectors: plain rows, name on the left, state and the way in on the right. The kind word and the stock sentence go; what the
+   Hive may do with a shop, and what a connector still needs, stay as one quiet line. */
+html[data-look=a] .sa .conn-list{display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:none;margin:0;padding:0}
+html[data-look=a] .sa .conn-row{padding:0;border:0;background:none}
+html[data-look=a] .sa .conn-row>.conn-in{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px var(--s4);margin:0;padding:10px 0}
+html[data-look=a] .sa .conn-in>*{grid-column:1/-1;margin:0;min-width:0}
+html[data-look=a] .sa .conn-in>.conn-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:26px}
+html[data-look=a] .sa .conn-in>.conn-acts{grid-column:2;grid-row:1;justify-self:end;display:flex;align-items:center;gap:var(--s4);font-size:var(--fs-small)}
+html[data-look=a] .sa .conn-acts:empty{display:none}
+html[data-look=a] .sa .conn-in:has(>.conn-acts:empty)>.conn-head{grid-column:1/-1}
+html[data-look=a] .sa .conn-name{font-size:var(--fs-small)}
+html[data-look=a] .sa :is(.conn-kind,.conn-line){display:none}
+html[data-look=a] .sa .conn-needs{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa .conn-needs .conn-step{font-weight:400}
+
+/* Advanced: rows that open, the chevron at the far end */
+html[data-look=a] .sa .sa-folds{display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .sa .sa-fold{border-bottom:1px solid var(--line)}
+html[data-look=a] .sa .sa-fold:last-child{border-bottom:0}
+html[data-look=a] .sa .sa-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:70px;cursor:pointer;list-style:none;font-size:var(--fs-small);font-weight:var(--w-semi,600)}
+html[data-look=a] .sa .sa-fold>summary::-webkit-details-marker{display:none}
+html[data-look=a] .sa .sa-fold>summary::after{content:none}
+html[data-look=a] .sa .sa-fold>summary>.ic{order:2;width:16px;height:16px;margin-right:var(--s1);color:var(--ink-2);transition:transform .15s}
+html[data-look=a] .sa .sa-fold[open]>summary>.ic{transform:rotate(90deg)}
+html[data-look=a] .sa .sa-fold-in{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding:0 0 var(--s4);min-width:0}
+
+/* an iPad in landscape with the sidebar out: less room, so the gap gives first */
+@container app (width < 960px){html[data-look=a] .sa .set-b{grid-template-columns:180px minmax(0,1fr);gap:var(--s6,32px)}}
+
+/* phone: the list, then the section under a back link */
+@container app (width < 700px){
+  html[data-look=a] .page.set.sa{padding:var(--s4) 20px var(--s7,48px)}
+  html[data-look=a] .sa .set-b{grid-template-columns:minmax(0,1fr);gap:0}
+  html[data-look=a] .sa[data-picked=no] .set-s{display:none}
+  html[data-look=a] .sa[data-picked=no] .set-n{position:static}
+  html[data-look=a] .sa .set-n a.sa-navl{min-height:52px;font-size:var(--fs-body);color:var(--ink);font-weight:400;border-bottom:1px solid var(--line);border-radius:0}
+  html[data-look=a] .sa .set-n a.sa-navl>span:first-child{flex:1}
+  html[data-look=a] .sa .set-n a.sa-navl:last-child{border-bottom:0}
+  html[data-look=a] .sa .set-n a.sa-navl>.ic:last-child{display:block;width:16px;height:16px;color:var(--ink-3)}
+  html[data-look=a] .sa[data-picked=yes]>.ph,html[data-look=a] .sa[data-picked=yes] .set-n{display:none}
+  html[data-look=a] .sa[data-picked=yes] .sa-back{display:flex;align-items:center;gap:6px;min-height:44px;margin:0 0 var(--s3);border-bottom:1px solid var(--line);color:var(--ink-2);font-size:var(--fs-small);text-decoration:none}
+  html[data-look=a] .sa .sa-back>.ic{width:18px;height:18px}
+  html[data-look=a] .sa .sa-sw{flex:1 0 100%;justify-content:space-between;min-height:44px}
+  html[data-look=a] .sa .sa-fold>summary{min-height:56px}
+}
+
+/* no explainer lines under a plain choice (the person's words: plain labels); a row that reports a state keeps its line */
+html[data-look=a] .sa .set-s :is([data-key=answer-style],[data-key=memory],[data-key=lang],[data-key=theme],[data-key=look],[data-key=export]) .blk-s{display:none}
+html[data-look=a] .sa .set-s [data-key=memory] :is(ul,li){border:0}
+html[data-look=a] .sa .set-s [data-key=memory] .btn[data-kind=danger],html[data-look=a] .sa .set-s [data-key=memory] .btn-danger{border:0;box-shadow:none;background:none;padding-inline:0}
+
+html[data-look=a] .sa .sa-sec>.sec-h>.sec-t{color:var(--ink)}
+html[data-look=a] .sa .set-s [data-key=theme] .blk-a{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s4)}
+html[data-look=a] .sa .set-s [data-key=theme] .blk-a .btn{display:inline-flex;align-items:center;gap:8px;min-height:32px;height:auto;padding:0;border:0;background:none;box-shadow:none;color:var(--ink);font-size:var(--fs-small);font-weight:400}
+html[data-look=a] .sa .set-s [data-key=theme] .blk-a .btn::before{content:"";width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink-3)}
+html[data-look=a] .sa .set-s [data-key=theme] .blk-a .btn[aria-pressed=true]::before{box-shadow:inset 0 0 0 1.5px var(--ink),inset 0 0 0 4.5px var(--bg),inset 0 0 0 9px var(--ink)}
+html[data-look=a] .sa [data-key=g-signin] p.field-h:has(>a[href$="usage"]){display:none}
+html[data-look=a] .sa .sa-acct .meter:not([data-tone=bad])>i{background:var(--ink-3)}
+@container app (width >= 700px){html[data-look=a] .sa .set-s .switch:not(:checked){background-color:var(--line);box-shadow:none}}
+@container app (width < 700px){html[data-look=a] .sa .set-s .switch:not(:checked)::before{background:var(--line)}}
+/* phone: the back row carries the section's name (frame p06i), so the section's own heading is for screen readers only; the list shows nothing as picked */
+@container app (width < 700px){
+  html[data-look=a] .sa .sa-back span{color:var(--ink);font-weight:var(--w-med);font-size:var(--fs-body)}
+  html[data-look=a] .sa[data-picked=yes] .sa-sec>.sec-h{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  html[data-look=a] .sa[data-picked=no] .sa-navl[aria-current]{font-weight:inherit;color:var(--ink)}
+}

@@ -2974,9 +2974,11 @@ _index = [None, b""]
 def index_html():
     """index.html with a modulepreload link for every module app.js imports, found by following the static imports.
     Without them the browser finds the 120 modules one import level at a time: seven round trips through the tunnel before anything draws."""
-    stamp = web_stamp()
+    look = (jload(HOME / "core" / "config.json", {}) or {}).get("look")   # "a": this Hive opens in look A unless a browser chose otherwise (js/ui/looka.js)
+    stamp = web_stamp() + repr(look)
     if _index[0] == stamp: return _index[1]
     page = (UI_DIR / "index.html").read_bytes()
+    if look == "a": page = page.replace(b'<html lang="en">', b'<html lang="en" data-look-default="a">', 1)
     js = (UI_DIR / "js").resolve(); seen, todo = set(), [js / "app.js"]
     imp = re.compile(r'^\s*(?:import|export)\s[^;"]*?from\s+"(\.[^"]+)"|^\s*import\s+"(\.[^"]+)"', re.M)
     while todo:
@@ -3392,7 +3394,7 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files"}
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
@@ -3420,6 +3422,14 @@ def docs_mod():
     if not _DOCS:
         spec = importlib.util.spec_from_file_location("h2_docs", Path(__file__).resolve().with_name("docs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DOCS.append(m)
     return _DOCS[0]
+
+
+_CAD = []
+def cad_mod():
+    """cad.py, loaded once: KiCad boards and schematics drawn by kicad-cli, with the index the side panel's viewer clicks on."""
+    if not _CAD:
+        spec = importlib.util.spec_from_file_location("h2_cad", Path(__file__).resolve().with_name("cad.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _CAD.append(m)
+    return _CAD[0]
 
 
 _WRITING = []
@@ -8623,7 +8633,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -8663,6 +8673,33 @@ def serve(port):
                 except KeyError: return self.deny(404, "no such document")
                 except ValueError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
+            elif u.path.startswith("/api/cad/"):   # KiCad boards and schematics in the side panel (cad.py, web/js/preview/cad.js): drawn by kicad-cli, read only
+                if self.route == "open": return self.send_error(404)
+                arg = lambda k: q.get(k, [""])[0]
+                try:
+                    if u.path == "/api/cad/svg":
+                        f = cad_mod().cache_file(arg("key"), arg("f"))
+                        if not f: return self.deny(404, "that drawing is gone; open the file again")
+                        body = f.read_bytes()
+                        if "gzip" in self.headers.get("Accept-Encoding", ""): body, gz = gzip.compress(body, 5), True
+                        else: gz = False
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/svg+xml")
+                        self.send_header("Content-Length", str(len(body)))
+                        if gz: self.send_header("Content-Encoding", "gzip")
+                        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Cache-Control", "private, max-age=604800, immutable")   # the key is the files' hash: a changed file gets a new one
+                        self.end_headers(); self.wfile.write(body); return
+                    rel = arg("path").strip("/"); f = kb_path(rel)
+                    want = ".kicad_pcb" if u.path == "/api/cad/pcb" else ".kicad_sch" if u.path == "/api/cad/sch" else (".kicad_pcb", ".kicad_sch")
+                    if not f or not f.is_file() or not f.name.endswith(want): return self.deny(404, "no such KiCad file")
+                    if u.path == "/api/cad/checks": r = cad_mod().pcb_drc(f) if f.name.endswith(".kicad_pcb") else cad_mod().sch_erc(f)
+                    else: r = cad_mod().pcb(f, rel) if u.path == "/api/cad/pcb" else cad_mod().sch(f, rel)
+                    self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
+                except FileNotFoundError as e: return self.deny(503, str(e))
+                except ValueError as e: return self.deny(400, str(e))
+                except (OSError, RuntimeError, subprocess.SubprocessError) as e: return self.deny(502, str(e)[:300])
             elif u.path.startswith("/api/write"):   # the person's own documents (writing.py, k3424): list, find, open, a version, a comparison, a built page
                 if self.route == "open" or writing_mod() is None: return self.send_error(404)
                 w, arg = writing_mod(), lambda k, dflt="": q.get(k, [dflt])[0]

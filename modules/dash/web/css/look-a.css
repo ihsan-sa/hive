@@ -208,9 +208,46 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
    pill, Settings) goes, unless it carries a warning (the line lost, a band, Paused: no sidebar here to say it). */
 @media (max-width:700px){
   html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
+  html[data-look=a] .cm:not([data-list]) :is(.la-top,.la-foot,.la-edge,.la-peekb){display:revert}   /* the drawer below brings them back; the list page (#comms/~list) keeps its own head */
   html[data-look=a] body:not(:has(.top :is(.lost,.band))){--bar-h:0px}
   html[data-look=a] body:not(:has(.top :is(.lost,.band))) #top{display:none}
   html[data-look=a] body:not(:has(.top :is(.lost,.band))):not(:has(.cm[data-top=hidden])) #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
+}
+
+/* The phone (designs p01e, p01f; js/ui/looka.js laDrawer): no bottom bar. The sidebar is a drawer from the left over a dim, opened by the
+   ≡ at the top left and closed by its own ✕, the dim, Esc or going to a page; html[data-drawer] is the open state. #main #mnav ids lift
+   these over css/phone.css, which lays the sidebar out as the home's top row and hides it in a conversation. */
+@media (max-width:700px){
+  html[data-look=a] #mnav{display:none}
+  html[data-look=a] body{--nav-h:0px}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side{display:flex;flex-direction:column;position:fixed;z-index:60;left:0;top:0;bottom:0;width:min(320px,86vw);height:auto;max-height:none;
+    margin:0;padding:calc(env(safe-area-inset-top,0px) + var(--s2)) var(--s3) calc(env(safe-area-inset-bottom,0px) + var(--s2));border:0;border-radius:0 var(--r-xl) var(--r-xl) 0;
+    background:var(--sunken);box-shadow:var(--la-float);overflow:hidden;transform:translateX(calc(-100% - 16px));visibility:hidden;
+    transition:transform .2s var(--ease,ease),visibility 0s linear .2s}
+  html[data-look=a][data-drawer] #main .cm:not([data-list]) .cm-side{transform:none;visibility:visible;transition:transform .2s var(--ease,ease),visibility 0s}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side>.cm-filters{display:block;flex:none;padding:0;border:0}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side>.cm-tl{display:block;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side>.la-foot{display:flex;flex:none}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side .cm-srow{display:flex}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side :is(.cm-listbtn,.cm-lhead,.cm-newbtn,.cm-grip){display:none}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side .la-row{min-height:44px}
+  html[data-look=a] #main .cm:not([data-list]) .cm-side .la-pinb{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin-left:auto;order:2}   /* ✕ at the drawer's top right (components.css hides .cm-sidebtn on a phone) */
+  /* the dim behind the open drawer; closed, it takes no taps */
+  html[data-look=a] #main .cm .la-edge{position:fixed;z-index:59;inset:0;width:auto;background:var(--scrim,oklch(0% 0 0 / .32));opacity:0;pointer-events:none;transition:opacity .2s var(--ease,ease)}
+  html[data-look=a][data-drawer] #main .cm .la-edge{opacity:1;pointer-events:auto}
+  /* ≡ at the top left and, on the home, New chat at the top right: 44 px, floating over the page */
+  html[data-look=a] #main .cm .la-peekb{display:inline-flex;align-items:center;justify-content:center}
+  html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(env(safe-area-inset-top,0px) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg)}
+  html[data-look=a] #main .cm .la-peekb{left:6px}
+  html[data-look=a] #main .cm .la-newb{right:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+  html[data-look=a] #main .cm .la-peekb .ic,html[data-look=a] #main .cm .la-newb .ic{width:22px;height:22px}
+  /* the page keeps clear of them: the conversation's head starts beside the ≡ (no back arrow: the drawer is the way out), a page and the home start under it */
+  html[data-look=a] #main .cm:not([data-list]) .cm-head{padding-left:52px;min-height:56px}
+  html[data-look=a] #main .cm:not([data-list]) .cm-head .cm-back{display:none}
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane>.cm-back{display:none}
+  html[data-look=a] #main .cm[data-home] .cm-home{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+  html[data-look=a] #main .cm[data-home] .cm-side{flex:none}
 }
 
 /* Modules (js/views/modules.js): three plain lists with room between them; the "All connectors" / "Add a module" doors are quiet words, not underlined links; an empty list is one muted line, not a dashed box. */

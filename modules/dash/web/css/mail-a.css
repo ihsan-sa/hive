@@ -1,0 +1,39 @@
+/* mail-a: look A's Mail reader (views/mail.js reader()), html[data-look=a] scope.
+   Wide: list | email. Under 640 px of pane: the list, or the email with a back link (data-open). */
+html[data-look=a] .page.mr{max-width:1240px;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:var(--s5);align-items:start;container-type:inline-size}
+html[data-look=a] .mr-list{min-width:0;position:sticky;top:var(--s3);max-height:calc(100dvh - 2 * var(--s3));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+html[data-look=a] .mr-list .ph{margin-bottom:var(--s3)}
+html[data-look=a] .mr-rows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+html[data-look=a] .mr-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);row-gap:2px;padding:var(--s3);border-radius:var(--r-l);color:inherit;text-decoration:none}
+html[data-look=a] .mr-row:hover{background:var(--tint)}
+html[data-look=a] .mr-row[aria-current=true]{background:var(--sunken)}
+html[data-look=a] .mr-who{font-weight:600;font-size:var(--fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-when{font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .mr-sub{grid-column:1/-1;font-size:var(--fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-snip{grid-column:1/-1;font-size:var(--fs-small);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-row[data-wait] .mr-snip{color:var(--accent)}
+html[data-look=a] .mr-read{min-width:0;padding:var(--s2) 0 var(--s6)}
+html[data-look=a] .mr-back{display:none}
+html[data-look=a] .mr-subj{margin:0 0 2px;font-size:var(--fs-head);font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+html[data-look=a] .mr-box{margin:0 0 var(--s5);font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .mr-msg{padding:var(--s4) var(--s5);border-radius:var(--r-xl);background:var(--sunken)}
+html[data-look=a] .mr-msg+.mr-msg{margin-top:var(--s3)}
+html[data-look=a] .mr-msg[data-dir=out]{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+html[data-look=a] .mr-hd{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px var(--s4);margin:0 0 var(--s4);font-size:var(--fs-small)}
+html[data-look=a] .mr-hd dt{color:var(--ink-3)}
+html[data-look=a] .mr-hd dd{margin:0;overflow-wrap:anywhere}
+html[data-look=a] .mr-body{font-size:var(--fs-read);line-height:1.55}
+html[data-look=a] .mr-att{list-style:none;margin:var(--s4) 0 0;padding:0;display:grid;gap:4px;font-size:var(--fs-small)}
+html[data-look=a] .mr-att li{display:flex;align-items:center;gap:var(--s2);min-width:0}
+html[data-look=a] .mr-att li>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-att .ic{width:16px;height:16px;color:var(--ink-3);flex:none}
+html[data-look=a] .mr-kb{color:var(--ink-3)}
+@container (max-width:640px){
+  html[data-look=a] .page.mr>*{grid-column:1/-1}
+  html[data-look=a] .page.mr:not([data-open])>.mr-read{display:none}
+  html[data-look=a] .page.mr[data-open]>.mr-list{display:none}
+  html[data-look=a] .mr-list{position:static;max-height:none;overflow:visible}
+  html[data-look=a] .mr-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s3) -4px;min-height:40px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
+  html[data-look=a] .mr-back .ic{width:18px;height:18px}
+  html[data-look=a] .mr-msg{padding:var(--s3) var(--s4)}
+}

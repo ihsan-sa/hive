@@ -6,7 +6,7 @@
 // The thread list and the message list are data-own: morph leaves them alone and sync() below writes them, once the
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
-import { lookA, laPinned, laPin, laView, sideTop, sideFoot } from "../ui/looka.js";
+import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, replaceKeep } from "../core/dom.js";
 import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
@@ -72,14 +72,17 @@ const watchHead = () => { const n = document.querySelector(".cm-head"); if (head
 let sideHid = (() => { try { return localStorage.getItem("cm.sidehid") === "1"; } catch (e) { return false; } })();
 const railNow = () => document.documentElement.style.setProperty("--rail-now", sideHid ? "auto" : sideW + "px");
 railNow();
-function toggleSide() { if (lookA()) { laPin(); L.ctx && L.ctx.update();
+function toggleSide() { if (lookA() && laPhone()) { laDrawer(!laDrawerOpen()); return; }   // the phone: the drawer (looka.js)
+  if (lookA()) { laPin(); L.ctx && L.ctx.update();
     // keep focus on the button that now stands for the sidebar; leaving it inside a hidden sidebar would hold the sidebar out
     requestAnimationFrame(() => { if (!laPinned()) document.activeElement?.blur?.(); document.querySelector(laPinned() ? ".la-pinb" : ".la-peekb")?.focus({ preventScroll: true }); }); return; } sideHid = !sideHid; try { localStorage.setItem("cm.sidehid", sideHid ? "1" : "0"); } catch (e) {} railNow(); L.ctx && L.ctx.update(); }
 if (typeof document !== "undefined") document.addEventListener("keydown", e => {
   if (e.key !== "\\" || !(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !document.querySelector(".cm .cm-side")) return;
   e.preventDefault(); toggleSide();
 });
-const sideBtn = (cls = "") => { const hid = lookA() ? !laPinned() : sideHid;
+const sideBtn = (cls = "") => { if (lookA() && laPhone()) { const open = laDrawerOpen(), shut = cls === " la-pinb";   // the phone: ≡ opens the drawer, the drawer's own button closes it
+    return h("button", { type: "button", class: "btn cm-sidebtn" + cls, "data-kind": "icon", "data-key": "sidebtn" + cls, "aria-expanded": String(open), "aria-label": shut ? "Close the menu" : "Menu", title: shut ? "Close the menu" : "Menu", onclick: toggleSide }, icon(shut ? "close" : "menu")); }
+  const hid = lookA() ? !laPinned() : sideHid;
   return h("button", { type: "button", class: "btn cm-sidebtn" + cls, "data-kind": "icon", "data-key": "sidebtn" + cls, "aria-pressed": String(!hid), "aria-label": hid ? (lookA() ? "Keep the sidebar open" : "Show the conversation list") : (lookA() ? "Hide the sidebar" : "Hide the conversation list"),
   title: lookA() ? (hid ? "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge." : "Hide the sidebar (Ctrl+\\)") : (hid ? "Show" : "Hide") + " the conversation list (Ctrl+\\)", onclick: toggleSide }, icon("sidebar")); };
 // Hide the whole top area (the app bar with Chat's pages, and the conversation's header and status line) so the page gets the height
@@ -1136,7 +1139,7 @@ function threadCost(th) {
 // A row's ⋯ (the person, 110812537bec): sits where the row's time is and shows on hover or keyboard focus. Its menu is put on <body>
 // with a fixed place, so the rail's scroll box can't clip it, and goes on a pick, Escape, a press outside, or a scroll.
 let rowM = null;
-function closeRowMenu() { if (!rowM) return; rowM.nodes.forEach(n => n.remove()); for (const x of new Set([rowM.btn, ...document.querySelectorAll(".lr-more-b[data-open]")])) { x.setAttribute("aria-expanded", "false"); x.removeAttribute("data-open"); } document.removeEventListener("keydown", rowM.key, true); window.removeEventListener("scroll", rowM.scroll, true); rowM = null; }
+export function closeRowMenu() { if (!rowM) return; rowM.nodes.forEach(n => n.remove()); for (const x of new Set([rowM.btn, ...document.querySelectorAll(".lr-more-b[data-open]")])) { x.setAttribute("aria-expanded", "false"); x.removeAttribute("data-open"); } document.removeEventListener("keydown", rowM.key, true); window.removeEventListener("scroll", rowM.scroll, true); rowM = null; }
 function rowMore(th, ctx) {
   const open = !!rowM && rowM.th === th;   // drawn from the open menu, so a poll's re-render of the row while it is open doesn't reset the button (churn walk, 390, 2026-11-21)
   return h("button", { type: "button", class: "lr-more-b", "aria-haspopup": "true", "aria-expanded": open ? "true" : "false", "data-open": open ? "" : null, title: lookA() ? "Pin, move, archive" : "Pin, mark important, move, archive", "aria-label": "Actions for this conversation",
@@ -1218,6 +1221,11 @@ function openFocusMenu(b, f, ctx, after, key) {
     mv ? it("Move later", "chevron-down", () => step(1), "move-down") : null,
     it("Rename…", "edit", () => renameFocusDialog(f, ctx), "rename"),
     f.own ? null : it("Retire focus…", "archive", () => retireFocusDialog(f, n, ctx, after), "retire", "Its conversations go back to Other; it can be brought back"));
+  popMenu(b, m, key);
+}
+/** A button's menu on the page: a scrim under it, below the button or above it where there is no room; Escape, the scrim or a scroll away closes it. */
+export function popMenu(b, m, key) {
+  closeRowMenu();
   const sc = h("button", { type: "button", class: "scrim", "aria-label": "Close the menu", tabindex: "-1", onclick: e => { e.stopPropagation(); closeRowMenu(); } });
   document.body.append(sc, m);
   const r = b.getBoundingClientRect(), mh = m.offsetHeight, mw = m.offsetWidth;
@@ -2155,8 +2163,9 @@ function frame(ctx, c, pane) {
         post && c.all ? h("p", { class: "cm-hint meta", "data-key": "hint" }, "To start something new, use New conversation.") : null]);
     const noTop = topHid && !pane && !c.archived && !c.home && !!c.thread;   // the top area is put away (chrome css: .cm[data-top])
     return h("div", { class: "cm", "data-key": "comms", "data-top": noTop ? "hidden" : null, "data-in": c.arg ? "" : null, "data-home": c.home && !c.list ? "" : null, "data-list": c.list ? "" : null, "data-side": lookA() ? (laPinned() ? null : "float") : sideHid && c.arg ? "hidden" : null, style: `--cm-w:${sideW}px` },
-      lookA() && !laPinned() ? h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true" }) : null,   // look A: the pointer at the left edge brings the sidebar out
+      lookA() && !laPinned() ? h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true", onclick: () => laDrawerOpen() && laDrawer(false) }) : null,   // on the phone, the dim behind the open drawer   // look A: the pointer at the left edge brings the sidebar out
       lookA() && !laPinned() ? sideBtn(" la-peekb") : null,
+      lookA() && laPhone() && c.home && !c.list && post ? h("a", { class: "btn la-newb", href: href("comms", "~new"), "data-kind": "icon", "data-key": "la-newb", "aria-label": "New chat", title: "New chat" }, icon("new")) : null,   // the phone's home: New chat at the top right (design p01f)
       h("nav", { class: "cm-side", "aria-label": app() ? "Conversations" : "Threads" },
         h("div", { class: "cm-filters" },
           lookA() ? sideTop(ctx, sideBtn(" la-pinb")) : null,

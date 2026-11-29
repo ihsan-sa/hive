@@ -1,0 +1,75 @@
+/* project-a: look A page styles (html[data-look=a] scope) */
+
+/* The project page (js/views/focus.js projectPage; frames p04a-d, dash rethink): the name and one line, the arc, what waits on the person,
+   what is new, the conversations; to-dos and what it made at the side. Sections are told apart by room, not lines. */
+html[data-look=a] .cm-fpane>.page.fp.pj{max-width:1040px}
+html[data-look=a] .cm-fpane:has(>.page.pj){padding-top:88px}
+html[data-look=a] .cm-fpane:has(>.page.pj)>.cm-back{display:none}
+html[data-look=a] .pj-top .pj-menu-b{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);right:16px;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
+html[data-look=a] .pj-menu-b:hover,html[data-look=a] .pj-menu-b[data-open]{background:var(--tint)}
+html[data-look=a] .pj-bar-name{display:none}
+html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:80px;align-items:start}
+html[data-look=a] :is(.pj-main,.pj-side){display:grid;grid-template-columns:minmax(0,1fr);gap:40px;min-width:0}
+html[data-look=a] .pj-side{padding-top:4px}
+html[data-look=a] .pj-hd{display:grid;gap:6px;justify-items:start}
+html[data-look=a] .pj-name{margin:0;font-size:22px;font-weight:600;letter-spacing:-.011em;line-height:1.3;overflow-wrap:anywhere}
+html[data-look=a] .pj-aim{margin:0;font-size:15px;color:var(--ink-2)}
+html[data-look=a] .pj-arc{margin:0;font-size:15px;line-height:1.6;max-width:62ch;overflow-wrap:anywhere}
+html[data-look=a] .pj-sec{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0}
+html[data-look=a] .pj-h{display:flex;align-items:baseline;gap:var(--s3);margin-bottom:var(--s1)}
+html[data-look=a] .pj-h h2{margin:0;flex:1;font-size:12px;font-weight:400;color:var(--ink-3);letter-spacing:0}
+html[data-look=a] :is(.pj-new,.pj-more-b){padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-size:13px;cursor:pointer;justify-self:start}
+html[data-look=a] :is(.pj-new,.pj-more-b):hover{color:var(--ink);text-decoration:underline}
+html[data-look=a] .pj :is(ul.pj-news,ul.pj-waits,ul.pj-convs,ul.pj-made){margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .pj ul.pj-news{gap:var(--s2)}
+html[data-look=a] .pj-news li{display:flex;gap:var(--s3);align-items:baseline}
+html[data-look=a] .pj-news-t{flex:1;min-width:0;overflow-wrap:anywhere}
+html[data-look=a] .pj-time{flex:none;font-size:12px;color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .pj-none{margin:0;color:var(--ink-3)}
+html[data-look=a] :is(.pj-conv,.pj-wait){display:grid;grid-template-columns:12px minmax(0,1fr) auto;column-gap:var(--s3);align-items:center;width:100%;min-height:36px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;text-decoration:none}
+html[data-look=a] :is(a.pj-conv,button.pj-wait):hover{background:var(--tint);box-shadow:0 0 0 6px var(--tint);text-decoration:none;cursor:pointer}
+html[data-look=a] :is(.pj-conv-t,.pj-made-t){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .pj-wait{align-items:baseline;padding:7px 0}
+html[data-look=a] .pj-wait-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+html[data-look=a] .pj-waits li{display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .pj-wait-l{display:flex;gap:var(--s2);padding-left:24px}
+html[data-look=a] .pj-conv-m{font-size:12px;color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .pj-conv-m[data-mark=needs]{color:var(--accent-ink)}
+html[data-look=a] .pj-conv-m[data-mark=working]{color:var(--good-ink)}
+html[data-look=a] .pj-mark{justify-self:center;align-self:center;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--quiet)}
+html[data-look=a] .pj-mark[data-mark=needs]{width:7px;height:7px;border-radius:1px;transform:rotate(45deg);background:var(--accent);box-shadow:none}
+html[data-look=a] .pj-mark[data-mark=working]{background:var(--good);box-shadow:none}
+html[data-look=a] .pj-mark[data-mark=ended]{height:2px;border-radius:1px;background:var(--ended);box-shadow:none}
+html[data-look=a] .pj-made a{display:flex;align-items:center;gap:10px;min-height:34px;color:var(--ink);text-decoration:none;border-radius:var(--r-s)}
+html[data-look=a] .pj-made a:hover{background:var(--tint);box-shadow:0 0 0 6px var(--tint)}
+html[data-look=a] .pj-made .ic{flex:none;width:16px;height:16px;color:var(--ink-3)}
+html[data-look=a] .pj-made-t{flex:1}
+/* to-dos: the classic list's parts (todoList), drawn as p04a's: an 18px box, 12px between rows */
+html[data-look=a] .pj .fp-todo{gap:var(--s3);margin:0;padding:0;list-style:none}
+html[data-look=a] .pj .fp-todo li{grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;min-height:36px;padding:0;border:0;font-size:14px}
+html[data-look=a] .pj .fp-todo li>.when{display:none}
+html[data-look=a] .pj .fp-todo li>span{overflow-wrap:anywhere}
+html[data-look=a] .pj .fp-todo .fp-box{width:18px;height:18px;margin:1px 0 0;border-radius:5px}
+html[data-look=a] .pj .fp-todo input.fp-box:checked,html[data-look=a] .pj .fp-todo li[data-done] .fp-box{background:var(--ink);border-color:var(--ink)}
+html[data-look=a] .pj .fp-todo input.fp-box:checked::after{color:var(--on-ink)}
+html[data-look=a] .pj-menu{z-index:61;width:240px;padding:6px;border-radius:var(--r-l)}
+html[data-look=a] .pj-menu .menu-i{padding:0 var(--s3);font-size:14px}
+html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radius:var(--r-xl);background:var(--sunken)}
+/* one column: iPad portrait with the sidebar, and narrower */
+@media (max-width:1000px){
+  html[data-look=a] .pj-grid{grid-template-columns:minmax(0,1fr);gap:36px}
+  html[data-look=a] :is(.pj-main,.pj-side){gap:36px}
+}
+/* the phone (p04c): the 56px bar carries the name between the drawer's button and the menu; 20px margins */
+@media (max-width:700px){
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane:has(>.page.pj){padding:calc(env(safe-area-inset-top,0px) + 72px) 20px 48px}
+  html[data-look=a] .pj-bar-name{display:block;position:fixed;z-index:19;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 56px);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 54px 0 58px;line-height:56px;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--bg)}
+  html[data-look=a] .pj-top .pj-menu-b{top:calc(env(safe-area-inset-top,0px) + 6px);right:6px;width:44px;height:44px;border-radius:22px}
+  html[data-look=a] .pj :is(.pj-conv,.pj-made a){min-height:44px}
+  html[data-look=a] .pj :is(.pj-new,.pj-more-b){min-height:44px;font-size:14px}
+  html[data-look=a] .pj .pj-h{align-items:center}
+  html[data-look=a] .pj .fp-todo li{min-height:44px;align-items:center}
+}
+/* an agent named in a line reads as a word of it, not a pill */
+html[data-look=a] .pj a.ref[data-kind=agent]{display:inline;padding:0;border:0;background:none;font:inherit;color:inherit;box-shadow:none}
+html[data-look=a] .pj a.ref[data-kind=agent]>.st{display:none}

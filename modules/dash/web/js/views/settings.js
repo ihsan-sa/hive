@@ -12,6 +12,8 @@ import { form } from "../templates.js";
 import { LANGS, chooseLang, getLang } from "../core/lang.js";
 import { THEMES, getTheme, setTheme } from "../core/theme.js";
 import { lookA, SUBS, getSub, setSub } from "../ui/looka.js";
+import { loginRow } from "./usage.js";
+import { askPause, askStopLine } from "../actions.js";
 import { pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
@@ -25,6 +27,7 @@ import { MODELS, POWER, accountsData, codexPart, forget, keysPart, loadPage, mod
 import { forgetSecrets, secretParts, secretsLost } from "./secrets.js";
 import { kbWipeSection } from "../ui/kbwipe.js";
 import { uploadFile } from "../core/upload.js";
+import { icon } from "../ui/icons.js";
 import { tryBlock, loadTry, forgetTry } from "../ui/mcptry.js";
 
 // Everything the person is typing lives here, so a poll never loses it.
@@ -110,17 +113,17 @@ function versionBlocks(ctx, save) {
   const news = U.running ? "Updating now." : U.newest ? `${U.newest} is available.${U.update_pace === "daily" && U.auto_update ? " It goes in by itself once it has been out for 12 hours, at most one a day." : ""}` : U.checked && !U.failed.length ? "This is the newest." : "";
   const every = U.update_every_s, opts = EVERY.some(o => o[0] === every) ? EVERY : [...EVERY, [every, `Every ${plural(Math.round(every / 60), "minute")}`]];
   return [
-    block({ title: "Version", sub: `${seen} ${news}`, state: h("b", { "data-up": "tag" }, U.tag || "before the first release"),
+    block({ key: "version", title: "Version", sub: `${seen} ${news}`, state: h("b", { "data-up": "tag" }, U.tag || "before the first release"),
       actions: [button("Check now", () => checkNow(ctx), { size: "s", busy: isBusy("up-check"), disabled: busy || U.running }),
         U.newest ? button("Update now", () => updateNow(ctx), { size: "s", kind: "primary", busy: isBusy("up-install"), disabled: busy || U.running }) : null] },
       U.failed.length ? h("p", { class: "meta" }, `Skipped because updating to it failed: ${U.failed.join(", ")}.`) : null,
       U.error && !F.say.up ? h("p", { class: "fmsg", "data-tone": "bad" }, "Last try: " + U.error) : null,
       msg("up"),
       h("p", { class: "meta", "data-key": "repo-link" }, "Code, issues and updates are on ", h("a", { href: "https://github.com/ihsan-sa/hive", target: "_blank", rel: "noreferrer noopener" }, "GitHub"), ". A star there helps others find it.")),
-    block({ title: "Look for new releases", sub: "How often this Hive looks. It installs what it finds if Update by itself is on.",
+    block({ key: "up-look", title: "Look for new releases", sub: "How often this Hive looks. It installs what it finds if Update by itself is on.",
       actions: h("select", { class: "input", value: every, "aria-label": "Look for new releases", title: "Look for new releases", onchange: e => { const was = U.update_every_s, v = +e.target.value; U.update_every_s = v; save({ update_every_s: v }, () => { U.update_every_s = was; }); } },
         opts.map(([v, label]) => h("option", { value: v }, label))) }),
-    block({ title: "How often to update", sub: "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.",
+    block({ key: "up-pace", title: "How often to update", sub: "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.",
       actions: h("select", { class: "input", value: U.update_pace, "aria-label": "How often to update", title: "How often to update", onchange: e => { const was = U.update_pace, v = e.target.value; U.update_pace = v; save({ update_pace: v }, () => { U.update_pace = was; }); } },
         [["every", "Every release"], ["daily", "About once a day"]].map(([v, label]) => h("option", { value: v }, label))) }),
   ];
@@ -209,20 +212,23 @@ function voiceBlock(ctx) {
 // Look A keeps the theme and the way back to the classic look here, not in its short menu (the person, 11281433b5ef: the menu "looks cluttered").
 function themeBlock(ctx) {
   const cur = getTheme();
-  return block({ title: "Theme", key: "theme", sub: "Auto follows this device's light or dark setting.",
-    actions: THEMES.map(([t, name]) => button(name, () => { setTheme(t); ctx.update(); }, { size: "s", ...(t === cur ? { kind: "primary" } : {}) })) });
+  return block({ title: saOn() ? "Look" : "Theme", key: "theme", sub: "Auto follows this device's light or dark setting.",
+    actions: THEMES.map(([t, name]) => { const b = button(name, () => { setTheme(t); ctx.update(); }, { size: "s", ...(t === cur ? { kind: "primary" } : {}) }); b.setAttribute("aria-pressed", t === cur ? "true" : "false"); return b; }) });
 }
 // Look A's sub-looks (ui/looka.js SUBS, css/look-a-sub.css), each saying in its hover what it changes, and the way back to the classic look.
 function lookBlock(ctx) {
   const q = new URLSearchParams(location.search); q.set("look", "off"); q.delete("sub");
   const cur = getSub();
-  return block({ title: "Look", key: "look", sub: "This device keeps whichever look you pick.",
+  return block({ title: saOn() ? "Style" : "Look", key: "look", sub: "This device keeps whichever look you pick.",
     actions: [...SUBS.map(([k, name, tip]) => button(name, () => { setSub(k); ctx.update(); }, { size: "s", title: tip, ...(k === cur ? { kind: "primary" } : {}) })),
       button("Classic look", null, { size: "s", kind: "quiet", href: "?" + q + location.hash })] });
 }
 function langBlock() {
   const cur = getLang();
-  return block({ title: "Language", key: "lang", sub: "The words on the screens. Agents answer in the language you write in, whatever this says.",
+  const sub = "The words on the screens. Agents answer in the language you write in, whatever this says.";
+  if (saOn()) return block({ title: "Language", key: "lang", sub,
+    actions: h("select", { class: "input", "aria-label": "Language", onchange: (e, n) => chooseLang(n.value) }, LANGS.map(([code, name]) => h("option", { value: code, lang: code, selected: code === cur }, name))) });
+  return block({ title: "Language", key: "lang", sub,
     actions: LANGS.map(([code, name]) => { const b = button(name, () => chooseLang(code), { size: "s", ...(code === cur ? { kind: "primary" } : {}) }); b.lang = code; return b; }) });   // each name in its own language, marked so (WCAG 3.1.2)
 }
 // One-key shortcuts (WCAG 2.1.4, core/onekey.js): ?, F and / act on one key press with nothing held; this turns them off here.
@@ -432,7 +438,7 @@ function brandBlocks(ctx) {
   return [
     block({ title: "Name", key: "name", sub: lookA() ? "Shown in the sidebar and the browser tab. Empty uses the default." : "Shown in the top bar and the browser tab. Empty uses the default.",
       actions: [savedMark("Name"), input({ type: "text", maxlength: 40, placeholder: DEFAULT_NAME, "aria-label": "Hive name", value: F.name, oninput: (e, n) => { F.name = T.name = n.value; }, onchange: saveName, onfocusout: saveName })] }),
-    block({ title: "Logo", sub: "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.",
+    block({ key: "logo", title: "Logo", sub: "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.",
       actions: [logo ? h("img", { class: "brand-logo set-logo", src: logo, alt: "Current logo", "data-key": "preview" }) : lookA() ? null : h("span", { class: "set-logo set-logo-none", "aria-hidden": "true" }), file,   // look A: no empty dashed box beside Upload (it said nothing)
         button(logo ? "Replace" : "Upload", (e, n) => n.parentNode.querySelector(".brand-pick").click(), { size: "s" }),
         logo ? button("Remove", () => done(() => post("/api/brand", { logo: null }), "Logo removed."), { size: "s", kind: "quiet" }) : null] })];
@@ -535,11 +541,11 @@ function hiveSection(ctx) {
       can("config") ? block({ title: "Download my chats", sub: "Every chat as plain text with its files, in one zip. A big Hive takes a minute.", key: "export",
         actions: button("Download", null, { size: "s", href: "/api/export", icon: "download", title: "Download my chats" }) }) : null,
       projectsBlock(ctx),
-      block({ title: "Agents at once", sub: "Empty means no limit. Saves when you leave the box.",
+      block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit. Saves when you leave the box.",
         actions: [savedMark("Agents at once"), input({ type: "number", min: 1, max: 200, placeholder: "no limit", "aria-label": "Agents at once", value: E.max, ...invalid("err-max", F.bad.max), oninput: (e, n) => { E.max = n.value; F.badIn.max = n.validity.badInput; }, onchange: saveMax, onfocusout: saveMax })] },
         fieldErr("err-max", F.bad.max), keptNote("max")),
       // Always on: picking up work that stopped is the Hive's promise, not a switch (the person, 2026-11-08, post 110818074c18). Only the pace is chosen.
-      block({ title: "Keep work moving", sub: `${paceSay(E.kpe)}, pick up work that stopped and start work nobody asked for, and sooner once nothing has run for half an hour. It uses your limits.`,
+      block({ key: "keep-moving", title: "Keep work moving", sub: `${paceSay(E.kpe)}, pick up work that stopped and start work nobody asked for, and sooner once nothing has run for half an hour. It uses your limits.`,
         actions: [h("select", { class: "input", value: E.kpe, "aria-label": "How often to keep work moving", title: "How often to keep work moving",
             onchange: e => { const was = E.kpe, v = +e.target.value; E.kpe = v; save({ keeper_every_s: v }, () => { E.kpe = was; }, "Keep work moving"); } },
             paceOpts(E.kpe).map(([v, label]) => h("option", { value: v }, label)))] }),
@@ -549,12 +555,12 @@ function hiveSection(ctx) {
     F.cfg.default_model ? [h("h3", { class: "set-sub", "data-key": "model-h" }, "Model"), modelPart(ctx.update, F.cfg.default_model)] : null,
     blocks(brand[0], brand[1],
       versionBlocks(ctx, save),
-      block({ title: "Update by itself", sub: F.up && F.up.installed ? "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out." : "Installs each new release. Keeps your settings and goes back if it fails.",
+      block({ key: "auto-update", title: "Update by itself", sub: F.up && F.up.installed ? "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out." : "Installs each new release. Keeps your settings and goes back if it fails.",
         actions: toggle("Update by itself", E.au, v => { E.au = v; save({ auto_update: v }, () => { E.au = !v; }, "Update by itself"); }) }),
-      block({ title: "Budget per run", sub: E.bud === "" ? "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread." : `Each run stops at $${E.bud}, counted at API prices, and says so in its thread. Applies from each run's next start. Empty removes the cap.`,
+      block({ key: "budget", title: "Budget per run", sub: E.bud === "" ? "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread." : `Each run stops at $${E.bud}, counted at API prices, and says so in its thread. Applies from each run's next start. Empty removes the cap.`,
         actions: [savedMark("Budget per run"), input({ type: "number", min: 0, step: "any", placeholder: "no cap", "aria-label": "Budget per run in dollars", value: E.bud, ...invalid("err-bud", F.bad.bud), oninput: (e, n) => { E.bud = n.value; F.badIn.bud = n.validity.badInput; }, onchange: saveBud, onfocusout: saveBud })] },
         fieldErr("err-bud", F.bad.bud), keptNote("bud")),
-      block({ title: "Daily cap", sub: spent + (E.day === "" ? "Empty means no cap. A cap holds new agents from starting once a day's spend reaches it; running ones finish." : `No new agents start once a day's spend reaches $${E.day}; running ones finish. Empty removes the cap.`),
+      block({ key: "daily-cap", title: "Daily cap", sub: spent + (E.day === "" ? "Empty means no cap. A cap holds new agents from starting once a day's spend reaches it; running ones finish." : `No new agents start once a day's spend reaches $${E.day}; running ones finish. Empty removes the cap.`),
         actions: [savedMark("Daily cap"), input({ type: "number", min: 0, step: "any", placeholder: "no cap", "aria-label": "Daily cap in dollars", value: E.day, ...invalid("err-day", F.bad.day), oninput: (e, n) => { E.day = n.value; F.badIn.day = n.validity.badInput; }, onchange: saveDay, onfocusout: saveDay })] },
         fieldErr("err-day", F.bad.day), keptNote("day"))),
     msg("brand"), msg("hive"));
@@ -1063,6 +1069,92 @@ function buyingPart(ctx) {
   return can("logins") && buyKnownHere() ? section({ title: "Buying", note: "Stripe Link, for agents' purchases", level: 1, key: "buying" }, waiting()) : null;   // Buying was there last time: hold its tab while the file loads
 }
 
+// ---- look A's Settings: six sections (frames p06a–p06i, projects/dash-rethink). The old builders above draw as before; their blocks are
+// then moved, by data-key, into the new sections. What isn't claimed stays in its source's own section, so no control can drop out
+// (web/test/test_settings_map.py). The gate goes once drive_settings_a passes.
+const saOn = () => { try { return lookA() && localStorage.getItem("la-new-settings") === "1"; } catch (e) { return false; } };
+const SA = [["you", "You"], ["accounts", "Accounts and limits"], ["connectors", "Connectors"], ["purchases", "Purchases"], ["devices", "Devices and sign-in"], ["advanced", "Advanced"]];
+// an old link -> [section, the Advanced fold it opens]
+const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
+  devices: ["devices"], "this-device": ["devices"], "access-from-outside": ["devices"], advanced: ["advanced"], "set-once": ["advanced", "updates"], "power-and-sandbox": ["advanced", "models"],
+  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"] };
+
+// One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
+function saAccountRow(U, l) {
+  const r = loginRow(U, l, now()), w = r.gauges[0] || {}, reset = (w.lines || []).find(x => typeof x === "string") || "";
+  return h("div", { class: "sa-acct", "data-key": "acct-" + l.name },
+    h("div", { class: "sa-acct-h" },
+      h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null),
+      can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": "Don't use " + l.name, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),
+    meter({ value: w.pct, stop: w.stop, label: l.name + " weekly" }),
+    h("p", { class: "sa-dim sa-pct" }, w.pct == null ? "Weekly use not read yet" : `${w.value} of the week used`));
+}
+function saAccounts() {
+  const U = S.usage;
+  if (!can("logins") || simpleOn() || !U || !(U.logins || []).length) return [];
+  return [h("div", { class: "sa-g", "data-key": "g-accts" }, U.logins.map(l => saAccountRow(U, l))),
+    can("config") ? h("div", { class: "sa-g", "data-key": "g-line" }, h("div", { class: "sa-row" }, h("b", null, "Weekly line"), button(U.stop_pct == null ? "Set" : U.stop_pct + "%", () => askStopLine(U), { size: "s" }))) : null];
+}
+
+function saRender(ctx, slug, row) {
+  const [picked, wantFold] = SA_ALIAS[slug] || [];
+  const cur = picked || "you";
+  F.saFold ||= {};
+  const linkFold = row ? null : (slug && SA_ALIAS[slug] ? wantFold : null);
+  if (F.saSlug !== slug) { F.saSlug = slug; if (linkFold) F.saFold[linkFold] = true; }
+  const kbCtx = cur === "advanced" && F.saFold.data ? { ...ctx, arg: "wipe-the-knowledge-base" } : ctx;
+  const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
+  const src = { everyday, setOnce, logins: loginsSection(ctx), buying: buyingPart(ctx), use: useSection(), tiers: tiersSection(ctx), setup: setupSections(ctx), secrets: secretsSection(ctx),
+    view: viewSection(ctx), connectors: connectorsSection(ctx), modules: modulesSection(ctx), access: accessSection(ctx), wipe: kbWipeSection(kbCtx) };
+  const kids = el => {   // a source section's own parts, without its heading
+    if (!el) return [];
+    const box = el.matches("details.fold-row") ? el.querySelector(":scope>.fold-in") : el;
+    return [...box.childNodes].filter(n => !(n.classList && n.classList.contains("sec-h")));
+  };
+  const take = (el, ...keys) => keys.map(k => { const n = el && el.querySelector(`[data-key="${k}"]`); if (n) n.remove(); return n; }).filter(Boolean);
+  const rest = el => kids(el).filter(n => !(n.classList && n.classList.contains("blks") && !n.children.length));
+  const group = (key, ...nodes) => { const n = nodes.flat().filter(Boolean); return n.length ? h("div", { class: "sa-g", "data-key": "g-" + key }, n) : null; };
+  const part = (key, title, ...nodes) => { const n = nodes.flat().filter(Boolean); return n.length ? h("div", { class: "sa-g sa-part", "data-key": "g-" + key }, title ? h("h3", { class: "sa-h3" }, title) : null, n) : null; };
+  const fold = (key, title, ...nodes) => {
+    const n = nodes.flat().filter(Boolean);
+    return n.length ? h("details", { class: "sa-fold", "data-key": "f-" + key, open: F.saFold[key] ? "" : null, ontoggle: (e, d) => { if (e.target !== d || !!F.saFold[key] === d.open) return; F.saFold[key] = d.open; if (key === "data") ctx.update(); } },
+      h("summary", { onclick: (e, s) => { F.saFold[key] = !s.parentNode.open; if (key === "data") setTimeout(ctx.update, 0); } }, icon("chevron-right"), title), h("div", { class: "sa-fold-in" }, n)) : null;
+  };
+  const E = src.everyday, V = src.view, O = src.setOnce, [power, share] = src.setup;
+  // claims first, leftovers after: a source's rest() is read once everything else was taken from it
+  const you = [group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
+  const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap")];
+  const accounts = [...saAccounts(), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))];
+  const connectors = [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))];
+  const purchases = [group("buying", kids(src.buying))];
+  const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
+  const devices = [group("device", rest(V)), part("access", src.access ? "Access from outside" : null, kids(src.access))];
+  const hiveName = take(O, "name", "logo"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
+  const advanced = [h("div", { class: "sa-folds", "data-key": "g-folds" },
+    fold("projects", "Projects export and import", projects),
+    fold("notify", "Notifications", notify),
+    fold("models", "Models and power", rest(O), kids(power)),
+    fold("updates", "Updates", versions),
+    fold("hive", "This Hive", hiveName, rest(E)),
+    fold("data", "Data and secrets", kids(share), kids(src.secrets), kids(src.wipe)))];
+  const bodies = { you, accounts, connectors, purchases, devices, advanced };
+  const has = k => bodies[k].some(n => n && (!n.classList.contains("sa-folds") || n.children.length));
+  const shown = SA.filter(([k]) => has(k));
+  const header = pageHeader({ title: "Settings" });
+  if (!shown.length) return form({ header, sections: [empty("This connection can't change any settings.")] });
+  const [key, label] = shown.find(([k]) => k === cur) || shown[0];
+  const dots = navDots(ctx), dotFor = { accounts: dots.Accounts || dots["Work tiers"], devices: dots["Access from outside"], advanced: dots["Power and sandbox"] || dots.Everyday };
+  const install = S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install)) : null;
+  return h("div", { class: "page set sa", "data-width": "narrow", "data-key": "settings", "data-picked": picked ? "yes" : "no" }, header,
+    h("div", { class: "set-b" },
+      h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, shown.map(([k, t]) => h("a", { class: "sa-navl", href: href("settings", k), "data-key": k, "aria-current": k === key ? "page" : null, title: dotFor[k] ? dotFor[k][1] : null },
+        h("span", null, t), dotFor[k] ? statusDot(dotFor[k][0]) : null, dotFor[k] ? h("span", { class: "vh" }, dotFor[k][1]) : null, icon("chevron-right")))),
+      h("div", { class: "set-s" },
+        h("a", { class: "sa-back", href: href("settings"), "data-key": "back", "aria-label": "Back to Settings" }, icon("chevron-left"), h("span", null, label)),
+        h("section", { class: "sec sa-sec", "data-key": "sa-" + key, "data-name": key, "aria-label": label }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, label)), bodies[key]),
+        install)));
+}
+
 export default {
   id: "settings", label: "Settings", about: "accounts, modules, access", tab: () => S.app.app && (can("config") || can("modules") || can("logins")),
   enter(ctx) { F.navShown = null; F.keysOpen = null; F.flash = {}; F.ed = null; F.lost = false; F.name = null; F.saved = null; if (!F.accessTyped) F.access = null;   /* unsaved access edits stay for the session (3.3.7) */ F.acctOpen = null; F.accessOpen = null; F.sitesOpen = null; F.say = {}; clearSignin(); forget(); F.upLast = F.up || F.upLast; F.up = null; loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); watchUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update);
@@ -1075,6 +1167,7 @@ export default {
     if (!S.app.app) return h("div", { class: "page", "data-width": "narrow" }, empty("Settings show only in the app, opened from this machine.", { kind: "page", title: "Settings" }));
     const [slug, row] = (ctx.arg || "").split("/");   // #settings/modules/slack-door: the section, then a row to open on (modulesSection's F.goRow)
     if (row && slug === "modules" && F.goTo !== ctx.arg) { F.goTo = ctx.arg; F.goRow = row; }   // once per link, so "Hide the full list" stays hidden
+    if (saOn()) return saRender(ctx, slug, row);
     const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
     const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), kbWipeSection(ctx)].filter(Boolean);
     const header = pageHeader({ title: "Settings" });

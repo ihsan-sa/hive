@@ -7,6 +7,7 @@ import { icon } from "../ui/icons.js";
 import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
 import { lookA } from "../ui/looka.js";
+import { go } from "../core/router.js";
 
 const M = { data: null, open: null };
 const kb = n => n == null ? "" : n < 1024 ? n + " B" : Math.round(n / 1024) + " KB";
@@ -21,6 +22,7 @@ export default chatPlace("mail", {
     const d = M.data;
     if (!d && !M.asked) { M.asked = true; load(ctx); }
     if (!d) return h("div", { class: "page", "data-width": "narrow", "data-key": "mail" }, pageHeader({ title: "Mail" }), empty("Reading…", { kind: "loading" }));
+    if (lookA()) return reader(ctx, d);
     // Look A: no lead sentence (it is the title's hover), no chevrons, held mail in one quiet line under the list, attachments as plain names.
     const a = lookA(), items = d.items || [], held = a ? items.filter(m => m.held).length : 0;
     const att = fs => (fs || []).length ? (a ? h("ul", { class: "mail-att" }, fs.map(f => h("li", null, f.name, f.size != null ? h("span", null, kb(f.size)) : null)))
@@ -51,3 +53,48 @@ export default chatPlace("mail", {
       held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);
   },
 });
+
+// Look A: a reader, as a mail app shows it (the person, 112912111c12: "i cant see who it was sent to ... it's not effective to have a list view").
+// Wide: the list on the left, the open email on the right (the newest is open when the address names none). Narrow (the phone,
+// or a pane under 640 px): the list, then the whole email with a back link. The open email is in the address (#mail/ID), so
+// back and reload keep it. Bodies stay plain text.
+const full = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); };
+const msgsOf = m => m.msgs || [{ dir: "in", from: m.with, to: m.box, at: m.received_at || m.at, text: m.text, attachments: m.attachments }];
+const status = x => x.dir === "in" ? "Received" : x.state ? x.state : "Sent";
+const unsent = x => x.dir === "out" && /^Not sent/.test(x.state || "");
+function reader(ctx, d) {
+  const all = d.items || [], items = all.filter(m => !m.held), held = all.length - items.length;
+  const want = ctx.arg ? decodeURIComponent(ctx.arg) : null;
+  const open = items.find(m => m.id === want) || null, shown = open || items[0] || null;
+  const row = m => {
+    const ms = msgsOf(m), last = ms[ms.length - 1] || {}, out = ms[0].dir === "out", wait = ms.some(unsent);
+    return h("li", null, h("a", { class: "mr-row", href: "#mail/" + encodeURIComponent(m.id), "aria-current": shown && shown.id === m.id ? "true" : null, "data-wait": wait ? "" : null },
+      h("span", { class: "mr-who" }, (out ? "To " : "") + (m.with || m.box || "")),
+      h("span", { class: "mr-when" }, m.at || m.received_at ? ago(Date.parse(m.at || m.received_at)) : m.date || ""),
+      h("span", { class: "mr-sub" }, m.subject || "(no subject)"),
+      h("span", { class: "mr-snip" }, wait ? "Not sent yet" : ((last.text || "").replace(/\s+/g, " ").trim().slice(0, 120) || (ms.length > 1 ? ms.length + " emails" : "")))));
+  };
+  const field = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [];
+  const mail = (x, m) => h("article", { class: "mr-msg", "data-dir": x.dir },
+    h("dl", { class: "mr-hd" },
+      field("From", x.from || (x.dir === "in" ? m.with : m.box)),
+      field("To", x.to || (x.dir === "in" ? m.box : m.with)),
+      field("Date", x.at ? full(x.at) + " · " + ago(Date.parse(x.at)) : m.date || ""),
+      field("Status", unsent(x) ? h("span", null, x.state, " · ", h("a", { href: "#outbox" }, "Open in Outbox")) : status(x))),
+    h("pre", { class: "mail-body mr-body" }, x.text || ""),
+    (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null);
+  const readPane = shown ? h("section", { class: "mr-read", "aria-label": "Email", "data-key": "mr:" + shown.id },
+    h("a", { class: "mr-back", href: "#mail" }, icon("chevron-left"), "Mail"),
+    h("h2", { class: "mr-subj" }, shown.subject || "(no subject)"),
+    h("p", { class: "mr-box" }, shown.box || ""),
+    msgsOf(shown).map(x => mail(x, shown)),
+    shown.truncated ? h("p", { class: "meta" }, "The rest of this email was cut off.") : null) : null;
+  const about = "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.";
+  const listPane = h("section", { class: "mr-list", "aria-label": "Emails" },
+    pageHeader({ title: "Mail", hint: about }),
+    d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
+    items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : "No mail yet."),
+    held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);
+  if (want && !open && items.length) setTimeout(() => go("mail"), 0);   // an email that's gone: back to the list
+  return h("div", { class: "page mr", "data-key": "mail", "data-open": open ? "" : null }, listPane, readPane);
+}

@@ -1,8 +1,9 @@
 // Look A (dash rethink, thread 11281131e5a7; the person's pick 11281235e8ef: "3A with the floating thing like 3D").
 // A lighter shell for Chat: no top bar, one floating sidebar that carries what the bar did, a floating header and composer.
 // Everything for it is here and in css/look-a.css, behind html[data-look=a], so it can be kept, changed or pulled out in one place:
-//   on:  ?look=a once (it stays in this browser), or localStorage hive.look = "a"
-//   off: ?look=off
+//   on:  ?look=a once (it stays in this browser), or localStorage hive.look = "a", or for every browser "look": "a" in ~/core/config.json
+//   off: ?look=off (it stays too: "off" stored wins over the Hive's default)
+// The reel pins hive.look = "off" in storage (reel/render.mjs): once look A is the default, "off" stored must still mean the classic look.
 // views/comms.js asks lookA() in two places (the sidebar's top and its foot); css/look-a.css does the rest.
 import { h } from "../core/dom.js";
 import { dur } from "../core/format.js";
@@ -33,7 +34,8 @@ export function setSub(v) {
   if (typeof document === "undefined") return;
   let v = null;
   try { v = new URLSearchParams(location.search).get("look"); } catch (e) { /* no address */ }
-  try { if (v === "a") localStorage.setItem(KEY, "a"); else if (v === "off") localStorage.removeItem(KEY); if (v == null) v = localStorage.getItem(KEY); } catch (e) { /* this page only */ }
+  try { if (v === "a" || v === "off") localStorage.setItem(KEY, v); if (v == null) v = localStorage.getItem(KEY); } catch (e) { /* this page only */ }
+  if (v == null) v = document.documentElement.dataset.lookDefault || null;   // this Hive's default: config.json "look": "a" (dash.py index_html)
   if (v === "a") document.documentElement.dataset.look = "a";
   let sub = null;
   try { sub = new URLSearchParams(location.search).get("sub"); } catch (e) { /* no address */ }
@@ -45,8 +47,24 @@ export const lookA = () => typeof document !== "undefined" && document.documentE
 // its button keeps it open. Kept in this browser.
 const PIN = "hive.look.pin";
 let pinned = (() => { try { return localStorage.getItem(PIN) === "1"; } catch (e) { return false; } })();
-export const laPinned = () => pinned;
+export const laPinned = () => pinned && !laPhone();
 export function laPin() { pinned = !pinned; try { localStorage.setItem(PIN, pinned ? "1" : "0"); } catch (e) { /* this page only */ } }
+
+// The phone (designs p01e, p01f): no bottom bar. The sidebar is a drawer from the left, opened by the ≡ at the top left (.la-peekb) and
+// closed by its own button, the dim behind it (.la-edge), Esc, or going to another page. css/look-a.css draws it from html[data-drawer].
+const PHONE = typeof matchMedia === "function" ? matchMedia("(max-width:700px)") : null;
+export const laPhone = () => !!PHONE && PHONE.matches;
+export const laDrawerOpen = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-drawer");
+export function laDrawer(open) {
+  const d = document.documentElement;
+  if (open === laDrawerOpen()) return;
+  if (open) d.setAttribute("data-drawer", ""); else d.removeAttribute("data-drawer");
+  upd && upd();
+  setTimeout(() => document.querySelector(open ? ".cm-side .la-pinb" : ".la-peekb")?.focus({ preventScroll: true }), 60);   // after the redraw upd asks for
+}
+if (PHONE) PHONE.addEventListener("change", () => { if (!PHONE.matches && laDrawerOpen()) document.documentElement.removeAttribute("data-drawer"); upd && upd(); });
+if (typeof window !== "undefined") addEventListener("hashchange", () => { if (laDrawerOpen()) laDrawer(false); });
+if (typeof document !== "undefined") addEventListener("keydown", e => { if (e.key === "Escape" && laDrawerOpen() && !M.open && !e.defaultPrevented) { e.preventDefault(); laDrawer(false); } });
 
 // The list's filters (For you, Updates, the views, the scope) fold behind one quiet "View" line: most visits never need them.
 const V = { open: false };
