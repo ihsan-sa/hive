@@ -516,6 +516,21 @@ def job_marker(line):
                 return None if f.exists() or not said else str(f)
     return None
 
+JOB_ETA = re.compile(r"\b(?:about|around|near|by|ends? (?:at|near|about|by))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+JOB_ETA_MAX = 12 * 3600   # an estimate further off than this is not read as the next one (it may be a time already past today)
+def job_eta(line, t=None):
+    """The time a job named by no path should end, when the step gives it: "palace_via.py report once the four vias finish, about 01:00Z". job_marker
+    needs a backticked job dir to hold; a step whose gate words name none, but which estimates the end in UTC, waits until that time comes round (today or
+    tomorrow, JOB_ETA_MAX at most). a12a5 on 11-26 19:35Z woke on that line and could only say nothing had finished (hive-meta early-wake table 2026-11-29)."""
+    t = t or now().timestamp()
+    step = re.split(r"check:", line, maxsplit=1, flags=re.I)[0]
+    if not (g := JOB_GATE.search(step)) or JOB_TICK.search(step[:g.end()]) or not (m := JOB_ETA.search(step)): return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59: return None
+    when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
+    if when <= t: when += 86400
+    return when if when - t <= JOB_ETA_MAX else None
+
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
 SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
 def short_date(step, t):
@@ -604,7 +619,7 @@ def _on_run_end(r, c, st, alive):
     if not claim(DIR / "done" / f"run-{safe(r.get('name'))}-{safe(r.get('at'))}"): drop(seen, "run_claimed"); return None
     chain, hop = chain_of(r, got["post"])
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": got["post"], "name": r.get("name"), "thread": r.get("thread"), "line": got["line"], "since": got["since"], "at": iso()}
-    if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
+    if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
     if (wf := job_marker(got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     why = check(intent, st, c, alive)
     if not why and any(not q.get("continue") for q in (st.get("pending") or {}).get(r.get("name"), [])): why = "agent_queued"  # it wakes anyway

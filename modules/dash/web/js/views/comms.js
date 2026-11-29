@@ -7,7 +7,7 @@
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot } from "../ui/looka.js";
-import { h, s as svg, morph, tr, replaceKeep } from "../core/dom.js";
+import { h, morph, tr, replaceKeep } from "../core/dom.js";
 import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
@@ -1210,7 +1210,12 @@ export function retireFocusDialog(f, n, ctx, after) {
 function openFocusMenu(b, f, ctx, after, key) {
   const n = [...S.threads.keys()].filter(th => focusOf(th) === f.id).length;
   const it = (label, ic, go, key, tip) => h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": key, title: tip || null, onclick: e => { e.stopPropagation(); closeRowMenu(); go(); } }, icon(ic), h("span", { class: "menu-i-t" }, label));
+  // Move earlier / later: the one-press way to reorder (WCAG 2.5.7) beside the rail's drag, on every look (look A's home has no cards with their own menu)
+  const all = foci().map(x => x.id), at = all.indexOf(f.id), mv = all.length > 1 && at >= 0 && can("config");
+  const step = d => moveFocus(f.id, { step: d }).then(err => moved(err, ctx));
   const m = h("div", { class: "menu lr-menu", role: "menu", "aria-label": "Focus actions" },
+    mv ? it("Move earlier", "chevron-up", () => step(-1), "move-up") : null,
+    mv ? it("Move later", "chevron-down", () => step(1), "move-down") : null,
     it("Rename…", "edit", () => renameFocusDialog(f, ctx), "rename"),
     f.own ? null : it("Retire focus…", "archive", () => retireFocusDialog(f, n, ctx, after), "retire", "Its conversations go back to Other; it can be brought back"));
   const sc = h("button", { type: "button", class: "scrim", "aria-label": "Close the menu", tabindex: "-1", onclick: e => { e.stopPropagation(); closeRowMenu(); } });
@@ -1569,49 +1574,56 @@ function homeFinished() {
       h("summary", null, h("b", null, "Finished since your last visit"), h("span", { class: "meta" }, ` \u00b7 ${plural(it.length, "conversation")}`)),
       h("ul", { class: "cm-old-l" }, it.slice(0, 80).map(row), it.length > 80 ? h("li", { class: "meta" }, `${it.length - 80} older ones not listed`) : null)));
 }
-/**
- * Look A's look back (k3341: "the big picture over days or weeks or since my last interaction"): since the last visit, 7 days or 30 days. A count line,
- * a bar a day for the longer windows, and the finished conversations by focus, the busiest first, three each with the rest one click away.
- * The longer windows read /api/recap, the ledger's closed asks (/api/progress keeps two days of them). The window is kept per browser.
- */
-const RECAP = { win: (() => { try { return localStorage.getItem("h2.recapWin") || "visit"; } catch { return "visit"; } })(), v: {}, at: {}, all: new Set() };
+/** The catch-up's window (k3341): since the last visit, 7 days or 30. The longer windows read /api/recap for closed asks (/api/progress keeps two days). Kept per browser. */
+const RECAP = { win: (() => { try { return localStorage.getItem("h2.recapWin") || "visit"; } catch { return "visit"; } })(), v: {}, at: {} };
 function loadRecap(days) {
   if (now() - (RECAP.at[days] || 0) < 5 * MIN) return; RECAP.at[days] = now();
   jget(`/api/recap?days=${days}`).then(v => { RECAP.v[days] = v; poll(); }).catch(() => { RECAP.at[days] = 0; });
 }
-/** One bar per local day, today last; a day with nothing gets a hairline so the run of days still reads. */
-function dayBars(items, days) {
-  const t0 = new Date(), list = [];
-  for (let k = days - 1; k >= 0; k--) list.push(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() - k));
-  const key = d => d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(), at = new Map(list.map((d, i) => [key(d), i])), n = list.map(() => 0);
-  for (const x of items) { const i = at.get(key(new Date(x.t))); if (i != null) n[i]++; }
-  const top = Math.max(1, ...n), W = days > 10 ? 6 : 3, G = days > 10 ? 3 : 9, H = 28, tall = k => k ? Math.max(3, k / top * H) : 1;
-  return h("figure", { class: "cm-rc-bars", "data-key": "rc-bars" },
-    svg("svg", { viewBox: `0 0 ${days * (W + G) - G} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `Finished per day: ${n.join(", ")}` },
-      n.map((k, i) => svg("rect", { x: i * (W + G), y: H - tall(k), width: W, height: tall(k), rx: 1, "data-zero": k ? null : "" }, svg("title", null, `${dayName(list[i])}: ${k}`)))),
-    h("figcaption", { class: "meta" }, h("span", null, dayName(list[0])), h("span", null, `${top} on the busiest day`), h("span", null, "today")));
-}
-function homeRecap() {
-  const win = RECAP.win, days = win === "visit" ? 0 : Number(win);
+/**
+ * Look A's catch-up (dash-rethink rung 9; the person, 11281131e5a7: "the summaries are too long and specific to like what was just done vs big picture
+ * over days or weeks or since my last interaction"). It takes the place of the focus cards and Finished. Per focus, in the person's order: its arc (the focus's
+ * arc field: where it stands and goes over weeks; its In short until one is written), then its conversations that moved in the window, newest first, each with
+ * what its closing post came to or the line its status ends on. Three each, the rest one click away. Foci where nothing moved are one line of links.
+ * The window is Finished's: since the last visit, 7 or 30 days, kept per browser.
+ */
+const CU = { all: new Set() };
+const statusWords = th => { const s = (S.threadStatus || {})[th]; if (!s || !s.text) return null;
+  const ls = String(s.text).split("\n").map(l => l.trim()).filter(Boolean), last = ls.length > 1 ? ls.at(-1) : "";
+  return last ? { t: (Number(s.at) || 0) * 1e3, words: finishWords(last) } : null; };
+const arcOf = f => { const a = f && f.arc && String(f.arc.text || "").trim(); if (a) return a; const l = leadOf(f); return l ? l.body : ""; };
+function homeCatchUp() {
+  const win = RECAP.win, days = win === "visit" ? 0 : Number(win), since = days ? now() - days * DAY : SEEN_BEFORE;
   if (days) loadRecap(days);
+  if (S.foci === undefined && !fociFailed()) return null;
   const data = days ? RECAP.v[days] : null, asks = days ? data && data.done.map(a => ({ ...a, status: "done" })) : FIN.asks;
-  const it = asks ? finishedItems(days ? now() - days * DAY : SEEN_BEFORE, asks) : null;
-  const groups = new Map();
-  for (const x of it || []) { const f = focusOf(x.th); if (!groups.has(f)) groups.set(f, []); groups.get(f).push(x); }
-  const order = [...groups].sort((a, b) => ((a[0] == null) - (b[0] == null)) || (b[1].length - a[1].length));   // Other last: it is the rest, not a focus
-  const sum = !it ? "Loading…" : !it.length ? (days ? `Nothing finished in the last ${days} days.` : "Nothing finished since your last visit.")
-    : [`${plural(it.length, "conversation")} finished`, order.length > 1 ? `${plural(order.length, "focus", "focuses")}` : null].filter(Boolean).join(" in ");
-  const grp = ([f, xs]) => { const k = String(f), all = RECAP.all.has(k), shown = all ? xs.slice(0, 80) : xs.slice(0, 3);
-    return h("section", { class: "cm-rc-g", "data-key": "rc:" + k },
-      h("h3", null, focusName(f), h("span", { class: "meta" }, ` · ${xs.length}`)),
-      h("ul", { class: "cm-old-l" }, shown.map(finRow)),
-      xs.length > 3 ? button(all ? "Show fewer" : `Show all ${xs.length}`, () => { all ? RECAP.all.delete(k) : RECAP.all.add(k); poll(); }, { kind: "quiet", size: "s", cls: "cm-rc-more" }) : null); };
-  return h("section", { class: "cm-rc", "data-key": "recap", "aria-label": "Finished" },
-    h("div", { class: "cm-rc-h" }, h("h2", null, "Finished"),
+  const fin = new Map((asks ? finishedItems(since, asks) : []).map(x => [x.th, x]));
+  const moved = [...S.threads.values()].filter(d => d.last > since && d.posts.length && !isSystemThread(d) && !btwParent(d.name)).sort((a, b) => b.last - a.last);
+  const by = new Map();
+  for (const d of moved) { const f = focusOf(d.name) || null; if (!by.has(f)) by.set(f, []);
+    const st = statusWords(d.name), x = fin.get(d.name);
+    by.get(f).push({ th: d.name, t: d.last, what: (x && x.what) || (st && st.t > since ? st.words : "") }); }
+  const fs = (S.foci && !S.foci.failed ? fociOrder() : []).filter(f => !f.misc), busy = fs.filter(f => by.has(f.id)), quiet = fs.filter(f => !by.has(f.id));
+  const groups = [...busy.map(f => [f.id, f]), ...(by.has(null) ? [[null, null]] : [])];
+  const nf = busy.length;   // Other is not a focus
+  const sum = !moved.length ? (days ? `Nothing moved in the last ${days} days.` : "Nothing moved since your last visit.")
+    : `${plural(moved.length, "conversation")} moved` + (nf ? `, ${busy.reduce((a, f) => a + by.get(f.id).length, 0)} in ${plural(nf, "focus", "focuses")}` : "");
+  const row = x => h("li", { class: "cm-cu-r", "data-key": "cu:" + x.th }, standMark(stand(x.th)),
+    h("a", { href: threadHref(x.th) }, threadTitle(x.th).replace(/\s*\((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\)/g, "")),
+    x.what ? h("span", { class: "cm-cu-w" }, " \u2014 ", x.what) : null, h("span", { class: "meta" }, " \u00b7 ", when(x.t)));
+  const grp = ([id, f]) => { const xs = by.get(id), k = String(id), all = CU.all.has(k), arc = f ? arcOf(f) : "";
+    return h("section", { class: "cm-cu-g", "data-key": "cu-g:" + k },
+      h("h3", null, id ? h("a", { href: href("focus", id) }, focusName(f)) : h("span", null, "Other"), h("span", { class: "meta" }, ` \u00b7 ${xs.length}`)),
+      arc ? h("p", { class: "cm-cu-arc" }, arc) : null,
+      h("ul", { class: "cm-cu-l" }, (all ? xs.slice(0, 80) : xs.slice(0, 3)).map(row)),
+      xs.length > 3 ? button(all ? "Show fewer" : `Show all ${xs.length}`, () => { all ? CU.all.delete(k) : CU.all.add(k); poll(); }, { kind: "quiet", size: "s", cls: "cm-rc-more" }) : null); };
+  return h("section", { class: "cm-rc cm-cu", "data-key": "catchup", "aria-label": "Catch up" },
+    h("div", { class: "cm-rc-h" }, h("h2", null, "Catch up"),
       seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} poll(); }, { label: "How far back" })),
     h("p", { class: "cm-rc-sum meta" }, sum),
-    days && it && it.length ? dayBars(it, days) : null,
-    order.map(grp));
+    groups.map(grp),
+    quiet.length ? h("p", { class: "cm-cu-quiet meta", "data-key": "cu-quiet" }, `${quiet.length} quiet: `,
+      quiet.flatMap((f, i) => [i ? ", " : null, h("a", { href: href("focus", f.id) }, focusName(f))])) : null);
 }
 /**
  * A conversation's row outside the lists here (a focus card, the focus page): the mark and the word the conversation list and the top of the chat say
@@ -1847,6 +1859,9 @@ const waitsRoom = () => { const home = document.querySelector(".cm-home"), foci 
 const waitsHeld = px => h("div", { class: "cm-hwait", "data-key": "waits-held", role: "status", style: px ? `height:${px}px;flex:none;overflow:hidden` : null }, h("span", { class: "vh" }, "Reading\u2026"),
   h("div", { class: "cm-hwait-l" }, skBar("18%", 11)),
   h("div", { class: "cm-hwait-b" }, [0, 1, 2].map(i => h("div", { class: "cm-hwait-r", "data-key": "r" + i }, skBar(WAIT_W[i], 12), skBar("34%")))));
+/** Look A's catch-up while the focuses are read: grey where its head and first groups land (drive_skeleton_shapes). */
+const catchUpHeld = () => h("div", { class: "cm-rc cm-cu-held", "data-key": "catchup-held", role: "status" }, h("span", { class: "vh" }, "Reading\u2026"),
+  h("div", { class: "cm-rc-h" }, skBar("90px", 12)), [0, 1].map(i => h("div", { class: "cm-cu-g", "data-key": "w" + i }, skBar("26%", 12), skBar("72%", 11), skBar(WAIT_W[i], 11), skBar("48%", 11))));
 const fociHeld = (room, barPx, list) => [workBarHeld(barPx), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h", "data-wait": "" }, skBar("84px", 11)),
   list ? h("div", { class: "cm-foci", "data-key": "foci", "data-view": "list", style: room }, h("div", { class: "fo-g" }, WAIT_W.map((w, i) => h("div", { class: "fo-r cm-fwait", "data-key": "w" + i }, skBar("34%", 12), skBar(w, 11)))))
     : h("div", { class: "cm-foci", "data-key": "foci", style: room }, WAIT_W.map((w, i) => h("div", { class: "skel-card cm-fwait", "data-key": "w" + i }, skBar("40%", 12), skBar(w, 11), skBar("84%"), skBar("62%"))))];
@@ -2030,8 +2045,8 @@ function homePane(ctx) {
     digest && settled ? homeGoals() : null,
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
-    digest && settled ? (lookA() ? homeRecap() : homeFinished()) : null,
-    digest ? fociGrid(ctx, settled) : null,
+    digest && settled && !lookA() ? homeFinished() : null,
+    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeCatchUp() : catchUpHeld()] : fociGrid(ctx, settled),
     digest ? homeMoved() : null,
     phoneList());
 }
@@ -2102,6 +2117,13 @@ export function chatPlace(place, view) {
       return S.app.app ? h("div", { class: "cm", "data-key": "comms", "data-in": "", style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place }, p))) : p; },
     leave: ctx => { chatLeave(); return leave && leave(ctx); },
     escape: e => { chatEscape(); return escape && escape(e); } };
+}
+/** Look A: any other page in the same frame (app.js), so the sidebar is the same on every page (the person, 11290352d7a2). The pane keeps the page's own width (data-wide). */
+export function laFramed(ctx, place, page) {
+  if (!S.live) return h("div", { class: "cm", "data-key": "comms", "data-in": "", style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place, "data-wide": "" }, page)));
+  const f = inChatPlace(ctx, place, page);
+  f.querySelector(".cm-fpane")?.setAttribute("data-wide", "");
+  return f;
 }
 // Functions, not consts: focus.js reads them while this module, which imports it, is still loading.
 export function chatEscape() { if (closeQuick()) return; if (C.menu || C.more) { C.menu = null; C.more = null; L.ctx && L.ctx.update(); } }

@@ -4451,6 +4451,12 @@ MAIL_ID = re.compile(r"[0-9A-Za-z._-]{1,80}")
 def _ctl(s): return "".join(c for c in str(s) if c in "\n\t" or (c >= " " and c != "\x7f" and not 0x200e <= ord(c) <= 0x200f and not 0x202a <= ord(c) <= 0x202e and not 0x2066 <= ord(c) <= 0x2069))
 
 
+def _mail_at(stem):
+    """hive-mail names each mail by when it came (20261106T020631Z-...): that time, for sorting a held mail among the rest."""
+    m = re.match(r"(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z", stem)
+    return "{}-{}-{}T{}:{}:{}Z".format(*m.groups()) if m else ""
+
+
 def mail_view(limit=200):
     """The owner's mail copy (hive-mail inbox, read-only). Plain text only; control and bidi characters stripped; attachments by name and size.
     Held mail (marks stay in the store) shows as a stub. Gated by the `files` capability in GET_CAP; never goes on the board."""
@@ -4464,12 +4470,23 @@ def mail_view(limit=200):
             d = json.loads(f.read_text("utf-8", "replace"))
         except (OSError, ValueError): continue
         if not isinstance(d, dict): continue
-        if d.get("held"): out.append({"id": f.stem, "held": True}); continue
+        if d.get("held"): out.append({"id": f.stem, "held": True, "at": _mail_at(f.stem)}); continue
         att = [{"name": _ctl(a.get("name", ""))[:200], "size": a.get("size") if isinstance(a.get("size"), int) else None} for a in (d.get("attachments") or [])[:20] if isinstance(a, dict)]
-        out.append({"id": f.stem, "subject": _ctl(d.get("subject", ""))[:300], "date": _ctl(d.get("date", ""))[:80], "received_at": _ctl(d.get("received_at", ""))[:40],
-                    "text": _ctl(d.get("text", ""))[:100_000], "truncated": bool(d.get("truncated")), "attachments": att})
+        got, to = _ctl(d.get("received_at", ""))[:40], d.get("to") if isinstance(d.get("to"), list) else []
+        box = _ctl(to[0])[:200] if to and isinstance(to[0], str) else "hive"
+        fr = "you" if d.get("from") == "owner" else _ctl(d.get("from") or "")[:200]
+        out.append({"id": f.stem, "subject": _ctl(d.get("subject", ""))[:300], "date": _ctl(d.get("date", ""))[:80], "received_at": got,
+                    "text": _ctl(d.get("text", ""))[:100_000], "truncated": bool(d.get("truncated")), "attachments": att,
+                    "box": box, "with": fr, "at": got or _mail_at(f.stem), "msgs": [{"dir": "in", "from": fr, "to": box, "at": got, "text": _ctl(d.get("text", ""))[:100_000], "attachments": att}]})
+    lab = hivelab_mail()
+    if lab: unset = False
+    out = sorted(out + lab, key=lambda m: m.get("at") or "", reverse=True)[:limit]
     status = jload(MAIL_DIR / "status.json", {}) or {}
     return {"items": out, "error": err, "unset": unset, "checked": status.get("at") if isinstance(status, dict) else None}
+
+
+def hivelab_mail():
+    return []   # no second mail source in a release
 
 
 def secrets_view():
@@ -4774,7 +4791,8 @@ def kb_index_warm():
 
 
 def kb_index(wait=False):
-    """Every file's path and time, for name search and "changed lately". Bounded. Past a minute old it is handed back as it is while a thread reads the new one, because on a big home the walk takes seconds and a page shouldn't wait on it. A search passes wait, so what it looks through is at most a minute old."""
+    """Every file's path and time, for name search and "changed lately". Bounded. Past a minute old it is handed back as it is while a thread reads the new one: the walk takes 3 to 10 s on the machine (40,000 files,
+    timed 2026-11-29), and a search that waited on it took that long before showing anything (friction D22). Only the very first read waits."""
     if time.time() - kb_index_memo["t"] < 60: return kb_index_memo
     if wait or not kb_index_memo["t"]:
         with kb_index_lock:
@@ -4833,9 +4851,9 @@ def kb_search(q, part=None):
     if tagged is not None: return {"q": q, "names": [], "hits": [], "more": False, "ranked": tagged}
     ranked = kb_ranked(q)
     ws = q.lower().split(); names = []
-    for path, t in kb_index(wait=True)["items"]:
+    for path, t in kb_index()["items"]:  # never waits on the walk (D22): names up to one walk old, and this search starts the next one
         low = path.lower()  # the index only holds names kb_walk let through, and no links
-        if all(w in low for w in ws): names.append({"path": path, "t": int(t)})
+        if all(w in low for w in ws) and (HOME / path).exists(): names.append({"path": path, "t": int(t)})   # the index may be a walk old: drop what has gone since
         if len(names) >= 60: break
     names.sort(key=lambda x: (not x["path"].startswith("kb/"), x["path"].count("/"), -x["t"]))
     if part == "fast": return {"q": q, "names": names, "hits": [], "more": False, "ranked": ranked, "lines": "later"}

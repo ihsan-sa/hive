@@ -382,6 +382,8 @@
 
 /* a mail message's text (views/mail.js) */
 .mail-body{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.mail-msg+.mail-msg{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--line)}
+.mail-hd{margin:0 0 var(--s2);font-size:var(--fs-meta);color:var(--ink-3);overflow-wrap:anywhere}
 
 /* R7: "Lately learned" cards on Knowledge's home, before anything is picked. */
 .kb-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--s3)}

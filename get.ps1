@@ -126,6 +126,7 @@ enabled=false
 appendWindowsPath=false
 CONF
 '@
+  # Ubuntu's wsl-pro.service looks for the Windows-side Ubuntu Pro agent; with interop off it can't reach it and restarts every 2 s, so it is masked.
   # wsl.conf leaves other ways to the Windows side open to ordinary users: the GPU device, the desktop's sockets, and running .exe files. Root still has them. /mnt/wsl stays open: /etc/resolv.conf lives there, and closing it stops DNS.
   $block = @'
 cat > /etc/udev/rules.d/99-hive.rules <<'CONF'
@@ -143,6 +144,7 @@ ExecStart=/bin/sh -c 'chmod 600 /dev/dxg; chmod 700 /run/WSL /mnt/wslg; umount -
 WantedBy=multi-user.target
 CONF
 ln -sf /etc/systemd/system/hive-no-windows.service /etc/systemd/system/multi-user.target.wants/hive-no-windows.service
+ln -sf /dev/null /etc/systemd/system/wsl-pro.service
 '@
   Step 'Preparing the Hive system'
   Stage 'configure' 'configuring the Hive system failed'

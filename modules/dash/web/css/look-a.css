@@ -38,27 +38,10 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
 
-/* ---- every other page (js/ui/looka.js laSide, mounted in #laside by app.js): the same sidebar, listing the pages where Chat lists its
-   conversations, and no top bar. The top bar still shows while it carries a warning (the line lost, a band), as on Chat. ---- */
-#laside:not(:has(.la-shell)){display:none}
-@media (max-width:700px){html[data-look=a] #laside{display:none}}
+/* ---- every other page sits in Chat's frame (app.js, comms.js laFramed), so the sidebar is the same everywhere; its pane keeps the page's own width ---- */
 @media (max-width:700px){html[data-look=a] .la-viewb{min-height:40px}}   /* a phone tap target, not 26 px */
-html[data-look=a] body:has(#main .cm) #laside{display:none}
-@media (min-width:701px){
-  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))){--bar-h:0px}
-  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
-  html[data-look=a] body:has(#laside .la-shell):not(:has(#main .cm)) #main{margin-left:calc(var(--la-w,280px) + 16px)}
-  html[data-look=a] body:has(#laside .la-shell[data-side=float]):not(:has(#main .cm)) #main{margin-left:44px}
-  html[data-look=a] .la-side{position:fixed;z-index:42;left:0;top:0;bottom:0;width:var(--la-w,280px);margin:8px;display:flex;flex-direction:column;
-    border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
-  html[data-look=a] .la-side-in{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--s2) var(--s3) 0}
-  html[data-look=a] .la-pages{display:grid;gap:2px;margin-top:2px}
-  html[data-look=a] .la-pages .la-sep{height:10px}
-  html[data-look=a] .la-shell[data-side=float] .la-side{box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
-    transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
-  html[data-look=a] .la-shell[data-side=float] :is(.la-edge,.la-peekb):hover~.la-side,
-  html[data-look=a] .la-shell[data-side=float] .la-side:is(:hover,:has(:focus-visible),:has(.la-menu),:has([data-tour])){transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
-}
+html[data-look=a] .cm-fpane[data-wide]>.page:not([data-width]){max-width:var(--page-max)}
+html[data-look=a] .cm-fpane[data-wide]>.cm-back{display:none}
 
 /* ---- the sidebar's own parts (js/ui/looka.js) ---- */
 html[data-look=a] .la-top{display:grid;gap:2px;margin:0 0 var(--s2)}
@@ -416,17 +399,29 @@ html[data-look=a] .set-s .blk[data-key=projects] .frow>.btn{flex:none}
 html[data-look=a] .set-s .sec p:not([class]),html[data-look=a] .set-s .tier-intro{font-size:var(--fs-meta);color:var(--ink-2);line-height:1.5}
 html[data-look=a] .set-s [data-key=approve-word]{margin-top:var(--s2)}
 html[data-look=a] .set-s .blk-s{font-size:var(--fs-meta);color:var(--ink-2)}
-/* home: Finished, with since last visit / 7 days / 30 days (comms.js homeRecap) */
+/* home: Catch up, since last visit / 7 days / 30 days (comms.js homeCatchUp) */
 html[data-look=a] .cm-rc{margin-top:var(--s5);display:grid;gap:var(--s2)}
 html[data-look=a] .cm-rc-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
 html[data-look=a] .cm-rc-h>h2{margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
 html[data-look=a] .cm-rc-sum{margin:0;font-size:var(--fs-meta);color:var(--ink-2)}
-html[data-look=a] .cm-rc-bars{margin:0;display:grid;gap:2px}
-html[data-look=a] .cm-rc-bars svg{width:100%;height:28px;display:block}
-html[data-look=a] .cm-rc-bars rect{fill:var(--accent)}
-html[data-look=a] .cm-rc-bars rect[data-zero]{fill:var(--line)}
-html[data-look=a] .cm-rc-bars figcaption{display:flex;justify-content:space-between;font-size:var(--fs-meta);color:var(--ink-3, var(--ink-2))}
-html[data-look=a] .cm-rc-g{border-top:1px solid var(--line);padding-top:var(--s2)}
-html[data-look=a] .cm-rc-g>h3{margin:0 0 var(--s1);font-size:var(--fs-small);font-weight:var(--w-bold)}
-html[data-look=a] .cm-rc-g .cm-old-l{margin:0}
+html[data-look=a] .cm-cu-g{border-top:1px solid var(--line);padding-top:var(--s3);display:grid;gap:var(--s1)}
+html[data-look=a] .cm-cu-g>h3{margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
+html[data-look=a] .cm-cu-g>h3>a{color:inherit;text-decoration:none}
+html[data-look=a] .cm-cu-g>h3>a:hover{text-decoration:underline}
+html[data-look=a] .cm-cu-arc{margin:0;max-width:72ch;font-size:var(--fs-small);line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
+html[data-look=a] .cm-cu-l{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:var(--fs-small)}
+html[data-look=a] .cm-cu-r{position:relative;min-width:0;padding-left:20px;overflow-wrap:anywhere}
+html[data-look=a] .cm-cu-r>.cm-row-st{position:absolute;left:0;top:.15em}
+html[data-look=a] .cm-cu-g>.cm-rc-more{justify-self:start;margin:0 0 0 calc(20px - var(--s2))}
+html[data-look=a] .cm-cu-w{color:var(--ink-2)}
+html[data-look=a] .cm-cu-quiet{margin:0;border-top:1px solid var(--line);padding-top:var(--s3);font-size:var(--fs-small);overflow-wrap:anywhere}
 html[data-look=a] .cm-rc-more{margin:var(--s1) 0 0 calc(-1 * var(--s2))}
+/* phone: every standalone tap target on the home is 44px tall (drive_home_plain R18): the windows, a focus's name, each row, each quiet focus */
+@media (max-width:640px){
+html[data-look=a] .cm-cu .seg button{min-height:44px}
+html[data-look=a] .cm-cu-g>h3>a,html[data-look=a] .cm-cu-quiet a{display:inline-flex;align-items:center;min-height:44px}
+html[data-look=a] .cm-cu-l{gap:0}
+html[data-look=a] .cm-cu-r{padding-block:12px}
+html[data-look=a] .cm-cu-r>a{padding-block:13px}   /* inline, so a row's second line sits right under its first; the padding makes the 44px target */
+html[data-look=a] .cm-cu-r>.cm-row-st{top:calc(12px + .15em)}
+}

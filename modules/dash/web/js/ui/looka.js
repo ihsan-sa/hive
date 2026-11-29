@@ -58,7 +58,7 @@ export function laView(ctx, body, right = null) {
     V.open ? body() : null];
 }
 
-const M = { open: false };   // false, or which foot's menu is open: "c" Chat's sidebar, "p" every other page's (#laside, rendered under Chat too)
+const M = { open: false };   // the foot's menu is open
 let upd = null;
 if (typeof document !== "undefined") document.addEventListener("pointerdown", e => {
   if (!M.open || e.target.closest?.(".la-menu, .la-moreb")) return;
@@ -86,10 +86,9 @@ export function sideTop(ctx, sideBtn) {
       icon("chat"), h("span", null, "Your thoughts wanted"), h("b", { class: "la-n" }, String(k.thoughts))) : null);
 }
 
-/** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page, and to Help. Where the pages are
- *  listed already (laSide: pages = false) the same button holds Help alone. */
-export function sideFoot(ctx, pages = true) {
-  const key = pages ? "c" : "p", open = M.open === key;
+/** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page, and to Help. */
+export function sideFoot(ctx) {
+  const open = M.open;
   upd = ctx.update;
   const n = S.running.size, stop = hiveStopped(), mayTier = can("tier");
   if (mayTier) loadTiers(ctx.update);
@@ -108,26 +107,26 @@ export function sideFoot(ctx, pages = true) {
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,
     h("div", { class: "la-foot-r" },
-      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(open), title: pages ? "Settings, every page and help" : "Help", "aria-label": pages ? "Settings, every page and help" : "Help",
-        onclick: () => { M.open = open ? false : key; ctx.update(); } }, icon("more"))),
-    open ? menu(pages) : null);
+      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(open), title: "Settings, every page and help", "aria-label": "Settings, every page and help",
+        onclick: () => { M.open = !open; ctx.update(); } }, icon("more"))),
+    open ? menu() : null);
 }
 
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
 // Documents, Knowledge and Made sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
-// The same pages, in the same order, for the menu here and the page list on every other page (laSide).
 const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX with every version kept, and the library's PDFs", () => can("files")],
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["made", "Made", "file", "Files and links agents made for you"]];
-const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings"]];
+const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings
+const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
 // Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.
-function menu(pages = true) {
+function menu() {
   const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
     h("span", null, label), kbd ? h("kbd", { class: "la-kbd" }, kbd) : null);
   return h("div", { class: "la-menu", "data-key": "la-menu" },
-    pages ? PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null) : null,
-    pages ? h("div", { class: "la-sep", "data-key": "sep-help" }) : null,
+    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null),
+    h("div", { class: "la-sep", "data-key": "sep-help" }),
     h("a", { class: "la-mi", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
     S.app && S.app.app ? act("tour", "Take the tour", startTour) : null,
     act("shortcuts", "Keyboard shortcuts", openShortcuts, "?"),
@@ -136,37 +135,6 @@ function menu(pages = true) {
 
 // Which entry a page lights: a tab's own pages and the pages that belong to it (core/nav.js) light that tab.
 const UNDER = { agents: "now", timeline: "now", mesh: "now", ledger: "now", progress: "now", flow: "now", agent: "now", jobs: "usage", rootwarden: "usage", kbtime: "knowledge", secrets: "settings" };
-
-/** Every page that isn't Chat (the person, 11281710c048: "the full UI overhaul… all small subpages"): the same sidebar, with the pages
- * listed where Chat lists its conversations, so leaving Chat doesn't change the frame. app.js mounts it in #laside; css/look-a.css hides it
- * where the page is Chat's own (.cm) and on a phone, where the bottom bar does this. */
-export function laSide(ctx, current) {
-  upd = ctx.update;
-  const on = UNDER[current] || current;
-  // Chat's width (its grip sets it), within what leaves a page room, so the frame doesn't move between Chat and the rest.
-  let w = 280; try { w = Math.min(400, Math.max(220, +localStorage.getItem("cm.side") || 280)); } catch (e) { /* default */ }
-  document.documentElement.style.setProperty("--la-w", w + "px");
-  const pin = h("button", { type: "button", class: "btn cm-sidebtn la-pinb", "data-kind": "icon", "aria-pressed": String(pinned), "aria-label": pinned ? "Hide the sidebar" : "Keep the sidebar open",
-    title: pinned ? "Hide the sidebar (Ctrl+\\)" : "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.", onclick: () => { toggle(); } }, icon("sidebar"));
-  const row = (id, label) => h("a", { class: "la-row", href: href(id), "data-key": "p-" + id, "aria-current": on === id ? "page" : null }, h("span", null, label));
-  return h("div", { class: "la-shell", "data-key": "la-shell", "data-side": pinned ? null : "float" },
-    pinned ? null : h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true" }),
-    pinned ? null : h("button", { type: "button", class: "btn cm-sidebtn la-peekb", "data-kind": "icon", "data-key": "la-peekb", "aria-label": "Keep the sidebar open", title: "Keep the sidebar open (Ctrl+\\)", onclick: () => { toggle(); } }, icon("sidebar")),
-    h("nav", { class: "la-side", "data-key": "la-side", "aria-label": "Pages" },
-      h("div", { class: "la-side-in" },
-        sideTop(ctx, pin),
-        h("a", { class: "la-row", href: href("comms"), "data-key": "p-comms" }, icon("chat"), h("span", null, "Chats")),
-        h("div", { class: "la-pages" }, PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? row(p[0], p[1]) : null))),
-      sideFoot(ctx, false)));
-}
-function toggle() {
-  laPin(); upd && upd();
-  requestAnimationFrame(() => { if (!pinned) document.activeElement?.blur?.(); document.querySelector(pinned ? "#laside .la-pinb" : "#laside .la-peekb")?.focus({ preventScroll: true }); });
-}
-if (typeof document !== "undefined") document.addEventListener("keydown", e => {
-  if (e.key !== "\\" || !(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !document.querySelector("#laside .la-side") || document.querySelector("#main .cm")) return;
-  e.preventDefault(); toggle();
-});
 
 async function starter(what) {
   await post("/api/starter", { do: what });
