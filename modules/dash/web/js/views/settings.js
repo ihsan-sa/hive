@@ -777,7 +777,7 @@ function connectorsSection(ctx) {
         h("p", { class: "conn-line" }, x.line),
         h("p", { class: "conn-needs muted" }, step(x), step(x) ? " " : null, x.needs),
         h("div", { class: "conn-acts" },
-          x.link ? button(x.name === "conn-ntfy" ? "Open Phone alerts" : "Open Push notifications", null, { size: "s", href: href("settings", x.link) }) : null,
+          x.link ? button(x.name === "conn-ntfy" ? "Open Phone alerts" : "Open Push notifications", null, { size: "s", href: href("settings", saOn() && x.link === "this-device" ? "notifications" : x.link) }) : null,
           x.readme && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
         box ? h("form", { class: "frow conn-paste", onsubmit: e => { e.preventDefault(); paste(x); } },
           h("div", { class: "frow-grow" }, field(x.can_finish_here ? "Paste the link" : "Paste the token", input({ type: "password", autocomplete: "new-password", value: F2[x.name] || "", placeholder: x.secret, oninput: (e, n) => { F2[x.name] = n.value; } }))),
@@ -1071,11 +1071,11 @@ function buyingPart(ctx) {
 
 // ---- look A's Settings: six sections (frames p06a–p06i, projects/dash-rethink). The old builders above draw as before; their blocks are
 // then moved, by data-key, into the new sections. What isn't claimed stays in its source's own section, so no control can drop out
-// (web/test/test_settings_map.py). The gate goes once drive_settings_a passes.
-const saOn = () => { try { return lookA() && localStorage.getItem("la-new-settings") === "1"; } catch (e) { return false; } };
+// (web/test/test_settings_map.py).
+const saOn = () => lookA();
 const SA = [["you", "You"], ["accounts", "Accounts and limits"], ["connectors", "Connectors"], ["purchases", "Purchases"], ["devices", "Devices and sign-in"], ["advanced", "Advanced"]];
 // an old link -> [section, the Advanced fold it opens]
-const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
+const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], "usage-limit": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
   devices: ["devices"], "this-device": ["devices"], "access-from-outside": ["devices"], advanced: ["advanced"], "set-once": ["advanced", "updates"], "power-and-sandbox": ["advanced", "models"],
   "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"] };
 
@@ -1122,7 +1122,8 @@ function saRender(ctx, slug, row) {
   };
   const E = src.everyday, V = src.view, O = src.setOnce, [power, share] = src.setup;
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
-  const you = [group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
+  const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
+  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap")];
   const accounts = [...saAccounts(), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))];
   const connectors = [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))];
@@ -1136,16 +1137,19 @@ function saRender(ctx, slug, row) {
     fold("models", "Models and power", rest(O), kids(power)),
     fold("updates", "Updates", versions),
     fold("hive", "This Hive", hiveName, rest(E)),
-    fold("data", "Data and secrets", kids(share), kids(src.secrets), kids(src.wipe)))];
+    fold("data", "Data and secrets", kids(share), kids(src.secrets), src.wipe))];
   const bodies = { you, accounts, connectors, purchases, devices, advanced };
   const has = k => bodies[k].some(n => n && (!n.classList.contains("sa-folds") || n.children.length));
   const shown = SA.filter(([k]) => has(k));
   const header = pageHeader({ title: "Settings" });
   if (!shown.length) return form({ header, sections: [empty("This connection can't change any settings.")] });
   const [key, label] = shown.find(([k]) => k === cur) || shown[0];
-  const dots = navDots(ctx), dotFor = { accounts: dots.Accounts || dots["Work tiers"], devices: dots["Access from outside"], advanced: dots["Power and sandbox"] || dots.Everyday };
+  const dots = navDots(ctx), both = [dots.Accounts, dots["Work tiers"]].filter(Boolean);   // a signed-out account and a paused tier are both said
+  const dotFor = { accounts: both.length ? [both[0][0], both.map(d => d[1]).join(", ")] : null, devices: dots["Access from outside"], advanced: dots["Power and sandbox"] || dots.Everyday };
   const install = S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install)) : null;
+  const why = !F.ed && F.cfgErr || S.failed;   // a phone shows only the list: a failed read is said above it too
   return h("div", { class: "page set sa", "data-width": "narrow", "data-key": "settings", "data-picked": picked ? "yes" : "no" }, header,
+    !picked && why ? h("p", { class: "sa-failed", role: "status", "data-key": "failed" }, `Couldn't read the settings: ${typeof why === "string" ? why : why.message || "the Hive isn't answering"}`) : null,
     h("div", { class: "set-b" },
       h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, shown.map(([k, t]) => h("a", { class: "sa-navl", href: href("settings", k), "data-key": k, "aria-current": k === key ? "page" : null, title: dotFor[k] ? dotFor[k][1] : null },
         h("span", null, t), dotFor[k] ? statusDot(dotFor[k][0]) : null, dotFor[k] ? h("span", { class: "vh" }, dotFor[k][1]) : null, icon("chevron-right")))),

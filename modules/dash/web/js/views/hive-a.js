@@ -179,7 +179,7 @@ function machine(ctx) {
       return h("li", { "data-key": u.name, "data-mark": m },
         h("span", { class: "hv-umark", role: "img", "aria-label": m === "failed" ? "Failed" : m === "running" ? "Running" : "Idle" }),
         h("span", { class: "hv-unit" }, u.name.replace(/\.service$/, "")),
-        h("span", { class: "hv-ustate" }, m === "failed" ? "failed" : u.sub || u.state),
+        h("span", { class: "hv-ustate" }, m),   // the mark's own word: systemd's "dead" for a job that is only between runs read as broken (live check, 11-29)
         h("span", { class: "hv-since" }, at ? "since " + (dayKey(at) === dayKey(now()) ? clock(at) : dayName(at)) : ""));
     }))) : null];
 }

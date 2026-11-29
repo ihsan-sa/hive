@@ -1479,7 +1479,7 @@ def signal_date_from(r, case):
     if near_day: return f"{how}, {where}; the page prints {near_day}, a day {'after' if near_day > sd else 'before'} (a time zone apart)"
     return f"{how}, {where}; not printed on the page"
 
-HUNT_SPEC_KEYS = frozenset("fresher_signal org_signal_shapes goal orgs discover target per_org must roles exclude_roles role_focus org_pattern domains angles site_terms head_terms allow_org_signal allow_weak_org_signal roster_verifies person_signal held_signal official_recheck sources read_per_search skip_hosts browser_fallback allow_secondary pages allow_page_signal max_age_years max_seconds workers stale_days out function_words signal_kinds menu_statement unit_signal unit_events org_news_signal people_first discover_variants".split())
+HUNT_SPEC_KEYS = frozenset("fresher_signal org_signal_shapes goal orgs discover target per_org must roles exclude_roles role_focus org_pattern domains angles site_terms head_terms allow_org_signal allow_weak_org_signal roster_verifies person_signal held_signal official_recheck sources read_per_search skip_hosts browser_fallback allow_secondary pages allow_page_signal max_age_years max_seconds workers stale_days out function_words signal_kinds menu_statement unit_signal unit_events org_news_signal people_first discover_variants orgs_from".split())
 
 
 HEADLINE_VERB = re.compile(r"\b(?:Expands|Launches|Announces|Receives|Wins|Opens|Partners|Celebrates|Hosts|Unveils|Offers|Adds|Joins|Awards|Welcomes|Honors|Signs|Approves|Plans|Seeks|Cuts|Raises|Earns|Debuts|Introduces|Selects|Appoints|Hires|Names|Breaks|Boosts|Makes|Takes|Gets|Says|Calls|Visits|Tours|Funds|Backs|Unveiled|Announced|Launched|Expanded|Awarded)\b")
@@ -1759,6 +1759,7 @@ class Hunt:
         self.title_heads = {}  # org -> names a skipped host's hit title gave with a wanted post (rung 6e)
         self.side_secs, self.side_lock, self._side_tl = collections.Counter(), threading.Lock(), threading.local()  # worker-seconds of each search weigh starts
         if self.state_file.exists(): self._load()
+        self.carried = self.carry_orgs(spec.get("orgs_from"))
         self.run_rows0 = len(self.log_rows)  # the log holds every run on the case: rows past this one are this run's
 
     def _load(self):
@@ -1783,6 +1784,34 @@ class Hunt:
         self.title_heads.update({o: list(v) for o, v in d.get("title_heads", {}).items() if isinstance(v, list)})
         self.seed_from_rows()
         self.recheck_stored()
+
+    def carry_orgs(self, dirs):
+        """Organisations earlier cases of the same brief reached join this one's discovered list (spec `orgs_from`: their case folders or hunt.json files): those behind a verified row first, then those behind any other listed row, then what their discovery found. A search engine's answer drifts over hours, so a college an earlier run's answer named can be missing from this run's: four runs of the same code on fnwords158 got 12, 9, 8 and 11 verified, and 11 of the rows one run lacked were in none of its engine answers (Kaylor and Heiser: the discover answer named Boise State and Western Michigan in zr and zy, and neither in zza or zzb; 6z12zz). Each name goes through the load's own tests, and a name an earlier case left out (outside the spec's country) stays out. Returns the names added."""
+        if dirs is None: return []
+        if isinstance(dirs, str): dirs = [dirs]
+        if not isinstance(dirs, list) or not all(isinstance(x, str) and x.strip() for x in dirs): raise ValueError("spec orgs_from is a list of earlier case folders (or their hunt.json files) whose organisations this run also tries")
+        known = {fold(o) for o in self.orgs}
+        added = []
+        for d in dirs:
+            f = Path(d).expanduser()
+            if f.is_dir(): f = f / "hunt.json"
+            try: old = json.loads(f.read_text())
+            except (OSError, ValueError) as e: raise ValueError(f"spec orgs_from: {f} isn't a readable hunt.json ({e})")
+            for o, site in (old.get("left_out") or {}).items():
+                if fold(o) not in known and o not in self.s.get("orgs", []): self.left_out.setdefault(o, site)
+            for k, v in (old.get("full_names") or {}).items(): self.full_names.setdefault(k, v)
+            leads = old.get("leads") or []
+            if isinstance(leads, dict): leads = list(leads.values())
+            names = [r.get("organisation") for r in leads if r.get("check_status") == "verified"] + [r.get("organisation") for r in leads] + list(old.get("discovered") or [])
+            for o in names:
+                if not isinstance(o, str) or not o.strip() or o in self.left_out or (not_an_org(o) and not acronym_org(o)): continue
+                o = strip_programme(o)
+                if fold(o) in known: continue
+                known.add(fold(o)); added.append(o)
+        self.discovered += added
+        self.orgs += added
+        if added: self.log(f"orgs_from: {len(added)} organisations from {len(dirs)} earlier case{'s' if len(dirs) != 1 else ''} join this one ({', '.join(added[:6])}{', ...' if len(added) > 6 else ''})")
+        return added
 
     def seed_from_rows(self):
         """What a run learns from the pages it reads lasts that run only: a stored case gets it back from its own rows. Hudson County's angles had all run, so the next run knew neither its site nor its signal, and its site search read associate dean Valcarcel's profile and kept nothing (fnwords46)."""
@@ -4022,6 +4051,7 @@ class Hunt:
             tries += 1
             try: hits, _ = engines.search(q, web, n=8, case=self.case)
             except Exception: hits = []
+            if school: hits = sorted(hits, key=lambda h: not (registrable(domain_of(h["url"])).endswith(".edu") and (label_names(org, registrable(domain_of(h["url"]))) or people.names_org(org, h.get("title") or "") or self.short_name_site(org, registrable(domain_of(h["url"])), h.get("title") or ""))))   # a .edu site that names the school goes first: ddg put springfieldcollege.ca (a Canadian college) above springfield.edu, bing the other way, and the tie in the merge gave Springfield College the .ca, so people_first dropped it as no US college and Dranka, verified in two runs, was lost in the third (fnwords158 zza)
             for h in hits:
                 reg = registrable(domain_of(h["url"]))
                 tld = reg.rsplit(".", 1)[-1]

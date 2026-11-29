@@ -12,6 +12,7 @@ import { laterKey } from "../core/needs.js";
 import { answer, actions } from "./composer.js";
 import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
+import { icon } from "./icons.js";
 import { when } from "./when.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
@@ -59,6 +60,48 @@ export const laterButtons = w => [
   laterBtn("Not needed", "close", "nd-moot", "Not needed: it's obsolete or done, drop it", () => setLater(w, "moot")),
 ];
 const keyOf = w => w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th);
+
+/** Approve or Deny in one click (the person, 112915202c52: "i see What needs me like questions and i can approve deny or add comments. Those just
+ *  get sent to the relevant thread"). It sends "Approved." or "Denied." through the chat's own path, as a reply to the question (a summary line
+ *  goes quoted to the focus), shows Sending… then Sent on the row, and once sent puts the item away (the "moot" later entry, which agents see too).
+ *  A new question in the thread is a new item, so the conversation goes on as new rows. */
+const DEC = new Map();   // keyOf(w) -> {yes, it, w, put}
+export function decide(w, yes) {
+  const g = target(w), k = keyOf(w);
+  const it = answer(g.th, yes ? "Approved." : "Denied.", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }) });
+  DEC.set(k, { yes, it, w, put: false }); emit({ foci: true });
+  // the outbox redraws only the chat; the page with the row hears of Sent or Couldn't send from here
+  let was = it.state, n = 0; const tick = setInterval(() => { if (it.state !== was) { was = it.state; emit({ foci: true }); } if (++n > 150 || was === "sent") clearInterval(tick); }, 300);
+  return it;
+}
+/** Approve and Deny fit a request; a question that asks which, what, how, when, where, who or why wants words, so it gets Comment alone, */
+export const yesNo = w => { const t = String(w.text || "");
+  // and a notice ("an agent stopped with an error") is something to look at, not to approve
+  return !/^\s*(?:\*\*[^*]*\*\*\s*)?(?:which|what|how|when|where|who|why)\b/i.test(t) && !(/\b(?:stopped|failed|crashed|errored|is down|ran out)\b/i.test(t) && !/\?|^\s*(?:say|approve|ok|okay|allow|confirm|decide|pick|choose|let)\b/i.test(t)); };
+/** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
+ *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
+export function decideBar(w, open) {
+  if (!open) return null;
+  const d = decided(w);
+  if (d) return h("span", { class: "dec-st", role: "status", "data-yes": d.yes ? "" : null, "data-state": d.state },
+    icon(d.state === "failed" ? "info" : d.yes ? "check" : "close"),
+    h("span", null, d.state === "failed" ? `Couldn't send ${d.yes ? "Approved" : "Denied"}${d.err ? ": " + d.err : ""}` : `${d.yes ? "Approved" : "Denied"} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
+    d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null);
+  const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
+  const lat = laterButtons(w);
+  return h("span", { class: "dec" },
+    yesNo(w) ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
+      button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
+    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
+    h("span", { class: "dec-later" }, lat));
+}
+/** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */
+export function decided(w) {
+  const d = DEC.get(keyOf(w)); if (!d) return null;
+  const state = d.it.state === "failed" ? "failed" : d.it.state === "sent" ? "sent" : "sending";
+  if (state === "sent" && !d.put) { d.put = true; setTimeout(() => setLater(d.w, "moot"), 2500); }
+  return { yes: d.yes, state, err: d.it.err || "", retry: () => { actions.retry(d.it); emit({ foci: true }); } };
+}
 
 /** Where it is answered and how: {th, reply, to, quote, focus}. */
 function target(w) {

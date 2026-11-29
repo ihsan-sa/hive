@@ -5,6 +5,7 @@ import { S, can } from "../core/store.js";
 import { clock } from "../core/format.js";
 import { btwParent } from "../core/model.js";
 import { quoteRef } from "../ui/composer.js";
+import { icon } from "../ui/kit.js";
 
 const postOf = el => { const m = el.closest("article.msg"); return m ? S.byId[m.dataset.key] : null; };
 
@@ -73,7 +74,8 @@ function show() {
   const sel = selected(), p = sel && S.byId[sel.m.dataset.key];
   if (!p || !can("post")) return hide();
   if (!pop) {
-    const b = h("button", { type: "button" }, "Ask about this");
+    // The same items, icons and words as the right-click menu (ui/sidechat.js openMenu; the person, 11291600cf57: one style, not two)
+    const b = h("button", { type: "button", class: "menu-i" }, icon("reply"), h("span", null, "Ask about this"));
     // A press here must not clear the selection it is about.
     b.addEventListener("pointerdown", e => e.preventDefault());
     b.addEventListener("mousedown", e => e.preventDefault());
@@ -84,7 +86,7 @@ function show() {
       getSelection().removeAllRanges(); hide();
     });
     // Side chat: ask about the words in the side panel, with them kept highlighted (ui/sidechat.js). Not inside a side chat itself.
-    const th = p.th, side = S.app && S.app.app && !btwParent(th) ? h("button", { type: "button", class: "rc-side" }, "Side chat") : null;
+    const th = p.th, side = S.app && S.app.app && !btwParent(th) ? h("button", { type: "button", class: "menu-i rc-side" }, icon("chat"), h("span", null, "Side chat")) : null;
     if (side) {
       side.addEventListener("pointerdown", e => e.preventDefault());
       side.addEventListener("mousedown", e => e.preventDefault());

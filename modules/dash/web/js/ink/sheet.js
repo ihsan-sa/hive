@@ -103,6 +103,7 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
 }
 
 // ---------- how far the paper reaches ----------
+const ZMIN = .25, ZMAX = 4;   // the Write page's zoom, as a share of the sheet's width
 const G = 96;   // the paper grows in steps of 96 units, a whole number of rules (32) and dots (24), so they stay lined up
 /** The part of sheet units a sheet shows, [x0, y0, x1, y1]: its 800 × H, and out to any ink of the person's past the left,
  *  right or top (the Write page has no sides; a bottom edge is already in H). */
@@ -177,7 +178,7 @@ export class Sheet {
     this.k = W / w;
     // under 520 px the printed text grows to 3.6cqw (css .ink-sheet-p): the agents' notes and strokes grow with it, so they stay
     // as readable as the problem they mark
-    const z = w <= 520 ? 1.44 : 1;
+    const z = w / (this.zoom || 1) <= 520 ? 1.44 : 1;   // the screen's width, not the zoomed sheet's
     if (z !== this.z) { this.z = z; this.svg.classList.toggle("ink-z", z > 1); this.svg.style.setProperty("--z", z); this.measured = false; }
     // rows: the sheet lines (LINE units) the printed problem covers, whatever its line height at this width
     const rows = this.p.textContent.trim() ? Math.ceil(this.p.scrollHeight * this.k / LINE - .05) : 0;
@@ -222,7 +223,7 @@ export class Sheet {
     // the scroller's own size, not the window's: on a phone the bars around it settle after the resize event
     const ro = new ResizeObserver(() => this.turn()); ro.observe(sc); this.ac.signal.addEventListener("abort", () => ro.disconnect());
   }
-  fit() { this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
+  fit() { this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)) * (this.zoom || 1); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
   /** A turned iPad or a resized window: what was in the middle of the view stays there. */
   turn() {
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
@@ -236,6 +237,26 @@ export class Sheet {
       this.roam();
       if (sc.clientWidth === cw && sc.clientHeight === ch && this.view === v2) break;
     }
+  }
+  /** Zoom the Write page by f about the point (cx, cy) of the scroller, which stays under the fingers (person, thread
+   *  11281131e5a7: "make it possible to zoom in and out on the infinite pages"). From a quarter to four times the sheet's width. */
+  /** The paper point under (cx, cy), a point in the scroller's box. */
+  paperAt(cx, cy) { const sc = this.sc, v = this.view, s = this.base / W; return [v[0] + (sc.scrollLeft + cx) / s, v[1] + (sc.scrollTop + cy) / s]; }
+  zoomAt(f, cx, cy) {
+    const sc = this.sc, v = this.view; if (!sc || !v) return;
+    const [x, y] = this.paperAt(cx, cy); this.zoomTo((this.zoom || 1) * f, x, y, cx, cy);
+  }
+  /** Zoom to z with the paper point (x, y) under (cx, cy). */
+  zoomTo(z, x, y, cx, cy) {
+    const sc = this.sc; if (!sc || !this.view) return;
+    const z0 = this.zoom || 1; z = Math.max(ZMIN, Math.min(ZMAX, z));
+    if (Math.abs(z - z0) >= 1e-3) { this.zoom = z; this.fit(); }
+    // paper for a screen past every side of what will show, before the scroll is set, so the point can stay under the fingers
+    const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, cl = n => Math.max(-FAR, Math.min(FAR, n));
+    this.lay([cl(x - (cx + cw) / s2), cl(y - (cy + ch) / s2), cl(x + (2 * cw - cx) / s2), cl(y + (2 * ch - cy) / s2)]);
+    const v2 = this.view; sc.scrollLeft = (x - v2[0]) * s2 - cx; sc.scrollTop = (y - v2[1]) * s2 - cy;
+    this.roam();
+    if (this.onzoom) this.onzoom(z);
   }
   /** Endless paper: whenever the view comes within half a screen of an edge, a screen more is laid there. */
   roam() {
@@ -378,19 +399,30 @@ export class Sheet {
     this.pid = e.pointerId; this.curType = e.pointerType;
     this.el.setAttribute("data-writing", "");
     const bx = this.el.closest(".cm-msgs"); if (bx) bx.dispatchEvent(new Event("rc-hand"));   // writing up the chat lets go of its end (goSheet letGo)
-    if (t === "eraser") { this.cur = { erase: true }; this.erase(at); return; }
+    if (t === "eraser") { this.cur = { erase: true }; this.hover(e); this.erase(at); return; }
+    this.unhover();   // the hover dot shows where the pen will land; once it writes, the stroke shows that
     this.cur = { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: t === "hl" ? 16 : 2.8, p: [at], lasso: t === "lasso" };
     this.livePath = s("path", { class: "ink-s", "data-tool": this.cur.t === "hl" ? "hl" : null, style: this.cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[this.cur.c] || K.PENS.ink}` });
     this.gLive.replaceChildren(this.livePath);
     this.hold(at);
   }
   move(e) {
-    if (e.pointerType === "pen" && !e.buttons && !this.cur) { this.hover(e); return; }   // a Pencil held above the glass (iPad Pro): a dot shows where it will write
+    if (!this.cur && ((e.pointerType === "pen" && !e.buttons) || (e.pointerType === "mouse" && K.TOOL.t === "eraser" && !e.buttons))) { this.hover(e); if (e.pointerType === "pen") return; }   // a Pencil held above the glass (iPad Pro): a dot shows where it will write
     if (this.pan && this.touches && this.touches.has(e.pointerId)) {
       if (this.curType === "pen" && (this.cur || Date.now() - (this.penAt || 0) < 600)) { this.touches.set(e.pointerId, [e.clientX, e.clientY]); return; }   // a palm moving as the Pencil writes must not slide the paper
       const was = this.touches.get(e.pointerId), sc = this.c.closest(".ink-focus-s");
-      if (sc) { sc.scrollTop -= (e.clientY - was[1]) / this.touches.size; sc.scrollLeft -= (e.clientX - was[0]) / this.touches.size; }
-      this.touches.set(e.pointerId, [e.clientX, e.clientY]); return;
+      // two fingers: the paper under the point between them stays under it as they move, spread (zoom in) or close (zoom out)
+      const two = () => { const [a, b] = this.touches.values(); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+      const m0 = this.touches.size === 2 ? two() : null;
+      this.touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (sc && m0 && m0[2] > 40) {
+        // measured from where the pinch began, so the small steps of each finger don't add up to drift
+        const r = sc.getBoundingClientRect();
+        if (!this.pinch) this.pinch = { z: this.zoom || 1, d: m0[2], at: this.paperAt(m0[0] - r.left, m0[1] - r.top) };
+        const m1 = two(), P = this.pinch;
+        this.zoomTo(P.z * m1[2] / P.d, P.at[0], P.at[1], m1[0] - r.left, m1[1] - r.top);
+      } else if (sc) { sc.scrollTop -= (e.clientY - was[1]) / this.touches.size; sc.scrollLeft -= (e.clientX - was[0]) / this.touches.size; }
+      return;
     }
     this.moved(e);
     if (!this.cur || e.pointerId !== this.pid) return;
@@ -403,7 +435,7 @@ export class Sheet {
       this.cur.p.push(p);
       if (Math.hypot(p[0] - this.holdAt[0], p[1] - this.holdAt[1]) > 3) this.hold(p);
     }
-    if (this.cur.erase) return;
+    if (this.cur.erase) { this.hover(e); return; }   // the eraser's ring moves with it as it rubs (person, thread 11281131e5a7)
     // the line under the pen is drawn once a frame, however many points arrive in it
     this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; if (this.cur && !this.cur.erase) this.livePath.setAttribute("d", outline(this.cur)); });
     const y = this.cur.p.at(-1)[1];
@@ -440,7 +472,7 @@ export class Sheet {
     if (mine) this.press = null;
     const tap = !!mine && !cancelled && q.far < (e.pointerType === "mouse" ? 4 : 10) && (e.pointerType === "touch" || (!K.TOOL.pen && K.TOOL.t !== "eraser" && (e.pointerType !== "pen" || !K.ownStrokes(this.th, this.sid).length)));
     if (tap) this.tap = true;
-    if (this.touches) { this.touches.delete(e.pointerId); if (!this.touches.size) this.pan = false; }
+    if (this.touches) { this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinch = null; if (!this.touches.size) this.pan = false; }
     if (!this.cur || e.pointerId !== this.pid) return;
     clearTimeout(this.holdT);
     const cur = this.cur; this.cur = null; this.el.removeAttribute("data-writing");
@@ -563,13 +595,34 @@ export function openFocus(th, sid) {
   const send = sheet.send = button("Send", () => { closeFocus(); dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid] } })); }, { kind: "primary", size: "s", cls: "ink-send", title: "Send what you wrote" });
   send.disabled = !(K.inkPending(th)?.sheets || []).includes(sid);
   const place = movable(bar, page, sheet.ac.signal);
-  import("./toolbar.js").then(m => { bar.replaceChildren(place.grip, ...m.toolRow(th, { dock: "focus" }), h("hr"), send); place(); }).catch(() => {});
+  // a way out that is always on screen, wherever the header ends up
+  const shut = button("Close", done, { kind: "icon", size: "s", icon: "close", cls: "ink-close", title: "Close the Write page (what you wrote stays)" });
+  import("./toolbar.js").then(m => { bar.replaceChildren(place.grip, ...m.toolRow(th, { dock: "focus" }), h("hr"), send, shut); place(); }).catch(() => {});
   const key = e => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ink-bubble")) { e.preventDefault(); done(); } };
   addEventListener("keydown", key, { signal: sheet.ac.signal });
   document.body.append(page);
   FOCUS = { page, sheet, back };
   document.documentElement.setAttribute("data-ink-focus", "");
   sheet.open(sc);
+  // zoom: − and + by the title (the % between them goes back to the sheet's width), a pinch, Ctrl/⌘ and the wheel (a trackpad's
+  // pinch), and Ctrl/⌘ with + − 0
+  const mid = () => [sc.clientWidth / 2, sc.clientHeight / 2];
+  const pct = h("button", { type: "button", class: "ink-zoom-n", title: "Back to the sheet's width", "aria-label": "Zoom 100%, back to the sheet's width" }, "100%");
+  const zb = (label, ic) => h("button", { type: "button", class: "ink-zoom-b", title: label, "aria-label": label }, icon(ic));
+  const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
+  zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
+  sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", "Zoom " + n + "%, back to the sheet's width"); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
+  page.firstElementChild.insertBefore(h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin), page.firstElementChild.lastElementChild);
+  sc.addEventListener("wheel", e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault(); const r = sc.getBoundingClientRect();
+    sheet.zoomAt(Math.exp(-Math.max(-50, Math.min(50, e.deltaMode ? e.deltaY * 16 : e.deltaY)) * .01), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false, signal: sheet.ac.signal });
+  addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const f = { "=": 1.25, "+": 1.25, "-": .8, "_": .8, "0": 1 / (sheet.zoom || 1) }[e.key]; if (!f) return;
+    e.preventDefault(); sheet.zoomAt(f, ...mid());
+  }, { signal: sheet.ac.signal });
   page.focus({ preventScroll: true });
 }
 /** The Write page's toolbar floats and goes where it is dragged (by its grip or any bare part of it; arrows on the grip), and

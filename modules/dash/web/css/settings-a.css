@@ -61,7 +61,7 @@ html[data-look=a] .sa .conn-in>.conn-acts{grid-column:2;grid-row:1;justify-self:
 html[data-look=a] .sa .conn-acts:empty{display:none}
 html[data-look=a] .sa .conn-in:has(>.conn-acts:empty)>.conn-head{grid-column:1/-1}
 html[data-look=a] .sa .conn-name{font-size:var(--fs-small)}
-html[data-look=a] .sa :is(.conn-kind,.conn-line){display:none}
+html[data-look=a] .sa .conn-kind,html[data-look=a] .sa .conn-head:has(>.conn-kind)+.conn-line{display:none}   /* only a connector's blurb: a saved site's sign-in date and a shop's model stay */
 html[data-look=a] .sa .conn-needs{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .conn-needs .conn-step{font-weight:400}
 
@@ -76,6 +76,8 @@ html[data-look=a] .sa .sa-fold>summary>.ic{order:2;width:16px;height:16px;margin
 html[data-look=a] .sa .sa-fold[open]>summary>.ic{transform:rotate(90deg)}
 html[data-look=a] .sa .sa-fold-in{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding:0 0 var(--s4);min-width:0}
 
+html[data-look=a] .sa>.sa-failed{display:none}
+
 /* an iPad in landscape with the sidebar out: less room, so the gap gives first */
 @container app (width < 960px){html[data-look=a] .sa .set-b{grid-template-columns:180px minmax(0,1fr);gap:var(--s6,32px)}}
 
@@ -84,6 +86,7 @@ html[data-look=a] .sa .sa-fold-in{display:grid;grid-template-columns:minmax(0,1f
   html[data-look=a] .page.set.sa{padding:var(--s4) 20px var(--s7,48px)}
   html[data-look=a] .sa .set-b{grid-template-columns:minmax(0,1fr);gap:0}
   html[data-look=a] .sa[data-picked=no] .set-s{display:none}
+  html[data-look=a] .sa>.sa-failed{display:block;margin:0 0 var(--s3);color:var(--bad,#b3261e);font-size:var(--fs-small)}
   html[data-look=a] .sa[data-picked=no] .set-n{position:static}
   html[data-look=a] .sa .set-n a.sa-navl{min-height:52px;font-size:var(--fs-body);color:var(--ink);font-weight:400;border-bottom:1px solid var(--line);border-radius:0}
   html[data-look=a] .sa .set-n a.sa-navl>span:first-child{flex:1}

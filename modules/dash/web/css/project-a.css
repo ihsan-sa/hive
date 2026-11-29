@@ -9,6 +9,8 @@ html[data-look=a] .pj-top .pj-menu-b{position:fixed;z-index:20;top:calc(env(safe
 html[data-look=a] .pj-menu-b:hover,html[data-look=a] .pj-menu-b[data-open]{background:var(--tint)}
 html[data-look=a] .pj-bar-name{display:none}
 html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:80px;align-items:start}
+html[data-look=a] .pj-grid[data-solo]{grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .cm-fpane>.page.fp.pj:has(>.pj-grid[data-solo]){max-width:720px}
 html[data-look=a] :is(.pj-main,.pj-side){display:grid;grid-template-columns:minmax(0,1fr);gap:40px;min-width:0}
 html[data-look=a] .pj-side{padding-top:4px}
 html[data-look=a] .pj-hd{display:grid;gap:6px;justify-items:start}
@@ -20,7 +22,7 @@ html[data-look=a] .pj-h{display:flex;align-items:baseline;gap:var(--s3);margin-b
 html[data-look=a] .pj-h h2{margin:0;flex:1;font-size:12px;font-weight:400;color:var(--ink-3);letter-spacing:0}
 html[data-look=a] :is(.pj-new,.pj-more-b){padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-size:13px;cursor:pointer;justify-self:start}
 html[data-look=a] :is(.pj-new,.pj-more-b):hover{color:var(--ink);text-decoration:underline}
-html[data-look=a] .pj :is(ul.pj-news,ul.pj-waits,ul.pj-convs,ul.pj-made){margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .pj :is(ul.pj-news,ul.pj-waits,ul.pj-yr,ul.pj-convs,ul.pj-made){margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .pj ul.pj-news{gap:var(--s2)}
 html[data-look=a] .pj-news li{display:flex;gap:var(--s3);align-items:baseline}
 html[data-look=a] .pj-news-t{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -31,7 +33,7 @@ html[data-look=a] :is(a.pj-conv,button.pj-wait):hover{background:var(--tint);box
 html[data-look=a] :is(.pj-conv-t,.pj-made-t){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .pj-wait{align-items:baseline;padding:7px 0}
 html[data-look=a] .pj-wait-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-html[data-look=a] .pj-waits li{display:grid;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] :is(.pj-waits,.pj-yr) li{display:grid;grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .pj-wait-l{display:flex;gap:var(--s2);padding-left:24px}
 html[data-look=a] .pj-conv-m{font-size:12px;color:var(--ink-3);white-space:nowrap}
 html[data-look=a] .pj-conv-m[data-mark=needs]{color:var(--accent-ink)}
@@ -39,6 +41,10 @@ html[data-look=a] .pj-conv-m[data-mark=working]{color:var(--good-ink)}
 html[data-look=a] .pj-mark{justify-self:center;align-self:center;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--quiet)}
 html[data-look=a] .pj-mark[data-mark=needs]{width:7px;height:7px;border-radius:1px;transform:rotate(45deg);background:var(--accent);box-shadow:none}
 html[data-look=a] .pj-mark[data-mark=working]{background:var(--good);box-shadow:none}
+html[data-look=a] .pj-yr .pj-wait-t{-webkit-line-clamp:1}
+html[data-look=a] .pj-mark[data-mark=msg]{width:6px;height:6px;background:var(--ink-3);box-shadow:none}
+html[data-look=a] .pj-yr-in a{font-size:12px;color:var(--ink-3);text-decoration:none}
+html[data-look=a] .pj-yr-in a:hover{color:var(--ink);text-decoration:underline}
 html[data-look=a] .pj-mark[data-mark=ended]{height:2px;border-radius:1px;background:var(--ended);box-shadow:none}
 html[data-look=a] .pj-made a{display:flex;align-items:center;gap:10px;min-height:34px;color:var(--ink);text-decoration:none;border-radius:var(--r-s)}
 html[data-look=a] .pj-made a:hover{background:var(--tint);box-shadow:0 0 0 6px var(--tint)}
@@ -73,3 +79,41 @@ html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radi
 /* an agent named in a line reads as a word of it, not a pill */
 html[data-look=a] .pj a.ref[data-kind=agent]{display:inline;padding:0;border:0;background:none;font:inherit;color:inherit;box-shadow:none}
 html[data-look=a] .pj a.ref[data-kind=agent]>.st{display:none}
+html[data-look=a] .pj-todo-b{display:flex;align-items:center;gap:6px;width:100%;padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+html[data-look=a] .pj-todo-b:hover{color:var(--ink)}
+html[data-look=a] .pj-todo-b>span:nth-child(2){font-weight:var(--w-semi,600);color:var(--ink)}
+html[data-look=a] .pj-todo-n{margin-left:auto;font-size:var(--fs-meta)}
+@media (max-width:700px){html[data-look=a] .pj-todo-b{min-height:44px;font-size:14px}}
+/* Approve, Deny, Comment on a waiting row (the person, 112915202c52); Later and Not needed as icons after them */
+html[data-look=a] .dec{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+html[data-look=a] .dec .btn{gap:6px}
+html[data-look=a] .dec .btn svg{width:14px;height:14px}
+html[data-look=a] .dec .dec-yes{color:var(--good-ink)}
+html[data-look=a] .dec .dec-yes:hover{background:color-mix(in srgb,var(--good) 14%,transparent)}
+html[data-look=a] .dec-later{display:inline-flex;gap:2px;margin-left:auto}
+html[data-look=a] .dec-later .btn{min-width:32px;padding-inline:6px}
+html[data-look=a] .dec-later .btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-look=a] .dec-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);min-height:32px}
+html[data-look=a] .dec-st svg{width:14px;height:14px}
+html[data-look=a] .dec-st[data-yes]{color:var(--good-ink)}
+html[data-look=a] .dec-st[data-state=failed]{color:var(--bad-ink,var(--ink))}
+html[data-look=a] .pj-waits li:has(.dec-st[data-state=sent]){opacity:.75;transition:opacity .4s}
+html[data-look=a] .pj-wait-l .dec{flex:1}
+@media (max-width:699px){
+  html[data-look=a] .pj-wait-l{padding-left:0}
+  html[data-look=a] .dec{flex-wrap:nowrap;gap:6px}
+  html[data-look=a] .dec>.btn{padding-inline:9px}
+  html[data-look=a] .dec-later{gap:0}
+  html[data-look=a] .dec-later .btn{min-width:30px;padding-inline:4px}
+}
+
+/* The home's waiting rows in look A: the project tag leads the meta line, and Approve, Deny and Comment sit under the question in view (the person, 112915202c52) */
+html[data-look=a] .cm-need[data-dec]{grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .cm-need-b.cm-need-dec{grid-column:1;grid-row:auto;margin:8px 0 0;justify-content:flex-start}
+html[data-look=a] .cm-need-dec .dec{flex:1}
+html[data-look=a] .cm-need-pjl{grid-column:1;margin:0 0 2px;font-size:var(--fs-xs,12px);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-need-pj{color:var(--ink-2);font-weight:600;text-decoration:none}
+html[data-look=a] .cm-need-pj:hover{text-decoration:underline}
+@media (max-width:699px){html[data-look=a] .cm-need[data-dec]{padding:12px 10px 12px 14px}}
+/* the classic phone rule hides a row's Answer, Later and Not needed (they go to its … menu); the decision bar keeps them in view */
+@media (max-width:699px){html[data-look=a] .cm-need-dec .cm-need-a,html[data-look=a] .cm-need-dec .nd-later,html[data-look=a] .cm-need-dec .nd-moot{display:inline-flex}}

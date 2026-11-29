@@ -146,7 +146,7 @@ function band(current) {
     can("logins") ? button("Sign in", null, { href: href("settings"), size: "s", kind: "quiet" }) : null);
   if (simpleOn() && needsAccount() && current !== "start" && current !== "settings") return stateBand("band.account", "warn", statusDot("limited"),
     can("logins") ? "Your Hive can't start until you add your Claude account." : "Your Hive isn't ready yet. The person setting it up still has a step to finish.",
-    can("logins") ? button("Add it", null, { href: href("settings"), size: "s", kind: "quiet" }) : null);
+    can("logins") ? button("Add it", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : null);
   const st = hiveStopped(); if (!st) return null;
   if (st.why === "off" && current === "start" && S.app.setup && S.app.setup.starter === false) { bandOn = "band.stopped"; return null; }   // Start says this itself, with the button that fixes it
   if (simpleOn()) return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"),

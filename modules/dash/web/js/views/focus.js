@@ -19,9 +19,9 @@ import { waitingLater } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { draft, answer } from "../ui/composer.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
-import { quickIs, laterButtons, setLater } from "../ui/quick.js";
+import { quickIs, laterButtons, setLater, decideBar } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
-import { yoursPosts, yoursText } from "../core/yours.js";
+import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
 import { railSay } from "../core/foci.js";
 import { jump } from "../ui/message.js";
 import { openQuick } from "../ui/quick.js";
@@ -158,7 +158,7 @@ function yoursSec(f, ctx) {
   if (!all.length && f.misc) return null;
   const shown = rows.slice(0, FP.yours), more = rows.length - shown.length;
   const who = p => (p.from === "person" ? h("b", null, "You") : simpleOn() ? h("b", null, plainName(p.from)) : agentRef(p.from, { pill: true }));
-  const answered = p => p.from !== "person" && S.posts.some(q => q.th === p.th && q.from === "person" && q.t > p.t);   // SU-3: an answered ask is not still waiting on the person
+  const answered = p => p.from !== "person" && answeredAfter(p);   // SU-3: an answered ask is not still waiting on the person
   const row = p => {
     const w = replyWait(p, id), open = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); };
     return h("li", { class: "fp-yr-i", "data-key": "y:" + p.id, "data-who": p.from === "person" ? "me" : null, "data-hover-acts": can("post") ? "" : null },
@@ -245,9 +245,10 @@ function shareSec(id) {
 /* ---- Look A: the project page (dash rethink frames p04a-d, thread 11281131e5a7; drawn only in look A) ----
    A focus is a project: its name and aim, where it is headed (the arc), what waits on the person, what is new since they last looked, its
    conversations, its to-dos and what it made. What a project can have done to it sits in the one menu at the top right (css/project-a.css). */
-const PJ = { f: null, todos: false, made: false, brief: false, steer: false };   // what this visit has opened, per focus
-const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false }); };
-const PJ_CONVS = 8, PJ_MADE = 6, PJ_DONE = 3;
+const PJ = { f: null, todos: false, made: false, brief: false, steer: false, yours: false };   // what this visit has opened, per focus
+const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false }); };
+let todoOpen = (() => { try { return /[?&]lafull=1(&|$)/.test(location.search) || localStorage.getItem("pj.todos") === "1"; } catch (e) { return false; } })();
+const PJ_CONVS = 8, PJ_MADE = 6, PJ_YOURS = 3;
 const arcOf = f => { const a = f.arc && String(f.arc.text || "").trim(); if (a) return a; const l = leadOf(f); return l ? l.body : ""; };   // as the home's catch-up reads it (comms.js)
 
 function pjMenu(b, f, ctx, tierOn, pz) {
@@ -280,6 +281,28 @@ function pjRow(r, waiting) {
     h("span", { class: "pj-mark", "data-mark": mark, "aria-hidden": "true" }), h("span", { class: "pj-conv-t" }, threadTitle(r.th)), h("span", { class: "pj-conv-m", "data-mark": mark }, meta)));
 }
 
+/** For you here (the person, 11081533a572 and 11081534c772: "a place where you can interact with all the threads in one place, reply to
+ *  messages"): what agents said to the person in this project's conversations with no reply from them after it, newest first. A row opens
+ *  the quick reply beside the page; the conversation's name under it opens the conversation at that message. What already sits under
+ *  Waiting on you is left out here. Nothing unanswered: no section. */
+function pjYours(f, waits, ctx) {
+  const asked = new Set(waits.map(w => w.post).filter(Boolean));
+  const answered = answeredAfter;
+  const rows = yoursPosts().filter(p => p.from !== "person" && (focusOf(p.th) || null) === f.id && !asked.has(p.id) && !answered(p));
+  if (!rows.length) return null;
+  const shown = PJ.yours ? rows : rows.slice(0, PJ_YOURS);
+  return pjSec("yours", "For you here", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
+    h("ul", { class: "pj-yr" }, shown.map(p => {
+      const w = replyWait(p, f.id), text = yoursText(p);
+      const body = [h("span", { class: "pj-mark", "data-mark": "msg", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, text ? railSay(text, 240) : "(no text)"), when(p.t, "pj-time")];
+      return h("li", { "data-key": "y:" + p.id },
+        can("post") ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page", onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, body)
+          : h("div", { class: "pj-wait" }, body),
+        h("span", { class: "pj-wait-l pj-yr-in" }, h("a", { href: threadHref(p.th), title: "Open it in the conversation, at that message",
+          onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); } }, "in " + threadTitle(p.th))));
+    })));
+}
+
 const pjHead = (title, more) => h("div", { class: "pj-h" }, h("h2", null, title), more || null);
 const pjSec = (key, title, more, ...kids) => h("section", { class: "pj-sec", "data-key": "pj-" + key, "aria-label": title }, pjHead(title, more), ...kids);
 const pjMore = (label, run) => h("button", { type: "button", class: "pj-more-b", onclick: run }, label);
@@ -297,7 +320,7 @@ function projectPage(ctx, f, x) {
   const live = rows.filter(r => !archived(r.th)).map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || last(b[1]) - last(a[1])).map(a => a[1]);
   const all = [...live, ...rows.filter(r => archived(r.th))], shown = FP.more ? all : live.slice(0, PJ_CONVS);
   const openC = checks.filter(c => !finished(c)), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
-  const todos = PJ.todos ? [...openC, ...fin] : [...openC, ...fin.slice(0, PJ_DONE)];
+  const todos = PJ.todos ? [...openC, ...fin] : openC;
   const made = (f.files || []).filter(m => !/^kb\//.test(m.path)).sort((a, b) => b.at - a.at), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
   const arc = arcOf(f), aim = f.aim || "";
   const brief = FP.brief && FP.brief.f === id ? briefSec(f, ctx) : PJ.brief ? briefSec(f, ctx) : null;
@@ -307,7 +330,7 @@ function projectPage(ctx, f, x) {
     h("div", { class: "pj-top" }, h("span", { class: "pj-bar-name", "aria-hidden": "true" }, name),
       more ? h("button", { type: "button", class: "pj-menu-b", "data-key": "pj-menu", "aria-label": "Project menu", title: "Project menu", "aria-haspopup": "true", "aria-expanded": "false",
         onclick: (e, n) => { e.preventDefault(); e.stopPropagation(); const b = (n || e.target).closest("button"), was = b.hasAttribute("data-open"); closeRowMenu(); if (!was) pjMenu(b, f, ctx, tierOn, pz); } }, icon("more")) : null),
-    h("div", { class: "pj-grid" },
+    h("div", { class: "pj-grid", "data-solo": checks.length || made.length ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
       h("div", { class: "pj-main" },
         h("header", { class: "pj-hd" }, h("h1", { class: "pj-name" }, name), aim ? h("p", { class: "pj-aim" }, aim) : null,
           pz && pz.held ? pausedStrip("focus", id, null, ctx.update) : null),
@@ -319,21 +342,27 @@ function projectPage(ctx, f, x) {
           const open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(liftIn(w.text).text))), w.t ? when(w.t, "pj-time") : null];
           const key = w.key || w.th + ":" + (w.post || w.src);
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body)
-            : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, laterButtons(w)) : null);
+            : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }))) : null,
         laterSec(id, ctx),
+        pjYours(f, waits, ctx),
         news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         pjSec("convs", "Conversations", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
           all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, () => { FP.more = !FP.more; redraw(); }) : null)),
-      h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
-        checks.length ? pjSec("todo", "To-dos", null, todoList(todos, id, ctx),
-          fin.length > PJ_DONE ? pjMore(PJ.todos ? "Show fewer" : `Show all ${checks.length}`, () => { PJ.todos = !PJ.todos; redraw(); }) : null) : null,
+      checks.length || made.length ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
+        // the to-dos are mostly the agents' own checklist (the person, 1129151366e0: "are these todos rlly useful tbh idk maybe just clutter"): one line
+        // that says how many are open and opens the open ones; done ones only on Show done. Folded or open is kept per device.
+        checks.length ? h("section", { class: "pj-sec pj-todo", "data-key": "pj-todo", "aria-label": "To-dos", "data-open": todoOpen ? "" : null },
+          h("button", { type: "button", class: "pj-todo-b", "aria-expanded": String(todoOpen), onclick: () => { todoOpen = !todoOpen; try { localStorage.setItem("pj.todos", todoOpen ? "1" : "0"); } catch (e) {} redraw(); } },
+            icon(todoOpen ? "chevron-down" : "chevron-right"), h("span", null, "To-dos"), h("span", { class: "pj-todo-n" }, openC.length ? `${openC.length} open` : "all done")),
+          todoOpen ? [todos.length ? todoList(todos, id, ctx) : null,
+            fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
         made.length ? pjSec("made", "Made", null, h("ul", { class: "pj-made" }, madeShown.map(m => { const nm = fileName(m.path), item = x => ({ kb: x.path, name: fileName(x.path), t: x.at * 1e3 });
           return h("li", { "data-key": "m:" + m.path }, h("a", { href: "#knowledge/" + encodeURIComponent(m.path), title: m.path,
             onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openPreview(made.map(item), made.indexOf(m)); } }, icon("file"), h("span", { class: "pj-made-t" }, nm), when(m.at * 1e3, "pj-time"))); })),
-          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, () => { PJ.made = !PJ.made; redraw(); }) : null) : null)));
+          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, () => { PJ.made = !PJ.made; redraw(); }) : null) : null) : null));
 }
 
 function page(ctx) {
