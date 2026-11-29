@@ -36,16 +36,30 @@ function deliveredAt(x) {
 
 /** Fetch /api/delivered. Resolves true when the marks changed: call it from a view's poll, every 3 s, and update if true. */
 export async function pollDelivered() {
+  const signedMoved = await pollSigned();
   try {
     const v = await jget("/api/delivered"), sig = JSON.stringify(v);
-    if (sig === DELIV.sig) return false;
+    if (sig === DELIV.sig) return signedMoved;
     DELIV.sig = sig; DELIV.sets = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, new Set(x)]));
     DELIV.at = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deliveredAt(x)]));
     return true;
-  } catch (e) { return false; }
+  } catch (e) { return signedMoved; }
 }
+// ---- signed marks ----
+// /api/signed (signed_marks.py): {post id: "pinned" | "revoked" | "bad"}, from the same check in core/signed.py that reading the board uses. The chat draws ✓
+// only for "pinned", a key root pinned; an unpinned key proves nothing, so it draws nothing (projects/dash-rethink/goals.md rung 12).
+const SIGS = { marks: {}, sig: "", at: 0 };
+async function pollSigned() {
+  if (Date.now() - SIGS.at < 30e3) return false;   // pins and old posts rarely change: twice a minute is plenty
+  SIGS.at = Date.now();
+  try { const v = await jget("/api/signed"), sig = JSON.stringify(v); if (sig === SIGS.sig) return false; SIGS.sig = sig; SIGS.marks = v || {}; return true; }
+  catch (e) { return false; }
+}
+/** ✓ after the time on a post signed by a pinned key, else null. It says who wrote the post, nothing more: it lifts no limit. */
+export const signedMark = p => SIGS.marks[p.id] === "pinned" ? h("span", { class: "msg-sig", role: "img", "aria-label": "signed", title: "Signed with a key root pinned to this Hive. It shows who wrote this, nothing more." }, "✓") : null;
+
 /** What read marks currently depend on, as a string to compare. */
-export const marksSig = () => DELIV.sig + JSON.stringify((S.live && S.live.pending) || []) + cardSig();   // and what the approval lines say (rootword.js approvalLine)
+export const marksSig = () => SIGS.sig + DELIV.sig + JSON.stringify((S.live && S.live.pending) || []) + cardSig();   // and what the approval lines say (rootword.js approvalLine)
 
 /** Where a post stands with one recipient: {key: seen|interrupt|waiting|queued|unseen, tone, text}. null when it doesn't apply.
  *  seen says when it reached the agent when that is known: the hook's time, or the start of the session that had it. */
@@ -447,7 +461,7 @@ export function messageHead(p, { showThread = true, mark, asks, side } = {}) {
   const other = src && src.how === "Web" && src.name && me && src.name !== me;
   if (simpleOn()) return h("div", { class: "msg-h" },
     mine ? h("b", { class: "msg-me" }, other ? src.name : "You") : h("b", null, OUTSIDE.has(p.from) ? who(p.from) : hiveName()),
-    h("span", { class: "msg-end" }, more(p, mark), h("time", { class: "meta num", datetime: p.at, title: stamp(p.t) }, clock(p.t))));
+    h("span", { class: "msg-end" }, more(p, mark), h("time", { class: "meta num", datetime: p.at, title: stamp(p.t) }, clock(p.t)), signedMark(p)));
   return h("div", { class: "msg-h" },
     mine ? h("b", { class: "msg-me", title: other ? src.said : "you (person)" }, other ? src.name : "You") : p.stopped && p.from === "dash" ? (typeof p.stopped === "string" && p.stopped ? agentRef(p.stopped, { dot: false, cap: true }) : h("b", null, hiveName())) : agentRef(p.from, { dot: false, cap: true }),   // E203c: the Stop notice is the Hive's word, not "Dash"; E203i: a kept reply is the stopped agent's, as stoppedMark draws it (comms.js refreshHead redraws this head alone); §10.2: the consumer head has no dot
     src ? h("span", { class: "msg-src", title: src.said }, (src.name && src.name !== me && !other ? src.name + " · " : "") + src.how) : null,
@@ -457,6 +471,7 @@ export function messageHead(p, { showThread = true, mark, asks, side } = {}) {
     showThread ? threadRef(p.th) : null,
     woke.length && !mine ? h("span", { class: "meta" }, woke.map(s => (s.resumed ? "woke " : "started ") + agentLabel(s.name)).join(", ")) : null,
     h("time", { class: "meta num msg-time", datetime: p.at, title: stamp(p.t) }, clock(p.t)),
+    signedMark(p),
     asks ? h("span", { class: "msg-mark" }, "Waits on you") : null);   // the last thing on the head line (the Nov 8 handoff §8.3)
 }
 
@@ -885,7 +900,7 @@ function devHead(p, showThread) {
     showThread ? threadRef(p.th) : null,
     p.reply_to ? h("span", { class: "msg-chip meta", title: `This answers post ${p.reply_to}` }, `↩ ${p.reply_to}`) : null,
     woke.length ? h("span", { class: "msg-chip meta" }, woke.map(s => (s.resumed ? "woke " : "started ") + s.name).join(", ")) : null,
-    h("span", { class: "msg-end" }, h("time", { class: "meta num", datetime: p.at, title: p.at }, clock(p.t))));
+    h("span", { class: "msg-end" }, h("time", { class: "meta num", datetime: p.at, title: p.at }, clock(p.t)), signedMark(p)));
 }
 function devMessage(p, opts) {
   const long = devBody(p).length > DEV_LONG, files = p.files || [], ws = opts.mark, docs = docCards(p);

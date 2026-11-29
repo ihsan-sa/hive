@@ -330,6 +330,23 @@ def provider_room(c, name, pc, cache):
 
 LIMIT_TEXT = re.compile(r"usage limit|rate limit|hit your (\S+ )?limit|limit reached|out of (extra )?usage", re.I)  # the CLI: You've hit your 5-hour limit
 
+AGAIN_AT = re.compile(r"try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) )?(\d{1,2}):(\d{2})\s*([AP]M)", re.I)  # Codex, local time: "... or try again at 9:06 PM." (today) or "Dec 2nd, 2026 4:15 PM" (another day)
+
+def again_at(text, now=None, anchor=None):
+    """The epoch of Codex's "try again at [Mon Dth, YYYY ]H:MM AM/PM" (the machine's local time), or None. Codex prints a bare time only for
+    a reset on the local day it wrote the message, so a bare time is put on the date of `anchor` (when the message was written; default now),
+    never guessed from now (a12aa's reviews, 11290802aa4d, 11290806c3ad). A time already past has just passed: retry in a minute, not tomorrow."""
+    m = AGAIN_AT.search(text or "")
+    if not m or int(m[5]) > 59 or not 1 <= int(m[4]) <= 12: return None
+    now = time.time() if now is None else now
+    h = int(m[4]) % 12 + (12 if m[6].upper() == "PM" else 0)
+    try:
+        d = dt.datetime.fromtimestamp(now if anchor is None else anchor).replace(hour=h, minute=int(m[5]), second=0, microsecond=0)
+        if m[1]: d = d.replace(year=int(m[3]), month=dt.datetime.strptime(m[1].title(), "%b").month, day=int(m[2]))
+    except ValueError: return None
+    r = d.timestamp()
+    return r if r > now else now + 60
+
 def limit_hit(out):
     """If a session stopped on a rejected usage limit, return (reset epoch, last session id), else None.
     A run whose final result is a clean success is never limited, whatever its text says."""
@@ -353,7 +370,9 @@ def limit_hit(out):
     if reset is None:  # no rejected event: only an error result or CLI text that names a usage limit counts
         said = ([str(result.get("result", ""))] if result else []) + text[-5:]
         if any(LIMIT_TEXT.search(t) for t in said):
-            reset = time.time() + 1800  # limit text without a reset time: try again in 30 min
+            try: wrote = Path(out).stat().st_mtime  # about when the limit message landed: a bare time is on that day
+            except OSError: wrote = None
+            reset = next((r for t in reversed(said) if (r := again_at(t, anchor=wrote))), None) or time.time() + 1800  # no reset time named: 30 min
     return (float(reset), sid) if reset else None
 
 # A model's own weekly bar (the CLI 2.1.319's rateLimitType values and the words it prints for them): it stops that model only, so the

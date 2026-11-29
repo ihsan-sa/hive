@@ -36,6 +36,11 @@ CHECK_ON = re.compile(r"check:\s*(?:on or after|not before|on|after|from)\s+(\d{
 ON_POST = re.compile(r"\bon-post:([\w-]+)")   # a standing watch (`on-post:THREAD`): due only when the person has posted in THREAD since the last brief that handed this rung (hive-meta R76: an "Each round, log every send the person confirms" rung, re-dated by hand, woke a313b 3 times in 11 h with nothing to log)
 WHEN = re.compile(r"\bwhen:`([^`]+)`")   # a gate on a file row or another agent's post (`when:`CHECK``): handed out only when CHECK (sh, from ~, 20 s) exits 0 (hive-meta R88: ae428's and a9323's rungs waited on such a row with a date guessed by hand)
 WHEN_S = 20
+PERSON_WAIT = re.compile(r"\bFor you [0-9a-f]{12}\b(?![^)\n]*(?<!not )(?<!not yet )\b(?:answered|given|done)\b)"
+                         r"|(?<!while )(?<!not )(?<!no longer )(?<!was )(?<!were )(?<!still )(?<!n't )\b(?:wait(?:s|ing)?|held|blocked) (?:only )?(?:on|for|until) the person(?:'s)?\b"
+                         r"|(?<!that )(?<!who )\bneeds the person\b", re.I)   # waiting words, not the person's X as an agent's object, a negation or a past wait (a87af's reviews, 112908149c8f, 112908188aac)
+PERSON_WAIT_FLAG = HOME / ".hive" / "keeper_person_wait.json"   # off unless this file exists (rsi-lab, abea9 2026-11-29): an untagged rung that says it waits on the person
+# is held like an `on-post:` watch on the ladder's own thread; 6 keeper rounds in 7 days to 11-29 could only re-read such a wait (REPORT.md "Keeper rounds that could only re-read a wait")
 PARKED = re.compile(r"^Parked until (\d{4}-\d{2}-\d{2}):\s*(.+)$", re.M)
 FINISHED = re.compile(r"^Finished:\s*(.+)$", re.M)   # `Finished: <the person's post id>: why`; the keeper and the floor skip the ladder for good (friction D1)
 POST_ID = re.compile(r"\b[0-9a-f]{12}\b")
@@ -75,9 +80,12 @@ def section(txt, m, heading, t=None):
     for state, text in RUNG.findall(body):
         a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
         rungs.append({"state": state, "text": text.strip(), "after": a.group(1) if a else None, "checked": "check:" in text})
+    pw_th = th.group(1).lower() if th else ""   # the thread a person-wait rung watches (PERSON_WAIT_FLAG): only one the heading names, since a thread from prose may not be the keeper's (a87af); the hold is for answers the person posts
     for r in rungs:
         w = ON_POST.search(r["text"])
         if w and r["state"] == " ": r["watch"] = w.group(1); r["waiting"] = not watch_fresh(w.group(1), r["text"])
+        if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
+                and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
         if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (today if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
             if not when_ok(c.group(1)): r["watch"] = "when"; r["waiting"] = True

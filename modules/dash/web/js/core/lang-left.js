@@ -17,6 +17,7 @@ export default ["A helper answers in the side panel. The main conversation and i
 "Ask on the side",
 "Box:",
 "Boxed in",
+"Click the Hive's name at the top of the sidebar.",
 "Click ⋯ at the foot of the sidebar.",
 "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.",
 "Confirmed on root's card",

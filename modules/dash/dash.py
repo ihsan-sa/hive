@@ -3389,7 +3389,7 @@ INSTALLED = HOME / ".hive-installed"
 FORWARDED = ("cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ipcountry", "cf-visitor", "cdn-loop", "x-forwarded-for",
              "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "true-client-ip")
 GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
-           "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read",
+           "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
            "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files"}
@@ -4823,6 +4823,28 @@ def thread_find():
     if not tf:
         spec = importlib.util.spec_from_file_location("h2_thread_find", Path(__file__).with_name("thread_find.py")); tf = importlib.util.module_from_spec(spec); spec.loader.exec_module(tf); sys.modules["h2_thread_find"] = tf
     return tf
+
+
+SIGNED_MARKS, SIGNED_MARKS_LOCK = [], threading.Lock()
+def signed_marks():
+    """{post id: "pinned" | "revoked" | "bad"} for /api/signed: signed_marks.py beside this file, one instance kept so the board is read from where it stopped."""
+    with SIGNED_MARKS_LOCK:
+        if SIGNED_MARKS: m = None
+        else:
+            spec = importlib.util.spec_from_file_location("h2_signed_marks", Path(__file__).with_name("signed_marks.py")); sm = importlib.util.module_from_spec(spec)
+            try: spec.loader.exec_module(sm)
+            except ModuleNotFoundError as e:
+                if e.name != "signed": raise
+                return {}   # a core without signed.py (older than this dash, or a test's throwaway home): no marks, not a dropped request
+            m = sm.Marks(BOARD); SIGNED_MARKS.append(m)
+    if m:
+        def warm():   # the first pass over ~2,000 signed posts takes ~10 s of checking: do it here, not in the page's polls
+            while True:
+                m.marks(); time.sleep(0.05)
+                if not m.todo: return
+        threading.Thread(target=warm, daemon=True, name="signed-marks").start()
+        return {}
+    return SIGNED_MARKS[0].marks()
 
 
 def kb_tagged(q, n=40):
@@ -8771,6 +8793,8 @@ def serve(port):
                 self.send(json.dumps(feedback_drafts_list()).encode(), J)
             elif u.path == "/api/delivered":
                 self.send(json.dumps(deliv_c.get()).encode(), J)
+            elif u.path == "/api/signed":
+                self.send(json.dumps(signed_marks()).encode(), J)
             elif u.path == "/api/usage":
                 self.send(json.dumps(usage_since(usage_c.get(), q)).encode(), J)
             elif u.path == "/api/work-tiers":

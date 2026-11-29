@@ -86,6 +86,22 @@ CLOSE = re.compile(r"\b(you['\u2019]?re|you are|that['\u2019]?s|it['\u2019]?s) (
 SELFAUDIT = re.compile(r"\b(did not|didn['\u2019]?t|have not|haven['\u2019]?t|never) (watch(ed)?|see|seen|click(ed)?|open(ed)?) (it|the (chart|animation|page|pages)) ?(play|run|drawn|being drawn|render(ed)?)?\b|\bfrom memory, (did not|didn['\u2019]?t) open\b|\bI did not watch it\b", re.I)
 
 
+# A background wait that polls GitHub CI or a web page uses no CPU here, so 15 min after the turn ends the starter reaps it
+# and resumes the agent, which often parks the same wait again: 7 of the 9 reaps on 11-28/29 were one (a732a 4 times on CI,
+# a4698 on CI and the live site, a884d on a build run). `hive remind --if` waits on the same test and wakes the agent once it passes.
+LOOP = re.compile(r"\b(?:while|until|for)\b[^\n]*?\bsleep\s+\d|\bsleep\s+\d[^\n]*?\b(?:while|until|done)\b", re.S)
+REMOTE = re.compile(r"\bgh\s+(?:run|pr|api|release|workflow)\b|\bcurl\b")
+WATCH = re.compile(r"\bgh\s+run\s+watch\b|\bgh\s+pr\s+checks\b[^;&|\n]*--watch\b")
+LOCAL_WORK = re.compile(r"\b(?:heavy|nohup|setsid|python3?|pytest|make|node|npm|cargo|docker)\b")
+
+
+def remote_wait(cmd):
+    """True for a command that only waits on GitHub or a web page (gh run watch, or a sleep loop polling gh/curl) and starts
+    no local work of its own (a heavy job, a build or test run uses CPU and is kept)."""
+    if LOCAL_WORK.search(cmd): return False
+    return bool(WATCH.search(cmd) or (LOOP.search(cmd) and REMOTE.search(cmd)))
+
+
 def lines_back(path, size=1 << 20):
     """The file's lines, last first, holding one chunk and the line across its edge: a transcript can be over 1 GB."""
     with open(path, "rb") as f:
@@ -122,6 +138,13 @@ def main():
         d = json.load(sys.stdin)
         if d.get("tool_name") != "Bash": return 0
         cmd = (d.get("tool_input") or {}).get("command") or ""
+        if (d.get("tool_input") or {}).get("run_in_background") and remote_wait(cmd):
+            me = os.environ.get("HIVE_NAME") or "YOUR_NAME"
+            r = once(cmd + "#remotewait", "This background shell only waits on GitHub or a web page, so it uses no CPU here. If you keep working in this turn, send it again and it goes through. "
+                     "If you mean to end your turn on it: the starter ends an idle wait 15 min after your turn ends (later each time) and resumes you only to look, and you'd park it again. "
+                     f"Instead end your turn with `hive remind at +20m \"check WHAT\" --to {me} --if \"TEST\"`, where TEST is your loop's done test "
+                     "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it runs every 15 min and wakes you, with your memory, once it passes.")
+            if r: return r
         if (pat := self_wait(cmd)):
             r = once(cmd + "#selfwait", f"This loop waits on `pgrep -f {pat}`, but the shell running it has that text in its own command line, so pgrep always finds it "
                      "and the loop never ends (the starter kills the idle wait after 15 min). Wait on the pid instead: `tail --pid=PID -f /dev/null`, "

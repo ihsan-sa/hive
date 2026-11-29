@@ -2006,6 +2006,7 @@ html[data-shell] .cm-home::after,html[data-shell] .stp::after{content:"";display
 .msg-time{margin-left:auto}
 .msg-h .msg-time{margin-left:4px;color:var(--ink-3);opacity:0;transition:opacity .12s}
 .msg:hover .msg-h .msg-time{opacity:1}
+.msg-sig{margin-left:4px;color:var(--good,var(--ink-2));font-size:.85em;cursor:default}   /* a post signed by a key root pinned (message.js signedMark) */
 .msg>.msg-end time{display:none}
 .msg[data-who=me]>.msg-end{margin:2px -6px -6px 0}
 .msg[data-who=me]>.msg-end time{display:inline;order:-1;margin-right:6px;margin-left:0}
