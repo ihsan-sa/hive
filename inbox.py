@@ -861,6 +861,110 @@ def stopped_note(payload, ps):
     return ("\n\nYour wait loop was stopped so the person's post could reach you: it did not fail. Read the post first; if you still "
             "need the wait, use `hive wait --until 'CMD' --timeout 590`, which returns as soon as a post arrives.")
 
+PAUSE_LOG = "pause-runs.jsonl"  # each run a pause reached, with how: "told" (asked, here), "turn" (its turn ended, here), "interrupt" or "not_reached" (the starter). Not pauses.jsonl: that is the hive's pause spans, which progress.py reads
+PAUSE_GRACE_S = 90  # how long an asked run has to save and stop before its turn is ended for it (starter.PAUSE_GRACE_S is the same)
+
+def _pause_log(row):
+    try:
+        with (STATE / PAUSE_LOG).open("a") as fh: fh.write(json.dumps(row) + "\n")
+    except OSError: pass
+
+def pause_end_on():
+    """config.json "pause_end": a run still going PAUSE_GRACE_S after the pause asked it to stop is ended. Off unless set."""
+    try: return bool(json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("pause_end"))
+    except (OSError, ValueError): return False
+
+def _mark(path, text):
+    """Write a pause-told mark whole (temp file, then rename), so the starter never reads a half-written one."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}"); tmp.write_text(text); os.replace(tmp, path)
+
+def _holding(name, rec, t):
+    """(tiers.json, {tier id: its pause}) for each tier paused after this run began, by anyone but this run, still holding at t; None if it can't say."""
+    try: at = dt.datetime.fromisoformat(str(rec["at"])); start = (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
+    except (KeyError, ValueError): return None
+    try: d = json.loads((STATE / "tiers.json").read_text())
+    except (OSError, ValueError): return None
+    return d, {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict)
+               and (x["paused"].get("at") or 0) > start and (x["paused"].get("until") is None or t < x["paused"]["until"])
+               and str(x["paused"].get("by", "")).lower() != name}
+
+def _thread_tier(d, thread):
+    """The thread's tier id as the starter reads it (starter.thread_tier): tiers.tier_of with the thread's focus, from focus.py's
+    state, else its first post's parent in the board's last 2000 posts. Called only when some tier was paused after this run began."""
+    import tiers
+    fid = None
+    try:
+        import focus
+        fst = focus.state(posts=[]); fid = focus.focus_of(fst, thread)
+        if fid is None:
+            ps = []
+            for ln in BOARD.read_text(errors="replace").splitlines()[-2000:]:
+                try: ps.append(json.loads(ln))
+                except ValueError: pass
+            fid = focus.focus_of(fst, thread, ps)
+    except Exception: fid = None
+    return tiers.tier_of({"place": {}, **d}, thread, fid)  # a hand-written tiers.json may have no place (tiers.load fills it in)
+
+def pause_note(name, rec, t=None, tier_of_thread=None):
+    """A pause reaches work that is already running. A tier pause (hive tier pause, pause all, the person's worded or usage pause in
+    continuation.hive_pause) held only new starts, so an agent at work carried on for an hour after the person paused: "it's hard to
+    properly pause work and often agents just keep going ... pausing doesnt work well and is confusing" (11281133438b, friction
+    register D8/D20; dash-rethink FILES-SHELL-CONTROL.md, step 1 of "pausing runs that are already going"). Once per run: when the
+    tier of the run's thread was paused after the run began, by anyone but this run, and the pause still holds, the run is asked to
+    stop at this step. A run started after the pause (the person's own post in a paused thread) is not asked. Each ask is logged to
+    ~/.hive/pause-runs.jsonl. Reads only tiers.json unless some pause is newer than the run."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("at") or not rec.get("thread") or WARDEN.fullmatch(name) or rec.get("by") == "phone": return None
+    t = time.time() if t is None else t
+    if not (h := _holding(name, rec, t)) or not h[1]: return None
+    d, fresh = h
+    mark = STATE / "pause-told" / _run_key(name, rec)  # "told <epoch> <tier> <its pause's at>" once asked, "ended ..." once pause_end ended it; else the newest pause already found to be another tier's
+    try: m = mark.read_text().strip()
+    except OSError: m = ""
+    if m.startswith("ended"): return None
+    if m.startswith("told"):  # asked already: again only for a new pause of that tier (resumed and paused again), which gets its own grace
+        k = m.split()
+        if len(k) != 4 or (q := fresh.get(k[2])) is None or repr(float(q.get("at") or 0)) == k[3]: return None
+    newest = max(p.get("at") or 0 for p in fresh.values())
+    try:
+        if newest <= float(m or 0): return None  # the thread-to-tier lookup costs ~3 s: once per new pause, not every step
+    except ValueError: pass
+    try: tid = str((tier_of_thread or (lambda th: _thread_tier(d, th)))(rec["thread"]))
+    except Exception: return None
+    p = fresh.get(tid)
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    if not p: _mark(mark, repr(newest)); return None
+    _mark(mark, f"told {int(t)} {tid} {float(p.get('at') or 0)!r}")
+    _pause_log({"at": int(t), "how": "told", "name": name, "thread": rec["thread"], "tier": tid, "paused_at": p.get("at"), "by": p.get("by"), "run_at": rec["at"]})
+    who = "The person" if str(p.get("by", "")).lower() in ("person", "") else f"`{p.get('by')}`"
+    when = time.strftime("%H:%MZ", time.gmtime(p.get("at") or t))
+    till = f"until {time.strftime('%a %d %b %H:%MZ', time.gmtime(p['until']))}" if p.get("until") else "until they resume it"
+    return (f"Paused: {who} paused this work at {when}, after this run began ({till}). A pause now reaches work that is already running, "
+            "so stop at this step. Finish or undo the edit you are in so nothing is left half-written, and commit or save your own files. "
+            "If a post in this run asked for something before the pause (a progress update), give it. Then post one line in your thread "
+            "saying where the work stands, end it with `Next: <the step you stopped at>` so it can be taken up again once the pause lifts, and "
+            "end your turn. Don't start new steps, helpers or long waits."
+            + (f" A run still going {PAUSE_GRACE_S} s from now has its turn ended for it." if pause_end_on() else ""))
+
+def pause_end(name, rec, t=None):
+    """The make-sure half of pause_note (config "pause_end", off unless set): a run asked to stop by a pause that is still going
+    PAUSE_GRACE_S later has its turn ended at this tool call, once, and logged ("turn") to ~/.hive/pause-runs.jsonl. Only while that
+    pause still holds: a resume in the meantime ends nothing. A run deep in one long command gets here when the starter
+    interrupts it (starter.stop_paused_steps). Returns the stop reason, or None."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("at") or not rec.get("thread") or WARDEN.fullmatch(name) or rec.get("by") == "phone": return None
+    mark = STATE / "pause-told" / _run_key(name, rec)
+    try: m = mark.read_text().split()
+    except OSError: return None
+    if len(m) != 4 or m[0] != "told": return None
+    t = time.time() if t is None else t
+    try: told = float(m[1])
+    except ValueError: return None
+    if t - told < PAUSE_GRACE_S or not pause_end_on(): return None
+    if not (h := _holding(name, rec, t)) or not (p := h[1].get(m[2])) or repr(float(p.get("at") or 0)) != m[3]: return None  # resumed, or paused again since the ask
+    _mark(mark, f"ended {int(t)} {m[2]}")
+    _pause_log({"at": int(t), "how": "turn", "name": name, "thread": rec["thread"], "tier": m[2], "paused_at": p.get("at"), "by": p.get("by"), "run_at": rec["at"], "told_at": int(told)})
+    who = "the person" if str(p.get("by", "")).lower() in ("person", "") else str(p.get("by"))
+    return f"paused by {who}: still going {int(t - told)} s after it was asked to stop"
+
 def overlap_note(name, rec, payload):
     """Logs this call's edits; says so when another agent in another thread changed the same files in the last day (core/overlap.py)."""
     if os.environ.get("HIVE_DOOR"): return ""
@@ -898,6 +1002,10 @@ def main():
             note = "\n\n".join(x for x in (note, overlap_note(name, rec, payload)) if x)
         if note: print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": note}}))
         return
+    if event in ("PostToolUse", "PostToolUseFailure"):  # still going PAUSE_GRACE_S after a pause asked it to stop: end the turn, before any post is taken, so none is marked handed and lost
+        try: pe = pause_end(name, rec)
+        except Exception: pe = None  # never holds up a tool call
+        if pe: print(json.dumps({"continue": False, "stopReason": pe})); return
     lines, done = read_new(name, rec)
     ps = new_posts(name, rec, seen, lines)
     if ps:
@@ -914,6 +1022,10 @@ def main():
             if (lc := livecheck.check(payload)): check = "\n\n".join(x for x in (lc, check) if x)
         except Exception: pass
     if event == "PostToolUse": check = "\n\n".join(x for x in (check, overlap_note(name, rec, payload)) if x) or None
+    if event in ("PostToolUse", "PostToolUseFailure"):  # a pause made after this run began reaches it here, once (pause_note)
+        try: pn = pause_note(name, rec)
+        except Exception: pn = None  # a note never holds up a tool call
+        if pn: check = "\n\n".join(x for x in (pn, check) if x)
     sk = ""
     if event == "PostToolUse":  # a learned skill whose trigger this command matched: point at it once a run (core/skills.py; off unless config.json "skill_pointer")
         try:

@@ -34,7 +34,8 @@ const KIND_WORD = { done: "Done", waiting: "Waiting", blocked: "Blocked", person
 
 function lane(th, marks, since, from, to) {
   const last = marks[marks.length - 1], nw = marks.filter(m => m.nw).length;
-  const label = marks.length ? `${plural(marks.length, "result")} in the last two weeks${nw ? `, ${nw} new since you looked` : ""}. Opens the latest.` : "No results in the last two weeks.";
+  const name = threadTitle(th);   // each lane says whose it is: two lanes with the same count must not read as one link to two places
+  const label = marks.length ? `${name}: ${plural(marks.length, "result")} in the last two weeks${nw ? `, ${nw} new since you looked` : ""}. Opens the latest.` : `${name}: no results in the last two weeks.`;
   const look = since && since > from ? h("i", { class: "tk-look", style: `left:${(((since - from) / (to - from)) * 100).toFixed(2)}%`, title: "You last looked " + exact(since) }) : null;
   const ticks = marks.map(m => h("i", { class: "tk-m", "data-kind": m.kind, "data-new": m.nw ? "" : null, style: `left:${m.x.toFixed(2)}%`, title: `${exact(m.t)}\n${m.reason}` }));
   return last ? h("a", { class: "tk-lane", href: threadHref(th), "aria-label": label, title: last.reason, onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); jump(last.id); } }, look, ticks)

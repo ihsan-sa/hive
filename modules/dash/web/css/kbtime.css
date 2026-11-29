@@ -6,7 +6,7 @@
 .kbt-back .ic{width:16px;height:16px}
 .kbt-back+*{margin-left:var(--s2)}
 .kbt .map-sum{margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3)}                                                   /* new: summary to the right, muted */
-.kbt-stage{height:auto;min-height:440px;border-radius:var(--r-l)}
+.kbt-stage{height:auto;min-height:200px;border-radius:var(--r-l)}   /* the drawing's height is fixed by the data, so the stage fits it: 440 left a few topics in a tall empty panel */
 .kbt .map-cap{font-weight:var(--w-med);color:var(--ink-2);background:var(--bg)}                                                /* new */
 .kbt .map-cap[data-cut]{color:var(--accent-ink);font-weight:var(--w-bold)}
 .kbt-sc{flex:1;overflow:auto;padding:var(--s4)}
@@ -51,6 +51,7 @@
 .kb-time{margin-left:auto}
 @container (max-width:640px){
   .kbt .map-tb{padding:var(--s2) var(--s3)}
+  .kbt-back{margin-left:0}.kbt-back+*{margin-left:0}   /* the back link sat 4 px from the edge and the tabs below it 8 px right of the page's edge (aabe2, 11281131e5a7) */
   .kbt .map-sum{flex-basis:100%;margin-left:0;order:3}
   .kbt-sc{padding:var(--s2)}
   .kbt-svg{min-width:0}   /* R-1110d-c: on a phone the drawing fits the width, it does not scroll sideways */
@@ -68,7 +69,7 @@
 
 /* topic boxes: sentence case, lighter, so 130 dots read first */
 .kbt-box rect{fill:var(--bg);stroke:var(--line);stroke-width:1}
-.kbt-bl{font:var(--w-med) 11px var(--font);fill:var(--ink-3);text-transform:none;letter-spacing:0}
+.kbt-bl{font:var(--w-med) 11px var(--font);fill:var(--ink-3);text-transform:none;letter-spacing:0;paint-order:stroke;stroke:var(--bg);stroke-width:7px;stroke-linejoin:round;pointer-events:none}
 .kbt-n circle{fill:var(--ink-3)}
 .kbt-n.sel circle{fill:var(--accent);stroke:var(--ink);stroke-width:2.5}
 .kbt-n.dim{opacity:.25}

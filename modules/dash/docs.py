@@ -18,6 +18,7 @@ The agent that edits the document uses the command line (projects/doc-review-vie
     docs.py verify 006-0002                    each addressed note against the revision it names: exit 1 when a note names the
                                                revision it was made on; lists notes whose words, links, icons and bold are
                                                unchanged there, to look at
+    docs.py verify --all                       the same for every document with an addressed note, one block each
     docs.py looked 006-0002 21 30 [--why W]    mark addressed notes as seen by eye (spacing, an answered question): verify skips them
 """
 import bisect, fcntl, hashlib, json, os, re, subprocess, sys, threading, time
@@ -709,8 +710,10 @@ def verify(base):
         if a not in allr or o not in allr:
             res["unknown"].append((n["n"], f"rev {o} -> {a}")); continue
         t = _norm(_note_words(allr[o], n))
-        if len(t) < 3:
-            res["unknown"].append((n["n"], "no words under the note")); continue
+        if len(t) < 3:   # a box over a blank spot or a whole-page remark: only an eye can tell, and once one has (`looked`) it counts
+            if n.get("looked"): res["looked"].append(n["n"])
+            else: res["unknown"].append((n["n"], "no words under the note"))
+            continue
         if a not in text: text[a] = _norm(" ".join(w[4] for pg in (_cached_words(allr[a]) or []) for w in pg["words"]))
         if t not in text[a]: res["changed"].append(n["n"]); continue
         mo = _note_marks(allr[o], n, t)
@@ -735,7 +738,8 @@ def cli_looked(base, nums, why=""):
     print(f"{base}: looked at {done or 'none'}" + (f"; not addressed or no such note, left alone {bad}" if bad else ""))
 
 
-def cli_verify(base):
+def cli_verify(base, end=True):
+    """Print the verify summary for one document; exit 1 on a wrong letter (with end=False, return True for one instead)."""
     if not BASE.match(base or ""): sys.exit("bad document id: " + str(base))
     r = verify(base)
     tot = sum(len(v) for v in r.values())
@@ -748,7 +752,18 @@ def cli_verify(base):
         print(f'  #{k}: "{t[:70]}" reads the same in rev {a} as in rev {o}: fine for spacing or a question; look, then `docs.py looked {base} {k}` or reopen it')
     for k, why in r["unknown"]:
         print(f"  #{k}: can't tell ({why})")
-    if r["same"]: sys.exit(1)
+    if r["same"] and end: sys.exit(1)
+    return bool(r["same"])
+
+
+def cli_verify_all():
+    """verify for every document with an addressed note, one block each; exit 1 if any names a wrong letter."""
+    bad = False
+    for f in sorted(NOTES.glob("*.json")) if NOTES.is_dir() else []:
+        if not BASE.match(f.stem): continue
+        if not any(n.get("status") == "addressed" for n in load_notes(f.stem).get("notes", [])): continue
+        bad |= cli_verify(f.stem, end=False)
+    if bad: sys.exit(1)
 
 
 def main(a):
@@ -773,6 +788,7 @@ def main(a):
     if a == ["check"]: return cli_check()
     if len(a) == 2 and a[0] == "source": return cli_source(a[1])
     if len(a) == 3 and a[0] == "md-pdf": return cli_md_pdf(a[1], a[2])
+    if a == ["verify", "--all"]: return cli_verify_all()
     if len(a) == 2 and a[0] == "verify": return cli_verify(a[1])
     if len(a) >= 3 and a[0] == "looked":
         why = ""

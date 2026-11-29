@@ -66,7 +66,7 @@ html[data-look=a] .la-word .brand-logo,html[data-look=a] .la-word svg{width:20px
 html[data-look=a] .la-row{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:var(--r-m,8px);color:var(--ink);text-decoration:none}
 html[data-look=a] .la-row:hover,html[data-look=a] .la-row[aria-current=page]{background:var(--tint)}
 html[data-look=a] .la-row svg{width:18px;height:18px;color:var(--ink-2)}
-html[data-look=a] .la-wait{justify-content:space-between}
+html[data-look=a] .la-wait .la-n{margin-left:auto}
 html[data-look=a] .la-n{min-width:22px;height:22px;padding:0 7px;border-radius:11px;display:inline-grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
 html[data-look=a] .la-viewl{display:flex;align-items:center;margin:var(--s1) 0 0}
 html[data-look=a] .la-scope{display:flex;align-items:center;margin:0 0 0 auto;padding:0}
@@ -175,6 +175,10 @@ html[data-look=a] .cm-tl .cm-row-st:has(>.st:is([data-tone=ended],[data-tone=qui
 html[data-look=a] .cm-tl .tm-sec-st>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone])){display:none}
 html[data-look=a] .cm-tl .tm-sec-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){padding-left:0}
 html[data-look=a] .cm-head :is(.cm-st-main,.cm-title-sub)>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone])){display:none}
+/* the same everywhere else an agent or thread is named: ended is the resting state, and its 9x2 dash read as a stray "–" before "a1", before
+   "an agent" in History and before each Tracks row. Inline names drop it; a row keeps its mark column (hidden, not removed) so rows stay aligned */
+html[data-look=a] :is(.agh-n,a.ref)>.st:is([data-tone=ended],[data-tone=quiet]){display:none}
+html[data-look=a] .cm-row-st>.st:is([data-tone=ended],[data-tone=quiet]){visibility:hidden}
 html[data-look=a] .tm-sec-n{display:none}
 html[data-look=a] .cm-foci-h :is(.sec-n,.cm-foci-new>i){display:none}
 
@@ -245,7 +249,8 @@ html[data-look=a] .tk-s{display:grid;min-width:0;font-size:var(--fs-small)}
 html[data-look=a] .tk-w{display:flex;align-items:center;gap:var(--s2);color:var(--ink)}
 html[data-look=a] .tk-x{color:var(--ink-3)}
 @media (max-width:900px){
-  html[data-look=a] .tk{grid-template-columns:1fr;gap:var(--s1)}
+  html[data-look=a] .tk{grid-template-columns:minmax(0,1fr) minmax(5.5rem,36%);gap:var(--s1) var(--s3)}   /* the lane beside the title, not a 44px blank block under it */
+  html[data-look=a] .tk-s{grid-column:1/-1}
   html[data-look=a] .tk-axis{display:none}
   /* Touch: the title and a lane with results are each a 44px target; a lane with none says nothing here, so it goes. */
   html[data-look=a] .tk-t{min-height:44px;align-items:center}
@@ -287,6 +292,11 @@ html[data-look=a] .u-acct-m .lr-t .meta{margin-left:0}
   html[data-look=a] .u-accts{grid-template-columns:minmax(0,1fr)}
   html[data-look=a] .lr.u-acct{grid-template-columns:minmax(0,1fr) auto}
   html[data-look=a] .lr.u-acct>.meter,html[data-look=a] .lr.u-acct>.u-acct-a{grid-column:1/-1}
+  /* The Focuses head: the news gets a line of its own under it, whole ("1 with news since you last looked · 2h ago"), so it isn't cut to "1 wi…"
+     beside New only and the List/Cards pick; the head's own line keeps Focuses and its controls */
+  html[data-look=a] .cm-foci-h{flex-wrap:wrap;row-gap:2px;flex-shrink:0}   /* the home is a column that shrinks its items, and .sec-h's min-height:24px replaced the content floor: the head was squeezed to 24 px under its 44 px controls */
+  html[data-look=a] .cm-foci-h>.cm-foci-new{order:9;flex-basis:100%;white-space:normal}
+  html[data-look=a] .cm-foci-h>.cm-foci-new>.cm-foci-new-t{display:inline}
 }
 
 /* Helpers whose agent has ended, and ones no agent started (helpers.js orphanGroup/looseGroup): outside the table, so no subgrid to borrow.
@@ -352,3 +362,16 @@ html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
 /* A phone's To picker is its face alone (phone.css hides the name and chevron), so a new agent keeps its "+" there: with the mark hidden too
    (above) the button was an empty 12 px sliver (drive_app_a11y_pages, 390 #comms) */
 @container app (width < 700px){html[data-look=a] .cp-to[data-new] .av{display:inline-grid}}
+/* A Settings section that opens on a status and a sentence (Access from outside): the status on a line of its own, the names and the note
+   under it with room, and the note clear of the card below (it touched the card's top edge) */
+html[data-look=a] .set-s .sec[data-level="1"]>p:has(>.sw:first-child)>.sw:first-child{display:flex;width:fit-content;margin-bottom:var(--s1)}
+html[data-look=a] .set-s .sec>[data-key=access-names]{margin:var(--s1) 0 var(--s2)}
+html[data-look=a] .set-s .sec>.set-foot:has(+.blks){margin-bottom:var(--s3)}
+html[data-look=a] .set-s>[data-key=install]{margin-top:var(--s4)}
+
+/* a toolbar's search field is wide enough for its own placeholder: at 260px the Agents one read "Search name, conversation, model, v" */
+@container (min-width:641px){html[data-look=a] .toolbar .input[type=search]{width:23rem}}
+/* stat tiles get room for their notes: at 178px "added up over 762 runs, in 2d" left "2d" alone on a line */
+@container (min-width:641px){html[data-look=a] .stats{grid-template-columns:repeat(auto-fill,minmax(224px,1fr))}}
+/* History: a name chip runs straight into its colon ("Project 66: route", not "Project 66 : route"); the words after a chip bring their own space */
+html[data-look=a] .lg-b .ref{margin-right:0}

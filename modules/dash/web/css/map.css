@@ -32,6 +32,7 @@
 .map-bar>em{height:6px;border-radius:3px;background:var(--sunken);overflow:hidden}
 .map-bar>em>i{display:block;height:100%;background:var(--ink-3)}
 .map-bar>span{text-align:right;font-weight:var(--w-med)}
+.map-bar>.map-dim{text-align:left;font-weight:inherit}   /* "18 others" lines up with the names above it, not with the costs */
 .map-now{padding:10px var(--s3);border-radius:var(--r-m);background:var(--sunken);font-size:var(--fs-small)}
 .map-empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:var(--s9) var(--s5);text-align:center;border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface)}
 

@@ -178,8 +178,11 @@ function drawNow() {
     if (open) name.append(s("title", null, `${l.name}: open its card`));
     g.append(name);
     const openW0 = r.waits.filter(w => !w.until);
-    const sub = openW0.length && !l.rest ? "waits on you \u00b7 " + dur(now() - Math.min(...openW0.map(w => w.from))) : l.rest && r.runs.length ? `${plural(r.runs.length, "run")} in ${plural(l.threads.size, "conversation")}` : r.live.length ? r.live.length + " running" : r.runs.length ? (now() - sEnd(r.runs[r.runs.length - 1]) < DAY ? "quiet since " + clock(sEnd(r.runs[r.runs.length - 1])) : "last run " + ago(sEnd(r.runs[r.runs.length - 1]))) : "cold";
-    g.append(s("text", { class: "fl-sub", "data-cold": cold ? "" : null, "data-wait": openW0.length && !l.rest ? "" : null, x: 8, y: y + 44 }, short(sub, narrow ? 14 : 28)));
+    const sub = openW0.length && !l.rest ? "waits on you \u00b7 " + dur(now() - Math.min(...openW0.map(w => w.from))) : l.rest && r.runs.length ? plural(r.runs.length, "run") : r.live.length ? r.live.length + " running" : r.runs.length ? (now() - sEnd(r.runs[r.runs.length - 1]) < DAY ? "quiet since " + clock(sEnd(r.runs[r.runs.length - 1])) : "last run " + ago(sEnd(r.runs[r.runs.length - 1]))) : "cold";
+    // the rest lane says its runs; how many conversations they span is its tooltip ("176 runs in 67 conversations" ran into the bars at 1440)
+    const subT = s("text", { class: "fl-sub", "data-cold": cold ? "" : null, "data-wait": openW0.length && !l.rest ? "" : null, x: 8, y: y + 44 }, short(sub, narrow ? 14 : 28));
+    if (l.rest && r.runs.length) subT.append(s("title", null, `${plural(r.runs.length, "run")} in ${plural(l.threads.size, "conversation")}`));
+    g.append(subT);
     // runs
     const rows = []; // for the rest lane: greedy packing by end time, ROWS deep
     for (const run of r.runs) {

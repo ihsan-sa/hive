@@ -84,16 +84,17 @@ function graph(t) {
   const g = [];
   for (const b of L.boxes) {
     if (!b.ns.some(n => born(n, t))) continue;
-    g.push(s("g", { class: "kbt-box", "data-key": "b:" + b.topic },
-      s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 }),
-      s("text", { x: b.x + 8, y: b.y + 16, class: "kbt-bl" }, b.topic + " · " + int(b.ns.filter(n => inSpan(n.spans, t)).length))));
+    g.push(s("g", { class: "kbt-box", "data-key": "b:" + b.topic }, s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 })));
   }
+  const labels = L.boxes.filter(b => b.ns.some(n => born(n, t))).map(b =>   // drawn over the links, on a halo, so a curve never runs through a box's name
+    s("text", { x: b.x + 8, y: b.y + 16, class: "kbt-bl", "data-key": "t:" + b.topic }, b.topic + " · " + int(b.ns.filter(n => inSpan(n.spans, t)).length)));
   for (const l of K.show === "none" && !sn ? [] : shown) {
     const on = sl ? sl === l : sn ? l.a === sn.path || l.b === sn.path : false, d = curve(L.pos.get(l.a), L.pos.get(l.b));
     g.push(s("g", { class: ["kbt-l", "kbt-" + l.kind, l.sup && "kbt-sup", on && "on", (sn || sl) && !on && "dim"], "data-key": "l:" + l.i, onclick: () => select({ kind: "link", i: l.i }) },
       s("path", { d, class: "kbt-lh" }), s("path", { d, class: "kbt-lv", "marker-end": l.sup ? "url(#kbt-ar)" : null }),
       s("title", null, `${l.a} → ${l.b} · ${l.kind === "doc" ? "documented" : "inferred"}${l.sup ? " · supersedes" : ""}`)));
   }
+  g.push(...labels);
   for (const n of D.notes) {
     if (!born(n, t)) continue;
     const [x, y] = L.pos.get(n.path), ln = lines(n, t), r = Math.min(12, 3.5 + Math.sqrt(ln || 1) / 2.4), off = gone(n, t);

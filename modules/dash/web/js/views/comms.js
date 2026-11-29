@@ -15,7 +15,7 @@ import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { SIDE_THREAD, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
-import { ago, dayName, stamp, clock, dur, short, mdPlain, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
+import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText } from "../core/yours.js";
 import { tier, status } from "../core/status.js";
@@ -1755,7 +1755,7 @@ function homeOlder(ws) {
         ws.length > 12 && needsHref() ? h("li", { class: "cm-need-all" }, h("a", { href: needsHref() }, `All ${ws.length}`)) : null)),
     can("post") ? button("Go through them with an agent", () => prefill(null, OLDER_ASK), { kind: "quiet", size: "s" }) : null);
 }
-const firstLine = t => { const s = mdPlain(String(t || "")).replace(/\s+/g, " ").trim(); return s.length > 140 ? s.slice(0, 139) + "\u2026" : s; };
+const firstLine = t => { const s = mdPlain(fenceWords(t)).replace(/\s+/g, " ").trim(); return s.length > 140 ? s.slice(0, 139) + "\u2026" : s; };
 /** Recently moved (the person, 110901466282): which conversations moved between focuses in the last three days, so one that left the
  * place you knew it in can be found. From focus.py's moved list (the focus CLI's moved command); shut by default, like Stuff to address. */
 const MOVED_FOR = 3 * DAY;

@@ -57,8 +57,12 @@ export function sideTop(ctx, sideBtn) {
   return h("div", { class: "la-top", "data-key": "la-top" },
     h("div", { class: "la-brand" }, sideBtn, h("a", { class: "la-word", href: href("comms"), title: "Home" }, brandMark())),
     can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null }, icon("new"), h("span", null, "New chat")) : null,
+    // The places the person keeps things, each saying in its hover what is in it (the person, 11281451c2d4: "What's documents? vs knowledge?
+    // Maybe some of these should appear under new chat above waiting on you?"): what you write, what the Hive keeps, what agents made.
+    TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: tip, "data-key": "t-" + id,
+      "aria-current": at.split("/")[0] === href(id) || UNDER[at.slice(1).split("/")[0]] === id ? "page" : null }, icon(ic), h("span", null, label)) : null),
     n ? h("a", { class: "la-row la-wait", href: href("yours", "waits"), "aria-current": at.startsWith("#yours") ? "page" : null, title: "What waits on you, newest first" },
-      h("span", null, "Waiting on you"), h("b", { class: "la-n" }, String(n))) : null);
+      icon("inbox"), h("span", null, "Waiting on you"), h("b", { class: "la-n" }, String(n))) : null);
 }
 
 /** The sidebar's foot: how many are working with Pause, then the one door to Settings and every other page. */
@@ -82,10 +86,13 @@ export function sideFoot(ctx, withMenu = true) {
 }
 
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
-// Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
+// Documents, Knowledge and Made sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
 // The same pages, in the same order, for the menu here and the page list on every other page (laSide).
-const PAGES = [["made", "Files"], ["docs", "Documents", () => can("files")], ["knowledge", "Knowledge"], null, ["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings"]];
+const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX with every version kept, and the library's PDFs", () => can("files")],
+  ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
+  ["made", "Made", "file", "Files and links agents made for you"]];
+const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings"]];
 function menu() {
   return h("div", { class: "la-menu", "data-key": "la-menu" },
     PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null));

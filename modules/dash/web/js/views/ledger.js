@@ -4,7 +4,7 @@
 // and they're merged with the events here. The newest N of both together are within the newest N of each, so asking for N is enough.
 import { h, tr } from "../core/dom.js";
 import { S, jget } from "../core/store.js";
-import { clock, dayName, mdPlain, plural, short } from "../core/format.js";
+import { clock, dayName, fenceWords, mdPlain, plural, short } from "../core/format.js";
 import { metrics } from "../templates.js";
 import { button, empty, waiting, input, pageHeader, seg, staleNote, toolbar, pageNav } from "../ui/kit.js";
 import { agentRef, threadRef } from "../ui/refs.js";
@@ -54,14 +54,14 @@ function stepRow(r, fresh) {
       h("span", { class: "lg-q", title: r.d && r.d !== x ? r.d : x || null }, x ? short(x, 220) : "")));
 }
 
-const part = x => (typeof x === "string" ? x : x.a !== undefined ? agentRef(x.a) : threadRef(x.th));
+const part = x => (typeof x === "string" ? (x ? h("span", null, x) : null) : x.a !== undefined ? agentRef(x.a) : threadRef(x.th));
 
 export function row(r, i, fresh) {
   const p = r.post;
   return h("li", { class: "lg-r", "data-key": "e" + i, "data-kind": r.kind, "data-fresh": fresh ? "" : null },
     h("time", { class: "lg-t", title: new Date(r.t).toISOString() }, clock(r.t)),
     h("span", { class: "lg-b", title: r.parts.map(x => (typeof x === "string" ? tr(x) : x.a !== undefined ? x.a : x.th)).join("") }, r.parts.map(part),
-      p ? h("span", { class: "lg-q", title: mdPlain(p.text).slice(0, 600) }, ": " + short(mdPlain(p.text).replace(/^(@\S+\s+)+/, ""), 170), (p.files || []).length ? ` (${plural(p.files.length, "file")})` : "") : null));
+      p ? h("span", { class: "lg-q", title: mdPlain(fenceWords(p.text)).slice(0, 600) }, ": " + short(mdPlain(fenceWords(p.text)).replace(/^(@\S+\s+)+/, ""), 170), (p.files || []).length ? ` (${plural(p.files.length, "file")})` : "") : null));
 }
 
 function rows() {

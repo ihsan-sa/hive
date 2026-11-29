@@ -117,11 +117,11 @@ export default chatPlace("outbox", {
       d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't read the outbox just now. This is what was there before; it tries again in 30 seconds." : "Couldn't read the outbox. It tries again in 30 seconds.") : null,
       d.paused ? note({ tone: "warn", title: "Outward mail is paused", key: "ob-paused" }, `Nothing goes out while it is paused${d.paused.at ? " (since " + when(d.paused.at) + ")" : ""}.${d.paused.why ? " " + d.paused.why : ""}`) : null,
       !d.unset && d.root === false ? note({ tone: "info", title: "Root's mail job isn't installed yet", key: "ob-noroot" }, "Agents can draft here, but nothing can be sent until root installs its part.") : null,
-      d.unset ? empty("The outward module isn't installed on this machine.") : [
+      d.unset ? empty("The outward module isn't installed on this machine.") : h("div", { class: "stack ob-body", "data-key": "ob-body" },   // a stack: "Automatic" and "Emails" sat flush under the lead and the card above them
         (d.auto || []).length ? section({ title: "Automatic", key: "ob-auto", note: "Kinds root may send without a card, under your standing word." }, blocks(...d.auto.filter(a => KIND[a.kind]).map(a => autoBlock(a, ctx, !!d.paused)))) : null,
         section({ title: waiting.length ? `Emails (${waiting.length} waiting for you)` : "Emails", key: "ob-items" },
           odd.length ? h("p", { class: "meta", "data-key": "ob-odd" }, `${odd.length} more this page can't show as written (${odd.join(", ")}); its thread has the card.`) : null,
           rows.length ? blocks(...rows.map(r => itemBlock(r, ctx))) : odd.length ? null : empty("No emails yet. When an agent drafts one with h2-out, it shows here.")),
-      ]);
+      ));
   },
 });

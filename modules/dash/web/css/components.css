@@ -3366,7 +3366,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .cm-need-q{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.45}
 .cm-need-q .ref{background:none;padding:0;border:0;height:auto;font-weight:var(--w-bold)}   /* agent code in a sentence: bold mono, not a pill */
 .cm-need-m{display:flex;flex-wrap:nowrap;white-space:nowrap;min-width:0;gap:0 6px;align-items:center;color:var(--ink-3)}
-.cm-need-m>a:first-child{flex:0 1 auto;min-width:min(14ch,40%);overflow:hidden;text-overflow:ellipsis}   /* one line: the source gives way, the time never lands alone on a second line */
+.cm-need-m>a:first-child{flex:0 .15 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* one line: the source gives way, last (a low shrink weight, not a floor: a 14ch floor padded a short name like "Hive install" into a blank gap before the time), and the time never lands alone on a second line */
 .cm-need-m>.th{flex:0 2 auto;min-width:6ch;max-width:60%;overflow:hidden;text-overflow:ellipsis}   /* the project stays whole and the title gives way (punch list 2026-11-10 item 3); the cap only bites on a very long name. The title could not shrink at all, so at 390 the project went to "T." (friction re-check 2026-11-25): now the title gives way twice as fast and the project keeps 14 characters; a phone shows the title alone (phone.css) */
 .cm-need-m>.ref{flex:0 1 auto;display:inline-block;min-width:6ch;max-width:60%;overflow:clip visible;text-overflow:ellipsis;white-space:nowrap;line-height:20px}   /* a long name gives way with an ellipsis; a pill that shrank without clipping ran over the source and the time at 390 */
 .cm-need-m a{color:var(--ink-2);text-decoration:none}

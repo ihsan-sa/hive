@@ -430,7 +430,7 @@ function brandBlocks(ctx) {
     block({ title: "Name", key: "name", sub: lookA() ? "Shown in the sidebar and the browser tab. Empty uses the default." : "Shown in the top bar and the browser tab. Empty uses the default.",
       actions: [savedMark("Name"), input({ type: "text", maxlength: 40, placeholder: DEFAULT_NAME, "aria-label": "Hive name", value: F.name, oninput: (e, n) => { F.name = T.name = n.value; }, onchange: saveName, onfocusout: saveName })] }),
     block({ title: "Logo", sub: "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.",
-      actions: [logo ? h("img", { class: "brand-logo set-logo", src: logo, alt: "Current logo", "data-key": "preview" }) : h("span", { class: "set-logo set-logo-none", "aria-hidden": "true" }), file,
+      actions: [logo ? h("img", { class: "brand-logo set-logo", src: logo, alt: "Current logo", "data-key": "preview" }) : lookA() ? null : h("span", { class: "set-logo set-logo-none", "aria-hidden": "true" }), file,   // look A: no empty dashed box beside Upload (it said nothing)
         button(logo ? "Replace" : "Upload", (e, n) => n.parentNode.querySelector(".brand-pick").click(), { size: "s" }),
         logo ? button("Remove", () => done(() => post("/api/brand", { logo: null }), "Logo removed."), { size: "s", kind: "quiet" }) : null] })];
 }
@@ -1083,10 +1083,12 @@ export default {
     const now = nav.find(t => slugOf(t) === slug) || nav[0];
     if (F.navShown !== now) { F.navShown = now; requestAnimationFrame(() => { const n = document.querySelector(".set-n"), a = n && n.querySelector("a[aria-current=page]"); if (n && a && n.scrollWidth > n.clientWidth) n.scrollLeft = a.offsetLeft - (n.clientWidth - a.offsetWidth) / 2; }); }   // a phone's one-row chips: the open section's chip comes into view, once per section, so a hand scroll stays put
     const item = t => h("a", { href: href("settings", slugOf(t)), "data-key": t, "aria-current": t === now ? "page" : null, title: dots[t] ? dots[t][1] : null }, h("span", null, label.get(t) || t), dots[t] ? statusDot(dots[t][0]) : null, dots[t] ? h("span", { class: "vh" }, dots[t][1]) : null);
+    // Look A: the install code sits in the content column, under the section it follows; at the page's foot it lined up with the nav, flush to the card
+    const install = S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install), lookA() ? null : " · this Hive's id in the reports it sends") : null;
     return h("div", { class: "page set", "data-width": "narrow", "data-key": "settings" }, header,
       h("div", { class: "set-b" },
         h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, nav.map(t => t === "Set once" ? [h("hr", { class: "set-rule" }), item(t)] : item(t))),
-        h("div", { class: "set-s" }, secs.filter(n => (n.dataset.name || n.getAttribute("aria-label")) === now))),
-      S.app.install ? h("p", { class: "meta", "data-key": "install" }, "Install code ", h("code", { title: "This Hive's id in the reports it sends" }, S.app.install), lookA() ? null : " · this Hive's id in the reports it sends") : null);
+        h("div", { class: "set-s" }, secs.filter(n => (n.dataset.name || n.getAttribute("aria-label")) === now), lookA() ? install : null)),
+      lookA() ? null : install);
   },
 };
