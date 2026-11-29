@@ -37,6 +37,11 @@ HIVE_DL_EXPECT=$([ "$EXPECT" = hive ] || echo setup) node test/macdl.js "$D/$F" 
 if [ $rc != 0 ] && [ "$EXPECT" = hive ]; then
   echo "the Hive's VM after the open: $(vm)"
   for f in "$LH/hive/ha.stderr.log" "$LH/hive/serial.log" "$LH/hive/serialv.log"; do [ -f "$f" ] && { echo "--- last of $f"; tail -n 25 "$f"; }; done
+  # When ssh refuses, is it Lima's vz vsock forwarder for ssh (lima-vm/lima#5864, also seen on macos-15-intel)?
+  # Its lines in the whole log, the VM's ssh port, and what listens there.
+  [ -f "$LH/hive/ha.stderr.log" ] && { echo "--- ssh, vsock and forwarder lines in ha.stderr.log"; grep -i -E 'vsock|forwarder|ssh|accept' "$LH/hive/ha.stderr.log" | grep -v -E 'Time sync|Not forwarding UDP' | tail -n 30; }
+  p=$([ -x "$LC" ] && LIMA_HOME="$LH" "$LC" list hive --format '{{.SSHLocalPort}}' 2>/dev/null | tail -n 1)
+  echo "--- the VM's ssh port: ${p:-unknown}; listening there:"; [ -n "$p" ] && { lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>&1 || echo "(nothing)"; }
 fi
 [ $rc = 0 ] && grep -q '^ok mac download launch' "$W/out" || fail "test/macdl.js on the live file ended $rc (above)"
 [ -e /Applications/Hive.app ] && fail "/Applications/Hive.app is still there after the test"
