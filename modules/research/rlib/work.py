@@ -3122,7 +3122,7 @@ class Hunt:
         """A near miss held only for its signal: a verified head on the organisation's own site whose role fits, not searched for before, at an organisation with room for it."""
         n = str(r.get("note", ""))
         return (bool(self.must) and n.startswith("not listed: ") and n[12:].startswith(self.HELD_FOR_SIGNAL) and r.get("check_status") == "verified" and r.get("signal_near_person") != "roster"
-                and bool(self.held_queries(r)) and self.good_role(r.get("title", "")) and self.room_for(r["organisation"], r.get("title", "")))
+                and (bool(self.held_queries(r)) or r.get("held_saved_at") != getattr(self, "_named_at", "")) and self.good_role(r.get("title", "")) and self.room_for(r["organisation"], r.get("title", "")))   # searched out, but the case has read pages since: its saved pages are looked at again
 
     def held_queries(self, r):
         """The searches for a held head, as text: see held_plan."""
@@ -3154,10 +3154,57 @@ class Hunt:
         if tried == "2": return short
         return []
 
-    @side_search("held signal")
-    def held_signal(self, r):
-        """One held head's searches. A page that names the organisation (or is its own), isn't older than max_age_years, and prints a must word in the person's own sentence or the one beside it gives the row that sentence as its signal. Returns (the signal page's URL, the sentence, its date, the must word searched), or four ''."""
+    @staticmethod
+    def surname(name):
+        """The last word of a printed name, lower case and without a hyphenated first half ("Yeaton-Hromada" -> "hromada"), as a key for a case page that prints it ('' for none)."""
+        toks = re.findall(r"\w+", people.clean_name(name or "").casefold())
+        toks = [t for t in toks if len(t) >= 2 and not t.isdigit()]
+        return toks[-1] if toks else ""
+
+    def saved_naming(self, names, fresh=False):
+        """{surname: [URLs of the case's readable pages printing it]}, for these names, in one pass over the case for those not looked up yet. `fresh` forgets the earlier lookups (held_signals does at its start, so pages the run read since count). A word set a page, not a regex: 200 surnames as one pattern took 21 s over fnwords158-zo's 4752 pages."""
+        if fresh or not hasattr(self, "_named"): self._named = {}
+        want = {s for s in map(self.surname, names) if s and s not in self._named}
+        if want and self.case:
+            got = {s: [] for s in want}
+            keep = {t for n in names for t in re.findall(r"\w+", people.clean_name(n).casefold())[:1]} | {t for w in self.must for t in re.findall(r"\w+", w.casefold())}
+            for pg in self.case.pages():
+                ws = set(re.findall(r"\w+", (pg.get("text") or "").casefold()))
+                if (hit := want & ws):
+                    seen = frozenset(keep & ws)   # the first names and must words it prints too, so held_saved opens only the pages that could hold the sentence
+                    for s in hit: got[s].append((pg["url"], seen))
+            self._named.update(got)
+        return self._named
+
+    SAVED_SECONDS = 60
+    def held_saved(self, r, until=None):
+        """A held head's own signal on a page the case already holds (read for another search, another head or an earlier pass), held to the rules a searched page is: (URL, sentence, date) or three ''. fnwords158-zo searched again for heads whose page was saved, and spent its held-signal time on searches (6z12zp). `until` is its own time limit (held_signals gives it SAVED_SECONDS of its own), else the run's deadline."""
+        until = until or self.deadline
         name, org = r["name"], r["organisation"]
+        own = {r.get("source_url", "").rstrip("/")}
+        first = (re.findall(r"\w+", people.clean_name(name).casefold()) or [""])[0]
+        words = [set(re.findall(r"\w+", w.casefold())) for w in self.must]
+        for u, seen in self.saved_naming([name]).get(self.surname(name), []):
+            if first not in seen or not any(w <= seen for w in words): continue   # cheap first: folding every page with the surname for the organisation took 188 s for zo's 209 heads
+            if u.rstrip("/") in own or time.monotonic() >= until: continue
+            pg = self.case.page(u)
+            if not pg or pg.get("status") != "ok": continue
+            url = pg.get("final_url") or u
+            if JOB_POSTING.search(urllib.parse.urlsplit(url).path or "") or search_results_url(url) or search_results_url(u) or weak_signal_url(url) or skipped_host(url, self.skip_hosts): continue
+            ex = self.own_sentence(pg["text"], name, org, self.must)
+            if not ex or gone_live(pg, u) or not (people.official(org, url, self.domains, pg["text"]) or people.names_org(org, pg["text"])): continue
+            if not self.searched_signal_why(pg, url, ex, r): return url, ex, self.signal_when(pg, url, name)
+        return "", "", ""
+
+    @side_search("held signal")
+    def held_signal(self, r, saved=None):
+        """One held head's searches. `saved` is held_saved's answer when held_signals has already looked. A page that names the organisation (or is its own), isn't older than max_age_years, and prints a must word in the person's own sentence or the one beside it gives the row that sentence as its signal. A page the case already holds is looked at first, with no search (held_saved). Returns (the signal page's URL, the sentence, its date, the must word searched, or "" for a saved page), or four ''."""
+        name, org = r["name"], r["organisation"]
+        if saved is None:
+            saved = self.held_saved(r)
+            r["held_saved_at"] = getattr(self, "_named_at", "")
+        url, ex, when = saved
+        if url: return url, ex, when, ""
         near = people.name_regex(name)
         own = {r.get("source_url", "").rstrip("/")}
         qs = self.held_plan(r)
@@ -3185,17 +3232,28 @@ class Hunt:
     def held_signals(self):
         """Near misses held only for want of their own signal (verified heads of a careers or workforce unit whose organisation's signal isn't theirs, or has none) get a search for them with the must word, side by side; one named beside it on a page of the organisation's, or one naming it, takes that sentence as its signal and is judged again as a readmit is. On unless the spec says `"held_signal": false`."""
         if not self.must or self.s.get("held_signal") is False: return 0
+        self._named_at = str(self.case.page_count()[0]) if self.case else ""
         todo = sorted([(k, r) for k, r in self.near.items() if self.held_signal_due(r)], key=lambda kr: self.post_rank(kr[1].get("title", "")))
         todo = [(k, r) for k, r in todo if not any(x["organisation"] == r["organisation"] and people.same_person(r["name"], x["name"]) for x in self.leads.values())]
         if not todo: return 0
         t0, back = time.monotonic(), 0
-        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: got = list(ex.map(lambda kr: self.held_signal(kr[1]), todo))
+        self.saved_naming([r["name"] for _, r in todo], fresh=True)   # one pass over the case for every head, before the workers start
+        until, saved = time.monotonic() + self.SAVED_SECONDS, {}
+        for k, r in todo:   # every head's saved pages first, on a clock of their own: in fnwords158-zp the workers ran each head's saved pages and then its searches, so the heads late in the order met a spent deadline and Castonguay's article, saved in p1, was never opened in p2 or p3
+            if time.monotonic() >= until: break
+            got = self.held_saved(r, until)
+            if not got[0] and time.monotonic() >= until: break   # cut short: its pages are looked at again by its worker, or next pass
+            saved[k], r["held_saved_at"] = got, self._named_at
+        t_saved = time.monotonic() - t0
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex:
+            got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0])), todo))
         for (k, r), (url, sig, when, word) in zip(todo, got):
             if not url: continue
             with self.save_lock: self.held_signal_found += 1
             org = r["organisation"]
             keep = [n for n in note_items(r.get("note")) if n and not n.startswith(("not listed: ", "the signal is the organisation's", "the organisation's signal"))]
-            row = dict(r, signal=sig, signal_near_person="yes", signal_url=url, signal_date=when, note="; ".join([f"the person's own signal is from {url} (a search for them with '{word}')"] + keep))
+            how = f"a search for them with '{word}'" if word else "a page the case had already read"
+            row = dict(r, signal=sig, signal_near_person="yes", signal_url=url, signal_date=when, note="; ".join([f"the person's own signal is from {url} ({how})"] + keep))
             with_event_note(row, self.case.page(url), url)
             page = self.case.page(r["source_url"]) or {}
             res = people.check(page, r["name"], r["title"], org, self.domains) if page.get("status") == "ok" else None
@@ -3209,8 +3267,8 @@ class Hunt:
             self.leads[k] = row
             del self.near[k]
             back += 1
-            self.log(f"  + {r['name']} — {str(r.get('title', ''))[:70]} ({org}) [held signal: named beside '{word}' on {url}]")
-        self.log(f"held signal: searched for {len(todo)} heads held for want of their own signal, found it for {sum(1 for u, *_ in got if u)}, {back} back on the list ({time.monotonic() - t0:.0f}s)")
+            self.log(f"  + {r['name']} — {str(r.get('title', ''))[:70]} ({org}) [held signal: named beside {repr(word) if word else 'a must word'} on {url}{'' if word else ', a saved page'}]")
+        self.log(f"held signal: searched for {len(todo)} heads held for want of their own signal, found it for {sum(1 for u, *_ in got if u)} ({sum(1 for u, _s, _d, w in got if u and not w)} on a page the case had read, with no search), {back} back on the list ({time.monotonic() - t0:.0f}s, {t_saved:.0f}s of it on the saved pages)")
         self._save()
         return back
 
@@ -4385,6 +4443,10 @@ class Hunt:
         engine_secs0, rows0, side0 = dict(engines.SECS), len(self.log_rows), dict(self.side_secs)
         end, reserve = self.deadline, (min(300.0, 0.2 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("held_signal") is not False else 0.0)
         self.deadline = end - reserve  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs
+        if reserve and len(self.leads) < self.target and any(self.held_signal_due(r) for r in self.near.values()):   # a resumed case: the heads an earlier pass held go first, on a share of the time of their own (fnwords158-zo's fourth pass gave them 0 s, its angle loop and rechecks having spent the reserve: 6z12zp)
+            self.deadline = min(end - reserve, time.monotonic() + reserve)
+            self.held_signals()
+            self.deadline = end - reserve
         pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
         if pf and len(self.leads) < self.target:
             with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(self.people_first, pf))  # first: ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
@@ -4399,9 +4461,12 @@ class Hunt:
             else: break
         out_of_time, self.deadline = time.monotonic() >= self.deadline, end
         self.log(self.time_spent(engine_secs0, rows0, side0))
+        if len(self.leads) < self.target:   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
+            self.deadline = max(end, time.monotonic() + min(reserve, 120.0))
+            self.held_signals()
+            self.deadline = end
         self.case_rechecks()
         self.finish_menu_rows()
-        if len(self.leads) < self.target: self.held_signals()
         if self.stored_signal_edits(): self._save()
         self.stored_fresher_signals()   # rows this run found: a one-pass case gets the search too
         self.contact_heads()   # rows this run listed, and the pages their fresher signals took

@@ -766,6 +766,12 @@ def tier_held_of(threads):
         return out
     except Exception: return {}
 
+def pick_row(rows, th):
+    """The row a round on `th` is briefed from. Two ladders can share a thread (hive-buy and ultra-board): the first unparked one with
+    a due rung wins, then any unparked one, so a parked ladder never hides the other's rung (ad275, 2026-11-29)."""
+    return min((r for r in rows if r["thread"] == th and (r["kind"] == "focus" or r.get("ladder") or r.get("needs_ladder"))),
+               key=lambda r: (bool(r.get("parked")), not r.get("rung")), default=None)
+
 def main():
     ap = argparse.ArgumentParser(prog="hive goals", description=__doc__.split("\n")[0])
     ap.add_argument("--json", action="store_true"); ap.add_argument("--idle", action="store_true", help="only the idle goals")
@@ -827,7 +833,7 @@ def main():
     if a.brief or a.post:
         th = a.post or a.brief
         # needs_ladder rows are on --ladder-threads, so their round has to post: x-comment-finder was refused here for four keeper rounds (2026-11-24)
-        r = next((r for r in g["rows"] if r["thread"] == th and (r["kind"] == "focus" or r.get("ladder") or r.get("needs_ladder"))), None)
+        r = pick_row(g["rows"], th)
         if not r: sys.exit(f"no focus or ladder in thread {th}")
         b = brief(r)
         if not a.post: print(b); return

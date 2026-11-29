@@ -23,6 +23,11 @@ them that an agent writes, so it stays in plain words: no rung ids, post ids, pa
                                       ("Yours: ..." as its last words; "Nothing is yours." when the card lists nothing under
                                       Needs you), the same as the card's Needs you lines (HA-9); whoever changes what it
                                       says rewrites it, and the same text again says it still holds. --off takes it away
+  hive focus arc FOCUS ["text"] [--off]   the arc: two to four sentences on where the focus stands and where it goes over the coming
+                                      weeks, not what the last run did (the person, 11281131e5a7: "big picture over days or weeks or
+                                      since my last interaction"). The dashboard's catch-up home shows it above the threads that moved
+                                      since the person's last visit. Arguments or a quoted heredoc on stdin; without text it prints it.
+                                      Rewrite it when the direction changes, not after every result. --off takes it away
   hive focus set FOCUS <<'X'            the summary, markdown on stdin: `## Now` bullets (what is being done, who, where: @agent
                                       and #thread become pills; at most seven, each opening with its topic and a colon), `## Lately`
                                       bullets (decisions, turns, what changed) and, when something only the person can do or decide
@@ -66,7 +71,7 @@ them that an agent writes, so it stays in plain words: no rung ids, post ids, pa
 
 The duty (time-invariant, no cleanup pulses): the agent that posts a result in a thread that is in a focus updates the focus's
 summary in the same run. The inbox hook says so once when it sees the result post and an older summary.
-Records go to ~/.hive/focus.jsonl, append-only: {kind: focus|tag|link|relation|summary|lead|aim|check|check_done|check_untick|file|order|brief|seen, ..., from, at}.
+Records go to ~/.hive/focus.jsonl, append-only: {kind: focus|tag|link|relation|summary|lead|arc|aim|check|check_done|check_untick|file|order|brief|seen, ..., from, at}.
 """
 import argparse, datetime as dt, json, os, re, sys, time
 from pathlib import Path
@@ -82,6 +87,7 @@ MISC = "misc"
 RELATE = ("thread", "agent", "file")   # what hive focus relate joins to a focus
 MAX_SUMMARY, MAX_BULLET = 2500, 220
 MAX_LEAD, LEAD_CUT, LEAD_OLD, MAX_NOW = 320, 600, 3 * 86400, 7   # In short is two sentences (flagged past 320, cut at 600) and is flagged when the lines moved on three days past it; past seven Now lines nobody reads the list (the person, 2026-11-16)
+ARC_CUT = 500   # the arc: two to four sentences; past that it is a report, not an arc
 SEEN_EVERY, SEEN_VISIT, SEEN_LONG = 60, 900, 3600   # one seen record a minute at most; looks less than a quarter of an hour apart are one visit; in a visit that goes on, a mark lasts an hour
 HOME_ID = "*home"                    # `hive focus seen --home`: the person looked at the home. Not a focus id (those open with a letter), so a focus may be called home
 # The word an In short opens with, and the state the card shows for it. Seven states, each a different thing for the person to do:
@@ -374,7 +380,7 @@ def state(recs=None, pri=None, posts=None):
     recs = records() if recs is None else recs
     foci, order = {}, []
     for f in (priorities() if pri is None else pri):
-        foci[f["id"]] = {"aim": None, **f, "own": True, "links": [], "relations": [], "lead": None, "summary": None, "checks": [], "threads": [], "files": []}; order.append(f["id"])
+        foci[f["id"]] = {"aim": None, **f, "own": True, "links": [], "relations": [], "lead": None, "arc": None, "summary": None, "checks": [], "threads": [], "files": []}; order.append(f["id"])
     for r in recs:
         if r["kind"] == "focus":
             fid = r.get("id")
@@ -382,7 +388,7 @@ def state(recs=None, pri=None, posts=None):
             if r.get("off"):
                 if fid in foci and not foci[fid].get("own"): del foci[fid]; order.remove(fid)
             elif fid not in foci:
-                foci[fid] = {"id": fid, "name": r.get("name") or fid, "thread": r.get("thread"), "own": False, "aim": None, "links": [], "relations": [], "lead": None, "summary": None, "checks": [], "threads": [], "files": [], "made": r.get("at")}; order.append(fid)
+                foci[fid] = {"id": fid, "name": r.get("name") or fid, "thread": r.get("thread"), "own": False, "aim": None, "links": [], "relations": [], "lead": None, "arc": None, "summary": None, "checks": [], "threads": [], "files": [], "made": r.get("at")}; order.append(fid)
             else: foci[fid]["name"] = r.get("name") or foci[fid]["name"]
     tags = {}
     for r in recs:
@@ -406,6 +412,9 @@ def state(recs=None, pri=None, posts=None):
     for (fid, _, _), x in rel.items(): foci[fid]["relations"].append(x)
     for r in recs:
         if r["kind"] == "aim" and r.get("focus") in foci: foci[r["focus"]]["aim"] = (r.get("text") or "").strip() or None
+        elif r["kind"] == "arc" and r.get("focus") in foci:   # the arc: weeks, not the last run (the person, 11281131e5a7: "big picture over days or weeks")
+            t = None if r.get("off") else (r.get("text") or "").strip()
+            foci[r["focus"]]["arc"] = {"text": t, "from": r.get("from"), "at": r.get("at")} if t else None
     for r in recs:   # In short and the lines, each in the order it was written
         if r["kind"] == "lead" and r.get("focus") in foci: set_lead(foci[r["focus"]], None if r.get("off") else r.get("text"), r)
         elif r["kind"] == "summary" and r.get("focus") in foci:
@@ -1072,6 +1081,7 @@ def main(argv=None):
     p = sp.add_parser("show"); p.add_argument("focus")
     p = sp.add_parser("reader"); p.add_argument("focus")
     p = sp.add_parser("lead", help="In short: the one or two sentences the person reads first"); p.add_argument("focus"); p.add_argument("text", nargs="*"); p.add_argument("--off", action="store_true")
+    p = sp.add_parser("arc", help="the arc: where the focus stands and goes over weeks"); p.add_argument("focus"); p.add_argument("text", nargs="*"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("seen", help="the person looked at the focus's page, or at the home (the dashboard writes it)"); p.add_argument("focus", nargs="?"); p.add_argument("--home", action="store_true"); p.add_argument("--json", action="store_true", help="print {noted, key, seen: {at, start, base, since}}")
     p = sp.add_parser("keeper"); p.add_argument("focus")
     p = sp.add_parser("aim"); p.add_argument("focus"); p.add_argument("text", nargs="*")
@@ -1149,6 +1159,26 @@ def main(argv=None):
         noted = now() - (cur or {}).get("at", 0) >= SEEN_EVERY
         if noted: cur = look(cur, append({"kind": "seen", "focus": fid})["at"])
         print(json.dumps({"noted": noted, "key": fid, "seen": seen_out(cur)}) if a.json else f"{name}: seen" if noted else f"{name}: already noted"); return
+    if a.cmd == "arc":
+        f = find(st, a.focus)
+        if not f: sys.exit(f"hive focus: no focus {a.focus!r} (hive focus list)")
+        cur = f.get("arc")
+        if a.off:
+            if cur: append({"kind": "arc", "focus": f["id"], "off": True})
+            print(f"{f['id']}: no arc now"); return
+        raw = " ".join(a.text).strip()
+        if not raw and not sys.stdin.isatty():   # as lead: a heredoc is there at once, an idle pipe must not hang
+            import select
+            try:
+                if select.select([sys.stdin], [], [], 0.3)[0]: raw = sys.stdin.read().strip()
+            except (OSError, ValueError): pass
+        if not raw:
+            print(f"{cur['text']}\n(written {days(cur['at'])} ago by {cur.get('from')})" if cur else f"(no arc yet: hive focus arc {f['id']} <<'X' ... where it stands and where it goes over the coming weeks)"); return
+        text = " ".join(raw.split())
+        if len(text) > ARC_CUT:
+            print(f"hive focus arc: {len(text)} characters, the arc keeps {ARC_CUT}: the end was CUT OFF. Two to four sentences.", file=sys.stderr); text = text[:ARC_CUT]
+        append({"kind": "arc", "focus": f["id"], "text": text})
+        print(f"arc set on {f['id']}"); return
     if a.cmd in ("set", "show", "keeper", "reader", "lead"):
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus: no focus {a.focus!r} (hive focus list; hive focus new ID \"name\" adds one)")

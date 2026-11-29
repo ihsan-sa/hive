@@ -10,7 +10,8 @@ import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
 import { go, parse } from "./core/router.js";
 import { topBar } from "./ui/shell.js";
-import { lookA, laSide } from "./ui/looka.js";
+import { lookA } from "./ui/looka.js";
+import { laFramed, chatLeave, chatEscape } from "./views/comms.js";
 import { mobileNav, setView } from "./ui/mobilenav.js";
 import views, { APP_NAV, SIMPLE_NAV } from "./views/index.js";
 import { simpleOn } from "./core/simple.js";
@@ -25,27 +26,30 @@ import { inkWait } from "./ink/store.js";
 
 const byId = new Map(views.map(v => [v.id, v]));
 const top = document.getElementById("top"), main = document.getElementById("main");
-// Look A: the sidebar every page but Chat's own shares (ui/looka.js); empty in the old look. css/look-a.css places it and hides the top bar.
-const laside = main.parentNode.insertBefore(Object.assign(document.createElement("div"), { id: "laside" }), main);
 const mnav = document.body.appendChild(Object.assign(document.createElement("div"), { id: "mnav" }));   // phone bottom bar (css/phone.css hides it on wider screens)
 new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px")).observe(top);   // follows the bar down to 0 when a look hides it; phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
 const scrolls = {};
 // Where an empty address lands: the chat in the app, Now on the developer route.
 const home = () => byId.get(S.app.app ? "comms" : "now");
 let booted = false;   // true once S.app is in: home() depends on it, so a stale address waits for it before it is corrected
-let cur = home(), arg = null, raf = 0, timer = 0, entered = false;   // entered: the first route() enters the page even when it is home, so a fresh load draws it before the data comes
+let cur = home(), arg = null, raf = 0, timer = 0, entered = false;
+let framed = false;   // the page on screen is in Chat's frame (render): leaving it, or Escape, goes to Chat's own leave and escape too
+const OWN = new Set(["comms", "deck", "page", "start"]);   // pages with a frame of their own   // entered: the first route() enters the page even when it is home, so a fresh load draws it before the data comes
 
 const ctx = { update: () => schedule(true), get arg() { return arg; } };
 
 function render(force) {
   brandIcon();
   mount(top, topBar({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
-  mount(laside, lookA() && S.app.app && !simpleOn() ? laSide(ctx, cur.id) : h("div", { hidden: true }));
+
   setView(cur.id, arg);   // body[data-view]: css/phone.css hides the bars in a conversation or a file
   mount(mnav, mobileNav({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
   if (!force && selecting()) return;          // hold still while text is selected
   let page;
   try { page = cur.render(ctx); } catch (e) { console.error("view " + cur.id + " failed:", e); page = crashPage(cur, e); }
+  // Look A: every page sits in Chat's frame, so the sidebar is the same on every page (the person, 11290352d7a2: "always keep the sidebar the same").
+  framed = lookA() && S.app.app && !simpleOn() && !OWN.has(cur.id) && !page?.classList?.contains("cm");
+  if (framed) page = laFramed(ctx, cur.id, page);
   mount(main, page);
   tellShell();   // framed by the word shell: where its box goes on this page (nothing otherwise)
   where();
@@ -127,6 +131,7 @@ function route() {
     entered = true;
     scrolls[cur.id + (arg || "")] = scrollY;
     if (cur.leave) cur.leave();
+    if (framed) chatLeave();
     clearInterval(timer);
     cur = next; arg = r.arg;
     if (cur.enter) cur.enter(ctx);
@@ -148,7 +153,7 @@ setViews(views); initSwitcher(views); watch(() => schedule(false)); offerDeckTou
 const measureBar = () => { const d = document.createElement("div"); d.style.cssText = "position:absolute;top:-200px;width:100px;height:100px;overflow:scroll;visibility:hidden"; document.body.append(d); document.documentElement.style.setProperty("--sbw", d.offsetWidth - d.clientWidth + "px"); d.remove(); };
 measureBar(); addEventListener("resize", measureBar);
 addEventListener("hashchange", route);
-addEventListener("keydown", e => { if (e.key === "Escape" && cur.escape) cur.escape(ctx); });
+addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cur.escape) cur.escape(ctx); if (framed) chatEscape(); });
 const markRoute = () => document.documentElement.toggleAttribute("data-dev", !S.app.app);   // the developer route keeps its dense log (components.css)
 markRoute();
 watchVersion();
