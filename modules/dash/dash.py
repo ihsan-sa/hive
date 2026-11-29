@@ -577,6 +577,23 @@ def asks_ledger():
     return items
 
 
+def recap(days):
+    """/api/recap?days=N (1-60): the person's asks closed done in the last N days, newest first, with the counts still open and waiting on the person.
+    /api/progress keeps only two days of closed asks, so the home's 7- and 30-day view of what got done reads the ledger here. The client buckets by
+    its own day (the server doesn't know the person's time zone)."""
+    days = max(1, min(60, int(days)))
+    cut = datetime.fromtimestamp(time.time() - days * 86400, timezone.utc).isoformat()
+    done, open_n, person_n = [], 0, 0
+    for r in asks_ledger().values():
+        if r.get("kind") in ("direction", "leftover"): continue   # a leftover is an agent's own unfinished step, not something the person asked
+        st = r.get("status") or "open"
+        if st == "person": person_n += 1
+        if st in ("open", "owned", "person"): open_n += 1
+        if st == "done" and (r.get("done_at") or "") >= cut:
+            done.append({k: r.get(k) for k in ("id", "thread", "post", "ask", "evidence", "done_at")})
+    done.sort(key=lambda a: a.get("done_at") or "", reverse=True)
+    return {"days": days, "done": done, "open": open_n, "person": person_n}
+
 def progress_state():
     """What /api/progress serves. The scoreboard comes from core/progress.py (a few seconds: cached stale, so a page never waits
     past the first read), with the last snapshots in ~/progress.jsonl as its trend; the rest is read straight from the ledgers."""
@@ -986,20 +1003,30 @@ THREAD_STATUS = STATE / "thread-status.jsonl"
 
 BAR_MAX = 900
 
+BAR_DONE_RE = re.compile(r"^(?:[-*\u2022]\s*)?done\b[^:\n]{0,24}:", re.I)
+
 def bar_cut(text, n=BAR_MAX):
     """A bar cut to n characters keeps its last line whole: that is where the page reads the state (model.js stRead), and a plain
     [:900] cut it off a long bar, so the head said Quiet over a bar that ended in Waiting (HA-28d, case 14 of reading 20261128-2040).
-    The lines above it are cut at a line end where one is close, else mid-line with an ellipsis."""
+    A "Done (date):" line right above it is kept too: the head shows it, and cutting from the end dropped it first (HA-28k). It takes all
+    the room but line 1's (up to n/6), ending at a word with an ellipsis if it must be cut, so the middle lines go first (HA-28l).
+    The lines between are cut at a line end where one is close, else mid-line with an ellipsis. Same cut as core hive status_cut."""
     if len(text) <= n: return text
     head, _, last = text.rstrip().rpartition("\n")
     last = last[:n // 2]
-    room = n - len(last) - 2
+    keep, (above, _, prev) = "", head.rpartition("\n")
+    if above and BAR_DONE_RE.match(prev.strip()):
+        first = above.split("\n", 1)[0][:n // 6]                       # line 1 (what it is about) still fits beside it
+        cap = max(n // 3, n - len(last) - len(first) - 3)               # the Done line goes before the middle lines (HA-28l)
+        keep = prev if len(prev) <= cap else prev[:cap - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+        head = above
+    room = n - len(last) - 2 - (len(keep) + 1 if keep else 0)
     if not head or room <= 0: return text[:n]
     cut = head[:room]
     if len(head) > room:
         i = cut.rfind("\n")
         cut = cut[:i] if i > room // 2 else cut.rstrip() + "…"
-    return cut + "\n" + last
+    return cut + ("\n" + keep if keep else "") + "\n" + last
 
 def thread_status():
     out = {}
@@ -3376,6 +3403,7 @@ GET_CAP["/api/tip"] = "read"
 POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
+GET_CAP["/api/recap"] = "read"
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
 
 _DOCS = []
@@ -8622,6 +8650,9 @@ def serve(port):
                 self.send(json.dumps(inbox_view()).encode(), J)
             elif u.path == "/api/tip":
                 self.send(json.dumps(tip_now()).encode(), J)
+            elif u.path == "/api/recap":
+                d = q.get("days", ["7"])[0]
+                self.send(json.dumps(recap(int(d) if d.isdigit() else 7), default=str).encode(), J)
             elif u.path == "/api/away-banner":
                 self.send(json.dumps(away_now()).encode(), J)
             elif u.path == "/api/checklist":

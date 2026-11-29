@@ -284,7 +284,7 @@ export default {
 
   // Settings › Work tiers
   "what may start new work, and until when": "新しい作業を始められるものと、その期限",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "ティアを一時停止すると、新しい作業は始まらず、実行中の作業は最後まで続きます。行にチェックを付けるか、ドラッグして移動します。",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "ティアを一時停止すると、新しい作業は始まらず、実行中の作業には停止を求めます。行にチェックを付けるか、ドラッグして移動します。",
   "Runs until your accounts reach their own limits.": "アカウント自体の上限に達するまで動きます。",
   "Stop point, name and more": "停止位置、名前など",
   "Make default": "既定にする",
@@ -613,7 +613,7 @@ export default {
     [/^Tier for (.+)$/, "$1のティア"],
     [/^Removing (.+)$/, "$1を削除中"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1もこのアカウントで動いており、ここで一時停止しても$1は止まりません。"],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "$1を一時停止: 新しい作業は始まらず、実行中のものは最後まで続きます"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "$1を一時停止: 新しい作業は始まらず、実行中のものには停止を求めます"],
     [/^Pause (.+)$/, "$1を一時停止"],
     [/^Stop point for (.+)$/, "$1の停止位置"],
     [/^Name of (.+)$/, "$1の名前"],

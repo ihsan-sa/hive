@@ -4226,6 +4226,8 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ink-s[data-tool=hl]{mix-blend-mode:screen}}
 [data-theme=dark] .ink-s[data-tool=hl]{mix-blend-mode:screen}
 .ink-s[data-pending]{opacity:.92}
+.ink-hover{fill:currentColor;opacity:.45;pointer-events:none}
+.ink-hover[data-t=eraser]{fill:none;stroke:var(--ink-3);stroke-width:1.2;opacity:1}
 .ink-ag{color:var(--ag,var(--ag-1))}
 .ink-ag path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .ink-ag path+path{stroke-width:1.1;opacity:.45}
@@ -4278,7 +4280,7 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 .ink-who button[aria-pressed=false]::before{background:none;box-shadow:inset 0 0 0 1.5px var(--c,var(--pen-ink))}
 @container (max-width:480px){.ink-sheet-h .ink-who{display:none}.ink-invite{font-size:18px}}
 
-/* 2. ink over the chat: one layer over the messages' scroll box, like .sc-layer. It never takes the pointer: with the pen on,
+/* 2. ink over the chat: one layer over the messages' scroll box. It never takes the pointer: with the pen on,
    drawing listens on the document, so with it off reading, selecting and scrolling are exactly as before. */
 .ink-over{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:3}
 .ink-over:empty{display:none}

@@ -432,7 +432,7 @@ export default {
     [/^Tier for (.+)$/, "Niveau de $1"],
     [/^Removing (.+)$/, "Suppression de $1"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 tourne aussi sur ce compte, et le mettre en pause ici n'arrête pas $1."],
-    [/^Pause (.+): nothing new in it starts; what is running finishes$/, "Mettre $1 en pause : rien de nouveau n'y démarre ; ce qui tourne se termine"],
+    [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "Mettre $1 en pause : rien de nouveau n'y démarre ; ce qui tourne est invité à s'arrêter"],
     [/^Pause (.+)$/, "Mettre $1 en pause"],
     [/^Stop point for (.+)$/, "Point d'arrêt de $1"],
     [/^Name of (.+)$/, "Nom de $1"],

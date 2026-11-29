@@ -7,7 +7,7 @@
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot } from "../ui/looka.js";
-import { h, morph, tr, replaceKeep } from "../core/dom.js";
+import { h, s as svg, morph, tr, replaceKeep } from "../core/dom.js";
 import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
@@ -63,7 +63,9 @@ const setSide = (box, w) => { sideW = Math.round(Math.min(SIDE_MAX, sideRoom(box
 // so the title keeps its room (round 16: it was cut to one letter). #main is the CSS container, so a container query can't see the column;
 // a container on the head would pull in every phone rule written for #main. The render carries the mark, since morph() drops attributes it didn't set.
 let headTight = false, headSeen = null;
-const headRO = typeof ResizeObserver === "function" ? new ResizeObserver(es => { for (const e of es) { headTight = e.contentRect.width < 600; e.target.toggleAttribute("data-tight", headTight); } }) : null;
+// Look A floats the head over the messages, which run up under it (k3342, as in the Claude app): --cm-head-h pads their top and flash() clears it.
+let headH = 0;
+const headRO = typeof ResizeObserver === "function" ? new ResizeObserver(es => { for (const e of es) { headTight = e.contentRect.width < 600; e.target.toggleAttribute("data-tight", headTight); headH = e.target.offsetHeight; document.documentElement.style.setProperty("--cm-head-h", headH + "px"); } }) : null;
 const watchHead = () => { const n = document.querySelector(".cm-head"); if (headRO && n && n !== headSeen) { if (headSeen) headRO.unobserve(headSeen); headRO.observe(headSeen = n); } };
 // Hide the whole list so the conversation and the side panel get the full width (the person, 111412344c7d). Kept on this device; desktop only
 // (the phone's list is its own page). Ctrl+\ or the head's first button toggles it; the New cell in the bar then drops its rail width.
@@ -401,7 +403,7 @@ function setJump() {
 }
 function flash(box, el) {
   // a short message sits a third down; a tall one starts near the top so it reads from its first line
-  box.scrollTop = Math.max(0, el.offsetTop - (el.offsetHeight > box.clientHeight * 0.6 ? 24 : box.clientHeight / 3));
+  box.scrollTop = Math.max(0, el.offsetTop - (el.offsetHeight > box.clientHeight * 0.6 ? 24 + (lookA() ? headH : 0) : box.clientHeight / 3));
   L.stuck = atEnd(box);
   el.setAttribute("data-flash", ""); el.setAttribute("data-hl", ""); setTimeout(() => el.removeAttribute("data-flash"), 1800); setTimeout(() => el.removeAttribute("data-hl"), 2400);
 }
@@ -1300,7 +1302,7 @@ function titleMenu(c, n, d, off, ctx) {
     full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); } }) : null);
   // Pause / Resume (ad748): through the work tiers, which the starter obeys; the dialog says what it does.
   const pz = full && can("tier") ? pauseOf("thread", th, focusOf(th)) : null;
-  const pause = pz ? act(pz.held ? "Resume" : "Pause…", pz.held ? "play" : "pause", () => askPause("thread", th, focusOf(th), ctx.update), pz.held ? "Let agents start on it again" : "Nothing new starts on it until you resume it; an agent already at work carries on until it stops") : null;
+  const pause = pz ? act(pz.held ? "Resume" : "Pause…", pz.held ? "play" : "pause", () => askPause("thread", th, focusOf(th), ctx.update), pz.held ? "Let agents start on it again" : "Nothing new starts on it until you resume it; an agent at work is asked to save and stop") : null;
   const where = part(...more,
     pause,
     prio,
@@ -1525,16 +1527,17 @@ export function finishWords(t) {
  *  the newest done one. A later side ask's answer ("the answer to your warden question", a quiz workbook) read as what the conversation finished (ad748,
  *  2026-11-25); an own ask done days before would put an old answer under a new date (a54ea's review). A slug-named thread's first post is its own ask. */
 const ownAsk = b => { const d = S.threads.get(b.thread); return b.post === b.thread || !!(d && d.posts.length && b.post === d.posts[0].id); };
-const closer = (a, done) => done.find(b => b.thread === a.thread && ownAsk(b) && b.done_at && Date.parse(b.done_at) > SEEN_BEFORE) || a;
+const closer = (a, done, since = SEEN_BEFORE) => done.find(b => b.thread === a.thread && ownAsk(b) && b.done_at && Date.parse(b.done_at) > since) || a;
 /** Another ask still open in a finished thread: say whose move it is. "Still open" alone read as a wait on the person (reading 20261113-1736: three of four readers of an all-answered copy listed two such threads as waiting). */
 const moreAsk = a => { const o = (FIN.asks || []).filter(b => b.thread === a.thread && b.id !== a.id); return o.some(b => b.status === "person") ? "person" : o.some(b => b.status === "open" || b.status === "owned") ? "hive" : null; };
-function finishedItems() {
+/** since and asks default to the last visit and /api/progress's asks; look A's 7- and 30-day views pass their window and /api/recap's closed asks. */
+function finishedItems(since = SEEN_BEFORE, asks = FIN.asks) {
   const out = [], seenTh = new Set(), waits = new Set(waitingOn().map(w => w.th)), live = th => !waits.has(th) && S.threads.has(th) && !isSystemThread(S.threads.get(th)) && !btwParent(th);
-  const done = (FIN.asks || []).filter(a => a.status === "done");
-  for (const a of done.filter(a => a.done_at && Date.parse(a.done_at) > SEEN_BEFORE && live(a.thread)).sort((a, b) => (a.done_at < b.done_at ? 1 : -1))) {
-    if (seenTh.has(a.thread)) continue; seenTh.add(a.thread); out.push({ th: a.thread, t: Date.parse(a.done_at), what: outcome(closer(a, done).evidence) || outcome(a.evidence), more: moreAsk(a) });
+  const done = (asks || []).filter(a => a.status === "done");
+  for (const a of done.filter(a => a.done_at && Date.parse(a.done_at) > since && live(a.thread)).sort((a, b) => (a.done_at < b.done_at ? 1 : -1))) {
+    if (seenTh.has(a.thread)) continue; seenTh.add(a.thread); out.push({ th: a.thread, t: Date.parse(a.done_at), what: outcome(closer(a, done, since).evidence) || outcome(a.evidence), more: moreAsk(a) });
   }
-  const rest = [...S.threads.values()].filter(d => !seenTh.has(d.name) && live(d.name) && d.last > SEEN_BEFORE && startedByPerson(d.name) && /(^|\n)Done:/.test(String((S.threadStatus && S.threadStatus[d.name] || {}).text || "").trim().split("\n").pop() || "") && !waitingOn().some(w => w.th === d.name))
+  const rest = [...S.threads.values()].filter(d => !seenTh.has(d.name) && live(d.name) && d.last > since && startedByPerson(d.name) && /(^|\n)Done:/.test(String((S.threadStatus && S.threadStatus[d.name] || {}).text || "").trim().split("\n").pop() || "") && !waitingOn().some(w => w.th === d.name))
     .sort((a, b) => b.last - a.last);
   for (const d of rest) out.push({ th: d.name, t: d.last, what: "" });
   return out;
@@ -1557,13 +1560,58 @@ function awayLine() {
       w ? (w === 1 ? "One question is waiting for you, above." : `${w} questions are waiting for you, above.`) : "Nothing is waiting for you."),
     button("Got it", () => { AWAY.shut = true; apiPost("/api/away-dismiss", {}).catch(() => {}); poll(); }, { size: "s", cls: "cm-tip-x" }));
 }
+const finRow = x => h("li", { class: "cm-fin-r", "data-key": "fin:" + x.th }, h("a", { href: threadHref(x.th) }, threadTitle(x.th).replace(/\s*\((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\)/g, "")), x.what ? h("span", { class: "cm-old-q" }, " \u2014 ", x.what) : null, h("span", { class: "meta" }, " \u00b7 ", when(x.t)), x.more ? h("span", { class: "meta cm-fin-more" }, x.more === "person" ? " \u00b7 another ask here waits on you" : " \u00b7 the Hive is still on another ask here") : null);
 function homeFinished() {
   const it = finishedItems(); if (!it.length) return null;
-  const row = x => h("li", { class: "cm-fin-r", "data-key": "fin:" + x.th }, h("a", { href: threadHref(x.th) }, threadTitle(x.th).replace(/\s*\((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\)/g, "")), x.what ? h("span", { class: "cm-old-q" }, " \u2014 ", x.what) : null, h("span", { class: "meta" }, " \u00b7 ", when(x.t)), x.more ? h("span", { class: "meta cm-fin-more" }, x.more === "person" ? " \u00b7 another ask here waits on you" : " \u00b7 the Hive is still on another ask here") : null);
+  const row = finRow;
   return h("section", { class: "cm-older cm-fin", "data-key": "fin", "aria-label": "Finished since your last visit" },
     h("details", { class: "cm-older-d", open: FIN.open ? "" : null, ontoggle: (e, d) => { if (e.target === d) FIN.open = d.open; } },
       h("summary", null, h("b", null, "Finished since your last visit"), h("span", { class: "meta" }, ` \u00b7 ${plural(it.length, "conversation")}`)),
       h("ul", { class: "cm-old-l" }, it.slice(0, 80).map(row), it.length > 80 ? h("li", { class: "meta" }, `${it.length - 80} older ones not listed`) : null)));
+}
+/**
+ * Look A's look back (k3341: "the big picture over days or weeks or since my last interaction"): since the last visit, 7 days or 30 days. A count line,
+ * a bar a day for the longer windows, and the finished conversations by focus, the busiest first, three each with the rest one click away.
+ * The longer windows read /api/recap, the ledger's closed asks (/api/progress keeps two days of them). The window is kept per browser.
+ */
+const RECAP = { win: (() => { try { return localStorage.getItem("h2.recapWin") || "visit"; } catch { return "visit"; } })(), v: {}, at: {}, all: new Set() };
+function loadRecap(days) {
+  if (now() - (RECAP.at[days] || 0) < 5 * MIN) return; RECAP.at[days] = now();
+  jget(`/api/recap?days=${days}`).then(v => { RECAP.v[days] = v; poll(); }).catch(() => { RECAP.at[days] = 0; });
+}
+/** One bar per local day, today last; a day with nothing gets a hairline so the run of days still reads. */
+function dayBars(items, days) {
+  const t0 = new Date(), list = [];
+  for (let k = days - 1; k >= 0; k--) list.push(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() - k));
+  const key = d => d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(), at = new Map(list.map((d, i) => [key(d), i])), n = list.map(() => 0);
+  for (const x of items) { const i = at.get(key(new Date(x.t))); if (i != null) n[i]++; }
+  const top = Math.max(1, ...n), W = days > 10 ? 6 : 3, G = days > 10 ? 3 : 9, H = 28, tall = k => k ? Math.max(3, k / top * H) : 1;
+  return h("figure", { class: "cm-rc-bars", "data-key": "rc-bars" },
+    svg("svg", { viewBox: `0 0 ${days * (W + G) - G} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `Finished per day: ${n.join(", ")}` },
+      n.map((k, i) => svg("rect", { x: i * (W + G), y: H - tall(k), width: W, height: tall(k), rx: 1, "data-zero": k ? null : "" }, svg("title", null, `${dayName(list[i])}: ${k}`)))),
+    h("figcaption", { class: "meta" }, h("span", null, dayName(list[0])), h("span", null, `${top} on the busiest day`), h("span", null, "today")));
+}
+function homeRecap() {
+  const win = RECAP.win, days = win === "visit" ? 0 : Number(win);
+  if (days) loadRecap(days);
+  const data = days ? RECAP.v[days] : null, asks = days ? data && data.done.map(a => ({ ...a, status: "done" })) : FIN.asks;
+  const it = asks ? finishedItems(days ? now() - days * DAY : SEEN_BEFORE, asks) : null;
+  const groups = new Map();
+  for (const x of it || []) { const f = focusOf(x.th); if (!groups.has(f)) groups.set(f, []); groups.get(f).push(x); }
+  const order = [...groups].sort((a, b) => ((a[0] == null) - (b[0] == null)) || (b[1].length - a[1].length));   // Other last: it is the rest, not a focus
+  const sum = !it ? "Loading…" : !it.length ? (days ? `Nothing finished in the last ${days} days.` : "Nothing finished since your last visit.")
+    : [`${plural(it.length, "conversation")} finished`, order.length > 1 ? `${plural(order.length, "focus", "focuses")}` : null].filter(Boolean).join(" in ");
+  const grp = ([f, xs]) => { const k = String(f), all = RECAP.all.has(k), shown = all ? xs.slice(0, 80) : xs.slice(0, 3);
+    return h("section", { class: "cm-rc-g", "data-key": "rc:" + k },
+      h("h3", null, focusName(f), h("span", { class: "meta" }, ` · ${xs.length}`)),
+      h("ul", { class: "cm-old-l" }, shown.map(finRow)),
+      xs.length > 3 ? button(all ? "Show fewer" : `Show all ${xs.length}`, () => { all ? RECAP.all.delete(k) : RECAP.all.add(k); poll(); }, { kind: "quiet", size: "s", cls: "cm-rc-more" }) : null); };
+  return h("section", { class: "cm-rc", "data-key": "recap", "aria-label": "Finished" },
+    h("div", { class: "cm-rc-h" }, h("h2", null, "Finished"),
+      seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} poll(); }, { label: "How far back" })),
+    h("p", { class: "cm-rc-sum meta" }, sum),
+    days && it && it.length ? dayBars(it, days) : null,
+    order.map(grp));
 }
 /**
  * A conversation's row outside the lists here (a focus card, the focus page): the mark and the word the conversation list and the top of the chat say
@@ -1982,7 +2030,7 @@ function homePane(ctx) {
     digest && settled ? homeGoals() : null,
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
-    digest && settled ? homeFinished() : null,
+    digest && settled ? (lookA() ? homeRecap() : homeFinished()) : null,
     digest ? fociGrid(ctx, settled) : null,
     digest ? homeMoved() : null,
     phoneList());

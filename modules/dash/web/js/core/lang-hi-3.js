@@ -272,7 +272,7 @@ export default {
   "It stays paused until you press Resume here.": "यहाँ फिर से शुरू दबाने तक यह रुका रहेगा।",
   "Last 24 hours: nothing yet": "पिछले 24 घंटे: अभी कुछ नहीं",
   "Let agents start on it again": "एजेंटों को इस पर फिर शुरू करने दें",
-  "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.": "कुछ नया शुरू नहीं होता। जो एजेंट पहले से काम पर है, वह रुकने तक चलता रहता है। आपका लिखा संदेश अब भी एक शुरू करता है।",
+  "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.": "कुछ नया शुरू नहीं होता। काम पर लगे एजेंट से सहेजकर रुकने को कहा जाता है, और 90 सेकंड बाद भी चलता रहे तो उसे रोक दिया जाता है। आपका लिखा संदेश अब भी एक शुरू करता है।",
   "Sending": "भेजा जा रहा है",
   "Sends": "भेजता है",
   "To see or change every pause, open Settings, Work tiers.": "सभी विराम देखने या बदलने के लिए सेटिंग्स, काम के स्तर खोलें।",

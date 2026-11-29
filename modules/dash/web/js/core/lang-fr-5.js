@@ -11,7 +11,7 @@ export default {
   "New chats are given what you told other chats, like \"I'm vegetarian\". A chat says \"Saved to memory\" when it keeps something.": "Les nouvelles conversations reçoivent ce que tu as dit aux autres, comme « Je suis végétarien ». Une conversation indique « Enregistré en mémoire » quand elle retient quelque chose.",
   "Nothing yet. Tell a chat \"remember that…\" and it shows here.": "Rien pour l'instant. Dis à une conversation « souviens-toi que… » et cela s'affiche ici.",
   "Use memory in new chats": "Utiliser la mémoire dans les nouvelles conversations",
-  "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it.": "Mettez un niveau en pause et rien de nouveau n'y démarre ; le travail en cours se termine. Cochez des lignes ou faites-en glisser une pour la déplacer.",
+  "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Mettez un niveau en pause et rien de nouveau n'y démarre ; le travail en cours est invité à s'arrêter. Cochez des lignes ou faites-en glisser une pour la déplacer.",
   "Nothing is in this tier. Drag something here, or move it from its own tier.": "Ce palier est vide. Glisse quelque chose ici, ou déplace-le depuis son propre palier.",
   "Off: live dots, Map rings and loading shimmer move.": "Désactivé : les points en direct, les anneaux de la Carte et le scintillement de chargement bougent.",
   "One-key shortcuts": "Raccourcis à une touche",

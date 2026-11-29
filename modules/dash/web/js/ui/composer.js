@@ -20,7 +20,7 @@ import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { run as eggRun } from "../core/easter.js";
-import { wordBoxButton, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
+import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
 import { rootBox, boxOrigin } from "./rootbox.js";
 import { delivery } from "./message.js";   // circular, used only at render time
@@ -1042,7 +1042,7 @@ function effortPick(d, r, th) {
   const note = other ? "Effort applies to Claude runs only" : live ? (now ? `${Said(th, who)} is at ${now} effort for this run` : `${Said(th, who)} keeps its effort for this run`) : known ? (held ? `${Said(th, who)} wakes at ${held} effort` : `${Said(th, who)} wakes at Claude's default effort`) : "How hard a new agent thinks";
   const pick = v => { d.effort = v; keep(d); CP.menu = false; refresh(); };
   return h("div", { class: "pop cp-mpop cp-epop", "data-key": "effort" },
-    h("button", { type: "button", class: "dd cp-model cp-effort", disabled: other, "data-picked": cur ? "" : null, "data-value": cur, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Effort: " + (other ? "Claude only" : shown ? (EFFORTS.find(([v]) => v === shown) || [, shown])[1] : "Default"), title: note + (other ? "" : ". Pick one to change it."), onclick: (e, b) => { const r = (b || e.target.closest(".cp-effort")).getBoundingClientRect(); CP.mdown = innerHeight - r.bottom > r.top; toggle("effort")(); } },
+    h("button", { type: "button", class: "dd cp-model cp-effort", disabled: other, "data-picked": cur ? "" : null, "data-shown": shown ? "" : null, "data-value": cur, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Effort: " + (other ? "Claude only" : shown ? (EFFORTS.find(([v]) => v === shown) || [, shown])[1] : "Default"), title: note + (other ? "" : ". Pick one to change it."), onclick: (e, b) => { const r = (b || e.target.closest(".cp-effort")).getBoundingClientRect(); CP.mdown = innerHeight - r.bottom > r.top; toggle("effort")(); } },
       // Label and value like the Model and Focus pills beside it, so "Effort" alone never reads as a missing value (round 16)
       h("span", { class: "cp-lab", "aria-hidden": "true" }, "Effort"), h("span", { class: "cp-ev" }, other ? "Claude only" : shown ? (EFFORTS.find(([v]) => v === shown) || [, shown])[1] : "Default"), other ? null : icon("chevron")),
     open ? h("div", { class: "menu cp-mmenu", role: "listbox", "aria-label": "Effort", "data-side": CP.mdown ? "bottom-end" : "top-end", "data-w": "wide", "data-key": "em" },
@@ -1086,7 +1086,7 @@ function secretClick(th) {
 const secretsOn = () => can("secrets") || SB.lost || !!(S.app && S.app.secrets_on && S.app.mode === "expired");
 
 /** +: files, a voice memo, a secret, a call; at home, Name it…; on a phone, Text size (Aa is hidden there). */
-function addPop(th, d) {
+function addPop(th, d, update) {
   const open = CP.menu === "add", then = f => (e, b) => { const cp = b.closest(".cp"); CP.menu = false; refresh(); f(cp); };
   // Off items say why (everyday E18f): the browser lends a microphone only to https or localhost, and voice may still be building or not on this install.
   const mic = !!(window.isSecureContext && navigator.mediaDevices), voice = !!(S.app && S.app.voice) && mic, call = phoneReady() && !inCall(), dict = phoneReady() && mic;
@@ -1101,7 +1101,12 @@ function addPop(th, d) {
       sideMain(th) || (th && CP.slot.side === th) ? null : menuItem("Voice call", !call && !inCall() ? why(false) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
       !th && !simpleOn() ? [menuSep("sep-n"), menuItem("Name it…", "Otherwise it is called by its first words", then(() => { d.naming = true; refresh(); queueMicrotask(() => document.querySelector(".cp-name")?.focus()); }), { ic: "edit", key: "name" })] : null,
       h("div", { class: "only-phone", "data-key": "ph", role: "presentation" }, menuSep("sep-t"),
-        menuItem("Text size", null, () => { const i = SIZES.findIndex(s => s[0] === readScale()); setRead(SIZES[(i + 1) % SIZES.length][0]); }, { key: "size", right: sizeWord(), title: "Text size in conversations; press again for the next size" }))) : null);
+        menuItem("Text size", null, () => { const i = SIZES.findIndex(s => s[0] === readScale()); setRead(SIZES[(i + 1) % SIZES.length][0]); }, { key: "size", right: sizeWord(), title: "Text size in conversations; press again for the next size" })),
+      // look A: the bar keeps only + and the microphone; Aa, the secret lock and the approval shield live here (k3340)
+      h("div", { class: "only-a", "data-key": "la", role: "presentation" }, menuSep("sep-a"),
+        menuItem("Text size", null, () => { const i = SIZES.findIndex(s => s[0] === readScale()); setRead(SIZES[(i + 1) % SIZES.length][0]); }, { key: "size-a", right: sizeWord(), title: "Text size in conversations; press again for the next size" }),
+        simpleOn() ? null : menuItem("Formatting bar", "Bold, code, links, lists", () => { fmtToggle(); refresh(); }, { role: "menuitemcheckbox", key: "fmt-a", sel: fmtOpen() }),
+        update && wordBoxOn() ? menuItem("Approval box", "Text starting yes: there counts as your word", then(() => wordBoxToggle(update)), { ic: "shield", key: "wb-a", sel: wordBoxIsOpen() }) : null)) : null);
 }
 /** Aa: text size in conversations, and the formatting bar. */
 function aaPop(th) {
@@ -1268,7 +1273,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
         onpaste: e => { const fs = e.clipboardData && [...e.clipboardData.files]; if (fs && fs.length) { e.preventDefault(); addFiles(th, fs); } } })),
       h("div", { class: "cp-bar", "data-key": "bar" },
         h("input", { type: "file", multiple: true, hidden: true, class: "cp-pick", onchange: e => { addFiles(th, e.target.files); e.target.value = ""; } }),
-        addPop(th, d),
+        addPop(th, d, side ? null : update),
         simpleOn() ? null : aaPop(th),
         secretsOn() ? h("button", { type: "button", class: "btn cp-lock hide-phone", "data-kind": "icon", "data-size": "s", "aria-label": "Send a secret", title: "Send a secret: saved on this computer, only its name is posted", "aria-pressed": String(!!SB.open), onclick: () => secretClick(th) }, icon("lock")) : null,
         recBar(th),

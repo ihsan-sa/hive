@@ -54,6 +54,7 @@ export default ["A helper answers in the side panel. The main conversation and i
 "Side chat messages",
 "Side chats",
 "Side chats: ask about part of this conversation on the side",
+"Text starting yes: there counts as your word",
 "This doesn't say which goal to withdraw. Use Withdraw in the Goals list on the home page.",
 "This is a side chat about",
 "This went as an ordinary message, so it doesn't count yet.",

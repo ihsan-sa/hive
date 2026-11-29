@@ -35,7 +35,7 @@ export function tierState(t) {
   if (/stop point/.test(t.state || "")) return ["atstop", "Stopped: reached its weekly limit"];
   return ["inuse", "Running"];
 }
-const STATE_HINT = { inuse: "new work in this tier can start", paused: "nothing new in this tier starts until the pause ends; running work finishes", atstop: "the week's usage is past this tier's stop point; it runs again when the week resets", killed: "this tier never starts anything" };
+const STATE_HINT = { inuse: "new work in this tier can start", paused: "nothing new in this tier starts until the pause ends; running work is asked to stop", atstop: "the week's usage is past this tier's stop point; it runs again when the week resets", killed: "this tier never starts anything" };
 const stopText = t => String(t.id) === OFF ? "Nothing in it runs." : t.stop == null ? "Runs until your accounts reach their own limits." : `Starts nothing new past ${t.stop}% of the week's usage.`;
 
 /** The tier a focus or thread sits in, as the page shows it: thread placement (exact, else the longest glob), else its focus, else the default. */
@@ -170,7 +170,7 @@ function tierBlock(t, done) {
   const paused = !!t.paused && id !== OFF && k === "paused";
   const pauseMenu = id === OFF ? null : paused
     ? button("Resume", () => change("resume", { tier: id }, done, `${t.name} runs again.`), { size: "s", busy: isBusy("tiers-resume") })
-    : h("select", { class: "input", "aria-label": `Pause ${t.name}`, title: `Pause ${t.name}: nothing new in it starts; what is running finishes`, disabled: isBusy("tiers-pause") || null,
+    : h("select", { class: "input", "aria-label": `Pause ${t.name}`, title: `Pause ${t.name}: nothing new in it starts; what is running is asked to stop`, disabled: isBusy("tiers-pause") || null,
       onchange: e => { const c = PAUSES.find(p => p[0] === e.target.value); if (!c) return; const u = c[2](); change("pause", { tier: id, until: u }, done, `${t.name} is paused ${u ? "until " + whenText(u) : "until you resume it"}.`); } },
       h("option", { value: "", selected: "" }, "Pause…"), PAUSES.map(([v, l]) => h("option", { value: v }, l)));
   const items = ["focus", "thread", "job"].flatMap(kind => (holds[kind] || []).slice().sort((a, b) => (kind === "focus" ? focusName(a).localeCompare(focusName(b)) : a.localeCompare(b))).map(x => itemRow(kind, x, t, done)));
@@ -200,7 +200,7 @@ export function tiersSection(ctx) {
   const done = ctx.update;
   if (T.data && T.sel.size) { const have = new Set(allKeys()); [...T.sel].forEach(k => { if (!have.has(k)) T.sel.delete(k); }); }
   const body = !T.data ? waiting(T.err, "Reading…", "the tiers")
-    : [h("p", { class: "tier-intro" }, "Pause a tier and nothing new in it starts; running work finishes. Tick rows or drag one to move it."),
+    : [h("p", { class: "tier-intro" }, "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it."),
       selBar(done),
       T.say ? h("p", { class: "fmsg", "data-tone": T.say.tone, role: "status" }, T.say.text) : null,
       blocks(...tiers().map(t => tierBlock(t, done)), logBlock()),
@@ -216,9 +216,9 @@ export function tiersSection(ctx) {
 // focus ... say what pausing does"). Built on the work tiers above, so the starter honours it: a held tier starts no new run.
 // A focus that has a tier to itself pauses that tier, so it can lift by itself at a time; anything else moves into the Off tier until resumed,
 // and Resume puts it back where it was (core/tiers.py keeps where it stood on the Off tier; without that, a thread follows its focus again and a focus goes to the default).
-// The words say only what the starter does: a held tier starts no new run. It doesn't stop one already running (no signal is sent), so they
-// don't promise "agents stop" (review a937f, 11250223e6cf).
-export const PAUSE_SAYS = "Nothing new starts. An agent already at work carries on until it stops. A message you write still starts one.";
+// The words say only what core does: a held tier starts no new run, and a run already going is asked at its next step to save and stop
+// (core inbox.pause_note, which also reads a move into Off) and has its turn ended 90 s later if it hasn't (inbox.pause_end, config pause_end).
+export const PAUSE_SAYS = "Nothing new starts. An agent at work is asked to save and stop, and is stopped if still going 90 seconds later. A message you write still starts one.";
 // Where a thing stood before Pause moved it into Off: core/tiers.py keeps it on the Off tier ("was"), so Resume on any device puts it back
 // (a0ad9's review, 112503361aba). This browser's own note is kept only for a core too old to say.
 const WAS_KEY = "hive.pause.was";
@@ -242,6 +242,20 @@ export function pauseOf(kind, id, fid) {
   const by = !held ? null : off ? (own ? me : kind === "thread" && fid && tierOfFocus(fid) === t ? `focus:${fid}` : "elsewhere") : "tier";
   return { t, held, by, own, off, until: !off && t.paused && t.paused.until ? t.paused.until : null, alone: kind === "focus" && own && !others.length && !t.default && !off, others: by === "tier" ? others : [] };
 }
+
+/** The one pause for everything (core/tiers.py pause_all): true while a pause it set still holds. null before the tiers are read. */
+export function allPaused() {
+  if (!T.data) return null;
+  const now = Date.now() / 1e3;
+  return tiers().some(t => t.paused && t.paused.all && (t.paused.until == null || t.paused.until > now));
+}
+const allRun = (op, what, done) => act("tiers-" + op, what, () => post("/api/work-tiers", { op, tier: "all" }), done, what).then(r => { if (r && r.tiers) { T.data = r; T.at = Date.now(); } done && done(); });
+/** Pause every work tier (look A's sidebar Pause). A refusal shows in the dialog, which stays open. */
+export function pauseAll(done) {
+  confirm({ title: "Pause all work?", ok: "Pause", body: [h("p", { class: "pause-says" }, PAUSE_SAYS), h("p", { class: "meta" }, "To pause one focus or conversation instead, use its own menu.")], onOk: () => allRun("pause", "All work is paused until you resume it.", done) });
+}
+/** Lift the pauses pauseAll set; pauses set tier by tier stay. */
+export const resumeAll = done => allRun("resume", "All work runs again.", done).catch(() => done && done());
 
 /** "Paused" or "Paused until Thu 9:00", for a chip beside the name. */
 export const pausedWords = p => p && p.held ? (p.until ? "Paused until " + whenText(p.until) : "Paused") : "";
