@@ -14,6 +14,7 @@ const SELF = {
   "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message.": "에이전트가 의견을 원하며, 그동안 작업은 계속됩니다. 최신순. 각각 해당 메시지에서 열립니다.",
   "Lineage: loading": "계보: 불러오는 중",
   "the graph": "그래프",
+  "Couldn't read the graph. It keeps trying.": "그래프를 읽지 못했습니다. 계속 재시도합니다.",
   "who started whom: threads and the agents working in them": "누가 누구를 시작했는지: 대화와 그 안에서 일하는 에이전트",
 };
 export default SELF;

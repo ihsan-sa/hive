@@ -342,18 +342,28 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
         routes = [("direct", _direct), ("browser", _browser), ("archive", _archive)]
         if host in NEEDS_BROWSER: routes = routes[1:2]
-        if is_redirector(url): routes = [("decoded", _decoded)] + routes   # the browser only when Google's own decoding call fails
+        at, target = url, ""
+        if is_redirector(url):   # the publisher's address first; the browser follows the link itself only when Google's own decoding call fails
+            try: target, why = gnews_target(url)
+            except net.Refused: raise
+            except Exception as e: target, why = "", f"{type(e).__name__}: {e}"
+            if target:   # a publisher that refuses the plain read is tried in the archive (and the browser only for a case with browser_fallback), not by the browser on the Google link: that took 25 s a link in fnwords158-zr's third pass and gave no row (6z12zt)
+                net.check_url(target, resolve=False)
+                at = target
+                routes = [("decoded", _direct)] + ([("browser", _browser)] if allow_browser and getattr(case, "browser_fallback", True) else []) + [("archive", _archive)]
+            else: notes.append(f"decoded: {why}")
         gone = False
         for name, route in routes:
             if name == "browser" and (gone or not allow_browser): continue
             if name == "archive" and not allow_archive: continue
-            try: page, why = route(url)
+            try: page, why = route(at)
             except net.Refused: raise
             except Exception as e: page, why = None, f"{type(e).__name__}: {e}"  # one bad page never ends a long run
             if page:
                 LAST.route = name
+                if at != url: page = dict(page, url=url)   # saved under the link; the publisher's address is its final_url
                 break
-            notes.append(f"{name}: {why}")
+            notes.append(f"{name}: {domain_of(at)}: {why}" if at != url else f"{name}: {why}")
             gone = gone or why in GONE
     except net.Refused as e:
         LAST.route = "refused"
@@ -362,6 +372,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         page = dict(url=url, status="blocked", via="", text="", title="", links=[], people_ld=[], date="", fetched_at=now())
     page["note"] = "; ".join(notes)
     if case and page["status"] == "ok" and is_redirector(url) and not is_redirector(page.get("final_url")): case.save_page(dict(page, url=page["final_url"]))   # a row keeps the publisher's address, and case.page finds the page under it
+    if case and page["status"] == "ok" and at != url and page.get("final_url") != at: case.save_page(dict(page, url=at))   # an archive copy's final_url is the snapshot: the publisher's address finds it too
     return case.save_page(page) if case else page
 
 

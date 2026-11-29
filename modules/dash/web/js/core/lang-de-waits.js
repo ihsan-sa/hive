@@ -14,6 +14,7 @@ const SELF = {
   "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message.": "Agenten hätten gern deine Meinung, und die Arbeit geht derweil weiter. Das Neueste zuerst; jede öffnet sich bei ihrer Nachricht.",
   "Lineage: loading": "Abstammung: wird geladen",
   "the graph": "den Graphen",
+  "Couldn't read the graph. It keeps trying.": "Konnte den Graphen nicht lesen. Es versucht es weiter.",
   "who started whom: threads and the agents working in them": "wer wen gestartet hat: die Unterhaltungen und die Agenten, die darin arbeiten",
 };
 export default SELF;

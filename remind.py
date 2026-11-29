@@ -65,8 +65,12 @@ IF_JOB = re.compile(r"\bgh (run|api)\b.{0,80}\b(runs?|jobs?)\b|\bgh run (view|wa
                     # 19:06-22:40 each set `grep -q '^TOP_' wt/.../rec/st.txt`, `... | grep -q 'ade bench_strength rc='` or `test A -nt B`
                     # and got no hint; 12 of 24 unmatched --if checks 11-14..11-28 were this shape (a12a5, a5e17, a149b, af5d4, a884d)
                     r"|\bgrep -\w*[qc]\w*\b[^;&]{0,80}(\bwt/|hive-tmp/|\$TMPDIR|/rec/|\.(out|log)\b)|\bgrep\b[^;&]{0,60}\brc="
-                    r"|\btest\b[^;&|]{0,120}\s-nt\s|\bpgrep\b|\bgh run list\b", re.I)
-IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\blease\b|\bserialtab\b|\bgh (pr|release)\b|\bping\b", re.I)  # others' posts, a print, a bench
+                    r"|\btest\b[^;&|]{0,120}\s-nt\s|\bpgrep\b|\bgh run list\b"
+                    # R85b: of the 71 distinct agent --if checks on the board 11-14..11-29, 17 still got no hint; 6 of those were the
+                    # agent's own job: its pids (`! kill -0 N`), its PR's CI (`gh pr checks N`, a732a x2), `grep -l` on its logs (a75c0),
+                    # its run's progress file (ae232 11-29) and `ls DIR/*.json` for its outputs (a12a5)
+                    r"|\bkill -0\b|\bgh pr checks\b|\bgrep -\w*l\w*\b[^;&]{0,80}\.(out|log)\b|\bprogress\.(txt|log|json)\b|\bls\b[^;&|]{0,120}/\*\.\w+", re.I)
+IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\blease\b|\bserialtab\b|\bgh (pr (?!checks\b)|release)\b|\bping\b", re.I)  # others' posts, a print, a bench
 
 
 # R90: it keyed on --wait, which is the give-up time, not the job's length: from 16:15 to 01:20 on 2026-11-26 a12a5 set 12 such
@@ -296,7 +300,9 @@ def main(argv):
         it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
         try: mins = (dt.datetime.fromisoformat(it["due"]) - dt.datetime.now(dt.datetime.fromisoformat(it["due"]).tzinfo)).total_seconds() / 60 if a[0] == "at" else None
         except (ValueError, TypeError): mins = None
-        if (h := own_job_hint(it["text"], it["to"], by.lower(), mins) or if_job_hint(cond, it["to"], by.lower(), mins)): print(h, file=sys.stderr)
+        # on stdout, after the id line and naming the id: agents often run `hive remind ... 2>&1 | tail -1` or `2>/dev/null`, which hid it
+        # on stderr (ae232's own-job wait of 2026-11-29 05:36; 14 of 115 --if reminders set 11-26..11-29 did one of the two)
+        if (h := own_job_hint(it["text"], it["to"], by.lower(), mins) or if_job_hint(cond, it["to"], by.lower(), mins)): print(f"{h} (this reminder: {it['id']})", flush=True)
         elif not os.environ.get("HIVE_REMIND_NO_IF") and (h := if_hint(it["text"], cond, by)): print(h, file=sys.stderr)  # the sandbox can't set --if
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None

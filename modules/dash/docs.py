@@ -493,23 +493,36 @@ def cli_check():
 
 
 SRC_EXT = (".tex", ".md", ".html", ".typ", ".rst", ".txt")
-SRC_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "replay", "runs", "fixtures", "home"}   # home: fixture homes
+SRC_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "replay", "runs", "fixtures", "home",   # home: fixture homes
+            "data"}   # data: corpora, not sources (projects/epstein-files/data holds 877k PDFs: the walk went from 1.6 s to 17 s, 2026-11-29)
 
 _SRC_WALK = {}   # root -> (time, [(dir, [source and pdf files])]): one walk of projects/ serves every lookup for a minute
+SRC_WALK_CAP = 100000   # files and folders walked per project before it is left out: a corpus under a new name can't slow the page
+_SRC_BIG = {}   # root -> projects left out for passing SRC_WALK_CAP (source --all names them)
 
 
 def _src_index(root, ttl=60):
-    """(sorted names, {name: [(dir, file, ext)]}) of the source and PDF files under root, skipping SRC_SKIP folders."""
+    """(sorted names, {name: [(dir, file, ext)]}) of the source and PDF files under root, skipping SRC_SKIP folders and any project
+    (a folder right under root) holding more than SRC_WALK_CAP entries: os.walk finishes one project before the next, so each is counted."""
     got = _SRC_WALK.get(str(root))
     if got and time.time() - got[0] < ttl: return got[1]
-    by = {}
+    by, seen, big, rootp = {}, {}, set(), str(root)
     for d, dirs, files in os.walk(root):
+        top = os.path.relpath(d, rootp).split(os.sep)[0]
+        if top in big: dirs[:] = []; continue
         dirs[:] = [x for x in dirs if x not in SRC_SKIP]
+        if top != ".":
+            seen[top] = seen.get(top, 0) + len(files) + len(dirs)
+            if seen[top] > SRC_WALK_CAP: big.add(top); dirs[:] = []; continue
         for f in files:
             fs, ext = os.path.splitext(f)
             if ext in SRC_EXT or ext == ".pdf": by.setdefault(fs, []).append((d, f, ext))
+    if big:
+        by = {k: [e for e in v if os.path.relpath(e[0], rootp).split(os.sep)[0] not in big] for k, v in by.items()}
+        by = {k: v for k, v in by.items() if v}
     idx = (sorted(by), by)
     _SRC_WALK[str(root)] = (time.time(), idx)
+    _SRC_BIG[str(root)] = sorted(big)
     return idx
 
 
@@ -570,6 +583,8 @@ def cli_source_all():
     rows = documents()["docs"]
     miss = [r["id"] for r in rows if not [o for o in find_source(r["id"])[1] if "copy filed" not in o]]
     print(f"{len(rows) - len(miss)} of {len(rows)} documents have a source found")
+    big = _SRC_BIG.get(str(HOME / "projects"))
+    if big: print(f"left out, over {SRC_WALK_CAP} files each (add its corpus folder to SRC_SKIP in docs.py):", " ".join(big))
     if miss: print("none found:", " ".join(miss)); sys.exit(1)
 
 

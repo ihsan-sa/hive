@@ -249,12 +249,23 @@ def limit_cut(run, log, until=None):
     try: t1 = dt.datetime.fromisoformat(run["ended"])
     except (KeyError, TypeError, ValueError): return None
     end = iso(t1 + dt.timedelta(seconds=LIMIT_S))
-    if not any(r.get("event") in ("limited", "died") and r.get("session") == run.get("session") and run["started"] <= r.get("at", "") <= end for r in log): return None
+    # by name too, as in limit_times: a Codex run's `limited` event carries Codex's own thread id, not the run's session (5 cut runs read nothing on 11-27 21:07)
+    if not any(r.get("event") in ("limited", "died") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
+    if not nxt and (h := heir_start(run, log)): return h
     if not nxt and until and (dt.datetime.fromisoformat(until) - t1).total_seconds() < PARK_WAIT_S: return ""
     if not nxt or (nxt.get("woke") or [nxt.get("post")])[0] != run.get("post") or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > PARK_WAIT_S: return None
     return nxt["at"]
+
+def heir_start(run, log):
+    """The start of the agent the starter handed this run's posts to (`heir_of` on its start) within PARK_WAIT_S of the run's end, or None.
+    A Codex session can't resume on a Claude login, so after the Codex limit on 11-27 21:07 the starter gave each cut run's posts to a new
+    agent (aad1e to a8c66, a0efd to abea9, ...), which then carried the ask; graded alone, the 6 cut runs read 5 nothing and 1 partial."""
+    try: t1 = dt.datetime.fromisoformat(run["ended"])
+    except (KeyError, TypeError, ValueError): return None
+    h = next((r for r in log if r.get("event") == "start" and r.get("heir_of") == run.get("name") and r.get("at", "") >= run["ended"]), None)
+    return h["at"] if h and (dt.datetime.fromisoformat(h["at"]) - t1).total_seconds() <= PARK_WAIT_S else None
 
 _STARTS = [None, None]
 def _starts(log):
@@ -425,7 +436,7 @@ def limit_resumed(run, log):
     """The session's next start after this run is on the same post: the starter resumed it, so that run carries this run's ask."""
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
-    return bool(nxt) and (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post")
+    return bool(nxt) and (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post") or not nxt and bool(heir_start(run, log))
 
 def mechanical(run, post, mine):
     if mine: return "not_asked" if contentless(post) else None   # "???" answered with where things stand was graded nothing on 2026-11-04
@@ -618,7 +629,7 @@ def cmd_grade(a):
         post = ask
         g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine)
         if g:
-            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
+            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
                 else "the post asked nothing" if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1
@@ -812,6 +823,17 @@ def closes(m, r, c, posted):
     return any(iso(s0) <= iso(x) <= iso(s1) for x in posted.get((m.get("name"), m.get("thread")), ()))
 
 
+HANDEE = re.compile(r"\b(a[0-9a-f]{4})\b")
+
+def handee_closed(m, done, e0, lim):
+    """A handed-on miss whose why names the agent it went to closes when that agent delivered in the miss's thread in a run live at the
+    hand-off or started within the window (improve-survey 11-29: four watchdog runs handed their alert to a5723, already running on the
+    whole backlog since 18:54 and delivered at 19:22; the sender never had the work, so it read as four open follow-ups)."""
+    to = {x for x in HANDEE.findall(m.get("why") or "") if x != m.get("name")}
+    def ts(x): return dt.datetime.fromisoformat(x.replace("Z", "+00:00"))
+    return bool(to) and any(r.get("name") in to and r.get("thread") == m.get("thread") and ts(r["started"]) <= lim
+                            and ts(r.get("ended") or r["started"]) >= e0 for r in done)
+
 def followups(rows, t0, t1, hours=FOLLOW_H, t=None, board=None):
     """Of the handed-on, promised and long-job misses that started in [t0, t1) and whose `hours` have run out (or that closed sooner),
     the share closed within `hours` by a later delivered run (see closes(); a long-job close in another thread needs `board`).
@@ -825,7 +847,7 @@ def followups(rows, t0, t1, hours=FOLLOW_H, t=None, board=None):
         c = miss_cause(m)
         if c not in FOLLOW or m.get("closer") or not (t0 <= (m.get("started") or "") < t1): continue   # a closer that misses again is the same open work, and the draw never chose it: it closes, it isn't a new miss
         e0 = ts(m.get("ended") or m["started"]); lim = e0 + dt.timedelta(hours=hours)
-        hit = any(e0 <= ts(r["started"]) <= lim and r is not m and closes(m, r, c, posted) for r in done)
+        hit = any(e0 <= ts(r["started"]) <= lim and r is not m and closes(m, r, c, posted) for r in done) or (c == "handed-on" and handee_closed(m, done, e0, lim))
         if hit: closed += 1; judged += 1
         elif t >= lim: judged += 1
     return {"followup_misses": judged, "followup_closed_pct": round(100.0 * closed / judged, 1) if judged else None}
