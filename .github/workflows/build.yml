@@ -78,6 +78,25 @@ jobs:
       - if: runner.os == 'Linux'
         timeout-minutes: 20
         run: sh test/cleandeb.sh dist/Hive-linux-x86_64.rpm fedora:44 fedora:45 fedora:45@pkcon
+      # The files a release takes, kept before the real installs below: three Intel runs in a row (46279314130,
+      # 46279541871, 46283566686) lost all name lookups after test/real.js, and the upload at the end timed out with them.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hive-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          if-no-files-found: warn
+          retention-days: 7
+      # The Intel Mac's network in words, before its real install and after it (that step's twin below).
+      - name: the Intel Mac's network before the Hive
+        if: matrix.os == 'macos-15-intel'
+        continue-on-error: true
+        run: bash test/macnet.sh
       # The same on Windows (its WSL 2) and on the Intel Mac (its VM; Apple silicon runners can't start one). These machines
       # differ from a person's computer, so a stop here is read, not a red build.
       # Which Linux systems the Windows runner already has before the install (the installer makes its own, "Hive").
@@ -89,6 +108,10 @@ jobs:
         timeout-minutes: 75
         env: { HIVE_APP_REAL: "1" }
         run: node test/real.js "${{ matrix.app }}"
+      - name: the Intel Mac's network after the Hive
+        if: matrix.os == 'macos-15-intel'
+        continue-on-error: true
+        run: bash test/macnet.sh
       # The file a Windows person downloads: Hive-Setup.exe with the browser's download mark, installed, opened from its
       # Start menu shortcut (the Hive from the step above, or the setup screen where there is none), then uninstalled.
       # On windows-latest it is also the update a person does: a second Hive-Setup.exe, one patch version on, goes over it,
@@ -193,18 +216,13 @@ jobs:
           file "$RUNNER_TEMP/x64/Hive.app/Contents/MacOS/Hive"
           node test/real.js "$RUNNER_TEMP/x64/Hive.app/Contents/MacOS/Hive" || true
           echo "the Lima the x64 app's install fetched: $(file -b "$HOME/.hive/lima-dist/bin/limactl" 2>&1)"
+      # The screenshots, kept even when a step failed; the files went up before the real installs.
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
-          name: hive-${{ matrix.os }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-            dist/*.deb
-            dist/*.rpm
-            dist/*.AppImage
-            test/shots/*.png
+          name: shots-${{ matrix.os }}
+          path: test/shots/*.png
           if-no-files-found: warn
           retention-days: 7
   # Inside an Apple silicon Mac's VM is arm64 Ubuntu 24.04. get-mac.sh runs the site's install.sh there as root with
