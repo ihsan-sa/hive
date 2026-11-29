@@ -107,6 +107,7 @@ echo "Hive id: ${HIVE}"
     if (impostor === 'down') return req.destroy();
     if (impostor) { res.statusCode = impostor === 'old' ? 404 : 200; return res.end(impostor === 'old' ? 'no' : 'f'.repeat(64)); }
     res.end(require('crypto').createHmac('sha256', 'SECRETKEY').update(`proof:${port}:${req.url.split('n=')[1]}`).digest('hex'));
+  } else if (req.url.startsWith('/login') && holdLogin > 0) { holdLogin--;   // left hanging: no answer, no close
   } else if (req.url.startsWith('/login')) { seen.push(req.url); res.setHeader('content-type', 'text/html'); res.end('<title>Hive web app</title><h1 id="app">The web app</h1><a id="out" href="https://example.com/">out</a><a id="in" href="/thread">in</a><a id="away" href="/away">away</a><a id="dl" href="/file.txt" download>file</a>'); }
   else if (req.url === '/app-version.json' && appVersion === 'MOVED') { siteAsked.push(req.url); res.statusCode = 302; res.setHeader('location', '/v2.json'); res.end(); }
   else if (req.url === '/v2.json') { res.setHeader('content-type', 'application/json'); res.end('{"version":"99.0.0"}'); }
@@ -224,6 +225,7 @@ const remote = http.createServer((req, res) => {
 // A wait for the installer to run: a cold runner under emulation (HIVE_TEST_SLOW=1, Windows on ARM) starts PowerShell slowly, each time.
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
 let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, slowInstall = false, siteOverride = '';
+let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
 const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
@@ -836,6 +838,20 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await new Promise(r => server.listen(port, '127.0.0.1', r));
   await hive(app, undefined, WAIT);
   console.log('ok slow start');
+  await app.close();
+
+  // The first load of the Hive hangs (the Hive answers, but its page never comes): after HIVE_APP_LOAD_MS the app says so in its
+  // log and loads it again in a fresh view, so the window shows the Hive instead of a view that never commits (k3461).
+  holdLogin = 1;
+  const hungAt = fs.readFileSync(path.join(userData, 'app.log'), 'utf8').length;
+  ({ app, page } = await start({ HIVE_APP_LOAD_MS: '4000' }));
+  await hive(app, undefined, WAIT);
+  const hungLog = fs.readFileSync(path.join(userData, 'app.log'), 'utf8').slice(hungAt);
+  assert.strictEqual(holdLogin, 0, 'the first sign-in load was held');
+  assert.match(hungLog, /the Hive took over 4 s to load \(the view shows \w+; the Hive answers\)/);
+  assert.match(hungLog, /loading the Hive \(try 2\)/);
+  assert.ok(!/SECRETKEY/.test(hungLog), 'the key stays out of the log');
+  console.log('ok load retry');
   await app.close();
 
   // The installer fails part way (no network, a download that breaks): the screen says it stopped, shows what the installer said,

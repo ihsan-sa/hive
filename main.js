@@ -371,11 +371,31 @@ async function open() {
   for (const W of all()) { closeView(W, local.id); if (W.chosen === local) openLocal(W); else rail(W); }
 }
 // The local Hive in this window: its sign-in address, or a page of it a link asked for.
-function openLocal(W, at) {
-  const v = viewFor(W, local), u = hiveUrl;
+// A first load that never settles (seen on Windows CI: the view never commits and nothing more happens) is not left hanging:
+// after HIVE_APP_LOAD_MS the app says in its log what it saw and tries again in a fresh view, twice, then shows the screen that
+// says the Hive didn't answer. A log line that never comes means the app itself was stuck (board 111014537970, k3461).
+const LOAD_MS = () => Number(process.env.HIVE_APP_LOAD_MS) || 30000;
+function openLocal(W, at, tries = 0) {
+  const v = viewFor(W, local), u = hiveUrl, wc = v.webContents;
+  const mine = () => alive(W) && W.views.get(local.id) === v && hiveUrl === u;
   display(W);
-  return v.webContents.loadURL(at || u).then(() => { fails = 0; if (W.chosen === local && W.views.get(local.id) === v) display(W); },
-    () => { if (W.views.get(local.id) !== v || hiveUrl !== u) return; hiveUrl = null; showSetup('nostart', sorry); });
+  log('loading the Hive' + (tries ? ' (try ' + (tries + 1) + ')' : ''));
+  let done = false;
+  const late = setTimeout(async () => {
+    if (done || !mine()) return;
+    const shown = wc.isDestroyed() ? 'gone' : wc.getURL() ? 'a page' : 'nothing';
+    const up = await answers(u, 4000);
+    if (done || !mine()) return;
+    log('the Hive took over ' + LOAD_MS() / 1000 + ' s to load (the view shows ' + shown + '; the Hive ' + (up ? 'answers' : "doesn't answer") + ')');
+    if (tries < 2 && up) {
+      closeView(W, local.id);
+      try { sessionFor(local).closeAllConnections().catch(() => { }); } catch { }
+      return void openLocal(W, at, tries + 1).catch(() => { });
+    }
+    hiveUrl = null; showSetup('nostart', sorry);
+  }, LOAD_MS());
+  return wc.loadURL(at || u).then(() => { done = true; clearTimeout(late); fails = 0; if (W.chosen === local && W.views.get(local.id) === v) display(W); },
+    () => { done = true; clearTimeout(late); if (!mine()) return; hiveUrl = null; showSetup('nostart', sorry); });
 }
 
 // While the Hive is showing, ask again now and then: if another program has taken its port (the Hive restarted under the window),

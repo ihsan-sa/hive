@@ -116,7 +116,7 @@ const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[
 async function openFromStart(start, shot) {
   const app = await within(`${shot}: starting ${start.Target}`, _electron.launch({ executablePath: start.Target, args: start.Args ? start.Args.split(/\s+/) : [], env: { ...process.env, HIVE_APP_TEST: '1' } }), 120);
   const page = await ownPage(app);
-  const where = () => within(`${shot}: asking the app what its window shows`, app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => (w.contentView.children.at(-1)?.webContents ?? w.webContents).getURL().split('#')[0])[0] || ''), 20).catch(() => '');
+  const where = () => within(`${shot}: asking the app what its window shows`, app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => (w.contentView.children.at(-1)?.webContents ?? w.webContents).getURL().split('#')[0])[0] || ''), 20).catch(e => `(the app's main process didn't answer: ${String(e && e.message || e).slice(0, 120)})`);
   const title = () => within(`${shot}: reading the setup page's title`, page.evaluate(() => document.querySelector('#title')?.textContent || ''), 20).catch(() => '');
   const end = Date.now() + 4 * 60000; let at = '', t = '';
   for (;;) {
