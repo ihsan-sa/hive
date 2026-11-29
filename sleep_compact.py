@@ -21,6 +21,9 @@ Each tick (a 2-minute user timer; `tick` does nothing unless ~/.hive/sleep_compa
   Usage: `/compact`'s json usage is zero (L175a); the session's cost-state record holds the session's running totals (kept across resumes), so
   each step's usage is the last record after it minus the last one before it, per model and field, priced by modules/cost (thinking is already
   inside output) in Opus 5.5 cache-read units ($0.20/M).
+  skip_stop (L176d, off unless the flag lists it): a treated sleep whose agent's last post before its last call (the post's reason, or else its
+  last non-empty line) begins with a listed stop word, e.g. "skip_stop": ["Done"], is logged as skipped ("stop Done"), not compacted. L176b: a
+  sleep after Done: resumed 13-15% of the time, after Waiting:/Next: 61-73%, and a compaction pays only on a resume.
   Control: logged once per sleep, not compacted. A treated row skipped as "woke while locking" stays in the treated arm (intent to treat).
   Gate: once 10 compactions are logged, a median warm share (cache read / all input, compaction step) under 0.6, or a median cost (warm-up plus
   compaction) over 0.6 M units, renames the flag to sleep_compact.json.gated and the trial stops.
@@ -148,6 +151,34 @@ def candidates(any_idle=False):
         row["spec"] = bool(sid) and (DIR / "spec" / f"{sid}.json").exists()
         if any_idle or not row["why"] or row["why"].startswith("outside ") and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)
     return rows
+
+BOARD, STOP = HOME / "board.jsonl", re.compile(r"^\**(Done|Waiting|Next|Blocked|Needs the person|Told to stop)\b", re.I)
+def stop_line(post):
+    """The stop word a post ends on (hive-meta L176b's rule: its reason, or else its last non-empty line), capitalised as in STOP, or None."""
+    lines = [l.strip() for l in str(post.get("reason") or post.get("text") or "").splitlines() if l.strip()]
+    m = STOP.match(lines[0] if post.get("reason") and lines else lines[-1] if lines else "")
+    return next(w for w in ("Done", "Waiting", "Next", "Blocked", "Needs the person", "Told to stop") if w.lower() == m.group(1).lower()) if m else None
+
+def stop_word(name, before, chunk=1 << 20, limit=64 << 20):
+    """The stop word of NAME's last board post at or before BEFORE (+2 min: the post goes out just before the run's last call ends); None when
+    it has none, or no post of it lies in the board's last LIMIT bytes. Reads the board backwards, so a 55 MB board costs a chunk or two."""
+    try: f = BOARD.open("rb")
+    except OSError: return None
+    with f:
+        end = f.seek(0, 2); pos, tail = end, b""
+        while pos > 0 and end - pos < limit:
+            new = max(0, pos - chunk); f.seek(new); buf = f.read(pos - new) + tail; pos = new
+            lines = buf.split(b"\n"); tail = lines.pop(0) if pos > 0 else b""  # the first piece may be a cut line: carried into the next read
+            for l in reversed(lines):
+                if name.encode() not in l: continue
+                try: e = json.loads(l)
+                except ValueError: continue
+                if e.get("from") != name: continue
+                try:
+                    if T(e["at"]) > before + 120: continue
+                except (KeyError, ValueError): continue
+                return stop_line(e)
+    return None
 
 def log(**k):
     DIR.mkdir(parents=True, exist_ok=True)
@@ -301,6 +332,8 @@ def tick():
         if row["why"]: continue
         on = arm(t["name"], row["session"], t.get("share", 0.5))
         if not on: log(trial=t["name"], name=row["name"], session=row["session"], arm=False, did="control", idle_min=round(row["idle"], 1), ctx=row["ctx"]); continue
+        w = stop_word(row["name"], row["last"]) if t.get("skip_stop") else None
+        if w and w in t["skip_stop"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"stop {w}"); continue
         if not row["spec"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why="no launch spec"); continue
         compact(row, t)
 
@@ -310,8 +343,9 @@ def dry(any_idle):
     rows = candidates(any_idle)
     for r in sorted(rows, key=lambda r: r.get("idle", 0)):
         a = arm(name, r["session"], share) if r["session"] else None
-        what = r["why"] or ("WOULD COMPACT" if a and r["spec"] else "would compact, but no launch spec yet" if a else "control (logged, not compacted)")
-        print(f"  {r['name']:8} {str(r['session'])[:8]}  idle {r.get('idle', 0):5.1f} min  ctx {r.get('ctx', 0) / 1e3:5.1f} k  {str(r['model']):7} arm {'on ' if a else 'off'}  {what}")
+        w = stop_word(r["name"], r["last"]) if r.get("last") else None; skip = (t or {}).get("skip_stop") or []
+        what = r["why"] or (f"skipped: stop {w}" if a and w in skip else "WOULD COMPACT" if a and r["spec"] else "would compact, but no launch spec yet" if a else "control (logged, not compacted)")
+        print(f"  {r['name']:8} {str(r['session'])[:8]}  idle {r.get('idle', 0):5.1f} min  ctx {r.get('ctx', 0) / 1e3:5.1f} k  {str(r['model']):7} arm {'on ' if a else 'off'}  stop {str(w):8} {what}")
     print(f"{len(rows)} listed, {sum(1 for r in rows if not r['why'])} eligible now")
 
 if __name__ == "__main__":

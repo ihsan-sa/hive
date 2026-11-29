@@ -1043,7 +1043,7 @@ def signal_kind(signal, source_url=""):
     if m and (menu_like(text) or BREADCRUMB.search(text)): return "menu"  # a menu is the organisation's site linking to a page; a person's signal in Title Case is a headline or a job title about them (Healey's taskforce, Dallas College's grant; review 112215240022)
     return "statement"
 
-LISTED_KINDS = ("publication", "unit", "paraphrase", "narration", "organisation")   # labels the CSV gives a row the hunt took as a statement; signal_kinds still filters on signal_kind
+LISTED_KINDS = ("publication", "story", "unit", "paraphrase", "narration", "organisation")   # labels the CSV gives a row the hunt took as a statement; signal_kinds still filters on signal_kind
 SAID = r"(?:said|says|noted|notes|explained|explains|added|adds|stated|states|told|shared|shares|believes|believe)"
 def ai_outside_quotes(sig, must):
     """True when a signal quotes the person, no quoted span names AI, and the words outside the quotes do: the writer's sentence about them, joined to a quote of theirs on something else. Spaulding's signal joins "Since COVID, people are stepping back and considering work/ life balance," to "She is also taking note of the advancements in AI ..." (fnwords157 review, row 15)."""
@@ -1060,10 +1060,11 @@ def ai_outside_quotes(sig, must):
     return has(" ".join(rest))
 
 def listed_kind(r, must=None):
-    """The kind a row's CSV line shows: signal_kind, narrowed when the hunt took a signal as a statement that isn't the person speaking. `publication` is their own article named by its byline ("... Workforce Development Lens by Ian Roark"); `unit` is the story's line about their office (UNIT_LINE); `paraphrase` is the reporter's words for what they said, with no quotation marks ("... Anahid Petrosian, Ph.D., said for the last two years, STC has invested ..."). All three were labelled statement on CONFIRMED rows in fnwords133-134 (reviews)."""
+    """The kind a row's CSV line shows: signal_kind, narrowed when the hunt took a signal as a statement that isn't the person speaking. `publication` is their own article named by its byline ("... Workforce Development Lens by Ian Roark"); `unit` is the story's line about their office (UNIT_LINE); `story` is the line of an outside story on the term that quotes them by title (STORY_LINE); `paraphrase` is the reporter's words for what they said, with no quotation marks ("... Anahid Petrosian, Ph.D., said for the last two years, STC has invested ..."). All three were labelled statement on CONFIRMED rows in fnwords133-134 (reviews)."""
     k = signal_kind(r.get("signal"), r.get("source_url"))
     sig = str(r.get("signal") or "")
     if k != "statement" or sig.startswith("(") or r.get("signal_near_person") != "yes": return k
+    if STORY_LINE in str(r.get("note") or ""): return "story"
     if UNIT_LINE in str(r.get("note") or ""): return "unit"
     if TEASER_OWN in str(r.get("note") or ""): return "publication"   # a teaser headline of the article they wrote (Dranka, fnwords135 review)
     toks = [t for t in re.findall(r"[^\W\d_][\w'’-]*", people.clean_name(r.get("name") or "")) if len(t) >= 2]
@@ -1647,6 +1648,7 @@ BROAD_MUST = ("innovation", "innovations", "innovative", "technology", "technolo
 ANCHOR_WORDS = re.compile(r"\b(?:research|licens(?:e|es|ing)|commerciali[sz]\w*|tech(?:nology)?[- ]transfer)\b", re.I)   # beside one of these a broad word names a tech-transfer, commercialization, research or licensing unit ("Vice President for Research and Innovation")
 BROAD_ONLY = "the only must word near them is a broad one ({}), and neither it nor their title names a research, licensing, commercialization or tech-transfer unit"
 UNIT_LINE = "their own words on the page don't use the term; the signal is the story's line about their unit"
+STORY_LINE = "their own words on the page don't use the term; the signal is the line of a story on the term that quotes them by title"   # the rubric's outside story on AI in careers that quotes the person (Kostenbauder and Griffith, fnwords158 review)
 NARRATES = re.compile(r"\b(?:explain(?:s|ed)?|discuss(?:es|ed)?|shared?|shares|talk(?:s|ed)? (?:about|with|through)|describe[sd]?|reflect(?:s|ed)? on|joins?|joined by|offer(?:s|ed)?|outline[sd]?|breaks? down|emphasi[sz]e[sd]?|stress(?:es|ed)|recommend(?:s|ed)?|highlight(?:s|ed)?|point(?:s|ed) out|walks? (?:us |listeners )?through|makes? (?:a|the) (?:\w+ )?case|unpacks?|dives? into|sits? down)\b", re.I)   # a host's or writer's summary of what someone said ("Jane Doe of Triton College explains why ... an AI-driven job market"), not their words
 SPEAKER_LINE = re.compile(r"^\s*(?:(?:dr|mr|mrs|ms|prof)\.?\s+)?[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,3}\s*:\s*$")   # a transcript's speaker label on a line of its own ("Meredith Metsker:")
 TIMESTAMP_LINE = re.compile(r"^\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s*$")   # a transcript's time mark on a line of its own ("16:23")
@@ -2268,6 +2270,27 @@ class Hunt:
             self.readmitted.append(r["name"])
             self.log(f"  + {r['name']} — {r['title'][:70]} ({org}) [{res['status']}, back from the near misses: the spec as it now stands passes them]")
         if cand: self.log(f"near misses: judged {len(cand)} held back by a spec filter or an employer reading again on their stored pages, {back} back on the list" + (f", {full} pass but their organisation is full" if full else ""))
+        return back + self.stored_story_readmits()
+
+    def stored_story_readmits(self):
+        """A near miss held as far whose stored page is an outside story on the term that quotes them (story_quote) is weighed again on that page, as a live run now weighs it: a reload with searches off never reads the story again, so Kostenbauder's "Planning a career in the age of AI" stayed held after the rubric ruling (6z12zx reload)."""
+        back = 0
+        for k, r in list(self.near.items()):
+            if len(self.leads) >= self.target: break
+            if not str(r.get("note", "")).startswith("not listed: " + self.LEAKED_FAR) or str(r.get("signal") or "").startswith("(the organisation's") or k in self.leads: continue
+            page = self.case.page(r["source_url"])
+            if not page or page.get("status") != "ok" or not self.story_quote(page, page.get("text", ""), r["name"], self.must, {"as_of": r.get("read_on") or "", "page_date": r.get("page_date") or ""}): continue
+            org, why = r["organisation"], next((n for n in note_items(r.get("note")) if n.startswith("found by discovery as ")), "")
+            if why and (m := re.match(r"found by discovery as (.+?), the spec's ", why)) and not people.names_org(org, page.get("text", "")): org = m.group(1)   # the story names the discovery's "Seminole State College", not the spec's "... of Florida": weigh reads no one under a name the page doesn't carry
+            self.weigh(org, page, "(stored story) " + r["source_url"], only={k})
+            for d in (self.leads, self.near):
+                if k in d and d[k] is not r and d[k].get("organisation") == org != r["organisation"]:
+                    d[k]["organisation"] = r["organisation"]
+                    if why not in str(d[k].get("note") or ""): d[k]["note"] = "; ".join(x for x in (d[k].get("note"), why) if x)
+            if k in self.leads:
+                back += 1
+                self.readmitted.append(r["name"])
+                self.log(f"  + {r['name']} — {r['title'][:70]} ({r['organisation']}) [back from the near misses: the stored story on the term quotes them]")
         return back
 
     def _current_stored(self, r):
@@ -2611,6 +2634,17 @@ class Hunt:
                     if len(sn) > 25 and not sn.endswith("?") and not EARLIER_JOB.search(sn) and any(people.term_regex(m).search(fold(people.without_events(sn))) for m in terms):
                         return sn if len(sn) <= 500 else sn[:501].rsplit(" ", 1)[0]
         return ""
+
+    def story_quote(self, page, text, name, terms, res):
+        """True when an outside story is itself on the term and quotes the person: its headline, or the paragraph of their quote, carries a must word and a career word (the rubric's "about AI in careers or workforce": an AI story on something else, like Griffith's "Temple College AI programs" on Meta's data centers, is WEAK; zx re-grade), they are quoted by name, and the story is dated within a year of the read. The rubric confirms such a row on the story's signal (Kostenbauder's "Planning a career in the age of AI: ..."; fnwords158 review). A person the page puts at another employer is held later by held_back."""
+        if not terms or not self.quoted_here(text, name): return False
+        try: age = (dt.date.fromisoformat(str(res.get("as_of") or dt.date.today().isoformat())[:10]) - dt.date.fromisoformat(str(res.get("page_date") or "")[:10])).days
+        except ValueError: return False
+        if not 0 <= age <= 366: return False
+        has = lambda t: any(people.term_regex(m).search(fold(people.without_events(t))) for m in terms) and any(w in fold(t) for w in CAREER_WORDS)
+        if has(page.get("title") or ""): return True
+        near = people.name_regex(name)
+        return any(near.search(fold(p)) and QUOTE_MARK.search(p) and has(p) for p in re.split(r"\n\s*\n|\n", people.without_boilerplate(text or "")))
 
     @staticmethod
     def quoted_here(text, name):
@@ -3312,8 +3346,8 @@ class Hunt:
                 if ex and not self.searched_signal_why(pg, url, ex, r): return url, ex, self.signal_when(pg, url, name), word
         return "", "", "", ""
 
-    def held_signals(self):
-        """Near misses held only for want of their own signal (verified heads of a careers or workforce unit whose organisation's signal isn't theirs, or has none) get a search for them with the must word, side by side; one named beside it on a page of the organisation's, or one naming it, takes that sentence as its signal and is judged again as a readmit is. On unless the spec says `"held_signal": false`."""
+    def held_signals(self, search=True):
+        """Near misses held only for want of their own signal (verified heads of a careers or workforce unit whose organisation's signal isn't theirs, or has none) get a search for them with the must word, side by side; one named beside it on a page of the organisation's, or one naming it, takes that sentence as its signal and is judged again as a readmit is. With search=False only the pages the case already holds are looked at. On unless the spec says `"held_signal": false`."""
         if not self.must or self.s.get("held_signal") is False: return 0
         self._named_at = str(self.case.page_count()[0]) if self.case else ""
         todo = sorted([(k, r) for k, r in self.near.items() if self.held_signal_due(r)], key=lambda kr: self.post_rank(kr[1].get("title", "")))
@@ -3328,8 +3362,11 @@ class Hunt:
             if not got[0] and time.monotonic() >= until: break   # cut short: its pages are looked at again by its worker, or next pass
             saved[k], r["held_saved_at"] = got, self._named_at
         t_saved = time.monotonic() - t0
-        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex:
-            got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0])), todo))
+        if not search:
+            got = [saved.get(k, ("", "", "")) + ("",) for k, _ in todo]
+        else:
+            with cf.ThreadPoolExecutor(max_workers=self.workers) as ex:
+                got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0])), todo))
         for (k, r), (url, sig, when, word) in zip(todo, got):
             if not url: continue
             with self.save_lock: self.held_signal_found += 1
@@ -3353,7 +3390,7 @@ class Hunt:
             del self.near[k]
             back += 1
             self.log(f"  + {r['name']} — {str(row.get('title', ''))[:70]} ({org}) [held signal: named beside {repr(word) if word else 'a must word'} on {url}{'' if word else ', a saved page'}]")
-        self.log(f"held signal: searched for {len(todo)} heads held for want of their own signal, found it for {sum(1 for u, *_ in got if u)} ({sum(1 for u, _s, _d, w in got if u and not w)} on a page the case had read, with no search), {back} back on the list ({time.monotonic() - t0:.0f}s, {t_saved:.0f}s of it on the saved pages)")
+        self.log(f"held signal: {'searched for' if search else 'looked on the saved pages for'} {len(todo)} heads held for want of their own signal, found it for {sum(1 for u, *_ in got if u)} ({sum(1 for u, _s, _d, w in got if u and not w)} on a page the case had read, with no search), {back} back on the list ({time.monotonic() - t0:.0f}s, {t_saved:.0f}s of it on the saved pages)")
         self._save()
         return back
 
@@ -3767,6 +3804,7 @@ class Hunt:
             if res["status"] not in ("verified", "secondary") and not res.get("left") and not res.get("other_employer") and not res.get("stale"): continue
             near = people.name_regex(per["name"])
             mine = False
+            row_note = ""
             sig = people.sentences_with(people.without_boilerplate(text), hit_terms, near, limit=500, blank=people.without_events) if hit_terms else ""  # tested without event names, stored with them; whole up to 500, as at 300 a story line ended mid-list (Newell, fnwords126 review)
             close = bool(sig) and bool(near.search(fold(sig)))
             evidence = sig if close else ""   # the words that made them close, for the broad-word test below
@@ -3788,13 +3826,16 @@ class Hunt:
             if not close and hit_terms and per.get("how") == "directory" and any(people.term_regex(t).search(fold(page.get("title") or "")) for t in hit_terms) and not self.DIRECTORY_URL.search(urllib.parse.urlsplit(page.get("final_url") or page["url"]).path): close, evidence = True, page.get("title") or ""  # a contact block on a page titled for the signal: the listed head is the program's contact; a staff directory titled for its office lists everyone, not the program's contact (Replay 11: Hammel on UToledo's research directory)
             if hit_terms and not (sig and near.search(fold(sig))) and (own := self.own_sentence(text, per["name"], org, hit_terms)): sig, close, mine, evidence = own, True, True, own
             elif hit_terms and sig and not QUOTE_MARK.search(sig) and (NARRATES.search(sig) or paraphrased(sig, per["name"])) and (own := self.own_sentence(text, per["name"], org, hit_terms)) and (QUOTE_MARK.search(own) or not (NARRATES.search(own) or paraphrased(own, per["name"]))): sig, close, mine, evidence = own, True, True, own   # the story's "Doe explained that artificial intelligence serves as a helpful tool" gives way to her own quote below it, '"You can use AI to get some really good responses," Doe said.' (Arminio, WHIO, fnwords127 review)  # "Campbell also addressed ... 'Employers now expect graduates to use AI tools,' she said." (fnwords89 review). Also when the word sits near their name but the stored sentence doesn't name them: Oswego's story stored a coach's "he came up with ... an artificial intelligence (AI) tool named 'Carl'" for Morris, whose own quote was "Artificial intelligence is transforming how organizations recruit, hire and operate." (fnwords119 review)
-            if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not people.names_unit(sig, per["title"], org) and not people.byline(text, near): close = False   # on another site's story, a sentence that names neither them nor their unit is the writer's own (Kostenbauder's "While AI can help read X-rays ...", after a quote of hers without the word; fnwords122 review); one about the whole college is the college's, not theirs ("The community college has used that money ... to build out an AI lab" for Griffith, a VP of workforce development; fnwords123 review); an article they wrote is theirs throughout (Roark)
+            if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not people.names_unit(sig, per["title"], org) and not people.byline(text, near):
+                if self.story_quote(page, text, per["name"], hit_terms, res): row_note = STORY_LINE   # kept when the story itself is on the term and quotes them by title: the rubric's outside story on AI in careers takes the story's signal, marked as the story's (Kostenbauder's "Planning a career in the age of AI", Griffith (held: "Temple College AI programs" has no career word)'s "Temple College AI programs"; fnwords158 review)
+                else: close = False   # on another site's story, a sentence that names neither them nor their unit is the writer's own (Kostenbauder's "While AI can help read X-rays ...", after a quote of hers without the word; fnwords122 review); one about the whole college is the college's, not theirs ("The community college has used that money ... to build out an AI lab" for Griffith, a VP of workforce development; fnwords123 review); an article they wrote is theirs throughout (Roark)
             if hit_terms and not sig and not res["official"]: close = False  # only a menu says it, as on a namesake's site
             broad_only = self.broad_only(evidence, per["title"], hit_terms) if close else ""
             if broad_only: close = False   # a broad word alone ("Technology & Resource Innovation", a library's office) doesn't make a tech-transfer head; beside "Research" or "Commercialization" it does (Collura held, Bochenek kept: Replay 12)
             row = dict(name=per["name"], title=people.drop_code(per["title"]), organisation=org, official_site="yes" if res["official"] else "no", signal=sig, signal_near_person="yes" if close else "no", source_url=page.get("final_url") or page["url"], via=res["via"], page_date=res["page_date"], read_on=res["as_of"], check_status=res["status"], check_quote=res["quote"], angle=angle, note=res["note"])
             if close and sig and (tu := teaser_link(page, sig)): self.teaser_signal(row, tu, listing=page)   # a listing's headline is the article's: its address and date, not the listing's (Dranka, fnwords135 review)
-            if close and sig and not mine and not near.search(fold(sig)) and self.quoted_here(text, per["name"]): row["note"] = "; ".join(x for x in (row.get("note"), UNIT_LINE) if x)   # kept: the rubric takes an organisation's signal, but the reader is told the words are the story's, not theirs (Newell, whose quote on SDSU's story had no "AI", fnwords126 review)
+            if close and row_note: row["note"] = "; ".join(x for x in (row.get("note"), row_note) if x)
+            elif close and sig and not mine and not near.search(fold(sig)) and self.quoted_here(text, per["name"]): row["note"] = "; ".join(x for x in (row.get("note"), UNIT_LINE) if x)   # kept: the rubric takes an organisation's signal, but the reader is told the words are the story's, not theirs (Newell, whose quote on SDSU's story had no "AI", fnwords126 review)
             if close and hit_terms and roster_only(text, per["name"], hit_terms) and self.seat_page(page) and not self.own_sentence(text, per["name"], org, hit_terms):
                 self.seat(row, page, row["source_url"])  # the signal page itself lists them in a member table: a seat, not their words (a council roster, Margolin)
             self.dir_entry = per.get("how") == "directory"
@@ -4557,11 +4598,11 @@ class Hunt:
         self.stored_fresher_signals()
         if self.contact_heads(): self._save()
         engine_secs0, rows0, side0 = dict(engines.SECS), len(self.log_rows), dict(self.side_secs)
-        end, reserve = self.deadline, (min(300.0, 0.2 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("held_signal") is not False else 0.0)
-        self.deadline = end - reserve  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs
+        end, reserve = self.deadline, (min(150.0, 0.125 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("held_signal") is not False else 0.0)
+        self.deadline = end - reserve  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs. Halved from min(300, 0.2*max_seconds) in 6z12zt: fnwords158-zr's five held rounds took about 900 s, and their searches found 3 rows, none verified; its 2 verified held rows came from saved pages (about 30 s)
         if reserve and len(self.leads) < self.target and any(self.held_signal_due(r) for r in self.near.values()):   # a resumed case: the heads an earlier pass held go first, on a share of the time of their own (fnwords158-zo's fourth pass gave them 0 s, its angle loop and rechecks having spent the reserve: 6z12zp)
             self.deadline = min(end - reserve, time.monotonic() + reserve)
-            self.held_signals()
+            self.held_signals(search=False)   # saved pages only: the end round has a floor of its own for the searches, and in fnwords158-zr the start rounds' searches (294 s over p2 and p3) found nothing verified (6z12zt)
             self.deadline = end - reserve
         pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
         if pf and len(self.leads) < self.target:
