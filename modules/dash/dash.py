@@ -4023,6 +4023,50 @@ def phone_http(method, path, body=None, ctype="application/json", timeout=60):
     finally: c.close()
 
 
+DICT_DIR = HOME / "files" / "dictation"   # every dictated recording, kept 30 days: nothing the person says is lost (thread 11272117fa9e)
+DICT_DONE = {}   # id -> threading.Event
+
+
+def dictation_start(pcm, ctype):
+    """Save the 16 kHz mono int16 recording as DICT_DIR/<id>.wav before anything else, then turn it into words in a thread
+    (result in <id>.json). Returns the id."""
+    import wave
+    DICT_DIR.mkdir(parents=True, exist_ok=True)
+    jid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    tmp = DICT_DIR / f".{jid}.wav"
+    with wave.open(str(tmp), "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+    os.replace(tmp, DICT_DIR / f"{jid}.wav")
+    ev = DICT_DONE[jid] = threading.Event()
+    def run():
+        try:
+            st, b = phone_http("POST", "/transcribe", pcm, ctype, timeout=1500)
+            try: r = json.loads(b)
+            except ValueError: r = {"error": f"the phone service answered {st}"}
+        except TimeoutError: r = {"error": "the speech service took over 25 minutes"}
+        except OSError: r = {"error": "the phone service isn't running (systemctl --user start hive-phone)"}
+        r = {**r, "id": jid, "audio": f"files/dictation/{jid}.wav"}
+        (DICT_DIR / f"{jid}.json").write_text(json.dumps(r)); ev.set()
+    threading.Thread(target=run, daemon=True, name=f"dictation-{jid}").start()
+    try:   # keep 30 days
+        cut = time.time() - 30 * 86400
+        for f in DICT_DIR.iterdir():
+            if f.stat().st_mtime < cut: f.unlink()
+    except OSError: pass
+    return jid
+
+
+def dictation_wait(jid, secs):
+    """The words for dictation JID: waits up to SECS, then {pending: id} while still working, or {error} for an unknown id."""
+    ev = DICT_DONE.get(jid)
+    if ev: ev.wait(secs)
+    f = DICT_DIR / f"{jid}.json"
+    if f.exists():
+        try: return json.loads(f.read_text())
+        except ValueError: pass
+    if ev: return {"pending": jid, "id": jid}
+    return {"error": "that recording's words were lost when the dashboard restarted; the audio is kept", "id": jid, "audio": f"files/dictation/{jid}.wav"} if (DICT_DIR / f"{jid}.wav").exists() else {"error": "no such recording", "id": jid}
+
+
 def voice_ready():
     """True when the voice module's service has proved itself working: its self-test passed and its heartbeat is under 2 minutes old."""
     st = jload(HOME / ".hive" / "voice-status.json", {})
@@ -8293,7 +8337,16 @@ def serve(port):
             if n is not None and not 0 <= n <= 20_000_000: return self.deny(413, "too big")
             body = self.rfile.read(n) if n else b""
             path = u.path[len("/api/phone"):] + (f"?{u.query}" if u.query else "")
-            try: st, b = phone_http("POST" if n is not None else "GET", path, body if n is not None else None, self.headers.get("Content-Type") or "application/octet-stream")
+            if u.path.rstrip("/") == "/api/phone/transcribe" and n is not None:   # dictation: saved on the machine first, then words in the background
+                if not body: return self.deny(400, "no audio")
+                jid = dictation_start(body, self.headers.get("Content-Type") or "application/octet-stream")
+                r = dictation_wait(jid, 75)   # under Cloudflare's ~100 s cut; a longer memo is fetched by id
+                return self.send(json.dumps(r).encode(), "application/json", status=200 if "pending" not in r else 202)
+            if (m := re.fullmatch(r"/api/phone/transcribe/([0-9a-z-]{10,40})", u.path)) and n is None:
+                return self.send(json.dumps(dictation_wait(m[1], 25)).encode(), "application/json")
+            wait = 60
+            try: st, b = phone_http("POST" if n is not None else "GET", path, body if n is not None else None, self.headers.get("Content-Type") or "application/octet-stream", timeout=wait)
+            except TimeoutError: return self.deny(504, f"the phone service took over {wait} s to answer")
             except OSError: return self.deny(503, "the phone service isn't running (systemctl --user start hive-phone)")
             return self.send(b, "audio/wav" if b[:4] == b"RIFF" else "application/json", status=st)   # /say answers with wav (Read aloud)
 

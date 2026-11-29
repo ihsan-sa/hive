@@ -391,7 +391,11 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None):
         if s.no_speech_prob > 0.4 and s.avg_logprob < -0.8: return False
         return True
     text = " ".join(s.text.strip() for s in segs if _ok(s)).strip()
-    if re.search(r"(?i)\b(\w+(?:\W+\w+){0,3}?)(?:\W+\1\b){3,}", text): return ""   # the same few words over and over: a loop, not speech
+    loop = re.compile(r"(?i)\b(\w+(?:\W+\w+){0,3}?)(?:\W+\1\b){3,}")   # the same few words over and over: a loop, not speech
+    if loop.search(text):
+        rest = loop.sub(r"\1", text)   # a long memo keeps its real words: drop only the loop (a whole-text reject lost a 5-min memo, 2026-11-28)
+        if len(rest.split()) < 30 or len(rest) < len(text) / 2: return ""
+        text = rest
     if re.fullmatch(r"(?i)\W*(thank you|thanks for watching|thanks for listening|please subscribe|subtitles by.*|you|bye|bye-bye|okay|ok|yeah|oh|uh|um|hmm|mm|\.+)\W*", text) and len(a) < 16000 * 1.5: return ""  # whisper's usual noise words
     if info.get("not_person"):
         print(f"phone: {channel} turn {len(a) / 16000:.1f}s is not the enrolled voice, dropped {text!r}", flush=True); return ""

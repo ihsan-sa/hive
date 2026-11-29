@@ -229,6 +229,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "Un autre modèle Claude. Ton abonnement ne l'inclut peut-être pas.",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "Un agent change à son prochain démarrage ou réveil. Un agent déjà au travail termine avec le modèle qu'il a. Si les agents ne démarrent pas après un changement, ton abonnement n'inclut peut-être pas ce modèle : choisis-en un autre.",
   "Shown in the top bar and the browser tab. Empty uses the default.": "Affiché dans la barre du haut et dans l'onglet du navigateur. Vide, on utilise celui par défaut.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "Affiché dans la barre latérale et dans l'onglet du navigateur. Vide, on utilise celui par défaut.",
   "Logo": "Logo",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "Affiché à côté du nom et comme icône de l'onglet. PNG, JPEG, GIF, WebP ou SVG, jusqu'à 2 Mo. Une image carrée convient le mieux.",
   "Upload": "Téléverser",

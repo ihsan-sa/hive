@@ -385,6 +385,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "Model Claude lain. Paket Anda mungkin tidak mencakupnya.",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "Agen berganti saat berikutnya ia mulai atau bangun. Agen yang sedang bekerja menyelesaikannya dengan model yang dimilikinya. Jika agen gagal mulai setelah perubahan, paket Anda mungkin tidak mencakup model itu, jadi pilih yang lain.",
   "Shown in the top bar and the browser tab. Empty uses the default.": "Ditampilkan di bilah atas dan tab peramban. Kosong memakai bawaan.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "Ditampilkan di bilah samping dan tab peramban. Kosong memakai bawaan.",
   "Logo": "Logo",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "Ditampilkan di samping nama dan sebagai ikon tab. PNG, JPEG, GIF, WebP, atau SVG, hingga 2 MB. Gambar persegi paling cocok.",
   "Upload": "Unggah",

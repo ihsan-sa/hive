@@ -532,18 +532,31 @@ async function dictate(th, blob) {
     const f = (await off.startRendering()).getChannelData(0), pcm = new Int16Array(f.length);
     for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
     const r = await fetch("/api/phone/transcribe", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer });
-    const j = await r.json().catch(() => ({}));
+    let j = await r.json().catch(() => ({}));
+    // The machine saved the recording first and is still turning it into words (a long memo on the CPU): ask again until it's done.
+    for (let t = Date.now(); r.ok && j.pending && Date.now() - t < 30 * 60000; ) {
+      const q = await fetch(`/api/phone/transcribe/${encodeURIComponent(j.pending)}`, { headers: { "X-Hive-Dash": "1" } }).catch(() => null);
+      if (q && q.ok) j = await q.json().catch(() => j); else await new Promise(ok => setTimeout(ok, 5000));
+    }
+    if (j.pending) throw new Error("the words are taking over 30 minutes");
     // A phone service started before E18i has no /transcribe until it restarts: keep the recording, attached and unsent.
     if (r.status === 404) { REC.busy = null; addFiles(th, [blob]); if (!d.err) d.err = "This computer's phone service needs a restart before it can turn speech into text, so the recording is attached as a voice memo instead. Send it, or remove it."; refresh(); return; }
     if (!r.ok || j.error) throw new Error(j.error || `the phone service answered ${r.status}`);
     const words = (j.text || "").trim();
-    if (!words) d.err = j.why === "not the enrolled voice" ? "That didn't sound like your enrolled voice, so no words were added." : "No words were heard in that recording.";
+    if (!words) {
+      d.err = j.why === "not the enrolled voice" ? "That didn't sound like your enrolled voice, so no words were added." : "No words were heard in that recording.";
+      if ((j.seconds || 0) >= 10) { addFiles(th, [blob]); d.err += " The recording is attached as a voice memo, so it isn't lost. Send it, or remove it."; }
+    }
     else {
       d.text = d.text.trim() ? d.text.replace(/\s*$/, " ") + words : words; keep(d);
       const el = field(th); if (el) el.value = d.text;
       CP.focus = aim(th);
     }
-  } catch (e) { d.err = `The words couldn't be made: ${e.message || e}`; }
+  } catch (e) {
+    // Never lose a recording: keep it attached as a voice memo the person can send, or remove.
+    addFiles(th, [blob]);
+    d.err = `The words couldn't be made (${e.message || e}), so the recording is attached as a voice memo instead. Send it, or remove it.`;
+  }
   REC.busy = null; refresh();
 }
 // Press on the mic: start at once. Held past 450 ms and let go: that was push-to-talk, so send.

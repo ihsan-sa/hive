@@ -703,8 +703,15 @@ def hold_is_question(text):
 def person_held_of(threads, board=None):
     """{thread: why} for threads whose newest post from the person reads as a pause or stop ("Pause work please pause it"), or that the
     starter holds as stopped. The starter's stop rule takes only a bare "stop", so the keeper twice dispatched rounds into a paused project thread
-    after the person's "pause it" there (11170143212c, 2026-11-21 01:43 and 03:01). A later post of theirs that says resume clears it."""
-    want, newest = set(threads), {}
+    after the person's "pause it" there (11170143212c, 2026-11-21 01:43 and 03:01). A later post of theirs that says resume clears it, and so does
+    a later "unpause all the stuff" of theirs in any thread: their 1128135255c5 (in 11272117fa9e) left ui-redesign and 11241507a6b2 held for
+    6 hours though it lifted their pauses there (keeper find 11282002ed64)."""
+    want, newest, resume_all = set(threads), {}, None
+    try: sys.path.insert(0, str(CORE)); import continuation as _C
+    except Exception: _C = None
+    def _at(p):
+        try: return dt.datetime.fromisoformat(str(p.get("at")).replace("Z", "+00:00"))
+        except (TypeError, ValueError): return None
     try:
         with open(board or BOARD, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -714,15 +721,17 @@ def person_held_of(threads, board=None):
                 if p.get("from") != "person": continue
                 th = p.get("thread") or p.get("id")
                 if th in want: newest[th] = p
+                if _C is not None and _C.RESUME_ALL.search(_C.person_text(p)): resume_all = p
     except OSError: pass
     out = {}
     try:
-        sys.path.insert(0, str(CORE)); import continuation as _C
         for th in want:
             if _C.still_held(th): out[th] = "stopped by the person (the starter's stop mark)"
     except Exception: pass
+    ra_at = _at(resume_all) if resume_all else None
     for th, p in newest.items():
         if th in out: continue
+        if ra_at and (pa := _at(p)) and ra_at > pa: continue
         text = re.sub(r"^(?:@[\w-]+\s+)*(?:reply to message [0-9a-f]+:\s*)?", "", str(p.get("text", "")))
         text = re.sub(r"^\((?:from [^,()]+, )?web app[^()]*\)", "", text.strip()).strip()
         try: age_d = (now() - dt.datetime.fromisoformat(str(p.get("at")).replace("Z", "+00:00"))).total_seconds() / 86400

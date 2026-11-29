@@ -85,8 +85,8 @@ const sideBtn = (cls = "") => { const hid = lookA() ? !laPinned() : sideHid;
 let topHid = (() => { try { return localStorage.getItem("cm.tophid") === "1"; } catch (e) { return false; } })();
 function toggleTop() { topHid = !topHid; try { localStorage.setItem("cm.tophid", topHid ? "1" : "0"); } catch (e) {} C.menu = C.more = null; L.ctx && L.ctx.update();
   requestAnimationFrame(() => document.querySelector(topHid ? ".cm-topshow" : ".cm-tophide")?.focus({ preventScroll: true })); }
-const topBtn = () => h("button", { type: "button", class: "btn cm-tophide", "data-kind": "icon", "data-key": "tophide", "aria-label": "Hide the top area", title: "Hide the top area: the bar, this header and the status line", onclick: toggleTop }, icon("chevron-up"));
-const topShow = () => h("button", { type: "button", class: "btn cm-topshow", "data-kind": "icon", "data-key": "topshow", "aria-label": "Show the top area", title: "Show the top area", onclick: toggleTop }, icon("chevron-down"));
+const topBtn = () => h("button", { type: "button", class: "btn cm-tophide", "data-kind": "icon", "data-key": "tophide", "aria-label": "Hide the top area", "aria-expanded": topHid ? "false" : "true", title: "Hide the top area: the bar, this header and the status line", onclick: toggleTop }, icon("chevron-up"));
+const topShow = () => h("button", { type: "button", class: "btn cm-topshow", "data-kind": "icon", "data-key": "topshow", "aria-label": "Show the top area", "aria-expanded": "false", title: "Show the top area", onclick: toggleTop }, icon("chevron-down"));
 const grip = () => h("div", { class: "cm-grip", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the conversation list", tabindex: "0", "data-key": "grip", title: "Drag to resize, or click to widen a step (from the widest it goes back to the narrowest); double-click resets",
   // A click that doesn't move is the one-press way (WCAG 2.5.7): a step wider, and from the widest back to the narrowest.
   onpointerdown: e => { e.preventDefault(); const g = e.target.closest(".cm-grip"), box = g.closest(".cm"), x0 = e.clientX, w0 = sideNow(box); g.setPointerCapture(e.pointerId); g.dataset.on = "1";
@@ -1305,7 +1305,7 @@ function places() {
   const link = (label, ic, to, n, tip, word = "new") => h("a", { class: "cm-place", href: to, title: tip, "data-key": ic, "aria-current": at.split("/")[0] === to.split("/")[0] ? "page" : null }, icon(ic), h("span", { class: "cm-place-l" }, label), n ? h("b", { class: "cm-place-n", "aria-label": n + " " + word }, String(n)) : null);
   return h("div", { class: "cm-places", role: "group", "aria-label": "Chat", "data-key": "places" },
     can("post") ? h("a", { class: "cm-place cm-newbtn", href: href("comms", "~new"), title: "Start a new conversation", "aria-label": "New conversation", "data-key": "new", "aria-current": at === href("comms", "~new") ? "page" : null }, icon("new"), h("span", { class: "cm-place-l" }, "New conversation")) : null,
-    h("nav", { class: "subnav", "aria-label": "Chat's pages" },   // the same sub-bar as Agents' and Usage's rows (R49)
+    h("nav", { class: "subnav", "aria-label": "Chat's pages", "data-keep": "data-l data-end" },   // the same sub-bar as Agents' and Usage's rows (R49)
     // Needs me merged into Yours (Nov 9 handoff §A.2): its count, and its list when something waits
     can("post") && needsN() ? link("Yours", "yours", href("yours", "waits"), needsN(), "What waits on you, newest first; every exchange you had is under it", "waiting on you") : link("Yours", "yours", href("yours"), 0, "Every exchange you had, newest first"),
     can("read") ? link("Inbox", "inbox", href("inbox"), IB.unread || 0, "Every message agents sent you; the count is unread messages, not what waits on you", "unread") : null,

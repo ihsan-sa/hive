@@ -9,6 +9,7 @@ import { table } from "../ui/table.js";
 import { chart } from "../ui/chart.js";
 import { gaugeRows } from "../ui/gauge.js";
 import { confirm } from "../ui/dialog.js";
+import { lookA } from "../ui/looka.js";
 
 const V = { seg: "6h", fold: false };
 const sw = (name, token) => h("div", { class: "swatch", "data-key": token }, h("i", { style: `--c:var(${token})` }), h("span", null, h("b", null, name), " ", h("span", { class: "mono" }, token)));
@@ -20,7 +21,7 @@ export default {
     const t = now(), demo = Array.from({ length: 48 }, (_, i) => Math.round(8 + 6 * Math.sin(i / 5) + i / 4));
     return metrics({
       header: pageHeader({ title: "System", lead: "The tokens, components and templates every view is built from. Everything below is the real component, in the current theme.",
-        meta: ["Switch theme in the top bar to check both", "Code: css/tokens.css, css/components.css, js/ui/, js/templates.js"] }),
+        meta: [lookA() ? null : "Switch theme in the top bar to check both", "Code: css/tokens.css, css/components.css, js/ui/, js/templates.js"].filter(Boolean) }),
       sections: [
         section({ title: "Neutrals", note: "cool grey, near-zero chroma; text never sits below --ink-3" },
           h("div", { class: "swatches" }, [["Background", "--bg"], ["Surface", "--surface"], ["Sunken", "--sunken"], ["Hover", "--hover"], ["Line", "--line"], ["Line strong", "--line-2"], ["Ink", "--ink"], ["Ink 2", "--ink-2"], ["Ink 3", "--ink-3"], ["Focus", "--focus"], ["Link", "--link"]].map(([n, k]) => sw(n, k)))),

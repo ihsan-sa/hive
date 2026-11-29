@@ -385,6 +385,7 @@ export default {
   "Another Claude model. Your plan may not include it.": "다른 Claude 모델입니다. 내 요금제에 포함되지 않을 수 있습니다.",
   "An agent changes the next time it starts or wakes. One already working finishes on the model it has. If agents fail to start after a change, your plan may not include that model, so choose another.": "에이전트는 다음에 시작하거나 깨어날 때 바뀝니다. 이미 작업 중인 에이전트는 현재 모델로 끝까지 진행합니다. 변경 후 에이전트가 시작되지 않으면 요금제에 해당 모델이 포함되지 않았을 수 있으니 다른 모델을 선택하세요.",
   "Shown in the top bar and the browser tab. Empty uses the default.": "상단 바와 브라우저 탭에 표시됩니다. 비워 두면 기본값을 사용합니다.",
+  "Shown in the sidebar and the browser tab. Empty uses the default.": "사이드바와 브라우저 탭에 표시됩니다. 비워 두면 기본값을 사용합니다.",
   "Logo": "로고",
   "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.": "이름 옆과 탭 아이콘으로 표시됩니다. PNG, JPEG, GIF, WebP, SVG 형식, 최대 2MB. 정사각형 이미지가 가장 좋습니다.",
   "Upload": "업로드",

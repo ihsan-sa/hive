@@ -5,7 +5,17 @@ const what = w => READ[w] || "de " + w;
 // the Outbox page and its card (lang-es-outbox.js): a relative time, and the two automatic kinds
 const outAgo = s => s === "just now" ? "agora mesmo" : s.replace(/^(.+) ago$/, "há $1");
 const outAuto = { quotes: "de orçamentos", "follow-ups": "de acompanhamentos" };
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["sua mensagem","mensagem de $1"],"On":["Na sua mensagem","Na mensagem de $1"],"About":["Sobre a sua mensagem","Sobre a mensagem de $1"],"Highlighted in":["Destacado na sua mensagem","Destacado na mensagem de $1"],"Boxed in":["Contornado na sua mensagem","Contornado na mensagem de $1"],"Ink on":["Tinta na sua mensagem","Tinta na mensagem de $1"],"In the box ·":"Na caixa","About ·":"Sobre","Highlighted ·":"Destacado"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 const SELF = {
+  "Skills and modules": "Skills e módulos",
   "This approval has hidden characters in it. Retype it, then Approve.": "Esta aprovação tem caracteres ocultos. Digite de novo e depois toque em Aprovar.",
   "Use plain letters in an approval: some of these can look like others. Retype it, then Approve.": "Use letras comuns numa aprovação: algumas podem parecer outras. Digite de novo e depois toque em Aprovar.",
   "the machine's phone service needs a restart before it can turn speech into text": "o serviço de telefone da torre precisa ser reiniciado antes de poder transformar voz em texto",
@@ -178,12 +188,12 @@ const SELF = {
   "Whiteboard": "Quadro branco",
   "Write": "Escrever",
   "Write here": "Escreva aqui",
-  "Write here with your Pencil": "Escreva aqui com a sua Pencil",
+  "Tap to open, or write with your Pencil": "Toque para abrir ou escreva com a sua Pencil",
   "Write on": "Escrever em",
   "Write on this sheet with a finger": "Escreva nesta folha com o dedo",
   "Writing space": "Espaço de escrita",
   "Your work on": "Seu trabalho em",
-  "drag to draw": "arraste para desenhar",
+  "drag to draw, click to open": "arraste para desenhar, clique para abrir",
   "to read again": "para ler de novo",
   "The Claude model a new agent starts on, unless you ask for another in a message by writing --model and its name, like --model sonnet.": "O modelo do Claude com que um novo agente começa, a menos que você peça outro em uma mensagem escrevendo --model e o nome dele, como --model sonnet.",
   "this Hive's settings file (settings.json)": "o arquivo de configurações deste Hive (settings.json)",
@@ -354,6 +364,50 @@ const SELF = {
   "Quote first": "Orçamento primeiro",
   "Refuses one-time cards": "Recusa cartões de uso único",
   "Payment unknown": "Pagamento desconhecido",
+  "Add a module": "Adicionar um módulo",
+  "All connectors": "Todos os conectores",
+  "Auto follows this device's light or dark setting.": "Automático segue a configuração de claro ou escuro deste dispositivo.",
+  "Boards": "Placas",
+  "Classic look": "Visual clássico",
+  "Connect an app": "Conectar um app",
+  "Draw a box": "Desenhar uma caixa",
+  "Drawings and layouts": "Desenhos e layouts",
+  "Every address and folder": "Todo endereço e pasta",
+  "Fold it back to one line": "Recolher em uma linha",
+  "Hide the sidebar": "Ocultar a barra lateral",
+  "Keep the sidebar open": "Manter a barra lateral aberta",
+  "Model calls": "Chamadas ao modelo",
+  "New chat": "Novo chat",
+  "No module brings a page yet.": "Nenhum módulo traz uma página ainda.",
+  "No new agents start until you resume. The ones running now finish their turn.": "Nenhum agente novo começa até você retomar. Os que estão em andamento terminam o turno.",
+  "No results in the last two weeks.": "Nenhum resultado nas últimas duas semanas.",
+  "None set up yet.": "Nenhum configurado ainda.",
+  "Nothing yet, still loading older messages": "Nada ainda, ainda carregando mensagens mais antigas",
+  "On the whole conversation": "Na conversa inteira",
+  "Overview": "Visão geral",
+  "Parts of this agent's page": "Partes da página deste agente",
+  "Searching inside files…": "Pesquisando dentro dos arquivos…",
+  "Select words in a message, or right-click one, to ask about it here.": "Selecione palavras em uma mensagem, ou clique com o botão direito em uma, para perguntar sobre ela aqui.",
+  "Settings and every page": "Configurações e todas as páginas",
+  "Shelves": "Estantes",
+  "Show the whole post that was passed on": "Mostrar a mensagem inteira que foi encaminhada",
+  "Still loading older messages": "Ainda carregando mensagens mais antigas",
+  "Talk to your Hive by voice": "Fale com o seu Hive por voz",
+  "The boards on the bench": "As placas na bancada",
+  "The deck controller": "O controlador do deck",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "A gravação fica anexada como nota de voz, então não se perde. Envie-a ou remova-a.",
+  "This device keeps whichever look you pick.": "Este dispositivo mantém o visual que você escolher.",
+  "Tracks": "Trilhas",
+  "View": "Exibição",
+  "What the Hive drafted or ordered": "O que o Hive redigiu ou pediu",
+  "What waits on you, newest first": "O que espera por você, do mais recente",
+  "What went into each model call, newest first. Open one to see its pieces.": "O que entrou em cada chamada ao modelo, da mais recente. Abra uma para ver suas partes.",
+  "2 weeks ago": "Há 2 semanas",
+  "every page, connector and module a module adds": "toda página, conector e módulo que um módulo adiciona",
+  "One message is held back and not shown here.": "Uma mensagem está retida e não aparece aqui.",
+  "1 agent working": "1 agente trabalhando",
+  "the words are taking over 30 minutes": "a transcrição está levando mais de 30 minutos",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Login feito aqui ${w === "just now" ? "agora mesmo" : "há " + w.replace(/ ago$/, "")}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Os agentes podem pedir até ${c === "the cap" ? "o limite" : c} por compra. Cada uma espera por você no app Link; nada aqui aprova nenhuma.`],
@@ -406,6 +460,13 @@ const SELF = {
     [/^The best shop for this, (.+) at (\S*\d[\d,.]*(?: [A-Z]{3})?), can't take a Link card$/, "A melhor loja para isto, $1 por $2, não aceita cartão do Link"],
     [/^Shop choice: (.+) is best at (\S*\d[\d,.]*(?: [A-Z]{3})?) but can't take Link$/, "Escolha de loja: $1 é a melhor por $2, mas não aceita Link"],
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Nada foi pedido no Link e nada foi pago. Responda na conversa com 1, 2 ou 3; $1 continua a partir da sua resposta."],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `${n} mensagens estão retidas e não aparecem aqui.` : "mensagens estão retidas e não aparecem aqui."],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} agentes trabalhando` : "agentes trabalhando"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "@N@% restante nesta semana".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· acaba em @D@".replace("@D@", o === "under a minute" ? "menos de um minuto" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Nenhuma palavra foi ouvida nessa gravação. A gravação fica anexada como nota de voz, então não se perde. Envie-a ou remova-a."],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Isso não soou como a sua voz cadastrada, então nenhuma palavra foi adicionada. A gravação fica anexada como nota de voz, então não se perde. Envie-a ou remova-a."],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "Não foi possível transformar a fala em texto (@X@), então a gravação foi anexada como nota de voz. Envie-a ou remova-a.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "a transcrição está levando mais de 30 minutos" : x)],
   ],
 };
 export default SELF;

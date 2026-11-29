@@ -60,7 +60,12 @@ def own_job_hint(text, to, by, minutes):
 # the run the reminder woke delivered. The check itself says it is the agent's own job; it can be the loop of a background waiter.
 IF_JOB = re.compile(r"\bgh (run|api)\b.{0,80}\b(runs?|jobs?)\b|\bgh run (view|watch) \d+|actions/(runs|jobs)|\btest -[efs]\b|\[ -[efs] |\bls\b.{0,80}\bwc -l"
                     r"|\bgrep -\w*q\w*\b.{0,40}\b(finished|done|ALL DONE|ok)\b|\bsystemctl\b.{0,40}\b(is-active|ActiveState)\b"
-                    r"|\bcurl\b.{0,80}\|\s*grep -\w*q|\bps -p\b|\bgrep -\w*q\w* ['\"]?rc=", re.I)
+                    r"|\bcurl\b.{0,80}\|\s*grep -\w*q|\bps -p\b|\bgrep -\w*q\w* ['\"]?rc="
+                    # R97: a job's own status file read for any marker, not just finished/done: af5d4's four Sonnet misses of 2026-11-28
+                    # 19:06-22:40 each set `grep -q '^TOP_' wt/.../rec/st.txt`, `... | grep -q 'ade bench_strength rc='` or `test A -nt B`
+                    # and got no hint; 12 of 24 unmatched --if checks 11-14..11-28 were this shape (a12a5, a5e17, a149b, af5d4, a884d)
+                    r"|\bgrep -\w*[qc]\w*\b[^;&]{0,80}(\bwt/|hive-tmp/|\$TMPDIR|/rec/|\.(out|log)\b)|\bgrep\b[^;&]{0,60}\brc="
+                    r"|\btest\b[^;&|]{0,120}\s-nt\s|\bpgrep\b|\bgh run list\b", re.I)
 IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\blease\b|\bserialtab\b|\bgh (pr|release)\b|\bping\b", re.I)  # others' posts, a print, a bench
 
 

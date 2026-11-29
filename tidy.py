@@ -7,9 +7,10 @@ didn't do it, so the mechanism gets fixed. The hive is time invariant when the p
 
   tidy.py due [--mark] [--json]   what was missed since the last mark (a Hive new to this: the whole board, each pass until one
                                   finds nothing or 2 days pass, so all its earlier work gets sorted)
+  tidy.py due --mark --held       the same, the row tagged as a pass made while the rounds were held
   tidy.py due --all               what is still unsorted on the whole board, without marking
   tidy.py stats [DAYS]            misses per pass, by kind, oldest first
-Records: ~/.hive/tidy.json {at: last mark}, ~/.hive/tidy.jsonl {at, since, n, file, title, summary, misses: [{kind, thread, post, agents}]} per pass."""
+Records: ~/.hive/tidy.json {at: last mark}, ~/.hive/tidy.jsonl {at, since, n, [held,] file, title, summary, misses: [{kind, thread, post, agents}]} per pass."""
 import argparse, glob, json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import focus as fc
@@ -126,6 +127,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="tidy.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("due"); p.add_argument("--mark", action="store_true"); p.add_argument("--json", action="store_true")
+    p.add_argument("--held", action="store_true", help="with --mark: tag the row as a pass made while the hive's rounds were held (starter tidy_held)")
     p.add_argument("--all", action="store_true", help="the whole board, whatever the mark: what is still unsorted (a long first list is cut off in the post)")
     p = sp.add_parser("stats"); p.add_argument("days", nargs="?", type=float, default=7)
     p = sp.add_parser("report", help="24 h totals and, per nonzero pass, who and which post missed"); p.add_argument("--hours", type=float, default=24)
@@ -137,7 +139,7 @@ def main(argv=None):
         cu = [r for r in rows if r.get("catchup")]; rows = [r for r in rows if not r.get("catchup")]
         if cu: print(f"{len(cu)} catch-up passes (old unsorted work, not counted below): {cu[0]['n']} unsorted at the first, {cu[-1]['n']} at the last")
         tot = {k: sum(r.get(k, 0) for r in rows) for k in ("file", "title", "summary")}
-        print(f"{len(rows)} passes in the last {a.hours:g} h: file {tot['file']}, title {tot['title']}, summary {tot['summary']}")
+        print(f"{len(rows)} passes in the last {a.hours:g} h: file {tot['file']}, title {tot['title']}, summary {tot['summary']}" + (f" ({h} while held)" if (h := sum(1 for r in rows if r.get("held"))) else ""))
         for r in rows:
             if not r.get("n"): continue
             print(time.strftime("%m-%d %H:%M", time.gmtime(r["at"])), f"{r['n']} misses")
@@ -160,7 +162,7 @@ def main(argv=None):
             with LOG.open("a") as f:
                 # a catch-up pass lists old unsorted work, not hand-offs missed since the last pass: flagged, counts only (no 800-entry
                 # misses list per pass), and left out of report's and stats' miss totals, so the R34/R38 measure stays a hand-off measure
-                f.write(json.dumps({"at": t, "since": since, "n": len(items), **{k: sum(i["kind"] == k for i in items) for k in ("file", "title", "summary")},
+                f.write(json.dumps({"at": t, "since": since, "n": len(items), **({"held": True} if a.held else {}), **{k: sum(i["kind"] == k for i in items) for k in ("file", "title", "summary")},
                                     **({"catchup": True} if first else {"misses": [{"kind": i["kind"], "thread": i.get("thread"), "post": i.get("post"), "agents": [x["name"] for x in i["agents"]]} for i in items]})}) + "\n")
         print(json.dumps(items) if a.json else ("Catch-up pass: this Hive is new to sorting, so this is everything on the board still unsorted, not just since the last pass. Follow the catch-up note in tidy.md.\n" if first and items and not a.all else "") + fmt(items))
         return 0 if items else 1

@@ -6,7 +6,17 @@ const what = w => READ[w] || w;
 // the Outbox page and its card (lang-es-outbox.js): a relative time, and the two automatic kinds
 const outAgo = s => s === "just now" ? "たった今" : s.replace(/^(\d+(?:[.,]\d)?)([smhd]) ago$/, (_, n, u) => `${n}${{s:"秒",m:"分",h:"時間",d:"日"}[u]}前`);
 const outAuto = { quotes: "見積もり依頼", "follow-ups": "フォローアップ" };
+// Side-chat and sheet headings ("On your message", "X's message") built from parts.
+const MSGW = {"":["あなたのメッセージ","$1 のメッセージ"],"On":["対象: あなたのメッセージ","対象: $1 のメッセージ"],"About":["あなたのメッセージについて","$1 のメッセージについて"],"Highlighted in":["あなたのメッセージ内のハイライト","$1 のメッセージ内のハイライト"],"Boxed in":["あなたのメッセージ内の囲み","$1 のメッセージ内の囲み"],"Ink on":["あなたのメッセージへのインク","$1 のメッセージへのインク"],"In the box ·":"囲み","About ·":"対象","Highlighted ·":"ハイライト"};
+const msgW = (head, mine, who) => {
+  const h = head ? MSGW[head] : null;
+  const ofm = (a) => (mine ? a[0] : a[1].replace("$1", () => who));
+  let s = h && typeof h !== "string" ? ofm(h) : h ? h + " · " + ofm(MSGW[""]) : ofm(MSGW[""]);
+  s = s.trim();
+  return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
 export default {
+  "Skills and modules": "スキルとモジュール",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(エージェントの購入用)。購入は1件ずつスマホで承認します",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link にサインインしました。エージェントは購入をリクエストできるようになりました。購入は毎回、Link アプリでの承認を待ちます。",
   "Signing in and the delivery details work only from your own app opened through Cloudflare (full mode) or a Tailscale device, not from this connection. Agents on this machine can reach it, so it can't start a sign-in.": "サインインと配送先の設定は、Cloudflare(フルモード)で開いた自分のアプリか Tailscale の端末からのみ使えます。この接続からは使えません。このマシンのエージェントがこの接続にアクセスできるため、サインインは開始できません。",
@@ -232,7 +242,7 @@ export default {
   "Whiteboard": "ホワイトボード",
   "Write": "書く",
   "Write here": "ここに書く",
-  "Write here with your Pencil": "Pencil でここに書く",
+  "Tap to open, or write with your Pencil": "タップで開く、または Pencil で書く",
   "Write on": "書き込み先:",
   "Write on this sheet with a finger": "指で、このシートに書く",
   "Writing space": "筆記スペース",
@@ -249,7 +259,7 @@ export default {
   "a writing space": "筆記スペース",
   "and sign in with your Link account.": "Link アカウントでサインインしてください。",
   "at API prices, not billed": "API 料金換算、請求なし",
-  "drag to draw": "ドラッグして描く",
+  "drag to draw, click to open": "ドラッグして描く、クリックで開く",
   "ended mid-turn, most likely killed": "ターンの途中で終了しました。おそらく強制終了されたと思われます",
   "give it a name first": "先に名前を付けてください",
   "housekeeping run": "メンテナンス実行",
@@ -341,6 +351,50 @@ export default {
   "Quote first": "先に見積もり",
   "Refuses one-time cards": "使い捨てカード不可",
   "Payment unknown": "支払い方法不明",
+  "Add a module": "モジュールを追加",
+  "All connectors": "すべてのコネクタ",
+  "Auto follows this device's light or dark setting.": "「自動」はこの端末のライト/ダーク設定に従います。",
+  "Boards": "ボード",
+  "Classic look": "クラシック表示",
+  "Connect an app": "アプリを接続",
+  "Draw a box": "ボックスを描く",
+  "Drawings and layouts": "図面とレイアウト",
+  "Every address and folder": "すべてのアドレスとフォルダー",
+  "Fold it back to one line": "1 行に折りたたむ",
+  "Hide the sidebar": "サイドバーを隠す",
+  "Keep the sidebar open": "サイドバーを開いたままにする",
+  "Model calls": "モデル呼び出し",
+  "New chat": "新しいチャット",
+  "No module brings a page yet.": "ページを提供するモジュールはまだありません。",
+  "No new agents start until you resume. The ones running now finish their turn.": "再開するまで新しいエージェントは起動しません。実行中のものは現在のターンを終えます。",
+  "No results in the last two weeks.": "過去 2 週間の結果はありません。",
+  "None set up yet.": "まだ設定されていません。",
+  "Nothing yet, still loading older messages": "まだありません。古いメッセージを読み込み中です",
+  "On the whole conversation": "スレッド全体について",
+  "Overview": "概要",
+  "Parts of this agent's page": "このエージェントのページの各部分",
+  "Searching inside files…": "ファイル内を検索中…",
+  "Select words in a message, or right-click one, to ask about it here.": "メッセージ内の言葉を選択するか、右クリックすると、ここで質問できます。",
+  "Settings and every page": "設定とすべてのページ",
+  "Shelves": "棚",
+  "Show the whole post that was passed on": "転送された投稿をすべて表示",
+  "Still loading older messages": "古いメッセージを読み込み中",
+  "Talk to your Hive by voice": "音声で Hive と話す",
+  "The boards on the bench": "作業台のボード",
+  "The deck controller": "デッキのコントローラー",
+  "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "録音は音声メモとして添付されているので失われません。送信するか、削除してください。",
+  "This device keeps whichever look you pick.": "この端末は、選んだ表示をそのまま保ちます。",
+  "Tracks": "トラック",
+  "View": "表示",
+  "What the Hive drafted or ordered": "Hive が下書きした、または注文したもの",
+  "What waits on you, newest first": "あなたの対応待ち、新しい順",
+  "What went into each model call, newest first. Open one to see its pieces.": "各モデル呼び出しに入ったもの、新しい順。開くと内訳を確認できます。",
+  "2 weeks ago": "2 週間前",
+  "every page, connector and module a module adds": "モジュールが追加するすべてのページ、コネクタ、モジュール",
+  "One message is held back and not shown here.": "1 件のメッセージは保留中で、ここには表示されません。",
+  "1 agent working": "作業中のエージェント 1 件",
+  "the words are taking over 30 minutes": "文字起こしに 30 分以上かかっています",
+  "Kimi CLI": "Kimi CLI",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `ここでサインイン済み ${w === "just now" ? "たった今" : jdur(w.replace(/ ago$/, "")) + "前"}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `エージェントは1回の購入につき最大 ${c === "the cap" ? "上限額" : c} までリクエストできます。承認待ちはそれぞれ Link アプリで待機します。ここから承認することはできません。`],
@@ -392,5 +446,12 @@ export default {
     [/^The best shop for this, (.+) at (\S*\d[\d,.]*(?: [A-Z]{3})?), can't take a Link card$/, "最適なショップ($1、$2)は Link カードに対応していません"],
     [/^Shop choice: (.+) is best at (\S*\d[\d,.]*(?: [A-Z]{3})?) but can't take Link$/, "ショップの選択: $1 が $2 で最適ですが、Link に対応していません"],
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link では何も依頼しておらず、支払いもしていません。スレッドに 1、2、3 のいずれかで返信してください。$1 がその回答をもとに進めます。"],
+    [/^(?:(\d+) )?messages are held back and not shown here\.$/, (m, n) => n ? `${n} 件のメッセージは保留中で、ここには表示されません。` : "メッセージは保留中で、ここには表示されません。"],
+    [/^(?:(\d+) )?agents working$/, (m, n) => n ? `作業中のエージェント ${n} 件` : "作業中のエージェント"],
+    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "今週の残り @N@%".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@後に上限".replace("@D@", o === "under a minute" ? "1分未満" : o) : "")],
+    [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
+    [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "この録音には言葉が聞き取れませんでした。録音は音声メモとして添付されているので失われません。送信するか、削除してください。"],
+    [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "登録された声と一致しなかったため、文字は追加されませんでした。録音は音声メモとして添付されているので失われません。送信するか、削除してください。"],
+    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "音声をテキストにできなかったため (@X@)、録音は音声メモとして添付されています。送信するか、削除してください。".replace("@X@", () => x === "the words are taking over 30 minutes" ? "文字起こしに 30 分以上かかっています" : x)],
   ],
 };

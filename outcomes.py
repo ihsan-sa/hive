@@ -188,9 +188,17 @@ def switch_origin(run, post, log):
 
 def parked(run, log):
     """The run ended because the starter stopped it while it sat on a background shell, to resume it with new posts (a `woken` event for it at its end).
-    Its exit shows -9; shown to the grader as a crash, ae214's mid-build run read as "nothing ... and the run exited -9" (2026-11-18 05:31)."""
-    return run.get("exit") not in (0, None) and any(r.get("event") == "woken" and r.get("name") == run["name"] and r.get("session") == run.get("session")
-                                                    and run["started"] <= r.get("at", "") <= run["ended"] for r in log)
+    Its exit shows -9; shown to the grader as a crash, ae214's mid-build run read as "nothing ... and the run exited -9" (2026-11-18 05:31).
+    The end can also carry no exit code when the process went down before the kill landed (by "finished" or "woken", 0-10 s after the `woken`
+    event): 17 of 81 woken ends 11-18..11-28, 5 of them graded alone as misses (aff07's keeper round 11-28 19:09 read "nothing", its scoring
+    job still running and its result posted by the resumed run; hive-meta R96). Those count when the `woken` is within PARK_END_S of the end."""
+    if run.get("exit") == 0: return False
+    t1 = dt.datetime.fromisoformat(run["ended"])
+    return any(r.get("event") == "woken" and r.get("name") == run["name"] and r.get("session") == run.get("session")
+               and run["started"] <= r.get("at", "") <= run["ended"]
+               and (run.get("exit") is not None or (t1 - dt.datetime.fromisoformat(r["at"])).total_seconds() <= PARK_END_S) for r in log)
+
+PARK_END_S = 30   # an exit-less end this soon after its `woken` event is that stop, not a run that finished on its own
 
 RESUME_S = 120   # the starter restarts a reaped agent on the same post within seconds (ab5b4 01:55:30 -> 01:55:32, 2026-11-22)
 PARK_WAIT_S = 6 * 3600   # a parked run whose resume is still going after this is graded with the posts so far

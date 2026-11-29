@@ -81,7 +81,14 @@ function where() {
   h1.hidden = own; const shownName = tr(name); if (!own && h1.textContent !== shownName) h1.textContent = shownName;
 }
 addEventListener("resize", () => where());   // a phone layout can hide or show the page's own head
-const centreTab = (here, row) => { const a = here.getBoundingClientRect(), r = row.getBoundingClientRect(); row.scrollLeft += a.left - r.left - (r.width - a.width) / 2; };
+const centreTab = (here, row) => { const a = here.getBoundingClientRect(), r = row.getBoundingClientRect(); let x = row.scrollLeft + a.left - r.left - (r.width - a.width) / 2;
+  // Look A: start the row at a tab's edge, so it never opens on a cut word at the left ("ts Timeline Map History…"); a cut tab at the right reads as "more".
+  if (lookA()) { const at = [...row.children].map((t, i) => i ? row.scrollLeft + t.getBoundingClientRect().left - r.left - 4 : 0), end = row.scrollLeft + a.right - r.left;
+    const lo = at.filter(v => v <= x).pop(), hi = at.find(v => v >= x); x = lo != null && end - lo <= row.clientWidth ? lo : hi != null ? hi : x; }
+  row.scrollLeft = x; if (lookA()) tabEdge(row); };
+// Look A: a row scrolled away from its start fades at the left too (css/look-a.css), so a cut word there reads as "more", like the right edge.
+const tabEdge = row => { row.toggleAttribute("data-l", row.scrollLeft > 2); row.toggleAttribute("data-end", row.scrollLeft + row.clientWidth >= row.scrollWidth - 2); };
+addEventListener("scroll", e => { const t = e.target; if (lookA() && t.classList && t.classList.contains("subnav")) tabEdge(t); }, { capture: true, passive: true });
 // Turning a phone or narrowing the window makes the row scroll where it fitted before, so the page you are on is brought into view again. Width only: a phone's keyboard changes the height.
 let tabW = innerWidth, tabT = 0;
 addEventListener("resize", () => { if (innerWidth === tabW) return; tabW = innerWidth; clearTimeout(tabT); tabT = setTimeout(() => { const here = main.querySelector(".subnav a[aria-current=page]"); if (here) centreTab(here, here.parentNode); }, 120); });

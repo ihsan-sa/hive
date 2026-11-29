@@ -2861,25 +2861,40 @@ def dreamer(c, st, alive, login):
     post("@new Knowledge base dream: read ~/core/kb-dream.md and follow it. Work since the last one:\n" + due.stdout[:3000], ["new"], "kb-dream", "sonnet")
     log(event="kb-dream")
 
-def tidy_held(c, st):
+def tidy_busy(st, alive):
+    """A tidy agent is running, queued or resuming: no new pass until it is done."""
+    return (any(isinstance(r, dict) and r.get("thread") == "tidy" for r in alive.values())
+            or any(p.get("thread") == "tidy" for ps in st["pending"].values() for p in ps)
+            or any(isinstance(r, dict) and r.get("thread") == "tidy" for r in st.get("resume", {}).values()))
+
+def tidy_audit(c, out, **extra):
+    """Post the tidy audit (cut at the last whole item), fade the tidy thread, log the pass."""
+    text = out if len(out) <= 3500 else out[:3500].rsplit("\n- ", 1)[0] + "\n(cut off here: `python3 -I ~/core/tidy.py due --all` lists the rest)"
+    post("@new Tidy audit: read ~/core/tidy.md and follow it. Missed since the last pass:\n" + text, ["new"], "tidy", c.get("tidy_model", "sonnet"))
+    try: subprocess.run([sys.executable, "-I", str(CORE / "hive"), "fade", "tidy", "--why", "internal housekeeping, nothing for the person"], capture_output=True, text=True, timeout=20, cwd=str(HOME))  # E51: a newcomer's chat list holds only their own chats
+    except (OSError, subprocess.TimeoutExpired): pass
+    log(event="tidy", n=out.count("\n- ") + 1, **extra)
+
+def tidy_held(c, st, alive=None):
     """While the hive's rounds are held (every login paused or at its limit, a usage hold, the hive tier off), the tidy pass still
-    looks, since `tidy.py due` uses no model: a clean look is marked as a pass, so pickups_per_day keeps its >= 24 passes a day and
-    does not read None after a long pause (11-27 15:27Z to 11-28 18:54Z had no pass; rsi-lab 11-28). A look that finds misses marks
-    nothing: they wait for the first pass after the hold, which posts the audit and counts them once. Off unless tidy_held_count."""
+    looks, since `tidy.py due` uses no model: a clean look is marked as a pass (tagged held in tidy.jsonl), so pickups_per_day keeps
+    its >= 24 passes a day and does not read None after a long pause (11-27 15:27Z to 11-28 18:54Z had no pass; rsi-lab 11-28). A
+    look that finds misses marks nothing: they wait for the first pass after the hold, which posts the audit and counts them once.
+    Skips while a tidy agent is alive, queued or resuming, as tidier does. Off unless tidy_held_count."""
     every = c.get("tidy_every_s", 0)
     if not every or not c.get("tidy_held_count"): return
+    if tidy_busy(st, alive or {}): return
     t = time.time()
     if t - st.setdefault("tidy_at", t) < every: return
     st["tidy_at"] = t
     try:
         if subprocess.run([sys.executable, "-I", str(CORE / "tidy.py"), "due"], capture_output=True, text=True, timeout=120).returncode != 1: return
-        due = subprocess.run([sys.executable, "-I", str(CORE / "tidy.py"), "due", "--mark"], capture_output=True, text=True, timeout=120)
+        due = subprocess.run([sys.executable, "-I", str(CORE / "tidy.py"), "due", "--mark", "--held"], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired): return
     if due.returncode == 1: log(event="tidy-clean", held=True); return
     if due.returncode: log(event="tidy-failed", held=True); return
     # misses landed between the two looks and are now marked: post the audit as tidier does; it waits in pending until the hold lifts
-    post("@new Tidy audit: read ~/core/tidy.md and follow it. Missed since the last pass:\n" + due.stdout[:3500], ["new"], "tidy", c.get("tidy_model", "sonnet"))
-    log(event="tidy", n=due.stdout.count("\n- ") + 1, held=True)
+    tidy_audit(c, due.stdout, held=True)
 
 def tidier(c, st, alive, login):
     """Every tidy_every_s, `tidy.py due --mark` (no model use) lists what agents should have done at their own hand-offs and didn't
@@ -2888,9 +2903,7 @@ def tidier(c, st, alive, login):
     Same limits as the dreamer; 0 turns it off."""
     every = c.get("tidy_every_s", 0)
     if not every or not login: return
-    if any(isinstance(r, dict) and r.get("thread") == "tidy" for r in alive.values()): return
-    if any(p.get("thread") == "tidy" for ps in st["pending"].values() for p in ps): return
-    if any(r.get("thread") == "tidy" for r in st.get("resume", {}).values()): return
+    if tidy_busy(st, alive): return
     t = time.time()
     if t - st.setdefault("tidy_at", t) < every: return
     st["tidy_at"] = t
@@ -2898,11 +2911,7 @@ def tidier(c, st, alive, login):
     except (OSError, subprocess.TimeoutExpired): return
     if due.returncode:
         log(event="tidy-clean" if due.returncode == 1 else "tidy-failed"); return
-    out = due.stdout if len(due.stdout) <= 3500 else due.stdout[:3500].rsplit("\n- ", 1)[0] + "\n(cut off here: `python3 -I ~/core/tidy.py due --all` lists the rest)"
-    post("@new Tidy audit: read ~/core/tidy.md and follow it. Missed since the last pass:\n" + out, ["new"], "tidy", c.get("tidy_model", "sonnet"))
-    try: subprocess.run([sys.executable, "-I", str(CORE / "hive"), "fade", "tidy", "--why", "internal housekeeping, nothing for the person"], capture_output=True, text=True, timeout=20, cwd=str(HOME))  # E51: a newcomer's chat list holds only their own chats
-    except (OSError, subprocess.TimeoutExpired): pass
-    log(event="tidy", n=due.stdout.count("\n- ") + 1)
+    tidy_audit(c, due.stdout)
 
 LOOSE, SHA = re.compile(r"[0-9a-f]{38}|[0-9a-f]{62}"), re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a loose object's file name; a commit id
 # What git says when ~'s repo is damaged (lost objects, a broken index or ref), not busy or misconfigured: the backup mends it.
@@ -3611,7 +3620,7 @@ def main():
                 dreamer(c, st, alive, login)
                 tidier(c, st, alive, login)
             warm_boot(c, st, login)
-        if hold or not login or tier_held(c, fid="hive"): tidy_held(c, st)
+        if hold or not login or tier_held(c, fid="hive"): tidy_held(c, st, alive)
         save("starter.json", st)
         crash_mended()
         backup(c, st)
