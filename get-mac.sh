@@ -169,7 +169,14 @@ up() { [ "$("$L" list hive --format '{{.Status}}' 2>/dev/null)" = Running ] || "
 # Not sudo -i: it leaves each $ for the VM's login shell to expand, so a word like "costs $5" would change on the way.
 # shellcheck disable=SC2016  # these expand in the VM
 in_vm() { "$L" shell --workdir / hive sudo -u "$HU" -H bash -lc 'cd; export XDG_RUNTIME_DIR=/run/user/$(id -u); exec "$@"' _ "$@"; }
-address() { in_vm hive web 2>/dev/null | tr -d '\r' | sed -n 's/.*\(http:[^ ]*\).*/\1/p' | head -n 1; }
+# The VM can show Running while its ssh refuses (seen on Intel Macs in CI); one restart brings ssh back.
+web() { rc=0; out=$(in_vm hive web 2>&1) || rc=$?
+  if [ "$rc" != 0 ] && printf '%s' "$out" | grep -q 'ssh: connect to host .*Connection refused'; then
+    echo "The Hive's VM isn't answering. Restarting it..." >&2
+    "$L" stop hive >/dev/null 2>&1 || true; up; rc=0; out=$(in_vm hive web 2>&1) || rc=$?
+  fi
+  printf '%s\n' "$out"; return "$rc"; }
+address() { web 2>/dev/null | tr -d '\r' | sed -n 's/.*\(http:[^ ]*\).*/\1/p' | head -n 1; }
 case "${1:-}" in
   vm)
     case "${2:-}" in
@@ -200,6 +207,7 @@ case "${1:-}" in
     # --print: only say the address (the desktop app shows it in its own window), as hive open --print does on Linux and Windows.
     if [ "${2:-}" = --print ]; then printf '%s\n' "$a"; else open "$a"; fi
     ;;
+  web) up; if [ $# = 1 ]; then web; else in_vm hive "$@"; fi ;;
   *) up; in_vm hive "$@" ;;
 esac
 W

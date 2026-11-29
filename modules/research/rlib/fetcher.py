@@ -1,6 +1,6 @@
 """Read a page by whichever honest route works: plain request, then a real browser, then the Internet Archive's copy.
 It goes no further than that: no proxies or challenge solving. A page it can't read comes back as blocked, never as content."""
-import datetime as dt, html.parser, json, re, shutil, subprocess, tempfile, threading, unicodedata, urllib.parse
+import datetime as dt, html.parser, json, re, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse
 from . import net, pdfboxes
 from .extract import domain_of, parse_date, parse_html
 from .store import now
@@ -143,6 +143,37 @@ def archive_before(url, day):
 
 NEEDS_BROWSER = ("news.google.com",)
 REDIRECTORS = ("news.google.com",)   # hosts whose links lead to another site's article: the page is saved under the publisher's address too
+GNEWS_DECODE = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
+
+
+def gnews_target(url):
+    """(the publisher's address a news.google.com article link leads to, why not). Two plain requests to Google News, about 2-3 s: its article page carries a signature and a time stamp, and its own decoding call (the one its page makes in a browser) answers the address for them. In fnwords158-zq the browser took 43 s a link to follow the same hop, 7,562 of the run's 9,061 browser-plus-blocked seconds (6z12zr)."""
+    u = urllib.parse.urlsplit(url)
+    if (u.hostname or "").lower() != "news.google.com": return "", "not a Google News link"
+    aid = u.path.rstrip("/").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"[\w-]{20,}", aid): return "", "no article id"
+    r = net.get("https://news.google.com/rss/articles/" + aid)
+    if r.error or r.status != 200: return "", r.error or f"article page HTTP {r.status}"
+    sg, ts = re.search(r'data-n-a-sg="([^"]+)"', r.text), re.search(r'data-n-a-ts="(\d+)"', r.text)
+    if not (sg and ts): return "", "no signature on the article page"
+    call = ["garturlreq", [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1, None, None, None, None, None, 0, 1], "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0], aid, int(ts.group(1)), sg.group(1)]
+    body = urllib.parse.urlencode({"f.req": json.dumps([[["Fbv4je", json.dumps(call), None, "generic"]]])}).encode()
+    r = net.get(GNEWS_DECODE, headers={"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"}, data=body)
+    if r.error or r.status != 200: return "", r.error or f"decoding call HTTP {r.status}"
+    try: target = json.loads(json.loads(r.text.split("\n\n", 1)[-1])[0][2])[1]
+    except (ValueError, TypeError, IndexError, KeyError): return "", "the decoding call gave no address"
+    if not isinstance(target, str) or not re.match(r"https?://", target) or is_redirector(target): return "", "the decoding call gave no address"
+    return target, ""
+
+
+def _decoded(url):
+    """A redirector link read as its publisher's page, found without a browser (gnews_target) and read directly, saved under the link and the publisher's address alike, as the browser route does when the article names its own address."""
+    target, why = gnews_target(url)
+    if not target: return None, why
+    net.check_url(target, resolve=False)
+    page, why = _direct(target)
+    if not page: return None, f"{domain_of(target)}: {why}"
+    return dict(page, url=url), ""
 
 
 def resolve(url, case):
@@ -150,7 +181,8 @@ def resolve(url, case):
     if not is_redirector(url): return ""
     try:
         net.check_url(url, resolve=False)
-        page, _ = _browser(url)
+        page, _ = _decoded(url)
+        if not page: page, _ = _browser(url)
     except net.Refused: return ""
     except Exception: return ""   # one bad page never ends a long run
     if not page or is_redirector(page.get("final_url")): return ""
@@ -262,11 +294,42 @@ def form_query(form, word):
     return action + "?" + urllib.parse.urlencode([(field, word)] + list(hidden))
 
 
-LAST = threading.local()   # LAST.route: how this thread's last fetch ended: saved (from the case), direct, browser, archive, blocked or refused. A hunt splits its page-read seconds by it
+LAST = threading.local()   # LAST.route: how this thread's last fetch ended: saved (from the case), direct, decoded (a news.google link read at its publisher without a browser), browser, archive, blocked or refused. A hunt splits its page-read seconds by it
+
+
+def _step():
+    """The function that asked for this read, past fetch and a hunt's read_page: the step a read's seconds are counted under."""
+    f = sys._getframe(2)
+    while f and (f.f_code.co_name in ("read_page", "fetch") or f.f_code.co_filename == __file__): f = f.f_back
+    return getattr(f.f_code, "co_qualname", f.f_code.co_name).replace(".<locals>", "") if f else "?"
+
+
+def _count_read(case, url, secs):
+    """Add one read's seconds and count to case.reads[(step, host, route)], when the case keeps a tally (a hunt sets one: 6z12zq, where the run's log said what each route cost but not which host or which step)."""
+    reads = getattr(case, "reads", None)
+    if reads is None: return
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+    key = (_step(), host, getattr(LAST, "route", None) or "other")
+    with READS_LOCK:
+        t = reads.setdefault(key, [0.0, 0]); t[0] = round(t[0] + secs, 2); t[1] += 1
+
+
+READS_LOCK = threading.Lock()
 
 
 def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True):
-    """The page dict, saved in the case. status is ok, blocked or refused; note says what each route answered."""
+    """The page dict, saved in the case. status is ok, blocked or refused; note says what each route answered. A case whose browser_fallback is False (a hunt's: see Hunt.BROWSER_FALLBACK) tries the browser only for a host that needs it to be read at all (a redirector like news.google.com), not after a plain read failed."""
+    t0 = time.monotonic()
+    try: return _fetch(url, case, refresh, allow_archive, allow_browser and (getattr(case, "browser_fallback", True) or _needs_browser(url)))
+    finally: _count_read(case, url, time.monotonic() - t0)
+
+
+def _needs_browser(url):
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host in NEEDS_BROWSER or is_redirector(url)
+
+
+def _fetch(url, case, refresh, allow_archive, allow_browser):
     notes, page = [], None
     LAST.route = "blocked"
     try:
@@ -279,6 +342,7 @@ def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True)
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
         routes = [("direct", _direct), ("browser", _browser), ("archive", _archive)]
         if host in NEEDS_BROWSER: routes = routes[1:2]
+        if is_redirector(url): routes = [("decoded", _decoded)] + routes   # the browser only when Google's own decoding call fails
         gone = False
         for name, route in routes:
             if name == "browser" and (gone or not allow_browser): continue

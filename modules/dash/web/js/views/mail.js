@@ -43,7 +43,7 @@ export default chatPlace("mail", {
           m.truncated ? h("p", { class: "meta" }, "The rest of this message was cut off.") : null) : (last.text || m.text || "").slice(0, 160),
       };
     });
-    const about = "Mail to and from the Hive's addresses (h2@, and support@ and the other hivelab.ca addresses), read-only. Plain text only; links aren't opened and attachments aren't brought across.";
+    const about = "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.";
     return h("div", { class: "page", "data-width": "narrow", "data-key": "mail" },
       pageHeader(a ? { title: "Mail", hint: about } : { title: "Mail", lead: about + (d.checked ? " Checked " + ago(Date.parse(d.checked)) + "." : "") }),
       d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
