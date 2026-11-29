@@ -85,7 +85,13 @@ async function open(shot) {
       : t !== 'Set up the Hive' ? `the app from ${dest} never showed its setup screen (at "${at}", "${t}")` : rosettaFail)
     : !signedIn(at) ? `the app from ${dest} never reached the Hive signed in (at "${at}", "${t}"); is the Hive from test/real.js there?`
     : sawSetup ? `the app from ${dest} showed the setup screen ("${t}") before the Hive` : rosettaFail;
-  if (fail) { await app.close().catch(() => { }); throw new Error(fail); }
+  if (fail) {
+    // What the app saw, so a failure on a CI runner can be read without the runner: its screen's log and its own log's tail.
+    const said = await page.evaluate(() => document.querySelector('#log')?.textContent || '').catch(() => '');
+    let logged = ''; try { logged = fs.readFileSync(path.join(os.homedir(), 'Library/Application Support/Hive/app.log'), 'utf8'); } catch { }
+    console.log(`--- the app's screen said:\n${said.slice(-1500) || '(nothing)'}\n--- last of its app.log:\n${logged.split('\n').slice(-40).join('\n') || '(none)'}`);
+    await app.close().catch(() => { }); throw new Error(fail);
+  }
   const name = await (frontPage(app, at) || page).title().catch(() => '');
   return { app, at: wantSetup ? `its setup screen ("${t}"; no Hive on this machine)` : `straight to the Hive at ${at} (${name})` };
 }
