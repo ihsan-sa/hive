@@ -105,8 +105,10 @@ jobs:
         run: 'wsl -l -v; exit 0'
       - if: runner.os == 'Windows' || matrix.os == 'macos-15-intel'
         continue-on-error: true
-        timeout-minutes: 75
-        env: { HIVE_APP_REAL: "1" }
+        # Windows ends in about 2 min; run 46308262308 hung there 45 min until the runner was lost with no log, so a
+        # Windows hang stops at 15 min and prints the installer's output.
+        timeout-minutes: ${{ runner.os == 'Windows' && 20 || 75 }}
+        env: { HIVE_APP_REAL: "1", HIVE_REAL_MINUTES: "${{ runner.os == 'Windows' && '15' || '70' }}" }
         run: node test/real.js "${{ matrix.app }}"
       - name: the Intel Mac's network after the Hive
         if: matrix.os == 'macos-15-intel'
