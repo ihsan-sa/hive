@@ -18,6 +18,7 @@ import { signInWords } from "../ui/shell.js";
 import { armInterrupt } from "../ui/composer.js";
 import { helperKids, helperChip, looseGroup, orphanGroup, ownerEnded, showHelpers, showSwitch } from "../ui/helpers.js";
 import { lookA } from "../ui/looka.js";
+import { hivePage, closeCard, leaveHive } from "./hive-a.js";
 
 const V = {};
 
@@ -210,9 +211,15 @@ function todayCard(t) {
   ])));
 }
 
+// The app in look A has its own Hive page (views/hive-a.js); the classic look and the developer route keep this one.
+const newHive = () => lookA() && !!(S.app && S.app.app);
+
 export default {
-  id: "now", label: () => (S.app.app ? "Agents" : "Now"), about: "what each agent is doing", tab: true,
+  id: "now", label: () => (newHive() ? "Hive" : S.app.app ? "Agents" : "Now"), about: "what each agent is doing", tab: true,
+  escape() { closeCard(); },
+  leave() { leaveHive(); },
   render(ctx) {
+    if (newHive()) return hivePage(ctx);
     const L = S.live, t = now();
     if (!L) return h("div", { class: "page" }, pageNav(), waiting(S.failed, "Reading the board…", "the board"));
 
