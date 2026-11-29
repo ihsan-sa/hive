@@ -67,7 +67,6 @@ const SELF = {
   "New chat": "Nuevo chat",
   "No module brings a page yet.": "Ningún módulo aporta una página todavía.",
   "No new agents start until you resume. The ones running now finish their turn.": "No empiezan agentes nuevos hasta que reanudes. Los que están en marcha terminan su turno.",
-  "No results in the last two weeks.": "Sin resultados en las últimas dos semanas.",
   "None set up yet.": "Ninguno configurado todavía.",
   "Nothing yet, still loading older messages": "Nada todavía, aún se cargan mensajes anteriores",
   "On the whole conversation": "En toda la conversación",

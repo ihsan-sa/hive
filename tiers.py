@@ -347,7 +347,7 @@ def cmd_pause(a, d):
         keep = [placement_key(x) for x in a.except_ or []]
         done, kept = pause_all(d, keep, until, a.why, by)
         end = f"until {when(until)}; it all starts again by itself then" if until else "until `hive tier resume all`"
-        print(f"Paused tiers {', '.join(done) or '(none were running)'} {end}. Agents at work finish the step they are on; nothing new starts.")
+        print(f"Paused tiers {', '.join(done) or '(none were running)'} {end}. Agents at work are asked to stop at their next step; nothing new starts.")
         if kept: print(f"Kept running, in tier {tier(d, KEPT)['id']} {KEPT}: {', '.join(k.replace(':', ' ', 1) for k in kept)}")
         save(d, by, f"pause all except {kept} until {until} ({a.why}): {done}", a.post)
         return

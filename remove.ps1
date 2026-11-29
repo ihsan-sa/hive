@@ -15,8 +15,9 @@ function Uninstall-Hive {
   $have = @()
   try { $have = @(& wsl.exe -l -q) | ForEach-Object { ($_ -replace "`0", '').Trim() } } catch { }
   if ($have -notcontains $distro) { Write-Host 'No Hive system here, so nothing to remove.'; return }
-  # Base64, so neither Windows nor wsl.exe can mangle its quotes.
-  function As-Root($s) { $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)); & wsl.exe -d $distro -u root -- sh -c "echo $b | base64 -d | sh" }
+  # Base64, so neither Windows nor wsl.exe can mangle its quotes. No stdin: wsl.exe passes this window's input on to Linux,
+  # so a typed (or piped) "delete" sent ahead of the question would be swallowed here and the question would see nothing.
+  function As-Root($s) { $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)); $null | & wsl.exe -d $distro -u root -- sh -c "echo $b | base64 -d | sh" }
   # The Hives in the system: its users with an installed Hive. If it won't answer, the commands this installer made.
   $hives = @()
   try { $hives = @(As-Root 'getent passwd | while IFS=: read -r u _ _ _ _ h _; do [ ! -e "$h/.hive-installed" ] || echo "$u"; done' 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -cmatch $name }) } catch { }

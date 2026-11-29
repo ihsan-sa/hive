@@ -95,8 +95,10 @@ function sinceLine(since, n) {
   const convs = n.convs ? [toSec("convs", plural(n.convs, "conversation")), ` ${n.convs === 1 ? "has" : "have"} new messages`] : null;
   // One sentence with the time in it, said once: "New since you last looked 22h ago: 2 in Now; 3 conversations have new messages."
   const at = h("time", { datetime: new Date(since).toISOString(), title: "You last looked " + exact(since) }, ago(since));
-  const list = parts.flatMap((x, i) => i ? [", ", x] : [x]);
-  const said = parts.length ? ["New since you last looked ", at, ": ", list, convs ? ["; ", convs] : null, "."]
+  // Each part keeps the mark after it: a button is a box a line may break after, and a phone's second line began "; 11 conversations"
+  const nw = (...k) => h("span", { style: "white-space:nowrap" }, k), last = parts.length - 1;
+  const list = parts.flatMap((x, i) => i < last ? [nw(x, ","), " "] : [nw(x, convs ? ";" : ".")]);
+  const said = parts.length ? ["New since you last looked ", at, ": ", list, convs ? [" ", convs, "."] : null]
     : convs ? ["Nothing new in the summary since you last looked ", at, "; ", convs, "."] : ["Nothing new here since you last looked ", at, "."];
   return h("p", { class: "fp-since", "data-key": "fp-since", "data-new": parts.length ? "" : null }, said);
 }

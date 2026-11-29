@@ -3348,8 +3348,8 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files"}
-POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files"}
+POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
@@ -3375,6 +3375,40 @@ def docs_mod():
     if not _DOCS:
         spec = importlib.util.spec_from_file_location("h2_docs", Path(__file__).resolve().with_name("docs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DOCS.append(m)
     return _DOCS[0]
+
+
+_WRITING = []
+def writing_mod():
+    """The library module's writing.py, loaded once: the person's own Markdown and LaTeX documents, with versions (Documents, k3424).
+    None when the library module isn't installed here; the Documents page then lists only the library's PDFs."""
+    if not _WRITING:
+        f = HOME / "modules" / "library" / "writing.py"
+        if not f.is_file(): return None
+        spec = importlib.util.spec_from_file_location("h2_writing", f); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _WRITING.append(m)
+    return _WRITING[0]
+
+
+def write_open(rel):
+    """A document to edit: its text, base and versions, the conversation it is worked in, and its last build when there is one."""
+    w = writing_mod(); d = w.open_doc(rel); d["thread"] = "write-" + w.key_of(d["path"])
+    try: _pdf, meta = w.built_pdf(d["path"]); d["built"] = {"t": meta["t"], "pages": meta.get("pages") or 0, "fresh": meta.get("sha") == d["base"]}
+    except KeyError: d["built"] = None
+    return d
+
+
+def write_do(d):
+    """POST /api/write: one change to the person's documents. do: create, add, drop, save, keep, build."""
+    w = writing_mod(); do = d.get("do"); rel = str(d.get("path") or "")
+    if do == "create": return w.create(d.get("folder"), d.get("name"), d.get("kind"))
+    if do == "add": return w.add(rel)
+    if do == "drop": return w.drop(rel)
+    if do == "save": return w.save(rel, d.get("text"), str(d.get("base") or ""), "you", fresh=d.get("fresh") is True)
+    if do == "keep": return w.keep(rel, int(d.get("n")), d.get("name"))
+    if do == "build":
+        r = w.build(rel)
+        if r.get("ok"): _pdf, meta = w.built_pdf(rel); r["built"] = {"t": meta["t"], "pages": meta.get("pages") or 0, "fresh": True}
+        return r
+    raise ValueError("unknown change")
 
 
 def word_shell(key="word_shell"):
@@ -8544,6 +8578,21 @@ def serve(port):
                 except KeyError: return self.deny(404, "no such document")
                 except ValueError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
+            elif u.path.startswith("/api/write"):   # the person's own documents (writing.py, k3424): list, find, open, a version, a comparison, a built page
+                if self.route == "open" or writing_mod() is None: return self.send_error(404)
+                w, arg = writing_mod(), lambda k, dflt="": q.get(k, [dflt])[0]
+                try:
+                    if u.path == "/api/write": self.send(json.dumps(w.documents()).encode(), J)
+                    elif u.path == "/api/write/find": self.send(json.dumps(w.find(arg("q"))).encode(), J)
+                    elif u.path == "/api/write/open": self.send(json.dumps(write_open(arg("path"))).encode(), J)
+                    elif u.path == "/api/write/version": self.send(json.dumps({"text": w.version_text(w.check_path(arg("path"))[0], int(arg("n", "0")))}).encode(), J)
+                    elif u.path == "/api/write/compare": self.send(json.dumps(w.compare(arg("path"), int(arg("a", "0")), int(arg("b")) if arg("b") else None)).encode(), J)
+                    elif u.path == "/api/write/page": self.send(w.page_png(arg("path"), arg("p", "1")), "image/png", cache="private, max-age=86400")
+                    elif u.path == "/api/write/pdf": self.send(w.built_pdf(arg("path"))[0].read_bytes(), "application/pdf", cache="private, max-age=86400")
+                    else: return self.send_error(404)
+                except (KeyError, FileNotFoundError): return self.deny(404, "no such document or version")
+                except ValueError as e: return self.deny(400, str(e))
+                except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
             elif u.path == "/api/plans":
                 self.send(json.dumps(plans_view()).encode(), J)
             elif u.path == "/api/secrets":
@@ -8804,6 +8853,15 @@ def serve(port):
                 try: return self.send(json.dumps(outbox_mod().act(d)).encode(), J)
                 except ValueError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError): return self.deny(502, "hive-out couldn't run")
+            if u.path == "/api/write":
+                if self.route == "open" or writing_mod() is None: return self.send_error(404)
+                try: return self.send(json.dumps(write_do(d)).encode(), J)
+                except KeyError: return self.deny(404, "no such document or version")
+                except ValueError as e:
+                    if hasattr(e, "disk"): return self.send(json.dumps({"error": str(e), "disk": e.disk, "base": writing_mod()._sha(e.disk)}).encode(), J, status=409)
+                    return self.deny(400, str(e))
+                except TypeError as e: return self.deny(400, str(e))
+                except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
             if u.path == "/api/docs/notes":
                 try: return self.send(json.dumps(docs_mod().notes_do(d)).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))

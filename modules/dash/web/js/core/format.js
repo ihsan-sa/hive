@@ -1,4 +1,5 @@
 // Formatting. Plain words, short units, tabular numbers.
+import { tr } from "./dom.js";   // fenceWords says what a block draws in the reader's language
 export const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 export const now = () => Date.now();
 // E18l: dates and times are written in the Language setting's language when one is chosen, else the browser's own ([]).
@@ -48,6 +49,14 @@ export function median(a) { if (!a.length) return null; a = [...a].sort((x, y) =
 export const bareLinks = s => String(s || "").replace(/https?:\/\/(?:www\.)?([^\s/?#)]+)\S*/g, "$1");
 // Markdown to plain text, for one-line previews.
 export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\(https?:[^\s)]+\)/g, "$1").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
+// A fenced block in a one-line preview reads as what it draws ("a chart", "a table, \"Costs\""), not its raw CSV or code (History showed chart data)
+const FENCE_WORD = { chart: "a chart", plot: "a chart", csv: "a table", tsv: "a table", svg: "a drawing", mermaid: "a diagram", html: "a page", wavedrom: "a waveform",
+  spice: "a circuit", cir: "a circuit", sp: "a circuit", touchstone: "an S-parameter plot", s1p: "an S-parameter plot", s2p: "an S-parameter plot", s3p: "an S-parameter plot",
+  s4p: "an S-parameter plot", buy: "a purchase", outward: "an email", ink: "ink" };
+export const fenceWords = s => String(s || "").replace(/^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)([^\n]*)\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm, (m, f, k, rest) => {
+  const t = /title=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(rest), name = t ? t[1] || t[2] || t[3] : "";
+  return "(" + tr(FENCE_WORD[k.toLowerCase()] || "code") + (name ? `, "${name}"` : "") + ")";
+});
 export function firstSentence(s) {
   s = mdPlain(s).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim();
   const m = s.match(/^.{20,240}?[.!?](\s|$)/);

@@ -11,13 +11,8 @@ export default {
   "Documents": "Documentos",
   "‹ Documents": "‹ Documentos",
   "The library's PDFs: comment on one and an agent revises it": "Los PDF de la biblioteca: comenta uno y un agente lo revisa",
-  "The library's PDFs. Open one to comment on it like in the library: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":
-    "Los PDF de la biblioteca. Abre uno para comentarlo como en la biblioteca: selecciona texto o dibuja un recuadro. Un agente edita el archivo y archiva la nueva revisión, y aparece aquí.",
   "Find a document": "Buscar un documento",
-  "No document matches.": "Ningún documento coincide.",
   "The library has no PDFs yet.": "La biblioteca aún no tiene PDF.",
-  "Couldn't read the library:": "No se pudo leer la biblioteca:",
-  "Couldn't refresh the library, so this shows the list it read last. It keeps trying.": "No se pudo actualizar la biblioteca, así que muestra la lista que leyó la última vez. Sigue intentándolo.",
   "new, being filed": "nueva, archivándose",
   // the viewer: the page, its tools and the list of notes
   "Opening…": "Abriendo…",

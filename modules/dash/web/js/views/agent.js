@@ -387,7 +387,7 @@ function agentPageA(n) {
   const tk = spend.t, read = tk[0] + tk[2] + tk[3], byModel = Object.entries(spend.m || {}).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const w = W.name === n ? W.data : null;
   const hp = helpersOf(n), hMs = hp.reduce((a, r) => a + (took(r) || 0), 0), hRun = hp.filter(r => r.state === "running").length;
-  const last = mine[mine.length - 1];
+  const last = mine[mine.length - 1], on = agentOn(n), me = on && on.said ? on : null;
   const say = agentSay(n, L ? L.thread : (S.lastSess[n] || {}).thread), task = L && S.byId[L.post];
   const askText = task ? firstSentence(displayText(task)) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;
   const lead = say ? (say.before ? "Was on: " : "") + say.text : asked ? asked : isWarden(n) ? WARDEN_HINT : last ? `Last said: ${short(mdPlain(displayText(last)), 220)}` : L ? "Starting" : null;
@@ -400,8 +400,9 @@ function agentPageA(n) {
         L ? button("Open conversation", null, { href: threadHref(L.thread), size: "s", kind: "primary", title: "Open " + L.thread }) : null,
         ...agentActions(n), L ? killButton(n) : null)),
     lead ? h("p", { class: "agh-lead", "data-tone": stuck ? "bad" : null }, lead) : null,
-    h("p", { class: "agh-meta" }, [st.key === "outside" ? null : st.label || statusLabel(st.key).textContent, D.chain.length ? `started by ${D.chain.join(" → ")}` : null,
-      D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).join(" · ")),
+    h("p", { class: "agh-meta" }, [st.key === "outside" ? null : st.label || statusLabel(st.key).textContent,
+      me ? h("span", { class: "ag-onset", title: new Date(me.at).toISOString() }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null,
+      D.chain.length ? `started by ${D.chain.join(" → ")}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x])),
     (F.failed || W.failed || IN.failed) && F.name === n ? staleNote("Couldn't refresh this agent's steps, so this shows what it read last. It keeps trying.") : null,
     nowBlock(n, L));
   const costNote = costsPending() || !(tk[0] + tk[1] + tk[2] + tk[3]) ? null : `${toks(tk[0] + tk[1] + tk[2] + tk[3])} tokens, ${pct(tk[2], read)} from cache` + (spend.sub ? `; ${money(spend.sub)} helpers` : "");

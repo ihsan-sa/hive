@@ -793,6 +793,71 @@ def stop_wait_loops(st):
         if d == "stopped the running command": log(event="wait_loop_stopped", name=n, post=person[0].get("id"))
     return did
 
+PAUSE_GRACE_S = 90    # inbox.PAUSE_GRACE_S: how long a run has to stop by itself, from the ask (or, never asked, from the pause)
+PAUSE_RETRY_S = 15    # between tries at a run whose open step could not be interrupted just now (thinking, a command just started)
+PAUSE_NOW = ("stopped the running command", "asked the command to stop")
+PAUSE_LATER = ("0 open steps", "the command just started", "not running", "no run record", "0 foreground shells")   # passing states: tried again, not logged
+pause_tries = {}      # run key -> [stage, last try, done]
+
+def stop_paused_steps(c, alive, t=None):
+    """config pause_end (off unless set), the make-sure half of a pause (inbox.pause_note asks, inbox.pause_end ends the turn):
+    the hook runs only when a tool call ends, so a run deep in one long command hears neither. Each tick, a run whose tier was
+    paused after it began, by anyone but itself, has its foreground command interrupted (interrupt_step, SIGTERM) PAUSE_GRACE_S
+    after the pause if it was never asked ("ask": the hook then asks it), or PAUSE_GRACE_S after it was asked ("told": the hook
+    then ends its turn). Once per stage. Each interrupt is logged ("interrupt") to ~/.hive/pause-runs.jsonl, and an open step that
+    can't be interrupted (a helper, a web fetch, several shells) once as "not_reached", with what interrupt_step said.
+    Reads tiers.json fresh each tick, so a resume interrupts nothing. Returns {name: what was done}."""
+    if not c.get("pause_end") or not worktiers: return {}
+    t = time.time() if t is None else t
+    for k in [k for k in pause_tries if k.split("-", 1)[0] not in alive]: pause_tries.pop(k)
+    try: d = worktiers.load(strict=True)
+    except Exception: return {}
+    paused = {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict) and x["paused"].get("at")
+              and (x["paused"].get("until") is None or t < x["paused"]["until"])}
+    if not paused: return {}
+    newest, did = max(p["at"] for p in paused.values()), {}
+    for n, r in alive.items():
+        if not r.get("thread") or not r.get("at") or is_warden(n) or r.get("harness", "claude-code") != "claude-code" or r.get("by") == "phone": continue
+        try: a = dt.datetime.fromisoformat(str(r["at"])); start = (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except ValueError: continue
+        if newest <= start: continue   # the cheap test first: thread_tier reads focus state
+        try: tid = str(thread_tier(r["thread"], t))
+        except Exception: continue
+        p = paused.get(tid)
+        if not p or p["at"] <= start or str(p.get("by", "")).lower() == n: continue
+        key = f"{n}-{re.sub(r'[^0-9A-Za-z]', '', str(r['at']))}"   # inbox._run_key
+        try: m = (STATE / "pause-told" / key).read_text().split()
+        except OSError: m = []
+        if m[:1] == ["ended"]: continue
+        try: stage, since = ("told", float(m[1])) if len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", p["at"])  # asked for this pause, else not yet (inbox._mark)
+        except ValueError: continue
+        last, sk = pause_tries.get(key), (stage, p["at"])
+        if t - since < PAUSE_GRACE_S or last and last[0] == sk and (last[2] or t - last[1] < PAUSE_RETRY_S): continue
+        base = {"at": int(t), "name": n, "thread": r["thread"], "tier": tid, "stage": stage, "paused_at": p["at"], "by": p.get("by"), "run_at": r["at"]}
+        try: what = interrupt_step(n, then=lambda w, b=base: pause_row(b, w))   # a signalled command is waited for on a thread of its own: the loop goes on
+        except Exception as e: what = f"{type(e).__name__}: {e}"[:200]
+        if what is None or what not in PAUSE_LATER:
+            if what is not None: pause_row(base, what)
+            pause_tries[key] = [sk, t, True]
+        else: pause_tries[key] = [sk, t, False]
+        did[n] = what or "signalled"
+    return did
+
+def pause_row(base, what):
+    """One line in ~/.hive/pause-runs.jsonl (and the starter log) for what stop_paused_steps did to a run: "interrupt" when its
+    command was stopped or asked to, else "not_reached" with what interrupt_step said."""
+    row = {**base, "how": "interrupt" if what in PAUSE_NOW else "not_reached", "did": what}
+    try:
+        with (STATE / "pause-runs.jsonl").open("a") as fh: fh.write(json.dumps(row) + "\n")
+    except OSError: pass
+    log(event="pause_" + row["how"], name=row["name"], thread=row["thread"], stage=row["stage"], did=what)
+
+def pause_ended(r):
+    """Whether a pause ended this run's turn (inbox.pause_end wrote "ended" in its mark): it stopped as asked, so it is not
+    carried on or relayed, and nothing starts it again while the tier is paused."""
+    try: return (STATE / "pause-told" / f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}").read_text().startswith("ended")
+    except (OSError, KeyError): return False
+
 def waiting_posts(st, r):
     """Posts queued for a run that has ended its turn and sits parked on a background shell. The inbox hook fires only on a
     tool call or a stop, so such a run is deaf until the shell ends: a5ea4 was parked on a queued `heavy` job with up to 90 min
@@ -1246,6 +1311,8 @@ def running(st=None, by_hand=False):
             died = None if hit or authed else died_unfinished(r.get("out"))
             if r["name"] in went_silent: died = "stalled"; went_silent.discard(r["name"]); cause.setdefault(r["name"], "stalled")
             elif died and r.get("boot") and r["boot"] != boot_id(): died = "restart"
+            ended = pause_ended(r)   # its turn ended by a pause (inbox.pause_end): no carry-on, no relay of a half-way line
+            if ended: died = None
             by = end_cause(r, rc, cause.get(r["name"]), hit, authed, died, r["name"] in picks)
             run_rss.pop(r["name"], None)
             if by.startswith("signal_") and died == "other": died = "killed"
@@ -1256,7 +1323,7 @@ def running(st=None, by_hand=False):
                 st.get("died_tries", {}).pop(f"{r['name']}:{r.get('post')}", None)
                 if (epoch(r.get("at", "")) or 0) >= st.get("auth_told", {}).get(r.get("login"), {}).get("since", float("inf")):
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
-            if not hit and not authed and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
+            if not hit and not authed and not ended and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
             if st is not None and st.get("launch_hold") and r.get("harness", "claude-code") == "claude-code" and wrote_json(r.get("out")):
                 st.pop("launch_hold"); log(event="launch_ok", name=r["name"])
                 post("Claude Code starts agents again; the posts that waited are being handled.", ["person"])
@@ -2022,6 +2089,22 @@ def effort_trial(name, sid="", model=None, path=None, quiet=False):
         return e if on else ""
     except Exception: return None
 
+def bash_cap_trial(name, sid="", model=None, path=None, quiet=False):
+    """A trial of a lower cap on one Bash result (hive-meta L162): ~/.hive/bash_cap.json holds {"name", "until", "share", "chars", "models"}, and
+    that share of agents by a stable hash of their name run with BASH_MAX_OUTPUT_LENGTH=chars (over it, Claude Code saves the output to a file and
+    shows about 2 k of it) on a model in `models` (default ["sonnet"]; null there is the login's default model). Returns chars for the trial
+    arm, 0 for the other, None with no trial or a model outside it; every run start under a live trial adds a line to bash_cap.log with its arm
+    and model. Never fails a start."""
+    try:
+        p = Path(path or STATE / "bash_cap.json"); t = json.loads(p.read_text())
+        if t.get("until") and now() > t["until"]: return None
+        if model not in t.get("models", ["sonnet"]) or (n := int(t["chars"])) <= 0: return None
+        on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
+        if not quiet:
+            with p.with_name("bash_cap.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
+        return n if on else 0
+    except Exception: return None
+
 def cut_orientation(name, text, path=None):
     """A removal trial (projects/rsi-lab/rules.md): ~/.hive/cut.json holds {"name", "until", "groups": {group: [exact sentences]}} and each
     group is dropped for half the agents, on a coin of its own per group and agent name. Returns (text, cut): cut is None with no
@@ -2331,7 +2414,7 @@ def warm_key(c, login, model):
         try: return (str(f.resolve()), f.stat().st_mtime_ns)
         except OSError: return 0
     files = [CORE / "orientation.md", CORE / "warden-step.md", HOME / "user-instructions.md", HOME / "answer-style.md", CORE / "config.json", HOME / "mcp.json", HOME / "settings.json",
-             *(STATE / f for f in ("tool_drop.json", "cache_split.json", "cut.json", "holdout.json", "trial.json", "effort_trial.json")), Path(login or "/").expanduser() / "settings.json"]
+             *(STATE / f for f in ("tool_drop.json", "cache_split.json", "cut.json", "holdout.json", "trial.json", "effort_trial.json", "bash_cap.json")), Path(login or "/").expanduser() / "settings.json"]
     return (login, model, *map(mt, files), mt(Path(shutil.which("claude") or "/")), modules_seen[1], json.dumps(c.get("model_ids") or {}, sort_keys=True),
             json.dumps(c.get("claude_args")), c.get("auto_compact_window"), c.get("max_budget_usd"))
 
@@ -2430,6 +2513,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     drop = tool_trial(name, sid, quiet=quiet) if kind != "warden" and not prov else None
     if kind != "warden" and not prov and cache_trial(name, sid, quiet=quiet): env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
     arm = effort_trial(name, sid, model, quiet=quiet) if kind != "warden" and not prov and not effort else None  # not in CLAUDE_EFFORT: it isn't a chosen effort
+    if kind != "warden" and not prov and (cap := bash_cap_trial(name, sid, model, quiet=quiet)): env["BASH_MAX_OUTPUT_LENGTH"] = str(cap)
     cmd = argv or ["claude", "-p", *([prompt] if prompt is not None else ["--input-format", "stream-json"]), "--append-system-prompt", system,
                    *(["--disallowedTools", ",".join(drop)] if drop else []),
                    *(["--effort", effort or arm] if (effort or arm) and not prov else []),
@@ -2578,7 +2662,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         rec = record()
         try:
             w["proc"].stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"); w["proc"].stdin.close()
-            tool_trial(name, sid); cache_trial(name, sid); effort_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
+            tool_trial(name, sid); cache_trial(name, sid); effort_trial(name, sid, w["model"]); bash_cap_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
             WARM["fails"] = 0
             log(event="warm_used", name=name, age=round(time.time() - w["at"], 1))
         except (OSError, ValueError) as e:  # it died since warm_take looked: start cold, on a session id it never held
@@ -3477,6 +3561,8 @@ def main():
                     st["pending"].setdefault(n, []).append(q)
         alive = running(st, by_hand)
         stop_wait_loops(st)
+        try: stop_paused_steps(c, alive)
+        except Exception as e: log(event="pause_end_error", why=f"{type(e).__name__}: {e}"[:300])
         by_hand = False
         drop_killed(st)
         auth_watch(c, st)

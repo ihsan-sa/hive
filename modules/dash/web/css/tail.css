@@ -38,7 +38,7 @@
 .cvp-note{padding:6px var(--s4);border-bottom:0;font-size:var(--fs-micro);line-height:1.4}
 .cvp-bar{border-bottom:1px solid var(--line)}
 /* secrets: room between the header and the parts, and a readable hint */
-.page>.ph+.stack.secrets{margin-top:var(--s5)}
+.page>.ph+.stack.secrets,.page>.ph+.stack.ob-body{margin-top:var(--s5)}
 .secrets .sec-lead{font-size:var(--fs-small);color:var(--ink-2);margin-bottom:var(--s3);max-width:68ch}
 .secrets .frow .fmsg{margin:0}
 

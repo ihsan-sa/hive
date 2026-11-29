@@ -73,7 +73,7 @@ export async function post(path, body, o) {
     // A bare 403 on a write that was allowed a moment ago: full mode from outside may have ended (dash.py FULL_IDLE_S). Ask /api/app once; if
     // it says "expired", the error says so in words with the way back, and the forms keep what was typed (WCAG 3.3.1, 2.2.5).
     if (r.status === 403 && !j.error) { await loadApp(); if (S.app.mode === "expired") { const e = Error(FULL_ENDED); e.status = 403; e.fullEnded = true; throw e; } }
-    const e = Error(j.error || said(r.status)); e.status = r.status; throw e;
+    const e = Error(j.error || said(r.status)); e.status = r.status; e.body = j; throw e;
   }
   return j;
 }

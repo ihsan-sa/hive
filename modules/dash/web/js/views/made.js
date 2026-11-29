@@ -7,9 +7,12 @@ import { pageHeader, empty, icon, waiting } from "../ui/kit.js";
 import { fileUrl, pageUrl, PAGE, TYPE, fsize } from "../ui/message.js";
 import { openPreview, remember, kindOf, badgeOf, previewKey } from "../ui/preview.js";
 import { inChatPlace, chatEscape, chatLeave } from "./comms.js";
+import { lookA } from "../ui/looka.js";
 
 const LINK = /https:\/\/[^\s<>()\[\]"'`]+/g;
-const host = u => { try { return new URL(u).host; } catch (e) { return null; } };
+const host = u => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return null; } };
+// Two links to one site each say their page too ("mcmaster.com/9056K75"), not the same site name twice (a11y: one name, two places)
+const hostPage = u => { try { const x = new URL(u), p = (x.pathname + x.search).replace(/\/$/, ""); return host(u) + (p.length > 36 ? p.slice(0, 35) + "\u2026" : p); } catch (e) { return null; } };
 
 /** [{key, name, url, kind, th, t, id, size, from}], newest first. A link given twice counts once, at its latest. */
 export function madeThings() {
@@ -28,6 +31,9 @@ export function madeThings() {
       }
     }
   }
+  const n = {};
+  for (const t of out) if (t.kind === "link") n[t.name] = (n[t.name] || 0) + 1;
+  for (const t of out) if (t.kind === "link" && n[t.name] > 1) t.name = hostPage(t.url) || t.name;
   return out.sort((a, b) => b.t - a.t);
 }
 
@@ -47,7 +53,7 @@ function row(t, files) {
 }
 
 export default {
-  id: "made", label: "Files and links", about: "files and links from your conversations",
+  id: "made", label: () => lookA() ? "Made" : "Files and links", about: "files and links from your conversations",
   tab: () => !!S.app.app,
   leave: chatLeave, escape: chatEscape,
   render(ctx) {
@@ -55,7 +61,9 @@ export default {
     const things = madeThings(), files = things.filter(t => t.kind !== "link");
     // In Chat's own layout (comms.js inChatPlace), the way the design shows it: the rail beside it with Files lit in its foot.
     return inChatPlace(ctx, "made", h("div", { class: "page", "data-key": "made" },
-      pageHeader({ title: "Files and links", lead: "Files and links from your conversations, newest first. To change one, say so in its conversation." }),
+      // Look A calls it Made (the person, k3401: "understandable… without outright calling it artifacts"); the classic look keeps its name.
+      lookA() ? pageHeader({ title: "Made", lead: "Files and links agents made for you, newest first. To change one, say so in its conversation." })
+        : pageHeader({ title: "Files and links", lead: "Files and links from your conversations, newest first. To change one, say so in its conversation." }),
       things.length ? h("div", { class: "list mf-list" }, things.map(t => row(t, files)))
         : empty("When your Hive gives you a file or a link, you'll find it here too.", { title: "No files or links yet" })));
   },

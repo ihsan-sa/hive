@@ -7,6 +7,7 @@ import { ago, dur, money, plural, short, stamp, toks, int } from "../core/format
 import { metrics } from "../templates.js";
 import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav, infoButton, figPending } from "../ui/kit.js";
 import { heldRoom } from "../core/room.js";
+import { lookA } from "../ui/looka.js";
 import { agentAvatar, agentRef, threadRef } from "../ui/refs.js";
 import { costText, helperCount, helperKey, helperState, helperTag, hModel, hx, openHelper, ownerOf, took, tookText } from "../ui/helpers.js";
 
@@ -62,7 +63,8 @@ function gather() {
 let COST_DATA = true;
 // On a phone a row stacks (R10 1, like ui/table.js): avatar, name and status on the first line, what it is on under them, then one labelled line per other column.
 // R63: between the phone and the width the default columns need (1012 px, so a 1075 px window), rows stack too; a table there needed its own scrollbar beside the page's.
-const STACK_BELOW = "(max-width: 1074px)";
+// Look A's rail is 44 px wider, so its table stops fitting 44 px sooner.
+const STACK_BELOW = "(max-width: 1074px)", STACK_BELOW_A = "(max-width: 1118px)", stackQ = () => lookA() ? STACK_BELOW_A : STACK_BELOW;
 const phoneRank = c => c.k === "name" ? 0 : c.k === "status" ? 1 : c.k === "on" ? 2 : 3;
 const PHONE_BARE = new Set(["name", "status", "on"]);   // these stand on their own lines on a phone; the rest carry their column's name
 const phoneName = a => { const av = agentAvatar(a.name, { size: "s" }); av.tabIndex = -1; av.setAttribute("aria-hidden", "true"); return [av, agentRef(a.name, { dot: false })]; };   // the avatar carries the status shape
@@ -142,7 +144,7 @@ const picker = (label, value, opts, on) => h("select", { class: "input", value, 
 
 // The phone order (name, status, On first) is chosen at render, so crossing 640 px re-renders: nothing else may come in time.
 // R73: a list still on its first page takes the new width's first page; one the person has opened further stays as it is.
-for (const q of ["(max-width: 640px)", STACK_BELOW]) matchMedia(q).addEventListener("change", () => { const was = PAGE; PAGE = pageFor(); if (L.limit === was) L.limit = PAGE; if (L.update && document.querySelector(".ag")) L.update(); });
+for (const q of ["(max-width: 640px)", STACK_BELOW, STACK_BELOW_A]) matchMedia(q).addEventListener("change", () => { const was = PAGE; PAGE = pageFor(); if (L.limit === was) L.limit = PAGE; if (L.update && document.querySelector(".ag")) L.update(); });
 
 // The room under the list that the Show more row takes, once the older log has made the list longer than a page (R67).
 const moreRoom = () => { const w = document.querySelector(".ag-w"), m = w && w.nextElementSibling; return m && m.matches(".lr-more") ? m.getBoundingClientRect().bottom - w.getBoundingClientRect().bottom : 0; };
@@ -179,7 +181,7 @@ export default {
     whole(!!S.history);
     L.update = ctx.update;
     const all = gather(), s = sort(), set = (k, v) => { L[k] = v; L.limit = PAGE; ctx.update(); };
-    const sig = [matchMedia("(max-width: 640px)").matches, matchMedia(STACK_BELOW).matches, [...colsOn()].join(), L.dataKey.split("|")[0], S.agentCosts && S.agentCosts.at, costsPending(), L.q, L.status, L.by, L.since, L.model, L.account, L.limit, L.house, s.k, s.d, showMode(), S.helpers && S.helpers.at, hsort().k, hsort().d, [...L.hOpen].join()].join("|"), changed = sig !== L.sig; L.sig = sig;
+    const sig = [matchMedia("(max-width: 640px)").matches, matchMedia(stackQ()).matches, [...colsOn()].join(), L.dataKey.split("|")[0], S.agentCosts && S.agentCosts.at, costsPending(), L.q, L.status, L.by, L.since, L.model, L.account, L.limit, L.house, s.k, s.d, showMode(), S.helpers && S.helpers.at, hsort().k, hsort().d, [...L.hOpen].join()].join("|"), changed = sig !== L.sig; L.sig = sig;
     if (changed || !L.found) { L.found = select(L.house); L.nHouse = L.house ? 0 : select(true).length - L.found.length; }   // nHouse: the housekeeping runs the fold hides now
     const nHouse = L.nHouse;
     if (!S.helpers && !L.hAsked) { L.hAsked = true; loadHelpers(false); }   // the poll's first round is 30 s away
@@ -197,7 +199,7 @@ export default {
     const held = { settled: !!S.history, usual: !L.q && L.limit === PAGE && !L.house }, room = heldRoom("agents", ".ag-w", held), moreR = heldRoom("agents-more", moreRoom, held);   // the list grows as the older log arrives
     const found = L.found, narrowed = found.length < all.length, sum = f => found.reduce((a, x) => a + f(x), 0);
     const by = k => () => { const c = sort(), d = c.k === k ? -c.d : COLS.find(x => x.k === k).num || k === "spawned" ? -1 : 1; setPref("agents.sort", { k, d }); L.limit = PAGE; ctx.update(); };
-    const on = colsOn(), phone = matchMedia("(max-width: 640px)").matches, shown = COLS.filter(c => on.has(c.k)), stack = phone || (matchMedia(STACK_BELOW).matches && !tableFits(shown)), cols = stack ? shown.sort((x, y) => phoneRank(x) - phoneRank(y)) : shown, fits = !stack && tableFits(cols), nf = ["status", "model", "account", "by", "since"].filter(k => L[k] !== "all").length;
+    const on = colsOn(), phone = matchMedia("(max-width: 640px)").matches, shown = COLS.filter(c => on.has(c.k)), stack = phone || (matchMedia(stackQ()).matches && !tableFits(shown)), cols = stack ? shown.sort((x, y) => phoneRank(x) - phoneRank(y)) : shown, fits = !stack && tableFits(cols), nf = ["status", "model", "account", "by", "since"].filter(k => L[k] !== "all").length;
     const costs = S.agentCosts; COST_DATA = all.some(a => a.usd > 0 || a.tok > 0);   // no cost data is "–", not a real zero (handoff 33)
     const costNote = costs && costs.at ? `Cost and tokens from the transcripts, read ${ago(costs.at * 1e3)}${costs.refreshing ? ", reading again" : ""}. API list prices; nobody is billed this. Tokens add up every model call's input, output and cache, so context read again on each call counts each time.` : costsPending() ? "Reading the transcripts for cost and tokens." : costs && costs.refreshing ? "Reading the transcripts for exact costs; until then these come from the session logs." : "Cost and tokens from the session logs.";
     const totals = stats([
