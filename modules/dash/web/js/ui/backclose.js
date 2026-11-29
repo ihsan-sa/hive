@@ -1,10 +1,10 @@
-// The browser's Back closes what is open on top of the page (a menu, a window, the reply pane, the agent panel) and stays on the page,
+// The browser's Back closes what is open on top of the page (a menu, a window, the Write page, the reply pane, the agent panel) and stays on the page,
 // as Back does on a phone. Every one at once, without each menu knowing: when something opens, a history entry for the same address is
 // added; Back takes it away (no hashchange, so the page doesn't route) and the open thing is closed the way a person would close it.
 // Closed some other way (a pick, Escape, a press outside), the extra entry is taken back off, so the next Back still goes to the page before.
 // A page change under an open menu closes it too: a menu or pane from the page you left is never left over the next one.
 // Checked by test/drive_app_back.mjs (part=3).
-const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel";
+const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus";   // .ink-focus: the Write page, shut by its Escape
 const isOpen = () => [...document.querySelectorAll(OPEN)].some(e => e.getClientRects().length);
 const MARK = "h2back";
 let pushed = false, queued = false, closing = false;

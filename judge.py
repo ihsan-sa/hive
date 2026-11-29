@@ -250,13 +250,18 @@ def build_case(r, rows, posts, statuses, unit=None, is_own=False, title=None, en
         state = "parked until " + x["parked"]["until"] if x.get("parked") else "every open rung waits on a date, the first opens " + x["gated_until"] if x.get("gated_until") else ""
         goal.append({"name": x.get("name"), "measure": trim(x.get("measure"), 500), "done": x.get("rungs_done"), "left": x.get("rungs_left"), "state": state, "rungs": rung_lines(x)[:14]})
     wake = next((p for p in posts if p.get("id") == r.get("post")), None)
+    # a waking post older than the run that the agent already answered in an earlier run (a12a5 11-29: a timer woke it at 04:08, and the record still named
+    # the person's 19:26 question it had answered at 19:28, so the judge handed the question again): show that reply, so the post reads as delivered
+    wake_at = C.epoch(wake.get("at")) if wake else None
+    replied = [p for p in posts if wake_at and wake_at < since and str(p.get("from", "")).lower() == name and wake_at < (C.epoch(p.get("at")) or 0) < since][:1]
     bar = [s for s in statuses if s.get("thread") == thread and isinstance(s.get("at"), (int, float)) and s["at"] <= end][-1:]
     others = [p for p in posts if (C.epoch(p.get("at")) or 0) >= since and p not in own and p is not wake][-4:]
     theirs = named_next(posts, name, C.epoch(r.get("at", "")) or end)
     title = title_of(thread, posts) if title is None else title
     return {"now": utc(end) + f" ({host_now(end)})", "name": name, "thread": thread, "title": title, "unit": unit, "own": is_own,
             "started": str(r.get("at", ""))[:16], "minutes": round((end - since) / 60), "model": r.get("model"), "goal": goal,
-            "wake": {"from": wake.get("from"), "at": str(wake.get("at", ""))[:16], "text": trim(wake.get("text"), 2400)} if wake else {"from": r.get("from"), "text": ""},
+            "wake": {"from": wake.get("from"), "at": str(wake.get("at", ""))[:16], "text": trim(wake.get("text"), 2400),
+                     **({"replied": {"at": str(replied[0].get("at", ""))[:16], "text": trim(replied[0].get("text"), 900)}} if replied else {})} if wake else {"from": r.get("from"), "text": ""},
             "own_posts": [{"id": p.get("id"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 3200 if p in own[-2:] else 900)} for p in own[-3:]], "n_own": len(own),
             "others": [{"from": p.get("from"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 500)} for p in others],
             "bar": trim(bar[0].get("text"), 700) if bar else "", "asks": open_asks(thread) if extras else [], "reminders": reminders(name, thread, end) if extras else [],
@@ -292,6 +297,7 @@ def prompt(case):
         L.append("Open rungs:\n" + "\n".join(g["rungs"]) if g["rungs"] else "No open rungs.")
     w = case["wake"]
     L.append(f"\n=== The post that woke the run (from {w.get('from')}{', ' + w['at'] if w.get('at') else ''}) ===\n{w.get('text') or '(not on the board: a timer or the starter woke it)'}")
+    if w.get("replied"): L.append(f"\n=== The agent already answered that post in an earlier run ({w['replied']['at']}, before this run began): what it asked is delivered ===\n{w['replied']['text']}")
     for p in case["others"]: L.append(f"\n=== Posted meanwhile by {p['from']} ({p['at']}) ===\n{p['text']}")
     for p in case.get("theirs") or []: L.append(f"\n=== Next step {p['from']} had named as their own here before this run ({p['at']}) ===\n{p['text']}")
     for i, p in enumerate(case["own_posts"]):

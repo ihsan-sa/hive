@@ -438,9 +438,28 @@ def limit_resumed(run, log):
                 and r.get("at", "") >= run["ended"]), None)
     return bool(nxt) and (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post") or not nxt and bool(heir_start(run, log))
 
-def mechanical(run, post, mine):
+REPLY_BACK_S = 1800   # starter.REPLY_BACK_S: the window in which the starter tells a woken agent it may answer a reply with no post
+
+def reply_back(run, post, posts):
+    """The waking post is an agent's answer to a post this run's agent sent it by name in the same thread within REPLY_BACK_S: the case
+    where the starter's resume prompt (starter.reply_back_note) tells the agent to end its turn with no post if the answer asks nothing.
+    A run that obeys is then quiet, not silent, unless the reply asks something by the words (asks_nothing): aaca1 on 11-29 15:03 was graded silent for ending on ac009's "nothing else is needed
+    from you" (post 1129100143e0), the day's only silent grade."""
+    me, them = str(run.get("name", "")).lower(), str((post or {}).get("from", "")).lower()
+    if not AGENT.fullmatch(them) or them == me or not post.get("at"): return False
+    thread = post.get("thread", post.get("id"))
+    try: at = dt.datetime.fromisoformat(post["at"])
+    except ValueError: return False
+    for q in reversed(posts or ()):
+        if str(q.get("from", "")).lower() != me or q.get("thread", q.get("id")) != thread or "@" + them not in [str(t).lower() for t in q.get("to") or []]: continue
+        try: gap = (at - dt.datetime.fromisoformat(q.get("at", ""))).total_seconds()
+        except ValueError: continue
+        if 0 <= gap <= REPLY_BACK_S: return True
+    return False
+
+def mechanical(run, post, mine, posts=()):
     if mine: return "not_asked" if contentless(post) else None   # "???" answered with where things stand was graded nothing on 2026-11-04
-    return "silent" if named(run, post) else "quiet"
+    return "quiet" if not named(run, post) or reply_back(run, post, posts) and asks_nothing(post.get("text")) else "silent"   # a question or an opening order in the reply keeps it silent
 
 def names_run(run, post):
     """An agent's post that names this run's agent code, or the code of the dead agent it inherited. Not a fresh-agent word, not the person."""
@@ -627,10 +646,10 @@ def cmd_grade(a):
                 if not pt[0]: held.append(r["ended"]); continue   # its resume is still running: graded on a later hour, with that run's posts
                 r = {**r, "parked_through": pt[0]}; mine, after = posts_of({**r, "ended": pt[0], "next": pt[1]}, posts, by_id)[1:]
         post = ask
-        g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine)
+        g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine, posts)
         if g:
             why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
-                else "the post asked nothing" if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else "")
+                else "the post asked nothing" if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else " on a reply to its own post by name, as the starter allows" if named(r, post) else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1
         else: model_runs.append((r, post, mine, after))
@@ -875,7 +894,11 @@ def could_close(rows, cands, posted, hours=FOLLOW_H):
 # later posts there. The person's posts are never followed: a hand-off to the person stays partial. The grade is never changed (a4418's
 # review, rsi-lab-challenge 11251059f44e: rewriting grades moves every frozen before/after and R39): the first row of the key gets a `reread`
 # mark, and a landed one `landed_after: POST`. `handoff_stats` reads them as their own share; delivered_pct stays what the first read said.
-HANDOFF = re.compile(r"hand|handed|waiting|wait on|awaits|not yet|pending|delegat|passed (it )?to|briefed|started (a|an) |spawned|nothing (landed|built)|left to|for (a|the) (builder|reviewer|helper)|queued", re.I)   # as projects/rsi-lab/handoff_sample.py
+HANDOFF = re.compile(r"hand|handed|waiting|wait on|awaits|not yet|pending|delegat|passed (it )?to|briefed|started (a|an) |spawned|nothing (landed|built)|left to|for (a|the) (builder|reviewer|helper)|queued"
+                     r"|reminder|\bre-?ran\b|rerun (is )?(under way|scheduled|started|running)|restarted|re-?measure started|started the (run|job|build|re)|\bwaits\b", re.I)
+# first line as projects/rsi-lab/handoff_sample.py; the second (abea9, 11-29): a rerun or CI restarted with a reminder set is a hand-off to
+# that reminder, and 7 of the 9 remind-wake partials 11-26..28 read so, but 5 of the 7 had no word the first line knew, so none was read
+# again (projects/rsi-lab/REPORT.md, "Remind wakes graded partial"). Over partials 11-22..29 it adds 15 to the 95 the first line caught.
 REREAD_H = 24              # hours after a run ends that its hand-off is read again
 REREAD_BACK_H = 72         # the hourly pass looks this far back, so a missed hour (a limit) is caught up
 REREAD_MAX = 20            # second reads an hour, a cost guard

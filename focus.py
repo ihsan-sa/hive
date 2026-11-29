@@ -375,9 +375,14 @@ def ts(at):
     try: return dt.datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
     except (TypeError, ValueError): return 0.0
 
-def state(recs=None, pri=None, posts=None):
-    """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
+def where(recs=None, pri=None):
+    """Only what focus_of() reads: the foci (id, name, thread) in order and the thread tags, without the summaries, checks and the rest
+    state() builds. state() took 1.6 s of a 2.4 s hive post (post_tags), so the person's messages from root's box took 2 s to land."""
     recs = records() if recs is None else recs
+    foci, order, tags = _foci_tags(recs, pri)
+    return {"foci": [foci[i] for i in ordered(order, recs)], "tags": tags, "order": ordered(order, recs)}
+
+def _foci_tags(recs, pri):
     foci, order = {}, []
     for f in (priorities() if pri is None else pri):
         foci[f["id"]] = {"aim": None, **f, "own": True, "links": [], "relations": [], "lead": None, "arc": None, "summary": None, "checks": [], "threads": [], "files": []}; order.append(f["id"])
@@ -395,6 +400,12 @@ def state(recs=None, pri=None, posts=None):
         if r["kind"] == "tag" and r.get("thread"):
             if r.get("off"): tags.pop(r["thread"], None)
             elif r.get("focus") in foci: tags[r["thread"]] = r["focus"]
+    return foci, order, tags
+
+def state(recs=None, pri=None, posts=None):
+    """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
+    recs = records() if recs is None else recs
+    foci, order, tags = _foci_tags(recs, pri)
     moved = moves(recs, foci)
     links = set()
     for r in recs:

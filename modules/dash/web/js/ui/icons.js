@@ -14,6 +14,7 @@ const P = {
   expand: ["M15 4h5v5", "M9 20H4v-5", "M20 4l-6 6", "M4 20l6-6"],
   download: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"],
   plus: ["M12 5v14", "M5 12h14"],
+  minus: ["M5 12h14"],
   "arrow-up": ["M12 19V5", "M6 11l6-6 6 6"],
   reply: ["M9 14L4 9l5-5", "M4 9h10a6 6 0 0 1 6 6v5"],
   copy: ["M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", "M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"],
@@ -47,11 +48,14 @@ const P = {
   pin: ["M9 4h6", "M10 4v5l-3 4h10l-3-4V4", "M12 13v7"],                       // threads: a3100
   file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"],
   open: ["M14 4h6v6", "M20 4l-8 8", "M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"],   // open elsewhere (the full Documents page)
+  layers: ["M12 4l8 4-8 4-8-4z", "M4 12l8 4 8-4", "M4 16l8 4 8-4"],   // the KiCad viewer's layer list
+  fit: ["M4 9V4h5", "M15 4h5v5", "M20 15v5h-5", "M9 20H4v-5", "M9 9h6v6H9z"],   // fit the whole drawing in view
   marquee: ["M4 8V4h4", "M16 4h4v4", "M20 16v4h-4", "M8 20H4v-4"],   // draw a box
   doc: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
   folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
   hive: ["M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z", "M12 8.5l3 1.75v3.5L12 15.5l-3-1.75v-3.5z"],
   archive: ["M4 5h16v4H4z", "M5 9v10h14V9", "M10 13h4"],
+  trash: ["M4 7h16", "M9 7V4.5h6V7", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6"],
   bell: ["M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0"],
   mic: ["M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"],
   phone: ["M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1.1 1A16 16 0 0 1 4 5.1 1 1 0 0 1 5 4z"],

@@ -33,7 +33,7 @@ html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
-  html[data-look=a] .cm[data-side=float] .cm-convo{padding-left:44px}
+  html[data-look=a] .cm[data-side=float] .cm-convo{padding-inline:44px}   /* both sides, so a centred column sits in the middle of the window (the person, 1129140217fa: "it's not centered") */
   html[data-look=a] .cm[data-side=float] .cm-convo>.cm-head{left:44px}   /* the floating head keeps clear of the sidebar button, like the padded column */
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
@@ -58,6 +58,27 @@ html[data-look=a] .la-viewl{display:flex;align-items:center;margin:var(--s1) 0 0
 html[data-look=a] .la-scope{display:flex;align-items:center;margin:0 0 0 auto;padding:0}
 html[data-look=a] .la-viewb{display:flex;align-items:center;gap:4px;margin:0;padding:4px 10px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
 html[data-look=a] .la-viewb:hover{color:var(--ink);background:var(--tint)}
+/* ---- the calm sidebar (comms.js laRail): Projects, Recent, Modules, each a one-line list; the full list behind All conversations ---- */
+html[data-look=a] .la-rail{display:grid;gap:var(--s3);padding:var(--s1) 0 var(--s3)}
+html[data-look=a] .la-sec{display:grid;gap:1px;min-width:0}
+html[data-look=a] .la-sec-h{margin:0 0 2px;padding:0 10px;font-size:var(--fs-meta);font-weight:var(--w-semi,600);color:var(--ink-3,var(--ink-2));letter-spacing:.01em}
+html[data-look=a] .la-sec ul{display:grid;gap:1px;margin:0;padding:0;list-style:none}
+html[data-look=a] .la-sec li{min-width:0;margin:0}
+html[data-look=a] .la-li{display:flex;align-items:center;gap:8px;min-width:0;width:100%;min-height:30px;margin:0;padding:0 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+html[data-look=a] .la-li:hover,html[data-look=a] .la-li[aria-current]:not([aria-current=false]){background:var(--tint)}
+html[data-look=a] .la-li:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+html[data-look=a] .la-li-m{flex:none;display:inline-grid;place-items:center;width:10px}
+html[data-look=a] .la-li-t{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html[data-look=a] .la-li-w{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .la-li-w[data-tone=good]{color:var(--good-ink)}
+html[data-look=a] .la-li-w[data-tone=warn]{color:var(--warn-ink)}
+html[data-look=a] .la-li.la-all{color:var(--ink-2);font-size:var(--fs-meta)}
+html[data-look=a] .la-li.la-all:hover{color:var(--ink)}
+html[data-look=a] .la-none{margin:0;padding:0 10px;color:var(--ink-2);font-size:var(--fs-meta)}
+html[data-look=a] .la-back{display:inline-flex;align-items:center;gap:4px;margin:0 auto 0 0;padding:4px 8px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
+html[data-look=a] .la-back:hover{color:var(--ink);background:var(--tint)}
+html[data-look=a] .la-back svg{width:14px;height:14px}
+@media (max-width:700px){html[data-look=a] .la-li{min-height:44px}html[data-look=a] .la-back{min-height:40px}}
 html[data-look=a] .la-viewb svg{width:14px;height:14px}
 html[data-look=a] .la-foot{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);padding:var(--s2) var(--s3) var(--s3);flex:none}
 /* usage left, a line of its own over the agents line; the whole line opens Usage */
@@ -129,6 +150,10 @@ html[data-look=a] .sc-dots>i{background:var(--ink-3)}
 html[data-look=a] .sc-list{gap:var(--s2)}
 html[data-look=a] .sc-acts{gap:2px;margin-left:-8px}
 html[data-look=a] .sc-row-b{padding:8px 10px;margin-left:-10px;width:calc(100% + 20px)}
+html[data-look=a] .sc-done .sc-row-b{width:auto}
+/* Thinking… in the main chat: look A draws no avatar gutter, so it starts at the words */
+html[data-look=a] .cm-msgs .cm-think{--cm-think-pad:var(--s2,8px)}
+@container chat (max-width:640px){html[data-look=a] .cm-msgs .cm-think{--cm-think-pad:4px}}
 html[data-look=a] .sc-row-a[data-wait]{color:var(--ink-2)}
 html[data-look=a] .sc-none{margin:0}
 html[data-look=a] .sc-pin{min-width:22px;width:22px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--surface);color:var(--ink-3);box-shadow:none}
@@ -436,29 +461,46 @@ html[data-look=a] .set-s .blk[data-key=projects] .frow>.btn{flex:none}
 html[data-look=a] .set-s .sec p:not([class]),html[data-look=a] .set-s .tier-intro{font-size:var(--fs-meta);color:var(--ink-2);line-height:1.5}
 html[data-look=a] .set-s [data-key=approve-word]{margin-top:var(--s2)}
 html[data-look=a] .set-s .blk-s{font-size:var(--fs-meta);color:var(--ink-2)}
-/* home: Catch up, since last visit / 7 days / 30 days (comms.js homeCatchUp) */
+/* home: Projects, one row each (comms.js homeCatchUp; the person, 1129140217fa: a list to scan, not blocks of words).
+   A row: mark, name, to-dos bar, time; under them one dim line on where it stands. The name's ::after covers the row so all of it opens the page. */
 html[data-look=a] .cm-rc{margin-top:var(--s5);display:grid;gap:var(--s2)}
 html[data-look=a] .cm-rc-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
 html[data-look=a] .cm-rc-h>h2{margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
 html[data-look=a] .cm-rc-sum{margin:0;font-size:var(--fs-meta);color:var(--ink-2)}
-html[data-look=a] .cm-cu-g{border-top:1px solid var(--line);padding-top:var(--s3);display:grid;gap:var(--s1)}
-html[data-look=a] .cm-cu-g>h3{margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
-html[data-look=a] .cm-cu-g>h3>a{color:inherit;text-decoration:none}
-html[data-look=a] .cm-cu-g>h3>a:hover{text-decoration:underline}
-html[data-look=a] .cm-cu-arc{margin:0;max-width:72ch;font-size:var(--fs-small);line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
-html[data-look=a] .cm-cu-l{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:var(--fs-small)}
-html[data-look=a] .cm-cu-r{position:relative;min-width:0;padding-left:20px;overflow-wrap:anywhere}
-html[data-look=a] .cm-cu-r>.cm-row-st{position:absolute;left:0;top:.15em}
-html[data-look=a] .cm-cu-g>.cm-rc-more{justify-self:start;margin:0 0 0 calc(20px - var(--s2))}
-html[data-look=a] .cm-cu-w{color:var(--ink-2)}
-html[data-look=a] .cm-cu-quiet{margin:0;border-top:1px solid var(--line);padding-top:var(--s3);font-size:var(--fs-small);overflow-wrap:anywhere}
+html[data-look=a] .cm-cu-l{margin:0;padding:0;list-style:none;display:grid;border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden}
+html[data-look=a] .cm-cu-g{position:relative;display:grid;grid-template-columns:16px minmax(0,1fr) auto auto;grid-template-areas:"dot name bar t" ". say say say";
+  column-gap:var(--s2);row-gap:2px;align-items:center;padding:10px var(--s3);min-height:44px;box-sizing:border-box}
+html[data-look=a] .cm-cu-g+.cm-cu-g{border-top:1px solid var(--line)}
+html[data-look=a] .cm-cu-g:hover{background:var(--hover)}
+html[data-look=a] .cm-cu-dot{grid-area:dot;display:flex;align-items:center;justify-content:center}
+html[data-look=a] .cm-cu-n{grid-area:name;margin:0;min-width:0;font-size:var(--fs-body);font-weight:var(--w-bold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-cu-n>a{color:inherit;text-decoration:none}
+html[data-look=a] .cm-cu-n>a::after{content:"";position:absolute;inset:0}
+html[data-look=a] .cm-cu-n>a:focus-visible{outline:none}
+html[data-look=a] .cm-cu-g:has(.cm-cu-n>a:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
+html[data-look=a] .cm-cu-bar{grid-area:bar;width:56px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+html[data-look=a] .cm-cu-bar[data-none]{background:none}
+html[data-look=a] .cm-cu-bar>i{display:block;height:100%;background:var(--ink-2)}
+html[data-look=a] .cm-cu-t{grid-area:t;min-width:5.5em;text-align:right;font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .cm-cu-say{grid-area:say;min-width:0;font-size:var(--fs-small);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-cu-say:empty{display:none}
+html[data-look=a] .cm-cu-g[data-state=asks] .cm-cu-say{color:var(--ink)}
+html[data-look=a] .cm-cu-held .cm-cu-g{grid-template-areas:"dot name name name" ". say say say"}
+html[data-look=a] .cm-cu-quiet{margin:0;font-size:var(--fs-small);color:var(--ink-2)}
+html[data-look=a] .cm-cu-quiet>summary{cursor:pointer;padding:6px 0;width:max-content;list-style-position:outside}
+html[data-look=a] .cm-cu-ql{margin:var(--s1) 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4)}
+html[data-look=a] .cm-cu-ql a{color:var(--ink-2);text-decoration:none}
+html[data-look=a] .cm-cu-ql a:hover{color:var(--ink);text-decoration:underline}
 html[data-look=a] .cm-rc-more{margin:var(--s1) 0 0 calc(-1 * var(--s2))}
-/* phone: every standalone tap target on the home is 44px tall (drive_home_plain R18): the windows, a focus's name, each row, each quiet focus */
+/* phone: every standalone tap target on the home is 44px tall (drive_home_plain R18): the windows, each row, each quiet project; the bar goes, the time stays */
 @media (max-width:640px){
 html[data-look=a] .cm-cu .seg button{min-height:44px}
-html[data-look=a] .cm-cu-g>h3>a,html[data-look=a] .cm-cu-quiet a{display:inline-flex;align-items:center;min-height:44px}
-html[data-look=a] .cm-cu-l{gap:0}
-html[data-look=a] .cm-cu-r{padding-block:12px}
-html[data-look=a] .cm-cu-r>a{padding-block:13px}   /* inline, so a row's second line sits right under its first; the padding makes the 44px target */
-html[data-look=a] .cm-cu-r>.cm-row-st{top:calc(12px + .15em)}
+html[data-look=a] .cm-cu-g{grid-template-columns:16px minmax(0,1fr) auto;grid-template-areas:"dot name t" ". say say";padding-block:12px}
+html[data-look=a] .cm-cu-bar{display:none}
+html[data-look=a] .cm-cu-quiet>summary{min-height:44px;display:flex;align-items:center}
+html[data-look=a] .cm-cu-ql{display:grid;gap:0}
+html[data-look=a] .cm-cu-ql a{display:inline-flex;align-items:center;min-height:44px}
 }
+}
+html[data-look=a] .la-li.la-more{color:var(--ink-2);font-size:var(--fs-meta)}
+html[data-look=a] .la-li.la-more:hover{color:var(--ink)}

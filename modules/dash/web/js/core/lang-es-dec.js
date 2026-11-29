@@ -1,0 +1,23 @@
+// es: Approve, Deny and Comment on a Needs you row (ui/quick.js decideBar, the person 112915202c52), and a conversation's jobs folded
+// behind the status line's ⋯ (views/comms.js jobsToggle, the person 11291537a781). Exact English keys, then the built lines.
+const SELF = {
+  "Approve: sends “Approved.” to the conversation": "Aprobar: envía “Aprobado.” a la conversación",
+  "Deny: sends “Denied.” to the conversation": "Rechazar: envía “Rechazado.” a la conversación",
+  "Comment: write an answer": "Comentar: escribe una respuesta",
+  "Approved.": "Aprobado.",
+  "Denied.": "Rechazado.",
+  "Denied": "Rechazado",
+  "1 job running": "1 tarea en marcha",
+  "Hide the jobs": "Ocultar las tareas",
+  __patterns: [
+    [/^(\d+) jobs running$/, "$1 tareas en marcha"],
+    [/^1 job running: show them$/, "1 tarea en marcha: mostrarla"],
+    [/^(\d+) jobs running: show them$/, "$1 tareas en marcha: mostrarlas"],
+    [/^Show the jobs \(1 job running\)$/, "Mostrar las tareas (1 en marcha)"],
+    [/^Show the jobs \((\d+) jobs running\)$/, "Mostrar las tareas ($1 en marcha)"],
+    [/^Hide the jobs \((\d+) jobs? running\)$/, "Ocultar las tareas ($1 en marcha)"],
+    [/^(Approved|Denied) · (Sent|Sending…)$/, (_, a, b) => `${a === "Approved" ? "Aprobado" : "Rechazado"} · ${b === "Sent" ? "Enviado" : "Enviando…"}`],
+    [/^Couldn't send (Approved|Denied)(?:: (.+))?$/, (_, a, e) => `No se pudo enviar ${a === "Approved" ? "Aprobado" : "Rechazado"}${e ? ": " + e : ""}`],
+  ],
+};
+export default SELF;

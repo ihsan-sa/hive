@@ -106,7 +106,6 @@ const SELF = {
   "7 days": "7 días",
   "30 days": "30 días",
   "How far back": "Desde cuándo",
-  "Catch up": "Al día",
   "Nothing moved since your last visit.": "Nada se movió desde tu última visita.",
   __patterns: [
     [/^Nothing moved in the last (\d+) days\.$/, "Nada se movió en los últimos $1 días."],

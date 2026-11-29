@@ -388,7 +388,7 @@ def post_tags(given, p, where, named, foci_hit):
     out = list(given)
     try:
         import focus
-        st = focus.state(posts=[])
+        st = focus.where()   # not state(): that builds every summary, 1.6 s a post
         fid = focus.focus_of(st, p["thread"]) or (p.get("parent") and focus.focus_of(st, p["parent"]))
         if not fid and p["thread"] != p["id"]:
             first = next((q for q in posts() if q.get("thread") == p["thread"]), None)

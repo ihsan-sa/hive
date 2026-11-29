@@ -12,7 +12,9 @@ import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 
 /** A file's kind, from its name: picks the renderer and the badge. */
+const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") === "1"; } catch { return false; } })();   // the KiCad viewer (preview/cad.js), on here while it is tested
 export const KINDS = [
+  ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
   ["svg", /\.svg$/i, "SVG"],
   ["video", /\.(mp4|webm|mov|m4v)$/i, "VIDEO"],
@@ -49,7 +51,7 @@ export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
 // A page full screen in the app (views/page.js), with the conversation it was opened from so its notes go there.
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
-export const keyOf = it => (it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
+export const keyOf = it => (it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
@@ -204,7 +206,7 @@ export function closePreview() {
 // The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
 const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
   json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", touchstone: "Network data",
-  spice: "Circuit", code: "Code", text: "Text" };
+  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = MODE.get(k) === "src";
@@ -390,7 +392,7 @@ async function show(k, sure) {
 // Text a file shows in the panel can be marked up, the notes sent to this conversation (preview/markup.js), and a web page in its
 // frame can be boxed (markup.js asks the page what is under the box). Pictures, sound, video and PDFs can't be selected here; a
 // library document has its own viewer (showDoc).
-const NOMARK = new Set(["image", "video", "audio", "pdf"]);
+const NOMARK = new Set(["image", "video", "audio", "pdf", "kicad"]);   // the KiCad viewer has its own boxes and Ask
 function marks(it, r) {
   const th = hashThread(), k = keyOf(it);
   if (P.mk && P.mk.k === k && P.mk.th === th) return;
@@ -439,6 +441,7 @@ addEventListener("keydown", e => {
   if (e.key !== "Escape" || !P.root || document.querySelector("dialog[open]") || document.querySelector("aside.panel") || document.querySelector(".rc-fig[data-full]")) return;   // a full-screen figure is on top: its own Escape handler closes it first
   if (document.fullscreenElement) return;
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
+  if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
   if (document.body.hasAttribute("data-sc-box") || document.querySelector(".sc-menu")) return;   // a side chat's box being drawn, or its menu open (sidechat.js): those close first
   if (e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
@@ -474,7 +477,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("a.ref[data-kind=kbfile]");
   if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  const kb = a.dataset.pvKb; openPreview([{ kb, name: kb.split("/").pop() }], 0);
+  const kb = a.dataset.pvKb; openPreview([{ kb, name: kb.split("/").pop(), ...(a.dataset.pvMark ? { mark: a.dataset.pvMark } : {}) }], 0);   // #mark=U3&net=GND: what an agent points at in a KiCad file
 });
 
 // A file link in a message (markdown.js draws them with data-pv-key) opens here, with the message's other file links as Prev/Next.

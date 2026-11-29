@@ -4,6 +4,18 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The writing page always has a way out
+
+On the new look, a writing page's title bar folded away, taking its Done button with it, so there was no way back to the chat. The title bar and Done are back. The pen toolbar now has a close button (✕) too, and the browser's Back closes the page and stays on the chat. What you wrote is kept either way.
+
+## Drawing stays under the pen, and writing pages zoom
+
+Drawing on a chat: the line stays under the pen while you draw, instead of appearing higher and jumping into place when you lift it. The eraser shows a ring that follows it as it rubs, on a chat and on a writing page. Writing pages zoom from a quarter to four times: the − and + buttons in the corner, Ctrl with the mouse wheel, Ctrl with + − 0, or a two-finger pinch that stays anchored under your fingers.
+
+## Find a free copy of a paper
+
+`research paper "TITLE or DOI" --get DIR` looks for a copy anyone may read for free (the author's own PDF, a university repository, arXiv), checks that what it fetched really is a PDF, and saves it. When no free copy exists, it lists the legal ways to get one; set `RESEARCH_LIBRARY_PROXY` to your library's proxy prefix and it prints a link that opens the paper through your library sign-in. Shadow libraries such as Sci-Hub are never used.
+
 ## Messages from the Hive app, signed from the first one
 
 The one-line installers pass the desktop app's key to root, so a Hive the app installs is pinned from the first message. For a Hive on a server, running `sudo ./install.sh` prints a one-time `hive://` link: open it in the app and your messages are signed. `sudo hive-admin pin-link USER` prints a fresh one. A device already signed in can approve a new one by comparing a six-digit code (the app side comes next). The Devices list in the app names each approved device, including the one pinned by its link. Messages sent from the app's bar keep their signature and show as signed. A Hive installed in its owner's own account now says plainly that messages can't be proved there. The [install page](docs/install.md) has the details.

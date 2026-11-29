@@ -13,7 +13,9 @@ import { equation, inlineMath } from "../rich/math.js";
 import { mathScan, opensDisplay, displayMath } from "../rich/mathscan.js";
 
 // What the preview panel can show from a project: text, and the images and PDFs the Knowledge API gives as bytes.
-const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp)";
+const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|kicad_pcb|kicad_sch)";
+// A KiCad file can carry what an agent points at: boards/x.kicad_pcb#mark=U3,R5&net=GND (preview/cad.js shows it, the person dismisses it).
+const MARKFR = "(?:#mark=[\\w.,=&%+/~-]+)?";
 const INLINE = new RegExp([
   "\\\\([\\\\`*_~\\[\\]()#>|!$-])",                                        // 1 escaped character
   "(`+)(?!`)(.+?)(?<!`)\\2(?!`)",                                          // 2,3 code
@@ -27,7 +29,7 @@ const INLINE = new RegExp([
   "\\[\\^([^\\]\\s]+)\\]",                                                  // 11 footnote reference
   "(?<![\\w&#/])#([A-Za-z0-9][\\w.-]*[A-Za-z0-9_]|[A-Za-z0-9])",                // 12 #thread
   "(?<![\\w/.-])(?:~|\\/home\\/[\\w.-]+)?\\/files\\/([0-9a-f]{12})\\/([A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_])",  // 13,14 a post's file
-  "(?<![\\w/.-])(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")(?![\\w/-]|\\.\\w)",  // 15 a project's file
+  "(?<![\\w/.-])(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")" + MARKFR + "(?![\\w/-]|\\.\\w)",  // 15 a project's file (and an agent's #mark=, read from m[0])
   "(?<![\\w/.~-])([A-Za-z0-9_][\\w.-]*\\.[A-Za-z0-9]{1,8})(?![\\w/-]|\\.\\w)",  // 16 a bare file name: a link if this conversation knows it
   "(?<![\\w/.~#-])([0-9a-f]{12})(?![\\w/-])",                                  // 17 a bare post or thread id: a link if the board has it
 ].join("|"), "g");
@@ -41,8 +43,9 @@ const FILE = /^(?:~|\/home\/[\w.-]+)?\/files\/([0-9a-f]{12})\/([A-Za-z0-9_][A-Za
 const fileRef = (id, name, ...kids) => h("a", { class: "ref", "data-kind": "file", "data-pv-key": id + "/" + name, href: `/files/${id}/${encodeURIComponent(name)}`, title: "Preview " + name }, ...kids);
 
 // A file in a project or the kb, written as projects/x/plan.md: opens in the preview panel, which keeps showing its newest revision.
-const KBREF = new RegExp("^(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")$");
-const kbRef = (path, ...kids) => h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": path, "data-pv-key": "kb:" + path, href: "#knowledge/" + encodeURIComponent(path), title: "Open " + path + " (live)" }, ...kids);
+const KBREF = new RegExp("^(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")(" + MARKFR + ")$");
+const markOf = s => ((/#(mark=[^\s]*)$/.exec(s) || [])[1] || null);
+const kbRef = (path, ...kids) => h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": path, "data-pv-mark": markOf(String(kids[0]?.textContent ?? kids[0] ?? "")), "data-pv-key": "kb:" + path, href: "#knowledge/" + encodeURIComponent(path), title: "Open " + path + " (live)" }, ...kids);
 
 const KBNAMED = new RegExp(KBREF.source.slice(1, -1) + "(?![\\w/-]|\\.\\w)", "g");
 // A file named without its folder ("REPORT.md is updated"): the conversation's own earlier mention or attachment says which one.

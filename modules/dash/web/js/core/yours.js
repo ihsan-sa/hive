@@ -23,6 +23,18 @@ export function yoursPosts() {
   return rows;
 }
 
+/** When the person last said something in each conversation (thread -> time), one pass over the board, cached like yoursPosts.
+ *  "Answered" checks used S.posts.some() per row, a full board scan for each of ~200 rows on every 1.5 s poll: the project page
+ *  froze for about a second at a time on the live board (the person, 112914597d08: "the hive dashboard is rlly slow"). */
+const PT = { sig: "", at: new Map() };
+export function personLastAt(th) {
+  const sig = S.posts.length + ":" + (S.posts.length ? S.posts[S.posts.length - 1].id : "");
+  if (sig !== PT.sig) { const m = new Map(); for (const q of S.posts) if (q.from === "person" && !(m.get(q.th) >= q.t)) m.set(q.th, q.t); PT.sig = sig; PT.at = m; }
+  return PT.at.get(th);
+}
+/** The person said something in p's conversation after p. */
+export const answeredAfter = p => { const t = personLastAt(p.th); return t != null && t > p.t; };
+
 /** Plain text of an exchange, as the stream and the search see it. */
 export const yoursText = p => mdPlain(chatText(p) || "");
 

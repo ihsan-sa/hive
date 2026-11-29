@@ -7,7 +7,7 @@
 // Where a mark sits is kept in this browser (localStorage "sc.anchors": the post, the offset and the words), and the first
 // message of the side thread carries the quote too, so another browser still shows the pin and the quote, finding the words again.
 import { h, tr, morph } from "../core/dom.js";
-import { S, subscribe, can, jget, OUTSIDE } from "../core/store.js";
+import { S, subscribe, emit, can, jget, OUTSIDE } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { displayText, btwText, btwParent, threadTitle, postSource, inConversation } from "../core/model.js";
 import { ago, short, clock, dayName, now, MIN } from "../core/format.js";
@@ -16,6 +16,9 @@ import { jump, message, messageHead, messageReceipt, localMessage, draftMessage,
 import { composer, sideKey, sideTail, releaseSide, outFor, outSig, actions, dropZone, moveDraft } from "./composer.js";
 import { openPreview, closePreview, previewKey, fullBtn } from "./preview.js";
 import { textOf, selected, askQuote } from "../rich/ask.js";
+import { confirm } from "./dialog.js";
+import { markdown } from "./markdown.js";
+import { sigOf } from "../rich/math.js";
 
 const app = () => !!(S.app && S.app.app);
 // Look A (looka.js) draws the panel as a plain chat: no numbered badges, no help blocks (the person, 11281459d01a: "Should be like a real chat").
@@ -29,7 +32,40 @@ const firstT = th => { const d = S.threads.get(th); return (d && (d.first || (d.
 /** main's side chats, oldest first: side chat 1 is the first one asked. */
 // dash.py cuts the parent's name in a side thread's name to 90 characters, so a longer one matches by its start.
 const ofMain = (t, main) => { const p = btwParent(t); return p === main || (!!p && main.length > 90 && p === main.slice(0, 90)); };
-export const sideChats = main => [...S.threads.keys()].filter(t => ofMain(t, main)).sort((a, b) => firstT(a) - firstT(b));
+export const sideChats = main => [...S.threads.keys()].filter(t => ofMain(t, main) && !gone(t)).sort((a, b) => firstT(a) - firstT(b));
+
+// Resolve and Delete (the person, 11281131e5a7 post 1129141000e5), kept in this browser beside the marks (localStorage "sc.state",
+// as "sc.anchors"): a resolved side chat draws no mark and no pin and sits under Resolved in the list, where it can be reopened;
+// a deleted one leaves the list and the chat. The board's posts stay as they are: posts are history.
+// A question asked in a resolved side chat after it was resolved opens it again.
+const SKEY = "sc.state";
+const ST = (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } })();
+const saveState = () => { try { localStorage.setItem(SKEY, JSON.stringify(ST)); } catch (e) {} };
+function gone(th) { return !!ST[th] && ST[th].s === "deleted"; }
+const askedT = th => { const d = S.threads.get(th), ps = d ? d.posts : []; for (let k = ps.length - 1; k >= 0; k--) if (ps[k].from === "person") return ps[k].t || 0; return 0; };
+export function resolved(th) { const x = ST[th]; return !!x && x.s === "resolved" && !(askedT(th) > x.t); }
+function setState(th, s) {
+  if (s) ST[th] = { s, t: Date.now() }; else delete ST[th];
+  saveState();
+  if (cur) cur.sig = "";
+  emit("sidechat");   // the panel, the marks and the conversation head's count of side chats draw again
+  paint();
+}
+/** Resolve side chat th: its mark and pin go, and it waits under Resolved in the list. */
+export const resolveSideChat = th => setState(th, "resolved");
+export const reopenSideChat = th => setState(th, null);
+/** Delete side chat th, after a confirm: out of the list and the chat (its posts stay on the board). */
+export function deleteSideChat(th, main = btwParent(th)) {
+  const f = firstOf(th), q = f && f.q ? short(f.q.split("\n")[0], 80) : null;
+  confirm({ title: tr("Delete this side chat?"), ok: "Delete", kind: "danger",
+    body: [q ? h("p", null, "“" + q + "”") : null, "It leaves the list of side chats, and its mark leaves the chat. The messages stay on the board."],
+    onOk: () => {
+      const open = cur && cur.it.chat === th;
+      delete AN[th]; saveAnchors(); RCACHE.delete(th);
+      setState(th, "deleted");
+      if (open && main) openSideList(main);
+    } });
+}
 
 const KEY = "sc.anchors", KEEP = 400;
 const AN = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
@@ -64,7 +100,8 @@ function anchorOf(th) {
 /** The words to find for a quote: a formula is quoted as its LaTeX, which the chat doesn't show as such, so it becomes a gap the words on either side are found around. */
 export const quoteRaw = q => q.replace(/＠/g, "@").replace(/\$\$?[^$]*\$\$?/g, GAP).replace(/\s+/g, " ").trim().slice(0, 400);
 const whoOf = p => (p.from === "person" ? "your" : p.from + "'s");
-const said = (who) => (who === "your" ? "your message" : who.replace(/'s$/, "") + "'s message");
+/** Whose message a side chat is on, as its head says it: no agent codes outside a pill (the person, 11281131e5a7). */
+const whose = who => (who === "your" || who === "the person" || who === "person" ? "your message" : "the agent's message");
 
 // ---- the text of a message, as offsets: what a mark holds on to ----
 const SKIP = "button,input,textarea,.rc-bar,.rc-tools,.rc-fig-note,svg,.katex-mathml,annotation,style,script,.sc-in,.ink-over,.ink-sheet-h";
@@ -269,8 +306,8 @@ function headOf(it, kids) {
   if (LA()) return headA(it, th, i, f && f.kind ? f : a, f);
   const title = th === "list" ? tr("Side chats") : th === "new" ? tr("New side chat") : f && f.q ? short(f.q.split("\n")[0], 80) : tr("Side chat");
   const fa = f && f.kind ? f : a;
-  const about = fa && fa.kind ? `${HEADS[fa.kind] === "About" ? "About" : HEADS[fa.kind]} ${fa.who === "your" || fa.who === "the person" ? "your message" : said(fa.who)}` : th === "list" ? "" : "About the whole conversation";
-  const meta = th === "list" ? `${kids.length ? kids.length + " in " : "About "}${short(threadTitle(it.main), 40)}` : [i >= 0 ? `Side chat ${i + 1} of ${kids.length}` : null, about].filter(Boolean).join(" · ");
+  const about = fa && fa.kind ? `${HEADS[fa.kind]} ${whose(fa.who)}` : th === "list" ? "" : "About the whole conversation";
+  const meta = th === "list" ? `${kids.length ? kids.length + " in " : "About "}${short(threadTitle(it.main), 40)}` : [i >= 0 ? `Side chat ${i + 1} of ${kids.length}` : null, i >= 0 && resolved(th) ? "Resolved" : null, about].filter(Boolean).join(" · ");
   const { items, i: at } = cur.api, n = items.length;
   return h("div", { class: "pv-t" },
     th === "list" ? null : button("All side chats", () => openSideList(it.main), { kind: "icon", icon: "bands", size: "s", cls: "pv-files sc-all" }),
@@ -281,24 +318,33 @@ function headOf(it, kids) {
       h("span", { class: "meta" }, `${at + 1} / ${n}`),
       button("Next side chat", () => cur.api.go(1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
     h("span", { class: "pv-tools" },
+      i >= 0 ? doneBtns(th, it.main) : null,
       i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
       fullBtn(),
       button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
 }
 
+// Resolve (or Reopen, once resolved) and Delete, in the head of an open side chat.
+const doneBtns = (th, main) => resolved(th)
+  ? [button("Reopen", () => reopenSideChat(th), { size: "s", kind: "quiet", icon: "undo", cls: "sc-reopen", title: tr("Reopen: show its mark and pin in the chat again") })]
+  : [button("Resolve", () => resolveSideChat(th), { kind: "icon", icon: "check", size: "s", cls: "sc-resolve", title: tr("Resolve: hide its mark and pin (it stays under Resolved in the list)") }),
+     button("Delete side chat", () => deleteSideChat(th, main), { kind: "icon", icon: "trash", size: "s", cls: "sc-del" })];
 // Look A's head, as a chat app's thread view: back to the list, what was asked, whose message it is about, and the panel's tools.
 function headA(it, th, i, fa, f) {
   const title = th === "list" ? tr("Side chats") : th === "new" ? tr("New side chat") : f && f.q ? short(f.q.split("\n")[0], 80) : tr("Side chat");
-  const meta = th === "list" ? "" : fa && fa.kind ? "On " + said(fa.who === "the person" ? "your" : fa.who) : "On the whole conversation";
+  const meta = th === "list" ? "" : (i >= 0 && resolved(th) ? "Resolved · " : "") + (fa && fa.kind ? "On " + whose(fa.who) : "On the whole conversation");
   return h("div", { class: "pv-t sc-ha" },
     th === "list" ? null : button("All side chats", () => openSideList(it.main), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev sc-back" }),
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn", title }, title), meta ? h("span", { class: "meta" }, meta) : null),
     h("span", { class: "pv-tools" },
+      i >= 0 ? doneBtns(th, it.main) : null,
       i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
       fullBtn(),
       button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
 }
 
+// The quote at the top, drawn as the chat draws a message (an equation as an equation, not its $$ source); the box's height folds it, Show all opens it.
+const quoteOf = q => h("blockquote", { class: "sc-q", "data-own": "", "data-sig": sigOf(q) }, markdown(q));
 // The panel's body for one side chat: what it is about, then the messages, drawn as the main chat draws them (ui/message.js).
 const GROUP = 10 * MIN;
 const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); return (x && x.name + x.how) === (y && y.name + y.how); };
@@ -322,7 +368,7 @@ function chatOf(it, posts, ds) {
   const show = postId ? () => showInChat(th === "new" ? null : th, postId, a) : null, more = () => { OPENQ.has(th) ? OPENQ.delete(th) : OPENQ.add(th); draw(); };
   if (LA()) morph(top, h("div", { class: "sc-top" },
     quote ? h("section", { class: "sc-about sc-qa", "data-kind": kind, "data-key": "about", "data-open": OPENQ.has(th) ? "" : null },
-      h("blockquote", { class: "sc-q" }, kind === "msg" ? short(quote.replace(/\s+/g, " "), OPENQ.has(th) ? 600 : 200) : quote),
+      quoteOf(quote),
       h("div", { class: "sc-qa-f" },
         long ? h("button", { type: "button", class: "sc-more", onclick: more }, OPENQ.has(th) ? "Show less" : "Show all") : null,
         show ? h("button", { type: "button", class: "sc-more sc-show", onclick: show }, "Show in chat") : null)) : null));
@@ -330,9 +376,9 @@ function chatOf(it, posts, ds) {
     kind ? h("section", { class: "sc-about", "data-kind": kind, "data-key": "about", "data-open": OPENQ.has(th) ? "" : null },
       h("div", { class: "sc-about-h" },
         icon(kind === "box" ? "marquee" : kind === "msg" ? "chat" : "pin"),
-        h("span", null, `${label} · ${who === "your" || who === "the person" ? "your message" : said(who)}`),
+        h("span", null, `${label} · ${whose(who)}`),
         postId ? h("button", { type: "button", class: "btn sc-show", "data-size": "s", "data-kind": "quiet", onclick: () => showInChat(th === "new" ? null : th, postId, a) }, "Show in chat") : null),
-      quote ? h("blockquote", { class: "sc-q" }, kind === "msg" ? short(quote.replace(/\s+/g, " "), OPENQ.has(th) ? 600 : 200) : quote) : null,
+      quote ? quoteOf(quote) : null,
       quote && long ? h("button", { type: "button", class: "sc-more", onclick: () => { OPENQ.has(th) ? OPENQ.delete(th) : OPENQ.add(th); draw(); } }, OPENQ.has(th) ? "Show less" : "Show all") : null)
       : th === "new" ? h("section", { class: "sc-about", "data-kind": "all", "data-key": "about" }, h("div", { class: "sc-about-h" }, icon("chat"), h("span", null, "About this conversation as a whole"))) : null));
   logOf(log, th, posts, f, pend, ds);
@@ -386,19 +432,21 @@ function logOf(log, th, posts, f, pend, ds) {
 function listOf(it, kids) {
   const main = it.main;
   if (LA()) return listA(main, kids);
+  const open = kids.filter(t => !resolved(t)), done = kids.filter(resolved);
   return h("div", { class: "sc sc-list" },
     h("div", { class: "sc-acts", "data-key": "acts" },
       button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s" }),
       button("Draw a box to ask", () => { if (innerWidth < 700) closePreview(); startBox(main); }, { icon: "marquee", size: "s", kind: "quiet" })),
-    kids.length ? h("ol", { class: "sc-rows", "data-key": "rows" }, kids.map((t, k) => {
+    open.length ? h("ol", { class: "sc-rows", "data-key": "rows" }, open.map(t => {
       const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1), waiting = last && last.from === "person";
       return h("li", { "data-key": t }, h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
-        h("b", { class: "sc-num" }, String(k + 1)),
+        h("b", { class: "sc-num" }, String(kids.indexOf(t) + 1)),
         h("span", { class: "sc-row-t" },
           h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
           f.quote ? h("span", { class: "sc-row-s meta" }, (f.kind === "box" ? "Box: " : f.kind === "msg" ? "Message: " : "“") + short(f.quote.replace(/\s+/g, " "), 90) + (f.kind === "text" ? "”" : "")) : null),
         h("span", { class: "meta sc-row-a", "data-wait": waiting ? "" : null }, waiting ? "Thinking…" : last ? ago(last.t) : "")));
     })) : null,
+    doneList(main, done),
     kids.length ? null : h("div", { class: "sc-empty sc-how", "data-key": "how" },
       h("p", null, h("b", null, "Ask about part of this conversation, on the side.")),
       h("ul", null,
@@ -411,18 +459,35 @@ function listOf(it, kids) {
 // Look A's list: rows as a chat list has them, the latest first; the words asked about in grey under each question.
 const lastT = t => { const d = S.threads.get(t), l = d && d.posts.at(-1); return (l && l.t) || firstT(t); };
 function listA(main, kids) {
+  const open = kids.filter(t => !resolved(t)), done = kids.filter(resolved);
   return h("div", { class: "sc sc-list" },
     h("div", { class: "sc-acts", "data-key": "acts" },
       button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s", kind: "quiet" }),
       button("Draw a box", () => { if (innerWidth < 700) closePreview(); startBox(main); }, { icon: "marquee", size: "s", kind: "quiet" })),
-    kids.length ? h("ul", { class: "sc-rows", "data-key": "rows" }, [...kids].sort((a, b) => lastT(b) - lastT(a)).map(t => {
+    open.length ? h("ul", { class: "sc-rows", "data-key": "rows" }, open.sort((a, b) => lastT(b) - lastT(a)).map(t => {
       const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1), waiting = last && last.from === "person";
       return h("li", { "data-key": t }, h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
         h("span", { class: "sc-row-t" },
           h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
           f.quote ? h("span", { class: "sc-row-s meta" }, short(f.quote.replace(/\s+/g, " "), 90)) : null),
         h("span", { class: "meta sc-row-a", "data-wait": waiting ? "" : null }, waiting ? "Thinking…" : last ? ago(last.t) : "")));
-    })) : h("p", { class: "meta sc-none", "data-key": "how" }, "Select words in a message, or right-click one, to ask about it here."));
+    })) : h("p", { class: "meta sc-none", "data-key": "how" }, done.length ? "No open side chats." : "Select words in a message, or right-click one, to ask about it here."),
+    doneList(main, done));
+}
+// The resolved side chats, under the open ones: each opens as before, and Reopen puts its mark and pin back in the chat.
+function doneList(main, done) {
+  if (!done.length) return null;
+  return h("section", { class: "sc-done", "data-key": "done", "aria-label": tr("Resolved side chats") },
+    h("h3", { class: "meta sc-done-h" }, `Resolved (${done.length})`),
+    h("ul", { class: "sc-rows" }, [...done].sort((a, b) => lastT(b) - lastT(a)).map(t => {
+      const f = firstOf(t) || { q: "" };
+      return h("li", { "data-key": t, "data-done": "" },
+        h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
+          h("span", { class: "sc-row-t" },
+            h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
+            f.quote ? h("span", { class: "sc-row-s meta" }, short(f.quote.replace(/\s+/g, " "), 90)) : null)),
+        button("Reopen", () => reopenSideChat(t), { size: "s", kind: "quiet", cls: "sc-reopen" }));
+    })));
 }
 
 // Show in chat: scroll the conversation to the mark and make it blink.
@@ -487,7 +552,7 @@ function drawMarks() {
       out.push(h("button", { type: "button", class: "sc-pin", "data-k": "pin:" + th, "data-th": th, "data-n": LA() ? null : String(num), "data-on": on, "data-flash": fl, "data-wait": waitingIn(th) ? "" : null, title: label, "aria-label": label,
         style: `left:${ar.width - 13}px;top:${y - 2}px`, onclick: e => { e.stopPropagation(); openSideChat(th, { main }); } }, LA() ? icon("chat") : null));
     };
-    sideChats(main).forEach((th, k) => { const a = anchorOf(th); if (a && a.post) add(th, k + 1, a); });
+    sideChats(main).forEach((th, k) => { const a = !resolved(th) && anchorOf(th); if (a && a.post) add(th, k + 1, a); });
     if (open === "new" && cur && cur.it.chat === "new" && cur.it.anchor) add("new", "+", cur.it.anchor);
   }
   for (const [art, out] of want) {
@@ -572,31 +637,61 @@ function menuKey(e) {
   if (d) { e.preventDefault(); e.stopPropagation(); all[(i + d + all.length) % all.length].focus(); }
   else if (e.key === "Home" || e.key === "End") { e.preventDefault(); all[e.key === "Home" ? 0 : all.length - 1].focus(); }
 }
-function openMenu(x, y, art, p) {
-  closeMenu();
-  const main = here(), sel = selected(), mine = sel && sel.m === art ? sel : null;
-  const item = (label, ic, fn, hint) => h("button", { type: "button", role: "menuitem", class: "menu-i sc-mi", tabindex: -1, onclick: () => { closeMenu(); fn(); } }, icon(ic), h("span", null, label), hint ? h("span", { class: "meta sc-mk" }, hint) : null);
-  const kids = sideChats(main), onThis = kids.map((t, k) => [t, k + 1]).filter(([t]) => { const a = anchorOf(t); return a && a.post === p.id; });
-  const range = mine && mine.r.cloneRange();
-  menu = h("div", { class: "sc-menu menu", role: "menu", "aria-label": "Side chat" },
-    mine ? [
-      item("Ask about the highlighted text", "chat", () => { newSideChat(main, anchorFromRange(range, art, "text")); getSelection().removeAllRanges(); }),
-      item("Quote in reply", "reply", () => askQuote(art, mine.text, p.at ? clock(p.at) : "", true)),
-      item("Copy", "copy", () => navigator.clipboard && navigator.clipboard.writeText(mine.text)),
-      h("hr")] : null,
-    item("Ask about this message", "chat", () => newSideChat(main, anchorOfMsg(art))),
-    item("Draw a box to ask…", "marquee", () => startBox(main)),
-    item("New side chat", "plus", () => newSideChat(main, null)),
-    onThis.length ? [h("hr"), h("p", { class: "meta sc-mh" }, "On this message"),
-      onThis.map(([t, k]) => { const f = firstOf(t); return item(short((f && f.q) || "Side chat", 46), LA() ? "chat" : "pin", () => openSideChat(t, { main }), LA() ? null : String(k)); })] : null,
-    kids.length ? item(`All side chats (${kids.length})`, "bands", () => openSideList(main)) : null,
-    h("p", { class: "meta sc-mfoot" }, "Shift + right-click: the browser's menu"));
+const item = (label, ic, fn, hint) => h("button", { type: "button", role: "menuitem", class: "menu-i sc-mi", tabindex: -1, onclick: () => { closeMenu(); fn(); } }, icon(ic), h("span", null, label), hint ? h("span", { class: "meta sc-mk" }, hint) : null);
+function placeMenu(x, y) {
   document.body.append(menu);
   const w = menu.offsetWidth, ht = menu.offsetHeight;
   menu.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
   menu.style.top = Math.max(8, y + ht > innerHeight - 8 ? y - ht : y) + "px";
   addEventListener("pointerdown", away, true); addEventListener("keydown", menuKey, true); addEventListener("scroll", closeOnScroll, true); addEventListener("blur", closeMenu); addEventListener("resize", closeMenu);
   const first = menu.querySelector("[role=menuitem]"); if (first) first.focus({ preventScroll: true });
+}
+// The pin's own menu (right-click or long-press on it, or the menu key on it): open, resolve or delete its side chat.
+function pinMenu(x, y, th) {
+  closeMenu();
+  const main = here(), f = firstOf(th);
+  menu = h("div", { class: "sc-menu menu", role: "menu", "aria-label": tr("Side chat") },
+    f && f.q ? h("p", { class: "meta sc-mh" }, short(f.q.split("\n")[0], 46)) : null,
+    item("Open", "chat", () => openSideChat(th, { main })),
+    item("Resolve", "check", () => resolveSideChat(th), "hides the mark"),
+    item("Delete…", "trash", () => deleteSideChat(th, main)));
+  placeMenu(x, y);
+}
+document.addEventListener("contextmenu", e => {
+  const pin = !e.shiftKey && e.target.closest && e.target.closest("#main .sc-in .sc-pin");
+  if (!pin || !pin.dataset.th || pin.dataset.th === "new") return;
+  e.preventDefault();
+  const r = pin.getBoundingClientRect();
+  pinMenu(e.clientX || r.left, e.clientY || r.bottom + 4, pin.dataset.th);
+});
+document.addEventListener("keydown", e => {
+  if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) || menu) return;
+  const pin = e.target.closest && e.target.closest("#main .sc-in .sc-pin");
+  if (!pin || !pin.dataset.th || pin.dataset.th === "new") return;
+  e.preventDefault(); e.stopPropagation(); kbAt = performance.now();
+  const r = pin.getBoundingClientRect();
+  pinMenu(r.left, r.bottom + 4, pin.dataset.th);
+}, true);
+function openMenu(x, y, art, p) {
+  closeMenu();
+  const main = here(), sel = selected(), mine = sel && sel.m === art ? sel : null;
+  const kids = sideChats(main), onThis = kids.map((t, k) => [t, k + 1]).filter(([t]) => { const a = anchorOf(t); return a && a.post === p.id; });
+  const range = mine && mine.r.cloneRange();
+  menu = h("div", { class: "sc-menu menu", role: "menu", "aria-label": "Side chat" },
+    mine ? [
+      // the selection pop-up's two, in its order and words (rich/ask.js)
+      item("Ask about this", "reply", () => askQuote(art, mine.text, p.at ? clock(p.at) : "", true)),
+      item("Side chat", "chat", () => { newSideChat(main, anchorFromRange(range, art, "text")); getSelection().removeAllRanges(); }),
+      item("Copy", "copy", () => navigator.clipboard && navigator.clipboard.writeText(mine.text)),
+      h("hr")] : null,
+    item("Side chat about this message", "chat", () => newSideChat(main, anchorOfMsg(art))),
+    item("Draw a box to ask…", "marquee", () => startBox(main)),
+    item("New side chat", "plus", () => newSideChat(main, null)),
+    onThis.length ? [h("hr"), h("p", { class: "meta sc-mh" }, "On this message"),
+      onThis.map(([t, k]) => { const f = firstOf(t); return item(short((f && f.q) || "Side chat", 46), LA() ? "chat" : "pin", () => openSideChat(t, { main }), LA() ? null : String(k)); })] : null,
+    kids.length ? item(`All side chats (${kids.length})`, "bands", () => openSideList(main)) : null,
+    h("p", { class: "meta sc-mfoot" }, "Shift + right-click: the browser's menu"));
+  placeMenu(x, y);
 }
 document.addEventListener("contextmenu", e => {
   if (e.shiftKey || e.defaultPrevented || e.pointerType === "touch" || !here() || document.body.hasAttribute("data-sc-box")) return;

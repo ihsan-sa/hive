@@ -22,7 +22,7 @@ import { startCall, phoneReady, inCall } from "./phone.js";
 import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
-import { rootBox, boxOrigin } from "./rootbox.js";
+import { rootBox, boxOrigin, boxTakes } from "./rootbox.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle } from "../ink/sheet.js";
@@ -1199,7 +1199,9 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   // the home's top place). No .cp-shell stand-in is drawn, so tellShell reports col null and the shell hides its box.
   if (CP.slot[slot] !== th) { CP.slot[slot] = th; use(th); }   // a box newly on screen is the one in use; then whichever was touched last (focusin, below)
   // k3014: with word_composer set, root's own box (framed, cross-origin) takes this place, so every message is signed as the person.
-  if (boxOrigin() && !side) {
+  // A side chat's follow-ups take it too (the person, 1129155969f3). A new side chat's first question keeps the page's box: it goes as a /btw
+  // with the quoted words under it, which the server writes, and root's box takes no text from this page.
+  if (boxOrigin() && !(side && sideMain(th)) && boxTakes(th)) {
     const d = draft(th);
     return rootBox({ thread: th, reply: d.reply ? d.reply.id : d.replyId, hints: shellHints(th), top, place,
       cb: { refresh, dropReply: () => { const x = draft(th); if (x.reply || x.replyId) { x.reply = null; x.replyId = null; keep(x); refresh(); } } } });

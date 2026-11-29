@@ -55,7 +55,7 @@ document.addEventListener("pointerdown", e => {
   const sid = "m-" + art.dataset.key, t = K.TOOL.t;
   steady(art); follow(art);
   cur = { th, sid, art, pid: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, target: e.target, stylus: performance.now() - stylusAt < 600 };
-  if (t === "eraser") { cur.erase = true; if (!K.inkOff()) erase(unitPt(art, e)); }   // never erases what is hidden on a bare tap
+  if (t === "eraser") { cur.erase = true; ring(e, art); if (!K.inkOff()) erase(unitPt(art, e)); }   // never erases what is hidden on a bare tap
   else Object.assign(cur, { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: Math.round((t === "hl" ? 16 : 2.8) * zoomOf(frameOf(art)) * 10) / 10, p: [unitPt(art, e)], lasso: t === "lasso" });
   try { box().setPointerCapture(e.pointerId); box().dispatchEvent(new Event("rc-hand")); } catch (er) {}
   addEventListener("pointermove", move, true);
@@ -76,8 +76,24 @@ function move(e) {
     cur.p.push(p);
     if (!cur.holdAt || Math.hypot(p[0] - cur.holdAt[0], p[1] - cur.holdAt[1]) > 3) hold(p);
   }
-  if (!cur.erase) liveDraw();
+  if (!cur.erase) liveDraw(); else ring(e, cur.art);
 }
+// The eraser's ring: what it rubs out, under the pen and moving with it, as it hovers and as it rubs (person, thread
+// 11281131e5a7, 2026-11-29: "the eraser icon doesnt move when i erase"). Its size is the reach of erase() below.
+let RING = null, ringK = .9;
+function ring(e, art) {
+  if (!RING || !RING.isConnected) { RING = h("div", { class: "ink-erring", "aria-hidden": "true" }); document.body.append(RING); }
+  if (art) { const w = frameRect(art).width; if (w) ringK = w / W; }
+  const d = 2 * 8 * ringK;
+  RING.style.transform = `translate(${e.clientX - d / 2}px,${e.clientY - d / 2}px)`; RING.style.width = RING.style.height = d + "px";
+}
+function unring() { if (RING) { RING.remove(); RING = null; } }
+addEventListener("pointermove", e => {
+  if (cur) return;
+  const over = K.TOOL.t === "eraser" && ((e.pointerType === "pen" && !e.buttons) || (e.pointerType === "mouse" && K.TOOL.pen)) && e.target.closest && e.target.closest("#main .cm-msgs") && !e.target.closest(NO_START);
+  if (over) ring(e, e.target.closest("article.msg")); else if (RING) unring();
+}, { capture: true, passive: true });
+addEventListener("ink:tool", () => { if (K.TOOL.t !== "eraser" && !cur) unring(); });
 function hold(p) {
   cur.holdAt = p; clearTimeout(cur.holdT);
   const c = cur;
@@ -93,6 +109,7 @@ function stop() {
   document.body.removeAttribute("data-ink-drawing");
   if (cur) clearTimeout(cur.holdT);
   const c = cur; cur = null; if (LIVE) LIVE.remove(); LIVE = null;
+  if (c && c.erase) unring();   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
   return c;
 }
 function cancel(e) { if (cur && e.pointerId === cur.pid) stop(); }
@@ -135,13 +152,15 @@ addEventListener("touchmove", claim, { passive: false, capture: true });
 let LIVE = null;   // the stroke being drawn: an <svg> over its message
 function liveDraw() {
   const L = layerEl(); if (!L || !cur) return;
-  const r = cur.pl || (cur.pl = place(cur.art, L)); if (!r) return;
   const fresh = !LIVE || !LIVE.isConnected;
   if (fresh) {
     const path = s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[cur.c] || K.PENS.ink}` });
     LIVE = s("svg", { class: "ink-mark ink-live", "aria-hidden": "true" }, path);
-    L.append(LIVE);
+    // in first, then measured: the layer is display:none while empty (.ink-over:empty), and a hidden layer measures 0,0, so
+    // the stroke under the pen was drawn off by the layer's own place until pen-up (person, thread 11281131e5a7, 2026-11-29)
+    L.append(LIVE); cur.pl = null;
   }
+  const r = cur.pl || (cur.pl = place(cur.art, L)); if (!r) return;
   if (fresh || LIVE._r !== r) { LIVE.setAttribute("viewBox", `0 0 ${W} ${r.H}`); Object.assign(LIVE.style, r.css); LIVE._r = r; }
   LIVE.firstChild.setAttribute("d", outline(cur));
 }
