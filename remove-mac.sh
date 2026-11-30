@@ -42,6 +42,14 @@ hives() {
 }
 kept_dir() { b="$1/hive-kept-$(date +%Y%m%d)"; k="$b"; n=2; while [ -e "$k" ]; do k="$b-$n"; n=$((n + 1)); done; echo "$k"; }
 
+# HIVE_CONFIRM=<the Hive's user> answers "Type delete" without a terminal (the Hive app asks the person to type the name); any other name changes nothing.
+confirm() {
+  if [ -n "${HIVE_CONFIRM+set}" ]; then [ "$HIVE_CONFIRM" = "$1" ] || die "HIVE_CONFIRM names ${HIVE_CONFIRM:-nobody}, not $1, so nothing changed"; return 0; fi
+  printf "Type delete to go ahead: " >/dev/tty
+  read -r answer </dev/tty
+  [ "$answer" = delete ] || die "nothing changed"
+}
+asks_nothing() { [ -n "${HIVE_CONFIRM+set}" ] && [ -n "${HIVE_KEEP+set}" ]; }
 main() {
   [ "$(uname -s)" = Darwin ] || die "this is the Mac uninstaller. On Linux: curl -fsSL https://hivelab.ca/uninstall.sh | sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo"
@@ -53,7 +61,7 @@ main() {
   L="$D/lima-dist/bin/limactl"
   export LIMA_HOME="$D/lima"
 
-  ( : </dev/tty ) 2>/dev/null || die "this needs a terminal to ask you"
+  asks_nothing || ( : </dev/tty ) 2>/dev/null || die "this needs a terminal to ask you"
   HIVES=$(hives)
   if [ -n "$HIVES" ]; then
     case " $HIVES " in *" $U "*) ;; *) die "there's no Hive $U in the VM (it holds $(commas $HIVES)), so nothing changed. HIVE_USER picks which one" ;; esac
@@ -68,9 +76,7 @@ main() {
   else
     echo "This deletes the Hive's Linux VM and everything else in it, with its Claude sign-in, and ends its agents. Kept: $(keep_words)${K:+, copied to $K}. Your Mac's own files stay."
   fi
-  printf "Type delete to go ahead: " >/dev/tty
-  read -r answer </dev/tty
-  [ "$answer" = delete ] || die "nothing changed"
+  confirm "$U"
 
   # Copy out what stays while the VM still runs. If that fails, nothing is deleted.
   if [ -n "$K" ]; then

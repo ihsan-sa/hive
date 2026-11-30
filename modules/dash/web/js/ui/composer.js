@@ -137,9 +137,12 @@ export const focusComposer = () => { CP.focus = true; refresh(); };
 /** Ready th's box to answer: replying to post p, or with quote q over it when there is no post to reply to ({who, where, text}), the cursor there.
  *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
 export function aimReply(th, p, q, focus = true, to = null) {
-  const d = draft(th);
+  const d = draft(th), was = { reply: d.reply, replyId: d.replyId, quote: d.quote, to: d.to };
   if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false }; }
   d.to = to || null; keep(d); if (focus) CP.focus = th; refresh();
+  const set = { reply: d.reply, quote: d.quote, to: d.to };
+  // Undo, for a panel closed with nothing written: the box goes back to the reply, quote and recipient it had, so a look at a waiting item leaves no aim behind
+  return () => { const e = draft(th); if (e.text.trim() || e.files.length || e.reply !== set.reply || e.quote !== set.quote || e.to !== set.to) return; Object.assign(e, was); keep(e); refresh(); };
 }
 /** Put text in a thread's box (null: the home's) and the cursor after it, on the person's own click (Stuff to address's "Go through them with an agent"). Nothing is sent: they edit or send it. */
 export function prefill(th, text) { const d = draft(th); if (!d.text.trim()) { d.text = text; keep(d); } CP.focus = aim(th); refresh(); }
@@ -1298,10 +1301,10 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null,
     side ? null : wordBoxPanel(th, update),
     top || null,  // the conversation's status strip: a tab on the box's top edge
-    // the strip already names a working agent and carries its Interrupt: the line over the box shows only an interrupt on its way.
+    // the strip already names a working agent and carries its Interrupt (or, folded, the head's ⋯ does): the line over the box shows only an interrupt on its way.
     // An agent waiting on the person's answer isn't working: the question above already says so, and there is nothing to interrupt.
     // In the app look a Stop and send has one status line, the receipt under the message (message.js), so none is drawn here for it.
-    (phase ? !(S.app && S.app.app) : busy && !(top && top.querySelector(`[data-key="run:${busy}"]`)) && !waitsHere(th, busy)) ? liveLine(th, lw, phase, armed) : null,
+    (phase ? !(S.app && S.app.app) : busy && !(top && (top.querySelector(`[data-key="run:${busy}"]`) || top.hasAttribute("data-folded"))) && !waitsHere(th, busy)) ? liveLine(th, lw, phase, armed) : null,
     h("div", { class: "cp-box", "data-key": "box" },
       armed || d.reply || d.quote || d.files.length || ink || inkx || (SB.th === th && (SB.open && (can("secrets") || SB.lost) || SB.say)) || (!th && d.naming) ? h("div", { class: "cp-top", "data-key": "top" },
         armed ? intNote(th, busy) : null,

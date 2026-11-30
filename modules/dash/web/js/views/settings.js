@@ -1164,7 +1164,7 @@ function saRender(ctx, slug, row) {
       h("nav", { class: "set-n", "aria-label": "Settings sections", "data-key": "nav" }, shown.map(([k, t]) => h("a", { class: "sa-navl", href: href("settings", k), "data-key": k, "aria-current": k === key ? "page" : null, title: dotFor[k] ? dotFor[k][1] : null },
         h("span", null, t), dotFor[k] ? statusDot(dotFor[k][0]) : null, dotFor[k] ? h("span", { class: "vh" }, dotFor[k][1]) : null, icon("chevron-right")))),
       h("div", { class: "set-s" },
-        h("a", { class: "sa-back", href: href("settings"), "data-key": "back", "aria-label": "Back to Settings" }, icon("chevron-left"), h("span", null, label)),
+        h("a", { class: "sa-back", href: href("settings"), "data-key": "back" }, icon("chevron-left"), h("span", null, label), h("span", { class: "vh" }, "Back to Settings")),
         h("section", { class: "sec sa-sec", "data-key": "sa-" + key, "data-name": key, "aria-label": label }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, label)), bodies[key]),
         install)));
 }

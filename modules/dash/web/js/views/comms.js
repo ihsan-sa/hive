@@ -33,7 +33,7 @@ import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
 import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK } from "../ink/store.js";
-import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, setLater, decideBar } from "../ui/quick.js";
+import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
 import { pickBar, onPick } from "../ui/pick.js";
 import { when } from "../ui/when.js";
 import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip } from "../ui/worktiers.js";
@@ -48,6 +48,7 @@ import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
 import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
+const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
 
 const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN, HELPER_AFTER = 3 * MIN;
 const NONE = [];
@@ -831,7 +832,7 @@ function threadRows(c, ctx) {
     const from = par ? [h("span", { class: "tm-from", title: "A helper conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
     return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: railAge(d),
       lead: [tierLead(d.name), standMark(s)],
-      text: [from, d.name !== c.thread && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
+      text: [from, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
   };
   const dress = (r, th = r.key.replace(/~recent$/, "")) => {
     const im = important(th), pn = pinned(th), m = tmeta(th);
@@ -1042,7 +1043,7 @@ function laRail(c) {
   const conv = d => { const s = stand(d.name), nd = waitsOn(d.name), on = c.thread === d.name;
     const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working") : null;
     return h("li", { "data-key": "r:" + d.name }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s)].filter(Boolean).join(" · ") },
-      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag)); };
+      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag)); };
   const pages = (S.app.pages || []).filter(p => p && p.href && p.label);
   const sec = (key, title, rows, ...foot) => rows.length ? h("section", { class: "la-sec", "data-key": key, "aria-label": title }, h("h3", { class: "la-sec-h" }, title), h("ul", null, rows), ...foot.filter(Boolean)) : null;
   const left = ds.length - Math.min(ds.length, C.laN);
@@ -1338,7 +1339,8 @@ function stripLines(th) {
   // Closed it is one line: the second agent rides on it as a quiet note.
   const k2 = out.length > 1 && !open ? String(out[1].dataset.key) : "", x0 = out[0] && out[0].querySelector(".cm-line-x");
   if (/^run:/.test(k2) && x0) x0.append(h("span", { class: "meta cm-line-2" }, " · and ", agentLabel(k2.slice(4))));   // "· and" its own node, as lang-es-8 has it
-  return h("div", { class: "cm-strip", "data-key": "strip", "data-open": open ? "" : null, role: "status", "aria-live": "polite" }, out,
+  // data-folded: who is on it is behind the head's ⋯ (jobsFold), so the box draws no line of its own for it either (composer.js)
+  return h("div", { class: "cm-strip", "data-key": "strip", "data-open": open ? "" : null, "data-folded": folded ? "" : null, role: "status", "aria-live": "polite" }, out,
     more > 0 && !open ? h("span", { class: "meta num cm-strip-n", "data-key": "n" }, "+" + more) : null,
     out.length > 1 || out.some(x => x.querySelector(".cm-line-a") || /^run:/.test(x.dataset.key)) ? stripToggle(open) : null);
 }
@@ -1359,6 +1361,7 @@ function threadCost(th) {
 // A row's ⋯ (the person, 110812537bec): sits where the row's time is and shows on hover or keyboard focus. Its menu is put on <body>
 // with a fixed place, so the rail's scroll box can't clip it, and goes on a pick, Escape, a press outside, or a scroll.
 let rowM = null;
+export const menuIs = key => !!rowM && rowM.th === key;   // for a menu button drawn outside this file (look A's project menu), so a re-render keeps it open
 export function closeRowMenu() { if (!rowM) return; rowM.nodes.forEach(n => n.remove()); for (const x of new Set([rowM.btn, ...document.querySelectorAll(".lr-more-b[data-open]")])) { x.setAttribute("aria-expanded", "false"); x.removeAttribute("data-open"); } document.removeEventListener("keydown", rowM.key, true); window.removeEventListener("scroll", rowM.scroll, true); rowM = null; }
 function rowMore(th, ctx) {
   const open = !!rowM && rowM.th === th;   // drawn from the open menu, so a poll's re-render of the row while it is open doesn't reset the button (churn walk, 390, 2026-11-21)
@@ -2014,7 +2017,7 @@ export function askItem(f, i, text) {
   const w = summaryWait(f, i, text), open = answerer(w), lf = liftIn(text), th = lf.th || (S.threads.has(w.th) ? w.th : null);
   const body = [h("span", { class: "fc-ask-x" }, flat(lineText(lf.text))), when(w.t, "t"), th ? h("span", { class: "fc-ask-in" }, threadTitle(th)) : null];
   if (!open) return h("li", { "data-key": w.key }, h("div", { class: "fc-ask-i" }, body));
-  return h("li", { "data-key": w.key }, h("button", { type: "button", class: "fc-ask-i", "aria-haspopup": "dialog", title: "Answer: " + text, onclick: open }, body));
+  return h("li", { "data-key": w.key }, h("button", { type: "button", class: "fc-ask-i", "aria-haspopup": popup(), title: "Answer: " + text, onclick: open }, body));
 }
 /** The phone's one button on a waiting row: a two-item menu with Later and Not needed (the three buttons don't fit at 390). */
 function needMore(w) {

@@ -49,7 +49,9 @@ function Uninstall-Hive {
   $to = if ($kept) { ", copied to $kept" } else { '' }
   if ($others.Count) { Write-Host "This deletes the Hive $hu, with its Claude sign-in. The system and $($others -join ', ') stay. Kept: $words$to." }
   else { Write-Host "This deletes the Hive system and everything else in it, with its Claude sign-in. Kept: $words$to." }
-  if ((Read-Host 'Type delete to go ahead') -ne 'delete') { Write-Host 'Nothing changed.'; return }
+  # $env:HIVE_CONFIRM = the Hive's user answers this without asking (the Hive app has the person type the name); any other name changes nothing.
+  if ($null -ne $env:HIVE_CONFIRM) { if ($env:HIVE_CONFIRM -cne $hu) { Write-Host "HIVE_CONFIRM names $env:HIVE_CONFIRM, not $hu. Nothing changed."; return } }
+  elseif ((Read-Host 'Type delete to go ahead') -ne 'delete') { Write-Host 'Nothing changed.'; return }
 
   # Copy out what stays, before the system goes. If that fails, nothing is deleted.
   # The Hive system can't see Windows' drives, so it sends a tar on its output. Start-Process writes that to the file byte for byte.

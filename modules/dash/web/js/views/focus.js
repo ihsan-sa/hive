@@ -19,8 +19,8 @@ import { waitingLater } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { draft, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
-import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
-import { quickIs, laterButtons, setLater, decideBar } from "../ui/quick.js";
+import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
+import { quickIs, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
 import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
 import { railSay } from "../core/foci.js";
@@ -115,8 +115,8 @@ function askRow(w, src, ctx, since) {
   const key = w.key || w.th + ":" + (w.post || w.src), nw = newSince(w.t, since) ? "" : null;
   if (nw === "") body[0].prepend(newMark());
   if (!open) return h("li", { "data-key": key, "data-new": nw }, h("div", { class: "fp-ask" }, body));
-  return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body),
-    h("div", { class: "fp-ask-b" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": "dialog", onclick: open }, "Answer")));
+  return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body),
+    h("div", { class: "fp-ask-b" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), onclick: open }, "Answer")));
 }
 
 /** Later (the person, 1108133400fb): what they put off here, out of the home and its count, each with Bring back. */
@@ -169,7 +169,7 @@ function yoursSec(f, ctx) {
       h("a", { class: "fp-yr-in", href: threadHref(p.th), onclick: open, title: "Open it in the conversation, at that message" },
         h("span", { class: "fp-yr-m" }, who(p), h("span", { class: "fp-yr-th" }, threadTitle(p.th)), when(p.t, "t")),
         h("span", { class: "fp-yr-x" }, yoursText(p) ? railSay(yoursText(p), 420) : "(no text)")),
-      answered(p) ? h("span", { class: "meta fp-yr-ans" }, "answered") : can("post") ? h("span", { class: "row-acts" }, h("button", { type: "button", class: "btn fp-yr-r", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page",
+      answered(p) ? h("span", { class: "meta fp-yr-ans" }, "answered") : can("post") ? h("span", { class: "row-acts" }, h("button", { type: "button", class: "btn fp-yr-r", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page",
         onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, "Reply")) : null);
   };
   const tog = all.length ? h("label", { class: "fp-yr-mine meta" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: FP.mine, onchange: (e, n) => { FP.mine = n.checked; FP.yours = 3; ctx.update(); } }), "With what you said") : null;
@@ -296,12 +296,12 @@ function pjYours(f, waits, ctx) {
   const rows = yoursPosts().filter(p => p.from !== "person" && (focusOf(p.th) || null) === f.id && !asked.has(p.id) && !answered(p));
   if (!rows.length) return null;
   const shown = PJ.yours ? rows : rows.slice(0, PJ_YOURS);
-  return pjSec("yours", "For you here", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
+  return pjSec("yours", "For you here", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, PJ.yours, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
     h("ul", { class: "pj-yr" }, shown.map(p => {
       const w = replyWait(p, f.id), text = yoursText(p);
       const body = [h("span", { class: "pj-mark", "data-mark": "msg", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, text ? railSay(text, 240) : "(no text)"), when(p.t, "pj-time")];
       return h("li", { "data-key": "y:" + p.id },
-        can("post") ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page", onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, body)
+        can("post") ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page", onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, body)
           : h("div", { class: "pj-wait" }, body),
         h("span", { class: "pj-wait-l pj-yr-in" }, h("a", { href: threadHref(p.th), title: "Open it in the conversation, at that message",
           onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); } }, "in " + threadTitle(p.th))));
@@ -310,7 +310,7 @@ function pjYours(f, waits, ctx) {
 
 const pjHead = (title, more) => h("div", { class: "pj-h" }, h("h2", null, title), more || null);
 const pjSec = (key, title, more, ...kids) => h("section", { class: "pj-sec", "data-key": "pj-" + key, "aria-label": title }, pjHead(title, more), ...kids);
-const pjMore = (label, run) => h("button", { type: "button", class: "pj-more-b", onclick: run }, label);
+const pjMore = (label, open, run) => h("button", { type: "button", class: "pj-more-b", "aria-expanded": String(!!open), onclick: run }, label);
 
 function projectPage(ctx, f, x) {
   const { rows, sum, checks, name, since, waits, tierOn, pz } = x, id = f.id;
@@ -333,7 +333,7 @@ function projectPage(ctx, f, x) {
   const more = tierOn || can("config") || can("post") || f.brief?.text;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },
     h("div", { class: "pj-top" }, h("span", { class: "pj-bar-name", "aria-hidden": "true" }, name),
-      more ? h("button", { type: "button", class: "pj-menu-b", "data-key": "pj-menu", "aria-label": "Project menu", title: "Project menu", "aria-haspopup": "true", "aria-expanded": "false",
+      more ? h("button", { type: "button", class: "pj-menu-b", "data-key": "pj-menu", "aria-label": "Project menu", title: "Project menu", "aria-haspopup": "true", "aria-expanded": String(menuIs("pj:" + id)), "data-open": menuIs("pj:" + id) ? "" : null,
         onclick: (e, n) => { e.preventDefault(); e.stopPropagation(); const b = (n || e.target).closest("button"), was = b.hasAttribute("data-open"); closeRowMenu(); if (!was) pjMenu(b, f, ctx, tierOn, pz); } }, icon("more")) : null),
     h("div", { class: "pj-grid", "data-solo": checks.length || made.length ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
       h("div", { class: "pj-main" },
@@ -346,7 +346,7 @@ function projectPage(ctx, f, x) {
         waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
           const open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(liftIn(w.text).text))), w.t ? when(w.t, "pj-time") : null];
           const key = w.key || w.th + ":" + (w.post || w.src);
-          return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body)
+          return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }))) : null,
         laterSec(id, ctx),
@@ -355,11 +355,11 @@ function projectPage(ctx, f, x) {
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         tkOn ? pjSec("tracks", "Tracks", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
           trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id }),
-          rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, () => { FP.more = !FP.more; redraw(); }) : null,
+          rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null,
           FP.more ? h("ul", { class: "pj-convs" }, rows.filter(r => archived(r.th)).map(r => pjRow(r, false))) : null) :
         pjSec("convs", "Conversations", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
-          all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, () => { FP.more = !FP.more; redraw(); }) : null)),
+          all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null)),
       checks.length || made.length ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
         // the to-dos are mostly the agents' own checklist (the person, 1129151366e0: "are these todos rlly useful tbh idk maybe just clutter"): one line
         // that says how many are open and opens the open ones; done ones only on Show done. Folded or open is kept per device.
@@ -367,11 +367,11 @@ function projectPage(ctx, f, x) {
           h("button", { type: "button", class: "pj-todo-b", "aria-expanded": String(todoOpen), onclick: () => { todoOpen = !todoOpen; try { localStorage.setItem("pj.todos", todoOpen ? "1" : "0"); } catch (e) {} redraw(); } },
             icon(todoOpen ? "chevron-down" : "chevron-right"), h("span", null, "To-dos"), h("span", { class: "pj-todo-n" }, openC.length ? `${openC.length} open` : "all done")),
           todoOpen ? [todos.length ? todoList(todos, id, ctx) : null,
-            fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
-        made.length ? pjSec("made", "Made", null, h("ul", { class: "pj-made" }, madeShown.map(m => { const nm = fileName(m.path), item = x => ({ kb: x.path, name: fileName(x.path), t: x.at * 1e3 });
+            fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, PJ.todos, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
+        made.length ? pjSec("made", "Outputs", null, h("ul", { class: "pj-made" }, madeShown.map(m => { const nm = fileName(m.path), item = x => ({ kb: x.path, name: fileName(x.path), t: x.at * 1e3 });
           return h("li", { "data-key": "m:" + m.path }, h("a", { href: "#knowledge/" + encodeURIComponent(m.path), title: m.path,
             onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openPreview(made.map(item), made.indexOf(m)); } }, icon("file"), h("span", { class: "pj-made-t" }, nm), when(m.at * 1e3, "pj-time"))); })),
-          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, () => { PJ.made = !PJ.made; redraw(); }) : null) : null) : null));
+          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, PJ.made, () => { PJ.made = !PJ.made; redraw(); }) : null) : null) : null));
 }
 
 function page(ctx) {

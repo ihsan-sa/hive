@@ -9,6 +9,13 @@ them that an agent writes, so it stays in plain words: no rung ids, post ids, pa
   hive focus new ID "name" [--off]      add a focus (an agent may; no sub-foci: that is a thread in the focus). --off retires it
   hive focus tag THREAD FOCUS [--off]   put a thread under a focus (--off: take it out). Without a tag a thread is in the focus
                                       whose own thread it is or came from (the dashboard follows parents); the rest is Misc
+  hive focus track FOCUS [ID ["name"]] [--add THREAD]... [--drop THREAD]... [--say "summary"] [--off]
+                                      a track: one piece of work inside a focus, with a name and a summary, that any number of
+                                      threads are filed under (threads are where people talk; the work lives in the track). --add
+                                      files a thread (and tags it into the focus), --drop takes it off, --off retires the track.
+                                      --join [AGENT] puts an agent (you, by default) on it and --leave takes it off; an agent
+                                      can be on several tracks, and the Agents page groups agents by them.
+                                      FOCUS alone lists its tracks; a thread not filed under one groups by its parent thread
   hive focus link A B [--off]           two foci that depend on each other (the GTM focus needs the mech lab's result)
   hive focus relate FOCUS thread|agent|file X --why "..." [--off]   a thread, agent or file that bears on a focus without being in
                                       it (a result post that touched another focus: relate it there); the focus's json lists them as relations
@@ -464,6 +471,8 @@ def state(recs=None, pri=None, posts=None):
         elif r["kind"] == "check_untick" and r.get("id") in checks: checks[r["id"]].update(done=None, done_by=None, ok=None, why=r.get("why") or None)
     for c in checks.values(): foci[c["focus"]]["checks"].append(c)
     for th, fid in tags.items(): foci[fid]["threads"].append(th)
+    tracks, track_of, agent_tracks = _tracks(recs, foci, tags)
+    for t in tracks.values(): foci[t["focus"]].setdefault("tracks", []).append(t)
     files = {}   # kb notes filed under a focus (kb file --from POST / --focus): path -> {path, post, from, at}; the newest filing of a path wins, --off removes it
     for r in recs:
         if r["kind"] == "file" and r.get("focus") in foci and r.get("path"):
@@ -479,7 +488,7 @@ def state(recs=None, pri=None, posts=None):
             files = [x for x in r.get("files") or [] if isinstance(x, str) and Path(x).resolve().parent == own and not Path(x).is_symlink()]
             foci[r["focus"]]["brief"] = {"text": text, "files": files, "from": r.get("from"), "at": r.get("at")} if text or files else None
     for f in foci.values():
-        f.setdefault("brief", None); f.setdefault("seen", None)
+        f.setdefault("brief", None); f.setdefault("seen", None); f.setdefault("tracks", [])
         if f.get("thread") and f["thread"] not in f["threads"]: f["threads"].insert(0, f["thread"])
     order = ordered(order, recs)
     # Needs-you items the person put off (the person, 1108133400fb): key -> {key, th, focus, text, t, what: "later"|"moot", from, at};
@@ -489,7 +498,40 @@ def state(recs=None, pri=None, posts=None):
         if r["kind"] == "later" and r.get("key"):
             if r.get("what") == "back": later.pop(r["key"], None)
             elif r.get("what") in ("later", "moot"): later[r["key"]] = {k: r.get(k) for k in ("key", "th", "focus", "text", "t", "what", "from", "at")}
-    return {"foci": [foci[i] for i in order], "tags": tags, "order": order, "later": sorted(later.values(), key=lambda x: -(x.get("at") or 0)), "moved": moved, "home_seen": seen.get(HOME_ID)}
+    return {"foci": [foci[i] for i in order], "tags": tags, "track_of": track_of, "agent_tracks": agent_tracks, "order": order, "later": sorted(later.values(), key=lambda x: -(x.get("at") or 0)), "moved": moved, "home_seen": seen.get(HOME_ID)}
+
+def _tracks(recs, foci, tags):
+    """Named tracks (the person, 113015002146: "threads are just where users and agents communicate, not where work lives. Work lives
+    in a track and project/focus"): {(focus, id): {id, focus, name, summary, made, at, threads}} in the order they were made, and
+    {thread: "focus/id"}. A thread counts under a track only while it is in that track's focus (moved elsewhere, it leaves the track).
+    Agents join tracks themselves, any number of them (the person, 113015135e2a: agents work in the whole Hive and "attribute themselves
+    to a or several projects and tracks"): each track's `agents`, and {agent: ["focus/id", ...]} newest join first."""
+    tracks, filed, joined = {}, {}, {}
+    for r in recs:
+        k = r["kind"]
+        if k == "track" and r.get("focus") in foci and r.get("id"):
+            key = (r["focus"], r["id"])
+            if r.get("off"): tracks.pop(key, None); continue
+            t = tracks.get(key) or tracks.setdefault(key, {"id": r["id"], "focus": r["focus"], "name": r["id"], "summary": None, "made": r.get("at"), "at": r.get("at"), "threads": [], "agents": []})
+            if r.get("name"): t["name"] = r["name"]
+            if "say" in r: t["summary"] = {"text": r["say"], "from": r.get("from"), "at": r.get("at")} if (r.get("say") or "").strip() else None
+            t["at"] = r.get("at")
+        elif k == "track_thread" and r.get("thread"):
+            if r.get("off"): filed.pop(r["thread"], None)
+            else: filed[r["thread"]] = (r.get("focus"), r.get("track"))
+        elif k == "track_agent" and r.get("agent"):
+            key = (r["agent"], r.get("focus"), r.get("track")); joined.pop(key, None)
+            if not r.get("off"): joined[key] = r.get("at") or 0
+    own = {f.get("thread"): fid for fid, f in foci.items() if f.get("thread")}
+    track_of = {}
+    for th, key in filed.items():
+        if key in tracks and tags.get(th, own.get(th)) == key[0]:
+            tracks[key]["threads"].append(th); track_of[th] = f"{key[0]}/{key[1]}"
+    agent_tracks = {}
+    for (ag, fid, tid), at in sorted(joined.items(), key=lambda x: -x[1]):
+        if (fid, tid) in tracks:
+            tracks[(fid, tid)]["agents"].append(ag); agent_tracks.setdefault(ag, []).append(f"{fid}/{tid}")
+    return tracks, track_of, agent_tracks
 
 MOVED_FOR, MOVED_MAX, MOVED_MERGE = 7 * 86400, 80, 600
 def moves(recs, foci, at=None):
@@ -1086,6 +1128,12 @@ def main(argv=None):
     p = sp.add_parser("list"); p.add_argument("--json", action="store_true")
     p = sp.add_parser("new"); p.add_argument("id"); p.add_argument("name", nargs="?"); p.add_argument("--thread"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("tag"); p.add_argument("thread"); p.add_argument("focus", nargs="?"); p.add_argument("--off", action="store_true")
+    p = sp.add_parser("track", help="a track: one piece of work in a focus that threads are filed under")
+    p.add_argument("focus"); p.add_argument("id", nargs="?"); p.add_argument("name", nargs="*")
+    p.add_argument("--add", action="append", default=[], metavar="THREAD"); p.add_argument("--drop", action="append", default=[], metavar="THREAD")
+    p.add_argument("--say", metavar="TEXT", help="the track's summary: one or two plain lines on where the work stands"); p.add_argument("--off", action="store_true")
+    p.add_argument("--join", nargs="?", const="", metavar="AGENT", help="put an agent on the track (you, without a name); an agent can be on several")
+    p.add_argument("--leave", nargs="?", const="", metavar="AGENT", help="take an agent off the track (you, without a name)")
     p = sp.add_parser("link"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("relate"); p.add_argument("focus"); p.add_argument("what", choices=RELATE); p.add_argument("target"); p.add_argument("--why", default=""); p.add_argument("--off", action="store_true")
     p = sp.add_parser("set"); p.add_argument("focus"); p.add_argument("--still", metavar="WHY", help="the card is still right after your result: stamp it as checked now without rewriting it, and say why (a keeper round that changed nothing on it)")
@@ -1140,6 +1188,40 @@ def main(argv=None):
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus tag: no focus {a.focus!r} (hive focus list)")
         append({"kind": "tag", "thread": th, "focus": f["id"]}); print(f"{th} is in {f['id']} ({f['name']})"); return
+    if a.cmd == "track":
+        f = find(st, a.focus)
+        if not f: sys.exit(f"hive focus track: no focus {a.focus!r} (hive focus list)")
+        if not a.id:
+            if not f["tracks"]: print(f"{f['id']} has no tracks (hive focus track {f['id']} ID \"name\" --add THREAD makes one)"); return
+            for t in f["tracks"]: print(f"{t['id']:<20} {t['name'][:50]:<50} {len(t['threads'])} threads" + (f", agents {' '.join(t['agents'])}" if t["agents"] else "") + (f": {t['summary']['text'][:80]}" if t["summary"] else ""))
+            return
+        tid = a.id.strip().lower()
+        if not ID.fullmatch(tid): sys.exit("hive focus track: the id is lowercase letters, digits and dashes")
+        cur = next((t for t in f["tracks"] if t["id"] == tid), None)
+        if a.off:
+            if not cur: sys.exit(f"hive focus track: no track {tid} in {f['id']}")
+            append({"kind": "track", "focus": f["id"], "id": tid, "off": True}); print(f"retired track {tid} in {f['id']} (its threads group by parent again)"); return
+        name = " ".join(" ".join(a.name).split())[:80]
+        if not cur and not name: sys.exit(f'hive focus track: a new track needs a name, hive focus track {f["id"]} {tid} "name"')
+        ths = [x.lstrip("#") for x in a.add]; drops = [x.lstrip("#") for x in a.drop]
+        bad = [x for x in ths + drops if not THREAD.fullmatch(x)]
+        if bad: sys.exit(f"hive focus track: not a thread name: {', '.join(bad)}")
+        if not cur or name or a.say is not None:
+            append({"kind": "track", "focus": f["id"], "id": tid, **({"name": name} if name else {}), **({"say": " ".join(a.say.split())[:400]} if a.say is not None else {})})
+        for th in ths:
+            if st["tags"].get(th) != f["id"] and f.get("thread") != th: append({"kind": "tag", "thread": th, "focus": f["id"]})
+            append({"kind": "track_thread", "thread": th, "focus": f["id"], "track": tid})
+        for th in drops:
+            if st["track_of"].get(th) == f"{f['id']}/{tid}": append({"kind": "track_thread", "thread": th, "off": True})
+        for ag, off in ((a.join, False), (a.leave, True)):
+            if ag is None: continue
+            ag = (ag or who()).lstrip("@").strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", ag): sys.exit(f"hive focus track: not an agent name: {ag!r}")
+            append({"kind": "track_agent", "agent": ag, "focus": f["id"], "track": tid, **({"off": True} if off else {})})
+        t = next(t for t in state()["foci"] if t["id"] == f["id"])["tracks"]
+        t = next((x for x in t if x["id"] == tid), None)
+        print(("new" if not cur else "track") + f" {f['id']}/{tid}: {t['name']}, {len(t['threads'])} threads" + (f" ({', '.join(t['threads'])})" if t["threads"] else "")
+              + (f", agents {' '.join(t['agents'])}" if t["agents"] else "")); return
     if a.cmd == "link":
         fa, fb = find(st, a.a), find(st, a.b)
         if not fa or not fb or fa is fb: sys.exit("hive focus link: give two different foci (hive focus list)")
@@ -1380,7 +1462,7 @@ def main(argv=None):
         for f in st["foci"]: f["keeper"] = keeper(f, posts)
         home = seen_out(st["home_seen"])
         for f in st["foci"]: f["seen"] = seen_out(f.get("seen"))
-        out = {"foci": st["foci"], "tags": st["tags"], "later": st["later"], "moved": st["moved"], "misc": MISC, "home_seen": home, "seen_visit": SEEN_VISIT, "lint": lint(st, posts, waits=person_waits(st, posts)), "activity": activity(st, posts, run_starts(now() - WINDOWS["week"])), "at": now()}
+        out = {"foci": st["foci"], "tags": st["tags"], "track_of": st["track_of"], "agent_tracks": st["agent_tracks"], "later": st["later"], "moved": st["moved"], "misc": MISC, "home_seen": home, "seen_visit": SEEN_VISIT, "lint": lint(st, posts, waits=person_waits(st, posts)), "activity": activity(st, posts, run_starts(now() - WINDOWS["week"])), "at": now()}
         print(json.dumps(out, default=str)); return
 
 if __name__ == "__main__": main()

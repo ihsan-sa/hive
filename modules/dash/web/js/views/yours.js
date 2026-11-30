@@ -6,7 +6,7 @@ import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, waitingLater, waitingMoot, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
-import { quickPanel, closeQuick, laterButtons, setLater, quickIs, decideBar } from "../ui/quick.js";
+import { quickPanel, closeQuick, laterButtons, setLater, quickIs, decideBar, popup } from "../ui/quick.js";
 import { answerer, flat, chatPlace, lineText, liftIn } from "./comms.js";
 import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
@@ -76,7 +76,7 @@ function waitList(rows, key = "waits", ctx) {
         h("div", { class: "lr-x clamp-2" }, w.text ? railSay(w.text, 400) : "Waits on you")),
       post ? h("div", { class: "yr-wb" },
         key === "later" || key === "moot" ? button("Bring back", () => { setLater(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
-          : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null);
+          : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null);
   }));
   return left > 0 ? h("div", { class: "yr-capped", "data-key": key + "-c" }, ul, h("div", { class: "lr-more", "data-key": key + "-more" }, button(`Show ${Math.min(left, 20)} more`, () => { Y.cap[key] = cap + 20; ctx && ctx.update(); }, { kind: "quiet", size: "s" }))) : ul;
 }
@@ -95,7 +95,7 @@ function rowA(w, key, ctx, post) {
     ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
     h("p", { class: "cm-need-q" }, w.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
     h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: threadHref(lf.th || w.th), onclick: jumpTo, title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
-      why ? [" \u00b7 ", why] : null, w.t ? [" \u00b7 ", when(w.t)] : null),
+      why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
     off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button("Bring back", () => { setLater(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })) : null)
       : open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) : null);
 }

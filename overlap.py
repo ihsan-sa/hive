@@ -12,13 +12,27 @@ into the hook (its caller guards).
 
 A resumed wake (starter.py) gets near(): who else changed this agent's files in the last day.
 
-  overlap.py who PATH...   who edited these files in the last day (for a look by hand)"""
+  overlap.py who PATH...   who edited these files in the last day (for a look by hand)
+
+Crowds (the person, 2026-11-30, post 113015026e3d: about 20 agents on the dash at once, "The Hive needs to be able to identify and solve
+issues like this on its own"): crowds() finds an area (modules/X, projects/X, dist/X, else the file) that 8+ agents in 6+ threads changed
+in the last day, 3+ of them in the last 3 h; edits to a coordination list
+(WORKLIST.md, goals.md) don't count. The watchdog trips on it (`crowded`) and its agent names one lead for the area; while a lead
+is set, an agent outside the lead's thread that edits the area is told once a run to post its change in the lead's thread instead of
+landing it alone. Back-test on 11-28..30 hourly: only modules/dash, first at 11-29 01Z, 19 h before the person asked.
+
+  overlap.py crowds                         the crowded areas now
+  overlap.py lead AREA AGENT THREAD [HOURS] name AREA's lead for HOURS (default 48); `overlap.py lead AREA --clear` ends it
+  overlap.py leads                          the leads in force"""
 import json, os, re, shlex, sys, time
 from pathlib import Path
 
 HOME = Path(os.environ.get("HIVE_HOME") or Path.home())
 STATE = HOME / ".hive"
 LOG = STATE / "touches.jsonl"
+LEADS = STATE / "leads.json"
+CROWD_AGENTS, CROWD_THREADS, CROWD_HOT, HOT_S, LEAD_H = 8, 6, 3, 3 * 3600, 48
+COORD = ("WORKLIST.md", "goals.md")   # lists many agents are meant to write (claims, ticked rungs): not a crowd
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)
 SCOPE = ("core/", "modules/", "projects/", "kb/", "dist/", "bin/", ".claude/")   # a scratch file or the board is nobody's work
 SKIP = re.compile(r"(^|/)(__pycache__|node_modules|\.git)/|\.pyc$|^board\.jsonl$|^log\.jsonl$")
@@ -147,6 +161,60 @@ def ago(s):
     s = max(0, int(s))
     return f"{round(s / 60)} min" if s < 5400 else f"{round(s / 3600)} h"
 
+def area(path):
+    """What a crowd is counted over: modules/X, projects/X, dist/X; any other file alone (core is many independent files)."""
+    s = str(path).split("/")
+    return "/".join(s[:2]) if s[0] in ("modules", "projects", "dist") and len(s) > 2 else str(path)
+
+def crowds(t=None, log=None):
+    """[(area, agents, threads, hot agents)] for areas past the crowd line, biggest first."""
+    t = time.time() if t is None else t
+    A, T, H = {}, {}, {}
+    for e in (recent(t) if log is None else log):
+        if not (t - WINDOW_H * 3600 <= e.get("t", 0) <= t + 1) or not e.get("agent") or e.get("agent") == "nightly": continue
+        if os.path.basename(e.get("path", "")) in COORD: continue
+        a = area(e.get("path", ""))
+        A.setdefault(a, set()).add(e["agent"]); T.setdefault(a, set()).add(e.get("thread"))
+        if e["t"] >= t - HOT_S: H.setdefault(a, set()).add(e["agent"])
+    out = [(a, sorted(A[a]), sorted(x for x in T[a] if x), sorted(H.get(a, ()))) for a in A
+           if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT]
+    return sorted(out, key=lambda x: -len(x[1]))
+
+def leads(t=None):
+    """{area: {agent, thread, until, why}} for leads still in force."""
+    t = time.time() if t is None else t
+    try: d = json.loads(LEADS.read_text())
+    except (OSError, ValueError): return {}
+    return {a: v for a, v in d.items() if isinstance(v, dict) and v.get("until", 0) > t} if isinstance(d, dict) else {}
+
+def set_lead(a, agent=None, thread=None, hours=LEAD_H, t=None):
+    t = time.time() if t is None else t
+    d = leads(t)
+    if agent: d[a] = {"agent": agent, "thread": thread, "since": round(t), "until": round(t + float(hours) * 3600)}
+    else: d.pop(a, None)
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = LEADS.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1)); tmp.replace(LEADS)
+    return d
+
+def lead_note(name, thread, paths, seen_file, t=None):
+    """Once a run per area: the area has a lead, and the editor isn't it."""
+    ls = leads(t)
+    hit = {}
+    for p in paths:
+        a = area(p); v = ls.get(a)
+        if v and v.get("agent") != name and v.get("thread") != thread: hit[a] = v
+    if not hit: return ""
+    try: told = set(Path(seen_file).read_text().split())
+    except OSError: told = set()
+    hit = {a: v for a, v in hit.items() if "lead:" + a not in told}
+    if not hit: return ""
+    Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
+    with open(seen_file, "a") as f: f.write("".join("lead:" + a + "\n" for a in hit))
+    return "\n".join(f"{a} is crowded (too many agents changing it at once), so it has one lead: {v['agent']} in thread {v.get('thread') or '?'}. "
+                     f"Don't land your change to {a} on your own: post in that thread what you want changed and why (files, a diff path or the "
+                     f"request), end with @{v['agent']}, and let the lead fold it in with the rest. Read the thread first (hive read --thread "
+                     f"{v.get('thread') or 'T'} --since 6h): your change may already be in hand." for a, v in hit.items())
+
 def note(name, rec, payload, seen_file, t=None):
     """Log this call's edits; the lines for the editor when another agent changed the same files (once a run per other agent)."""
     paths = edited(payload)
@@ -155,7 +223,10 @@ def note(name, rec, payload, seen_file, t=None):
     thread = thread_of(rec)
     hits = others(name, thread, paths, t)   # read before this call's edits are logged
     record(name, thread, paths, t)
-    if not hits or not note_on(): return ""
+    if not note_on(): return ""
+    led = lead_note(name, thread, paths, seen_file, t)
+    if led: return led   # the lead note says where to go; the pairwise one would only add names
+    if not hits: return ""
     try: told = set(Path(seen_file).read_text().split())
     except OSError: told = set()
     new = {a: e for a, e in hits.items() if a not in told}
@@ -195,6 +266,16 @@ def main(argv):
         for e in sorted((e for e in recent() if e.get("path") in ps), key=lambda e: e["t"]):
             print(time.strftime("%m-%d %H:%M", time.gmtime(e["t"])), e["agent"], e.get("thread", ""), e["path"])
         return 0
+    if argv[:1] == ["crowds"]:
+        for a, ag, th, hot in crowds(): print(f"{a}: {len(ag)} agents in {len(th)} threads in 24 h, {len(hot)} in 3 h: {' '.join(ag)}")
+        return 0
+    if argv[:1] == ["leads"]:
+        for a, v in leads().items(): print(f"{a}: {v['agent']} in {v.get('thread')} until {time.strftime('%m-%d %H:%MZ', time.gmtime(v['until']))}")
+        return 0
+    if argv[:1] == ["lead"] and len(argv) >= 3:
+        if argv[2] == "--clear": set_lead(argv[1]); print(f"{argv[1]}: no lead"); return 0
+        if len(argv) >= 4:
+            set_lead(argv[1], argv[2], argv[3], argv[4] if len(argv) > 4 else LEAD_H); print(f"{argv[1]}: lead {argv[2]} in {argv[3]}"); return 0
     print(__doc__); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

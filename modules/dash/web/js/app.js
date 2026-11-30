@@ -34,7 +34,7 @@ const home = () => byId.get(S.app.app ? "comms" : "now");
 let booted = false;   // true once S.app is in: home() depends on it, so a stale address waits for it before it is corrected
 let cur = home(), arg = null, raf = 0, timer = 0, entered = false;
 let framed = false;   // the page on screen is in Chat's frame (render): leaving it, or Escape, goes to Chat's own leave and escape too
-const OWN = new Set(["comms", "deck", "page", "start"]);   // pages with a frame of their own   // entered: the first route() enters the page even when it is home, so a fresh load draws it before the data comes
+const OWN = new Set(["comms", "page"]);   // pages with a frame of their own (Setup and Deck sit in the frame too: the person, 1130131928c5, no old bar on any page)   // entered: the first route() enters the page even when it is home, so a fresh load draws it before the data comes
 
 const ctx = { update: () => schedule(true), get arg() { return arg; } };
 

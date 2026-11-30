@@ -46,6 +46,14 @@ choose_keep() {
   ask_del notes "the Hive's notes (kb)"
   ask_del board "the board: your chats and their files (board.jsonl, files)"
 }
+# HIVE_CONFIRM=<the Hive's user> answers "Type delete" without a terminal (the Hive app asks the person to type the name); any other name changes nothing.
+confirm() {
+  if [ -n "${HIVE_CONFIRM+set}" ]; then [ "$HIVE_CONFIRM" = "$1" ] || die "HIVE_CONFIRM names ${HIVE_CONFIRM:-nobody}, not $1, so nothing changed"; return 0; fi
+  printf "Type delete to go ahead: " >/dev/tty
+  read -r answer </dev/tty
+  [ "$answer" = delete ] || die "nothing changed"
+}
+asks_nothing() { [ -n "${HIVE_CONFIRM+set}" ] && [ -n "${HIVE_KEEP+set}" ]; }
 keep_paths() { for k in $KEEP; do case "$k" in projects) echo projects ;; notes) echo kb ;; board) echo board.jsonl; echo files ;; esac; done; }
 keep_words() { w=$(echo $KEEP | sed 's/ /, /g; s/\(.*\), /\1 and /'); echo "${w:-nothing}"; }
 kept_dir() { b="$1/hive-kept-$(date +%Y%m%d)"; k="$b"; n=2; while [ -e "$k" ]; do k="$b-$n"; n=$((n + 1)); done; echo "$k"; }
@@ -95,6 +103,13 @@ main() {
   U="${HIVE_USER:-hive}"
   case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name other than root, not $U" ;; esac
   if [ "$(id -u)" = 0 ]; then ROOT=""; else command -v sudo >/dev/null 2>&1 || die "this needs root"; ROOT="sudo"; fi
+  # Run as root by pkexec (the Hive app): what stays goes to the home of the person who asked, and is theirs.
+  ME_HOME="$HOME"; ME_ID="$(id -u):$(id -g)"
+  if [ -z "$ROOT" ] && [ -n "${PKEXEC_UID:-}" ]; then
+    case "$PKEXEC_UID" in *[!0-9]*) die "PKEXEC_UID isn't a number, so nothing changed" ;; esac
+    ME_HOME=$(getent passwd "$PKEXEC_UID" | cut -d: -f6); ME_ID="$PKEXEC_UID:$(getent passwd "$PKEXEC_UID" | cut -d: -f4)"
+    [ -d "$ME_HOME" ] || die "can't find the home of user $PKEXEC_UID, so nothing changed"
+  fi
   if ! id "$U" >/dev/null 2>&1; then
     [ ! -e "$HOME/hive/.hive-account" ] || die "no user $U, but there's a Hive in $HOME/hive. To remove that, add: sh -s -- --this-account"
     die "no user $U, so nothing to remove"
@@ -102,14 +117,12 @@ main() {
   H=$(getent passwd "$U" | cut -d: -f6)
   $ROOT test -e "$H/.hive-installed" || die "$U doesn't have a Hive installed by this package, so I won't touch it"
 
-  case "${HOME%/}/" in "${H%/}"/*) die "run this from your own account, not from $U's" ;; esac
-  [ -r /dev/tty ] || die "this needs a terminal to ask you"
+  case "${ME_HOME%/}/" in "${H%/}"/*) die "run this from your own account, not from $U's" ;; esac
+  asks_nothing || [ -r /dev/tty ] || die "this needs a terminal to ask you"
   choose_keep
-  K=""; [ -z "$KEEP" ] || K=$(kept_dir "$HOME")
+  K=""; [ -z "$KEEP" ] || K=$(kept_dir "$ME_HOME")
   echo "This deletes the user $U and $H, with its Claude sign-in. Kept: $(keep_words)${K:+, moved to $K}."
-  printf "Type delete to go ahead: " >/dev/tty
-  read -r answer </dev/tty
-  [ "$answer" = delete ] || die "nothing changed"
+  confirm "$U"
 
   $ROOT loginctl disable-linger "$U" 2>/dev/null || true
   $ROOT loginctl terminate-user "$U" 2>/dev/null || true
@@ -118,7 +131,7 @@ main() {
   if [ -n "$K" ]; then
     mkdir -p "$K"
     for p in $(keep_paths); do ! $ROOT test -e "$H/$p" || $ROOT mv "$H/$p" "$K/" || die "couldn't move $H/$p to $K. The Hive is stopped; nothing more was deleted"; done
-    $ROOT chown -R "$(id -u):$(id -g)" "$K"
+    $ROOT chown -R "$ME_ID" "$K"
   fi
   $ROOT userdel -r "$U" 2>/dev/null || die "couldn't delete $U; check for its processes and run: sudo userdel -r $U"
   PL="${HIVE_PORTS:-/var/lib/hive/ports}"   # give its port back, under the lock install.sh takes

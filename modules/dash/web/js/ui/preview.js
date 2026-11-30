@@ -12,7 +12,7 @@ import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 
 /** A file's kind, from its name: picks the renderer and the badge. */
-const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") === "1"; } catch { return false; } })();   // the KiCad viewer (preview/cad.js), on here while it is tested
+const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } catch { return true; } })();   // the KiCad viewer (preview/cad.js); localStorage h2-cad=0 turns it off
 export const KINDS = [
   ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
@@ -107,6 +107,9 @@ export function openPreview(items, i = 0) {
   items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat) && x.name);
   if (!items.length || !leaveOk()) return;
   shell();
+  const was = P.root && !P.list && P.items[P.i];
+  if (was && was.onclose && items[i] && keyOf(was) !== keyOf(items[i])) was.onclose();   // another item takes the panel: the one it had is closed
+  if (items[i] && items[i].back) P.back = items[i].back;   // the control that opened it, even when the panel was already open for another item
   P.items = items; P.list = false;
   show(i, true);
   P.root.focus({ preventScroll: true });
@@ -118,7 +121,7 @@ export function openFiles(auto) {
   if (auto !== true) { try { localStorage.removeItem(AUTO); } catch (e) {} }   // opened by hand: it opens by itself again
   shell();
   P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark();
-  P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; P.foot.hidden = true;
+  P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
   P.auto = auto === true; placeFiles();
   mark();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview }); });
@@ -197,7 +200,8 @@ export function closePreview() {
   P.ctl && P.ctl.abort(); clearTimeout(P.live); sideLeave(); unmark();
   P.root.remove(); P.grip.remove(); document.body.removeAttribute("data-pv"); document.body.removeAttribute("data-pv-full");
   if (P.blob) { URL.revokeObjectURL(P.blob); P.blob = null; }
-  const it = P.items[P.i], gone = P.back && !P.back.isConnected;
+  const it = P.items[P.i], gone = !P.back || !P.back.isConnected || P.back === document.body;
+  if (it && it.onclose) it.onclose();
   const back = gone && it && it.refocus ? it.refocus() : P.back;   // the row under it was drawn again while it was open (a waiting item's conversation, ui/quick.js openConv)
   Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false });
   mark();
@@ -358,6 +362,7 @@ async function show(k, sure) {
   if (!sure && !leaveOk()) return;
   const n = P.items.length; P.i = ((k % n) + n) % n;
   const it = P.items[P.i], my = ++P.seq;
+  if (it.chat) P.root.dataset.chat = it.chat; else delete P.root.dataset.chat;   // the conversation shown here: its row in the list doesn't call your words in it a left draft (views/comms.js)
   P.ctl && P.ctl.abort(); P.ctl = new AbortController(); clearTimeout(P.live);
   if (it.doc) { unmark(); return showDoc(it); }
   if (it.chat) {   // a side chat about this conversation (ui/sidechat.js): the person, 11251257161d
@@ -445,7 +450,9 @@ addEventListener("keydown", e => {
   if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
   if (document.body.hasAttribute("data-sc-box") || document.querySelector(".sc-menu")) return;   // a side chat's box being drawn, or its menu open (sidechat.js): those close first
-  if (e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
+  const cv = P.items && P.items[P.i] && P.items[P.i].conv, cpt = e.target.closest?.("aside.pv .cp-t");
+  const bare = cv && cpt && !cpt.value && !P.root.querySelector(".cp .pop > .menu, .cp-ac, .cp-files > *");   // a row's conversation opened by Comment or Answer, nothing typed: one Escape closes it (the quote it was opened with goes with it)
+  if (!bare && e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
   if (P.root.querySelector(".cp .pop > .menu, .cp-ac")) return;   // the chat box's menu or @ list is open: it closes first (composer.js)
   if (P.root.querySelector(".dv-card,.dv[data-boxing],.dv[data-side] .dv-count[aria-expanded=true]")) return;   // a note being written or a box being drawn: the viewer's Escape cancels that first
   const mc = P.root.querySelector(".pv-mk-card:not([hidden])"), mg = P.root.querySelector(".pv-mk-go:not([hidden])");
@@ -458,7 +465,7 @@ addEventListener("hashchange", () => {
   if (P.root && P.list && !/^#comms\/./.test(location.hash)) { closePreview(); return; }
   const it = P.root && !P.list && P.items[P.i];
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
-  if (it && it.conv && (location.hash.split(/[/?]/)[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does
+  if (it && it.conv && (location.hash.split("?")[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does
   if (it && it.chat && !it.conv && hashThread() !== it.main) { closePreview(); return; }   // a side chat belongs to the conversation it is about
   if (P.root) mark();
 });

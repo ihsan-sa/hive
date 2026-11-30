@@ -24,6 +24,7 @@ const W = {
   "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have.": "Belum ada apa-apa. Baru memulai dokumen; Cari membuka file Markdown atau LaTeX yang sudah Anda punya.",
   "Couldn't refresh the documents, so this shows the list it read last. It keeps trying.": "Tidak dapat menyegarkan dokumen, jadi ini menampilkan daftar terakhir yang terbaca. Terus mencoba.",
   "Made": "Dibuat",
+  "Outputs": "Hasil",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "Yang kamu tulis: Markdown dan LaTeX dengan setiap versi disimpan, dan PDF perpustakaan",
   "What the Hive keeps: its notes, projects and modules": "Yang disimpan Hive: catatan, proyek, dan modulnya",
   "Files and links agents made for you": "File dan tautan yang dibuat agen untukmu",
