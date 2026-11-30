@@ -409,6 +409,7 @@ def scope_held(limits, login, model):
 AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to authenticate|authentication_failed|invalid api key|oauth token (has|is|was)", re.I)
 LAUNCH_HOLD_S = 600  # claude wouldn't start at all: tried again after this
 AUTH_HOLD_S = 3600  # a rejected login is tried again after this, in case someone signed it back in
+AUTH_RETELL_S = 86400  # a login still rejected is said again this often (config auth_retell_s; 0 turns it off)
 
 def auth_hit(out):
     """If a run ended because its login's credentials were rejected (expired, signed out, revoked), its last session id
@@ -816,7 +817,10 @@ PAUSE_GRACE_S = 90    # inbox.PAUSE_GRACE_S: how long a run has to stop by itsel
 PAUSE_RETRY_S = 15    # between tries at a run whose open step could not be interrupted just now (thinking, a command just started)
 PAUSE_NOW = ("stopped the running command", "asked the command to stop")
 PAUSE_LATER = ("0 open steps", "the command just started", "not running", "no run record", "0 foreground shells")   # passing states: tried again, not logged
-pause_tries = {}      # run key -> [stage, last try, done]
+PAUSE_PARKED = "0 open steps"   # thinking, or parked on a background shell with its turn over: the hook hears it at its next call
+PAUSE_PARKED_MAX_S = 600   # such a run is tried again when its stream grows, else after 15, 30, 60 ... s, at most this far apart
+PAUSE_STOP_S = 300    # a run the ask can't reach (a helper, several shells or steps) is stopped this long after the pause
+pause_tries = {}      # run key -> [stage, last try, done, tries in a row parked, its stream's size then]
 
 def stop_paused_steps(c, alive, t=None):
     """config pause_end (off unless set), the make-sure half of a pause (inbox.pause_note asks, inbox.pause_end ends the turn):
@@ -862,21 +866,53 @@ def stop_paused_steps(c, alive, t=None):
         try: stage, since = ("told", float(m[1])) if len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", p["at"])  # asked for this pause, else not yet (inbox._mark)
         except ValueError: continue
         last, sk = pause_tries.get(key), (stage, p["at"])
-        if t - since < PAUSE_GRACE_S or last and last[0] == sk and (last[2] or t - last[1] < PAUSE_RETRY_S): continue
+        if t - since < PAUSE_GRACE_S: continue
+        if last and last[0] == sk:
+            if last[2] in (True, "stopped") or last[2] == "unreached" and t - p["at"] < PAUSE_STOP_S: continue   # reached, or left to end on its own until PAUSE_STOP_S
+            if last[2] is False and t - last[1] < PAUSE_RETRY_S: continue
+            if last[2] == "parked" and stream_size(r) == last[4] and t - last[1] < min(PAUSE_RETRY_S * 2 ** last[3], PAUSE_PARKED_MAX_S): continue   # 112822174fdf: not every 15 s all pause long
         base = {"at": int(t), "name": n, "thread": r["thread"], "tier": tid, "stage": stage, "paused_at": p["at"], "by": p.get("by"), "run_at": r["at"]}
         try: what = interrupt_step(n, then=lambda w, b=base: pause_row(b, w))   # a signalled command is waited for on a thread of its own: the loop goes on
         except Exception as e: what = f"{type(e).__name__}: {e}"[:200]
-        if what is None or what not in PAUSE_LATER:
+        if what is None or what in PAUSE_NOW:
             if what is not None: pause_row(base, what)
             pause_tries[key] = [sk, t, True]
-        else: pause_tries[key] = [sk, t, False]
+        elif what == PAUSE_PARKED:
+            pause_tries[key] = [sk, t, "parked", last[3] + 1 if last and last[0] == sk and last[2] == "parked" else 0, stream_size(r)]
+        elif what in PAUSE_LATER: pause_tries[key] = [sk, t, False]
+        elif stage == "told" or t - p["at"] >= PAUSE_STOP_S:   # asked and still going, or never able to hear the ask: the whole run stops
+            if not (last and last[0] == sk and last[2] == "unreached") and stage == "ask": pause_row(base, what)   # its not_reached line first
+            pause_row(base, what, stop_paused_run(r, key, tid, t))
+            pause_tries[key] = [sk, t, "stopped"]
+        else:   # a helper, several shells or steps: logged once, then left until PAUSE_STOP_S (the step may end and the hook ask: a new stage)
+            pause_row(base, what)
+            pause_tries[key] = [sk, t, "unreached"]
         did[n] = what or "signalled"
     return did
 
-def pause_row(base, what):
+def stream_size(r):
+    try: return os.stat(r["out"]).st_size
+    except (OSError, KeyError, TypeError): return None
+
+def stop_paused_run(r, key, tid, t):
+    """A paused run whose open step no interrupt reaches (a Task helper, several foreground shells, several open steps): its mark
+    says "ended ... stopped" first, so the end path neither carries it on nor relays it and queue_pause_resume owes it one wake when
+    its tier runs again (rung 112822174fdf follow-up); then claude and everything under it get kill_tree, on a thread of its own.
+    Returns what was done, in a few words."""
+    pid = r.get("pid")
+    if not isinstance(pid, int) or pid <= 1: return "no pid to stop"
+    try: (STATE / "pause-told").mkdir(exist_ok=True); mark = STATE / "pause-told" / key; tmp = mark.with_name(f".{key}.{os.getpid()}")
+    except OSError as e: return f"no mark: {e}"[:200]
+    tmp.write_text(f"ended {int(t)} {tid} stopped"); os.replace(tmp, mark)   # inbox._mark's way: whole or not at all
+    threading.Thread(target=kill_tree, args=(pid,), name=f"pause-stop-{r.get('name')}", daemon=True).start()
+    return "stopped the run"
+
+def pause_row(base, what, stopped=None):
     """One line in ~/.hive/pause-runs.jsonl (and the starter log) for what stop_paused_steps did to a run: "interrupt" when its
-    command was stopped or asked to, else "not_reached" with what interrupt_step said."""
-    row = {**base, "how": "interrupt" if what in PAUSE_NOW else "not_reached", "did": what}
+    command was stopped or asked to, "stopped" when the whole run was (stopped: what stop_paused_run said, did: why no interrupt
+    would do), else "not_reached" with what interrupt_step said."""
+    how = "stopped" if stopped == "stopped the run" else "interrupt" if what in PAUSE_NOW else "not_reached"
+    row = {**base, "how": how, "did": what, **({"stop": stopped} if stopped else {})}
     try:
         with (STATE / "pause-runs.jsonl").open("a") as fh: fh.write(json.dumps(row) + "\n")
     except OSError: pass
@@ -914,7 +950,8 @@ def queue_pause_resume(st, r, mark, posts=None):
     text = last_own(r, posts, told); m = NEXT_LINE.findall(text); nxt = m[-1][:400] if m else None
     why = (STOP_REASON.findall(text) or [""])[-1].lower()
     if mark[0] == "told" and (why in ("done", "blocked", "needs the person") or not (nxt or why in ("told to stop", "waiting"))): return False
-    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "pause", "next": nxt}
+    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "pause", "next": nxt,
+                                              **({"stopped": True} if mark[3:4] == ["stopped"] else {})}   # stop_paused_run ended it mid-step
     log(event="pause_resume_queued", name=r["name"], thread=r.get("thread"), mark=mark[0], next=bool(nxt))
     return True
 
@@ -1391,6 +1428,7 @@ def running(st=None, by_hand=False):
             elif died and r.get("boot") and r["boot"] != boot_id(): died = "restart"
             ended = pause_ended(r)   # its turn ended by a pause (inbox.pause_end): no carry-on, no relay of a half-way line
             if ended: died = None
+            if ended and pause_mark(r)[3:4] == ["stopped"]: cause.setdefault(r["name"], "pause_stopped")   # stop_paused_run
             by = end_cause(r, rc, cause.get(r["name"]), hit, authed, died, r["name"] in picks)
             run_rss.pop(r["name"], None)
             if by.startswith("signal_") and died == "other": died = "killed"
@@ -1497,8 +1535,17 @@ def auth_watch(c, st):
     for login, a in list(st.get("auth_told", {}).items()):
         if creds_stamp(login) != a.get("creds"):
             auth_back(st, login); continue
-        if a.get("told") or time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
-        a["told"] = True
+        if a.get("told"):  # still rejected: say it again once a day, or a Hive goes quiet unnoticed (2 outside Hives did, Nov 2026)
+            every = c.get("auth_retell_s", AUTH_RETELL_S)
+            if every and time.time() - a.get("told_at", a.get("since", 0)) >= every:
+                a["told_at"] = time.time()
+                n = sum(r.get("login") == login for r in st.get("resume", {}).values())
+                days = max(1, round((time.time() - a.get("since", time.time())) / 86400))
+                post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
+                     f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts.", ["person"])
+            continue
+        if time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
+        a["told"] = True; a["told_at"] = time.time()
         logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
         if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
             post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts.", ["person"])
@@ -1770,6 +1817,13 @@ def slow_replies(posts, st, alive, t=None):
     st["slow_noted"] = sorted(noted)[-300:]
     return out
 
+def said_as(p):
+    """The starter's reading of a post: an `hive relay` copy of the person's post is written by its relayer since 11-29 (the person,
+    11281430c4d4: agents' copies were drawn in their chat as their own words), but is woken, paced and tiered as the person's, as
+    before: said_by names the original's author. The relayer stays in relay_by. Only the copy's sender changed, not who it speaks for."""
+    if p.get("relay_of") and p.get("said_by") == "person" and p.get("from") != "person": return {**p, "from": "person"}
+    return p
+
 def recent_posts(n=400):
     out = []
     try:
@@ -1785,7 +1839,7 @@ def posted_since(name, at):
         since = dt.datetime.fromisoformat(at).timestamp()
         for line in BOARD.read_text(errors="replace").splitlines()[-2000:]:
             p = json.loads(line)
-            if p.get("from") == name and dt.datetime.fromisoformat(p["at"]).timestamp() >= since: return True
+            if p.get("from") == name and not p.get("relay_of") and dt.datetime.fromisoformat(p["at"]).timestamp() >= since: return True  # a relay it made is not its own post
     except Exception: return True  # can't tell: stay quiet
     return False
 
@@ -2101,9 +2155,12 @@ RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or
               "other": "Your run ended before it finished, and the starter resumed it.",
               "pause": "Your run was stopped by a pause on this work, and the pause has now lifted."}
 
-def resume_why(why, nxt=None):
-    """The opening of a resume prompt: why the run stopped; a run a pause stopped also gets the `Next:` line it left."""
+def resume_why(why, nxt=None, stopped=False):
+    """The opening of a resume prompt: why the run stopped; a run a pause stopped also gets the `Next:` line it left, and one the
+    starter stopped mid-step (stop_paused_run) is told that step may be half done."""
     t = RESUME_WHY.get(why, "Your run stopped on a usage limit and the limit has now reset.")
+    if why == "pause" and stopped: t += (" The pause had to stop you in the middle of a step it couldn't interrupt (a helper or several commands at once),"
+                                         " so that step may be half done: check what it left before you go on.")
     if why == "pause": t += f" You left this as your next step: {nxt}" if nxt else " You stopped before saying where the work stood, so check your last steps and files first."
     return t
 
@@ -2679,7 +2736,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False):
     kind = "warden" if is_warden(name) else "agent"
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
@@ -2756,7 +2813,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     elif resume and reaped:
         prompt = reaped_text(c, name, reaped, first.get('thread', first['id']), extra, moved, quiet)
     elif resume:
-        prompt = (resume_why(why, nxt) + " Continue where you left off "
+        prompt = (resume_why(why, nxt, stopped) + " Continue where you left off "
                   f"(check `hive read --thread {first.get('thread', first['id'])}` for anything new first)."
                   + (f" Posts for you that came in while you waited: {', '.join(extra)} (`hive read` them; they won't wake you again)." if extra else ""))
     # Fresh starts only: over 3 days (to 2026-11-06) pointers in a first prompt got a strict follow-up (kb open or a read of the note) 50% of the time,
@@ -3646,15 +3703,15 @@ def main():
             chunk = chunk[:chunk.rfind(b"\n") + 1]  # only whole lines
             st["offset"] += len(chunk)
             for line in chunk.decode(errors="replace").splitlines():
-                try: p = json.loads(line)
-                except ValueError: continue
+                try: p = said_as(json.loads(line))
+                except (ValueError, AttributeError): continue
                 called, unknown = callable_names(p, c)
                 if (not called or p.get("routed")) and cont and p.get("from") == "person":  # the `person` event (moving-p2.md 3): their post with no @name ends an agent's `Waiting: ... person`
                     try: w = cont.person_waiter(p); w = None if w and runs_now(w) else w
                     except Exception as e: w = None; log(event="person_waiter_error", post=p.get("id"), err=f"{type(e).__name__}: {e}"[:200])
                     if w: called = [w]; log(event="person_waiter", name=w, post=p.get("id"), thread=p.get("thread"))
                 note_seen(p)
-                if p.get("from") == "person": st["person_at"] = max(st.get("person_at", 0), epoch(p.get("at", "")) or 0)   # floor_ask_away_h: away = 3 h+ since this, as in rsi-lab roots.py
+                if p.get("from") == "person" and not p.get("relay_of"): st["person_at"] = max(st.get("person_at", 0), epoch(p.get("at", "")) or 0)   # floor_ask_away_h: away = 3 h+ since this, as in rsi-lab roots.py
                 guarded("note_post", p, is_stop(p))
                 if (said := guarded("hive_pause", p)): thread_note(p.get("thread") or p.get("id"), said)  # a usage pause in one thread pauses every tier (friction D20)
                 if is_stop(p):
@@ -3818,7 +3875,7 @@ def main():
             burst_started(c, st, [r])
             start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
-                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"))
+                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")))
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)

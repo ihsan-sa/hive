@@ -402,8 +402,10 @@ def post_tags(given, p, where, named, foci_hit):
 
 def relay_post(src, thread, to, me, why=None, model=None):
     """A copy of post `src` in `thread` for `to`: "Passed on from X in thread Y" over the quoted text, linked back by relay_of so the
-    dash shows "passed on to" under the original. From the original's author (the keeper reads the person's words as the person's).
-    One copy per post and thread; none into the post's own thread. Returns the copy's id, or None."""
+    dash shows "passed on to" under the original. From its writer, the relayer: an agent's copy of the person's post written as the
+    person was drawn in their chat as their own words (the person, 11281430c4d4). said_by keeps the original's author, so the starter
+    still wakes and paces a copy of the person's post as theirs (starter.said_as). One copy per post and thread; none into the
+    post's own thread. Returns the copy's id, or None."""
     if src.get("thread") == thread: return None
     for q in posts():
         if q.get("relay_of") == src.get("id") and q.get("thread") == thread: return q.get("id")
@@ -411,8 +413,9 @@ def relay_post(src, thread, to, me, why=None, model=None):
     # The relayer's why stays out of the text, in relay_why: the text is from the original's author, so a why inside it could pass
     # for their words (R36c). The dash shows relay_why as the relayer's own line.
     head = f"Passed on from {src.get('from')} in thread {src.get('thread')} ({src.get('id')})"
-    q = {"id": pid, "at": now(), "from": src.get("from"), "to": ["@" + to], "thread": thread,
-         "text": head + ":\n\n" + "\n".join("> " + ln for ln in str(src.get("text", "")).splitlines()), "relay_of": src.get("id"), "relay_by": me}
+    q = {"id": pid, "at": now(), "from": me if me and me != "anon" else src.get("from"), "to": ["@" + to], "thread": thread,
+         "text": head + ":\n\n" + "\n".join("> " + ln for ln in str(src.get("text", "")).splitlines()), "relay_of": src.get("id"), "relay_by": me,
+         "said_by": src.get("from")}
     if why and why.strip(): q["relay_why"] = why.strip()
     if model or src.get("model"): q["model"] = model or src.get("model")
     if src.get("effort"): q["effort"] = src["effort"]

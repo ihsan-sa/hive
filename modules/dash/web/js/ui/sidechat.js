@@ -217,7 +217,7 @@ let cur = null;   // {it, api, unsub, sig, nodes, fast}
 export function showChat(it, api) {
   if (cur) drop();
   cur = { it, api, sig: "", nodes: new Map(), drafts: null, fast: null };
-  api.root.setAttribute("aria-label", tr(it.chat === "list" ? "Side chats" : "Side chat"));
+  api.root.setAttribute("aria-label", tr(it.conv ? "Conversation" : it.chat === "list" ? "Side chats" : "Side chat"));
   api.body.replaceChildren();
   api.body.scrollTop = 0;
   api.foot.replaceChildren();
@@ -239,7 +239,7 @@ function drawFoot(focus) {
   if (!cur.api.alive()) return stop();
   const { it, api } = cur, kind = it.anchor ? it.anchor.kind : null;
   if (it.chat === "new") sideTail(sideKey(it.main), quoteBlock(it.anchor), it.anchor || null);
-  const ph = it.chat !== "new" ? "Ask a follow-up…" : kind === "box" ? "Ask about what's in the box…" : kind === "text" ? "Ask about the highlighted text…" : kind === "msg" ? "Ask about this message…" : "Ask a side question…";
+  const ph = it.conv ? "Your answer…" : it.chat !== "new" ? "Ask a follow-up…" : kind === "box" ? "Ask about what's in the box…" : kind === "text" ? "Ask about the highlighted text…" : kind === "msg" ? "Ask about this message…" : "Ask a side question…";
   const mine = cur;
   const node = composer({ thread: chatKey(it), update: () => { if (cur === mine) { draw(); drawFoot(); } }, place: "side", placeholder: ph, autofocus: !!focus, onEsc: closePreview });
   if (api.foot.firstChild) morph(api.foot.firstChild, node); else api.foot.append(node);
@@ -262,7 +262,7 @@ function draw(force) {
   if (!cur.api.alive()) return stop();
   const { it, api } = cur;
   const th = it.chat, list = th === "list", d = !list && th !== "new" ? S.threads.get(th) : null, posts = d ? d.posts : [];
-  const kids = sideChats(it.main);
+  const kids = it.conv ? [] : sideChats(it.main);
   const out = list ? "" : outSig(chatKey(it));
   const ds = list || th === "new" ? [] : draftsOf(th, posts);
   const sig = [th, S.ver, marksSig(), posts.length, posts.length && posts.at(-1).id, posts.length && (posts.at(-1).text || "").length, out, draftSig(ds), OPENQ.has(th), kids.length, list ? kids.map(t => (S.threads.get(t) || { posts: [] }).posts.length).join() : ""].join("|");
@@ -273,7 +273,10 @@ function draw(force) {
   const box = api.body, atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   if (list) { const next = listOf(it, kids); if (box.firstChild) morph(box.firstChild, next); else box.append(next); return; }
   chatOf(it, posts, ds);
-  if (atEnd || force) box.scrollTop = box.scrollHeight;
+  // a waiting item's conversation opens on its question, the messages before it above and the reply box below
+  const q = force && it.conv && it.at && cur.nodes.get(it.at);
+  if (q && q.node.isConnected) box.scrollTop = Math.max(0, q.node.offsetTop - box.offsetTop - 48);
+  else if (atEnd || force) box.scrollTop = box.scrollHeight;
 }
 
 // ---- a reply being written here, and the code its run has run, as under the main chat's messages (comms.js syncDrafts) ----
@@ -311,6 +314,7 @@ function watchDrafts(th) {
 }
 
 function headOf(it, kids) {
+  if (it.conv) return headConv(it);
   const th = it.chat, i = kids.indexOf(th), f = i >= 0 ? firstOf(th) : null, a = th === "new" ? it.anchor : i >= 0 ? anchorOf(th) : null;
   if (LA()) return headA(it, th, i, f && f.kind ? f : a, f);
   const title = th === "list" ? tr("Side chats") : th === "new" ? tr("New side chat") : f && f.q ? short(f.q.split("\n")[0], 80) : tr("Side chat");
@@ -329,6 +333,19 @@ function headOf(it, kids) {
     h("span", { class: "pv-tools" },
       i >= 0 ? doneBtns(th, it.main) : null,
       i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
+      fullBtn(),
+      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+}
+
+// A waiting item's conversation (ui/quick.js openConv): its name and project, the item's Later and Not needed, Open the conversation, and the panel's tools.
+const CONV_MAX = 60;   // messages drawn: the conversation's own page has the rest
+function headConv(it) {
+  const th = it.chat, title = threadTitle(th), f = (S.foci && S.foci.tags || {})[th], fo = f && (S.foci.foci || []).find(x => x.id === f);
+  return h("div", { class: "pv-t sc-ha sc-conv" },
+    h("div", { class: "pv-n" }, h("span", { class: "pv-fn", title }, title), h("span", { class: "meta" }, fo ? fo.name || fo.id : tr("Conversation"))),
+    h("span", { class: "pv-tools" },
+      it.tools ? h("span", { class: "sc-conv-later" }, it.tools()) : null,
+      h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open the conversation"), "aria-label": tr("Open the conversation") }, icon("open")),
       fullBtn(),
       button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
 }
@@ -358,7 +375,7 @@ const quoteOf = q => h("blockquote", { class: "sc-q", "data-own": "", "data-sig"
 const GROUP = 10 * MIN;
 const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); return (x && x.name + x.how) === (y && y.name + y.how); };
 function chatOf(it, posts, ds) {
-  const th = it.chat, f = th !== "new" ? firstOf(th) : null, a = th === "new" ? it.anchor : anchorOf(th);
+  const th = it.chat, f = it.conv ? null : th !== "new" ? firstOf(th) : null, a = it.conv ? null : th === "new" ? it.anchor : anchorOf(th);
   const quote = (f && f.quote) || (a && a.quote) || (a && a.raw) || "", kind = (f && f.kind) || (a && a.kind), postId = (f && f.post) || (a && a.post);
   const who = (f && f.who) || (a && a.who) || "";
   const long = quote.length > 280 || quote.split("\n").length > 4;
@@ -369,7 +386,7 @@ function chatOf(it, posts, ds) {
     cur.nodes.clear();
     wrap = h("div", { class: "sc", "data-key": "sc:" + key, ...dropZone(key) },
       h("div", { class: "sc-top" }),
-      h("div", { class: "cm-msgs sc-msgs sc-log", role: "log", "aria-live": "polite", "aria-label": "Side chat messages" }),
+      h("div", { class: "cm-msgs sc-msgs sc-log", role: "log", "aria-live": "polite", "aria-label": it.conv ? "Messages" : "Side chat messages" }),
       h("div", { class: "sc-after" }));
     box.replaceChildren(wrap);
   }
@@ -390,11 +407,13 @@ function chatOf(it, posts, ds) {
       quote ? quoteOf(quote) : null,
       quote && long ? h("button", { type: "button", class: "sc-more", onclick: () => { OPENQ.has(th) ? OPENQ.delete(th) : OPENQ.add(th); draw(); } }, OPENQ.has(th) ? "Show less" : "Show all") : null)
       : th === "new" ? h("section", { class: "sc-about", "data-kind": "all", "data-key": "about" }, h("div", { class: "sc-about-h" }, icon("chat"), h("span", null, "About this conversation as a whole"))) : null));
-  logOf(log, th, posts, f, pend, ds);
-  const last = posts.at(-1), waiting = !ds.length && ((last && last.from === "person") || pend.some(x => x.state !== "failed"));
+  const shown = it.conv ? posts.filter(p => !p.ev).slice(-CONV_MAX) : posts;
+  if (it.conv) morph(top, h("div", { class: "sc-top" }, shown.length < posts.filter(p => !p.ev).length
+    ? h("p", { class: "meta sc-earlier", "data-key": "earlier" }, "Earlier messages are in ", h("a", { href: threadHref(th) }, "the whole conversation"), ".")
+    : !posts.length && !pend.length ? h("p", { class: "meta sc-earlier", "data-key": "earlier" }, "No messages here yet. Your answer starts the conversation.") : null));
+  logOf(log, th, shown, f, pend, ds);
   morph(after, h("div", { class: "sc-after" },
-    waiting ? h("p", { class: "sc-wait meta", "data-key": "wait" }, h("span", { class: "sc-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Thinking…") : null,
-    !posts.length && !pend.length && !LA() ? h("div", { class: "sc-empty", "data-key": "empty" },
+    !it.conv && !posts.length && !pend.length && !LA() ? h("div", { class: "sc-empty", "data-key": "empty" },
       h("p", null, kind ? "Ask anything about this part of the conversation." : "Ask anything about this conversation."),
       h("p", { class: "meta" }, "A helper reads the conversation and answers here, so the main chat isn't interrupted. You can keep asking follow-ups.")) : null));
 }
@@ -447,13 +466,13 @@ function listOf(it, kids) {
       button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s" }),
       button("Draw a box to ask", () => { if (innerWidth < 700) closePreview(); startBox(main); }, { icon: "marquee", size: "s", kind: "quiet" })),
     open.length ? h("ol", { class: "sc-rows", "data-key": "rows" }, open.map(t => {
-      const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1), waiting = last && last.from === "person";
+      const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1);
       return h("li", { "data-key": t }, h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
         h("b", { class: "sc-num" }, String(kids.indexOf(t) + 1)),
         h("span", { class: "sc-row-t" },
           h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
           f.quote ? h("span", { class: "sc-row-s meta" }, (f.kind === "box" ? "Box: " : f.kind === "msg" ? "Message: " : "“") + short(f.quote.replace(/\s+/g, " "), 90) + (f.kind === "text" ? "”" : "")) : null),
-        h("span", { class: "meta sc-row-a", "data-wait": waiting ? "" : null }, waiting ? "Thinking…" : last ? ago(last.t) : "")));
+        h("span", { class: "meta sc-row-a" }, last ? ago(last.t) : "")));
     })) : null,
     doneList(main, done),
     kids.length ? null : h("div", { class: "sc-empty sc-how", "data-key": "how" },
@@ -474,12 +493,12 @@ function listA(main, kids) {
       button("New side chat", () => newSideChat(main, null), { icon: "plus", size: "s", kind: "quiet" }),
       button("Draw a box", () => { if (innerWidth < 700) closePreview(); startBox(main); }, { icon: "marquee", size: "s", kind: "quiet" })),
     open.length ? h("ul", { class: "sc-rows", "data-key": "rows" }, open.sort((a, b) => lastT(b) - lastT(a)).map(t => {
-      const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1), waiting = last && last.from === "person";
+      const f = firstOf(t) || { q: "" }, d = S.threads.get(t), last = d && d.posts.at(-1);
       return h("li", { "data-key": t }, h("button", { type: "button", class: "sc-row-b", onclick: () => openSideChat(t, { main }) },
         h("span", { class: "sc-row-t" },
           h("span", { class: "sc-row-q" }, short((f.q || threadTitle(t)).split("\n")[0], 120)),
           f.quote ? h("span", { class: "sc-row-s meta" }, short(f.quote.replace(/\s+/g, " "), 90)) : null),
-        h("span", { class: "meta sc-row-a", "data-wait": waiting ? "" : null }, waiting ? "Thinking…" : last ? ago(last.t) : "")));
+        h("span", { class: "meta sc-row-a" }, last ? ago(last.t) : "")));
     })) : h("p", { class: "meta sc-none", "data-key": "how" }, done.length ? "No open side chats." : "Select words in a message, or right-click one, to ask about it here."),
     doneList(main, done));
 }

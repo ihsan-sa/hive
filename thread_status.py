@@ -62,6 +62,6 @@ if __name__ == "__main__":
              "and any thread it depends on), under 160 chars each; then up to four short detail lines (the folded part) that carry what was finished and found (results, merged work, fixes, figures with their dates) "
              "and the method and progress of every side line the thread opened, so a question about where it stands can be answered from the bar. A newer figure replaces an older one of the same thing. Plain words. "
              "Keep the old wording if nothing changed. A line 2 starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop: is an agent's own reason for stopping: keep it word for word unless a later post shows the work has moved on. Don't post in those threads. "
-             "Finish by posting one line in this thread saying how many you set.\nThreads: " + " ".join(ts_))
+             "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent.\nThreads: " + " ".join(ts_))
     subprocess.run(["hive", "post", "--thread", "thread-status", "--to", "new", "--model", "haiku"], input=brief, text=True,
                    env={**os.environ, "HIVE_NAME": "status-timer"})

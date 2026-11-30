@@ -243,7 +243,7 @@ function refresh(c) {
   if (c.thread !== L.newTh && (!c.thread || S.threads.has(c.thread))) { L.newTh = c.thread; const o = c.thread ? openFor(c.thread) : null; L.newId = o && doneFor(c.thread) !== o.last ? o.items.reduce((a, p) => (p.t < a.t ? p : a)).id : null; }
   if (key !== L.key || src !== L.src) {
     const m = src.filter(match);
-    Object.assign(L, { key, base, src, matched: m, seen: src.length, pend: [], evs: new Set(evs.map(e => e.key)), rebuild: true, keep: base === L.base && src === L.src && !L.stuck, unseen: 0 });
+    Object.assign(L, { key, base, src, matched: m, seen: src.length, pend: [], evs: new Set(evs.map(e => e.key)), rebuild: true, keep: base === L.base && src === L.src && !L.stuck, unseen: 0, pin: null, mark: null });
     L.all = evs.length ? [...m, ...evs].sort((a, b) => a.t - b.t) : [...m];
     return;
   }
@@ -265,6 +265,67 @@ const atEnd = b => b.scrollTop + b.clientHeight > b.scrollHeight - NEAR;
 const readAt = b => { const top = b.getBoundingClientRect().top; for (const c of b.children) { if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom > top + 1) return [c.dataset.key, r.top]; } return null; };
 const putBack = (b, at) => { const el = at && b.querySelector(`:scope > [data-key="${CSS.escape(at[0])}"]`); if (!el) return false; b.scrollTop += el.getBoundingClientRect().top - at[1]; return true; };
 const sameTo = (a, b) => a.men.join() === b.men.join();
+// Opening a folded message (a one-line post, the middle of a long one, its steps) holds that message still and lets it grow downward
+// (the person, 11292353e9c2: "make it lock in place and then the content just expands"). Until the reader scrolls, or for PIN_MS,
+// whatever else would move the list (the redraw, a picture landing above, staying at the end) puts the message back where it was instead.
+const PIN_MS = 2500, PIN_SEL = ".cm-one-b, .msg-more, .msg-relayed-t, .ran-all, summary, [aria-expanded]:not([aria-haspopup])";
+function pinFrom(box, e) {
+  const b = e.target.closest && e.target.closest(PIN_SEL); if (!b || b.closest(".cm-jump, .cm-older")) return;
+  let row = b; while (row && row.parentElement !== box) row = row.parentElement;
+  if (!row || !row.dataset.key) return;
+  // Closing (Hide, a fold back, an open section's title) holds the control the reader pressed, not the top of its message: a message whose top is
+  // above the view would otherwise end above it, and the reader would land among the messages after it.
+  const closing = b.getAttribute("aria-expanded") === "true" || (b.tagName === "SUMMARY" && b.parentElement && b.parentElement.open) || (b.matches(".msg-relayed-t") && b.textContent.trim() === tr("Hide"));
+  const sel = closing ? (b.tagName === "SUMMARY" ? "summary" : "." + [...b.classList].find(c => /^(msg-more|msg-relayed-t|ran-all|cm-one-b)$/.test(c))) : null;
+  const t = performance.now(), held = closing ? b : row, s = sel && sel !== ".undefined" ? sel : null;
+  L.pin = { key: row.dataset.key, ctl: closing ? b : null, sel: s, nth: s ? [...row.querySelectorAll(s)].indexOf(b) : -1, top: held.getBoundingClientRect().top, at: t, until: t + PIN_MS, wasStuck: L.stuck }; L.stuck = false;
+  setTimeout(() => { if (L.box === box && L.pin && L.pin.at === t) heldOpen(box); }, PIN_MS + 10);
+}
+/** Something the reader did outside the list (sending, a jump, the new-messages button) ends the hold at once. */
+const unpin = () => { L.pin = null; };
+/** While a message is held, put it back where it was and say so; once the hold is over (time, or the reader scrolled), let go. */
+function heldOpen(box) {
+  const p = L.pin; if (!p) return false;
+  // let go: at the end now (or the reader went there during the hold) keeps following new messages
+  const row = box.querySelector(`:scope > [data-key="${CSS.escape(p.key)}"]`);
+  const el = !p.ctl ? row : p.ctl.isConnected ? p.ctl : row && p.sel ? row.querySelectorAll(p.sel)[p.nth] : null;   // a control drawn again is found by its place in its message
+  if (!el || performance.now() > p.until || L.hand > p.at + 50) {
+    // let go: at the end now (or the reader went there) keeps following new messages; so does a reader who was following when they opened it,
+    // if all of the opened message still shows (a reply still coming in below would otherwise never be followed again)
+    L.pin = null;
+    L.stuck = L.stuck || atEnd(box) || (p.wasStuck && L.hand <= p.at + 50 && !!row && row.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1);
+    L.mark = L.stuck ? null : markAt(box); return false;   // no jump now: the next thing to land below brings the end back
+  }
+  const d = el.getBoundingClientRect().top - p.top; if (Math.abs(d) >= 0.5) box.scrollTop += d;
+  return true;
+}
+// Reading back (not at the end), whatever grows above the view (a picture landing, a section opening, a message drawn late) would
+// push what the reader is on down the page: on a phone the browser's own anchoring is off (phone.css), so it skipped (the person,
+// 11292359e65f: "scrolling sometimes skips too especially when there are other media"). The mark is the innermost thing at the top
+// of the view and where it sat; when the list changes size it goes back there.
+function markAt(b) {
+  const line = b.getBoundingClientRect().top + (lookA() ? headH : 0) + 1;
+  const cs = b.children; let lo = 0, hi = cs.length;   // the rows run top to bottom: the first whose bottom is under the line, without measuring all of them
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (cs[mid].getBoundingClientRect().bottom > line) hi = mid; else lo = mid + 1; }
+  let el = null, top = 0;
+  for (let i = lo; i < cs.length; i++) { const c = cs[i]; if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom > line) { el = c; top = r.top; break; } }
+  if (!el) return null;
+  const key = el.dataset.key, rowTop = top;
+  for (let n = 0; top < line && n < 12; n++) {   // down into whatever crosses the line, to the first thing at or under it
+    let next = null;
+    if (el !== b && el.scrollHeight > el.clientHeight + 1 && el.children.length && /auto|scroll|hidden/.test(getComputedStyle(el).overflowY)) break;   // code and output that scroll inside themselves
+    for (const c of el.children) { const r = c.getBoundingClientRect(); if (r.height && r.bottom > line && !/sticky|fixed/.test(getComputedStyle(c).position)) { next = c; top = r.top; break; } }
+    if (!next) break; el = next;
+  }
+  return { el, top, at: [key, rowTop], st: b.scrollTop };
+}
+function holdMark(box, scrolled) {
+  const m = L.mark; if (!m) return;
+  // scrolled: the list scrolled since the mark, so the mark moved by that much on its own; only the rest is a shift from above
+  if (m.el.isConnected && box.contains(m.el)) { const d = m.el.getBoundingClientRect().top - m.top + (scrolled ? box.scrollTop - m.st : 0); if (Math.abs(d) >= 0.5) box.scrollTop += d; }
+  else if (!scrolled) putBack(box, m.at);   // its message was drawn again: by its row (a scroll since then would be undone, so not then)
+  L.mark = markAt(box);
+}
 const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); return (x && x.name + x.how) === (y && y.name + y.how); };
 
 // One-line rule (the person, 11101818169f): the server says per post whether to draw it full, as one line or not at all (/api/thread-shown, modules/dash/shown_rule.py).
@@ -391,7 +452,7 @@ function paint(box, ctx) {
   if (older && shown.length && !L.opts.showThread) helperFolds(shown[0].th, shown[0].t - 1, L.helpers);   // the ones begun before what is drawn stay with it
   L.io.disconnect(); L.outSig = "";   // a fresh .cm-out: syncOut must fill it again
   L.out = h("div", { class: "cm-out", "data-key": "out" });
-  L.jump = h("button", { type: "button", class: "cm-jump", hidden: true, onclick: () => { box.scrollTop = box.scrollHeight; } });
+  L.jump = h("button", { type: "button", class: "cm-jump", hidden: true, onclick: () => { unpin(); box.scrollTop = box.scrollHeight; } });
   const q = C.q.trim();   // a search narrows the messages: say so where they are, so a sent one never seems lost (11040214d468)
   replaceKeep(box,
     ...(q ? [h("div", { class: "cm-qbar", role: "status" }, h("span", null, `Showing ${plural(L.all.length, "match", "matches")} for “${short(q, 40)}”`),
@@ -408,6 +469,7 @@ function setJump() {
   L.jump.textContent = L.unseen ? tr(`${plural(L.unseen, "new message")} ↓`) : "";
 }
 function flash(box, el) {
+  unpin();
   // a short message sits a third down; a tall one starts near the top so it reads from its first line
   box.scrollTop = Math.max(0, el.offsetTop - (el.offsetHeight > box.clientHeight * 0.6 ? 24 + (lookA() ? headH : 0) : box.clientHeight / 3));
   L.stuck = atEnd(box);
@@ -431,8 +493,10 @@ onJump(jumpTo);
 function syncOut(c, box) {
   const th = c.thread; if (!th || !L.out) return;
   const sig = outSig(th); if (sig === L.outSig) return;
-  const grew = sig.length > L.outSig.length; L.outSig = sig;
+  const n = outFor(th).length, grew = th === L.outTh && n > L.outN; L.outSig = sig; L.outTh = th; L.outN = n;   // by count: a redraw empties the signature, and a send already waiting is not a new one
   L.out.replaceChildren(...outFor(th).map(it => localMessage(it, outActions)));
+  if (grew) unpin();   // the reader's own message: show it
+  if (heldOpen(box)) return;
   if (grew || L.stuck) { box.scrollTop = box.scrollHeight; L.stuck = true; }
 }
 
@@ -469,7 +533,7 @@ function syncDrafts(c, box) {
     for (const p of mine) { const el = p.t > t * 1e3 + 999 && box.querySelector(`:scope > [data-key="${CSS.escape(p.id)}"]`); if (el) return el; }
     return sending.some(x => x.t > t * 1e3 + 999) ? L.out : null;   // a send still on its way only if it, too, came after the steps started
   });
-  const full = sig + "|" + above.map(el => el && (el.dataset.key || "out")).join() + "|" + (thinking(th, ds) ? "t" : "");
+  const full = sig + "|" + above.map(el => el && (el.dataset.key || "out")).join();
   // placed groups stay put while nothing but other placed groups sits between each and its message (a message appended since would)
   const kept = ([el, to]) => { let n = el.nextElementSibling; while (n && n !== to && n.matches('[data-key^="draft:"]')) n = n.nextElementSibling; return n === to; };
   if (full === L.draftSig && L.early.every(kept)) return;
@@ -485,11 +549,7 @@ function syncDrafts(c, box) {
   els.forEach((el, i) => { if (!above[i]) return; if (el.nextElementSibling !== above[i]) above[i].before(el); L.early.push([el, above[i]]); });
   // a run's steps right under that agent's own reply carry on from it, with no second name over them (the person, 112918544e9c)
   els.forEach((el, i) => { const pv = msgBefore(el); el.toggleAttribute("data-cont", !!pv && !!pv.dataset.key && S.byId?.[pv.dataset.key]?.from === ds[i].name); });
-  // Thinking… (person 1129141000e5): the agent is on it and nothing is written yet, as the side chat says it; it goes when a draft or post shows
-  const tk = L.drafts.querySelector(':scope > [data-key="thinking"]');
-  if (thinking(th, ds)) { if (!tk) L.drafts.append(h("p", { class: "cm-think meta", "data-key": "thinking", role: "status" }, h("span", { class: "sc-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Thinking…")); }
-  else tk?.remove();
-  if (stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
+  if (!heldOpen(box) && stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
 }
 /** The message drawn just above el in the conversation, or null when something else is (a send on its way, Show older, a fold). */
 function msgBefore(el) {
@@ -497,15 +557,6 @@ function msgBefore(el) {
   if (!n && el.parentElement === L.drafts) n = L.out && L.out.childElementCount ? null : (L.out || L.drafts).previousElementSibling;
   return n && n.matches("article.msg") ? n : null;
 }
-/** The person's message here has no answer yet and no draft or steps show: the person's message is the last word (or one is on its way),
- *  and an agent's run is on this chat or the reply is still within its first minute. */
-function thinking(th, ds) {
-  if (ds.length) return false;
-  const last = (S.threads.get(th)?.posts || []).at(-1), sending = outFor(th).some(x => x.state !== "failed");
-  if (!sending && !(last && last.from === "person")) return false;
-  return waitingReply(th) || workingHere(th);
-}
-
 /** E11b: while the person's message here waits for its first reply (up to a minute), read just the drafts every 0.3 s,
  *  so the reply's first words show as they are written rather than at the next 1.5 s poll. */
 function waitingReply(th) {
@@ -556,8 +607,14 @@ function sync(c, ctx) {
         if (L.stuck && L.unseen) { L.unseen = 0; setJump(); }
         cardSeen(box);
         L.saved = L.stuck ? null : { key: L.key, fromEnd: box.scrollHeight - box.scrollTop };
+        if (L.pin && L.hand > L.pin.at + 50) L.pin = null;   // the reader scrolled: the opened message is theirs to move
+        // with the browser's own anchoring off (phones), a picture or section that grew above in this same frame is put right first
+        if (!L.stuck && !L.pin && L.mark && getComputedStyle(box).overflowAnchor !== "auto") holdMark(box, true);
+        else L.mark = L.stuck || L.pin ? null : markAt(box);
       }, { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); }, { passive: true });
+      box.addEventListener("click", e => pinFrom(box, e), true);   // before the control's own click redraws anything
+      box.addEventListener("toggle", e => { if (e.target.tagName === "DETAILS" && L.pin && performance.now() - L.pin.at < 100) heldOpen(box); }, true);
       // A wheel over a page in the chat (artifact.js) scrolls the chat without the chat hearing it; the page tells us, a moment late.
       // If the chat already moved up from the end by then, that was the reader: let go of the end (growth never moves it up).
       box.addEventListener("rc-hand", () => {
@@ -566,9 +623,9 @@ function sync(c, ctx) {
       });
       // The box changes size when the composer grows, the keyboard opens or the window moves: stay at the end if that's where it was.
       // Not while the pen is on: the ink chip a stroke adds to the composer would slide the stroke just drawn out from under the pen.
-      L.ro = new ResizeObserver(() => { if (L.stuck && !document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
+      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) holdMark(box); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
       L.ro.observe(box);
-      box.addEventListener("load", () => { if (L.box === box && L.stuck) box.scrollTop = box.scrollHeight; }, true);   // a picture arriving grows the list
+      box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) box.scrollTop = box.scrollHeight; }, true);   // a picture arriving grows the list
       L.near = new Set();
       L.io = new IntersectionObserver(es => {
         for (const e of es) { if (e.isIntersecting) { L.near.add(e.target); refreshHead(e.target); } else L.near.delete(e.target); }
@@ -585,7 +642,8 @@ function sync(c, ctx) {
       paint(box, ctx);
       L.rebuild = false; L.keep = false;
       syncOut(c, box);
-      if (fromEnd != null) { if (!putBack(box, at)) box.scrollTop = box.scrollHeight - fromEnd; L.stuck = atEnd(box); }
+      if (heldOpen(box)) { /* the message opened stays where it was */ }
+      else if (fromEnd != null) { if (!putBack(box, at)) box.scrollTop = box.scrollHeight - fromEnd; L.stuck = atEnd(box); }
       else { box.scrollTop = box.scrollHeight; L.stuck = true; }
       if (L.jumpTo) {
         const id = L.jumpTo, sel = `[data-key="${CSS.escape(id)}"]`, p = S.byId[id]; let el = box.querySelector(sel);
@@ -597,6 +655,7 @@ function sync(c, ctx) {
         const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
         if (!held) { L.jumpTo = null; if (el) flash(box, el); }
       }
+      L.mark = L.stuck || L.pin ? null : markAt(box);
       for (const el of box.children) L.ro.observe(el);   // a message that grows after it lands (a table or code drawn late) keeps the list at its end
     } else if (L.pend.length) {
       const stick = atEnd(box) || L.stuck;
@@ -605,7 +664,8 @@ function sync(c, ctx) {
       for (const b of box.querySelectorAll(".msg-vact")) { const k = b.closest("[data-key]")?.dataset.key; if (k !== V.edit && k !== V.retry) b.remove(); }
       const fresh = pageRows(L.pend); L.out.before(...fresh); fresh.forEach(el => el instanceof Element && L.ro.observe(el));
       L.shown += L.pend.length;
-      if (stick) box.scrollTop = box.scrollHeight;
+      if (heldOpen(box)) L.unseen += L.pend.filter(p => !p.ev && !OUTSIDE.has(p.from)).length, setJump();
+      else if (stick) box.scrollTop = box.scrollHeight;
       else { L.unseen += L.pend.filter(p => !p.ev && !OUTSIDE.has(p.from)).length; setJump(); }
     }
     L.pend = [];

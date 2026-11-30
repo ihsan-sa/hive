@@ -40,15 +40,15 @@ export function markup(it, thread, { root, body, key, where }) {
   const K = "pv.notes:" + thread + ":" + key;
   let notes = load(K), open = false, sending = false, err = null, quote = "", boxing = false, pend = null;
   const sheets = () => [...body.querySelectorAll(".pg-sheet")].filter(s => !s.closest(".pv-ed"));   // the pages, not the editor's preview
-  const frame = () => body.querySelector(".pv-page>.pv-frame:not([data-pdf]), .pgv-b>.pgv-frame");   // a web page shown in its sandboxed frame, in the panel or full page (views/page.js)
+  const frame = () => body.querySelector(".pv-page>.pv-frame, .pgv-b>.pgv-frame, .pv-frame[data-pdf], .pv-img, .pv-av") || body.firstElementChild;   // a web page shown in its sandboxed frame, in the panel or full page (views/page.js)
   const canBox = () => sheets().length > 0 || !!frame();
   let ov = null, ro = null, wt = 0;   // the layer over the frame that takes a click or a drag, and what keeps it on the frame
   const fresh = new Set();   // notes on the frame made while this layer was up: drawn on it, numbered (the frame may scroll later, so only these)
   const dropOv = () => { if (ov) { ov.remove(); ov = null; } if (ro) { ro.disconnect(); ro = null; } clearTimeout(wt); fresh.clear(); };
-  const fit = () => { const fr = frame(); if (ov && fr) Object.assign(ov.style, { left: fr.offsetLeft + "px", top: fr.offsetTop + "px", width: fr.offsetWidth + "px", height: fr.offsetHeight + "px" }); };
+  const fit = () => { const fr = frame(); if (ov && fr) { const a = fr.getBoundingClientRect(), b = ov.offsetParent.getBoundingClientRect(); Object.assign(ov.style, { left: a.left - b.left + ov.offsetParent.scrollLeft + "px", top: a.top - b.top + ov.offsetParent.scrollTop + "px", width: a.width + "px", height: a.height + "px" }); } };
   function mkOv(fr) {
     dropOv();
-    ov = h("div", { class: "pv-ov" }); fr.parentElement.append(ov); fit();
+    ov = h("div", { class: "pv-ov" }); body.append(ov); fit();
     ro = new ResizeObserver(fit); ro.observe(fr.parentElement); ro.observe(fr);
     // The layer would stop the page scrolling: a wheel over it lets the frame have the pointer for a moment (the marks drawn on the
     // layer would no longer sit on what they marked, so they go).
@@ -106,7 +106,7 @@ export function markup(it, thread, { root, body, key, where }) {
   function setBox(on) {
     boxing = !!on && canBox(); body.toggleAttribute("data-boxing", boxing);
     const fr = boxing && !sheets().length && frame();
-    if (fr) { if (!ov || !ov.isConnected) mkOv(fr); else ov.removeAttribute("data-idle"); }
+    if (fr) { fr.querySelector?.("video, audio")?.pause(); if (!ov || !ov.isConnected) mkOv(fr); else ov.removeAttribute("data-idle"); }
     else if (ov && !(pend && pend.f)) dropOv();
     else if (ov) ov.setAttribute("data-idle", "");   // the mode ended with a card still open: the layer keeps its draft, takes no clicks
     paint();
@@ -114,6 +114,7 @@ export function markup(it, thread, { root, body, key, where }) {
   }
   // Ask the frame what is under a box; null if it doesn't say within 1.5 s.
   function ask(fr, r) {
+    if (!fr.contentWindow || fr.hasAttribute("data-pdf")) return Promise.resolve(null);
     return new Promise(res => {
       const w = fr.contentWindow, id = Math.random().toString(36).slice(2); let t = 0;
       const fin = v => { removeEventListener("message", on); clearTimeout(t); res(v); };
@@ -162,11 +163,14 @@ export function markup(it, thread, { root, body, key, where }) {
   async function onFrame(el, r, O, spot) {
     const fr = frame(); if (!fr) { el.remove(); return; }
     if (pend) pend.el.remove();
-    const me = pend = { el, f: 1, pt: spot, r, q: "", path: "" }, px = v => Math.round(v);
+    const media = fr.querySelector?.("video, audio");
+    if (media) media.pause();
+    const context = fr.hasAttribute("data-pdf") ? "PDF viewport (include the page number in your note)" : media ? `Media at ${media.currentTime.toFixed(2)} seconds` : fr.matches(".pv-img") ? "Image viewport" : "";
+    const me = pend = { el, f: 1, pt: spot, r, q: "", path: context }, px = v => Math.round(v);
     const got = await ask(fr, spot ? { x: px(r[0] * O.width), y: px(r[1] * O.height), w: 1, h: 1 } : { x: px(r[0] * O.width), y: px(r[1] * O.height), w: px(r[2] * O.width), h: px(r[3] * O.height) });
     if (pend !== me) return;   // cancelled or redrawn while the page was asked
-    if (got) { me.q = got.text; me.path = got.path; }
-    cardBy(el, tr(spot ? "Spot on the page" : "Box on the page") + (me.path ? " · " + me.path : "") + (me.q ? ": “" + clip(me.q, 160) + "”" : ""), "Ask about this, or say what should change");
+    if (got) { me.q = got.text; me.path = got.path || context; }
+    cardBy(el, tr(spot ? "Spot on the page" : "Box on the page") + (me.path ? " · " + me.path : "") + (me.q ? ": “" + clip(me.q, 160) + "”" : ""), fr.hasAttribute("data-pdf") ? "Include the page number and what should change" : "Ask about this, or say what should change");
   }
   // The words under a box: every line of text whose middle falls inside it. For a spot (R with left = right, top = bottom): the
   // text whose line holds it.

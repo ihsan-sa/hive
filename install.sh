@@ -39,16 +39,18 @@ PICK
 admin_tool() {  # prints hive-admin, which root runs, so it's written from this file and never from a Hive's home
 cat <<'ADMIN'
 #!/usr/bin/env python3
-"""hive-admin list [--json]: the Hives in this Linux, for the app's manager. Run as root (it reads every Hive's home).
+"""hive-admin list [--json] | stop USER | start USER: the Hives in this Linux, for the app's manager. Run as root (it reads every Hive's home).
 A Hive is a user whose home holds .hive-installed, or one given a port (an install under way). Each: user, home, port,
 version (the release it runs), state (running: its web app answers; stopped; installing) and update (installed tag,
-newest release seen, failed releases it skips, last error, from the Hive's .hive/update.json). Nothing here is written."""
-import json, os, pwd, socket, stat, sys
+newest release seen, failed releases it skips, last error, from the Hive's .hive/update.json). list writes nothing. stop USER turns that Hive's linger off and stops its user manager, so every service of
+it ends and it stays stopped after a reboot; start USER turns linger back on and starts the manager, which brings up the
+services its install enabled. Both take only a Hive that has finished installing."""
+import json, os, pwd, socket, stat, subprocess, sys
 PORTS = os.environ.get("HIVE_PORTS", "/var/lib/hive/ports")
 def users():
     f = os.environ.get("HIVE_ADMIN_PASSWD")  # the tests' stand-in for the passwd database
-    if not f: return [(e.pw_name, e.pw_dir) for e in pwd.getpwall()]
-    return [(w[0], w[5]) for w in (l.rstrip("\n").split(":") for l in open(f)) if len(w) >= 6]
+    if not f: return [(e.pw_name, e.pw_dir, e.pw_uid) for e in pwd.getpwall()]
+    return [(w[0], w[5], int(w[2])) for w in (l.rstrip("\n").split(":") for l in open(f)) if len(w) >= 6 and w[2].isdigit()]
 def readjson(path):  # a Hive's own file: no links followed, a small cap, and anything odd reads as nothing
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -66,7 +68,7 @@ def hives():
     try: given = {w[0]: int(w[1]) for w in (l.split() for l in open(PORTS)) if len(w) == 2 and w[1].isdigit()}
     except OSError: given = {}
     out = []
-    for u, home in users():
+    for u, home, _ in users():
         installed = os.path.isfile(os.path.join(home, ".hive-installed"))
         if not installed and u not in given: continue
         web, up = readjson(os.path.join(home, ".hive", "web.json")), readjson(os.path.join(home, ".hive", "update.json"))
@@ -81,7 +83,18 @@ a = sys.argv[1:]
 if a[:1] == ["pin-link"] and len(a) == 2:   # a fresh one-time link that pins the Hive app opening it (hive-pin, signed from the start step 3)
     if not os.path.isfile("/usr/local/sbin/hive-pin"): sys.exit("hive-admin: this machine has no pinner; rerun sudo ./install.sh to add it")
     os.execv(sys.executable, [sys.executable, "-I", "/usr/local/sbin/hive-pin", "link", a[1]])
-if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json] | hive-admin pin-link USER")
+if a[:1] in (["stop"], ["start"]) and len(a) == 2:   # the app's Stop and Start buttons (Many Hives step 8.3)
+    verb, user = a
+    h = {x["user"]: x for x in hives()}.get(user)
+    if not h: sys.exit(f"hive-admin: {user} is not a Hive here")
+    if h["state"] == "installing": sys.exit(f"hive-admin: {user} is still installing; wait for it to finish")
+    uid = next(i for u, _, i in users() if u == user)
+    run = lambda *c: subprocess.run(c, stdin=subprocess.DEVNULL).returncode == 0
+    if verb == "stop": done = run("loginctl", "disable-linger", user) & run("systemctl", "stop", f"user@{uid}.service")
+    else: done = run("loginctl", "enable-linger", user) and run("systemctl", "start", f"user@{uid}.service")
+    if not done: sys.exit(f"hive-admin: couldn't {verb} {user}")
+    print(f"{'stopped' if verb == 'stop' else 'started'} {user}"); sys.exit(0)
+if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json] | hive-admin stop USER | hive-admin start USER | hive-admin pin-link USER")
 hs = hives()
 if a[1:] == ["--json"]: print(json.dumps({"v": 1, "hives": hs}, indent=1))
 else:

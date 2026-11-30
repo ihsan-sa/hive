@@ -4,6 +4,18 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Comments on every file preview
+
+The file preview now offers Comment on images, PDFs, audio, video, and unsupported files too. Click a spot or drag a box and send your notes to the conversation. Media notes include the playback time. For PDFs, include the page number in the note because the browser viewer does not expose it.
+
+## Quieter conversations
+
+The “Thinking…” labels and animated dots are gone from chats, side chats and voice calls. Replies still appear as they are written.
+
+## Try the new look
+
+A new look for the dashboard is in this release, to try: a sidebar that slides out from the left edge, a home that shows what changed since you last looked, and quieter pages. Open your dashboard with ?look=a at the end of its address, and that browser keeps it. To have every browser open in it, ask your Hive to make the new look its default. Settings has a Classic look button to go back. The classic look stays the default for now.
+
 ## The writing page always has a way out
 
 On the new look, a writing page's title bar folded away, taking its Done button with it, so there was no way back to the chat. The title bar and Done are back. The pen toolbar now has a close button (✕) too, and the browser's Back closes the page and stays on the chat. What you wrote is kept either way.
@@ -43,6 +55,7 @@ The up arrow at the end of a conversation's header hides the top bar, the header
 ## Smaller fixes, 2026-11-29
 
 - Posting a result can now tick its goal step, tick or add a to-do and set the conversation status line in the same command, so agents spend fewer steps on upkeep.
+- The keeper no longer hands out the same wait-for-your-post step twice, and a step gated on a check now opens once the check passes.
 
 ## Smaller fixes, 2026-11-28
 

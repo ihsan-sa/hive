@@ -18,6 +18,12 @@ Ask for it:
 
 It appears on the agent's message. Click to download.
 
+## Comment on a result
+
+Open the file in its conversation and press **Comment**, then click a spot or drag a box. Type your note, press Enter, and use **Send** to send the notes to that conversation. This works on documents, web pages, images, PDFs, audio and video, and even a file with no preview renderer. KiCad has its own boxes and Ask controls.
+
+Ctrl+Shift+X (Cmd+Shift+X on Mac) toggles the mode when the embedded viewer does not hold keyboard focus. The Comment button is always the alternative. Media pauses and the note includes its playback time. For browser-native PDFs, include the page number in your note; the comment marks the visible viewport, not a page the app can identify.
+
 ## Work on a whole project
 
 For a folder of code, use Git. If it's public, just give the link:

@@ -1,23 +1,24 @@
 // Look A's Hive page (dash-rethink frames p05a-p05e, thread 11281131e5a7): Working, History, Usage and Machine, each at #now/<tab>.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
 import { h } from "../core/dom.js";
-import { S, SYS, can, jget, post, loadApp } from "../core/store.js";
-import { threadTitle, agentCard, displayText, labelCodes, plainStep, weekNow, sessionNewer, liveHelpersBy } from "../core/model.js";
-import { now, dur, clock, dayName, firstSentence, plural, fix, LOC, DAY, MIN } from "../core/format.js";
+import { S, SYS, OUTSIDE, can, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
+import { threadTitle, agentCard, displayText, labelCodes, plainStep, weekNow, sessionNewer, liveHelpersBy, liveHelpers, costsPending, modelName, sEnd } from "../core/model.js";
+import { now, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay } from "../core/foci.js";
-import { button, waiting } from "../ui/kit.js";
+import { button, waiting, figPending } from "../ui/kit.js";
 import { killButton } from "../actions.js";
 import { hiveStopped } from "../ui/shell.js";
 import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "../ui/worktiers.js";
 import { nowSay, askedLine, onWords, forYouRows } from "./now.js";
+import { agentRows } from "./agents.js";
 
 const TABS = [["working", "Working"], ["history", "History"], ["usage", "Usage"], ["machine", "Machine"]];
 export const tabOf = arg => (TABS.some(x => x[0] === arg) ? arg : "working");
 const V = { open: null, span: "day", more: 0, ctx: null };   // open: the agent whose card is up
 
 export function closeCard() { if (!V.open) return false; V.open = null; V.ctx && V.ctx.update(); return true; }
-export function leaveHive() { V.open = null; V.more = 0; }
+export function leaveHive() { V.open = null; V.more = 0; M.n = 25; }
 
 // One read per address: kept for `every` ms, asked again on the next draw after that (the live poll redraws the page).
 const R = {};
@@ -84,7 +85,7 @@ function agentLi(a, { waits, t }, helpers, ctx) {
 }
 /** The Stop the frames draw, with the word; the same confirm window as everywhere (actions.js killButton). */
 function stopWord(name) {
-  const b = killButton(name); if (!b) return null;
+  const b = killButton(name, name); if (!b) return null;
   b.classList.add("hv-btn", "hv-stop"); b.removeAttribute("data-size"); b.setAttribute("data-kind", "word");
   b.replaceChildren("Stop");
   return b;
@@ -92,8 +93,124 @@ function stopWord(name) {
 
 function working(ctx) {
   const L = runList(), helpers = liveHelpersBy();
-  return [pauseRow(ctx), L.rows.length ? h("ul", { class: "hv-agents", "aria-label": "Running agents" }, L.rows.map(a => agentLi(a, L, helpers, ctx)))
+  return [pauseRow(ctx), totals(ctx), more(ctx), L.rows.length ? h("ul", { class: "hv-agents", "aria-label": "Running agents" }, L.rows.map(a => agentLi(a, L, helpers, ctx)))
     : h("p", { class: "hv-none" }, "No agents are working right now.")];
+}
+
+// ---- The totals over the list, and Show more under it (the person, 11300902d88f): every agent's numbers and who started whom ----
+// One record per agent comes from the Agents page (agentRows): cost and tokens from the transcripts, at API list prices.
+const M = { open: false, sort: "new", span: "day", n: 25, costAt: 0, helpAt: 0 };
+const dayStart = t => new Date(t).setHours(0, 0, 0, 0);
+const toggle = (label, on, flip, cls) => h("button", { type: "button", class: "btn hv-btn " + cls, "aria-expanded": String(on), onclick: flip }, label);
+const pick = (key, v, label, ctx) => h("button", { type: "button", "aria-pressed": String(M[key] === v), onclick: () => { M[key] = v; M.n = 25; ctx.update(); } }, label);
+function fresh() {   // the transcripts' figures: once, then again only while they're being counted or Show more is open
+  const t = Date.now(), gap = !S.agentCosts ? 0 : costsPending() ? 15000 : M.open ? 60000 : Infinity;
+  if (t - M.costAt > gap) { M.costAt = t; loadAgentCosts(); }
+  if (M.open && t - M.helpAt > 60000) { M.helpAt = t; loadHelpers(false); }
+}
+// The rows and what's summed from them, rebuilt at most every 30 s (the board changes every few seconds), or at once when history or costs arrive.
+const C = { at: 0, key: "", rows: [], d: null };
+function rows() {
+  const t = Date.now(), key = [!!S.history, S.agentCosts && S.agentCosts.at, costsPending()].join("|");
+  if (key !== C.key || t - C.at > 30000) { C.key = key; C.at = t; C.rows = agentRows(); C.d = null; }
+  return C.rows;
+}
+function derived(all, t) {
+  if (C.d && C.d.sort === M.sort && C.d.day === dayStart(t)) return C.d;
+  const spans = [["Today", dayStart(t)], ["This week", weekStart(t)], ["All time", 0]].map(([k, from]) => {
+    const xs = all.filter(a => a.when >= from), runs = S.sessions.filter(s => s.start >= from);
+    const ran = S.sessions.reduce((a, s) => a + Math.max(0, sEnd(s) - Math.max(s.start, from)), 0);
+    return { k, n: xs.length, runs: runs.length, ran, tok: xs.reduce((a, x) => a + x.tok, 0), usd: xs.reduce((a, x) => a + x.usd, 0) };
+  });
+  const by = {}; for (const a of all) for (const k in a.spend.m || {}) { const m = modelName(k) || k; by[m] = (by[m] || 0) + a.spend.m[k]; }
+  const models = Object.entries(by).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const list = all.filter(a => !a.house).sort(M.sort === "cost" ? (a, b) => b.usd - a.usd : M.sort === "time" ? (a, b) => b.ran - a.ran : (a, b) => b.when - a.when);
+  return (C.d = { sort: M.sort, day: dayStart(t), spans, models, list });
+}
+const fig = (key, label, value, note) => h("div", { class: "hv-fig", "data-key": key }, h("span", { class: "hv-figl" }, label), h("b", null, value), h("span", { class: "hv-fign" }, note || "\u00a0"));
+
+function totals(ctx) {
+  fresh();
+  const all = rows(), t = now(), day = dayStart(t), wk = weekStart(t), pend = costsPending(), old = !S.history;
+  const sum = f => all.reduce((a, x) => a + f(x), 0), running = S.live.agents.filter(a => a.alive).length, nh = liveHelpers().length;
+  const usd = sum(a => a.usd), tok = sum(a => a.tok), today = all.filter(a => a.when >= day);
+  return h("section", { class: "hv-stats", "aria-label": "Totals", "data-key": "stats" },
+    h("div", { class: "hv-figs" },
+      fig("run", "Running now", int(running), nh ? "and " + plural(nh, "helper") : "agents"),
+      fig("n", "Agents", old ? figPending() : int(all.length), old ? null : `${int(today.length)} today · ${int(all.filter(a => a.when >= wk).length)} this week`),
+      fig("tok", "Tokens", pend || old ? figPending() : toks(tok), "all agents, all time"),
+      fig("usd", "Cost", pend || old ? figPending() : money(usd), pend || old ? null : `${money(today.reduce((a, x) => a + x.usd, 0))} today · API prices, not billed`)),
+    toggle(M.open ? "Show less" : "Show more", M.open, () => { M.open = !M.open; M.n = 25; ctx.update(); }, "hv-morebtn"));
+}
+
+function more(ctx) {
+  if (!M.open) return null;
+  const all = rows(), t = now(), old = !S.history, pend = costsPending() || old, wait = "…";
+  const cost = a => (pend ? wait : a.usd || a.tok ? money(a.usd) : "–");
+  // By when: agents and runs started, time spent working in it; tokens and cost count each agent in the span it started in.
+  const { spans, models: ms, list } = derived(all, t), models = pend ? [] : ms, top = models.length ? models[0][1] : 0, mTot = models.reduce((a, x) => a + x[1], 0);
+  const nHouse = all.length - list.length;
+  return h("div", { class: "hv-more-body", "data-key": "more" },
+    h("section", { class: "hv-sec", "data-key": "spans" }, h("h3", null, "By when"),
+      h("div", { class: "hv-scroll" }, h("table", { class: "hv-tab hv-spans" }, h("thead", null, h("tr", null, ["", "Agents", "Runs", "Time", "Tokens", "Cost"].map((x, i) => h("th", { scope: "col", class: i ? "num" : null }, x)))),
+        h("tbody", null, spans.map(r => h("tr", { "data-key": r.k }, h("th", { scope: "row" }, r.k), h("td", { class: "num" }, old ? wait : int(r.n)), h("td", { class: "num" }, old ? wait : int(r.runs)),
+          h("td", { class: "num" }, old ? wait : r.ran ? dur(r.ran) : "–"), h("td", { class: "num" }, pend ? wait : toks(r.tok)), h("td", { class: "num" }, pend ? wait : money(r.usd))))))),
+      h("p", { class: "hv-note" }, "Agents counts the agents started in the span. Tokens and cost count each agent in the span it started in, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.")),
+    pend ? h("section", { class: "hv-sec", "data-key": "models" }, h("h3", null, "Cost by model"), h("p", { class: "hv-none" }, "Counting…"))
+    : models.length ? h("section", { class: "hv-sec", "data-key": "models" }, h("h3", null, "Cost by model"),
+      h("ul", { class: "hv-models" }, models.slice(0, 8).map(([m, v]) => h("li", { "data-key": "m:" + m }, h("span", { class: "hv-mname" }, m),
+        h("span", { class: "hv-mbar", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(1, Math.round(100 * v / top))}%` })),
+        h("span", { class: "num" }, money(v)), h("span", { class: "hv-mpc num" }, Math.round(100 * v / mTot) + "%"))))) : null,
+    h("section", { class: "hv-sec", "data-key": "every" },
+      h("div", { class: "hv-sechead" }, h("h3", null, "Every agent"), h("span", { class: "hv-grow" }),
+        h("div", { class: "hv-span", role: "group", "aria-label": "Sort by" }, pick("sort", "new", "Newest", ctx), pick("sort", "cost", "Cost", ctx), pick("sort", "time", "Time", ctx))),
+      h("div", { class: "hv-scroll" }, h("table", { class: "hv-tab hv-every" },
+        h("thead", null, h("tr", null, ["Agent", "Started", "By", "Model", "Runs", "Time", "Tokens", "Cost"].map((x, i) => h("th", { scope: "col", class: i > 3 ? "num" : null,
+          "aria-sort": (M.sort === "new" && i === 1) || (M.sort === "time" && i === 5) || (M.sort === "cost" && i === 7) ? "descending" : null }, x)))),
+        h("tbody", null, list.slice(0, M.n).map(a => h("tr", { "data-key": "a:" + a.name, "data-name": a.name },
+          h("th", { scope: "row" }, h("a", { href: agentHref(a.name) }, a.name), a.status === "running" ? h("span", { class: "hv-dot", role: "img", "aria-label": "running", title: "Running" }) : null),
+          h("td", null, a.when >= dayStart(t) ? clock(a.when) : dayName(a.when)), h("td", null, byWord(a.from)), h("td", null, a.model),
+          h("td", { class: "num" }, int(a.runs)), h("td", { class: "num" }, a.ran ? dur(a.ran) : "–"), h("td", { class: "num" }, pend ? "…" : a.tok ? toks(a.tok) : "–"), h("td", { class: "num" }, cost(a))))))),
+      h("div", { class: "hv-row" }, list.length > M.n ? button(`Show ${int(Math.min(25, list.length - M.n))} more`, () => { M.n += 25; ctx.update(); }, { cls: "hv-btn" }) : null,
+        h("a", { class: "hv-more", href: href("agents") }, `All ${int(all.length)} on the Agents page`),
+        nHouse ? h("span", { class: "hv-note" }, `${plural(nHouse, "housekeeping run")} left out here`) : null)),
+    lineage(all, t, ctx));
+}
+const byWord = f => (!f || f === "anon" || SYS.has(f) ? "the Hive" : f === "person" ? "you" : f);
+
+/** Who started whom: the agents started in the span, each under the agent that started it, with its helpers counted. */
+function lineage(all, t, ctx) {
+  const from = M.span === "day" ? dayStart(t) : weekStart(t), xs = all.filter(a => a.when >= from).sort((a, b) => a.when - b.when);
+  const here = new Map(xs.map(a => [a.name, a])), kids = new Map(), roots = new Map();
+  for (const a of xs) {
+    const p = a.from && a.from !== a.name && here.has(a.from) ? a.from : null;
+    if (p) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(a); }
+    else { const k = !a.from || a.from === "anon" || a.from === a.name || SYS.has(a.from) ? "" : a.from; if (!roots.has(k)) roots.set(k, []); roots.get(k).push(a); }
+  }
+  // A loop (a started b, b started a) leaves each under the other and neither at the top: lift one of each loop up to the Hive's group.
+  const placed = new Set(), up = n => { const s = new Set(); while (n && !s.has(n)) { if (placed.has(n)) return null; s.add(n); const a = here.get(n); n = a && a.from !== a.name && here.has(a.from) ? a.from : null; } return n; };
+  for (const a of xs) if (up(a.name)) { const top = here.get(up(a.name)); if (!placed.has(top.name)) { placed.add(top.name); const p = top.from; kids.set(p, (kids.get(p) || []).filter(x => x !== top)); if (!roots.has("")) roots.set("", []); roots.get("").push(top); } }
+  const hel = new Map(); for (const r of (S.helpers && S.helpers.rows) || []) if (r.agent && !(r.start && Date.parse(r.start) < from)) hel.set(r.agent, (hel.get(r.agent) || 0) + 1);
+  const CAP = 300; let drawn = 0;
+  const node = (a, seen) => {
+    if (drawn >= CAP || seen.has(a.name)) return null;
+    drawn++; seen.add(a.name);
+    const k = kids.get(a.name) || [], n = hel.get(a.name) || 0;
+    return h("li", { "data-key": "l:" + a.name, "data-name": a.name },
+      h("div", { class: "hv-lnode" }, h("a", { href: agentHref(a.name) }, a.name), a.status === "running" ? h("span", { class: "hv-dot", role: "img", "aria-label": "running", title: "Running" }) : null,
+        h("span", { class: "hv-lmeta" }, [a.model, a.usd ? money(a.usd) : null, k.length ? "started " + plural(k.length, "agent") : null, n ? plural(n, "helper") : null].filter(Boolean).join(" · "))),
+      k.length ? h("ul", null, k.map(c => node(c, seen))) : null);
+  };
+  const order = [...roots].sort((a, b) => (a[0] === "person" ? -1 : b[0] === "person" ? 1 : !a[0] ? 1 : !b[0] ? -1 : b[1].length - a[1].length));
+  const seen = new Set();
+  const groups = order.map(([k, rows]) => drawn >= CAP ? null : h("li", { class: "hv-lroot", "data-key": "r:" + (k || "hive") },
+    h("div", { class: "hv-lnode" }, h("b", null, k === "person" ? "You" : !k ? "The Hive" : OUTSIDE.has(k) ? k : k + (S.agents.has(k) ? " (started earlier)" : "")), h("span", { class: "hv-lmeta" }, "started " + plural(rows.length, "agent"))),
+    h("ul", null, rows.map(a => node(a, seen)))));
+  return h("section", { class: "hv-sec", "data-key": "lineage" },
+    h("div", { class: "hv-sechead" }, h("h3", null, "Who started whom"), h("span", { class: "hv-grow" }),
+      h("div", { class: "hv-span", role: "group", "aria-label": "Started" }, pick("span", "day", "Today", ctx), pick("span", "week", "This week", ctx))),
+    xs.length ? h("ul", { class: "hv-tree" }, groups) : h("p", { class: "hv-none" }, M.span === "day" ? "No agents started today yet." : "No agents started this week yet."),
+    h("div", { class: "hv-row" }, xs.length > drawn ? h("span", { class: "hv-note" }, `${int(xs.length - drawn)} more on the map`) : null, h("a", { class: "hv-more", href: href("mesh") }, "See it as a map")));
 }
 
 // ---- The agent card ----

@@ -2,7 +2,7 @@
 // own page in a new window, where the person checks it and pays; nothing here pays or sends anything.
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
-import { ago } from "../core/format.js";
+import { ago, LOC } from "../core/format.js";
 import { block, button, empty, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
@@ -22,7 +22,9 @@ async function load(ctx) {
 
 function card(o) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
-  const meta = [o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when].filter(Boolean).join(" · ");   // look A: the conversation link says where it came from; the agent's code says nothing more
+  const need = o.need_by && !OVER.has(o.state) && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
+  const meta = [need && !isNaN(need) ? "needed by " + need.toLocaleDateString(LOC, { weekday: "short", month: "short", day: "numeric" }) : null,
+    o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when].filter(Boolean).join(" · ");   // look A: the conversation link says where it came from; the agent's code says nothing more
   const go = o.url && https(o.url) && !OVER.has(o.state) && !o.test;
   return block({ title: o.shop || "Order", sub: o.total || null, state: statusLabel(TONE[o.state] || "off", o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),

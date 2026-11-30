@@ -3,7 +3,7 @@
 // a mouse drag, or a finger on the Write page. ```ink on=<id> draws on one: in the agent's post it is a card that jumps to the
 // sheet, and on the sheet it is a layer in that agent's pen that writes itself on once.
 // The sheet is a live element (the pybox.js pattern): one per chat and sheet id, kept across the chat's redraws.
-import { h, s } from "../core/dom.js";
+import { h, s, tr } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
 import { chatCtx } from "../rich/artifact.js";
@@ -611,7 +611,7 @@ export function openFocus(th, sid) {
   const zb = (label, ic) => h("button", { type: "button", class: "ink-zoom-b", title: label, "aria-label": label }, icon(ic));
   const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
   zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
-  sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", "Zoom " + n + "%, back to the sheet's width"); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
+  sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", tr(`Zoom ${n}%, back to the sheet's width`)); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
   page.firstElementChild.insertBefore(h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin), page.firstElementChild.lastElementChild);
   sc.addEventListener("wheel", e => {
     if (!e.ctrlKey && !e.metaKey) return;

@@ -3626,7 +3626,8 @@ class Hunt:
     def stored_unit_signals(self):
         """Each head `unit_held` holds gets one search of their organisation's site for their own unit's name with the first `must` word. `menu_statement` searches only the spec's first function word ("career"), so a workforce unit's AI page was never looked for (Cincinnati State's Workforce Development Center, FSCJ, Foothill; TCNJ's Career Center beside a menu link; hop 53). A page that names their unit and says the word beside a careers or workforce word becomes the signal of every held head of that unit, so stored_readmits judges them again; org_signal_weak still holds a page that doesn't name the unit. Returns how many rows took a unit's page."""
         if not self.must or self.s.get("unit_signal") is False: return 0
-        rows = sorted((r for r in self.near.values() if self.unit_held(r)), key=lambda r: self.role_rank(r.get("title", "")))
+        first = getattr(self, "first", {})
+        rows = sorted((r for r in self.near.values() if self.unit_held(r)), key=lambda r: (first.get(fold(r.get("organisation", "")), len(first)), self.role_rank(r.get("title", ""))))  # heads at orgs_from's colleges first: the end-of-run floor (unit_floor) covers about 35 searches of 68, and Masten's (South Texas College) waited for pass 2 (6z12zzf)
         n, t0 = 0, time.monotonic()
         for r in rows:
             if time.monotonic() >= self.deadline: break
@@ -3780,10 +3781,13 @@ class Hunt:
         self._save()
         return fixed + self.menu_statement_found - f0
 
-    def finish_menu_rows(self):
-        """At the end of a run: rows found in this run on a menu signal get the menu search, and a near miss held back only for its menu comes back now, not on the next run (review 112215240022)."""
+    def finish_menu_rows(self, unit_floor=0.0):
+        """At the end of a run: rows found in this run on a menu signal get the menu search, and a near miss held back only for its menu comes back now, not on the next run (review 112215240022). The unit search gets at least `unit_floor` seconds, past the deadline if need be: run kept that time back from its angle loop."""
         fixed = self.stored_menu_statements()   # a row refreshed mid-run (weigh found its organisation's signal page) is not in this count, so it counts too: it waited for the next run (fnwords89's Stevens)
-        fixed += self.stored_unit_signals()
+        end = self.deadline
+        if unit_floor: self.deadline = max(end, time.monotonic() + unit_floor)   # fnwords158-zzf p1 reached this past its deadline, so the unit search ran 0 s; in p2 it took 177 s and gave Masten, and her signal page's contact block De la Rosa (6z12zzf)
+        try: fixed += self.stored_unit_signals()
+        finally: self.deadline = end
         fixed += self.stored_unit_events()
         if (fixed or self.unsignalled_refreshed) and self.stored_readmits(): self._save()
 
@@ -4358,6 +4362,10 @@ class Hunt:
         if terms is None:
             words = self.role_focus[:2] or [w for w in (re.sub(r"[^a-z ]", "", x.lower()).strip() for x in str(self.s.get("roles") or "dean|director").split("|")) if w][:2]
             terms = [f"{w} staff" for w in words] + ["leadership administration"]
+            sq = self.site_query(org)
+            if self.role_focus and sq and (org, sq) in self.tried:  # "career staff" after the site search for "career services director" read the same staff pages: 0 rows in 169 searches over fnwords158-zzh and -zzi (1,725 and 1,394 worker-seconds), and its one verified row in 20 runs (Koermer) other searches also gave; the time goes to colleges round 1 never reached (236 searches left in zzh) (6z12zzj)
+                said = set(sq.lower().split()[2:])
+                terms = [t for t in terms if not (t.endswith(" staff") and t[:-len(" staff")] in said)]
         qs = [f"(site) site:{d} {t}" for t in terms]
         if not self.site_query(org):  # its site wasn't known, so it never had the one site search (Wake Tech, DMACC, TCNJ in fnwords102)
             words = [w for w in (re.sub(r"[^a-z ]", "", x.lower()).strip() for x in str(self.s.get("roles") or "dean|director").split("|")) if w][:2]
@@ -4639,11 +4647,12 @@ class Hunt:
         if self.contact_heads(): self._save()
         engine_secs0, rows0, side0 = dict(engines.SECS), len(self.log_rows), dict(self.side_secs)
         end, reserve = self.deadline, (min(150.0, 0.125 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("held_signal") is not False else 0.0)
-        self.deadline = end - reserve  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs. Halved from min(300, 0.2*max_seconds) in 6z12zt: fnwords158-zr's five held rounds took about 900 s, and their searches found 3 rows, none verified; its 2 verified held rows came from saved pages (about 30 s)
+        unit_floor = min(90.0, 0.075 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("unit_signal") is not False else 0.0   # time kept for the end-of-run unit search (finish_menu_rows), taken from the angle loop: in fnwords158-zzf and -zzg the loop's last 13 minutes of pass 1 fed no verified row, while the unit search, reached past the deadline, ran 0 s (6z12zzf)
+        self.deadline = end - reserve - unit_floor  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs. Halved from min(300, 0.2*max_seconds) in 6z12zt: fnwords158-zr's five held rounds took about 900 s, and their searches found 3 rows, none verified; its 2 verified held rows came from saved pages (about 30 s)
         if reserve and len(self.leads) < self.target and any(self.held_signal_due(r) for r in self.near.values()):   # a resumed case: the heads an earlier pass held go first, on a share of the time of their own (fnwords158-zo's fourth pass gave them 0 s, its angle loop and rechecks having spent the reserve: 6z12zp)
             self.deadline = min(end - reserve, time.monotonic() + reserve)
             self.held_signals(search=False)   # saved pages only: the end round has a floor of its own for the searches, and in fnwords158-zr the start rounds' searches (294 s over p2 and p3) found nothing verified (6z12zt)
-            self.deadline = end - reserve
+            self.deadline = end - reserve - unit_floor
         pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
         if pf and len(self.leads) < self.target:
             with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(self.people_first, pf))  # first: ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
@@ -4660,11 +4669,11 @@ class Hunt:
         out_of_time, self.deadline = time.monotonic() >= self.deadline, end
         self.log(self.time_spent(engine_secs0, rows0, side0))
         if len(self.leads) < self.target:   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
-            self.deadline = max(end, time.monotonic() + min(reserve, 120.0))
+            self.deadline = max(end - unit_floor, time.monotonic() + min(reserve, 120.0))   # the unit search's share stays its own
             self.held_signals()
             self.deadline = end
         self.case_rechecks()
-        self.finish_menu_rows()
+        self.finish_menu_rows(unit_floor if len(self.leads) < self.target else 0.0)
         if self.stored_signal_edits(): self._save()
         self.stored_fresher_signals()   # rows this run found: a one-pass case gets the search too
         self.contact_heads()   # rows this run listed, and the pages their fresher signals took

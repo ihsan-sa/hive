@@ -29,7 +29,8 @@ const isHouse = a => { const p = S.byId[a.first.post]; return HOUSE_THREADS.has(
 const statusOf = n => { const k = agentStatus(n).key; return isRunning(n) ? "running" : k; };
 const whoKind = f => (!f || f === "anon" ? "system" : OUTSIDE.has(f) ? "person" : S.agents.has(f) ? "agent" : "system");
 
-/** One record per agent, from one pass over sessions and one over posts. Rebuilt when the data changes. */
+/** One record per agent, from one pass over sessions and one over posts. Rebuilt when the data changes. The Hive page's totals read it too (agentRows). */
+export const agentRows = () => gather();
 function gather() {
   const key = `${S.ver}|${S.uver}`;
   if (L.dataKey === key) return L.all;

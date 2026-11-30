@@ -457,8 +457,30 @@ def reply_back(run, post, posts):
         if 0 <= gap <= REPLY_BACK_S: return True
     return False
 
+RETRACT_S = 600
+RETRACT = re.compile(r"\b(by (?:mistake|accident)|accidental(?:ly)?|without backticks|nothing (?:is )?(?:asked of you|here for you|for you to do)|"
+                     r"end (?:your|the) turn without posting|stop (?:now )?without posting)", re.I)
+
+def retracted(run, post, posts):
+    """The waker took the mention back: within RETRACT_S of the waking post it said, in the same thread and naming this run's agent, that the
+    name slipped and nothing is asked. ab96a named aaca1 in an improve result on 11-29 19:31, corrected it 9 s later ("nothing is asked of
+    you here. You can end your turn without posting"), and aaca1's obedient no-post run was graded silent (improve-survey 11-30)."""
+    me, them = str(run.get("name", "")).lower(), str((post or {}).get("from", "")).lower()
+    if not me or not AGENT.fullmatch(them) or not post.get("at"): return False
+    thread = post.get("thread", post.get("id"))
+    try: at = dt.datetime.fromisoformat(post["at"])
+    except ValueError: return False
+    for q in posts or ():
+        if q is post or q.get("id") == post.get("id") or str(q.get("from", "")).lower() != them or q.get("thread", q.get("id")) != thread: continue
+        try: gap = (dt.datetime.fromisoformat(q.get("at", "")) - at).total_seconds()
+        except ValueError: continue
+        text = str(q.get("text") or "")
+        if 0 <= gap <= RETRACT_S and re.search(rf"\b{re.escape(me)}\b", text, re.I) and RETRACT.search(text): return True
+    return False
+
 def mechanical(run, post, mine, posts=()):
     if mine: return "not_asked" if contentless(post) else None   # "???" answered with where things stand was graded nothing on 2026-11-04
+    if retracted(run, post, posts): return "quiet"
     return "quiet" if not named(run, post) or reply_back(run, post, posts) and asks_nothing(post.get("text")) else "silent"   # a question or an opening order in the reply keeps it silent
 
 def names_run(run, post):

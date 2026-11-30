@@ -518,6 +518,18 @@ def person_posts(posts, since=""):
         out.append({**p, "clean": text})
     return out
 
+AGENT = re.compile(r"^a[0-9a-f]{4}$")
+def responder(p, posts):
+    """The agent the person's post @-named that has already posted in its thread since: the ask is that agent's (improve-survey,
+    2026-11-29: k3480 and k3516 were filed 50 min after aabe2 had answered, stayed unowned, and tripped watchdog asks_unowned 3 h on)."""
+    named = [str(t).lstrip("@").lower() for t in (p.get("to") or []) if isinstance(t, str)]
+    named = [n for n in named if AGENT.match(n)]
+    if not named: return None
+    th = p.get("thread") or p.get("id")
+    for q in posts:
+        if q.get("from") in named and (q.get("thread") or q.get("id")) == th and q.get("at", "") > p.get("at", ""): return q["from"]
+    return None
+
 def register_text(items):
     rows = [e for e in items.values() if e.get("status") not in ("done", "dropped")]
     rows.sort(key=lambda e: e.get("when", ""))
@@ -559,6 +571,9 @@ def cmd_extract(a):
             rec = {"id": next_id(items), "at": iso(), "by": "extract", "post": p["id"], "when": p.get("at"), "thread": p.get("thread") or p["id"],
                    "ask": ask[:300], "kind": n["kind"], "status": "standing" if n["kind"] == "direction" else "open"}
             append(LEDGER, rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec)); fresh.append(rec)
+            if rec["status"] == "open" and (w := responder(p, posts)):
+                o = {"id": rec["id"], "at": iso(), "by": "extract", "status": "owned", "owner": w, "why": f"@{w} was named and already answered in the thread"}
+                append(LEDGER, o); rec.update(o); print(f"  owned by {w}: named in the post and already answered")
         for key in ("done", "dropped"):
             for d in j.get(key, []):
                 e = items.get(d.get("id"))

@@ -99,26 +99,30 @@ def section(txt, m, heading, t=None):
             "due_more": [r["text"] for r in due[1:]], "blocked": [r["text"] for r in rungs if r["state"] == "!"][:5], "left": sum(r["state"] == " " for r in rungs), "no_check": sum(r["state"] == " " and not r["checked"] for r in rungs)}
 
 _WATCH_BOARD = {}
-_WHEN = {}
+_WHEN = {}   # CHECK -> (time.monotonic() when run, passed)
+WHEN_TTL_S = 300   # the starter imports this module once and lives for hours, so no answer here is kept for the life of a process
 def when_ok(cmd):
-    """A `when:` gate: CHECK run once per process with sh from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut."""
-    if cmd not in _WHEN:
+    """A `when:` gate: CHECK run at most once per WHEN_TTL_S with sh from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut."""
+    if cmd not in _WHEN or time.monotonic() - _WHEN[cmd][0] >= WHEN_TTL_S:
         p = None
         try:
             p = subprocess.Popen(["sh", "-c", cmd], cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            _WHEN[cmd] = p.wait(timeout=WHEN_S) == 0
+            ok = p.wait(timeout=WHEN_S) == 0
         except Exception:
-            _WHEN[cmd] = False
+            ok = False
             if p and p.poll() is None:   # the whole group, so a hung check's children don't outlive the keeper
                 try: os.killpg(p.pid, 9); p.wait(2)
                 except Exception: pass
-    return _WHEN[cmd]
+        _WHEN[cmd] = (time.monotonic(), ok)
+    return _WHEN[cmd][1]
 def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
 def watch_fresh(watched, rung_text, board=None):
     """An `on-post:THREAD` rung is due when the person has posted in THREAD after the last keeper brief that handed this rung
-    ("**Your rung:** ..."); when no brief has handed it yet, after the newest board post its text cites, or at any person post if it cites none. The board is read once per process."""
+    ("**Your rung:** ..."); when no brief has handed it yet, after the newest board post its text cites, or at any person post if it cites none. The board is read again when the file changes: a copy kept from before
+    a brief was posted shows that rung as never handed out, and it goes out again."""
     if board is None:
-        k = str(BOARD)
+        try: st = os.stat(BOARD); k = (str(BOARD), st.st_mtime_ns, st.st_size)
+        except OSError: k = (str(BOARD), 0, 0)
         if k not in _WATCH_BOARD: _WATCH_BOARD.clear(); _WATCH_BOARD[k] = jsonl(BOARD)
         board = _WATCH_BOARD[k]
     key = _rkey(rung_text)[:70]
@@ -330,6 +334,8 @@ def goals(t=None):
             # a `## Ladder` whose heading names no thread lives in the project's own thread: without this the row had no ladder, so the floor
             # never started it (the voice board and its film sat unstarted after the person's resume, 2026-11-12, post 11121012cbf5)
             with_ladder(row, g, t)
+            # a due rung moves at a focus's pace here too: IDLE_D kept projects/fund's two open rungs off --ladder-threads, in a thread fund-rsi's rounds post in (k3467, ae3fd, 2026-11-30)
+            if row.get("rung") and not row.get("parked"): row["idle"] = not row["running"] and (row["last_agent_d"] is None or row["quiet_s"] >= FOCUS_IDLE_H * 3600)
         rows.append(row)
     try:   # one focus state for every lookup; a broken focus store leaves the list empty rather than failing hive goals
         sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); _fof = lambda th: _F.focus_of(_fst, th)

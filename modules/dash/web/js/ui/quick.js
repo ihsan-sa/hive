@@ -9,7 +9,8 @@ import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { laterKey } from "../core/needs.js";
-import { answer, actions, replyTo, focusComposer } from "./composer.js";
+import { answer, actions, replyTo, focusComposer, aimReply, quoteRef } from "./composer.js";
+import { openPreview, previewKey } from "./preview.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
@@ -17,7 +18,7 @@ import { icon } from "./icons.js";
 import { when } from "./when.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
-const Q = { w: null, opener: null, sent: [], update: null, full: false };
+const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null };
 const LONG = 280;   // characters past which the question clamps at four lines, with "Show the whole question"
 const refresh = () => Q.update && Q.update();
 const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 699px)").matches;
@@ -25,6 +26,8 @@ const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 
 /** Open the panel for a waiting item w ({th, text, t, src, post?, focus?, key?}). opener gets focus back on close. */
 export function openQuick(w, opener) {
   if (!w) return;
+  const g = target(w);
+  if (g.th && typeof document !== "undefined" && document.documentElement.dataset.look === "a") return openConv(w, g);   // the classic look keeps the answer panel below
   if (boxOrigin()) return boxReply(w);   // signed: the panel's own Send can't sign, so its rows open the reply in root's box instead (review of 11291649)
   const same = Q.w && keyOf(Q.w) === keyOf(w);
   Q.w = w; Q.opener = opener || (typeof document !== "undefined" ? document.activeElement : null);
@@ -33,9 +36,25 @@ export function openQuick(w, opener) {
   if (!phone()) requestAnimationFrame(() => { const el = document.querySelector(".qa-in"); if (el) el.focus(); });
   else requestAnimationFrame(() => { const el = document.querySelector(".qa-x"); if (el) el.focus(); });
 }
+/** Comment on a waiting item opens its conversation in the side panel, the question quoted in the reply box there (the person, 113012578158:
+ *  "make the comment button bring up the chat in side panel with thread selected/in reply quoted"). The page under it stays put; the panel
+ *  is the chat's own (ui/sidechat.js, its conv mode): every message, drafts on their way, and the chat's own box, signed or not.
+ *  With that conversation already on screen, its own box answers instead. */
+function openConv(w, g) {
+  const mine = w.src === "reply";   // Reply on a focus page's For you here: a message, not something waiting, so no Later or Not needed
+  const q = g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: mine ? "" : "Needs you", text: w.text });
+  const on = /^#comms\/([^/?]+)/.exec(location.hash);
+  if (on && decodeURIComponent(on[1]) === g.th) return g.reply ? replyTo(g.reply) : quoteRef(g.th, q);
+  if (Q.w) closeQuick();
+  const o = typeof document !== "undefined" && document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key;
+  const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
+  aimReply(g.th, g.reply, q, !phone(), g.to);
+  Q.conv = keyOf(w);
+  openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split(/[/?]/)[0], tools: mine ? null : () => laterButtons(w), at: g.reply ? g.reply.id : null, refocus }], 0);
+}
 export const quickOpen = () => !!Q.w;
 /** Whether w is the item open in the panel (its opener shows aria-expanded). */
-export const quickIs = w => !!(Q.w && w && keyOf(Q.w) === keyOf(w));
+export const quickIs = w => !!(w && ((Q.w && keyOf(Q.w) === keyOf(w)) || (Q.conv === keyOf(w) && previewKey() === "chat:" + w.th)));
 export function closeQuick() {
   if (!Q.w) return false;
   const o = Q.opener; Q.w = null; Q.opener = null; Q.sent = []; refresh();

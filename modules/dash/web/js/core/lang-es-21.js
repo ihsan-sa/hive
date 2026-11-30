@@ -131,7 +131,11 @@ const SELF = {
   // look A's ⋯ button and its Modules item carry the new-mail count (ui/looka.js); the Settings sign-in button (views/settings.js)
   "Settings, every page and help": "Ajustes, todas las páginas y ayuda",
   "This account's login has run out: sign in to it again": "La sesión de esta cuenta caducó: vuelve a iniciar sesión en ella",
+  "no net": "sin red",
+  "unnamed net": "red sin nombre",
   __patterns: [
+    [/^Zoom (\d+)%, back to the sheet's width$/, "Ampliación $1 %, volver al ancho de la hoja"],   // ink/sheet.js zoom button, for a screen reader
+    [/^pad (\S+)$/, "pad $1"], [/^Sheet (.+)$/, "Hoja $1"], [/^(\S+) pin (\S+)( \(.+\))?$/, (_, r, p, n) => `${r} pin ${p}${n || ""}`],   // preview/cad.js hover line
     [/^Show (more|less) of (.+)$/, (_, w, x) => (w === "more" ? "Mostrar más de " : "Mostrar menos de ") + x],   // a track's or project's Show more, named for a screen reader (ui/tracks.js)
     [/^Show all (\d+) results$/, "Mostrar los $1 resultados"],
     [/^Finished earlier \((\d+)\)$/, "Terminadas antes ($1)"],
