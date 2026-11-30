@@ -274,6 +274,11 @@ function buildWsl() {
 class P { static int Main(string[] a) {
   if (string.Join(" ", a).Contains("sleep")) { System.Threading.Thread.Sleep(60000); return 0; }
   if (string.Join(" ", a).Contains("/usr/local/sbin/h2-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
+  string j = string.Join(" ", a); var pm = System.Text.RegularExpressions.Regex.Match(j, "/usr/local/sbin/h2-admin (stop|start) ([a-z][a-z0-9-]*)$");
+  if (pm.Success) { string f = Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"), u = pm.Groups[2].Value;
+    File.AppendAllText(Path.Combine(Path.GetDirectoryName(f), "power"), pm.Groups[1].Value + " " + u + "\\n");
+    File.WriteAllText(f, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(f), "(\\"user\\":\\"" + u + "\\"[^}]*\\"state\\":\\")[a-z]+", "\${1}" + (pm.Groups[1].Value == "stop" ? "stopped" : "running")));
+    Console.WriteLine((pm.Groups[1].Value == "stop" ? "stopped " : "started ") + u); return 0; }
   string c = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "Hive", "bin", "hive.cmd");
   var i = new ProcessStartInfo("cmd.exe", "/c \\"\\"" + c + "\\"\\"") { UseShellExecute = false };
   var p = Process.Start(i); p.WaitForExit(); return p.ExitCode; } }
@@ -297,11 +302,35 @@ async function standInAdmin() {
   fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\n`);
   if (!win && !mac) {   // Linux: a stand-in pkexec first on PATH, which notes what it was asked and runs it as the test's user
     fs.mkdirSync(pkDir, { recursive: true });
-    fs.writeFileSync(path.join(pkDir, 'pkexec'), '#!/bin/sh\necho "pkexec $*" >> "$HOME/pkexec.log"\nexport PKEXEC_UID=stand-in\nexec "$@"\n', { mode: 0o755 });
+    // Step 8.3: root's h2-admin stop|start USER: start has something answer on that Hive's port (as its web app would), stop ends it.
+    fs.writeFileSync(path.join(pkDir, 'pkexec'), `#!/bin/sh
+echo "pkexec $*" >> "$HOME/pkexec.log"
+if [ "$1" = /usr/local/sbin/h2-admin ]; then
+  echo "$2 $3" >> "$HOME/power"; p=$(awk -v u="$3" '$1 == u { print $2 }' "$HOME/ports")
+  case "$2" in
+    start) nohup '${process.execPath}' -e "require('net').createServer(s => s.end()).listen($p, '127.0.0.1'); setTimeout(() => process.exit(), 300000)" > /dev/null 2>&1 &
+           echo $! > "$HOME/power-$3.pid"; echo "started $3"; exit 0;;
+    stop) kill "$(cat "$HOME/power-$3.pid")"; echo "stopped $3"; exit 0;;
+  esac
+  exit 2
+fi
+export PKEXEC_UID=stand-in
+exec "$@"
+`, { mode: 0o755 });
   }
   if (mac) {
     const b = path.join(home, '.hive', 'lima-dist', 'bin'); fs.mkdirSync(b, { recursive: true });
-    fs.writeFileSync(path.join(b, 'limactl'), '#!/bin/sh\ncase "$*" in *"/usr/local/sbin/h2-admin list --json"*) [ "$LIMA_HOME" = "$HOME/.hive/lima" ] && exec cat "$HIVE_STUB_ADMIN";; esac\nexit 9\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(b, 'limactl'), `#!/bin/sh
+[ "$LIMA_HOME" = "$HOME/.hive/lima" ] || exit 9
+case "$*" in
+  *"/usr/local/sbin/h2-admin list --json") exec cat "$HIVE_STUB_ADMIN";;
+  *"/usr/local/sbin/h2-admin stop "*|*"/usr/local/sbin/h2-admin start "*)
+    for w in "$@"; do v=$u; u=$w; done; st=running; [ "$v" = stop ] && st=stopped
+    echo "$v $u" >> "$HOME/power"
+    sed -E "s/(\\"user\\":\\"$u\\"[^}]*\\"state\\":\\")[a-z]+/\\1$st/" "$HIVE_STUB_ADMIN" > "$HIVE_STUB_ADMIN.new" && mv "$HIVE_STUB_ADMIN.new" "$HIVE_STUB_ADMIN"; echo "$v $u"; exit 0;;
+esac
+exit 9
+`, { mode: 0o755 });
   }
 }
 // Windows and the Mac: the app keeps its Hives and windows in the real %APPDATA%\\Hive or ~/Library/Application Support/Hive
@@ -845,6 +874,24 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
       assert.ok(l.includes('HIVE_USER=hive-work') && !l.includes('hive-new'), 'pkexec for hive-work only: ' + l);
     }
     console.log('ok repair one');
+    // Step 8.3: Start a stopped Hive, then Stop it, with root's tool for that Hive only (as root through pkexec on Linux).
+    const power = () => { try { return fs.readFileSync(path.join(home, 'power'), 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
+    assert.strictEqual(await page.locator('#stop-hive-work').count(), 0, 'a stopped Hive offers Start, not Stop');
+    await page.click('#start-hive-work');
+    await page.waitForFunction(() => /hive-work is running/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    await page.waitForSelector('#stop-hive-work', { timeout: WAIT });
+    assert.ok((await rowText('hive-work')).includes('Running'), 'its row says Running: ' + await rowText('hive-work'));
+    await page.screenshot({ path: path.join(shots, '14-stop-start.png') });
+    await page.click('#stop-hive-work');
+    await page.waitForFunction(() => /hive-work is stopped/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    await page.waitForSelector('#start-hive-work', { timeout: WAIT });
+    assert.ok((await rowText('hive-work')).includes('Stopped'), 'its row says Stopped again');
+    assert.deepStrictEqual(power(), ['start hive-work', 'stop hive-work'], 'root\'s tool, for hive-work only');
+    if (!win && !mac) {
+      assert.deepStrictEqual(pk().filter(l => l.includes('h2-admin')), ['pkexec /usr/local/sbin/h2-admin start hive-work', 'pkexec /usr/local/sbin/h2-admin stop hive-work'], 'through the admin prompt');
+      assert.strictEqual(await page.locator('#stop-' + me).count() + await page.locator('#start-' + me).count(), 0, "the Hive in this account isn't root's to stop");
+    }
+    console.log('ok stop start');
   }
   await page.screenshot({ path: path.join(shots, '10-hives.png') });
   await page.click('#remove-' + rid);

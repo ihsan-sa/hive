@@ -363,6 +363,14 @@ function adminCommand(platform, env, args) {
   if (platform === 'darwin') return { file: path.posix.join(home, '.hive', 'lima-dist', 'bin', 'limactl'), args: ['shell', '--workdir', '/', 'hive', 'sudo', ADMIN_TOOL, ...args], env: { LIMA_HOME: path.posix.join(home, '.hive', 'lima') } };
   return { file: 'pkexec', args: [ADMIN_TOOL, ...args] };
 }
+// Why `h2-admin stop|start USER` didn't: the admin prompt closed (pkexec 126/127), or what root's tool said, in words.
+function powerWhy(verb, user, code, text) {
+  if (code === 126 || code === 127) return 'Nothing changed: the admin prompt was closed.';
+  const t = plain(String(text || ''));
+  if (/still installing/.test(t)) return user + ' is still installing; wait for it to finish.';
+  if (/not a Hive here/.test(t)) return user + ' is not a Hive on this computer.';
+  return "Couldn't " + verb + ' ' + user + (/usage|unknown/i.test(t) ? ': its Hive system is older than this app; repair it first.' : '.');
+}
 // Linux, with no prompt: the port list (root writes it, anyone may read it) names each Hive with a user of its own and its
 // port, the passwd file gives its home, and own is the Hive installed in this account (~/hive), when there is one. In the
 // shape `h2-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
@@ -586,4 +594,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, ADMIN_TOOL, adminCommand, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

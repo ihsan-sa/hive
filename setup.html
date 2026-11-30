@@ -178,6 +178,18 @@ function hivesBody(p) {
       const rp = document.createElement('button'); rp.id = 'repair-' + x.user; rp.textContent = 'Repair'; rp.setAttribute('aria-label', 'Repair ' + x.user + ' (run its installer again)');
       rp.onclick = () => job('repair', x.user);
       li.append(rp);
+      // Step 8.3: Stop a running Hive, Start a stopped one (root's tool; the admin prompt on Linux).
+      if (x.power && (x.state === 'running' || x.state === 'stopped')) {
+        const verb = x.state === 'running' ? 'stop' : 'start', pw = document.createElement('button');
+        pw.id = verb + '-' + x.user; pw.textContent = verb === 'stop' ? 'Stop' : 'Start'; pw.setAttribute('aria-label', pw.textContent + ' ' + x.user);
+        pw.onclick = async () => {
+          err.textContent = ''; out.textContent = ''; status.textContent = (verb === 'stop' ? 'Stopping ' : 'Starting ') + x.user + '…'; pw.disabled = true;
+          const q = await hive.localPower(verb, x.user).catch(() => null);
+          status.textContent = !q || !q.ok ? (q && q.why) || "Couldn't " + verb + ' it.' : q.state === 'slow' ? x.user + ' is still ' + (verb === 'stop' ? 'stopping' : 'starting') + '; the list shows it once it has.' : x.user + (verb === 'stop' ? ' is stopped.' : ' is running.');
+          fill();
+        };
+        li.append(pw);
+      }
       ul.append(li);
     }
   });

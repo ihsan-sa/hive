@@ -1279,7 +1279,7 @@ async function localHives() {
   }
   if (r.error) return { ok: false, why: r.error };
   const mine = h => plat === 'linux' ? !!h.here : h.user === 'hive';
-  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h) })) };
+  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h), power: !(plat === 'linux' && mine(h)) && h.user !== jobUser && h.state !== 'installing' })) };
 }
 // Step 8.2: New Hive (a user of its own, checked here) and Repair one, which run the installer with that Hive's user, one
 // install at a time (DESIGN-many-hives.md, "One install at a time"). What it prints goes to the asking window's
@@ -1312,6 +1312,33 @@ ipcMain.handle('local-job', async (e, kind, user, accept) => {
   const what = lib.installResult(x.code, x.text, process.platform);
   log('install ' + kind + ' ' + user + ' exit ' + x.code + ' -> ' + what + ': ' + lib.plain(x.text).slice(-800));
   return { ok: true, result: what };
+});
+// Step 8.3: Stop and Start one Hive with root's tool (h2-admin stop|start USER: its systemd user manager and linger), on
+// Linux through the admin prompt. Not while an install runs, and not the Hive in this account on Linux (root doesn't run
+// it). The list says running once its web app answers, so this waits up to half a minute for the state to change.
+let powerUser = null;
+ipcMain.handle('local-power', async (e, verb, user) => {
+  if (!fromSetup(e) || !['stop', 'start'].includes(verb)) return { ok: false, why: '' };
+  user = String(user || '').trim();
+  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
+  if (powerUser) return { ok: false, why: 'Wait for ' + powerUser + ' first.' };
+  const r = await localHives();
+  if (!r.ok) return r;
+  const h = r.hives.find(x => x.user === user);
+  if (!h || !h.power) return { ok: false, why: 'There is no Hive called ' + user + ' that this can stop or start.' };
+  powerUser = user;
+  try {
+    const x = await run(lib.adminCommand(process.platform, process.env, [verb, user]), null, 60000);
+    log('h2-admin ' + verb + ' ' + user + ': ' + x.code + ' ' + lib.redact(lib.plain(x.text)).slice(-300));
+    if (x.code !== 0) return { ok: false, why: lib.powerWhy(verb, user, x.code, x.text) };
+    const want = verb === 'stop' ? 'stopped' : 'running';
+    for (let i = 0; i < 15; i++) {
+      const l = await localHives(), now = l.ok && l.hives.find(y => y.user === user);
+      if (now && now.state === want) return { ok: true, state: want };
+      await new Promise(res => setTimeout(res, 2000));
+    }
+    return { ok: true, state: 'slow' };
+  } finally { powerUser = null; }
 });
 // Whether something takes connections on this computer's port p.
 function portOpen(p) {

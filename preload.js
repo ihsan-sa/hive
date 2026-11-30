@@ -20,6 +20,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   localHives: () => ipcRenderer.invoke('local-hives'),
   // Step 8.2: kind 'new' or 'repair', for the Hive with that user; accept: the person said yes to the installer's warning.
   localJob: (kind, user, accept) => ipcRenderer.invoke('local-job', String(kind), String(user), !!accept),
+  localPower: (verb, user) => ipcRenderer.invoke('local-power', String(verb), String(user)),
   browserHive: () => ipcRenderer.send('browser-hive'),
   hives: () => ipcRenderer.send('hives'),
   setupLocal: () => ipcRenderer.send('setup-local'),

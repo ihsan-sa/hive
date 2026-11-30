@@ -458,6 +458,15 @@ t('right-click menu: link, box, selection', () => {
   assert.strictEqual(filesPath('linux', { home: '/home/hive-work/' }), '/home/hive-work');
   assert.strictEqual(filesPath('darwin', { home: '/home/hive' }), null, 'the Mac has no path: the Files page');
   assert.strictEqual(filesPath('linux', { home: '/home/../etc' }), null);
+  // Step 8.3: Stop and Start go to root's tool the same way, and its refusals come back in words.
+  const { powerWhy } = require('../lib');
+  assert.deepStrictEqual(adminCommand('linux', {}, ['stop', 'hive-work']), { file: 'pkexec', args: [ADMIN_TOOL, 'stop', 'hive-work'] });
+  assert.deepStrictEqual(adminCommand('win32', {}, ['start', 'hive-work']).args.slice(-3), [ADMIN_TOOL, 'start', 'hive-work']);
+  assert.match(powerWhy('stop', 'hive-work', 126, ''), /admin prompt was closed/);
+  assert.match(powerWhy('start', 'hive-work', 1, 'h2-admin: hive-work is still installing; wait'), /still installing/);
+  assert.match(powerWhy('stop', 'bob', 1, 'h2-admin: bob is not a Hive here'), /not a Hive on this computer/);
+  assert.match(powerWhy('stop', 'hive-work', 2, 'usage: h2-admin list [--json]'), /older than this app/);
+  assert.strictEqual(powerWhy('start', 'hive-work', 1, "h2-admin: couldn't start hive-work"), "Couldn't start hive-work.");
   assert.strictEqual(filesPath('win32', { home: 'home/x' }), null);
   console.log('ok local hives list');
 }
