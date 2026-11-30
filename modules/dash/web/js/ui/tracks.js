@@ -6,12 +6,12 @@
 // Pure parts first (resultsOf, laneOf) so node can test them.
 import { h } from "../core/dom.js";
 import { S } from "../core/store.js";
-import { threadTitle, labelCodes } from "../core/model.js";
+import { threadTitle } from "../core/model.js";
 import { plural } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { when, exact } from "./when.js";
 import { jump } from "./message.js";
-import { rowStand } from "../views/comms.js";
+import { rowStand, lineText, flat } from "../views/comms.js";
 import { newSince } from "../core/foci.js";
 
 export const SPAN = 14 * 864e5;
@@ -67,9 +67,9 @@ export function tracks(rows, since, now = Date.now()) {
 // says where the track stands, its summary with its time, the chats on it now, and Show more opens the rest of the summary and its results,
 // newest first, each with its time. A finished track is green for a while, then folds under "Finished earlier": how long it stays is counted
 // in the person's own messages since it finished, not in hours, and only once they have seen it. So a person who is in the hive all day sees
-// it go soon, and a project nobody touched for weeks still shows what finished last. On by default; ?tracks=0 or localStorage "la-tracks" = "0" shows the old lists.
+// it go soon, and a project nobody touched for weeks still shows what finished last. On in look A; ?tracks=0 or localStorage "la-tracks" = "0" turns them off and brings back the list.
 
-/** Whether the track blocks are on for this browser: on unless ?tracks=0 or localStorage "la-tracks" is "0" (the old lists, for a side-by-side look). */
+/** Whether the track blocks are on for this browser: on unless ?tracks=0 or la-tracks "0". */
 export const tracksOn = () => { try { return !/[?&]tracks=0(&|$)/.test(location.search) && localStorage.getItem("la-tracks") !== "0"; } catch (e) { return true; } };
 
 /** Groups conversations into tracks: [{th, kids}], th the one no conversation in `ths` started, kids the rest under it (any depth), in `ths` order. */
@@ -169,7 +169,7 @@ const jumpTo = id => e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button
 function resList(rs, key, inTh, set, update) {
   const all = set.has(key), shown = all ? rs : rs.slice(0, RES_SHOWN);
   return [h("ol", { class: "trk-res" }, shown.map(r => h("li", { "data-key": "r:" + r.id, "data-kind": r.kind },
-      when(r.t, "trk-time"), h("a", { href: threadHref(r.th), onclick: jumpTo(r.id) }, labelCodes(r.reason)),
+      when(r.t, "trk-time"), h("a", { href: threadHref(r.th), onclick: jumpTo(r.id) }, flat(lineText(r.reason))),
       r.th !== inTh ? h("span", { class: "trk-in" }, "in " + threadTitle(r.th)) : null))),
     rs.length > RES_SHOWN ? h("button", { type: "button", class: "pj-more-b trk-all-b", "aria-expanded": String(all), onclick: () => { all ? set.delete(key) : set.add(key); update(); } }, all ? "Show the latest only" : `Show all ${rs.length} results`) : null];
 }
@@ -182,8 +182,8 @@ const lineOf = s => (s && (s.text || (s.lines || [])[0])) || "";
 function block(x, since, update) {
   // the summary is the track conversation's status bar (what it is about; where it stands), its other lines under Show more; without one, its latest result
   const st = S.threadStatus && S.threadStatus[x.th], s = x.root.s;
-  const bar = st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean).map(l => labelCodes(l)) : [];
-  const r0 = x.results[0], sum = bar[0] || (r0 ? labelCodes(r0.reason.replace(STOP, "").replace(/^[:\s]+/, "")) : ""), at = bar[0] ? (st.at ? st.at * 1e3 : 0) : r0 ? r0.t : 0;
+  const bar = st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean) : [];
+  const r0 = x.results[0], sum = bar[0] || (r0 ? r0.reason.replace(STOP, "").replace(/^[:\s]+/, "") : ""), at = bar[0] ? (st.at ? st.at * 1e3 : 0) : r0 ? r0.t : 0;
   const open = TK.open.has(x.th), live = x.all.slice(1).filter(k => k.state === "needs" || k.state === "working");
   const more = bar.length > 1 || x.results.length > 0 || x.kids.length > 0;
   const nw = newSince(x.last, since);
@@ -194,11 +194,11 @@ function block(x, since, update) {
       h("a", { class: "trk-t", href: threadHref(x.th) }, threadTitle(x.th)),
       h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),
-    sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, sum), at ? when(at, "trk-time", "updated") : null) : null,
+    sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(sum)), at ? when(at, "trk-time", "updated") : null) : null,
     live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.map(chip)) : null,
-    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": (open ? "Show less of " : "Show more of ") + threadTitle(x.th), onclick: () => { open ? TK.open.delete(x.th) : TK.open.add(x.th); update(); } }, open ? "Show less" : "Show more") : null,
+    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${threadTitle(x.th)}` : `Show more of ${threadTitle(x.th)}`, onclick: () => { open ? TK.open.delete(x.th) : TK.open.add(x.th); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },
-      bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, l))) : null,
+      bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, lineText(l)))) : null,
       x.results.length ? [h("h3", { class: "trk-h" }, "Results"), resList(x.results, x.th, x.th, TK.all, update)] : null,
       x.kids.length ? [h("h3", { class: "trk-h" }, "Chats in this track"), h("p", { class: "trk-live" }, x.all.slice(1).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last).map(chip))] : null) : null);
 }
@@ -243,9 +243,9 @@ function pblock(x, update) {
       h("a", { class: "trk-t", href: x.href }, x.name),
       h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, x.nd > 1 ? `${x.nd} need you` : TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),
-    x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, labelCodes(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
+    x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
     on.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), on.slice(0, 4).map(chip), on.length > 4 ? h("span", { class: "trk-lbl" }, `and ${on.length - 4} more`) : null) : null,
-    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": (open ? "Show less of " : "Show more of ") + x.name, onclick: () => { open ? PB.open.delete(x.id) : PB.open.add(x.id); update(); } }, open ? "Show less" : "Show more") : null,
+    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.name}` : `Show more of ${x.name}`, onclick: () => { open ? PB.open.delete(x.id) : PB.open.add(x.id); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },
       x.cs ? h("p", { class: "trk-todo" }, `${x.done} of ${plural(x.cs, "to-do")} done`) : null,
       x.results.length ? [h("h3", { class: "trk-h" }, "Latest results"), resList(x.results, x.id, null, PB.all, update)] : null,

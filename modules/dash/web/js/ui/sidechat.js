@@ -30,8 +30,9 @@ export const here = () => { const th = hashThread(); return th && app() && can("
 // ---- the side chats of a conversation, and what each is about ----
 const firstT = th => { const d = S.threads.get(th); return (d && (d.first || (d.posts[0] && d.posts[0].t))) || 0; };
 /** main's side chats, oldest first: side chat 1 is the first one asked. */
-// dash.py cuts the parent's name in a side thread's name to 90 characters, so a longer one matches by its start.
-const ofMain = (t, main) => { const p = btwParent(t); return p === main || (!!p && main.length > 90 && p === main.slice(0, 90)); };
+// dash.py cuts the parent's name in a side thread's name to 90 characters and root's box to 55, so a longer one matches by its start
+// (a signed side question's first post carries the whole name, and btwParent reads it).
+const ofMain = (t, main) => { const p = btwParent(t); return p === main || (!!p && ((main.length > 90 && p === main.slice(0, 90)) || (main.length > 55 && p === main.slice(0, 55)))); };
 export const sideChats = main => [...S.threads.keys()].filter(t => ofMain(t, main) && !gone(t)).sort((a, b) => firstT(a) - firstT(b));
 
 // Resolve and Delete (the person, 11281131e5a7 post 1129141000e5), kept in this browser beside the marks (localStorage "sc.state",
@@ -83,13 +84,21 @@ const FIRST = new Map();   // post id + length -> {q, kind, who, post, quote}
 function firstOf(th) {
   const d = S.threads.get(th), p = d && d.posts[0];
   if (!p) return null;
-  const k = p.id + ":" + (p.text || "").length;
+  // a question signed in root's box has no quote under it: what it is about is in the post's own fields (side_of, reply_to, highlight)
+  const on = p.side_of && p.reply_to ? S.byId[p.reply_to] : null;
+  const k = p.id + ":" + (p.text || "").length + (on ? ":on" : "");
   if (FIRST.has(k)) return FIRST.get(k);
-  const t = displayText(p), m = HEAD_RE.exec(t);
+  const t = displayText(p), m = p.side_of ? null : HEAD_RE.exec(t);
   const out = m ? { q: btwText(t.slice(0, m.index)).trim(), kind: KINDS[m[1]], who: m[2], post: m[3], quote: m[4].split("\n").map(l => l.replace(/^> ?/, "")).join("\n").trim() }
-    : { q: btwText(t).trim(), kind: null, who: null, post: null, quote: "" };
+    : p.side_of && p.reply_to ? signedFirst(p, t, on, AN[th])
+    : { q: btwText(t).trim(), kind: null, who: null, post: null, quote: "", signed: !!p.side_of };
   FIRST.set(k, out);
   return out;
+}
+function signedFirst(p, t, on, kept) {
+  const kind = kept && kept.kind ? kept.kind : p.highlight ? "text" : "msg";
+  const all = !p.highlight && kind === "msg" && on ? displayText(on).trim() : "";
+  return { q: btwText(t).trim(), kind, who: on ? whoOf(on) : (kept && kept.who) || "", post: p.reply_to, quote: p.highlight || (all.length > 600 ? all.slice(0, 600).trimEnd() + " …" : all), signed: true };
 }
 /** Where a side chat's mark is: the one this browser kept, else the post its first message quotes. */
 function anchorOf(th) {
@@ -399,7 +408,7 @@ function logOf(log, th, posts, f, pend, ds) {
     const d = dayName(p.t);
     if (d !== day) { day = d; prev = null; const id = "d:" + d; let c = cur.nodes.get(id); if (!c) cur.nodes.set(id, c = { node: h("div", { class: "cm-day", "data-key": id }, h("span", null, d)) }); keep.add(id); want.push(c.node); }
     // the first message is the question: its /btw and the quote under it are the card above
-    const shown = k === 0 && f ? { ...p, disp: f.q } : p;
+    const shown = k === 0 && f ? { ...p, disp: f.q, ...(f.signed ? { reply_to: null } : {}) } : p;
     const cont = !!prev && prev.from === p.from && !p.reply_to && p.t - prev.t < GROUP && prev.men.join() === p.men.join() && sameSource(prev, p);
     prev = p;
     const opts = { showThread: false, cont, side: true };

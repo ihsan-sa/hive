@@ -1776,7 +1776,7 @@ function cuRow(f, xs) {
   const cs = (f && f.checks) || [], done = cs.filter(checkDone).length;
   return { id, f, xs, nd: nd.length, working: !!working, say, key, t, cs: cs.length, done, rank: nd.length ? 0 : working ? 1 : 2 };
 }
-/** The home's projects as blocks, as a project page's tracks one level up (ui/tracks.js projectBlocks; behind the tracks switch until reviewed). */
+/** The home's projects as blocks, as a project page's tracks one level up (ui/tracks.js projectBlocks; on in look A unless the tracks switch is off). */
 function homeBlocks(fs) {
   const ps = fs.map(f => { const nd = needsOf(f.id), cs = f.checks || [], lead = leadOf(f);
     return { id: f.id, name: focusName(f), href: href("focus", f.id), arc: arcOf(f), arcAt: f.arc && f.arc.at ? f.arc.at * 1e3 : (lead && lead.at) || null,
@@ -2064,9 +2064,10 @@ const waitsRoom = () => { const home = document.querySelector(".cm-home"), foci 
 const waitsHeld = px => h("div", { class: "cm-hwait", "data-key": "waits-held", role: "status", style: px ? `height:${px}px;flex:none;overflow:hidden` : null }, h("span", { class: "vh" }, "Reading\u2026"),
   h("div", { class: "cm-hwait-l" }, skBar("18%", 11)),
   h("div", { class: "cm-hwait-b" }, [0, 1, 2].map(i => h("div", { class: "cm-hwait-r", "data-key": "r" + i }, skBar(WAIT_W[i], 12), skBar("34%")))));
-/** Look A's catch-up while the focuses are read: grey where its head and first groups land (drive_skeleton_shapes). */
+/** Look A's catch-up while the focuses are read: grey where its head and first groups (or project blocks) land (drive_skeleton_shapes). */
 const catchUpHeld = () => h("div", { class: "cm-rc cm-cu-held", "data-key": "catchup-held", role: "status" }, h("span", { class: "vh" }, "Reading\u2026"),
-  h("div", { class: "cm-rc-h" }, skBar("90px", 12)), h("div", { class: "cm-cu-l" }, [0, 1, 2].map(i => h("div", { class: "cm-cu-g", "data-key": "w" + i }, h("span", { class: "cm-cu-dot" }), h("span", { class: "cm-cu-n" }, skBar("40%", 12)),
+  h("div", { class: "cm-rc-h" }, skBar("90px", 12)), tracksOn() ? h("ul", { class: "trk-ul" }, [0, 1, 2].map(i => h("li", { class: "trk", "data-key": "w" + i },
+    h("div", { class: "trk-hd" }, h("span", { class: "trk-dot", "aria-hidden": "true" }), skBar("40%", 12)), skBar(WAIT_W[i], 11)))) : h("div", { class: "cm-cu-l" }, [0, 1, 2].map(i => h("div", { class: "cm-cu-g", "data-key": "w" + i }, h("span", { class: "cm-cu-dot" }), h("span", { class: "cm-cu-n" }, skBar("40%", 12)),
     h("span", { class: "cm-cu-say" }, skBar(WAIT_W[i], 11))))));
 const fociHeld = (room, barPx, list) => [workBarHeld(barPx), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h", "data-wait": "" }, skBar("84px", 11)),
   list ? h("div", { class: "cm-foci", "data-key": "foci", "data-view": "list", style: room }, h("div", { class: "fo-g" }, WAIT_W.map((w, i) => h("div", { class: "fo-r cm-fwait", "data-key": "w" + i }, skBar("34%", 12), skBar(w, 11)))))

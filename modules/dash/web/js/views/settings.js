@@ -1080,19 +1080,29 @@ const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "wor
   "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"] };
 
 // One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
-function saAccountRow(U, l) {
+// A signed-out login gets its Sign in here too: the person looked for it at these meters and found none (112920092b28). The button
+// starts the same sign-in as the Claude list below and scrolls to that row, whose box takes the code, so there is one box per login.
+function saSignIn(l, ctx) {
+  const s = ((S.app.setup && S.app.setup.logins) || []).find(x => x.name === l.name);
+  if (!s || s.signed_in || !can("logins") || !ctx) return null;
+  return button("Sign in", () => { F.acctOpen = true; startSignin("login-" + l.name, l.name, false, ctx.update);
+    setTimeout(() => { const el = document.querySelector(`[data-key="g-signin"] li[data-key="${CSS.escape(l.name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 50); },
+    { size: "s", kind: "primary", title: "This account's login has run out: sign in to it again" });
+}
+function saAccountRow(U, l, ctx) {
   const r = loginRow(U, l, now()), w = r.gauges[0] || {}, reset = (w.lines || []).find(x => typeof x === "string") || "";
   return h("div", { class: "sa-acct", "data-key": "acct-" + l.name },
     h("div", { class: "sa-acct-h" },
       h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null),
+      saSignIn(l, ctx),
       can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": "Don't use " + l.name, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),
     meter({ value: w.pct, stop: w.stop, label: l.name + " weekly" }),
     h("p", { class: "sa-dim sa-pct" }, w.pct == null ? "Weekly use not read yet" : `${w.value} of the week used`));
 }
-function saAccounts() {
+function saAccounts(ctx) {
   const U = S.usage;
   if (!can("logins") || simpleOn() || !U || !(U.logins || []).length) return [];
-  return [h("div", { class: "sa-g", "data-key": "g-accts" }, U.logins.map(l => saAccountRow(U, l))),
+  return [h("div", { class: "sa-g", "data-key": "g-accts" }, U.logins.map(l => saAccountRow(U, l, ctx))),
     can("config") ? h("div", { class: "sa-g", "data-key": "g-line" }, h("div", { class: "sa-row" }, h("b", null, "Weekly line"), button(U.stop_pct == null ? "Set" : U.stop_pct + "%", () => askStopLine(U), { size: "s" }))) : null];
 }
 
@@ -1125,7 +1135,7 @@ function saRender(ctx, slug, row) {
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
   const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap")];
-  const accounts = [...saAccounts(), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))];
+  const accounts = [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))];
   const connectors = [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))];
   const purchases = [group("buying", kids(src.buying))];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");

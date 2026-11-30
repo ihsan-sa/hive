@@ -2370,6 +2370,25 @@ def person_choice_note(posts):
             "they can undo, or take their words as given and go on, then show it and say in one line what you'd change on their word. "
             "Ask back only for what only they have (their own facts, money, an account).")
 
+def side_note(posts, tail=262144):
+    """The brief of a signed side question among the waking posts (inbox.side_brief: the signed text can't carry it). The starter's own
+    copies of the waking posts hold only a few fields, so the records are read back from the board's tail."""
+    ids = {p.get("id") for p in posts if str(p.get("from", "")).lower() == "person"}
+    if not ids: return ""
+    try:
+        with open(BOARD, "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - tail)); lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError: return ""
+    out = ""
+    for l in lines:
+        if '"side_of"' not in l and '"highlight"' not in l: continue
+        try: r = json.loads(l)
+        except ValueError: continue
+        if isinstance(r, dict) and r.get("id") in ids:
+            import inbox
+            out += inbox.side_brief(r)
+    return out
+
 def first_line_note(posts):
     """improve-survey 11-26 (a1b7b): of the 31 waits over 120 s for a reply to the person in 11-19..26 (one per reply), 13 were runs
     woken within 30 s that then worked 2 to 6 min before their first post in the thread; orientation's "post one line first" sits deep
@@ -2691,6 +2710,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
             prompt += ("If it reads as the next step of an earlier chat, find that chat (`hive search`, `hive read --since 2d`) and act on the best match, "
                        "saying which one; ask only when nothing matches. ")
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
+    if not resume: prompt += side_note(posts)
     if heir_of:
         prompt += (f" You are a new agent taking over from @{heir_of['name']}, which isn't being brought back because {heir_of['why']}. You have none of its memory. "
                    f"Its stream log, if a detail isn't in the thread or on disk, is {heir_of['out']}: search it, don't read it whole.")

@@ -134,10 +134,15 @@ def flags(line):
     if not STEP.search(bare) and not NOTHING_FOR_YOU.search(line) and not STOOD_DOWN.search(line): out.append("vague")
     return out
 
+# Opening or merging a pull request is agent work: the machine's tokens open PRs (2026-11-30: 14 PRs opened by an agent after For you lines had put them on the person). Read before THEIRS, whose "token"/"github" words would keep it theirs. The token recipe is in the kb, not here, so the shipped file names no site details.
+PR_STEP = re.compile(r"\b(?:open|create|make|merge)\b[^.!?\n]{0,80}?\b(?:prs?|pull requests?)\b|\bcreate pull request\b|/compare/\S+\.\.\.", re.I)
+PR_HOW = ("Opening or merging a PR is agent work: if `gh pr create` gets 403 on createPullRequest, `kb find \"opening PRs 403\"` gives the token to use. "
+          "Open it yourself; a For you stays only if the merge puts something live that the person reviews first.")
+
 def decidable(line):
-    """True when a For you line names none of the six things only the person can do, so an agent should have decided it. A line saying nothing is needed isn't one."""
+    """True when a For you line names none of the six things only the person can do, so an agent should have decided it, or asks them to open or merge a PR. A line saying nothing is needed isn't one."""
     line = str(line or "")
-    return bool(line) and not NOTHING.match(line) and not THEIRS.search(line)
+    return bool(line) and not NOTHING.match(line) and (bool(PR_STEP.search(line)) or not THEIRS.search(line))
 
 def decidable_lines(text):
     """decidable() over each For you line of a post, where a line ending in a colon is read with the code block after it: `run this once on the machine:` then a sudo block is root (2026-11-24: 1 of the day's 5 false decidables)."""
@@ -163,7 +168,7 @@ def why(kinds):
 def warning(text):
     """What `hive post` says on stderr after a post whose For you line reads as more than a plain ask; None when none does. The post has landed either way."""
     kinds = list(dict.fromkeys(k for l in lines(text) for k in flags(l)))
-    decide = f"{DECIDE} " if any(decidable_lines(text)) else ""
+    decide = f"{PR_HOW} " if any(PR_STEP.search(l) for l in lines(text)) else f"{DECIDE} " if any(decidable_lines(text)) else ""
     if not kinds: return f"hive post: posted. {decide}".rstrip() if decide else None
     main = next(k for k in ORDER if k in kinds)
     return (f"hive post: posted. {decide}The For you line reads as {', '.join(kinds)}: it goes on the person's card as written, and a plain one-sentence ask under 30 words lands better. {why(kinds)} "

@@ -64,7 +64,7 @@ let COST_DATA = true;
 // On a phone a row stacks (R10 1, like ui/table.js): avatar, name and status on the first line, what it is on under them, then one labelled line per other column.
 // R63: between the phone and the width the default columns need (1012 px, so a 1075 px window), rows stack too; a table there needed its own scrollbar beside the page's.
 // Look A's rail is 44 px wider, so its table stops fitting 44 px sooner.
-const STACK_BELOW = "(max-width: 1074px)", STACK_BELOW_A = "(max-width: 1118px)", stackQ = () => lookA() ? STACK_BELOW_A : STACK_BELOW;
+const STACK_BELOW = "(max-width: 1074px)", STACK_BELOW_A = "(max-width: 1178px)", stackQ = () => lookA() ? STACK_BELOW_A : STACK_BELOW;
 const phoneRank = c => c.k === "name" ? 0 : c.k === "status" ? 1 : c.k === "on" ? 2 : 3;
 const PHONE_BARE = new Set(["name", "status", "on"]);   // these stand on their own lines on a phone; the rest carry their column's name
 const phoneName = a => { const av = agentAvatar(a.name, { size: "s" }); av.tabIndex = -1; av.setAttribute("aria-hidden", "true"); return [av, agentRef(a.name, { dot: false })]; };   // the avatar carries the status shape
@@ -126,7 +126,10 @@ const H_IN = { name: hWho, status: helperState, spawned: hStart, thread: (r, sta
 // A column's track in the grid rows' --cols: the words get the spare room, the rest their usual width
 const W = { name: "minmax(120px,1fr)", status: "90px", spawned: "130px", thread: "minmax(140px,1.2fr)", on: "minmax(150px,2fr)", from: "110px", model: "110px", account: "110px", lastSeen: "100px" };
 // Do the chosen columns fit #main? Then the page scrolls and the table needs no box (and no second scrollbar) of its own. Each column's least width, 12px gaps, 16px row padding; 48px is the page's own side padding.
-const tableFits = cols => { const m = document.getElementById("main"); return !!m && m.clientWidth - 48 >= cols.reduce((n, c) => n + parseInt(colW(c).match(/\d+/)[0], 10) + 12, 4); };
+// The width the table can use: in look A the page sits in a padded pane beside the sidebar, so #main's width overstated it and a table
+// 80 px too wide was laid out flat at 1100 px, with a sideways scrollbar on the pane.
+const room = () => { const f = lookA() && document.querySelector(".cm-fpane"); if (f) { const cs = getComputedStyle(f); return f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); } const m = document.getElementById("main"); return m ? m.clientWidth - 48 : 0; };
+const tableFits = cols => room() >= cols.reduce((n, c) => n + parseInt(colW(c).match(/\d+/)[0], 10) + 12, 4);
 const colW = (c, phone) => (phone && c.k === "on" ? "min(22rem,calc(100vw - 13rem))" : W[c.k] || (c.num ? "72px" : "110px"));
 
 function select(withHouse) {
@@ -160,8 +163,8 @@ function kidRows(owner, cols, stack, ctx) {
 /** Show: Helpers. One flat, sortable list of helpers, with its own columns. */
 function helperTable(rows, stack, sig, changed, ctx) {
   if (!rows.length) return [empty(L.q || L.status !== "all" || L.since !== "all" ? "No helpers match." : "No helpers in the last 7 days.")];
-  const hs = hsort(), w = c => HW[c.k] || (c.num ? "72px" : "110px"), m = document.getElementById("main");
-  const fits = !stack && !!m && m.clientWidth - 48 >= HCOLS.reduce((n, c) => n + parseInt(w(c).match(/\d+/)[0], 10) + 12, 4);
+  const hs = hsort(), w = c => HW[c.k] || (c.num ? "72px" : "110px");
+  const fits = !stack && room() >= HCOLS.reduce((n, c) => n + parseInt(w(c).match(/\d+/)[0], 10) + 12, 4);
   const by = k => () => { const d = hs.k === k ? -hs.d : HCOLS.find(x => x.k === k).num || k === "start" ? -1 : 1; setPref("agents.hsort", { k, d }); L.limit = PAGE; ctx.update(); };
   return [h("div", { class: "tblw ag-w" + (fits ? " ag-page" : stack ? " ag-stack" : "") }, h("div", { class: "tbl ag", role: "table", "aria-label": "Helpers", style: "--cols:" + HCOLS.map(w).join(" ") },
       h("div", { class: "tr th", role: "row" }, HCOLS.map(c => h("span", { role: "columnheader", class: c.num ? "r" : null, "aria-sort": hs.k === c.k ? (hs.d > 0 ? "ascending" : "descending") : null, "data-key": c.k },
