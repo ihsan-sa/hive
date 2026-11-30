@@ -102,6 +102,35 @@ function installResult(code, text, platform) {
   return 'failed';
 }
 
+// Step 8.4: remove one Hive with the site's own uninstaller (DESIGN-many-hives.md, "Removing a Hive keeps what you pick").
+// Its projects, notes and board are copied or moved out to hive-kept-DATE in the person's home first (Hive-kept-DATE on
+// Windows), and the uninstallers delete nothing if that fails. HIVE_CONFIRM is the name the person typed: it stands in for
+// "Type delete", which needs a terminal, and the uninstaller changes nothing unless it is this Hive's name.
+const KEEP_ALL = 'projects,notes,board';
+function removeCommand(platform, env, user) {
+  if (!/^[a-z][a-z0-9-]{0,20}$/.test(String(user || ''))) throw new Error('bad Hive user');
+  const add = { HIVE_USER: String(user), HIVE_KEEP: KEEP_ALL, HIVE_CONFIRM: String(user), HIVE_FROM_APP: '1' };
+  if (platform === 'win32') {
+    const ps = path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return { file: ps, args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `try { $s = irm ${SITE}/uninstall.ps1 } catch { Write-Host "Couldn't reach ${SITE}. Check the internet connection, then try again."; exit 1 }; iex $s`], env: add, unset: ['PSModulePath'] };
+  }
+  const get = name => `f=$(mktemp) && curl -fsSL ${SITE}/${name} -o "$f" || { echo "Couldn't reach ${SITE}. Check the internet connection, then try again."; exit 1; }; `;
+  if (platform === 'darwin') return { file: '/bin/sh', args: ['-c', get('uninstall-mac.sh') + 'sh "$f"; c=$?; rm -f "$f"; exit $c'], env: add };
+  // Linux: root's uninstaller, through the one admin prompt; pkexec tells it who asked (PKEXEC_UID), whose home gets what stays.
+  const vars = Object.entries(add).map(([k, v]) => k + '=' + v);
+  return { file: 'pkexec', args: ['/usr/bin/env', ...vars, '/bin/sh', '-c', get('uninstall.sh') + 'sh "$f"; c=$?; rm -f "$f"; exit $c'], env: {} };
+}
+// How a removal ended: { ok, kept } where kept is the folder that holds what stayed (or null), or { ok: false, why }.
+// Windows' uninstaller ends with code 0 whatever happened, so its words decide; "Removed" is printed only once the Hive went.
+function removeResult(code, text) {
+  const t = plain(String(text || ''));
+  const kept = (t.match(/^Kept in (.+): [a-z ,]+\.\s*$/m) || [])[1] || null;
+  if (code === 0 && /^Removed\b/m.test(t)) return { ok: true, kept };
+  if (code === 126 || code === 127) return { ok: false, why: 'Nothing changed: the admin prompt was closed.' };
+  const last = t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop() || '';
+  return { ok: false, why: (last.replace(/^hive: /, '') || "The uninstaller stopped") + (kept ? ' Kept in ' + kept + '.' : '') };
+}
+
 // The first http address in what `hive open --print` said, and only a local one: the window must never be sent elsewhere.
 // A Mac's VM can show Running while its ssh refuses every connection (Intel CI, runs 46252262867 and 46253581330, after the
 // Hive had opened fine minutes before), so `hive web` fails at once. A restart of the VM brings ssh back, as the Mac installer
@@ -327,7 +356,8 @@ function parseHives(text) {
   return { v: 1, hives: list, extra, dropped };
 }
 // `hive-admin list --json` as the manager reads it (run as root in the Hive system): the Hives there, each with its user,
-// home, port, version, state and update state. Anything malformed is dropped rather than shown; a newer format says so.
+// home, port, version, state, update state and memory use (mem, bytes), and the system's own memory (system: total and
+// available bytes; on the Mac and Windows the VM's). Anything malformed is dropped rather than shown; a newer format says so.
 const ADMIN_STATES = new Set(['running', 'stopped', 'installing']);
 function parseAdminList(text) {
   let d;
@@ -335,6 +365,7 @@ function parseAdminList(text) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.hives)) return { hives: [], error: "The Hive system's list of Hives couldn't be read." };
   if (d.v !== 1) return { hives: [], error: 'The Hive system is newer than this app. Update the app to manage its Hives.' };
   const str = v => (typeof v === 'string' && v.length < 2000 ? v : null);
+  const bytes = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
   const seen = new Set(), hives = [];
   let dropped = 0;
   for (const h of d.hives) {
@@ -347,11 +378,30 @@ function parseAdminList(text) {
       port: Number.isInteger(h.port) && h.port > 0 && h.port < 65536 ? h.port : null,
       version: str(h.version),
       state: ADMIN_STATES.has(h.state) ? h.state : 'unknown',
+      mem: bytes(h.mem), ...(Number.isInteger(h.uid) && h.uid >= 0 ? { uid: h.uid } : {}),
       update: { tag: str(u.tag), newest: str(u.newest), failed: Array.isArray(u.failed) ? u.failed.map(str).filter(Boolean) : [],
         error: str(u.error), checked: Number.isFinite(u.checked) ? u.checked : null },
     });
   }
-  return { hives, dropped };
+  const sys = d.system && typeof d.system === 'object' ? d.system : null;
+  const system = sys && bytes(sys.total) && bytes(sys.available) !== null && sys.available <= sys.total ? { total: sys.total, available: sys.available } : null;
+  return { hives, dropped, system };
+}
+// Step 8.5, Windows' Open folder: run as that Hive's user in its Linux system with its home as $1, this writes a tar of its
+// projects to stdout: files and folders only (no links, which could point anywhere), without node_modules, .git or .env files.
+const FOLDER_SCRIPT = 'cd "$1" && [ -d projects ] && find projects \\( -name node_modules -o -name .git -o -name ".env*" \\) -prune -o \\( -type f -o -type d \\) -print0 | tar --null --no-recursion -T - -cf -';
+// Memory as the manager says it: "312 MB", "1.4 GB"; nothing known says nothing.
+function memText(b) {
+  if (!Number.isSafeInteger(b) || b < 0) return '';
+  if (b < 1e9) return Math.max(1, Math.round(b / 1e6)) + ' MB';
+  return (b / 1e9).toFixed(1).replace(/\.0$/, '') + ' GB';
+}
+// Linux: what a Hive's user slice holds now (the same file h2-admin reads; the cgroup tree is readable by anyone).
+// The Hive in this account shares the person's own slice, so it has no figure of its own.
+function cgroupMem(root, uid, read) {
+  if (!Number.isInteger(uid) || uid < 0) return null;
+  const t = read(path.posix.join(root, 'user.slice', 'user-' + uid + '.slice', 'memory.current'));
+  return /^\d{1,15}\s*$/.test(t || '') ? Number(t) : null;
 }
 // Root's tool in the Hive system (core's install.sh writes it): how the app asks it. Windows and the Mac reach root in
 // their Linux system with no prompt (wsl -u root; the VM's own user has sudo). On Linux root means the system's admin
@@ -375,12 +425,12 @@ function powerWhy(verb, user, code, text) {
 // port, the passwd file gives its home, and own is the Hive installed in this account (~/hive), when there is one. In the
 // shape `h2-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
 function linuxHives(ports, passwd, own) {
-  const homes = new Map();
-  for (const l of String(passwd || '').split('\n')) { const w = l.split(':'); if (w.length >= 6) homes.set(w[0], w[5]); }
+  const homes = new Map(), uids = new Map();
+  for (const l of String(passwd || '').split('\n')) { const w = l.split(':'); if (w.length >= 6) { homes.set(w[0], w[5]); if (/^\d+$/.test(w[2])) uids.set(w[0], Number(w[2])); } }
   const list = own ? [{ user: own.user, home: own.home, port: own.port, state: 'unknown', here: true }] : [];
   for (const l of String(ports || '').split('\n')) {
     const w = l.trim().split(/\s+/);
-    if (w.length === 2 && /^[0-9]{1,5}$/.test(w[1]) && homes.has(w[0])) list.push({ user: w[0], home: homes.get(w[0]), port: Number(w[1]), state: 'unknown' });
+    if (w.length === 2 && /^[0-9]{1,5}$/.test(w[1]) && homes.has(w[0])) list.push({ user: w[0], home: homes.get(w[0]), port: Number(w[1]), state: 'unknown', ...(uids.has(w[0]) ? { uid: uids.get(w[0]) } : {}) });
   }
   const r = parseAdminList(JSON.stringify({ v: 1, hives: list }));
   if (own && r.hives[0] && r.hives[0].user === own.user) r.hives[0].here = true;
@@ -594,4 +644,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

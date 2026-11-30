@@ -52,9 +52,11 @@ function run(cmd, out, timeoutMs) {
 }
 
 // Outside links go to the person's own browser (not in the tests, which have none).
+// An email address opens the mail app (k3280); any other kind of address (file:, javascript:, a custom scheme) goes nowhere.
 function external(url) {
-  if (!/^https?:\/\//.test(url)) return;
-  if (process.env.HIVE_APP_TEST === '1') return log('external ' + hostOf(url));   // the tests check where a link went, by its host only
+  const mail = /^mailto:/i.test(url);
+  if (!mail && !/^https?:\/\//.test(url)) return;
+  if (process.env.HIVE_APP_TEST === '1') return log('external ' + (mail ? 'mailto' : hostOf(url)));   // the tests check where a link went, by its host only
   shell.openExternal(url);
 }
 
@@ -1145,7 +1147,7 @@ function sessionFor(hive) {
   });
   s.setPermissionCheckHandler((wc, perm, origin) => ok(wc, perm, origin));
   // A file the Hive page offers is saved to Downloads under its own name, with no dialog and nothing opened in the window.
-  s.on('will-download', (_e, item) => {
+  s.on('will-download', (_e, item, wc) => {
     const at = hive.url();
     if (!at || !hive.same(item.getURL())) return item.cancel();
     const dir = (process.env.HIVE_APP_TEST && process.env.HIVE_APP_DOWNLOADS) || app.getPath('downloads');
@@ -1153,6 +1155,9 @@ function sessionFor(hive) {
     const dest = lib.downloadPath(dir, item.getFilename(), fs.existsSync);
     item.setSavePath(dest);
     log('download ' + path.basename(dest));
+    // A file link opened in a new tab (target=_blank) made a window of its own, which the download leaves empty: it closes (k3280).
+    const W = wc && !wc.isDestroyed() && !wc.getURL() && all().find(x => x.views.size === 1 && x.views.get(hive.id)?.webContents === wc);
+    if (W) setImmediate(() => { if (alive(W)) W.bw.close(); });
   });
   setUp.add(s);
   return s;
@@ -1271,6 +1276,7 @@ async function localHives() {
     }
     r = lib.linuxHives(read(process.env.HIVE_APP_PORTS || '/var/lib/hive/ports'), read(process.env.HIVE_APP_PASSWD || '/etc/passwd'), own);
     await Promise.all(r.hives.map(async h => { h.state = h.port ? (await portOpen(h.port) ? 'running' : 'stopped') : 'unknown'; }));
+    for (const h of r.hives) if (!h.here) h.mem = lib.cgroupMem(process.env.HIVE_APP_CGROUP || '/sys/fs/cgroup', h.uid, read);   // step 8.5
   } else {
     if (!lib.openCommand(plat, process.env)) return { ok: true, hives: [], mac: plat === 'darwin' };
     const x = await run(lib.adminCommand(plat, process.env, ['list', '--json']), null, 30000);
@@ -1279,8 +1285,63 @@ async function localHives() {
   }
   if (r.error) return { ok: false, why: r.error };
   const mine = h => plat === 'linux' ? !!h.here : h.user === 'hive';
-  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h), power: !(plat === 'linux' && mine(h)) && h.user !== jobUser && h.state !== 'installing' })) };
+  // Step 8.5: each Hive's memory use, and on the Mac and Windows the Hive system's own (a VM or WSL the Hives share).
+  const sys = r.system && plat !== 'linux' ? { used: lib.memText(r.system.total - r.system.available), total: lib.memText(r.system.total) } : null;
+  return { ok: true, mac: plat === 'darwin', system: sys, hives: r.hives.map(h => ({ user: h.user, home: h.home, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, mem: lib.memText(h.mem), files: lib.filesPath(plat, h), here: mine(h), power: !(plat === 'linux' && mine(h)) && h.user !== jobUser && h.state !== 'installing' })) };
 }
+// Step 8.5: Open folder on one Hive's row (DESIGN-many-hives.md, "Open folder"). Linux: its home, in the file manager, when
+// this account may read it (repair makes other Hives' homes private, and then it says so and points to the Files page).
+// Windows: Explorer acts as root inside the Hive system, so its folder is never opened there; a copy of its projects (no
+// links, no node_modules, .git or .env files, nothing else from its home) comes out as that Hive's user into
+// %LOCALAPPDATA%\Hive\folders\USER, read-only, and that copy opens. The Mac shares no folder: its Files page.
+const FOLDER_MAX = 2e9;   // a bigger copy stops and says so
+ipcMain.handle('open-folder', async (e, user) => {
+  if (!fromSetup(e)) return { ok: false, why: '' };
+  user = String(user || '').trim();
+  const r = await localHives();
+  if (!r.ok) return r;
+  const h = r.hives.find(x => x.user === user);
+  if (!h) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+  const files = "Open " + user + " and use its Files page.";
+  if (!h.files) return { ok: false, why: user + "'s files are inside the Hive system. " + files };
+  const open = async dir => {
+    if (process.env.HIVE_APP_TEST === '1') { log('open folder ' + user + ' ' + path.basename(dir)); return { ok: true, dir }; }
+    const err = await shell.openPath(dir);
+    return err ? { ok: false, why: "Couldn't open the folder: " + err } : { ok: true, dir };
+  };
+  if (process.platform === 'linux') {
+    try { fs.accessSync(h.files, fs.constants.R_OK | fs.constants.X_OK); } catch { return { ok: false, why: user + "'s folder belongs to its own user, so your account can't open it. " + files }; }
+    return open(h.files);
+  }
+  if (process.platform !== 'win32') return { ok: false, why: files };
+  if (folderUser) return { ok: false, why: 'Wait for ' + folderUser + "'s folder first." };
+  folderUser = user;
+  try {
+    const base = path.join(process.env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local'), 'Hive', 'folders'), dest = path.join(base, user);
+    const sys32 = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32');
+    if (fs.existsSync(dest)) { await run({ file: path.join(sys32, 'attrib.exe'), args: ['-R', path.join(dest, '*'), '/S', '/D'] }, null, 60000); fs.rmSync(dest, { recursive: true, force: true, maxRetries: 3 }); }
+    fs.mkdirSync(dest, { recursive: true });
+    let said = '';
+    const why = await new Promise(resolve => {
+      const env = { ...process.env, WSL_UTF8: '1' };
+      const src = spawn('wsl.exe', ['-d', 'Hive', '-u', user, '--exec', 'sh', '-c', lib.FOLDER_SCRIPT, 'sh', h.home], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const sink = spawn(path.join(sys32, 'tar.exe'), ['-xf', '-', '-C', dest], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+      let n = 0, done = 0, codes = [];
+      const end = (i, c) => { codes[i] = c; if (++done === 2) resolve(n > FOLDER_MAX ? user + "'s projects are too big to copy here. " + files : codes[0] !== 0 ? (n ? "Couldn't copy all of " + user + "'s projects. " : user + ' has no projects folder yet, or the Hive system is stopped. ') + files : codes[1] !== 0 ? "Couldn't copy " + user + "'s projects: " + lib.plain(said).slice(-200) : null); };
+      src.stdout.on('data', d => { n += d.length; if (n > FOLDER_MAX) { try { src.kill(); } catch { } } else sink.stdin.write(d); });
+      src.stdout.on('end', () => sink.stdin.end());
+      sink.stdin.on('error', () => { });
+      src.stderr.on('data', d => { said += d; }); sink.stderr.on('data', d => { said += d; });
+      src.on('error', () => end(0, -1)); sink.on('error', () => end(1, -1));
+      src.on('close', c => end(0, c)); sink.on('close', c => end(1, c));
+    });
+    if (why) { log('open folder ' + user + ': ' + lib.redact(lib.plain(why + ' ' + said)).slice(-300)); return { ok: false, why }; }
+    await run({ file: path.join(sys32, 'attrib.exe'), args: ['+R', path.join(dest, '*'), '/S'] }, null, 60000);
+    const o = await open(path.join(dest, 'projects'));
+    return o.ok ? { ...o, copy: true } : o;
+  } catch (x) { return { ok: false, why: "Couldn't copy " + user + "'s projects: " + String(x.message || x) }; } finally { folderUser = null; }
+});
+let folderUser = null;
 // Step 8.2: New Hive (a user of its own, checked here) and Repair one, which run the installer with that Hive's user, one
 // install at a time (DESIGN-many-hives.md, "One install at a time"). What it prints goes to the asking window's
 // manager as it comes; the answer says how it ended: done, accept (it showed its warning and wants a yes) or failed.
@@ -1289,6 +1350,7 @@ ipcMain.handle('local-job', async (e, kind, user, accept) => {
   const W = fromSetup(e);
   if (!W || !['new', 'repair'].includes(kind)) return { ok: false, why: '' };
   user = String(user || '').trim();
+  if (removeUser) return { ok: false, why: 'Wait for ' + removeUser + ' to be removed first.' };
   if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
   const r = await localHives();
   if (!r.ok) return r;
@@ -1321,7 +1383,7 @@ ipcMain.handle('local-power', async (e, verb, user) => {
   if (!fromSetup(e) || !['stop', 'start'].includes(verb)) return { ok: false, why: '' };
   user = String(user || '').trim();
   if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
-  if (powerUser) return { ok: false, why: 'Wait for ' + powerUser + ' first.' };
+  if (powerUser || removeUser) return { ok: false, why: 'Wait for ' + (powerUser || removeUser) + ' first.' };
   const r = await localHives();
   if (!r.ok) return r;
   const h = r.hives.find(x => x.user === user);
@@ -1339,6 +1401,40 @@ ipcMain.handle('local-power', async (e, verb, user) => {
     }
     return { ok: true, state: 'slow' };
   } finally { powerUser = null; }
+});
+// Step 8.4: Remove one Hive, keeping its projects, notes and board in hive-kept-DATE in the person's home (DESIGN-many-hives.md,
+// "Removing a Hive keeps what you pick"). The person types the Hive's name; that name goes to the uninstaller as HIVE_CONFIRM,
+// which changes nothing unless it is this Hive's. Not while an install, a stop or start or another removal runs, and not the Hive
+// this app opens (its own uninstall line takes that one, with the app). The answer names the kept folder.
+let removeUser = null;
+let lastKept = null;   // the folder the last removal kept things in: the only one Open folder opens
+ipcMain.on('open-kept', e => {
+  if (!fromSetup(e) || !lastKept) return;
+  if (process.env.HIVE_APP_TEST === '1') return log('open kept ' + path.basename(lastKept));
+  shell.openPath(lastKept);
+});
+ipcMain.handle('local-remove', async (e, user, typed) => {
+  const W = fromSetup(e);
+  if (!W) return { ok: false, why: '' };
+  user = String(user || '').trim();
+  if (String(typed || '').trim() !== user) return { ok: false, why: 'Type ' + user + ' to remove it.' };
+  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
+  if (powerUser || removeUser) return { ok: false, why: 'Wait for ' + (powerUser || removeUser) + ' first.' };
+  const r = await localHives();
+  if (!r.ok) return r;
+  const h = r.hives.find(x => x.user === user);
+  if (!h) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+  if (h.here) return { ok: false, why: user + ' is the Hive this app opens; its uninstall takes the app too, so it is not removed from here.' };
+  removeUser = user;
+  try {
+    const say = t => sendTo(W, 'job-log', user, lib.redact(lib.plain(t)));
+    const x = await run(lib.removeCommand(process.platform, process.env, user), say, 600000);
+    child = null;
+    const res = lib.removeResult(x.code, x.text);
+    if (res.ok && res.kept) lastKept = res.kept;
+    log('remove ' + user + ' exit ' + x.code + ': ' + lib.redact(lib.plain(x.text)).slice(-600));
+    return res;
+  } finally { removeUser = null; }
 });
 // Whether something takes connections on this computer's port p.
 function portOpen(p) {

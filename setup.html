@@ -132,7 +132,8 @@ function hivesBody(p) {
   const ul = document.createElement('ul'); ul.className = 'hives'; ul.id = 'local-hives'; ul.setAttribute('aria-live', 'polite');
   const row = t => { const li = document.createElement('li'); li.textContent = t; return li; };
   ul.append(row('Asking the Hive system…'));
-  d.append(h, ul);
+  const sysMem = document.createElement('p'); sysMem.id = 'local-memory';   // step 8.5: the Hive system's memory (Mac VM, WSL)
+  d.append(h, ul, sysMem);
   const said = { running: 'Running', stopped: 'Stopped', installing: 'Installing', unknown: 'State not known' };
   // Step 8.2: New Hive and Repair run the installer for that Hive's user, one at a time; what it says shows below the list.
   const status = document.createElement('p'); status.id = 'job-status'; status.setAttribute('role', 'status');
@@ -159,21 +160,30 @@ function hivesBody(p) {
   f.onsubmit = e => { e.preventDefault(); job('new', i.value.trim()); };
   d.append(f, status, out);
   const fill = () => hive.localHives().catch(() => null).then(r => {
-    ul.replaceChildren();
+    ul.replaceChildren(); sysMem.textContent = '';
+    if (r && r.ok && r.system) sysMem.textContent = (r.mac ? "The Hive VM's memory: " : "The Hive system's memory: ") + r.system.used + ' of ' + r.system.total + ' in use' + (r.mac ? ', shared by its Hives.' : '.');
     if (!r || !r.ok) return ul.append(row((r && r.why) || "Couldn't list them."));
     if (!r.hives.length) return ul.append(row('No Hive on this computer yet.'));
     for (const x of r.hives) {
       const li = document.createElement('li'), who = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span'), f = document.createElement('span');
       li.id = 'local-' + x.user; who.className = 'who';
       b.textContent = x.user + (x.here ? ' (this one)' : '');
-      sp.textContent = [said[x.state] || said.unknown, x.version, x.port ? 'port ' + x.port : ''].filter(Boolean).join(' · ');
+      sp.textContent = [said[x.state] || said.unknown, x.version, x.port ? 'port ' + x.port : '', x.mem ? x.mem + ' memory' : ''].filter(Boolean).join(' · ');
       f.className = 'path'; f.id = 'files-' + x.user;
       f.textContent = x.files ? x.files : r.mac ? "Its files are inside the Hive's VM: open it and use its Files page." : '';
       who.append(b, sp, f); li.append(who);
       if (x.files) {
         const c = document.createElement('button'); c.id = 'copy-files-' + x.user; c.textContent = 'Copy path'; c.setAttribute('aria-label', 'Copy where ' + x.user + "'s files are");
         c.onclick = () => { hive.copyText(x.files); c.textContent = 'Copied'; };
-        li.append(c);
+        // Step 8.5: Open folder (on Windows a read-only copy of its projects, since its own folder would open as root).
+        const of = document.createElement('button'); of.id = 'open-folder-' + x.user; of.textContent = 'Open folder'; of.setAttribute('aria-label', 'Open ' + x.user + "'s folder");
+        of.onclick = async () => {
+          err.textContent = ''; out.textContent = ''; of.disabled = true; status.textContent = p.platform === 'win32' ? 'Copying ' + x.user + "'s projects…" : '';
+          const q = await hive.openFolder(x.user).catch(() => null);
+          of.disabled = false;
+          status.textContent = !q || !q.ok ? (q && q.why) || "Couldn't open it." : q.copy ? 'Opened a read-only copy of ' + x.user + "'s projects. Changes go through the Hive itself." : '';
+        };
+        li.append(c, of);
       }
       const rp = document.createElement('button'); rp.id = 'repair-' + x.user; rp.textContent = 'Repair'; rp.setAttribute('aria-label', 'Repair ' + x.user + ' (run its installer again)');
       rp.onclick = () => job('repair', x.user);
@@ -189,6 +199,32 @@ function hivesBody(p) {
           fill();
         };
         li.append(pw);
+      }
+      // Step 8.4: Remove one Hive (not this app's own): the person types its name; its projects, notes and board are kept.
+      if (!x.here && x.state !== 'installing') {
+        const rm = document.createElement('button'); rm.id = 'remove-local-' + x.user; rm.textContent = 'Remove…'; rm.setAttribute('aria-label', 'Remove ' + x.user + ' from this computer');
+        rm.onclick = () => {
+          if (document.getElementById('remove-form-' + x.user)) return;
+          const rf = document.createElement('form'); rf.className = 'connect'; rf.id = 'remove-form-' + x.user;
+          const rl = document.createElement('label'); rl.htmlFor = 'remove-name-' + x.user;
+          rl.textContent = 'This deletes ' + x.user + ', its sign-in and its agents. Its projects, notes and board are kept in a folder in your home. Type ' + x.user + ' to go ahead.';
+          const ri = document.createElement('input'); ri.id = 'remove-name-' + x.user; ri.type = 'text'; ri.autocomplete = 'off'; ri.spellcheck = false; ri.setAttribute('autocapitalize', 'off');
+          const rg = document.createElement('button'); rg.id = 'remove-go-' + x.user; rg.type = 'submit'; rg.textContent = 'Remove ' + x.user;
+          const rc = document.createElement('button'); rc.type = 'button'; rc.textContent = 'Cancel'; rc.onclick = () => rf.remove();
+          rf.onsubmit = async ev => {
+            ev.preventDefault();
+            if (ri.value.trim() !== x.user) { status.textContent = 'Type ' + x.user + ' exactly to remove it.'; return; }
+            err.textContent = ''; out.textContent = ''; status.textContent = 'Removing ' + x.user + '…'; rg.disabled = true;
+            const q = await hive.localRemove(x.user, ri.value.trim()).catch(() => null);
+            rg.disabled = false;
+            if (!q || !q.ok) { status.textContent = (q && q.why) || "Couldn't remove it."; return; }
+            status.textContent = x.user + ' is removed.' + (q.kept ? ' Its projects, notes and board are in ' + q.kept + '. ' : '');
+            if (q.kept) { const ok = document.createElement('button'); ok.id = 'open-kept'; ok.className = 'link'; ok.textContent = 'Open folder'; ok.onclick = () => hive.openKept(); status.append(ok); }
+            fill();
+          };
+          rf.append(rl, ri, rg, rc); li.append(rf); ri.focus();
+        };
+        li.append(rm);
       }
       ul.append(li);
     }

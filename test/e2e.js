@@ -122,6 +122,15 @@ echo "The Hive is installed. Open this address: http://localhost:${port}/login#S
 [ -z "$HIVE_APP_KEY" ] || printf '%s' "$HIVE_APP_KEY" > '${pinsFile}'
 echo "Hive id: ${HIVE}"
 `);
+  } else if (req.url === '/uninstall.sh' || req.url === '/uninstall-mac.sh' || req.url === '/uninstall.ps1') {
+    // Step 8.4: stands in for the uninstaller given HIVE_USER, HIVE_KEEP and HIVE_CONFIRM (root's, through pkexec, on Linux).
+    // rmstub.js keeps that Hive's home (homes/USER) in the asker's home, then drops it from the lists; failRemove: it can't keep.
+    const run = `'${process.execPath}' '${path.join(home, 'rmstub.js')}' '${home}'`;
+    if (req.url.endsWith('.ps1')) return res.end(`& ${run} $env:HIVE_USER ${failRemove ? 1 : 0}\nexit $LASTEXITCODE\n`);
+    res.end(`#!/bin/sh
+[ "$HIVE_MAC_TEST" = 1 ] || [ "${'$'}{PKEXEC_UID:-}" = stand-in ] || [ "${'$'}{OS:-}" = Windows_NT ] || { echo "expected pkexec"; exit 2; }
+exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
+`);
   } else if (req.url.startsWith('/api/proof?n=')) {
     // The stand-in Hive holds the key, so it can make the mark. With `impostor` set it is some other program on the Hive's port.
     asked.push(req.url);
@@ -229,6 +238,8 @@ function simDevice() {
   const { publicKey, privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'P-256' }), j = publicKey.export({ format: 'jwk' });
   return { key: Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]).toString('base64url'), pkcs8: privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64') };
 }
+// A one-page PDF with nothing on it, for the PDF viewer.
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
 const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const remote = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/post') return remotePosts(req, res);
@@ -237,7 +248,16 @@ const remote = http.createServer((req, res) => {
   // Its logo (step 8b) is a picture only its signed-in pages can fetch, as a Hive's /api/brand/logo is.
   if (req.url === '/logo.png' && /(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.setHeader('content-type', 'image/png'); return res.end(Buffer.from(LOGO, 'base64')); }
   const page = `<title>Other Hive</title><link rel="icon" href="/logo.png"><h1 id="app">The other Hive</h1><p id="remote">remote</p><button id="pop" onclick="window.open('/', 'signin', 'popup,width=500,height=600')">pop</button>`
-    + `<a id="same" href="/" target="_blank">same</a><a id="other" href="http://127.0.0.1:${port}/thread">other</a><a id="far" href="https://example.com/">far</a>`;
+    + `<a id="same" href="/" target="_blank">same</a><a id="other" href="http://127.0.0.1:${port}/thread">other</a><a id="far" href="https://example.com/">far</a>`
+    // The dash's own link shapes (k3280): a thread link is a #thread/ hash; a post's links and a file's "Open in new tab" are
+    // target=_blank rel="noopener noreferrer"; the feedback form opens a blank tab and then points it at GitHub.
+    + `<a id="hash" href="#thread/abc">thread</a><a id="fartab" href="https://example.org/" target="_blank" rel="noopener noreferrer">post link</a>`
+    + `<a id="mail" href="mailto:someone@example.com" target="_blank" rel="noopener noreferrer">mail</a>`
+    + `<button id="blank" onclick="const t = window.open('about:blank', '_blank'); if (t) { t.opener = null; t.location = 'https://example.net/'; } else location.assign('https://example.net/')">issue</button>`
+    + `<a id="pdf" href="/doc.pdf?view=1" target="_blank" rel="noopener noreferrer">pdf</a><a id="zip" href="/files/abc/a.zip" target="_blank" rel="noopener">zip</a>`;
+  const signedIn = /(^|;\s*)hive=remote/.test(req.headers.cookie || '');
+  if (signedIn && req.url === '/doc.pdf?view=1') { res.setHeader('content-type', 'application/pdf'); res.setHeader('content-disposition', 'inline; filename="doc.pdf"'); return res.end(PDF); }
+  if (signedIn && req.url === '/files/abc/a.zip') { res.setHeader('content-type', 'application/zip'); res.setHeader('content-disposition', 'attachment; filename="a.zip"'); return res.end('PK zip'); }
   res.setHeader('content-type', 'text/html');
   if (req.url.startsWith('/login')) { rseen.push(req.url); res.setHeader('set-cookie', 'hive=remote; Path=/; HttpOnly; Max-Age=86400'); return res.end(page); }
   if (/(^|;\s*)hive=remote/.test(req.headers.cookie || '')) return res.end(page);
@@ -245,13 +265,13 @@ const remote = http.createServer((req, res) => {
 });
 // A wait for the installer to run: a cold runner under emulation (HIVE_TEST_SLOW=1, Windows on ARM) starts PowerShell slowly, each time.
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
-let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, slowInstall = false, siteOverride = '';
+let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
 const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -273,6 +293,11 @@ function buildWsl() {
   fs.writeFileSync(path.join(wslDir, 'wsl.cs'), `using System; using System.Diagnostics; using System.IO;
 class P { static int Main(string[] a) {
   if (string.Join(" ", a).Contains("sleep")) { System.Threading.Thread.Sleep(60000); return 0; }
+  int u8 = Array.IndexOf(a, "-u");
+  if (string.Join(" ", a).Contains("find projects") && u8 >= 0) {   // step 8.5: the copy of a Hive's projects, as tar on stdout, from its stand-in home
+    var t = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32", "tar.exe"), "-cf - projects") { UseShellExecute = false, WorkingDirectory = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "homes", a[u8 + 1]) };
+    File.AppendAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "folder"), string.Join(" ", a).Substring(0, 40) + "\n");
+    var tp = Process.Start(t); tp.WaitForExit(); return tp.ExitCode; }
   if (string.Join(" ", a).Contains("/usr/local/sbin/h2-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
   string j = string.Join(" ", a); var pm = System.Text.RegularExpressions.Regex.Match(j, "/usr/local/sbin/h2-admin (stop|start) ([a-z][a-z0-9-]*)$");
   if (pm.Success) { string f = Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"), u = pm.Groups[2].Value;
@@ -295,11 +320,26 @@ let deadPort = 0;
 const pkDir = path.join(home, 'pkbin');
 async function standInAdmin() {
   const s = require('net').createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); deadPort = s.address().port; await new Promise(r => s.close(r));
-  fs.writeFileSync(path.join(home, 'admin.json'), JSON.stringify({ v: 1, hives: [
-    { user: 'hive', home: '/home/hive', port, version: 'v2.5.1', state: 'running', update: { tag: 'v2.5.1' } },
-    { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', update: { tag: 'v2.5.0' } }] }) + '\n');
+  fs.writeFileSync(path.join(home, 'admin.json'), JSON.stringify({ v: 1, system: { total: 2062999552, available: 1233559552 }, hives: [
+    { user: 'hive', home: '/home/hive', port, version: 'v2.5.1', state: 'running', mem: 512000000, update: { tag: 'v2.5.1' } },
+    { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', mem: 327155712, update: { tag: 'v2.5.0' } }] }) + '\n');
+  // Step 8.5, Linux: hive-work's user slice in a stand-in cgroup tree (uid 1002, as the passwd stand-in says).
+  fs.mkdirSync(path.join(home, 'cgroup', 'user.slice', 'user-1002.slice'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'cgroup', 'user.slice', 'user-1002.slice', 'memory.current'), '327155712\n');
   fs.writeFileSync(path.join(home, 'passwd'), 'root:x:0:0:root:/root:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\n');
   fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\n`);
+  fs.writeFileSync(path.join(home, 'rmstub.js'), `const fs = require('fs'), path = require('path'), [home, u, fail] = process.argv.slice(2), e = process.env;
+if (e.HIVE_USER !== u || e.HIVE_CONFIRM !== u || e.HIVE_KEEP !== 'projects,notes,board') { console.log('hive: not confirmed for ' + u); process.exit(2); }
+console.log('Keeping the projects, notes and board of ' + u);
+if (fail === '1') { console.log("hive: couldn't copy " + u + "'s projects (stand-in failure), so nothing was removed"); process.exit(1); }
+const k = path.join(home, 'hive-kept-' + u); fs.cpSync(path.join(home, 'homes', u), k, { recursive: true }); fs.rmSync(path.join(home, 'homes', u), { recursive: true });
+const a = path.join(home, 'admin.json'), j = JSON.parse(fs.readFileSync(a, 'utf8')); j.hives = j.hives.filter(h => h.user !== u); fs.writeFileSync(a, JSON.stringify(j) + '\\n');
+for (const f of ['ports', 'passwd']) { const p = path.join(home, f); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').split('\\n').filter(l => !l.startsWith(u + ' ') && !l.startsWith(u + ':')).join('\\n')); }
+fs.appendFileSync(path.join(home, 'removed'), u + '\\n');
+console.log('Removed ' + u + '.'); console.log('Kept in ' + k + ': projects, notes and board.');
+`);
+  fs.mkdirSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden', 'goals.md'), '# Garden\n');
   if (!win && !mac) {   // Linux: a stand-in pkexec first on PATH, which notes what it was asked and runs it as the test's user
     fs.mkdirSync(pkDir, { recursive: true });
     // Step 8.3: root's h2-admin stop|start USER: start has something answer on that Hive's port (as its web app would), stop ends it.
@@ -767,6 +807,50 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await until(async () => (logText().match(/external example\.com/g) || []).length > before, 'the link outside went to the browser');
   assert.ok(rp.url().startsWith(rorigin + '/'), 'and the page stayed');
   console.log('ok link outside browser');
+  // The links the dash itself draws (k3280), each where it should go.
+  const wins0 = (await showing(app)).length, dlDir = path.join(home, 'Downloads');
+  const externals = host => (logText().match(new RegExp('external ' + host.replace('.', '\\.'), 'g')) || []).length;
+  // A thread link moves the page in place: no new window, nothing sent to the browser.
+  await rp.evaluate(() => document.getElementById('hash').click());
+  await until(async () => rp.url().endsWith('#thread/abc'), 'the thread link moved the page');
+  assert.strictEqual((await showing(app)).length, wins0, 'no window for a thread link');
+  // A post's outside link (a new tab, no opener, no referrer) and an email address go out: the browser, the mail app.
+  for (const [id, host] of [['fartab', 'example.org'], ['mail', 'mailto']]) {
+    const n = externals(host);
+    await rp.evaluate(id => document.getElementById(id).click(), id);
+    await until(async () => externals(host) > n, id + ' went out');
+  }
+  // The feedback form's GitHub link: no blank window; the page goes there itself, which the app sends to the browser.
+  const nNet = externals('example.net');
+  await rp.evaluate(() => document.getElementById('blank').click());
+  await until(async () => externals('example.net') > nNet, 'the blank tab\'s link went to the browser');
+  assert.ok(rp.url().startsWith(rorigin + '/'), 'the page stayed');
+  assert.strictEqual((await showing(app)).length, wins0, 'and no blank window');
+  // Ctrl+click (Cmd on a Mac) on a thread link: a new window of the app at that thread.
+  // (a real click, sent to the view: page.click would wait on the navigation the app stopped above)
+  const hashAt = await rp.evaluate(() => { const r = document.getElementById('hash').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });
+  await app.evaluate(({ webContents }, { url, at, mod }) => {
+    const wc = webContents.getAllWebContents().find(w => w.getURL() === url);
+    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: at.x, y: at.y, button: 'left', clickCount: 1, modifiers: [mod] });
+  }, { url: rorigin + '/#thread/abc', at: hashAt, mod: mac ? 'meta' : 'control' });
+  await until(async () => (await showing(app)).filter(u => u === rorigin + '/#thread/abc').length === 2, 'the thread in a new window');
+  // A PDF's "Open in new tab": a window of the app shows it, not a download.
+  await rp.evaluate(() => document.getElementById('pdf').click());
+  await until(async () => (await showing(app)).includes(rorigin + '/doc.pdf?view=1'), 'the PDF in a window');
+  await new Promise(r => setTimeout(r, 1500));
+  assert.ok(!fs.existsSync(path.join(dlDir, 'doc.pdf')) && !/download doc\.pdf/.test(logText()), 'the PDF was shown, not saved');
+  const pdfShot = await app.evaluate(async ({ webContents }, url) => {   // a picture of it, to see the viewer drew the page
+    const wc = webContents.getAllWebContents().find(w => w.getURL() === url);
+    return (await wc.capturePage()).toPNG().toString('base64');
+  }, rorigin + '/doc.pdf?view=1');
+  fs.writeFileSync(path.join(shots, '11d-pdf-new-tab.png'), Buffer.from(pdfShot, 'base64'));
+  // A file that downloads, opened in a new tab: saved to Downloads, and no empty window is left for it.
+  const nWins = (await showing(app)).length;
+  await rp.evaluate(() => document.getElementById('zip').click());
+  await until(async () => fs.existsSync(path.join(dlDir, 'a.zip')), 'the file saved');
+  await until(async () => (await showing(app)).length === nWins, 'no empty window left for the download');
+  assert.ok(rp.url().startsWith(rorigin + '/'), 'the page stayed');
+  console.log('ok dash link shapes');
   await app.evaluate(({ BrowserWindow }, ids0) => BrowserWindow.getAllWindows().filter(w => !ids0.includes(w.id)).forEach(w => w.close()), ids0);
   await until(async () => (await showing(app)).length === 1, 'back to one window');
   // Hives > New Window (Ctrl+Shift+N; the Mac's menu): a second window on the same Hive, a little down from the first.
@@ -837,6 +921,41 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
       assert.ok(/Files page/.test(shown) && !(await page.locator('#copy-files-hive-work').count()), 'the Mac has no path: the Files page: ' + shown);
     }
     console.log('ok files path');
+    // Step 8.5: each Hive's memory use on its row, and on the Mac and Windows the Hive system's own against its total.
+    assert.ok(work.includes('327 MB memory'), "hive-work's memory use: " + work);
+    const sysMem = await page.locator('#local-memory').textContent();
+    if (win || mac) {
+      assert.ok(mine.includes('512 MB memory'), 'this Hive too: ' + mine);
+      assert.strictEqual(sysMem, (mac ? "The Hive VM's memory: 829 MB of 2.1 GB in use, shared by its Hives." : "The Hive system's memory: 829 MB of 2.1 GB in use."), 'the system');
+    } else assert.ok(!mine.includes('memory') && sysMem === '', "Linux: this account's Hive shares the person's own slice, and the computer is the person's: no figures: " + mine + sysMem);
+    console.log('ok memory use');
+    // Open folder: Linux opens a home this account can read and says why not otherwise; Windows opens a read-only copy of the
+    // Hive's projects, made as that Hive's user (Explorer would act as root in the Hive system); the Mac has its Files page.
+    const logged = re => fs.existsSync(path.join(userData, 'app.log')) && re.test(fs.readFileSync(path.join(userData, 'app.log'), 'utf8'));
+    if (mac) assert.strictEqual(await page.locator('[id^=open-folder-]').count(), 0, 'the Mac has no folder to open');
+    else if (win) {
+      const copy = path.join(process.env.LOCALAPPDATA, 'Hive', 'folders', 'hive-work');
+      await page.click('#open-folder-hive-work');
+      await page.waitForFunction(() => /read-only copy of hive-work's projects/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+      const g = path.join(copy, 'projects', 'garden', 'goals.md');
+      assert.strictEqual(fs.readFileSync(g, 'utf8'), '# Garden\n', 'its projects are copied');
+      assert.ok(!(fs.statSync(g).mode & 0o200), 'read-only');
+      assert.ok(/-u hive-work --exec sh -c/.test(fs.readFileSync(path.join(home, 'folder'), 'utf8')), "as that Hive's user");
+      assert.ok(logged(/open folder hive-work projects/), 'the copy opens');
+      await page.click('#open-folder-hive-work');   // again: the old read-only copy gives way to a fresh one
+      await page.waitForFunction(() => document.getElementById('job-status').textContent === 'Copying hive-work\'s projects…', null, { timeout: WAIT }).catch(() => { });
+      await page.waitForFunction(() => /read-only copy/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+      assert.strictEqual(fs.readFileSync(path.join(home, 'folder'), 'utf8').trim().split('\n').length, 2, 'copied again');
+      require('child_process').spawnSync('attrib', ['-R', path.join(copy, '*'), '/S', '/D']); fs.rmSync(path.join(process.env.LOCALAPPDATA, 'Hive', 'folders'), { recursive: true, force: true });
+    } else {
+      await page.click('#open-folder-' + me);
+      for (let i = 0; !logged(new RegExp('open folder ' + me + ' hive')); i++) { assert.ok(i < 50, 'Open folder opens this account\'s ~/hive'); await new Promise(r => setTimeout(r, 100)); }
+      await page.click('#open-folder-hive-work');
+      await page.waitForFunction(() => /can't open it\. Open hive-work and use its Files page/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+      assert.ok(!logged(/open folder hive-work/), "a home this account can't read isn't opened");
+    }
+    await page.screenshot({ path: path.join(shots, '12b-open-folder.png') });
+    console.log('ok open folder');
     // Step 8.2: New Hive takes a free name and runs the installer with HIVE_USER (as root through pkexec on Linux); Repair
     // runs it for that Hive's user only. Windows' and Linux's installers show their warning first and want a yes.
     const jobs = () => { try { return fs.readFileSync(path.join(home, 'jobs'), 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
@@ -892,6 +1011,37 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
       assert.strictEqual(await page.locator('#stop-' + me).count() + await page.locator('#start-' + me).count(), 0, "the Hive in this account isn't root's to stop");
     }
     console.log('ok stop start');
+    // Step 8.4: Remove one Hive, keeping its projects: the person types its name; the uninstaller gets HIVE_USER, HIVE_KEEP and
+    // HIVE_CONFIRM (as root through pkexec on Linux). When it can't keep them, nothing is removed and the reason shows.
+    const removed = () => { try { return fs.readFileSync(path.join(home, 'removed'), 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
+    assert.strictEqual(await page.locator('#remove-local-' + me).count(), 0, "the Hive this app opens isn't removed from here");
+    failRemove = true;
+    await page.click('#remove-local-hive-work');
+    await page.fill('#remove-name-hive-work', 'hive-wor'); await page.click('#remove-go-hive-work');
+    await page.waitForFunction(() => /Type hive-work exactly/.test(document.getElementById('job-status').textContent));
+    await page.fill('#remove-name-hive-work', 'hive-work'); await page.click('#remove-go-hive-work');
+    await page.waitForFunction(() => /nothing was removed/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    assert.ok((await rowText('hive-work')).includes('hive-work'), 'its row stays');
+    assert.ok(fs.existsSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden', 'goals.md')) && !fs.existsSync(path.join(home, 'hive-kept-hive-work')), 'its files stay where they were');
+    assert.deepStrictEqual(removed(), [], 'nothing removed');
+    console.log('ok remove fails safe');
+    failRemove = false;
+    await page.click('#remove-go-hive-work');
+    await page.waitForFunction(() => /hive-work is removed/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    await page.waitForSelector('#local-hive-work', { state: 'detached', timeout: WAIT });
+    assert.strictEqual(fs.readFileSync(path.join(home, 'hive-kept-hive-work', 'projects', 'garden', 'goals.md'), 'utf8'), '# Garden\n', 'its projects are kept');
+    assert.ok((await status()).includes(path.join(home, 'hive-kept-hive-work')), 'it says where: ' + await status());
+    await page.click('#open-kept');
+    for (let i = 0; !/open kept hive-kept-hive-work/.test(fs.readFileSync(path.join(userData, 'app.log'), 'utf8')); i++) { assert.ok(i < 50, 'Open folder opens it'); await new Promise(r => setTimeout(r, 100)); }
+    if (!win && !mac) {
+      const l = pk().at(-1);
+      assert.ok(l.startsWith('pkexec /usr/bin/env ') && l.includes('HIVE_USER=hive-work') && l.includes('HIVE_CONFIRM=hive-work') && l.includes('HIVE_KEEP=projects,notes,board') && l.includes('uninstall.sh'), 'as root through pkexec: ' + l);
+    }
+    await page.screenshot({ path: path.join(shots, '15-remove-one.png') });
+    console.log('ok remove keeps projects');
+    assert.deepStrictEqual(removed(), ['hive-work'], 'only hive-work');
+    assert.ok((await rowText(me)).includes('(this one)') && (await rowText('hive-new')).includes('hive-new'), 'the others stay listed');
+    console.log('ok remove one leaves other');
   }
   await page.screenshot({ path: path.join(shots, '10-hives.png') });
   await page.click('#remove-' + rid);

@@ -118,6 +118,20 @@ t('install results', () => {
   assert.strictEqual(lib.installResult(0, 'Step 3\nCould not download the system.', 'win32'), 'failed');
   assert.strictEqual(lib.installResult(0, 'The Hive is installed. This address is the key', 'win32'), 'done');
 });
+t('remove one Hive (step 8.4)', () => {
+  const l = lib.removeCommand('linux', {}, 'hive-work');
+  assert.strictEqual(l.file, 'pkexec'); assert.strictEqual(l.args[0], '/usr/bin/env');
+  for (const v of ['HIVE_USER=hive-work', 'HIVE_CONFIRM=hive-work', 'HIVE_KEEP=projects,notes,board', 'HIVE_FROM_APP=1']) assert.ok(l.args.includes(v), v);
+  assert.ok(l.args.at(-1).includes('/uninstall.sh'));
+  const m = lib.removeCommand('darwin', {}, 'hive-work'); assert.ok(m.args[1].includes('/uninstall-mac.sh')); assert.strictEqual(m.env.HIVE_CONFIRM, 'hive-work');
+  const w = lib.removeCommand('win32', { windir: 'C:\\Windows' }, 'hive-work'); assert.ok(w.file.endsWith('powershell.exe')); assert.ok(w.args.at(-1).includes('/uninstall.ps1 }')); assert.strictEqual(w.env.HIVE_KEEP, lib.KEEP_ALL);
+  for (const bad of ['', 'Hive', 'a b', '-x', 'a;rm']) assert.throws(() => lib.removeCommand('linux', {}, bad), /bad Hive user/);
+  assert.deepStrictEqual(lib.removeResult(0, 'Keeping\nRemoved hive-work.\nKept in /home/me/hive-kept-2026-11-30: projects, notes and board.\n'), { ok: true, kept: '/home/me/hive-kept-2026-11-30' });
+  assert.deepStrictEqual(lib.removeResult(0, 'Removed hive-work.\r\nKept in C:\\Users\\me\\hive-kept: projects.\r\n'), { ok: true, kept: 'C:\\Users\\me\\hive-kept' });
+  assert.strictEqual(lib.removeResult(0, 'HIVE_CONFIRM names x, not hive-work. Nothing changed.').ok, false, "Windows ends 0: no Removed line, not removed");
+  assert.deepStrictEqual(lib.removeResult(126, ''), { ok: false, why: 'Nothing changed: the admin prompt was closed.' });
+  assert.deepStrictEqual(lib.removeResult(1, 'Keeping\nhive: could not copy, so nothing was removed\n'), { ok: false, why: 'could not copy, so nothing was removed' });
+});
 t('addresses', () => {
   assert.strictEqual(lib.localUrl('warning\r\nhttp://localhost:8077/login#abc\r\n'), 'http://localhost:8077/login#abc');
   assert.strictEqual(lib.localUrl('https://evil.example/\n'), null);
@@ -469,6 +483,34 @@ t('right-click menu: link, box, selection', () => {
   assert.strictEqual(powerWhy('start', 'hive-work', 1, "h2-admin: couldn't start hive-work"), "Couldn't start hive-work.");
   assert.strictEqual(filesPath('win32', { home: 'home/x' }), null);
   console.log('ok local hives list');
+}
+{
+  // Step 8.5: memory use per Hive (root's list on the Mac and Windows, the cgroup tree on Linux) and the system's, in words.
+  const { parseAdminList, linuxHives, memText, cgroupMem } = require('../lib');
+  const r = parseAdminList(JSON.stringify({ v: 1, system: { total: 2062999552, available: 1233559552 }, hives: [{ user: 'hive', home: '/home/hive', mem: 327155712 }, { user: 'hive-old', home: '/home/hive-old', mem: -5 }, { user: 'hive-x', home: '/home/hive-x' }] }));
+  assert.deepStrictEqual([r.hives.map(h => h.mem), r.system], [[327155712, null, null], { total: 2062999552, available: 1233559552 }]);
+  assert.strictEqual(parseAdminList(JSON.stringify({ v: 1, hives: [], system: { total: 5, available: 9 } })).system, null, 'more available than there is: not shown');
+  assert.strictEqual(parseAdminList('{"v":1,"hives":[]}').system, null, 'an older h2-admin has no system: none, and its list still reads');
+  assert.deepStrictEqual([memText(327155712), memText(1433559552), memText(2e9), memText(12), memText(null), memText(-1)], ['327 MB', '1.4 GB', '2 GB', '1 MB', '', '']);
+  const L = linuxHives('hive-work 8078\n', 'hive-work:x:1002:1002::/home/hive-work:/bin/bash\n', { user: 'ann', home: '/home/ann/hive', port: 8090 });
+  assert.deepStrictEqual(L.hives.map(h => [h.user, h.uid]), [['ann', undefined], ['hive-work', 1002]], 'the uid from passwd, for its slice; none for the Hive in this account');
+  const files = { '/cg/user.slice/user-1002.slice/memory.current': '327155712\n', '/cg/user.slice/user-7.slice/memory.current': 'max\n' };
+  const read = f => files[f] || '';
+  assert.deepStrictEqual([cgroupMem('/cg', 1002, read), cgroupMem('/cg', 7, read), cgroupMem('/cg', 9, read), cgroupMem('/cg', undefined, read)], [327155712, null, null, null]);
+  console.log('ok memory figures');
+  if (process.platform !== 'win32') {   // the copy Windows' Open folder makes: files and folders of projects, no links, no node_modules, .git or .env
+    const { FOLDER_SCRIPT } = require('../lib'), cp = require('child_process'), os = require('os'), fs = require('fs'), path = require('path');
+    const h = fs.mkdtempSync(path.join(os.tmpdir(), 'folder-'));
+    for (const d of ['projects/garden/node_modules/x', 'projects/garden/.git', 'projects/garden/docs']) fs.mkdirSync(path.join(h, d), { recursive: true });
+    for (const f of ['projects/garden/goals.md', 'projects/garden/docs/a b.md', 'projects/garden/.env', 'projects/garden/.env.local', 'projects/garden/node_modules/x/i.js', 'projects/garden/.git/HEAD', '.secret']) fs.writeFileSync(path.join(h, f), 'x');
+    fs.symlinkSync(path.join(h, '.secret'), path.join(h, 'projects/garden/link'));
+    const tar = cp.spawnSync('sh', ['-c', FOLDER_SCRIPT, 'sh', h]).stdout;
+    const names = cp.spawnSync('tar', ['-tf', '-'], { input: tar, encoding: 'utf8' }).stdout.trim().split('\n').map(n => n.replace(/\/$/, '')).sort();
+    assert.deepStrictEqual(names, ['projects', 'projects/garden', 'projects/garden/docs', 'projects/garden/docs/a b.md', 'projects/garden/goals.md']);
+    assert.strictEqual(cp.spawnSync('sh', ['-c', FOLDER_SCRIPT, 'sh', path.join(h, 'projects', 'garden')]).status !== 0, true, 'no projects folder: it fails, writing nothing');
+    fs.rmSync(h, { recursive: true });
+    console.log('ok folder copy leaves out links and secrets');
+  }
 }
 {
   // Step 8b: a Hive's own icon on its rail tile; its built-in mark, or anything that isn't a picture from that Hive, leaves the letter.
