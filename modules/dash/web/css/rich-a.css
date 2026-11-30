@@ -61,13 +61,12 @@ html[data-look=a] .rc-art .rc-paramsn{border-top:0}
 html[data-look=a] .rc-fig-note,html[data-look=a] .rc-failnote{color:var(--ink-3);font-size:var(--fs-meta)}
 html[data-look=a] .rc-fig-why{display:none}  /* the parser's words stay in the note's tooltip */
 
-/* ---- messages: no letter square beside a reply (the name over it says who), the time only on hover ---- */
+/* ---- messages: no letter square beside a reply (the name over it says who); the time beside the name always shows, readable (the person,
+   112918544e9c: it was almost invisible) ---- */
 html[data-look=a] .msg:not([data-who=me]):has(>.msg-c){grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .msg:not([data-who=me]):has(>.msg-c)>.av{display:none}
 html[data-look=a] .msg.msg-stopped:not(.msg-stopped-said):has(>.msg-c){padding-left:var(--s2,8px)}
-@media (hover:hover){
-  html[data-look=a] .msg:not(:hover,:focus-within) .msg-h .msg-time{opacity:0}
-}
+html[data-look=a] .msg>.msg-c>.msg-h .msg-time{opacity:1;color:var(--ink-2)}
 
 /* ---- a timing diagram (js/rich/wave.js): its skin draws dark ink on white. The white goes, so it sits on the page; in dark the drawing is
    turned light (inverted, with the hues turned back) since its ink and names can't be read on the dark page otherwise ---- */

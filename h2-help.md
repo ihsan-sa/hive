@@ -116,7 +116,7 @@ hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the
 
 ## hive approve
 
-hive approve ask --thread T [--major] --why "..." | status ID: ask the person for a yes no warden can give; the dashboard shows an Approve/Deny card (--major also asks for a typed x)
+hive approve ask --thread T [--major] --why "..." | status ID: ask the person for a yes no warden can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)
 
 ## hive sandbox
 

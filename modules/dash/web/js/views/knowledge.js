@@ -123,7 +123,7 @@ function codeBody(text, line) {
     h("pre", { class: "kb-gutter", "aria-hidden": "true" }, Array.from({ length: Math.max(n, 1) }, (_, i) => i + 1).join("\n")),
     h("pre", { class: "kb-src" }, text));
 }
-const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: true }), from);
+const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: true, dated: true }), from);
 // A file's ways to show, as in the side panel (ui/preview.js header): a note as pages (paged.js), as flowing text, as its source,
 // and in the editor (preview/edit.js) when the server says it may be edited; a text file as itself, and editable the same way.
 const viewsOf = d => d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable ? [["edit", "Edit"]] : [])]

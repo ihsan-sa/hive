@@ -5,8 +5,9 @@
 import { clock, LOC } from "./format.js";
 
 const DAY = 864e5;
-// [date T| ]HH:MM[:SS][–HH:MM](Z| UTC| GMT). A range shares the one zone mark at its end.
-const RE = /\b(?:(\d{4})-(\d{2})-(\d{2})[T ])?([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s?[–-]\s?([01]?\d|2[0-3]):([0-5]\d))?(?:Z(?![\w])|\s?(?:UTC|GMT)\b)(?![+-]\d)/g;
+// [[YYYY-]MM-DD T| ]HH:MM[:SS][–HH:MM](Z| UTC| GMT). A range shares the one zone mark at its end. Not after a letter, digit, dot,
+// dash or a clock's colon, so ids, versions ("v1.2:30Z") and longer clocks stay as written; "after:18:00Z" still reads.
+const RE = /(?<![\w.\-]|\d:)(?:(?:(\d{4})-)?(\d{2})-(\d{2})[T ])?([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s?[–-]\s?([01]?\d|2[0-3]):([0-5]\d))?(?:Z(?![\w])|\s?(?:UTC|GMT)\b)(?![+-]\d)/g;
 
 const at = (base, h, m) => { const d = new Date(base); d.setUTCHours(+h, +m, 0, 0); return d.getTime(); };
 function nearest(ref, h, m) {
@@ -19,8 +20,8 @@ export function utcTimes(text, ref) {
   const out = []; let last = 0;
   for (const m of text.matchAll(RE)) {
     const [src, y, mo, d, h, mi, h2, mi2] = m;
-    const t = y ? Date.UTC(+y, +mo - 1, +d, +h, +mi) : nearest(ref, h, mi);
-    if (isNaN(t)) continue;
+    const t = mo ? Date.UTC(y ? +y : new Date(ref).getUTCFullYear(), +mo - 1, +d, +h, +mi) : nearest(ref, h, mi);
+    if (isNaN(t) || (mo && (+mo > 12 || +d > 31))) continue;
     let t2 = null;
     if (h2 != null) { t2 = at(t, h2, mi2); if (t2 < t) t2 += DAY; }
     if (m.index > last) out.push(text.slice(last, m.index));

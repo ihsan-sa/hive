@@ -1786,12 +1786,13 @@ class Hunt:
         self.recheck_stored()
 
     def carry_orgs(self, dirs):
-        """Organisations earlier cases of the same brief reached join this one's discovered list (spec `orgs_from`: their case folders or hunt.json files): those behind a verified row first, then those behind any other listed row, then what their discovery found. A search engine's answer drifts over hours, so a college an earlier run's answer named can be missing from this run's: four runs of the same code on fnwords158 got 12, 9, 8 and 11 verified, and 11 of the rows one run lacked were in none of its engine answers (Kaylor and Heiser: the discover answer named Boise State and Western Michigan in zr and zy, and neither in zza or zzb; 6z12zz). Each name goes through the load's own tests, and a name an earlier case left out (outside the spec's country) stays out. Returns the names added."""
+        """Organisations behind the rows earlier cases of the same brief listed join this one's discovered list (spec `orgs_from`: their case folders or hunt.json files), those behind a verified row first, each with the site an official row of it was read on, so it needs no search for its name. A search engine's answer drifts over hours, so a college an earlier run's answer named can be missing from this run's: four runs of the same code on fnwords158 got 12, 9, 8 and 11 verified, and 11 of the rows one run lacked were in none of its engine answers (Kaylor and Heiser: the discover answer named Boise State and Western Michigan in zr and zy, and neither in zza or zzb; 6z12zz). Each name goes through the load's own tests, and a name an earlier case left out (outside the spec's country) stays out. What the earlier discovery found and no row came of is not carried: zzc carried 189 such names, and their site searches and first angles took the pass, so no organisation got a second angle and 4 of the 16 colleges behind earlier verified rows got no query at all (6z12zzd). Returns the names added."""
+        self.first = {}
         if dirs is None: return []
         if isinstance(dirs, str): dirs = [dirs]
         if not isinstance(dirs, list) or not all(isinstance(x, str) and x.strip() for x in dirs): raise ValueError("spec orgs_from is a list of earlier case folders (or their hunt.json files) whose organisations this run also tries")
         known = {fold(o) for o in self.orgs}
-        added = []
+        added, sites, firsts = [], collections.defaultdict(collections.Counter), ([], [])
         for d in dirs:
             f = Path(d).expanduser()
             if f.is_dir(): f = f / "hunt.json"
@@ -1802,14 +1803,23 @@ class Hunt:
             for k, v in (old.get("full_names") or {}).items(): self.full_names.setdefault(k, v)
             leads = old.get("leads") or []
             if isinstance(leads, dict): leads = list(leads.values())
-            names = [r.get("organisation") for r in leads if r.get("check_status") == "verified"] + [r.get("organisation") for r in leads] + list(old.get("discovered") or [])
-            for o in names:
+            names = [r.get("organisation") for r in leads if r.get("check_status") == "verified"] + [r.get("organisation") for r in leads]
+            near = old.get("near") or []
+            if isinstance(near, dict): near = list(near.values())
+            for r in [*leads, *near]:  # the site an earlier official row was read on: the carried college's name search was most of the 142 site searches that held up zzc's first angles
+                o, u = r.get("organisation"), r.get("source_url")
+                if isinstance(o, str) and o and r.get("official_site") == "yes" and isinstance(u, str) and u: sites[o][own_site(o, people.domain_of(u))] += 1
+            for i, o in enumerate(names):
                 if not isinstance(o, str) or not o.strip() or o in self.left_out or (not_an_org(o) and not acronym_org(o)): continue
                 o = strip_programme(o)
+                firsts[i >= len(names) - len(leads)].append(fold(o))
                 if fold(o) in known: continue
                 known.add(fold(o)); added.append(o)
         self.discovered += added
         self.orgs += added
+        self.first = {k: n for n, k in enumerate(dict.fromkeys(firsts[0] + firsts[1]))}  # every college behind an earlier row, verified first, opens each round (run): appended after the spec's 91, zze's carried colleges got their first angle at the end of pass 1 or in pass 2 and their site and later angles never ran, 9 verified against zzd's 13 (6z12zze)
+        for o, c in sites.items():  # the case's own rows (seed_from_rows) and the spec's domains come first
+            if not (self.domains.get(o) or self.domains.get(people.org_core(o))): self.learned.setdefault(o, c.most_common(1)[0][0])
         if added: self.log(f"orgs_from: {len(added)} organisations from {len(dirs)} earlier case{'s' if len(dirs) != 1 else ''} join this one ({', '.join(added[:6])}{', ...' if len(added) > 6 else ''})")
         return added
 
@@ -4640,6 +4650,7 @@ class Hunt:
         upto = 1  # breadth first: every org's first angle and site search, then discovery, then the later angles. Depth first, a fresh case of 91 orgs spent its whole 1200 s pass on three angles each and never reached discovery, while the site searches found 12 of the 17 verified rows and the angles after the first found 3 of 324 searches (fnwords51)
         while len(self.leads) < self.target and time.monotonic() < self.deadline:
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
+            todo.sort(key=lambda o: self.first.get(fold(o), len(self.first)))  # orgs_from's colleges first, verified rows' first; the rest keep their order
             if todo:
                 with cf.ThreadPoolExecutor(max_workers=workers) as ex:
                     list(ex.map(lambda o: self.try_org(o, upto), todo))  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass

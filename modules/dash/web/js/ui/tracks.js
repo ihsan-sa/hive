@@ -6,12 +6,13 @@
 // Pure parts first (resultsOf, laneOf) so node can test them.
 import { h } from "../core/dom.js";
 import { S } from "../core/store.js";
-import { threadTitle } from "../core/model.js";
+import { threadTitle, labelCodes } from "../core/model.js";
 import { plural } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { when, exact } from "./when.js";
 import { jump } from "./message.js";
 import { rowStand } from "../views/comms.js";
+import { newSince } from "../core/foci.js";
 
 export const SPAN = 14 * 864e5;
 const STOP = /^(Done|Waiting|Blocked|Needs the person|Told to stop)\b/i;
@@ -59,4 +60,206 @@ export function tracks(rows, since, now = Date.now()) {
   return h("div", { class: "tk-list" },
     h("p", { class: "tk-axis meta", "aria-hidden": "true" }, h("span", null, "2 weeks ago"), h("span", null, "now")),
     h("ul", { class: "tk-ul" }, rows.map(r => row(r, since, from, now))));
+}
+
+// ---- Track blocks (the person, 112915202c52): a project split into the pieces of work that run side by side. A track is a conversation in
+// the project that no other conversation in it started, with the helper conversations it started under it as its linked chats. Each block
+// says where the track stands, its summary with its time, the chats on it now, and Show more opens the rest of the summary and its results,
+// newest first, each with its time. A finished track is green for a while, then folds under "Finished earlier": how long it stays is counted
+// in the person's own messages since it finished, not in hours, and only once they have seen it. So a person who is in the hive all day sees
+// it go soon, and a project nobody touched for weeks still shows what finished last. On by default; ?tracks=0 or localStorage "la-tracks" = "0" shows the old lists.
+
+/** Whether the track blocks are on for this browser: on unless ?tracks=0 or localStorage "la-tracks" is "0" (the old lists, for a side-by-side look). */
+export const tracksOn = () => { try { return !/[?&]tracks=0(&|$)/.test(location.search) && localStorage.getItem("la-tracks") !== "0"; } catch (e) { return true; } };
+
+/** Groups conversations into tracks: [{th, kids}], th the one no conversation in `ths` started, kids the rest under it (any depth), in `ths` order. */
+export function groupTracks(ths, parentOf) {
+  const inP = new Set(ths), top = th => { let t = th; const seen = new Set([t]); for (let p = parentOf(t); p && inP.has(p) && !seen.has(p); p = parentOf(t)) { seen.add(p); t = p; } return t; };
+  const m = new Map();
+  for (const th of ths) { const r = top(th); if (!m.has(r)) m.set(r, []); if (r !== th) m.get(r).push(th); }
+  return [...m].map(([th, kids]) => ({ th, kids }));
+}
+
+/** The person's messages a finished track waits for once seen; a finished track nobody has seen folds after DONE_CAP all the same. */
+export const DONE_AROUND = 12, DONE_CAP = 30 * 864e5;
+/** Whether a track that finished at doneAt (ms) still shows as finished. One the person hasn't seen (seenAt, their last look at the page before
+ *  this visit, is before it or unknown) stays, however old. One they have seen stays until they have written DONE_AROUND messages since they
+ *  first saw it (firstSeen: the first look after doneAt this browser noticed; seenAt moves on with every look, so it can't be the start), and
+ *  never past DONE_CAP after it finished. personTimes: the times of the person's messages. */
+export function doneShows(doneAt, seenAt, personTimes, now = Date.now(), firstSeen = seenAt) {
+  if (!doneAt) return false;
+  if (!seenAt || seenAt < doneAt) return true;
+  if (now - doneAt > DONE_CAP) return false;
+  const from = Math.max(doneAt, Math.min(seenAt, firstSeen || seenAt));
+  let n = 0; for (const t of personTimes) if (t > from && ++n >= DONE_AROUND) return false;
+  return true;
+}
+// The first look after each finish, kept in this browser (localStorage "la-done-seen": key -> [doneAt, firstSeen]), dropped after DONE_CAP.
+const SEEN_KEY = "la-done-seen";
+let seenMap = null;
+function firstSeenOf(key, doneAt, seenAt) {
+  if (!doneAt || !seenAt || seenAt < doneAt) return seenAt;
+  try {
+    if (!seenMap) { seenMap = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; const old = Date.now() - DONE_CAP; for (const k in seenMap) if (!Array.isArray(seenMap[k]) || seenMap[k][0] < old) delete seenMap[k]; }
+    const e = seenMap[key];
+    if (e && e[0] === doneAt) return e[1];
+    seenMap[key] = [doneAt, seenAt]; localStorage.setItem(SEEN_KEY, JSON.stringify(seenMap));
+  } catch (e) { /* no storage: count from this look */ }
+  return seenAt;
+}
+/** doneShows for a block: its key (a track's conversation, a project's id) keeps the first look after it finished. */
+const doneShowsFor = (key, doneAt, seenAt, pts) => doneShows(doneAt, seenAt, pts, Date.now(), firstSeenOf(key, doneAt, seenAt));
+
+const TK_WORD = { needs: "Needs you", working: "Working", waiting: "Waiting", blocked: "Blocked", done: "Finished", quiet: "Quiet", stopped: "Stopped" };
+/**
+ * A conversation's state as a track shows it, from its stand (model.js threadStand, by its key and word) and its latest result. The stand's keys
+ * are its own: "asks" waits on the person; a run on it now ("working", "quiet" while it waits on a job it started, "queue", "queued") is running;
+ * "stuck", "failed" and "limited" are stopped short; "quiet" with "Waiting on others", a reply nobody answered or a fresh ask waits, as does "nobody"; "ended" was told to stop; "done" is Done only with
+ * the word Done ("Quiet" and "Replied" are a chat nobody said was finished, so its latest result says, when nothing was written after it).
+ * waits: the needs list has it. lr: its latest result ({t, kind}) or null. last: its last post (ms).
+ */
+export function stateOf(s, waits, lr, last) {
+  if (waits || (s && s.key === "asks")) return "needs";
+  if (s && s.running) return "working";
+  const k = s ? s.key : "";
+  if (k === "stuck" || k === "failed" || k === "limited") return "blocked";
+  if (k === "ended") return "stopped";
+  if (k === "nobody") return "waiting";   // the person wrote and nobody has picked it up
+  // quiet, but owed: waits on others, the person's reply that no agent has answered yet, or an ask the needs list doesn't count
+  if (k === "quiet") return s.word === "Waiting on others" || s.word === "Asked" || (s.word === "You replied" && !/wrote back/.test(s.text || "")) ? "waiting" : "quiet";
+  if (k === "done" && s.word === "Done") return "done";
+  if (s && k !== "done" && k !== "nobody") return "quiet";
+  // no stand that says, or a quiet one: the latest result, if it is the last thing in the chat
+  if (lr && lr.t >= last - 1) return lr.kind === "done" ? "done" : lr.kind === "blocked" ? "blocked" : lr.kind === "waiting" ? "waiting" : lr.kind === "stopped" ? "stopped" : "quiet";
+  return "quiet";
+}
+// a conversation's results, read again only when its posts change
+const RS = new Map();
+function resultsCached(th, d) {
+  const n = d ? d.posts.length : 0, c = RS.get(th);
+  if (c && c.n === n && c.d === d) return c.rs;
+  const rs = resultsOf(d && d.posts, 0); RS.set(th, { n, d, rs }); return rs;
+}
+/** Where one conversation stands, as a track's state (stateOf), with its time and words. */
+function standOf(th, waitTh) {
+  const d = S.threads.get(th), s = rowStand(th).s, last = d ? d.last : 0;
+  const rs = resultsCached(th, d);
+  return { th, state: stateOf(s, waitTh.has(th), rs[rs.length - 1] || null, last), s, last, rs };
+}
+const RANK = { needs: 0, working: 1, blocked: 2, waiting: 3, quiet: 4, stopped: 5, done: 6 };
+const URGENT = RANK.waiting;
+
+/** One track's whole state from its conversation and its linked chats. */
+export function trackState(t, waitTh) {
+  const all = [t.th, ...t.kids].map(th => standOf(th, waitTh)), root = all[0];
+  // a linked chat shows through when it is more pressing than the track's own conversation: one that needs the person, runs, is blocked or waits.
+  // So a track is finished only when its own conversation is and no chat on it is still any of those (a quiet or stopped helper doesn't hold it open).
+  const urgent = all.slice(1).filter(x => RANK[x.state] <= URGENT);
+  const state = [root, ...urgent].sort((a, b) => RANK[a.state] - RANK[b.state])[0].state;
+  const last = Math.max(...all.map(x => x.last || 0));
+  const results = all.flatMap(x => x.rs.map(r => ({ ...r, th: x.th }))).sort((a, b) => b.t - a.t);
+  return { ...t, state, last, root, all, results, doneAt: state === "done" ? last : 0 };
+}
+
+const TK = { open: new Set(), old: new Set(), all: new Set() };   // this visit: which blocks Show more opened, which projects show their folded finished tracks, which blocks show every result
+const RES_SHOWN = 8;
+const domId = k => "trk-" + String(k).replace(/[^A-Za-z0-9_-]/g, "_");
+const jumpTo = id => e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); jump(id); };
+/** The results list under Show more: the newest RES_SHOWN, and a button for the rest. key: the block's, for its toggle; inTh: the block's own conversation (its results don't say "in"). */
+function resList(rs, key, inTh, set, update) {
+  const all = set.has(key), shown = all ? rs : rs.slice(0, RES_SHOWN);
+  return [h("ol", { class: "trk-res" }, shown.map(r => h("li", { "data-key": "r:" + r.id, "data-kind": r.kind },
+      when(r.t, "trk-time"), h("a", { href: threadHref(r.th), onclick: jumpTo(r.id) }, labelCodes(r.reason)),
+      r.th !== inTh ? h("span", { class: "trk-in" }, "in " + threadTitle(r.th)) : null))),
+    rs.length > RES_SHOWN ? h("button", { type: "button", class: "pj-more-b trk-all-b", "aria-expanded": String(all), onclick: () => { all ? set.delete(key) : set.add(key); update(); } }, all ? "Show the latest only" : `Show all ${rs.length} results`) : null];
+}
+/** A chat on a block: its dot, its name, its state word and when it last moved. */
+const chipOf = k => h("a", { class: "trk-chat", href: threadHref(k.th), "data-state": k.state, title: TK_WORD[k.state] + (lineOf(k.s) ? " · " + lineOf(k.s) : "") },
+  h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, threadTitle(k.th)), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
+  k.last ? when(k.last, "trk-chat-time") : null);
+const lineOf = s => (s && (s.text || (s.lines || [])[0])) || "";
+
+function block(x, since, update) {
+  // the summary is the track conversation's status bar (what it is about; where it stands), its other lines under Show more; without one, its latest result
+  const st = S.threadStatus && S.threadStatus[x.th], s = x.root.s;
+  const bar = st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean).map(l => labelCodes(l)) : [];
+  const r0 = x.results[0], sum = bar[0] || (r0 ? labelCodes(r0.reason.replace(STOP, "").replace(/^[:\s]+/, "")) : ""), at = bar[0] ? (st.at ? st.at * 1e3 : 0) : r0 ? r0.t : 0;
+  const open = TK.open.has(x.th), live = x.all.slice(1).filter(k => k.state === "needs" || k.state === "working");
+  const more = bar.length > 1 || x.results.length > 0 || x.kids.length > 0;
+  const nw = newSince(x.last, since);
+  const chip = chipOf, deep = domId("deep:" + x.th);
+  return h("li", { class: "trk", "data-key": "trk:" + x.th, "data-state": x.state, "data-new": nw ? "" : null },
+    h("div", { class: "trk-hd" },
+      h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
+      h("a", { class: "trk-t", href: threadHref(x.th) }, threadTitle(x.th)),
+      h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, TK_WORD[x.state]),
+      x.last ? when(x.last, "trk-time") : null),
+    sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, sum), at ? when(at, "trk-time", "updated") : null) : null,
+    live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.map(chip)) : null,
+    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": (open ? "Show less of " : "Show more of ") + threadTitle(x.th), onclick: () => { open ? TK.open.delete(x.th) : TK.open.add(x.th); update(); } }, open ? "Show less" : "Show more") : null,
+    open ? h("div", { class: "trk-deep", id: deep },
+      bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, l))) : null,
+      x.results.length ? [h("h3", { class: "trk-h" }, "Results"), resList(x.results, x.th, x.th, TK.all, update)] : null,
+      x.kids.length ? [h("h3", { class: "trk-h" }, "Chats in this track"), h("p", { class: "trk-live" }, x.all.slice(1).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last).map(chip))] : null) : null);
+}
+
+/** A project's tracks as blocks. rows: the project's conversations (foci.js threadsOf), waitTh: the ones that wait on the person, since: the
+ *  person's last look at the page before this visit (ms) or null. Finished tracks the person is done with fold under "Finished earlier". */
+export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "" } = {}) {
+  const ts = groupTracks(rows.map(r => r.th), parentOf).map(t => trackState(t, waitTh));
+  const shows = x => x.state !== "done" || doneShowsFor("t:" + x.th, x.doneAt, since, personTimes);
+  const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
+  return h("div", { class: "trk-list" },
+    up.length ? h("ul", { class: "trk-ul" }, up.map(x => block(x, since, update))) : h("p", { class: "pj-none" }, "Nothing running here now."),
+    old.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(TK.old.has(key)), onclick: () => { TK.old.has(key) ? TK.old.delete(key) : TK.old.add(key); update(); } }, TK.old.has(key) ? "Hide finished" : `Finished earlier (${old.length})`) : null,
+    old.length && TK.old.has(key) ? h("ul", { class: "trk-ul", "data-old": "" }, old.map(x => block(x, since, update))) : null);
+}
+
+/** The times (ms) of the person's messages, for doneShows; read again only when the board changes. */
+const PT = { sig: "", at: [] };
+export const personTimes = () => { const sig = S.posts.length + ":" + (S.posts.at(-1) || {}).id; if (sig !== PT.sig) { PT.sig = sig; PT.at = S.posts.filter(p => p.from === "person" && !(p.tags || []).includes("page:edit")).map(p => p.t); } return PT.at; };
+
+// The home, one level up (the person, 112915202c52: "The main dashboard page has the same idea but for projects instead of tracks"): a block per
+// project saying where it stands, its arc with the arc's time, the tracks on it now, and Show more for its to-dos, its latest results and its tracks.
+// A finished project (every track finished) is green, then folds as a finished track does.
+/** One project as a block's data. p: {id, name, href, arc, arcAt, rows (its conversations), waitTh, nd (how many wait on the person), working, cs, done,
+ *  since (the person's last look at it, ms, or null)}. */
+export function projectState(p, parentOf) {
+  const ts = groupTracks(p.rows.map(r => r.th), parentOf).map(t => trackState(t, p.waitTh)).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last);
+  let state = ts.length ? ts[0].state : "quiet";
+  if (p.nd) state = "needs"; else if (p.working && RANK[state] > RANK.working) state = "working";
+  const last = Math.max(0, p.t || 0, ...ts.map(t => t.last || 0));
+  const results = ts.flatMap(t => t.results).sort((a, b) => b.t - a.t);
+  return { ...p, ts, state, last, results, doneAt: state === "done" ? last : 0 };
+}
+const PB = { open: new Set(), old: false, all: new Set() };
+function pblock(x, update) {
+  const open = PB.open.has(x.id), on = x.ts.filter(t => t.state === "needs" || t.state === "working"), nw = newSince(x.last, x.since);
+  const chip = t => chipOf({ th: t.th, state: t.state, s: t.root.s, last: t.last }), deep = domId("pdeep:" + x.id);
+  const more = x.results.length > 0 || x.ts.length > 0 || x.cs > 0;
+  return h("li", { class: "trk", "data-kind": "project", "data-key": "pb:" + x.id, "data-state": x.state, "data-new": nw ? "" : null },
+    h("div", { class: "trk-hd" },
+      h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
+      h("a", { class: "trk-t", href: x.href }, x.name),
+      h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, x.nd > 1 ? `${x.nd} need you` : TK_WORD[x.state]),
+      x.last ? when(x.last, "trk-time") : null),
+    x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, labelCodes(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
+    on.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), on.slice(0, 4).map(chip), on.length > 4 ? h("span", { class: "trk-lbl" }, `and ${on.length - 4} more`) : null) : null,
+    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": (open ? "Show less of " : "Show more of ") + x.name, onclick: () => { open ? PB.open.delete(x.id) : PB.open.add(x.id); update(); } }, open ? "Show less" : "Show more") : null,
+    open ? h("div", { class: "trk-deep", id: deep },
+      x.cs ? h("p", { class: "trk-todo" }, `${x.done} of ${plural(x.cs, "to-do")} done`) : null,
+      x.results.length ? [h("h3", { class: "trk-h" }, "Latest results"), resList(x.results, x.id, null, PB.all, update)] : null,
+      x.ts.length ? [h("h3", { class: "trk-h" }, "Tracks"), h("p", { class: "trk-live" }, x.ts.slice(0, 12).map(chip))] : null,
+      h("a", { class: "trk-open", href: x.href }, "Open the project")) : null);
+}
+/** The home's projects as blocks: those with something going first, finished ones green until the person is done with them, then folded with
+ *  the quiet ones. Each project's own since (its p.since, the person's last look at it) says whether they have seen it finish. */
+export function projectBlocks(ps, { update = () => {}, parentOf, personTimes: pts = [] } = {}) {
+  const xs = ps.map(p => projectState(p, parentOf));
+  const shows = x => x.state === "done" ? doneShowsFor("p:" + x.id, x.doneAt, x.since, pts) : x.state !== "quiet" && x.state !== "stopped";
+  const up = xs.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), rest = xs.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
+  return h("div", { class: "trk-list", "data-key": "pblocks" },
+    up.length ? h("ul", { class: "trk-ul" }, up.map(x => pblock(x, update))) : h("p", { class: "pj-none" }, "Nothing is moving in your projects now."),
+    rest.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(PB.old), onclick: () => { PB.old = !PB.old; update(); } }, PB.old ? "Hide quiet and finished" : `Quiet and finished (${rest.length})`) : null,
+    rest.length && PB.old ? h("ul", { class: "trk-ul", "data-old": "" }, rest.map(x => pblock(x, update))) : null);
 }

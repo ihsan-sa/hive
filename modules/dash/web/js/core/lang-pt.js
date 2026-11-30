@@ -579,7 +579,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "reinicia em $1, daqui a $2"],
     [/^resets (.+)$/, "reinicia em $1"],
     [/^reset at (.+), no new reading yet$/, "reiniciado às $1, ainda sem nova leitura"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "restam $1, reinicia às 00:00 UTC"],
+    [/^(\S+) left, resets at (.+)$/, "restam $1, reinicia às $2"],
     [/^dashed: stop line (\d+)%$/, "tracejado: linha de parada $1%"],
     [/^(.+), weighted by plan$/, "$1, ponderado por plano"],
     [/^Stop at (\d+)% of the week$/, "Parar em $1% da semana"],

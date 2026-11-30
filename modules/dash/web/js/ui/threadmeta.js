@@ -9,6 +9,7 @@ import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
 import { href } from "../core/router.js";
 import { confirm } from "./dialog.js";
+import { boxOrigin, boxTakes } from "./rootbox.js";
 
 export const meta = th => (S.threadMeta && S.threadMeta[th]) || {};
 export const pinned = th => !!meta(th).pin;
@@ -106,7 +107,7 @@ export function openFor(th, { seen = true } = {}) {
 export function openCard(th, { jump, answer, update, atEnd }) {
   const d = S.threads.get(th), newest = d && d.posts.at(-1);
   if (atEnd && newest) markSeen([newest.id]);
-  const ap = approvalCard(th, update);
+  const ap = approvalCard(th, update, answer);
   const o = openFor(th); if (!o || doneFor(th) === o.last) return ap;
   const q = o.items.filter(asks).length;
   const card = h("section", { class: "tm-card", "data-key": "open:" + th, "data-tone": "info", "aria-label": "Open for you" },
@@ -123,28 +124,36 @@ export function openCard(th, { jump, answer, update, atEnd }) {
 
 function pageRequest() { return null; }
 
-/** Requests an agent made for a yes no warden can give (the approve ask command). A button on text the agent wrote could be pressed without reading it,
- * so the card shows what the server recorded, and a major change asks for a typed x. */
-const APPROVE_ERR = new Map();
-function approvalCard(th, update) {
+/** Requests an agent made for a yes no warden can give (the approve ask command). The answer is always signed (the person, 11281131e5a7: "approve on
+ * a post just by replying ... chat and premade yes no boxes that send signed yes no"): with root's box, Approve and Deny open it as a reply to the
+ * ask post, with its Yes (a held press) and No; without it, they send "Yes" or "No" as a reply through the page's own signed send. A signed Yes or
+ * No under the ask post settles the request (approval_settle, and the dash's approvals_settle). The page never sends an unsigned approval. */
+const APPROVE_ERR = new Map(), APPROVE_SENT = new Map();
+function approvalCard(th, update, reply) {
   const open = (S.approvals || []).filter(a => a.thread === th && a.state === "pending"), page = pageRequest(th);
   if ((!open.length && !page) || !can("stop")) return null;
-  const answer = async (a, decision, confirm) => {
-    APPROVE_ERR.delete(th);
-    try { await post("/api/approval", { id: a.id, decision, confirm }); } catch (e) { APPROVE_ERR.set(th, `Couldn't send that: ${e.message}. Nothing changed.`); }
+  const d = S.threads.get(th), askOf = a => a.post && d && d.posts.find(p => p.id === a.post);
+  const inBox = !!(boxOrigin() && boxTakes(th));
+  const answer = async (a, yes) => {
+    const p = askOf(a); APPROVE_ERR.delete(th);
+    if (inBox && reply) { reply(p); APPROVE_SENT.set(a.id, "box"); update(); return; }
+    try { await post("/api/post", { text: yes ? "Yes" : "No", thread: th, reply_to: p.id }); APPROVE_SENT.set(a.id, yes ? "yes" : "no"); }
+    catch (e) { APPROVE_ERR.set(th, `Couldn't send that: ${e.message}. Nothing changed.`); }
     emit({ live: true }); update();
   };
+  const said = a => ({ box: "Hold Yes in the message box to approve, or press No there.", yes: "Your signed Yes was sent. The request closes once it's read.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)];
   return h("section", { class: "tm-card", "data-key": "approve:" + th, "data-tone": "warn", "aria-label": "Approval needed" },
     h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, open.length + !!page > 1 ? `${open.length + !!page} approvals needed` : "Your approval is needed")),
     APPROVE_ERR.has(th) ? empty(APPROVE_ERR.get(th), { kind: "error" }) : null,
     h("ul", { class: "tm-items" }, null,
       open.map(a => {
-      const box = a.major ? h("input", { class: "input", autocomplete: "off", spellcheck: "false", placeholder: "type x", size: 4, "aria-label": "Type x to approve this major change" }) : null;
+      const p = askOf(a), note = said(a);
       return h("li", { "data-key": a.id },
-        h("span", { class: "tm-who" }, a.from), h("span", { class: "tm-say" }, (a.major ? "Major change: " : "") + a.why),
-        h("span", { class: "tm-act" }, box,
-          button("Approve", () => { if (box && box.value.trim() !== "x") { box.focus(); return; } answer(a, "approve", box ? "x" : undefined); }, { size: "s", title: a.major ? "Type x first" : "Approve this" }),
-          button("Deny", () => answer(a, "deny"), { kind: "quiet", size: "s" })));
+        h("span", { class: "tm-who" }, a.from), h("span", { class: "tm-say" }, (a.major ? "Major change: " : "") + a.why, note ? h("span", { class: "meta tm-note", role: "status" }, " " + note) : null),
+        h("span", { class: "tm-act" }, /^(yes|no)$/.test(APPROVE_SENT.get(a.id) || "") ? null : p && can("post")
+          ? [button("Approve", () => answer(a, true), { size: "s", title: inBox ? "Opens the message box under this request: hold its Yes to approve" : "Sends a signed Yes as your reply to this request" }),
+             button("Deny", () => answer(a, false), { kind: "quiet", size: "s", title: inBox ? "Opens the message box under this request: press No there" : "Sends a signed No as your reply to this request" })]
+          : h("span", { class: "meta" }, "Answer with a reply to the request in this conversation")));
     })));
 }
 

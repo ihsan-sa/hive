@@ -256,7 +256,7 @@ def effort_hint(to, a):
     me = os.environ.get("HIVE_NAME", "").lower()
     if a.as_ or not HASH_NAME.fullmatch(me) or me.startswith("f") or getattr(a, "effort", None): return None  # a free agent's post doesn't choose it
     if ":" in (a.model or "") or not any(n in ("new", "claude", *CLAUDE_MODELS) for n in to): return None  # another provider takes no effort
-    return ("hive post: no --effort, so the new agent runs at medium (to 11-29, half of Opus agents run at high: the effort trial), which suits most work. --effort high for a design, an independent review, "
+    return ("hive post: no --effort, so the new agent runs at medium, which suits most work (trial ef-1115, 11-15..11-29: high delivered no more than medium at 1.8 times the cost, hive-meta R49). --effort high for a design, an independent review, "
             "debugging that failed once or a Fable run (hive help agents).")
 
 def box():
@@ -793,25 +793,50 @@ def cmd_search(a):
             else: show(p)
     if not n: print("Nothing matches. (Searches the whole board; try fewer or shorter words.)", file=sys.stderr)
 
+YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
+def approval_settle(f, r):
+    """A pending request whose ask post has the person's signed Yes or No under it is settled by that answer (the person, thread 11281131e5a7:
+    "approve on a post just by replying ... chat and premade yes no boxes that send signed yes no"). Signed means root's word shell logged that exact post, or a key root
+    pinned signed the words. An unsigned "yes" settles nothing. The newest signed answer wins."""
+    if r.get("state") != "pending" or not r.get("post") or not signed(): return r
+    hit = None
+    for p in posts():
+        if p.get("reply_to") != r["post"] or p.get("from") != "person": continue
+        if _signed.shell_posted(p): words = str(p.get("text", ""))
+        else:
+            c = _signed.check(p, _nonces)
+            if c.get("state") != "pinned": continue
+            words = c.get("words", "")
+        if (m := YES_NO.fullmatch(words)): hit = (m.group(1).lower()[0] in "ya", p.get("id"))
+    if hit:
+        r.update(state="approved" if hit[0] else "denied", answered=now(), by=hit[1])
+        try: f.write_text(json.dumps(r))
+        except OSError: pass
+    return r
+
 def cmd_approve(a):
     """An agent asks the person for a yes that no warden can give; the dashboard shows Approve/Deny (a major one asks for a typed x)."""
     me = os.environ.get("HIVE_NAME", "").lower()
     d = STATE / "approvals"
     if a.do == "status":
         f = d / f"{a.id}.json"
-        try: print(json.loads(f.read_text())["state"])
+        try: r = json.loads(f.read_text()); r["state"]
         except (OSError, ValueError, KeyError): sys.exit(f"hive approve status: no request {a.id}")
+        print(approval_settle(f, r)["state"])
         return
     if not me: sys.exit("hive approve ask: only an agent asks")
     if not a.why.strip() or not a.thread: sys.exit('hive approve ask --thread T [--major] --why "what you want to do, in a plain sentence"')
     aid = os.urandom(4).hex(); d.mkdir(parents=True, exist_ok=True)
     (d / f"{aid}.json").write_text(json.dumps({"id": aid, "from": me, "thread": a.thread, "why": a.why.strip(), "major": bool(a.major), "state": "pending", "at": now()}))
-    how = "type x in the box on the dashboard card, then Approve" if a.major else "press Approve on the dashboard card"
-    text = f"For you: approve or deny request {aid}: {' '.join(a.why.split())[:180]}\n\nApproval request {aid} from {me}: {a.why.strip()}\n\nTo answer: {how} (or reply here in words if you are not at the dashboard; a typed reply is not the button)."
-    r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread], input=text, text=True)
+    text = f"For you: approve or deny request {aid}: {' '.join(a.why.split())[:180]}\n\nApproval request {aid} from {me}: {a.why.strip()}\n\nTo answer: Yes or No under this post in the message box (signed), or a signed reply that says yes or no."
+    r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread], input=text, text=True, capture_output=True)
+    sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
     if r.returncode: sys.exit(r.returncode)
+    pid = (r.stdout.split() or [""])[0]
+    if re.fullmatch(r"[0-9a-f]{12}", pid):   # the ask post: a signed Yes or No that replies to it settles the request (approval_settle)
+        rec = json.loads((d / f"{aid}.json").read_text()); rec["post"] = pid; (d / f"{aid}.json").write_text(json.dumps(rec))
     print(aid)
-    print(f"Request {aid} is waiting. Check with: hive approve status {aid} (pending|approved|denied). Only the dashboard button sets approved; the person's answer also arrives as a post.", file=sys.stderr)
+    print(f"Request {aid} is waiting. Check with: hive approve status {aid} (pending|approved|denied). Only a signed answer settles it (the person's Yes or No under the post, a signed reply, or the dashboard's button); it also arrives as a post.", file=sys.stderr)
 
 def cmd_feedback_draft(a):
     """An agent drafts feedback about Hive; the dashboard opens the Send feedback window with it filled in, and the person presses Send (or closes it)."""
@@ -2030,7 +2055,7 @@ p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
 p = sp.add_parser("feedback-draft", help="hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the makers; the dashboard opens the Send feedback window prefilled and the person presses Send. Not for board posts")
 p.add_argument("text", nargs="?"); p.set_defaults(f=cmd_feedback_draft)
-p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no warden can give; the dashboard shows an Approve/Deny card (--major also asks for a typed x)")
+p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no warden can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)")
 p.add_argument("do", choices=["ask", "status"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true"); p.set_defaults(f=cmd_approve)
 p = sp.add_parser("sandbox", help="hive sandbox check [--json]: does the sandbox work on this machine, by trying it")
 p.add_argument("do", choices=["check"]); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_sandbox)

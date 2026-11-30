@@ -579,7 +579,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "$1にリセット、$2後"],
     [/^resets (.+)$/, "$1にリセット"],
     [/^reset at (.+), no new reading yet$/, "$1にリセット済み、新しい読み取りはまだありません"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "残り$1、00:00 UTCにリセット"],
+    [/^(\S+) left, resets at (.+)$/, "残り$1、$2にリセット"],
     [/^dashed: stop line (\d+)%$/, "破線: 停止ライン$1%"],
     [/^(.+), weighted by plan$/, "$1、プランで重み付け"],
     [/^Stop at (\d+)% of the week$/, "週の$1%で停止"],

@@ -8,7 +8,7 @@ or under the message it replies to. One bot name, no agent names, only what's me
 
 In: Socket Mode, listed people only. Out: tail board.jsonl, send only posts addressed to person or owner.
 """
-import faulthandler, html, json, logging, os, re, signal, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
+import datetime as dt, faulthandler, html, json, logging, os, re, signal, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -95,6 +95,45 @@ def no_strike(text):
         parts[i] = re.sub(r"(?<![\w/~])~[^\s`&]*", _code_token, parts[i])
     return "".join(parts)
 
+# Times in the reader's zone (the person, 11281425e250: "all user facing times in their timezone"). Agents write UTC
+# ("19:45Z", "14:30 UTC", "2026-11-28T19:45Z", "19:45–20:15 UTC"); Slack's date token shows each reader their own clock,
+# with the time as written as the fallback. Same pattern as the dash's web/js/core/localtime.js: a time without a date
+# is the instance nearest the post's own time; not after a letter, digit, dot, dash or a clock's colon.
+UTC_TIME = re.compile(r"(?<![\w.\-])(?<!\d:)(?:(?:(\d{4})-)?(\d{2})-(\d{2})[T ])?([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?"
+                      r"(?:\s?[–-]\s?([01]?\d|2[0-3]):([0-5]\d))?(?:Z(?!\w)|\s?(?:UTC|GMT)\b)(?![+-]\d)")
+
+
+def _slack_date(t, ref, src):
+    fmt = "{time}" if abs(t - ref) < 12 * 3600 else "{date_short_pretty} {time}"
+    return f"<!date^{int(t)}^{fmt}|{src}>"
+
+
+def slack_times(text, at=None):
+    """UTC times outside code and links as Slack date tokens. at is the post's ISO time; run after escaping."""
+    try: ref = dt.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else time.time()
+    except (AttributeError, ValueError): ref = time.time()
+    day = 86400
+
+    def one(m):
+        y, mo, d, h, mi, hive, mi2 = m.groups()
+        base = dt.datetime.fromtimestamp(ref, dt.timezone.utc)
+        try:
+            if mo: t = dt.datetime(int(y) if y else base.year, int(mo), int(d), int(h), int(mi), tzinfo=dt.timezone.utc).timestamp()
+            else:
+                t0 = base.replace(hour=int(h), minute=int(mi), second=0, microsecond=0).timestamp()
+                t = min((t0 - day, t0, t0 + day), key=lambda x: abs(x - ref))
+        except ValueError: return m[0]
+        if hive is None: return _slack_date(t, ref, m[0])
+        t2 = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=int(hive), minute=int(mi2)).timestamp()
+        t2 += day if t2 < t else 0
+        k = m.start(6) - m.start()  # the range's second clock; the first token's fallback stops before the dash
+        return _slack_date(t, ref, m[0][:k].rstrip(" \t–-")) + "–" + _slack_date(t2, ref, m[0][k:])
+
+    parts = CODE.split(text)
+    for i in range(0, len(parts), 2):
+        parts[i] = UTC_TIME.sub(one, parts[i])
+    return "".join(parts)
+
 
 def clean_out(text):
     """What an agent wrote, as this person should see it: no addressing, no routing marks."""
@@ -104,13 +143,13 @@ def clean_out(text):
     return text.strip()
 
 
-def to_slack(text):
-    """Board text to Slack's format. Escaping first means a post can't make <!channel>."""
+def to_slack(text, at=None):
+    """Board text to Slack's format; at is the post's time, for its UTC times. Escaping first means a post can't make <!channel>."""
     text = clean_out(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text)
     text = re.sub(r"^#{1,6} +(.+)$", r"*\1*", text, flags=re.M)
     text = re.sub(r"\[([^\]\n]+)\]\((https?://[^\s)|]+)\)", r"<\2|\1>", text)
-    return no_strike(text)
+    return no_strike(slack_times(text, at))
 
 
 def chunks(text, limit=CHUNK):
@@ -540,7 +579,7 @@ class Door:
                 dm = self.soft("conversations_open", users=uid)
                 if dm:
                     self.soft("chat_postMessage", channel=dm["channel"]["id"], unfurl_links=False,
-                              text=f"I couldn't deliver an answer in <#{cid}> ({err}). The person there hasn't seen it. It said:\n" + to_slack(post["text"])[:CHUNK - 200])
+                              text=f"I couldn't deliver an answer in <#{cid}> ({err}). The person there hasn't seen it. It said:\n" + to_slack(post["text"], post.get("at"))[:CHUNK - 200])
 
     def to_owners(self, post, thread):
         for uid in self.owners:
@@ -551,7 +590,7 @@ class Door:
         try:
             dm = self.call("conversations_open", users=uid)["channel"]["id"]
             who, ts = post.get("from") if is_agent(post.get("from")) else None, None
-            for c in chunks(to_slack(post["text"])) or [" "]:
+            for c in chunks(to_slack(post["text"], post.get("at"))) or [" "]:
                 r = self.call("chat_postMessage", channel=dm, text=c, **under_kw(ts))
                 ts = ts or r["ts"]
                 self.note_msg(post["id"], dm, r["ts"], ts, thread, who, ask=1, text=clean_out(c))
@@ -566,7 +605,7 @@ class Door:
         self.answered(cid, root)
         thread, who, first = post.get("thread") or post["id"], post.get("from"), None
         self.set_chan(cid, last_out=self.now(), open=1)
-        for c in chunks(to_slack(post["text"])):
+        for c in chunks(to_slack(post["text"], post.get("at"))):
             r = self.call("chat_postMessage", channel=cid, text=c, unfurl_links=False, **under_kw(root))
             first = first or r["ts"]
             self.note_msg(post["id"], cid, r["ts"], root or r["ts"], thread, who, text=clean_out(c))

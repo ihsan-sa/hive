@@ -888,6 +888,53 @@ def pause_ended(r):
     try: return (STATE / "pause-told" / f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}").read_text().startswith("ended")
     except (OSError, KeyError): return False
 
+def pause_mark(r):
+    """This run's pause mark as words ("told <t> <tier> <paused at>", "ended <t> <tier>"), or [] with none."""
+    try: return (STATE / "pause-told" / f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}").read_text().split()
+    except (OSError, KeyError): return []
+
+NEXT_LINE = re.compile(r"(?m)(?:^\s*|(?<=[.;!?)])\s+)\**Next\**:\**\s*(.+?)\s*$")   # its own line, or after a sentence (a5f0b wrote it inline, 11-29)
+STOP_REASON = re.compile(r"(?mi)^\s*\**(Done|Blocked|Needs the person|Waiting|Told to stop)\**:")
+
+def last_own(r, posts=None, after=0):
+    """The text of this run's last own post in its thread (since it began, and at or after `after`), or ""."""
+    since, last = max(epoch(r.get("at", "")) or 0, after), None
+    for p in (posts if posts is not None else recent_posts(3000)):
+        if p.get("from") == r.get("name") and p.get("thread") == r.get("thread") and (epoch(p.get("at", "")) or 0) >= since: last = p
+    return str((last or {}).get("text", ""))
+
+def queue_pause_resume(st, r, mark, posts=None):
+    """A pause ended this run's turn (inbox.pause_end wrote "ended"), or asked it to stop and it did, its last post after the ask
+    leaving a `Next:` line or ending on `Told to stop:` or `Waiting:` ("told"): it comes back in the same session, once, when its tier runs again (the resume loop holds it
+    while resume_held; pause_resumes drops it when a newer post wakes it first). A run asked to stop whose last post ends on
+    Done:, Blocked: or Needs the person:, or says nothing of where it stands, isn't owed anything. True if queued."""
+    if not cfg().get("pause_resume") or not mark or mark[0] not in ("ended", "told"): return False   # config "pause_resume", off unless set
+    try: told = float(mark[1]) if mark[0] == "told" else 0
+    except (IndexError, ValueError): return False
+    text = last_own(r, posts, told); m = NEXT_LINE.findall(text); nxt = m[-1][:400] if m else None
+    why = (STOP_REASON.findall(text) or [""])[-1].lower()
+    if mark[0] == "told" and (why in ("done", "blocked", "needs the person") or not (nxt or why in ("told to stop", "waiting"))): return False
+    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "pause", "next": nxt}
+    log(event="pause_resume_queued", name=r["name"], thread=r.get("thread"), mark=mark[0], next=bool(nxt))
+    return True
+
+def resume_held(c, r):
+    """Why a parked run's resume waits on its work tier, else None. The person's own run isn't held (it was asked for), except one a
+    pause ended: it waits for that pause to lift."""
+    if r.get("from") == "person" and r.get("why") != "pause": return None
+    return tier_held(c, r.get("thread"))
+
+def pause_resumes(c, st):
+    """A run a pause ended is owed one wake when its tier runs again, unless a newer post wakes it first: a post from the person, or
+    one in a thread whose tier isn't held, starts it now (with its memory), so the owed resume is dropped. Once its own tier runs,
+    the resume itself starts it and hands such posts over."""
+    for n, r in list(st.get("resume", {}).items()):
+        if r.get("why") != "pause" or not resume_held(c, r): continue
+        by = next((p for p in st.get("pending", {}).get(n, []) if p.get("from") == "person" or not tier_held(c, p.get("thread"))), None)
+        if by:
+            st["resume"].pop(n); log(event="pause_resume_dropped", name=n, woken_by=by.get("id"))
+            stop_cleared(n, r, st, f"@{n} was woken by a newer post")
+
 def waiting_posts(st, r):
     """Posts queued for a run that has ended its turn and sits parked on a background shell. The inbox hook fires only on a
     tool call or a stop, so such a run is deaf until the shell ends: a5ea4 was parked on a queued `heavy` job with up to 90 min
@@ -1069,6 +1116,7 @@ WHY_WORDS["oom"] = "the machine ran out of memory and killed it"
 # OOM kill is oom. What's left is an agent's own kill or pkill, a test's pkill -f, or an OOM kill oom_picks couldn't place, so the words name no
 # culprit (a0ad9's re-check, 1125021150a6). "unseen": a run that outlived a starter restart (rc None) and ended mid-turn: its exit can't be read.
 WHY_WORDS["killed"] = "killed by a signal the starter didn't send, from another agent, a test or the system"
+WHY_WORDS["pause"] = "a pause on this work"
 WHY_WORDS["unseen"] = "ended mid-turn, most likely killed; it began before the starter's last restart, so the starter couldn't see how it ended"
 OOM_IDLE_PASSES = 3  # passes with an OOM kill counted and no run dead: it hit something else
 OOM_WINDOW_S = 300  # a run killed by signal 9 this soon after an OOM kill was counted is taken as that kill
@@ -1255,7 +1303,7 @@ def held_words(c, st, n, r, hold, login, alive, room=None):
     if n in alive: return "its earlier run ends"
     if len(alive) >= (c.get("max_sessions") or float("inf")): return "one of the running agents finishes (the session limit is reached)"
     if (why := st.get("paced", {}).get(n)): return f"the machine has memory to spare ({why} now)"
-    if r.get("from") != "person" and tier_held(c, r.get("thread")): return "its kind of work is unpaused"
+    if resume_held(c, r): return "its kind of work is unpaused"
     if pv:
         if (w := st.get("provider_held", {}).get(n)): return f"provider {pv[0]} has room ({w})"
         return None
@@ -1384,6 +1432,8 @@ def running(st=None, by_hand=False):
                 st.setdefault("resume", {})[r["name"]] = {**r, "session": sid or r["session"], "reset": until, "why": "login"}
                 log(event="login_rejected", name=r["name"], login=login)
                 st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
+            elif st is not None and not died and r["name"] not in st.get("resume", {}) and queue_pause_resume(st, r, pause_mark(r)):
+                pass  # a pause stopped it: it comes back once when the pause lifts (pause_resumes, the resume loop)
             elif st is not None and "shells" not in st.get("resume", {}).get(r["name"], {}) and (lost := lost_subagents(r.get("out"))) and st.setdefault("lost_resumes", {}).get(f"{r['name']}:{r.get('post')}", 0) < 2:
                 # it may have been waiting on them, and nothing will ever report. Twice at most, so an agent that keeps doing it can't loop.
                 key = f"{r['name']}:{r.get('post')}"; st["lost_resumes"][key] = st["lost_resumes"].get(key, 0) + 1
@@ -2048,7 +2098,14 @@ RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or
               "stalled": "Your run went silent mid-turn with nothing running, so the starter ended it and resumed it.",
               "killed": "Your run was killed by a signal the starter didn't send (another agent, a test, or the system), and the starter resumed it. A job you had running may have been killed too.",
               "unseen": "Your run ended mid-turn, most likely killed by a signal. It began before the starter's last restart, so the starter couldn't see how it ended. The starter resumed it. A job you had running may have been killed too.",
-              "other": "Your run ended before it finished, and the starter resumed it."}
+              "other": "Your run ended before it finished, and the starter resumed it.",
+              "pause": "Your run was stopped by a pause on this work, and the pause has now lifted."}
+
+def resume_why(why, nxt=None):
+    """The opening of a resume prompt: why the run stopped; a run a pause stopped also gets the `Next:` line it left."""
+    t = RESUME_WHY.get(why, "Your run stopped on a usage limit and the limit has now reset.")
+    if why == "pause": t += f" You left this as your next step: {nxt}" if nxt else " You stopped before saying where the work stood, so check your last steps and files first."
+    return t
 
 HARD = re.compile(r"\*\*Hard limits\.\*\*.*?\n\nRoot on the [a-z]+ is held only by[^\n]*\n", re.S)
 
@@ -2603,7 +2660,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None):
     kind = "warden" if is_warden(name) else "agent"
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
@@ -2679,7 +2736,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     elif resume and reaped:
         prompt = reaped_text(c, name, reaped, first.get('thread', first['id']), extra, moved, quiet)
     elif resume:
-        prompt = (RESUME_WHY.get(why, "Your run stopped on a usage limit and the limit has now reset.") + " Continue where you left off "
+        prompt = (resume_why(why, nxt) + " Continue where you left off "
                   f"(check `hive read --thread {first.get('thread', first['id'])}` for anything new first)."
                   + (f" Posts for you that came in while you waited: {', '.join(extra)} (`hive read` them; they won't wake you again)." if extra else ""))
     # Fresh starts only: over 3 days (to 2026-11-06) pointers in a first prompt got a strict follow-up (kb open or a read of the note) 50% of the time,
@@ -3694,10 +3751,11 @@ def main():
             stays_on(st, c, n, q)
             st["resume"].pop(n); log(event="fallback_back_to_claude", name=n, resume=True); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         drop_stale_resumes(st)
+        pause_resumes(c, st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # resume limit-stopped sessions first, same name and session
             if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")) or compacting(n): continue
             if paced(c, st, n, [{"from": r.get("from")}]): continue
-            if r.get("from") != "person" and tier_held(c, r.get("thread")): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
+            if resume_held(c, r): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
             own, limits = r.get("login"), st.get("limits")
             if not provider_of(c, r.get("model")) and time.time() < r.get("reset", 0) and scope_held(limits, own, r.get("model")) \
                     and (ask := next((p["model"] for p in reversed(st["pending"].get(n, [])) if p.get("model") in MODELS
@@ -3740,7 +3798,7 @@ def main():
             burst_started(c, st, [r])
             start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
-                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"))
+                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"))
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)

@@ -288,7 +288,7 @@ function mdIn(t, p) {
   const d = p && S.threads.get(p.th); if (!d) return markdown(t, null, !!p);
   let c = NAMED.get(p.th);
   if (!c || c.n !== d.posts.length) NAMED.set(p.th, c = { n: d.posts.length, files: filesNamed(d.posts) });
-  return inChat(p.th, p.id, () => markdown(t, c.files, true));
+  return inChat(p.th, p.id, () => markdown(t, c.files, p.t || true));
 }
 // The pages the chat view shows (posts: what it draws, hidden versions left out), as versions of each other. Parsed again only when they change.
 const PAGES = new Map();

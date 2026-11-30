@@ -14,7 +14,7 @@ export function popupKeys() {
     const b = e.target.closest?.("[aria-haspopup]"); if (!b) return;
     opener = b; wasIn = true;
     if (e.detail !== 0) return;   // a pointer click: focus stays where the person put it
-    later(() => { if (b.getAttribute("aria-expanded") !== "true") return true; const i = menuOf(b)?.querySelector(ITEM); if (i) i.focus(); return !!i; });
+    later(() => { if (b.getAttribute("aria-expanded") !== "true") return true; const m = menuOf(b), i = m?.querySelector(ITEM); if (i) { i.focus({ preventScroll: true }); if (!(m.scrollHeight > m.clientHeight + 1)) i.scrollIntoView({ block: "nearest" }); } return !!i; });   // a menu that scrolls (the phone title sheet, where the summary comes before the first button) stays at its top: it is read from there
   });
   document.addEventListener("focusin", e => { wasIn = !!opener && (e.target === opener || !!e.target.closest?.(MENU)); });
   document.addEventListener("keydown", e => {

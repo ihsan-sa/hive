@@ -218,7 +218,7 @@ export async function render(it, { source, mode, signal } = {}) {
     case "md": {   // three ways to see a note (ui/preview.js header): as pages (the default), as flowing text, and to edit when it may be
       const r = { source: true, text, md: true, editable: tx.editable, version: tx.ver };
       if (mode === "edit" && tx.editable) return { ...r, node: (await import("./edit.js")).editor(it, tx.t, tx.ver) };
-      if (mode === "text") return { ...r, node: wrap(h("div", { class: "pv-md" }, markdown(tx.t)), tx.cut ? cutNote() : null) };
+      if (mode === "text") return { ...r, node: wrap(h("div", { class: "pv-md" }, markdown(tx.t, null, null, { dated: true })), tx.cut ? cutNote() : null) };
       return { ...r, node: (await import("./paged.js")).paged(tx.t, { cut: tx.cut }) };
     }
     case "table": return rich(wrap(grid(tx.t, extOf(it.name), it.name), tableSize(tx.t, extOf(it.name), tx.cut), tx.cut ? cutNote() : null));

@@ -579,7 +579,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "si azzera il $1, tra $2"],
     [/^resets (.+)$/, "si azzera il $1"],
     [/^reset at (.+), no new reading yet$/, "azzerato alle $1, ancora nessuna nuova lettura"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "restano $1, si azzera alle 00:00 UTC"],
+    [/^(\S+) left, resets at (.+)$/, "restano $1, si azzera alle $2"],
     [/^dashed: stop line (\d+)%$/, "tratteggiata: linea di arresto $1%"],
     [/^(.+), weighted by plan$/, "$1, ponderato per piano"],
     [/^Stop at (\d+)% of the week$/, "Ferma al $1% della settimana"],

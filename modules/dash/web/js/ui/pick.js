@@ -8,6 +8,7 @@ import { S, emit } from "../core/store.js";
 import { mdPlain } from "../core/format.js";
 import { answer, actions } from "./composer.js";
 import { button } from "./kit.js";
+import { boxOrigin } from "./rootbox.js";
 
 export const PICK_MS = 10000;
 const HOLD = new Map();   // question post id -> { n, th, at, timer, it }
@@ -87,7 +88,7 @@ function send(id, x, r) {
   x.timer = 0;
   const drop = () => { if (HOLD.get(id) === x) HOLD.delete(id); redraw(); };
   const go = () => {
-    if (!kept()[id]) return drop();
+    if (!kept()[id] || boxOrigin()) { keep(id, null); return drop(); }
     keep(id, null); x.it = answer(x.th, words(x.n), { reply: r }); redraw();
   };
   if (!(navigator.locks && navigator.locks.request)) return go();
@@ -127,6 +128,7 @@ addEventListener("storage", e => {
 
 /** The choices under question post p, or the one line that stands for the choice once made. cls: the place's own class. null: no choices. */
 export function pickBar(p, { cls = "" } = {}) {
+  if (boxOrigin()) return null;   // signed: a tap can't sign "Go with N.", so the choice is typed in root's box (review of 11291649)
   if (!p) return null;
   const x = HOLD.get(p.id);
   if (x) {

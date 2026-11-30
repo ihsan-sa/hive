@@ -246,7 +246,29 @@ window.addEventListener("storage", e => {
   if (changed) refresh();
 });
 function prune() {
-  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id]) { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
+  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || Date.now() - OUT[i].t > 120e3)) { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
+}
+// Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
+// page's own box does (the person, 11291600: "it takes too long for messages to get sent when i click send. it should be instant"). Nothing here
+// posts it: the bubble is only drawn, settles when the board has the post (its id from "posted", or the same words from the person after it
+// began), and goes if the box says "not-sent" (its words stay in the box). It is never kept as unsent, so no Try again could post it unsigned.
+// One post settles one bubble (CLAIMED), and only a post from at most 2 s before Send was pressed: the same words said twice don't take both.
+const CLAIMED = new Set();
+const boxLanded = it => { const ps = (S.threads.get(it.th) || {}).posts || [];
+  for (let i = ps.length - 1; i >= 0 && ps[i].t >= it.t - 2000; i--) {
+    const p = ps[i]; if (p.from !== "person" || CLAIMED.has(p.id) || String(p.text || "").trim() !== it.text.trim()) continue;
+    CLAIMED.add(p.id); return true;
+  }
+  return false; };
+export function boxSending(th, text) {
+  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: [], reply: null, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
+  OUT.push(it); refresh(); return it;
+}
+export function boxSettle(it, how, id) {
+  const i = OUT.indexOf(it); if (i < 0) return;
+  if (how === "gone") OUT.splice(i, 1);
+  else { it.state = "sent"; if (id) it.id = id; }
+  refresh();
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
 export function outFor(th) { prune(); return OUT.filter(x => x.th === (th || null)); }
@@ -448,13 +470,21 @@ const mdKey = n => { const k = (n.closest(".cp")?.getAttribute("data-key") || ""
 function mdSoon(th) { mdWant.add(th); if (mdRaf) return; mdRaf = requestAnimationFrame(() => { mdRaf = 0; for (const x of mdWant) { const t = field(x); if (t) mdSync(t); } mdWant.clear(); }); }
 /** Send a short message for the person from a button (Carry on, Answer). Shows like any other. */
 export function say(th, text, to) {
+  if (boxOrigin()) return toBox(th, null);
   const r = to ? { who: to, why: "chosen", server: (TG.v[th] || {}).who } : recipient(th);
   queue(th, { text, files: [], reply: null, quote: null, name: "" }, r); refresh();
+}
+/** With root's signed box on, the page never posts words for the person (an unsigned yes would pass for theirs): a send from outside the
+ *  conversation opens it with the box replying instead, and nothing goes. The stub it returns is never in the outbox. */
+function toBox(th, reply, text = "") {
+  if (reply && isAgent(reply.from)) replyTo(reply); else { CP.focus = true; go("comms", th); refresh(); }
+  return { th, text, state: "box", t: Date.now(), lid: "box" + Date.now() };
 }
 /** Answer from outside the conversation (the quick-answer panel, ui/quick.js): the same queue, signing, outbox and Retry as the box.
  *  reply: the post answered (it goes to its author, as a reply does); to: a name or focus id to address it to; quote: shown above the words.
  *  Returns the outbox item, whose state goes sending, sent or failed. */
 export function answer(th, text, { reply = null, to = null, quote = null } = {}) {
+  if (boxOrigin()) return toBox(th, reply, text);
   const s = serverWho(th), sv = (s && s.who) || null;
   const r = reply ? { who: isAgent(reply.from) ? reply.from : sv, why: "reply", server: sv } : to ? { who: to, why: "chosen", server: sv } : recipient(th);
   const it = queue(th, { text, files: [], reply, quote, name: "" }, r); refresh();
@@ -1203,7 +1233,10 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   // with the quoted words under it, which the server writes, and root's box takes no text from this page.
   if (boxOrigin() && !(side && sideMain(th)) && boxTakes(th)) {
     const d = draft(th);
-    return rootBox({ thread: th, reply: d.reply ? d.reply.id : d.replyId, hints: shellHints(th), top, place,
+    // a reply to an agent's post gets the box's Yes and No (signed approve: / plain No; root judges each Yes), the person, 11291600: "approve on a
+    // post just by replying ... chat and premade yes no boxes that send signed yes no"
+    const rp = d.reply || (d.replyId && S.byId[d.replyId]);
+    return rootBox({ thread: th, reply: d.reply ? d.reply.id : d.replyId, yesno: !!(rp && isAgent(rp.from)), hints: shellHints(th), top, place,
       cb: { refresh, dropReply: () => { const x = draft(th); if (x.reply || x.replyId) { x.reply = null; x.replyId = null; keep(x); refresh(); } } } });
   }
   const d = draft(th), r = recipient(th), k = "cp:" + (th || "(new)"), ink = th ? inkPending(th) : null, inkx = th && INKX.has(th), empty = !d.text.trim() && !d.files.length && !ink;

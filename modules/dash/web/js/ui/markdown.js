@@ -11,6 +11,7 @@ import { jump } from "./message.js";
 import { fenceBlock } from "../rich/blocks.js";
 import { equation, inlineMath } from "../rich/math.js";
 import { mathScan, opensDisplay, displayMath } from "../rich/mathscan.js";
+import { utcTimes, localLabel } from "../core/localtime.js";
 
 // What the preview panel can show from a project: text, and the images and PDFs the Knowledge API gives as bytes.
 const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|kicad_pcb|kicad_sch)";
@@ -50,7 +51,7 @@ const kbRef = (path, ...kids) => h("a", { class: "ref", "data-kind": "kbfile", "
 const KBNAMED = new RegExp(KBREF.source.slice(1, -1) + "(?![\\w/-]|\\.\\w)", "g");
 // A file named without its folder ("REPORT.md is updated"): the conversation's own earlier mention or attachment says which one.
 // known: name -> { kb: path } or { id: post id }, set for the length of one markdown() call.
-let known = null, inLink = false, says = false;   // says: a post's words, where an agent's code reads as its name in the app look (E10); a note or a file keeps what it wrote
+let known = null, inLink = false, says = false, postAt = null, dated = false;   // says: a post's words, where an agent's code reads as its name in the app look (E10); a note or a file keeps what it wrote
 const codeName = c => (says && !inLink && S.app && S.app.app && /^@?a[0-9a-f]{4}$/.test(c) && (isAgent(c.replace("@", "")) || /\d/.test(c)) ? agentLabel(c.replace("@", "")) : null);
 const namedRef = (name, ...kids) => { const k = known && !inLink && known.get(name); return !k ? null : k.kb ? kbRef(k.kb, ...kids) : fileRef(k.id, name, ...kids); };
 
@@ -80,11 +81,24 @@ const SLOT = /\uE000(\d+)\uE001/g;
 const raw = (s, ms) => (ms ? s.replace(SLOT, (_, n) => ms[+n].src) : s);
 function text(s, ms) {
   if (says && !inLink) s = labelCodes(s);
-  if (!ms || !s.includes("\uE000")) return s;
+  if (!ms || !s.includes("\uE000")) return timed(s);
   const out = []; let at = 0;
-  for (const m of s.matchAll(SLOT)) { out.push(s.slice(at, m.index), inlineMath(ms[+m[1]].tex, ms[+m[1]].src)); at = m.index + m[0].length; }
-  out.push(s.slice(at));
+  for (const m of s.matchAll(SLOT)) { out.push(timed(s.slice(at, m.index)), inlineMath(ms[+m[1]].tex, ms[+m[1]].src)); at = m.index + m[0].length; }
+  out.push(timed(s.slice(at)));
   return out;
+}
+// In a post, a UTC time an agent wrote reads in the reader's zone, the written time on hover (core/localtime.js). Code spans keep it
+// as written; a reader on UTC sees the text unchanged. A file opened to read (opts.dated) does the same for times that carry their
+// date: one without a date has no post time to be nearest to, so it stays as written (thread meta-moving, moving.md § 12).
+function timed(s) {
+  if (!(says || dated) || !/\d:\d\d/.test(s)) return s;
+  const ref = postAt ?? Date.now();
+  if (new Date(ref).getTimezoneOffset() === 0) return s;
+  let parts = utcTimes(s, ref);
+  if (!says) parts = parts.map(p => typeof p === "string" || /^(?:\d{4}-)?\d\d-\d\d[T ]/.test(p.src) ? p : p.src);
+  if (parts.every(p => typeof p === "string")) return s;
+  return parts.map(p => typeof p === "string" ? p
+    : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, localLabel(p.t, ref, p.t2)));
 }
 
 function run(s, ms) {
@@ -263,10 +277,11 @@ function blocks(ls) {
   return out;
 }
 
-/** markdown(text, files): a div.md of DOM nodes. files: what a bare file name in it links to (filesNamed). */
+/** markdown(text, files): a div.md of DOM nodes. files: what a bare file name in it links to (filesNamed). opts.dated: a file shown
+ * to read, whose dated UTC times read in the reader's zone (an export renders without it, so it keeps what the file says). */
 export function markdown(text, files, post, opts) {
-  known = files || null; says = !!post;
-  anchors = !!(opts && opts.anchors); rx = anchors ? INLINE_A : INLINE; slugs = anchors ? new Map() : null;
+  known = files || null; says = !!post; postAt = typeof post === "number" ? post : null;   // post: true, or the post's time in ms
+  anchors = !!(opts && opts.anchors); dated = !!(opts && opts.dated); rx = anchors ? INLINE_A : INLINE; slugs = anchors ? new Map() : null;
   const t = String(text ?? "").replace(/\r\n?/g, "\n");
   let ls = t.split("\n");
   notes = t.includes("[^") ? new Map() : null;
@@ -276,7 +291,7 @@ export function markdown(text, files, post, opts) {
   const allSrc = got && got.every(([, n]) => n.src);
   const end = got ? h("div", { class: "rc-fns" + (allSrc ? " rc-srcs" : "") }, allSrc ? h("div", { class: "rc-srcs-h" }, "Sources") : null,
     h("ol", null, got.map(([id, n]) => h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body))))) : null;
-  notes = known = slugs = null; says = anchors = false; rx = INLINE;
+  notes = known = slugs = postAt = null; says = anchors = dated = false; rx = INLINE;
   return h("div", { class: "md", "data-rich": "" }, body, end);
 }
 
