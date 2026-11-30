@@ -45,8 +45,13 @@ function openCommand(platform, env, exists = fs.existsSync, read = p => fs.readF
 }
 
 // The installer for this system: the same script the site's one line runs. accept: the person pressed "Accept and install".
-function installCommand(platform, env, accept, key) {
+// user (step 8.2): another Hive on this computer, with a user of its own, to set up or repair (HIVE_USER); the caller has
+// checked the name (hiveUserName). Windows and the Mac pass it to their installer, which runs as root in the Hive system;
+// Linux runs the root install through pkexec, which clears the environment, so each value goes through env.
+function installCommand(platform, env, accept, key, user) {
   const add = { HIVE_REPORT: env.HIVE_REPORT || '0', HIVE_FROM_APP: '1' };
+  if (user != null && !/^[a-z][a-z0-9-]{0,20}$/.test(String(user))) throw new Error('bad Hive user');
+  if (user) add.HIVE_USER = String(user);
   if (accept) add.HIVE_ACCEPT = '1';
   // The app's own public key, for the installer to pin as root (signed from the start, step 2); today's installers ignore it.
   if (key && /^[A-Za-z0-9_-]{87}$/.test(key)) add.HIVE_APP_KEY = key;
@@ -62,8 +67,15 @@ function installCommand(platform, env, accept, key) {
   // To a file first: a failed curl piped into sh looks like success.
   const get = name => `f=$(mktemp) && curl -fsSL ${SITE}/${name} -o "$f" || { echo "Couldn't reach ${SITE}. Check the internet connection, then try again."; exit 1; }; `;
   if (platform === 'darwin') {
+    if (user) return { file: '/bin/sh', args: ['-c', get('install-mac.sh') + 'sh "$f"; c=$?; rm -f "$f"; exit $c'], env: { ...add, HIVE_MAC_TEST: '1' } };
     // The Mac install is still a test build, and says so unless told the person knows. The app's first screen says it.
     return { file: '/bin/sh', args: ['-c', diskCheck() + get('install-mac.sh') + 'sh "$f"; c=$?; rm -f "$f"; exit $c'], env: { ...add, HIVE_MAC_TEST: '1' } };
+  }
+  if (user) {
+    // Root downloads the installer itself; the one prompt is pkexec's. Only curl is needed first: root's installer adds the rest.
+    const vars = Object.entries({ ...add, HIVE_NO_LAUNCHER: '1' }).map(([k, v]) => k + '=' + v);
+    const script = 'command -v curl >/dev/null 2>&1 || { echo "The Hive needs curl first. Open a terminal and run:  sudo apt install curl"; exit 1; }; ' + get('install.sh') + 'sh "$f"; c=$?; rm -f "$f"; exit $c';
+    return { file: 'pkexec', args: ['/usr/bin/env', ...vars, '/bin/sh', '-c', script], env: {} };
   }
   // Linux: in this account, which needs no password. The launcher icon is the app itself, so the installer's own is skipped.
   // The installer can't add what it needs (no sudo), and a missing curl would read as "no internet": say what to do instead.

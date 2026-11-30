@@ -50,6 +50,16 @@ t('linux: the Hive gets its own surroundings, as the installer gives it', () => 
   assert.ok(c.unset.includes('XDG_CONFIG_HOME') && c.unset.includes('CLAUDE_CONFIG_DIR'));
   assert.match(c.env.XDG_RUNTIME_DIR, /^\/run\/user\/-?\d+$/);
 });
+t('step 8.2: another Hive\'s install passes only its user, and Linux runs it as root through pkexec', () => {
+  const w = lib.installCommand('win32', {}, false, null, 'hive-new'); assert.strictEqual(w.env.HIVE_USER, 'hive-new');
+  const m = lib.installCommand('darwin', {}, false, null, 'hive-new'); assert.strictEqual(m.env.HIVE_USER, 'hive-new'); assert.ok(!/HIVE_MIN_FREE_GB/.test(m.args[1]), 'no disk check: the VM is there');
+  const l = lib.installCommand('linux', { HIVE_REPORT: '1' }, true, null, 'hive-work');
+  assert.strictEqual(l.file, 'pkexec'); assert.strictEqual(l.args[0], '/usr/bin/env');
+  for (const v of ['HIVE_USER=hive-work', 'HIVE_ACCEPT=1', 'HIVE_REPORT=1', 'HIVE_FROM_APP=1', 'HIVE_NO_LAUNCHER=1']) assert.ok(l.args.includes(v), v);
+  assert.ok(!l.args.at(-1).includes('--this-account') && l.args.at(-1).includes('/install.sh'), 'the root install');
+  assert.strictEqual(lib.installCommand('linux', {}, false).env.HIVE_USER, undefined, 'the own Hive passes none');
+  for (const bad of ['Root', 'a b', 'x;rm', '-x', '']) assert.throws(() => lib.installCommand('linux', {}, false, null, bad), bad);
+});
 t('windows: the installer runs without another PowerShell\'s module folders', () => assert.deepStrictEqual(lib.installCommand('win32', { windir: 'C:\\Windows' }, false).unset, ['PSModulePath']));
 t('windows: the installer is told the machine\'s own chip, not the one a translated app sees', () => {
   const c = lib.installCommand('win32', { windir: 'C:\\Windows' }, false).args.at(-1);

@@ -134,7 +134,31 @@ function hivesBody(p) {
   ul.append(row('Asking the Hive system…'));
   d.append(h, ul);
   const said = { running: 'Running', stopped: 'Stopped', installing: 'Installing', unknown: 'State not known' };
-  hive.localHives().catch(() => null).then(r => {
+  // Step 8.2: New Hive and Repair run the installer for that Hive's user, one at a time; what it says shows below the list.
+  const status = document.createElement('p'); status.id = 'job-status'; status.setAttribute('role', 'status');
+  const out = document.createElement('pre'); out.id = 'job-log'; out.setAttribute('role', 'log'); out.tabIndex = 0; out.setAttribute('aria-label', 'What the installer said');
+  const f = document.createElement('form'); f.className = 'connect'; f.id = 'new-hive-form';
+  const l = document.createElement('label'); l.htmlFor = 'new-hive-name'; l.textContent = "A new Hive's name (its user on this computer)";
+  const i = document.createElement('input'); i.id = 'new-hive-name'; i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'off'); i.placeholder = 'hive-work'; i.maxLength = 21;
+  const go = document.createElement('button'); go.id = 'new-hive'; go.type = 'submit'; go.textContent = 'New Hive on this computer';
+  const err = document.createElement('p'); err.id = 'new-hive-err'; err.className = 'err'; err.setAttribute('role', 'alert');
+  f.append(l, i, go, err);
+  const job = async (kind, user, accept) => {
+    err.textContent = ''; out.textContent = ''; status.textContent = (kind === 'new' ? 'Setting up ' : 'Repairing ') + user + '…';
+    const r = await hive.localJob(kind, user, accept).catch(() => null);
+    if (!r || !r.ok) { status.textContent = ''; (kind === 'new' ? err : status).textContent = (r && r.why) || "Couldn't start it."; return; }
+    if (r.moved) return;
+    if (r.result === 'accept') {
+      status.textContent = 'Read what it says below. Nothing has been changed so far. ';
+      const yes = document.createElement('button'); yes.id = 'job-accept'; yes.className = 'link'; yes.textContent = 'Accept and install ' + user;
+      yes.onclick = () => job(kind, user, true); status.append(yes);
+    } else status.textContent = r.result === 'done' ? user + (kind === 'new' ? ' is set up.' : ' is repaired.') : r.result === 'restart' ? 'Restart the computer, then press it again.' : 'The install of ' + user + ' stopped. What it said is below; pressing it again carries on.';
+    if (kind === 'new' && r.result === 'done') i.value = '';
+    fill();
+  };
+  f.onsubmit = e => { e.preventDefault(); job('new', i.value.trim()); };
+  d.append(f, status, out);
+  const fill = () => hive.localHives().catch(() => null).then(r => {
     ul.replaceChildren();
     if (!r || !r.ok) return ul.append(row((r && r.why) || "Couldn't list them."));
     if (!r.hives.length) return ul.append(row('No Hive on this computer yet.'));
@@ -151,9 +175,13 @@ function hivesBody(p) {
         c.onclick = () => { hive.copyText(x.files); c.textContent = 'Copied'; };
         li.append(c);
       }
+      const rp = document.createElement('button'); rp.id = 'repair-' + x.user; rp.textContent = 'Repair'; rp.setAttribute('aria-label', 'Repair ' + x.user + ' (run its installer again)');
+      rp.onclick = () => job('repair', x.user);
+      li.append(rp);
       ul.append(li);
     }
   });
+  fill();
   return d;
 }
 function hiveList(list) {
@@ -277,6 +305,7 @@ hive.on('newer', v => {
 hive.askNewer();
 hive.on('connect-error', m => { const err = $('err'), go = $('go'); if (!err) return; err.textContent = m; go.disabled = false; go.textContent = 'Connect'; $('address').focus(); });
 hive.on('log', t => { const l = $('log'); l.textContent += t; l.scrollTop = l.scrollHeight; });
+hive.on('job-log', (_u, t) => { const l = $('job-log'); if (l) { l.textContent += t; l.scrollTop = l.scrollHeight; } });
 show('starting', {});
 </script>
 </body></html>

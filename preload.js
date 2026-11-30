@@ -18,6 +18,8 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   devices: id => ipcRenderer.invoke('devices', String(id)),
   removeDevice: (id, fp) => ipcRenderer.invoke('remove-device', String(id), String(fp)),
   localHives: () => ipcRenderer.invoke('local-hives'),
+  // Step 8.2: kind 'new' or 'repair', for the Hive with that user; accept: the person said yes to the installer's warning.
+  localJob: (kind, user, accept) => ipcRenderer.invoke('local-job', String(kind), String(user), !!accept),
   browserHive: () => ipcRenderer.send('browser-hive'),
   hives: () => ipcRenderer.send('hives'),
   setupLocal: () => ipcRenderer.send('setup-local'),

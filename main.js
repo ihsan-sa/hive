@@ -1255,8 +1255,8 @@ ipcMain.handle('devices', async (e, id) => {
 });
 // Step 8.1: the Hives on this computer, for the manager's "On this computer" group: each one's user, state, version and
 // where its files are. Windows and the Mac ask root's tool in their Linux system; Linux reads the port list with no prompt.
-ipcMain.handle('local-hives', async e => {
-  if (!fromSetup(e)) return { ok: false, why: '' };
+ipcMain.handle('local-hives', async e => fromSetup(e) ? localHives() : { ok: false, why: '' });
+async function localHives() {
   const plat = process.platform;
   let r;
   if (plat === 'linux') {
@@ -1279,7 +1279,39 @@ ipcMain.handle('local-hives', async e => {
   }
   if (r.error) return { ok: false, why: r.error };
   const mine = h => plat === 'linux' ? !!h.here : h.user === 'hive';
-  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h) })) };
+  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h) })) };
+}
+// Step 8.2: New Hive (a user of its own, checked here) and Repair one, which run the installer with that Hive's user, one
+// install at a time (DESIGN-many-hives.md, "One install at a time"). What it prints goes to the asking window's
+// manager as it comes; the answer says how it ended: done, accept (it showed its warning and wants a yes) or failed.
+let jobUser = null;
+ipcMain.handle('local-job', async (e, kind, user, accept) => {
+  const W = fromSetup(e);
+  if (!W || !['new', 'repair'].includes(kind)) return { ok: false, why: '' };
+  user = String(user || '').trim();
+  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
+  const r = await localHives();
+  if (!r.ok) return r;
+  const have = r.hives.find(h => h.user === user);
+  if (kind === 'new') {
+    const taken = r.hives.map(h => h.user);
+    if (process.platform === 'linux') try { for (const l of fs.readFileSync(process.env.HIVE_APP_PASSWD || '/etc/passwd', 'utf8').split('\n')) taken.push(l.split(':')[0]); } catch { }
+    const bad = lib.hiveUserName(user, taken);
+    if (bad) return { ok: false, why: bad };
+  } else if (!have) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+  if (have && have.here) { install(!!accept); return { ok: true, moved: true }; }   // the Hive this app opens: its own screen
+  jobUser = user;
+  let pend = '';
+  const say = t => sendTo(W, 'job-log', user, lib.redact(lib.plain(t)));
+  const x = await run(lib.installCommand(process.platform, process.env, !!accept, null, user), t => {
+    pend += t; const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
+    if (i >= 0) { say(pend.slice(0, i + 1)); pend = pend.slice(i + 1); }
+  });
+  if (pend) say(pend);
+  child = null; jobUser = null;
+  const what = lib.installResult(x.code, x.text, process.platform);
+  log('install ' + kind + ' ' + user + ' exit ' + x.code + ' -> ' + what + ': ' + lib.plain(x.text).slice(-800));
+  return { ok: true, result: what };
 });
 // Whether something takes connections on this computer's port p.
 function portOpen(p) {

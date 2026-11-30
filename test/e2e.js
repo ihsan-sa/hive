@@ -45,6 +45,12 @@ const ps1 = () => {
   const bad = (home + '\\broken');
   return `Write-Host "The Hive will run in your own account, as you."
 if ($env:HIVE_ACCEPT -ne '1') { Write-Host "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; return }
+if ($env:HIVE_USER) {
+  Add-Content -Path '${home}\\jobs' -Value "HIVE_USER=$($env:HIVE_USER)"
+  $f = '${home}\\admin.json'; $j = [IO.File]::ReadAllText($f).TrimEnd()
+  if (-not $j.Contains('"' + $env:HIVE_USER + '"')) { [IO.File]::WriteAllText($f, $j.Substring(0, $j.Length - 2) + ',{"user":"' + $env:HIVE_USER + '","home":"/home/' + $env:HIVE_USER + '","version":"v2.5.1","state":"running"}]}') }
+  Write-Host "Setting up the Hive for $($env:HIVE_USER)"; Write-Host 'The Hive is installed.'; return
+}
 Write-Host 'Setting up the Hive'
 if ($env:HIVE_STUB_RESTART -eq '1') { Write-Host 'WSL is installed. Restart Windows, then run the same line again.'; return }
 $b = Join-Path $env:LOCALAPPDATA 'Hive\\bin'
@@ -77,7 +83,22 @@ const server = http.createServer((req, res) => {
     res.end('#!/bin/sh\necho "Downloading the Hive"\necho "could not reach github.com (stub failure)"\nexit 5\n');
   } else if (req.url === '/install.sh' || req.url === '/install-mac.sh') {
     // Stands in for get.sh --this-account: warns, wants HIVE_ACCEPT=1 with no terminal, then makes ~/hive with a hive command.
+    // Given HIVE_USER (step 8.2) it stands in for the root install of another Hive: it notes the user in ~/jobs and adds it to
+    // the Hive system's list (admin.json on the Mac, the port list and passwd on Linux, where it must run through pkexec as root).
     res.end(`#!/bin/sh
+if [ -n "$HIVE_USER" ]; then
+  [ "$HIVE_MAC_TEST" = 1 ] || [ "$PKEXEC_UID" = stand-in ] || { echo "expected pkexec"; exit 2; }
+  [ "$1" != --this-account ] || { echo "a root install takes no --this-account"; exit 2; }
+  if [ "$HIVE_ACCEPT" != 1 ] && [ "$HIVE_MAC_TEST" != 1 ]; then echo "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; exit 1; fi
+  echo "HIVE_USER=$HIVE_USER" >> "$HOME/jobs"
+  echo "Setting up the Hive for $HIVE_USER"
+  if [ "$HIVE_MAC_TEST" = 1 ]; then
+    grep -q "\\"$HIVE_USER\\"" "$HOME/admin.json" || { j=$(sed 's/]}$//' "$HOME/admin.json"); printf '%s,{"user":"%s","home":"/home/%s","version":"v2.5.1","state":"running"}]}\\n' "$j" "$HIVE_USER" "$HIVE_USER" > "$HOME/admin.json"; }
+  else
+    grep -q "^$HIVE_USER " "$HOME/ports" || { echo "$HIVE_USER 8199" >> "$HOME/ports"; echo "$HIVE_USER:x:1003:1003::/home/$HIVE_USER:/bin/bash" >> "$HOME/passwd"; }
+  fi
+  echo "The Hive is installed."; exit 0
+fi
 [ "$HIVE_MAC_TEST" = 1 ] || [ "$1" = --this-account ] || { echo "expected --this-account"; exit 2; }
 echo "The Hive will run in your own account, as you, with its files in $HOME/hive."
 if [ "$HIVE_ACCEPT" != 1 ] && [ "$HIVE_MAC_TEST" != 1 ]; then
@@ -235,7 +256,7 @@ async function start(extra = {}) {
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
     env[k] = wslDir + ';' + (env[k] || '');
-  }
+  } else if (!mac) env.PATH = pkDir + ':' + (env.PATH || '');
   const app = await _electron.launch(process.env.HIVE_APP_BIN ? { executablePath: process.env.HIVE_APP_BIN, args: ['--no-sandbox'], env } : { executablePath: require('electron'), args: [root, '--no-sandbox'], env });
   // The window's own page is the app's page (setup, Hives, Connect); a Hive shows in a view of its own over it, which can start first.
   let page = await app.firstWindow();
@@ -266,6 +287,7 @@ class P { static int Main(string[] a) {
 // port list and passwd file stand-ins; the Hive in this account is the stand-in installer's ~/hive. hive-work answers on
 // the remote stand-in's port once it listens; hive-old's port is one nothing listens on.
 let deadPort = 0;
+const pkDir = path.join(home, 'pkbin');
 async function standInAdmin() {
   const s = require('net').createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); deadPort = s.address().port; await new Promise(r => s.close(r));
   fs.writeFileSync(path.join(home, 'admin.json'), JSON.stringify({ v: 1, hives: [
@@ -273,6 +295,10 @@ async function standInAdmin() {
     { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', update: { tag: 'v2.5.0' } }] }) + '\n');
   fs.writeFileSync(path.join(home, 'passwd'), 'root:x:0:0:root:/root:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\n');
   fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\n`);
+  if (!win && !mac) {   // Linux: a stand-in pkexec first on PATH, which notes what it was asked and runs it as the test's user
+    fs.mkdirSync(pkDir, { recursive: true });
+    fs.writeFileSync(path.join(pkDir, 'pkexec'), '#!/bin/sh\necho "pkexec $*" >> "$HOME/pkexec.log"\nexport PKEXEC_UID=stand-in\nexec "$@"\n', { mode: 0o755 });
+  }
   if (mac) {
     const b = path.join(home, '.hive', 'lima-dist', 'bin'); fs.mkdirSync(b, { recursive: true });
     fs.writeFileSync(path.join(b, 'limactl'), '#!/bin/sh\ncase "$*" in *"/usr/local/sbin/h2-admin list --json"*) [ "$LIMA_HOME" = "$HOME/.hive/lima" ] && exec cat "$HIVE_STUB_ADMIN";; esac\nexit 9\n', { mode: 0o755 });
@@ -782,6 +808,43 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
       assert.ok(/Files page/.test(shown) && !(await page.locator('#copy-files-hive-work').count()), 'the Mac has no path: the Files page: ' + shown);
     }
     console.log('ok files path');
+    // Step 8.2: New Hive takes a free name and runs the installer with HIVE_USER (as root through pkexec on Linux); Repair
+    // runs it for that Hive's user only. Windows' and Linux's installers show their warning first and want a yes.
+    const jobs = () => { try { return fs.readFileSync(path.join(home, 'jobs'), 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
+    const pk = () => { try { return fs.readFileSync(path.join(home, 'pkexec.log'), 'utf8').trim().split('\n'); } catch { return []; } };
+    const status = () => page.locator('#job-status').textContent();
+    const yes = async () => {
+      if (mac) return;
+      await page.waitForSelector('#job-accept', { timeout: WAIT });
+      assert.ok(/Nothing has been changed/.test(await status()), 'it asks first: ' + await status());
+      await page.click('#job-accept');
+    };
+    await page.fill('#new-hive-name', 'hive-work'); await page.click('#new-hive');
+    await page.waitForFunction(() => /already/.test(document.getElementById('new-hive-err').textContent));
+    await page.fill('#new-hive-name', 'Bad Name'); await page.click('#new-hive');
+    await page.waitForFunction(() => /lower-case/.test(document.getElementById('new-hive-err').textContent));
+    assert.deepStrictEqual(jobs(), [], 'a name in use or a bad one runs nothing');
+    await page.fill('#new-hive-name', 'hive-new'); await page.click('#new-hive');
+    await yes();
+    await page.waitForSelector('#local-hive-new', { timeout: WAIT });
+    await page.waitForFunction(() => /hive-new is set up/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    assert.deepStrictEqual(jobs(), ['HIVE_USER=hive-new'], 'the installer got the new user');
+    assert.ok(/Setting up the Hive for hive-new/.test(await page.locator('#job-log').textContent()), 'what it said shows');
+    if (!win && !mac) {
+      const l = pk().at(-1);
+      assert.ok(l.startsWith('pkexec /usr/bin/env ') && l.includes('HIVE_USER=hive-new') && l.includes('HIVE_ACCEPT=1') && !l.includes('--this-account'), 'as root through pkexec: ' + l);
+    }
+    await page.screenshot({ path: path.join(shots, '13-new-hive.png') });
+    console.log('ok new local hive');
+    await page.click('#repair-hive-work');
+    await yes();
+    await page.waitForFunction(() => /hive-work is repaired/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
+    assert.deepStrictEqual(jobs(), ['HIVE_USER=hive-new', 'HIVE_USER=hive-work'], "only that Hive's user");
+    if (!win && !mac) {
+      const l = pk().at(-1);
+      assert.ok(l.includes('HIVE_USER=hive-work') && !l.includes('hive-new'), 'pkexec for hive-work only: ' + l);
+    }
+    console.log('ok repair one');
   }
   await page.screenshot({ path: path.join(shots, '10-hives.png') });
   await page.click('#remove-' + rid);
