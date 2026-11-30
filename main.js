@@ -13,6 +13,10 @@ let hiveUrl = null, child = null, kept = false, fails = 0, newer = null, shown =
 // at the moment of asking. A remote one is one the person connected to by its address, kept in hives.json (step 3).
 const local = { id: 'local', kind: 'local', first: true, name: 'This computer', url: () => hiveUrl, same: u => !!hiveUrl && lib.sameApp(u, hiveUrl), popups: new Set() };
 let remotes = [], hivesFile = null, localState = ['starting', ''];
+// Another Hive on this computer (step 8.6): one the person opened from its row in the manager, kept in hives.json as
+// {kind: 'local', user}. Its address (with its key) is asked of root's tool (`h2-admin open USER`) when a window opens it,
+// and held in memory only, as this computer's own Hive's is.
+let others = [];
 // The app's windows (step 4). Each shows one Hive at a time: W = { bw, chosen, aside, views: Map(hive id -> its view), recent }.
 // Two windows may show the same Hive, each with a view of its own; a window keeps its last few Hives' views so switching back is instant.
 const wins = new Set();
@@ -22,7 +26,7 @@ const all = () => [...wins].filter(alive);
 // The local Hive is in the list unless the person connected to a Hive somewhere else instead of setting one up here
 // (DESIGN-many-hives.md, step 5), and none is installed: then the app is only for the Hives they connected to.
 const hasLocal = () => !store.extra.noLocal || !!hiveUrl || !!child || !!lib.openCommand(process.platform, process.env);
-const hives = () => hasLocal() ? [local, ...remotes] : [...remotes];
+const hives = () => hasLocal() ? [local, ...others, ...remotes] : [...others, ...remotes];
 const home = () => hives()[0] || local;   // where a new window goes when nothing else says
 const many = () => hives().length > 1;   // the rail shows once a second Hive exists
 const winOf = bw => all().find(W => W.bw === bw);
@@ -131,7 +135,8 @@ function display(W) {
   if (W.aside) return;
   if (h === local) render(W, localState[0], { note: localState[1] });
   else if (h.signin) render(W, 'signin', { name: h.name, host: hostOf(h.saved.url), waiting: !!h.gateRun, again: !h.fresh, why: h.why || '' });
-  else render(W, 'cantreach', { name: h.name, host: hostOf(h.saved.url), why: h.why || '' });
+  else if (h.kind === 'other' && !h.down) render(W, 'starting', { name: h.name, mac: process.platform === 'darwin' });
+  else render(W, 'cantreach', { name: h.name, host: placeOf(h), why: h.why || '' });
   bw.webContents.focus();
 }
 const RAIL = 72, STRIP = 16;   // the rail's width open and folded, in the page's own pixels (setup.html), so they grow with the page's zoom
@@ -245,14 +250,16 @@ function postSigned(h, url, body) {
 }
 // The rail: one tile per Hive (the one this window shows marked), and + for Connect. Names are sent as text, drawn as text.
 const COLORS = ['#2f62c9', '#0f7a65', '#8a3fb8', '#b4461b', '#0e6f8a', '#6b6f1a'];
+const placeOf = h => h.kind === 'other' ? h.user + "'s Hive on this computer" : hostOf(h.saved.url);
 function where(h) {
+  if (h.kind === 'other') return 'On this computer · ' + h.user + (h.down ? ' · not answering' : '');
   return h === local ? (hiveUrl ? 'On this computer' : 'On this computer, not running') : hostOf(h.saved.url) + (h.signin ? ' · sign in needed' : h.down ? ' · not answering' : '');
 }
 function rail(W) {
   const mac = process.platform === 'darwin';
   sendTo(W, 'rail', { show: many(), folded: folded(), list: hives().map((h, i) => ({ id: h.id, name: h.name, ini: ([...String(h.name).trim()][0] || '?').toUpperCase(), local: h === local,
     where: where(h), current: h === W.chosen, icon: icons[h.id] || null, key: i < 9 ? (mac ? '⌘' : 'Ctrl+') + (i + 1) : '',
-    color: h === local ? '#f5b800' : COLORS[remotes.indexOf(h) % COLORS.length], ink: h === local ? '#1a1a1a' : '#ffffff' })) });
+    color: h === local ? '#f5b800' : COLORS[hives().filter(x => x !== local).indexOf(h) % COLORS.length], ink: h === local ? '#1a1a1a' : '#ffffff' })) });
 }
 // Each Hive's icon (step 8b), kept in icons.json beside hives.json as {id: data: address}: the picture its page names as its icon,
 // taken inline or fetched from that same Hive in its own session (so with its sign-in), no redirects, 10 s, 256 KB at most.
@@ -523,8 +530,7 @@ function create(h, rect, at) {
   const own = (e, url) => { if (!isSetupUrl(e.url || url)) e.preventDefault(); };
   wc.on('will-navigate', own); wc.on('will-redirect', own);
   menuFor(wc, null, W); keys(wc, W);
-  if (h.kind === 'remote') openRemote(W, h, at);
-  else if (hiveUrl) openLocal(W, at);
+  openHive(W, h, at);
   W.recent = [h.id];
   menu(); saveAll();
   bw.loadFile(setupFile).then(() => display(W), () => { });
@@ -555,9 +561,49 @@ function viewFor(W, h) {
       if (++fails > 3) { fails = 0; showSetup('nostart', "The Hive's app stopped answering."); } else setTimeout(open, 1500);
       return;
     }
+    if (h.kind === 'other') { h.at = null; return otherFailed(W, h, failWords(code, desc)); }
     if (!h.pending) remoteFailed(W, h, failWords(code, desc));
   });
   return v;
+}
+// Hive h in window W, by its kind: the local one once it has an address, a remote one, another one on this computer.
+function openHive(W, h, at) {
+  if (h.kind === 'remote') openRemote(W, h, at); else if (h.kind === 'other') openOther(W, h, at); else if (hiveUrl) openLocal(W, at);
+}
+// Another Hive on this computer (step 8.6): root's tool starts it if it was stopped and gives its address, which, as the
+// local Hive's, is used only once what answers there shows it holds the key. On Linux that asks for the admin password.
+async function openOther(W, h, at) {
+  h.down = false; h.why = '';
+  if (!h.at) {
+    if (!h.asking) h.asking = (async () => {
+      const x = await run(lib.adminCommand(process.platform, process.env, ['open', h.user]), null, 300000);
+      const u = x.code === 0 ? lib.localUrl(x.text) : null;
+      if (!u) return { why: x.code === 126 || x.code === 127 ? 'The admin prompt was closed.' : h.user + " didn't give its address" + (lib.plain(x.text).trim() ? ': ' + lib.redact(lib.plain(x.text)).trim().slice(-200) : '.') };
+      const url = lib.pin(u);
+      if (!await answers(url, 30000)) return { why: h.user + " didn't answer at its address." };
+      if (!await proves(url)) return { why: "What answers on " + h.user + "'s address didn't show that it is that Hive, so the app didn't sign in to it." };
+      return { url };
+    })().finally(() => { h.asking = null; });
+    display(W);
+    const got = await h.asking;
+    if (!got.url) return otherFailed(W, h, got.why);
+    h.at = got.url;
+    log('opened ' + h.user + "'s Hive");
+  }
+  if (!alive(W) || W.views.has(h.id) || !hives().includes(h)) return;
+  const v = viewFor(W, h);
+  v.webContents.loadURL(at || h.at).then(() => { if (W.chosen === h && W.views.get(h.id) === v) display(W); }, () => { });
+  display(W);
+}
+function otherFailed(W, h, why) {
+  h.down = true; h.why = why;
+  log("couldn't open " + h.user + "'s Hive: " + why);
+  for (const o of all()) { closeView(o, h.id); if (o.chosen === h && !o.aside) display(o); else rail(o); }
+}
+function otherFrom(s) {
+  const h = { id: s.id, kind: 'other', user: s.user, saved: s, name: s.name, at: null, popups: new Set(), down: false, why: '' };
+  h.url = () => h.at; h.same = u => !!h.at && lib.sameApp(u, h.at);
+  return h;
 }
 function openRemote(W, h, at) {
   if (h.signin) return;   // its window shows the sign-in screen until a sign-in comes back
@@ -594,7 +640,7 @@ function showIn(o, url) {
   const W = [front(), ...all()].find(x => alive(x) && x.chosen === o && !x.aside);
   if (!W) return create(o, null, url);
   const v = W.views.get(o.id);
-  if (v) v.webContents.loadURL(url).catch(() => { }); else if (o.kind === 'remote') openRemote(W, o, url); else if (hiveUrl) openLocal(W, url);
+  if (v) v.webContents.loadURL(url).catch(() => { }); else openHive(W, o, url);
   if (W.bw.isMinimized()) W.bw.restore();
   W.bw.focus();
 }
@@ -693,6 +739,9 @@ function loadHives() {
   store = lib.parseHives(text);
   if (store.error) log('hives.json: ' + store.error);
   remotes = store.hives.filter(s => s.kind === 'remote').map(remoteFrom);
+  // An entry for this account's own Hive (the os user on Linux, hive in the Hive system) is the local one, never a second tile.
+  const mine = process.platform === 'linux' ? require('os').userInfo().username : 'hive';
+  others = store.hives.filter(s => s.kind === 'local' && s.user !== mine).map(otherFrom);
   // What a removed Hive's session left on disk goes before any session opens on it.
   const gone = removedIds();
   for (const id of gone) try { fs.rmSync(partitionDir(id), { recursive: true, force: true }); } catch (e) { log('left a removed Hive\'s files: ' + e.message); }
@@ -700,7 +749,7 @@ function loadHives() {
 }
 function saveHives() {
   if (store.error || !hivesFile) return;   // a list that couldn't be read is kept as it is, not written over
-  store.hives = [...store.hives.filter(s => s.kind !== 'remote'), ...remotes.map(h => h.saved)];
+  store.hives = [...store.hives.filter(s => s.kind !== 'remote' && s.kind !== 'local'), ...others.map(h => h.saved), ...remotes.map(h => h.saved)];
   const tmp = hivesFile + '.tmp';
   try { fs.writeFileSync(tmp, lib.stringifyHives(store), { mode: 0o600 }); fs.renameSync(tmp, hivesFile); } catch (e) { log('hives.json not saved: ' + e.message); }
 }
@@ -709,7 +758,7 @@ function saveHives() {
 function choose(W, h) {
   if (!alive(W) || !h) return;
   W.chosen = h; W.aside = false;
-  if (!W.views.has(h.id)) { if (h.kind === 'remote') openRemote(W, h); else if (hiveUrl) openLocal(W); }
+  if (!W.views.has(h.id)) openHive(W, h);
   W.recent = [h.id, ...W.recent.filter(x => x !== h.id)];
   trim(W);
   display(W);
@@ -717,11 +766,12 @@ function choose(W, h) {
   menu(); saveAll();
 }
 // The app's own Hives and Connect screens, over whichever Hive the window shows (Back returns to it).
+const asideList = W => hives().map(h => ({ id: h.id, name: h.name, current: h === W.chosen, where: where(h), remote: h.kind !== 'local', devices: !!pinUrl(h) && lib.HIVE_ID.test(hiveOf(h)) }));
 function showAside(W, state) {
   if (!alive(W)) return;
   W.aside = true; W.asideState = state;
   display(W);
-  render(W, state, state === 'hives' ? { list: hives().map(h => ({ id: h.id, name: h.name, current: h === W.chosen, where: where(h), remote: h.kind === 'remote', devices: !!pinUrl(h) && lib.HIVE_ID.test(hiveOf(h)) })), noLocal: !hasLocal() } : {});
+  render(W, state, state === 'hives' ? { list: asideList(W), noLocal: !hasLocal() } : {});
   menu();
 }
 
@@ -749,7 +799,7 @@ async function connectNow(W, t) {
   const have = remotes.find(h => lib.sameHive(a.url, h.saved.url));
   if (have) { choose(W, have); return ''; }
   const full = new URL(t); full.search = '';   // the address as typed, #key and all: it is loaded once, never stored
-  const s = { id: lib.newId([...remotes.map(h => h.id), ...store.hives.map(x => x.id), ...removedIds()]), kind: 'remote', url: a.url, name: new URL(a.url).hostname, order: remotes.length + 1 };
+  const s = { id: lib.newId([...remotes.map(h => h.id), ...others.map(h => h.id), ...store.hives.map(x => x.id), ...removedIds()]), kind: 'remote', url: a.url, name: new URL(a.url).hostname, order: remotes.length + 1 };
   const h = remoteFrom(s);
   // A Hive behind a sign-in gate (step 6) is kept at once and signed in to in the browser; its window waits for that.
   let g = null;
@@ -1052,23 +1102,24 @@ function forget(h) {
   const s = session.fromPartition('persist:hive-' + h.id);
   for (const p of [s.clearStorageData(), s.clearCache(), s.clearAuthCache()]) Promise.resolve(p).catch(() => { });
 }
-function removeHive(id) {
-  const h = remotes.find(r => r.id === id);
+// quiet: the Hives screen keeps what it shows (a removal's own status line) and only its list of Hives is redrawn.
+function removeHive(id, quiet) {
+  const h = [...remotes, ...others].find(r => r.id === id);
   if (!h) return;
-  remotes = remotes.filter(r => r !== h);
+  remotes = remotes.filter(r => r !== h); others = others.filter(r => r !== h);
   stopSignIn(h); clearTimeout(h.expiry);
   if (!remotes.length) delete store.extra.noLocal;   // with no Hive left, the window offers the choice again
   for (const w of [...h.popups]) try { w.close(); } catch { }
   for (const W of all()) {
     closeView(W, h.id);
-    if (W.chosen === h) { W.chosen = home(); if (W.chosen === local) { if (hiveUrl && !W.views.has(local.id)) openLocal(W); } else if (!W.views.has(W.chosen.id)) openRemote(W, W.chosen); }
+    if (W.chosen === h) { W.chosen = home(); if (!W.views.has(W.chosen.id)) openHive(W, W.chosen); }
   }
   forget(h); iconTry.delete(h.id); setIcon(h.id, null);
   store.extra.removed = [...removedIds(), h.id];
   if (store.extra.last === h.id) store.extra.last = home().id;
   saveHives();
-  log('removed ' + hostOf(h.saved.url));
-  for (const W of all()) { if (W.aside) showAside(W, W.asideState); else display(W); }
+  log('removed ' + (h.kind === 'other' ? h.user + "'s Hive (it stays on this computer)" : hostOf(h.saved.url)));
+  for (const W of all()) { if (quiet && W.aside && W.asideState === 'hives') { display(W); sendTo(W, 'hive-list', asideList(W)); } else if (W.aside) showAside(W, W.asideState); else display(W); }
   menu(); saveAll();
 }
 // A tile's own menu (a right click on the rail): open it in a new window; a remote one can be removed, once confirmed.
@@ -1076,9 +1127,9 @@ async function tileMenu(W, id) {
   const h = hiveById(id);
   if (!h || !alive(W)) return;
   const items = [{ label: 'Open in new window', click: () => create(h) }];
-  if (h.kind === 'remote') items.push({ type: 'separator' }, { label: `Remove ${h.name}…`, click: async () => {
+  if (h.kind !== 'local') items.push({ type: 'separator' }, { label: `Remove ${h.name}…`, click: async () => {
     const r = await dialog.showMessageBox(W.bw, { type: 'warning', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1, message: `Remove ${h.name}?`,
-      detail: 'The app forgets this Hive and its sign-in on this computer. The Hive itself is not changed: you can connect to it again with its address.' });
+      detail: h.kind === 'other' ? 'The app forgets this Hive and its sign-in. The Hive itself stays on this computer: Open on its row in Hives… shows it again.' : 'The app forgets this Hive and its sign-in on this computer. The Hive itself is not changed: you can connect to it again with its address.' });
     if (r.response === 0) removeHive(h.id);
   } });
   Menu.buildFromTemplate(items).popup({ window: W.bw });
@@ -1294,6 +1345,31 @@ async function localHives() {
 // Windows: Explorer acts as root inside the Hive system, so its folder is never opened there; a copy of its projects (no
 // links, no node_modules, .git or .env files, nothing else from its home) comes out as that Hive's user into
 // %LOCALAPPDATA%\Hive\folders\USER, read-only, and that copy opens. The Mac shares no folder: its Files page.
+// Step 8.6: Open on a row. This account's own Hive is the local one; another is kept in the list as {kind: 'local', user}
+// (once: Open again shows the same one) and opens through root's tool. The window shows it in place of the manager.
+ipcMain.handle('open-local', async (e, user) => {
+  const W = fromSetup(e);
+  if (!W) return { ok: false, why: '' };
+  user = String(user || '').trim();
+  const r = await localHives();
+  if (!r.ok) return r;
+  const x = r.hives.find(y => y.user === user);
+  if (!x) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+  if (x.state === 'installing') return { ok: false, why: user + ' is still installing; wait for it to finish.' };
+  const mine = process.platform === 'linux' ? !!x.here : user === 'hive';
+  if (mine) { if (!hasLocal()) return { ok: false, why: '' }; choose(W, local); return { ok: true }; }
+  let h = others.find(o => o.user === user);
+  if (!h) {
+    if (store.error) return { ok: false, why: "The list of Hives couldn't be read, so the app can't add one to it." };
+    const s = { id: lib.newId([...remotes.map(o => o.id), ...others.map(o => o.id), ...store.hives.map(o => o.id), ...removedIds()]), kind: 'local', user, name: user, order: hives().length + 1 };
+    const v = lib.validHive(s);
+    if (!v) return { ok: false, why: "That Hive's name isn't one the app can keep." };
+    h = otherFrom(v); others.push(h); store.hives.push(v); saveHives();
+    log('added ' + user + "'s Hive on this computer");
+  } else if (h.down) h.at = null;   // a Hive that didn't answer is asked for its address again
+  choose(W, h);
+  return { ok: true };
+});
 const FOLDER_MAX = 2e9;   // a bigger copy stops and says so
 ipcMain.handle('open-folder', async (e, user) => {
   if (!fromSetup(e)) return { ok: false, why: '' };
@@ -1432,6 +1508,8 @@ ipcMain.handle('local-remove', async (e, user, typed) => {
     child = null;
     const res = lib.removeResult(x.code, x.text);
     if (res.ok && res.kept) lastKept = res.kept;
+    const o = res.ok && others.find(x => x.user === user);   // it is gone from this computer: off the rail too
+    if (o) removeHive(o.id, true);
     log('remove ' + user + ' exit ' + x.code + ': ' + lib.redact(lib.plain(x.text)).slice(-600));
     return res;
   } finally { removeUser = null; }

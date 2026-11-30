@@ -25,6 +25,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   openKept: () => ipcRenderer.send('open-kept'),
   // Step 8.5: open one local Hive's folder (Linux: its home; Windows: a read-only copy of its projects).
   openFolder: user => ipcRenderer.invoke('open-folder', String(user)),
+  openLocal: user => ipcRenderer.invoke('open-local', String(user)),
   browserHive: () => ipcRenderer.send('browser-hive'),
   hives: () => ipcRenderer.send('hives'),
   setupLocal: () => ipcRenderer.send('setup-local'),
