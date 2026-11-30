@@ -16,6 +16,7 @@ import { hiveStopped, usageLeft, usageRing } from "./shell.js";
 import { HELP, startTour } from "./tour.js";
 import { openShortcuts } from "./switcher.js";
 import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
+import { MN, onMail } from "../core/mailnew.js";
 import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "./worktiers.js";
 
 const KEY = "hive.look";
@@ -78,6 +79,8 @@ export function laView(ctx, body, right = null) {
 
 const M = { open: false };   // the foot's menu is open
 let upd = null;
+onMail(() => upd && upd());   // new mail shows on the menu button and beside Modules
+const mailN = () => can("files") ? MN.n : 0;
 if (typeof document !== "undefined") document.addEventListener("pointerdown", e => {
   if (!M.open || e.target.closest?.(".la-menu, .la-moreb")) return;
   M.open = false; upd && upd();
@@ -125,7 +128,7 @@ export function sideFoot(ctx) {
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,
     h("div", { class: "la-foot-r" },
-      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "aria-expanded": String(open), title: "Settings, every page and help", "aria-label": "Settings, every page and help",
+      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "data-new": mailN() ? "" : null, "aria-expanded": String(open), title: "Settings, every page and help" + (mailN() ? " · new mail" : ""), "aria-label": "Settings, every page and help" + (mailN() ? ", new mail" : ""),
         onclick: () => { M.open = !open; ctx.update(); } }, icon("more"))),
     open ? menu() : null);
 }
@@ -143,7 +146,8 @@ function menu() {
   const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
     h("span", null, label), kbd ? h("kbd", { class: "la-kbd" }, kbd) : null);
   return h("div", { class: "la-menu", "data-key": "la-menu" },
-    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, p[1]) : null),
+    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, h("span", null, p[1]),
+      p[0] === "modules" && mailN() ? h("span", { class: "la-n la-mailn", title: "Mail since you last opened it", "aria-label": `${mailN()} new in Mail` }, String(mailN())) : null) : null),
     h("div", { class: "la-sep", "data-key": "sep-help" }),
     h("a", { class: "la-mi", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
     S.app && S.app.app ? act("tour", "Take the tour", startTour) : null,

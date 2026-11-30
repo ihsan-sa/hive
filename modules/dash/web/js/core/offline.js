@@ -3,7 +3,7 @@
 // With no answer from the Hive and nothing read yet, store.js loads them in place of the board and the app turns read only (can() is false
 // for every write) until a read works again. sw.js keeps the page itself (E85); this keeps what was on it.
 const KEY = "hive.lastRead", THREADS = 5, POSTS = 80, TEXT = 20000, BYTES = 1_500_000, MAX_AGE = 14 * 864e5;   // kept no longer than 14 days
-const KEEP = ["id", "at", "from", "to", "thread", "text", "tags", "end", "reason", "files", "model", "effort", "via", "reply_to", "parent", "relay_of", "relay_by", "relay_why", "stop"];   // the board's own fields; not what the pages add to a post
+const KEEP = ["id", "at", "from", "to", "thread", "text", "tags", "end", "reason", "files", "model", "effort", "via", "reply_to", "side_of", "highlight", "parent", "relay_of", "relay_by", "relay_why", "stop"];   // the board's own fields; not what the pages add to a post
 
 function readAll() { try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); return v && Array.isArray(v.threads) ? v : null; } catch (e) { return null; } }
 // A kept row is used only when it has the shape remember() writes; anything else (an older version, a hand edit, a cut-off write) is skipped.

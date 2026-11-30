@@ -629,7 +629,12 @@ const HEX = /^[0-9a-f]{12}$/;
 /** A /btw side thread's main conversation (person_post names it btw-<main>-<4 hex>), or null. */
 /** A side question's words without the @model the composer added at the end. */
 export const btwText = t => String(t || "").replace(/(\s*@[a-z][\w-]*)+\s*$/i, "");
-export const btwParent = th => ((th || "").match(/^btw-(.+)-[0-9a-f]{4}$/) || [])[1] || null;
+export const btwParent = th => {
+  const m = (th || "").match(/^btw-(.+)-[0-9a-f]{4}$/);
+  if (!m) return null;
+  const d = S.threads.get(th), of = d && d.posts[0] && d.posts[0].side_of;   // root's box cuts the name; its post says it whole
+  return typeof of === "string" && of.startsWith(m[1]) ? of : m[1];
+};
 /** The conversation a thread was started from, or null. The first post carries `parent` (hive post stamps the thread its agent
  * was woken in); older boards have none, so it falls back to the author's session at that moment: an agent that opens a thread
  * while running in another was sent from there (the person, 110601450d55: helpers' threads swamped the Chat list). */

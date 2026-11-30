@@ -8,8 +8,10 @@ import { href } from "../core/router.js";
 import { pageHeader, section, list, empty, waiting } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { chatPlace } from "./comms.js";
+import { MN, onMail } from "../core/mailnew.js";
 
-const M = { mods: null, conns: null, err: null };
+const M = { mods: null, conns: null, err: null, ctx: null };
+onMail(() => M.ctx && location.hash.startsWith("#modules") && M.ctx.update());
 // One line under each page's name. A module page this list doesn't know shows its name alone.
 const ABOUT = { "#mail": "Every address and folder", "/call/": "Talk to your Hive by voice", "#orders": "What the Hive drafted or ordered",
   "#dev/boards": "The boards on the bench", "#design": "Drawings and layouts", "#deck": "The deck controller" };
@@ -25,7 +27,7 @@ async function load(ctx) {
 }
 
 function pages() {
-  const own = (S.app.pages || []).map(p => ({ key: p.href, href: p.href, title: p.label, sub: ABOUT[p.href] }));
+  const own = (S.app.pages || []).map(p => ({ key: p.href, href: p.href, title: p.label, sub: ABOUT[p.href], meta: p.href === "#mail" && MN.n ? `${MN.n} new` : null }));
   const built = [S.app.serial && ["Boards", href("dev", "boards"), "#dev/boards"], S.app.app && can("logins") && ["Design", href("design"), "#design"], ["Deck", href("deck"), "#deck"]]
     .filter(Boolean).map(([title, to, k]) => ({ key: k, href: to, title, sub: ABOUT[k] }));
   return [...own, ...built];
@@ -34,7 +36,7 @@ function pages() {
 // In the chat's frame, as Mail and Documents are, so the sidebar stays beside it.
 export default chatPlace("modules", {
   id: "modules", label: "Modules", about: "every page, connector and module a module adds", tab: () => lookA(),
-  enter(ctx) { load(ctx); },
+  enter(ctx) { M.ctx = ctx; load(ctx); },
   back(ctx) { load(ctx); },
   render(ctx) {
     if (S.app.can == null) return h("div", { class: "page", "data-width": "narrow" }, waiting(S.failed));

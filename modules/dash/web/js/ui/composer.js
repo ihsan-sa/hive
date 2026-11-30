@@ -22,7 +22,7 @@ import { startCall, phoneReady, inCall } from "./phone.js";
 import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
-import { rootBox, boxOrigin, boxTakes } from "./rootbox.js";
+import { rootBox, boxOrigin, boxTakes, boxSides } from "./rootbox.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle } from "../ink/sheet.js";
@@ -41,6 +41,7 @@ const aim = th => (th && CP.slot.side === th ? th : true);
 /** A new side chat's box has no thread yet: its draft and its messages on their way are kept under its conversation's. */
 export const sideKey = main => "side:" + main;
 const sideMain = th => (th && th.startsWith("side:") ? th.slice(5) : null);
+const NOREPLY = new Set();   // anchors of new side chats whose reply was taken off in root's box
 function use(th) { if (CP.th === th) return false; CP.th = th; CP.ac = null; CP.menu = false; CP.hist = null; return true; }
 /** The side chat's box is gone (the panel closed or shows something else): the keys act on the conversation's box again. */
 /** What goes after the words of a side chat's first message (the quoted post), said by the panel before it is sent. */
@@ -1229,9 +1230,19 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   // the home's top place). No .cp-shell stand-in is drawn, so tellShell reports col null and the shell hides its box.
   if (CP.slot[slot] !== th) { CP.slot[slot] = th; use(th); }   // a box newly on screen is the one in use; then whichever was touched last (focusin, below)
   // k3014: with word_composer set, root's own box (framed, cross-origin) takes this place, so every message is signed as the person.
-  // A side chat's follow-ups take it too (the person, 1129155969f3). A new side chat's first question keeps the page's box: it goes as a /btw
-  // with the quoted words under it, which the server writes, and root's box takes no text from this page.
-  if (boxOrigin() && !(side && sideMain(th)) && boxTakes(th)) {
+  // Side chats take it too (the person, 1129155969f3). A new side chat's first question: the box is told the conversation, side, the post
+  // asked about and the marked words (it takes no typed text from this page), and names the new thread itself. A box whose ready doesn't
+  // list side leaves that one question to the page's box, which sends it as a /btw with the quote under it.
+  const origin = boxOrigin(), fresh0 = side ? sideMain(th) : null;
+  if (origin && (fresh0 ? boxSides(origin) && boxTakes(fresh0) : boxTakes(th))) {
+    if (fresh0) {
+      const about = (SIDE.get(th) || {}).about || null, key = JSON.stringify(about);
+      const post = about && about.post && !NOREPLY.has(key) ? about.post : null;
+      // a whole message's quote is only its start as drawn: the post's id says it all
+      const marked = post && about.kind !== "msg" && about.quote && about.quote.length <= 600 ? about.quote : null;
+      return rootBox({ thread: fresh0, side: true, reply: post, highlight: marked, about, hints: shellHints(fresh0), top, place,
+        cb: { refresh, dropReply: () => { if (post && !NOREPLY.has(key)) { NOREPLY.add(key); refresh(); } } } });
+    }
     const d = draft(th);
     // a reply to an agent's post gets the box's Yes and No (signed approve: / plain No; root judges each Yes), the person, 11291600: "approve on a
     // post just by replying ... chat and premade yes no boxes that send signed yes no"

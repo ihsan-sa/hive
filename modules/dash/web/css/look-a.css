@@ -47,6 +47,12 @@ html[data-look=a] .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);l
 @media (max-width:700px){html[data-look=a] .la-viewb{min-height:40px}}   /* a phone tap target, not 26 px */
 html[data-look=a] .cm-fpane[data-wide]>.page:not([data-width]){max-width:var(--page-max)}
 html[data-look=a] .cm-fpane[data-wide]>.cm-back{display:none}
+/* every page sits in .cm-fpane here (no top bar, --bar-h 0), so the full-height boxes (Timeline's .cvp, Knowledge's .kb, sized 100dvh - --bar-h for the classic #main) overran the pane by its padding and the pane scrolled beside the box's own scroller: two scrollbars (R15, back in look A; a0f4b, R-1129-i). The pane is a column and the box takes the room left under its top padding; the phone's Knowledge list keeps scrolling with the pane. */
+html[data-look=a] .cm-fpane:has(>:is(.cvp,.kb)){display:flex;flex-direction:column;padding-bottom:0}
+html[data-look=a] .cm-fpane>.cm-back{flex:none}
+html[data-look=a] .cm-fpane>:is(.cvp,.kb[data-in]){flex:1 1 0;height:auto;min-height:0}
+@container (min-width:641px){html[data-look=a] .cm-fpane>.kb{flex:1 1 0;height:auto;min-height:0}}
+@container (max-width:640px){html[data-look=a] .cm-fpane>.kb:not([data-in]){flex:none;margin-bottom:var(--s6)}}   /* the list at its full length, the room under it the pane's padding gave */
 
 /* ---- the sidebar's own parts (js/ui/looka.js) ---- */
 html[data-look=a] .la-top{display:grid;gap:2px;margin:0 0 var(--s2)}
@@ -103,6 +109,10 @@ html[data-look=a] .la-mi{display:flex;align-items:center;min-height:34px;padding
 html[data-look=a] .la-mi:hover,html[data-look=a] .la-mi:focus-visible{background:var(--tint)}
 html[data-look=a] .la-mi .la-kbd{margin-left:auto;padding-left:var(--s2,8px);color:var(--ink-3);font:inherit;font-size:var(--fs-meta,12px)}
 html[data-look=a] button.la-mi{width:100%}
+/* new mail: a quiet count beside Modules (Mail lives there) and a dot on the menu button, so it shows with the menu shut */
+html[data-look=a] .la-mi .la-mailn{margin-left:auto;min-width:20px;height:20px;padding:0 6px;font-size:var(--fs-micro,11px);background:var(--sunken);color:var(--ink-2)}   /* quiet: the accent count is for what waits on you */
+html[data-look=a] .la-moreb[data-new]{position:relative}
+html[data-look=a] .la-moreb[data-new]::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--ink-2);box-shadow:0 0 0 2px var(--sunken)}
 html[data-look=a] .la-sep{height:6px}
 
 /* the list: no filter chrome in view, rows on the tone, no rules */
@@ -251,6 +261,7 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
 @media (max-width:700px){
   html[data-look=a] #mnav{display:none}
   html[data-look=a] body{--nav-h:0px}
+  html[data-look=a] #main .cm:not([data-list]){grid-template-columns:minmax(0,1fr)}   /* the drawer leaves the grid: from 641 to 700 px (components.css goes one pane only at 640) the chat sat in the list's 220 px track, the rest blank (a0f4b, R-1129-i) */
   html[data-look=a] #main .cm:not([data-list]) .cm-side{display:flex;flex-direction:column;position:fixed;z-index:60;left:0;top:0;bottom:0;width:min(320px,86vw);height:auto;max-height:none;
     margin:0;padding:calc(env(safe-area-inset-top,0px) + var(--s2)) var(--s3) calc(env(safe-area-inset-bottom,0px) + var(--s2));border:0;border-radius:0 var(--r-xl) var(--r-xl) 0;
     background:var(--sunken);box-shadow:var(--la-float);overflow:hidden;transform:translateX(calc(-100% - 16px));visibility:hidden;
