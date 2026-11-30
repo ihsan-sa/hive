@@ -1032,14 +1032,15 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
 
   // A newer app on the site: the setup screen says so (once), with a link to the download page; nothing is fetched but the version file.
   // No file, an older version or nonsense: nothing is said.
-  const appLog = () => { try { return fs.readFileSync(path.join(home, '.config', 'Hive', 'app.log'), 'utf8'); } catch { return ''; } };
+  const appLog = () => { try { return fs.readFileSync(path.join(userData, 'app.log'), 'utf8'); } catch { return ''; } };
   for (const [file, want] of [['', null], ['{"version":"0.0.1"}', null], ['not json', null], ['MOVED', null], ['{"version":"99.0.0"}', '99.0.0']]) {
     wipe(); appVersion = file; const asked0 = siteAsked.length;
     ({ app, page } = await start());
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
     // The version question runs beside the first screen: wait until the site was asked, then for the notice (or a settle without one).
-    for (let i = 0; i < 100 && !siteAsked.slice(asked0).some(a => a.includes('app-version.json')); i++) await new Promise(r => setTimeout(r, 100));
-    assert.ok(siteAsked.slice(asked0).some(a => a.includes('app-version.json')), `the site was asked for the version (${JSON.stringify(file)})`);
+    // Up to 35 s: the app's first ask may wait 10 s and then ask once more (a fresh Windows profile's first fetch, run 46270513677).
+    for (let i = 0; i < 350 && !siteAsked.slice(asked0).some(a => a.includes('app-version.json')); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(siteAsked.slice(asked0).some(a => a.includes('app-version.json')), `the site was asked for the version (${JSON.stringify(file)}); app log: ${appLog().slice(-1500)}`);
     if (want) await page.waitForFunction(() => document.querySelector('#newer'), null, { timeout: 10000 });
     else await new Promise(r => setTimeout(r, 1500));
     const line = await page.locator('#ver').textContent();

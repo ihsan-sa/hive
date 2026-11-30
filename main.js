@@ -300,8 +300,13 @@ function trim(W) {
 // version, in a system notification that opens the download page. Nothing installs itself.
 function checkNewer() {
   // Chromium's own fetch: it goes through the system's proxy and certificates as the browser does. No redirects, 10 s in all, 4 KB.
+  // A failed or late first ask is logged and tried once more (a fresh Windows profile's first fetch can wait on proxy discovery:
+  // run 46270513677 asked nothing within 10 s, and the silent catch left no trace).
   const { net } = require('electron');
-  net.fetch(lib.SITE + '/app-version.json', { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store' })
+  const t0 = Date.now();
+  const ask = ms => net.fetch(lib.SITE + '/app-version.json', { redirect: 'error', signal: AbortSignal.timeout(ms), cache: 'no-store' });
+  ask(10000)
+    .catch(e => { log(`version check failed after ${Date.now() - t0} ms: ${String(e).slice(0, 200)}; trying once more`); return ask(20000); })
     .then(r => r.status === 200 && Number(r.headers.get('content-length') || 0) <= 4000 ? r.text() : '')
     .then(b => {
       const v = b.length <= 4000 ? lib.newerApp(app.getVersion(), b) : null;
@@ -324,7 +329,7 @@ function checkNewer() {
       shown.on('close', () => { shown = null; });
       shown.show();
     })
-    .catch(() => { });
+    .catch(e => log(`version check failed after ${Date.now() - t0} ms: ${String(e).slice(0, 200)}`));
 }
 
 // How the first screen ended, counted (Windows opens that never reached an install, 2026-11-28: nobody could tell Not now from
