@@ -1042,8 +1042,8 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   ({ app, page } = await start());
   await hive(app, undefined, WAIT);
   // The second copy can quit while Playwright is still attaching to it; Playwright then rejects a promise of its own that
-  // nobody awaits ("session closed", run 45790781910), which would end this test though the copy did what it should.
-  const closed = e => { if (!/session closed|Target page, context or browser has been closed/i.test(String(e && e.message))) throw e; };
+  // nobody awaits ("session closed", run 45790781910; "Cannot find context", run 46343821797), which would end this test though the copy did what it should.
+  const closed = e => { if (!/session closed|Target page, context or browser has been closed|Cannot find context with specified id/i.test(String(e && e.message))) throw e; };
   process.on('unhandledRejection', closed);
   const second = await start().catch(e => ({ failed: e }));
   await new Promise(r => setTimeout(r, 500)); process.off('unhandledRejection', closed);
