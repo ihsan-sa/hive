@@ -212,6 +212,11 @@ const inPad = (px, py, p) => {   // [num, x, y, w, h, rot, shape, net, drill, cu
   const a = -(p[5] || 0) * Math.PI / 180, dx = px - p[1], dy = py - p[2], x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a);
   return p[6] === "circle" ? Math.hypot(x, y) <= p[3] / 2 : Math.abs(x) <= p[3] / 2 && Math.abs(y) <= p[4] / 2;
 };
+const inPoly = (x, y, pts) => {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
+  return inside;
+};
 const padShape = (p, attrs) => p[6] === "circle" ? s("circle", { cx: p[1], cy: p[2], r: p[3] / 2, ...attrs })
   : s("rect", { x: p[1] - p[3] / 2, y: p[2] - p[4] / 2, width: p[3], height: p[4], rx: p[6] === "oval" || p[6] === "roundrect" ? Math.min(p[3], p[4]) * (p[6] === "oval" ? .5 : .25) : 0, transform: p[5] ? `rotate(${-p[5]} ${p[1]} ${p[2]})` : null, ...attrs });
 
@@ -246,6 +251,12 @@ function boardPane(P, st, { it, path, root, go }) {
     for (const [k, i] of G.at(x, y)) {
       if (k === "f") { const f = P.fps[i], b = f.box, a = (b[2] - b[0]) * (b[3] - b[1]); if (sideVis(f) && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && a < area) { best = { fp: i }; area = a; } }
     }
+    return best || planeAt(x, y);
+  }
+  // A plane (a poured zone) under the point, topmost copper first: its fill, so a gap in the pour isn't the plane.
+  function planeAt(x, y) {
+    let best = null;
+    for (const z of P.zones) for (const [l, pts] of z.fill || []) if (z.net && cuVis(l) && (!best || l < best.layer) && inPoly(x, y, pts)) best = { net: z.net, layer: l };
     return best;
   }
   // overlay groups, bottom to top
@@ -277,7 +288,7 @@ function boardPane(P, st, { it, path, root, go }) {
     for (const t of P.tracks) if (t[6] === net && cuVis(t[5])) grp.append(s("line", { x1: t[0], y1: t[1], x2: t[2], y2: t[3], "stroke-width": t[4] }));
     for (const v of P.vias) if (v[4] === net) grp.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, stroke: "none" }));
     for (const f of P.fps) for (const p of f.pads) if (p[7] === net) grp.append(padShape(p, { stroke: "none" }));
-    for (const z of P.zones) if (z.net === net && z.layers.some(cuVis)) grp.append(s("polygon", { points: z.pts.map(p => p.join(",")).join(" "), fill: color, "fill-opacity": ".12", stroke: color, "stroke-width": c.px(1.5), "stroke-dasharray": "1 .6", "vector-effect": "non-scaling-stroke" }));
+    for (const z of P.zones) if (z.net === net) for (const [l, pts] of z.fill || []) if (cuVis(l)) grp.prepend(s("polygon", { points: pts.map(p => p.join(",")).join(" "), "fill-opacity": ".35", stroke: "none" }));
     g.append(grp);
   }
   function netOn(net, withCard) {

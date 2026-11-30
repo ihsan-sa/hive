@@ -517,3 +517,18 @@ html[data-look=a] .cm-cu-ql a{display:inline-flex;align-items:center;min-height:
 }
 html[data-look=a] .la-li.la-more{color:var(--ink-2);font-size:var(--fs-meta)}
 html[data-look=a] .la-li.la-more:hover{color:var(--ink)}
+
+/* A page's tab row (Agents, Usage, Admin jobs, History...) as the pill tabs of the rest of look A, not the underlined row of the
+   look before it: no rule under the row, the page you are on on a grey pill. The bar's own row (.cm-places) keeps its rule. */
+html[data-look=a] .subnav:not(.cm-places>.subnav){gap:var(--s1);border-bottom:0;padding:0;margin-left:0;margin-right:0}
+html[data-look=a] .subnav:not(.cm-places>.subnav) a{height:30px;padding:0 12px;border-radius:var(--r-m);color:var(--ink-2)}
+html[data-look=a] .subnav:not(.cm-places>.subnav) a:hover{background:var(--hover,var(--sunken));color:var(--ink)}
+html[data-look=a] .subnav:not(.cm-places>.subnav) a[aria-current=page]{background:var(--sunken);color:var(--ink)}
+html[data-look=a] .subnav:not(.cm-places>.subnav) a[aria-current=page]::after{display:none}
+@media (max-width:640px){html[data-look=a] .subnav:not(.cm-places>.subnav) a{height:44px}}
+
+/* ---- the first paint, before the app's code has run (index.html sets html[data-look] in its head): no classic bar over the
+   loading rows, and the rows sit in the page's own column. A load that fails puts its line in the bar (.lost/.band), which then shows. ---- */
+html[data-look=a] body:has(#main .skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{visibility:hidden;animation:la-top-late 0s 8s forwards}   /* a load that hangs past 8 s gets the bar back, a way round */
+@keyframes la-top-late{to{visibility:visible}}
+html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(48px,12vh,120px)}   /* same column as the page that lands, so nothing jumps sideways */

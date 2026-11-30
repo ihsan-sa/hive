@@ -24,6 +24,7 @@ const W = {
   "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have.": "まだ何もありません。「新着」で文書を始め、「検索」で手元の Markdown や LaTeX ファイルを開けます。",
   "Couldn't refresh the documents, so this shows the list it read last. It keeps trying.": "文書を更新できなかったため、最後に読み込んだ一覧を表示しています。再試行を続けます。",
   "Made": "作成物",
+  "Outputs": "成果物",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "あなたが書くもの：全バージョンを保存した Markdown と LaTeX、ライブラリの PDF",
   "What the Hive keeps: its notes, projects and modules": "Hive が保管するもの：メモ、プロジェクト、モジュール",
   "Files and links agents made for you": "エージェントがあなたのために作ったファイルとリンク",

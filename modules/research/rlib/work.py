@@ -3385,11 +3385,24 @@ class Hunt:
                 if ex and not self.searched_signal_why(pg, url, ex, r): return url, ex, self.signal_when(pg, url, name), word
         return "", "", "", ""
 
+    SENIOR_HEAD = re.compile(r"\b(?:vice\s+president|vice\s+chancellor|deputy\s+chancellor|chancellor|provost|(?:executive|senior|managing)\s+director|executive\s+dean|a?vp)\b", re.I)
+    def held_order(self, todo):
+        """The held heads' (key, row) pairs in the order their searches run: the spec's role order, then a senior post (SENIOR_HEAD) before the rest, then one head per organisation a round, an organisation with no listed row first, then the order they were found. The searches reach 40 to 49 of 120 to 190 heads in a one-pass case (fnwords158-zzh to -zzn): in found order with post_rank alone, which ties nearly all of them, some 25 Alabama Community College staff went first, while Glover (UF, associate vice president for career, positions 67 to 153) was never searched in any of the seven runs and Heiser (WMU, senior director) in zzk only (6z12zzo)."""
+        rank, n_at, out = {}, {}, []
+        for i, (k, r) in enumerate(sorted(todo, key=lambda kr: (self.post_rank(kr[1].get("title", ""))[0], 0 if self.SENIOR_HEAD.search(str(kr[1].get("title", ""))) else 1))):
+            o = fold(r.get("organisation", ""))
+            tier = (self.post_rank(r.get("title", ""))[0], 0 if self.SENIOR_HEAD.search(str(r.get("title", ""))) else 1)
+            rnd = n_at.get((tier, o), 0)
+            n_at[(tier, o)] = rnd + 1
+            listed = any(fold(x.get("organisation", "")) == o for x in self.leads.values())
+            out.append(((tier, rnd, listed, i), (k, r)))
+        return [kr for _, kr in sorted(out, key=lambda x: x[0])]
+
     def held_signals(self, search=True):
         """Near misses held only for want of their own signal (verified heads of a careers or workforce unit whose organisation's signal isn't theirs, or has none) get a search for them with the must word, side by side; one named beside it on a page of the organisation's, or one naming it, takes that sentence as its signal and is judged again as a readmit is. With search=False only the pages the case already holds are looked at. On unless the spec says `"held_signal": false`."""
         if not self.must or self.s.get("held_signal") is False: return 0
         self._named_at = str(self.case.page_count()[0]) if self.case else ""
-        todo = sorted([(k, r) for k, r in self.near.items() if self.held_signal_due(r)], key=lambda kr: self.post_rank(kr[1].get("title", "")))
+        todo = self.held_order([(k, r) for k, r in self.near.items() if self.held_signal_due(r)])
         todo = [(k, r) for k, r in todo if not any(x["organisation"] == r["organisation"] and people.same_person(r["name"], x["name"]) for x in self.leads.values())]
         if not todo: return 0
         t0, back = time.monotonic(), 0

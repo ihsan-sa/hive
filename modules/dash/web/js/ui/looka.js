@@ -134,11 +134,11 @@ export function sideFoot(ctx) {
 }
 
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
-// Documents, Knowledge and Made sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
+// Documents, Knowledge and Outputs sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
 const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX with every version kept, and the library's PDFs", () => can("files")],
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
-  ["made", "Made", "file", "Files and links agents made for you"]];
+  ["made", "Outputs", "file", "Files and links agents made for you"]];
 const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings
 const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
 // Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.

@@ -53,7 +53,7 @@ function row(t, files) {
 }
 
 export default {
-  id: "made", label: () => lookA() ? "Made" : "Files and links", about: "files and links from your conversations",
+  id: "made", label: () => lookA() ? "Outputs" : "Files and links", about: "files and links from your conversations",
   tab: () => !!S.app.app,
   leave: chatLeave, escape: chatEscape,
   render(ctx) {
@@ -62,7 +62,7 @@ export default {
     // In Chat's own layout (comms.js inChatPlace), the way the design shows it: the rail beside it with Files lit in its foot.
     return inChatPlace(ctx, "made", h("div", { class: "page", "data-key": "made" },
       // Look A calls it Made (the person, k3401: "understandable… without outright calling it artifacts"); the classic look keeps its name.
-      lookA() ? pageHeader({ title: "Made", lead: "Files and links agents made for you, newest first. To change one, say so in its conversation." })
+      lookA() ? pageHeader({ title: "Outputs", lead: "Files and links agents made for you, newest first. To change one, say so in its conversation." })
         : pageHeader({ title: "Files and links", lead: "Files and links from your conversations, newest first. To change one, say so in its conversation." }),
       things.length ? h("div", { class: "list mf-list" }, things.map(t => row(t, files)))
         : empty("When your Hive gives you a file or a link, you'll find it here too.", { title: "No files or links yet" })));

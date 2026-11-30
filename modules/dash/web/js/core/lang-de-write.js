@@ -24,6 +24,7 @@ const W = {
   "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have.": "Noch nichts hier. Neu beginnt ein Dokument; Suchen öffnet eine Markdown- oder LaTeX-Datei, die du schon hast.",
   "Couldn't refresh the documents, so this shows the list it read last. It keeps trying.": "Die Dokumente ließen sich nicht aktualisieren, darum steht hier die zuletzt gelesene Liste. Es versucht es weiter.",
   "Made": "Gemacht",
+  "Outputs": "Ergebnisse",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "Was du schreibst: Markdown und LaTeX mit jeder Version, und die PDFs der Bibliothek",
   "What the Hive keeps: its notes, projects and modules": "Was die Hive aufbewahrt: ihre Notizen, Projekte und Module",
   "Files and links agents made for you": "Dateien und Links, die Agenten für dich gemacht haben",

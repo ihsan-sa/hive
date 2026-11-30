@@ -9,7 +9,7 @@ import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { laterKey } from "../core/needs.js";
-import { answer, actions, replyTo, focusComposer, aimReply, quoteRef } from "./composer.js";
+import { answer, actions, replyTo, focusComposer, aimReply } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
@@ -27,7 +27,7 @@ const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 
 export function openQuick(w, opener) {
   if (!w) return;
   const g = target(w);
-  if (g.th && typeof document !== "undefined" && document.documentElement.dataset.look === "a") return openConv(w, g);   // the classic look keeps the answer panel below
+  if (g.th && typeof document !== "undefined" && document.documentElement.dataset.look === "a") return openConv(w, g, opener);   // the classic look keeps the answer panel below
   if (boxOrigin()) return boxReply(w);   // signed: the panel's own Send can't sign, so its rows open the reply in root's box instead (review of 11291649)
   const same = Q.w && keyOf(Q.w) === keyOf(w);
   Q.w = w; Q.opener = opener || (typeof document !== "undefined" ? document.activeElement : null);
@@ -40,19 +40,24 @@ export function openQuick(w, opener) {
  *  "make the comment button bring up the chat in side panel with thread selected/in reply quoted"). The page under it stays put; the panel
  *  is the chat's own (ui/sidechat.js, its conv mode): every message, drafts on their way, and the chat's own box, signed or not.
  *  With that conversation already on screen, its own box answers instead. */
-function openConv(w, g) {
+function openConv(w, g, opener) {
   const mine = w.src === "reply";   // Reply on a focus page's For you here: a message, not something waiting, so no Later or Not needed
   const q = g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: mine ? "" : "Needs you", text: w.text });
   const on = /^#comms\/([^/?]+)/.exec(location.hash);
-  if (on && decodeURIComponent(on[1]) === g.th) return g.reply ? replyTo(g.reply) : quoteRef(g.th, q);
+  if (on && decodeURIComponent(on[1]) === g.th) return g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to);
   if (Q.w) closeQuick();
-  const o = typeof document !== "undefined" && document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key;
+  const o = opener || document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
-  aimReply(g.th, g.reply, q, !phone(), g.to);
-  Q.conv = keyOf(w);
-  openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split(/[/?]/)[0], tools: mine ? null : () => laterButtons(w), at: g.reply ? g.reply.id : null, refocus }], 0);
+  const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
+  Q.conv = me;
+  // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
+  const onclose = () => { if (Q.conv === me) Q.conv = null; if (o && o.isConnected && o.hasAttribute("aria-expanded")) o.setAttribute("aria-expanded", "false"); undo(); };
+  openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split("?")[0], tools: mine ? null : () => laterButtons(w), at: g.reply ? g.reply.id : null, back: o && o !== document.body ? o : null, refocus, onclose }], 0);
+  emit({ foci: true });   // the opener says it is open now, not at the next poll
 }
 export const quickOpen = () => !!Q.w;
+/** aria-haspopup for a waiting item's opener: the classic look's answer panel is a dialog; look A opens the side panel, a page region, so no popup is announced. */
+export const popup = () => (typeof document !== "undefined" && document.documentElement.dataset.look === "a" ? null : "dialog");
 /** Whether w is the item open in the panel (its opener shows aria-expanded). */
 export const quickIs = w => !!(w && ((Q.w && keyOf(Q.w) === keyOf(w)) || (Q.conv === keyOf(w) && previewKey() === "chat:" + w.th)));
 export function closeQuick() {
@@ -126,7 +131,7 @@ export function decideBar(w, open) {
     kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
     kind === "yn" ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
       button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
-    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
+    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, lat));
 }
 /** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the

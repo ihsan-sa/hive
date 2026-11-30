@@ -24,6 +24,7 @@ const W = {
   "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have.": "아직 아무것도 없습니다. 새 항목으로 문서를 시작하고, 찾기로 가지고 있는 Markdown이나 LaTeX 파일을 엽니다.",
   "Couldn't refresh the documents, so this shows the list it read last. It keeps trying.": "문서를 새로 고치지 못해 마지막으로 읽은 목록을 보여 줍니다. 계속 다시 시도합니다.",
   "Made": "만든 것",
+  "Outputs": "결과물",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "내가 쓰는 것: 모든 버전이 보관된 Markdown과 LaTeX, 그리고 라이브러리의 PDF",
   "What the Hive keeps: its notes, projects and modules": "Hive가 보관하는 것: 메모, 프로젝트, 모듈",
   "Files and links agents made for you": "에이전트가 나를 위해 만든 파일과 링크",

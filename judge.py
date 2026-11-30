@@ -263,8 +263,11 @@ def build_case(r, rows, posts, statuses, unit=None, is_own=False, title=None, en
             "wake": {"from": wake.get("from"), "at": str(wake.get("at", ""))[:16], "text": trim(wake.get("text"), 2400),
                      **({"replied": {"at": str(replied[0].get("at", ""))[:16], "text": trim(replied[0].get("text"), 900)}} if replied else {})} if wake else {"from": r.get("from"), "text": ""},
             "own_posts": [{"id": p.get("id"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 3200 if p in own[-2:] else 900)} for p in own[-3:]], "n_own": len(own),
+            # the run's posts before its last three, as first lines (a732a 11-29: 11 posts in one run, PR 584's merge at 17:03 was cut, and a status bar
+            # left at "in CI" since 16:54 got a 60-min wait on a merge already posted)
+            "earlier": [{"at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 260)} for p in own[:-3]][-12:],
             "others": [{"from": p.get("from"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 500)} for p in others],
-            "bar": trim(bar[0].get("text"), 700) if bar else "", "asks": open_asks(thread) if extras else [], "reminders": reminders(name, thread, end) if extras else [],
+            "bar": trim(bar[0].get("text"), 700) if bar else "", "bar_at": utc(bar[0]["at"]) if bar else "", "asks": open_asks(thread) if extras else [], "reminders": reminders(name, thread, end) if extras else [],
             "theirs": theirs, "post": own[-1].get("id"), "since": C.epoch(own[-1].get("at")) or 0,
             "away": [{"thread": p.get("thread") or p.get("id"), "at": str(p.get("at", ""))[:16], "text": trim(p.get("text"), 600)} for p in away if (C.epoch(p.get("at")) or 0) <= end][-3:]}
 
@@ -300,11 +303,12 @@ def prompt(case):
     if w.get("replied"): L.append(f"\n=== The agent already answered that post in an earlier run ({w['replied']['at']}, before this run began): what it asked is delivered ===\n{w['replied']['text']}")
     for p in case["others"]: L.append(f"\n=== Posted meanwhile by {p['from']} ({p['at']}) ===\n{p['text']}")
     for p in case.get("theirs") or []: L.append(f"\n=== Next step {p['from']} had named as their own here before this run ({p['at']}) ===\n{p['text']}")
+    if case.get("earlier"): L.append("\n=== Earlier posts of the run, cut short, oldest first (what they report is delivered) ===\n" + "\n".join(f"- {p['at']}: {p['text']}" for p in case["earlier"]))
     for i, p in enumerate(case["own_posts"]):
         last = i == len(case["own_posts"]) - 1
         L.append(f"\n=== {'The run' + chr(39) + 's last post' if last else 'An earlier post of the run'} ({p['at']}) ===\n{p['text']}")
     for p in case.get("away") or []: L.append(f"\n=== The run also posted in another conversation ({p['thread']}, {p['at']}) ===\n{p['text']}")
-    if case["bar"]: L.append(f"\n=== The conversation's status bar ===\n{case['bar']}")
+    if case["bar"]: L.append(f"\n=== The conversation's status bar (set {case.get('bar_at') or 'at an unknown time'}; a post after that is newer) ===\n{case['bar']}")
     if case["asks"]: L.append("\n=== Asks of the person still open in this conversation ===\n" + "\n".join(f"- {a}" for a in case["asks"]))
     if case["reminders"]: L.append("\n=== Reminders set that will wake this agent here ===\n" + "\n".join(f"- {a}" for a in case["reminders"]))
     L.append("\nYour JSON answer:")

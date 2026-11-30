@@ -81,6 +81,10 @@ html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radi
   html[data-look=a] .pj :is(.pj-new,.pj-more-b){min-height:44px;font-size:14px}
   html[data-look=a] .pj .pj-h{align-items:center}
   html[data-look=a] .pj .fp-todo li{min-height:44px;align-items:center}
+  html[data-look=a] .pj .pj-wait{min-height:44px}
+  /* For you: the title sits low in its target and "in <conversation>" high in the next one, so both are 44 px, they don't overlap and still read as a pair */
+  html[data-look=a] .pj .pj-yr .pj-wait{align-content:end;padding-bottom:2px}
+  html[data-look=a] .pj .pj-yr-in a{display:inline-block;box-sizing:border-box;min-height:44px;padding-top:2px}
 }
 /* an agent named in a line reads as a word of it, not a pill */
 html[data-look=a] .pj a.ref[data-kind=agent]{display:inline;padding:0;border:0;background:none;font:inherit;color:inherit;box-shadow:none}
@@ -125,6 +129,8 @@ html[data-look=a] .cm-need-pj:hover{text-decoration:underline}
 /* Blocked on you and Your thoughts wanted (views/yours.js rowA) draw the same rows: the list sits in the page's flow, not pulled up under the home's heading */
 html[data-look=a] .cm-needs.yr-needs{margin:var(--s2) 0 0;max-width:none}
 html[data-look=a] .yr-needs .yr-w{display:grid;gap:2px 16px;align-items:start;padding:12px 14px}
+html[data-look=a] .sec-t.yr-older{margin:var(--s6) 0 var(--s1)}
+html[data-look=a] .sec-t.yr-older+.meta{margin:0 0 var(--s2)}
 /* the classic phone rule hides a row's Answer, Later and Not needed (they go to its … menu); the decision bar keeps them in view */
 @media (max-width:699px){html[data-look=a] .cm-need-dec .cm-need-a,html[data-look=a] .cm-need-dec .nd-later,html[data-look=a] .cm-need-dec .nd-moot{display:inline-flex}}
 

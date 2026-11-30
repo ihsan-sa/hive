@@ -349,6 +349,19 @@ def usage_pause(text):
     return any(G.PERSON_HOLD.search(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", text))
 # "pause all work", "pause everything", "pause it all": all of it, unless a scope follows ("pause everything on the voice board")
 ALL_WORK = re.compile(r"\b(?:pause|stop|halt)\s+(?:all\s+(?:the\s+)?(?:work|agents|of it)|it\s+all|everything|the\s+(?:whole\s+)?hive)\b(?!\s+(?:on|in|for|of|about|related|under|to do with|that|but)\b)", re.I)
+# A thing that should stop everything is a feature, not an order: "the ctrl alt s shortcut for feedback ... It should just stop everything
+# exactly as is" (113014510b3a) paused every agent at 19:51Z on 11-30. A subject that is a thing (it, this, the shortcut, a button) with a
+# modal before the verb, or "a button to stop everything", describes the app; "you should stop everything" / "I need you to" still pause.
+THING_DOES = re.compile(r"\b(?:it|this|that|which|(?:the|a|an|this|that)\s+(?:\w+\s+){0,2}?(?:shortcut|button|key|page|app|feature|menu|screen|view|mode|toggle|switch|option|link|dash\w*))"
+                        r"\s+(?:(?:should|would|must|will|could|can|might|does|did|doesn'?t|didn'?t|won'?t|wouldn'?t|needs? to|has to|is supposed to|is meant to)\s+)?"
+                        r"(?:just\s+|also\s+|really\s+|not\s+|instantly\s+|then\s+)*$"
+                        r"|\b(?:button|shortcut|key|way|option|toggle|switch)\s+(?:that|which)?\s*(?:to\s+|can\s+|will\s+)?(?:just\s+)?$", re.I)
+def all_work(text):
+    """An ALL_WORK order: "pause everything", not a feature that should stop everything (THING_DOES before the verb, same sentence)."""
+    for s in re.split(r"(?<=[.!?\n])\s+", text):
+        for m in ALL_WORK.finditer(s):
+            if not THING_DOES.search(s[:m.start()]): return True
+    return False
 GO_LATER = re.compile(r"\b(?:un-?pause|resume|restart|start again|carry on|continue)[ds]?\s+(?:it\s+|work\s+)?(?:when|once|after|if)\b[^.,!?;\n]*", re.I)  # "resume when i say so"
 TOMORROW_AT = re.compile(r"\btomorrow\s+(?:at\s+)?(?:(noon|midday)|(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b)", re.I)
 
@@ -378,7 +391,7 @@ def hive_pause(p, T=None):
         done, back = T.resume_all(d); T.save(d, "person", f"resume all (their post): {done}, back {back}", p.get("id"))
         record("hive_resume", post=p.get("id"), tiers=done)
         return "Resumed all work: every tier paused by the usage pause runs again."
-    if not (usage_pause(text) or ALL_WORK.search(text)) or G.hold_is_question(text) or G.PERSON_GO.search(GO_LATER.sub("", G.UNTIL_GO.sub("", text))): return None
+    if not (usage_pause(text) or all_work(text)) or G.hold_is_question(text) or G.PERSON_GO.search(GO_LATER.sub("", G.UNTIL_GO.sub("", text))): return None
     until = usage_until(text, at)
     if held:
         later = [t for t in held if t["paused"].get("until") is not None and until is not None and until > t["paused"]["until"]]  # a post with no end leaves the named one
