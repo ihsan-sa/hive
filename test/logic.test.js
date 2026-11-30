@@ -434,6 +434,24 @@ t('right-click menu: link, box, selection', () => {
   console.log('ok admin list' + (process.env.ADMIN_JSON ? ' (from core)' : ''));
 }
 {
+  // Step 8.1: the manager's "On this computer" list: how root's tool is asked, Linux's list with no prompt, and each Hive's files path.
+  const { adminCommand, linuxHives, filesPath, ADMIN_TOOL } = require('../lib');
+  assert.deepStrictEqual(adminCommand('win32', {}, ['list', '--json']), { file: 'wsl.exe', args: ['-d', 'Hive', '-u', 'root', '--exec', ADMIN_TOOL, 'list', '--json'], env: { WSL_UTF8: '1' } });
+  const m = adminCommand('darwin', { HOME: '/Users/a' }, ['list', '--json']);
+  assert.deepStrictEqual([m.file, m.args.slice(0, 5), m.args.slice(5), m.env.LIMA_HOME], ['/Users/a/.hive/lima-dist/bin/limactl', ['shell', '--workdir', '/', 'hive', 'sudo'], [ADMIN_TOOL, 'list', '--json'], '/Users/a/.hive/lima']);
+  assert.strictEqual(adminCommand('linux', {}, ['list']).file, 'pkexec');
+  const passwd = 'root:x:0:0:root:/root:/bin/bash\nhive:x:1001:1001::/home/hive:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\n';
+  const L = linuxHives('hive 8077\nhive-work 8078\nghost 8079\nbad\nroot x\n', passwd, { user: 'ann', home: '/home/ann/hive', port: 8090 });
+  assert.deepStrictEqual(L.hives.map(h => [h.user, h.home, h.port, !!h.here]), [['ann', '/home/ann/hive', 8090, true], ['hive', '/home/hive', 8077, false], ['hive-work', '/home/hive-work', 8078, false]], 'own Hive first, then each listed user with a home; a user with none is left out');
+  assert.deepStrictEqual(linuxHives('', '', null).hives, [], 'no list, no Hive in this account: none');
+  assert.strictEqual(filesPath('win32', { home: '/home/hive-work' }), '\\\\wsl.localhost\\Hive\\home\\hive-work');
+  assert.strictEqual(filesPath('linux', { home: '/home/hive-work/' }), '/home/hive-work');
+  assert.strictEqual(filesPath('darwin', { home: '/home/hive' }), null, 'the Mac has no path: the Files page');
+  assert.strictEqual(filesPath('linux', { home: '/home/../etc' }), null);
+  assert.strictEqual(filesPath('win32', { home: 'home/x' }), null);
+  console.log('ok local hives list');
+}
+{
   // Step 8b: a Hive's own icon on its rail tile; its built-in mark, or anything that isn't a picture from that Hive, leaves the letter.
   const { pickIcon, iconData, validIcons, ICON_MAX } = require('../lib');
   const same = u => u.startsWith('https://h2.example/');

@@ -1166,6 +1166,8 @@ app.on('select-client-certificate', (e, _wc, _url, _list, cb) => { e.preventDefa
 const fromSetup = e => (e.senderFrame && isSetupUrl(e.senderFrame.url) && all().find(W => e.sender === W.bw.webContents)) || null;
 ipcMain.on('install', (e, accept) => { if (fromSetup(e)) { firstEnded('install'); install(accept); } });
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
+// A path from the Hives screen: just the text, no log.
+ipcMain.on('copy-text', (e, text) => { if (fromSetup(e)) clipboard.writeText(String(text).slice(0, 4096)); });
 ipcMain.on('copy', (e, text) => { if (fromSetup(e)) clipboard.writeText(lib.redact(text).slice(0, 200000) + '\n\nApp log (latest):\n' + lib.tailLog(logFile())); });
 ipcMain.on('version', e => { e.returnValue = fromSetup(e) ? app.getVersion() : ''; });
 ipcMain.on('download', e => { if (fromSetup(e)) external(lib.downloadPage('update')); });   // the setup screen's "newer app" link
@@ -1251,6 +1253,41 @@ ipcMain.handle('devices', async (e, id) => {
   return { ok: true, keys: keys.map(k => ({ fp: k.fp, device: lib.deviceName(k.name), revoked: !!k.revoked,
     at: String(k.at || '').slice(0, 10).replace(/[^0-9-]/g, ''), by: by(String(k.by || '')), me: k.fp === mine })) };
 });
+// Step 8.1: the Hives on this computer, for the manager's "On this computer" group: each one's user, state, version and
+// where its files are. Windows and the Mac ask root's tool in their Linux system; Linux reads the port list with no prompt.
+ipcMain.handle('local-hives', async e => {
+  if (!fromSetup(e)) return { ok: false, why: '' };
+  const plat = process.platform;
+  let r;
+  if (plat === 'linux') {
+    const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+    const dir = process.env.HIVE_DIR || path.join(process.env.HOME || require('os').homedir(), 'hive');
+    let own = null;
+    if (fs.existsSync(path.join(dir, '.hive-installed'))) {
+      let port = null;
+      try { port = Number(new URL(hiveUrl).port) || null; } catch { }
+      if (!port) try { port = Number(JSON.parse(read(path.join(dir, '.h2', 'web.json'))).port) || null; } catch { }
+      own = { user: require('os').userInfo().username, home: dir, port };
+    }
+    r = lib.linuxHives(read(process.env.HIVE_APP_PORTS || '/var/lib/hive/ports'), read(process.env.HIVE_APP_PASSWD || '/etc/passwd'), own);
+    await Promise.all(r.hives.map(async h => { h.state = h.port ? (await portOpen(h.port) ? 'running' : 'stopped') : 'unknown'; }));
+  } else {
+    if (!lib.openCommand(plat, process.env)) return { ok: true, hives: [], mac: plat === 'darwin' };
+    const x = await run(lib.adminCommand(plat, process.env, ['list', '--json']), null, 30000);
+    if (x.code !== 0) { log('h2-admin list: ' + x.code + ' ' + lib.redact(x.text).slice(-300)); return { ok: false, why: "Couldn't ask the Hive system for its Hives" + (plat === 'darwin' ? ". If its VM is stopped, open a Hive to start it." : '.') }; }
+    r = lib.parseAdminList(x.text.slice(x.text.indexOf('{')));
+  }
+  if (r.error) return { ok: false, why: r.error };
+  const mine = h => plat === 'linux' ? !!h.here : h.user === 'hive';
+  return { ok: true, mac: plat === 'darwin', hives: r.hives.map(h => ({ user: h.user, state: h.state, version: h.version, port: h.port, files: lib.filesPath(plat, h), here: mine(h) })) };
+});
+// Whether something takes connections on this computer's port p.
+function portOpen(p) {
+  return new Promise(res => {
+    const s = require('net').connect({ host: '127.0.0.1', port: p, timeout: 1500 });
+    s.on('connect', () => { s.destroy(); res(true); }); s.on('error', () => res(false)); s.on('timeout', () => { s.destroy(); res(false); });
+  });
+}
 ipcMain.handle('remove-device', async (e, id, fp) => {
   const h = fromSetup(e) && hiveById(id), url = h && pinUrl(h), hive = h && hiveOf(h);
   if (!url || !lib.HIVE_ID.test(hive) || !SHAPE.fp.test(String(fp))) return { ok: false, why: "Can't remove it from here." };

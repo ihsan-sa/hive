@@ -230,7 +230,7 @@ const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof que
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -252,6 +252,7 @@ function buildWsl() {
   fs.writeFileSync(path.join(wslDir, 'wsl.cs'), `using System; using System.Diagnostics; using System.IO;
 class P { static int Main(string[] a) {
   if (string.Join(" ", a).Contains("sleep")) { System.Threading.Thread.Sleep(60000); return 0; }
+  if (string.Join(" ", a).Contains("/usr/local/sbin/h2-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
   string c = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "Hive", "bin", "hive.cmd");
   var i = new ProcessStartInfo("cmd.exe", "/c \\"\\"" + c + "\\"\\"") { UseShellExecute = false };
   var p = Process.Start(i); p.WaitForExit(); return p.ExitCode; } }
@@ -259,6 +260,23 @@ class P { static int Main(string[] a) {
   const csc = path.join(process.env.windir || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const r = require('child_process').spawnSync(csc, ['/nologo', `/out:${path.join(wslDir, 'wsl.exe')}`, path.join(wslDir, 'wsl.cs')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, 'compiling the stand-in wsl.exe: ' + r.stdout + r.stderr);
+}
+// Step 8.1: what the manager reads about the Hives on this computer. Windows and the Mac: root's h2-admin in the Hive system
+// (the stand-in wsl.exe, and a stand-in limactl where the Mac installer puts the real one) prints admin.json. Linux: the
+// port list and passwd file stand-ins; the Hive in this account is the stand-in installer's ~/hive. hive-work answers on
+// the remote stand-in's port once it listens; hive-old's port is one nothing listens on.
+let deadPort = 0;
+async function standInAdmin() {
+  const s = require('net').createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); deadPort = s.address().port; await new Promise(r => s.close(r));
+  fs.writeFileSync(path.join(home, 'admin.json'), JSON.stringify({ v: 1, hives: [
+    { user: 'hive', home: '/home/hive', port, version: 'v2.5.1', state: 'running', update: { tag: 'v2.5.1' } },
+    { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', update: { tag: 'v2.5.0' } }] }) + '\n');
+  fs.writeFileSync(path.join(home, 'passwd'), 'root:x:0:0:root:/root:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\n');
+  fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\n`);
+  if (mac) {
+    const b = path.join(home, '.hive', 'lima-dist', 'bin'); fs.mkdirSync(b, { recursive: true });
+    fs.writeFileSync(path.join(b, 'limactl'), '#!/bin/sh\ncase "$*" in *"/usr/local/sbin/h2-admin list --json"*) [ "$LIMA_HOME" = "$HOME/.hive/lima" ] && exec cat "$HIVE_STUB_ADMIN";; esac\nexit 9\n', { mode: 0o755 });
+  }
 }
 // Windows and the Mac: the app keeps its Hives and windows in the real %APPDATA%\\Hive or ~/Library/Application Support/Hive
 // (Electron takes neither from the test's HOME). The test's go at its start, its end and on a failure, so the next run (the
@@ -290,6 +308,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
 
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r)); port = server.address().port; buildWsl(); forgetHives();
+  await standInAdmin();
   // Electron fetches its own binary the first time its path is asked for (no install script since 45): ask before the clock starts.
   if (!process.env.HIVE_APP_BIN) require('electron');
   const t0 = Date.now();
@@ -742,6 +761,28 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await hive(app);
   await menuClick(app, 'hives-manager');
   await page.waitForSelector('#remove-' + rid);
+  {
+    // Step 8.1: "On this computer" lists each local Hive with its state, and where its files are, with Copy.
+    const me = win || mac ? 'hive' : os.userInfo().username, rowText = async u => (await page.waitForSelector('#local-' + u, { timeout: WAIT })).textContent();
+    const mine = await rowText(me), work = await rowText('hive-work');
+    assert.ok(mine.includes('(this one)') && mine.includes('Running'), 'the Hive this app opens, running: ' + mine);
+    assert.ok(work.includes('Stopped') && work.includes('port ' + deadPort), 'a second Hive, stopped, with its port: ' + work);
+    if (win || mac) assert.ok(mine.includes('v2.5.1') && work.includes('v2.5.0'), 'each with its version');
+    assert.strictEqual(await page.locator('#local-ghost').count(), 0, 'a listed user with no account is left out');
+    await page.screenshot({ path: path.join(shots, '12-local-hives.png') });
+    console.log('ok manager lists');
+    const want = win ? '\\\\wsl.localhost\\Hive\\home\\hive-work' : mac ? null : '/home/hive-work';
+    const shown = await page.locator('#files-hive-work').textContent();
+    if (want) {
+      assert.strictEqual(shown, want, 'its files path');
+      await page.click('#copy-files-hive-work');
+      assert.strictEqual(await app.evaluate(({ clipboard }) => clipboard.readText()), want, 'Copy puts the path on the clipboard');
+      if (!win) assert.strictEqual(await page.locator('#files-' + me).textContent(), path.join(home, 'hive'), "this account's Hive is its ~/hive");
+    } else {
+      assert.ok(/Files page/.test(shown) && !(await page.locator('#copy-files-hive-work').count()), 'the Mac has no path: the Files page: ' + shown);
+    }
+    console.log('ok files path');
+  }
   await page.screenshot({ path: path.join(shots, '10-hives.png') });
   await page.click('#remove-' + rid);
   assert.strictEqual(JSON.parse(hivesJson()).hives.length, 1, 'one click does not remove it');

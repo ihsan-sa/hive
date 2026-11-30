@@ -54,6 +54,8 @@
   ul.hives button { padding: 6px 14px; }
   ul.hives li.devs { display: block; margin-left: 24px; } ul.hives li.devs p { margin: 0 0 6px; }
   ul.hives .dev { display: flex; align-items: center; gap: 12px; padding: 4px 0; } ul.hives .dev span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  h2.group { font-size: 15px; margin: 22px 0 0; color: var(--p); }
+  ul.hives .path { display: block; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
   form.connect { margin-top: 16px; display: flex; gap: 12px; flex-wrap: wrap; }
   form.connect label { flex-basis: 100%; color: var(--p); }
   input { font: inherit; flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bd); background: var(--prebg); color: var(--fg); }
@@ -96,7 +98,7 @@ const screens = {
   failed: () => ({ title: "The install stopped", text: ["What it said is below. Trying again carries on from where it stopped."], buttons: [["Try again", "main", () => { $('log').textContent = ''; hive.install(false); }], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]], keep: true }),
   starting: () => ({ title: "Opening the Hive", spin: true, text: ["Starting it up. After the computer has just been turned on this can take a minute or two."], buttons: [["Close", "", () => hive.quit()]] }),
   // Many Hives (step 3): the list, Connect, and a remote Hive that didn't answer. Everything a server sent is shown as text.
-  hives: p => ({ title: "Your Hives", text: ["Each Hive keeps its own sign-in. Open one to show it in this window."], body: hiveList(p.list || []), buttons: [["Connect to a Hive…", "main", () => hive.connectScreen()], ...(p.noLocal ? [["Set up a Hive on this computer", "", () => hive.setupLocal()]] : []), ["Back", "", () => hive.back()]] }),
+  hives: p => ({ title: "Your Hives", text: ["Each Hive keeps its own sign-in. Open one to show it in this window."], body: hivesBody(p), buttons: [["Connect to a Hive…", "main", () => hive.connectScreen()], ...(p.noLocal ? [["Set up a Hive on this computer", "", () => hive.setupLocal()]] : []), ["Back", "", () => hive.back()]] }),
   connect: () => ({ title: "Connect to a Hive", text: ["Type the Hive's address as you would open it in a browser, for example hive.example.com. A Hive on this computer's own address (http://127.0.0.1:…) works too."], body: connectForm(), buttons: [["Back", "", () => hive.back()]], focus: 'address' }),
   cantreach: p => ({ title: `Can't reach ${p.name || 'this Hive'}`, text: [`The app couldn't open ${p.host || 'it'}.`, ...(p.why ? [p.why] : [])], buttons: [["Try again", "main", () => hive.retryHive()], ["Open in browser", "", () => hive.browserHive()], ["Hives…", "", () => hive.hives()]] }),
   // A Hive behind a sign-in gate (step 6): the sign-in happens in the person's own browser, and the window waits for it.
@@ -118,6 +120,40 @@ function choice(p) {
   d.append(
     card('here', "Set up a Hive on this computer", "Most people", ["The Hive isn't on this computer yet. This installs it, which takes a few minutes and needs the internet.", how[p.platform] || how.linux, ...(p.platform === 'linux' ? ["Before anything is changed, it shows you what the agents will be able to reach and asks you to accept."] : [])], "Install on this computer", "main", () => hive.install(false)),
     card('elsewhere', "Connect to a Hive somewhere else", "", ["One that runs on another computer or a server. You need its address, like https://h2.example.cc. Nothing is installed here."], "Connect to a Hive…", "", () => hive.connectScreen()));
+  return d;
+}
+// Step 8.1: the manager's group "On this computer", filled in once the Hive system answers: each Hive's user, state,
+// version and where its files are (with Copy). Everything shown is text.
+function hivesBody(p) {
+  const d = document.createElement('div');
+  d.append(hiveList(p.list || []));
+  if (p.noLocal) return d;
+  const h = document.createElement('h2'); h.className = 'group'; h.textContent = 'On this computer';
+  const ul = document.createElement('ul'); ul.className = 'hives'; ul.id = 'local-hives'; ul.setAttribute('aria-live', 'polite');
+  const row = t => { const li = document.createElement('li'); li.textContent = t; return li; };
+  ul.append(row('Asking the Hive system…'));
+  d.append(h, ul);
+  const said = { running: 'Running', stopped: 'Stopped', installing: 'Installing', unknown: 'State not known' };
+  hive.localHives().catch(() => null).then(r => {
+    ul.replaceChildren();
+    if (!r || !r.ok) return ul.append(row((r && r.why) || "Couldn't list them."));
+    if (!r.hives.length) return ul.append(row('No Hive on this computer yet.'));
+    for (const x of r.hives) {
+      const li = document.createElement('li'), who = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span'), f = document.createElement('span');
+      li.id = 'local-' + x.user; who.className = 'who';
+      b.textContent = x.user + (x.here ? ' (this one)' : '');
+      sp.textContent = [said[x.state] || said.unknown, x.version, x.port ? 'port ' + x.port : ''].filter(Boolean).join(' · ');
+      f.className = 'path'; f.id = 'files-' + x.user;
+      f.textContent = x.files ? x.files : r.mac ? "Its files are inside the Hive's VM: open it and use its Files page." : '';
+      who.append(b, sp, f); li.append(who);
+      if (x.files) {
+        const c = document.createElement('button'); c.id = 'copy-files-' + x.user; c.textContent = 'Copy path'; c.setAttribute('aria-label', 'Copy where ' + x.user + "'s files are");
+        c.onclick = () => { hive.copyText(x.files); c.textContent = 'Copied'; };
+        li.append(c);
+      }
+      ul.append(li);
+    }
+  });
   return d;
 }
 function hiveList(list) {

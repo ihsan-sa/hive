@@ -341,6 +341,40 @@ function parseAdminList(text) {
   }
   return { hives, dropped };
 }
+// Root's tool in the Hive system (core's install.sh writes it): how the app asks it. Windows and the Mac reach root in
+// their Linux system with no prompt (wsl -u root; the VM's own user has sudo). On Linux root means the system's admin
+// prompt, so the list there is read without it (linuxHives) and only changes ask.
+const ADMIN_TOOL = '/usr/local/sbin/h2-admin';
+function adminCommand(platform, env, args) {
+  if (platform === 'win32') return { file: 'wsl.exe', args: ['-d', 'Hive', '-u', 'root', '--exec', ADMIN_TOOL, ...args], env: { WSL_UTF8: '1' } };
+  const home = env.HOME || '';
+  if (platform === 'darwin') return { file: path.posix.join(home, '.hive', 'lima-dist', 'bin', 'limactl'), args: ['shell', '--workdir', '/', 'hive', 'sudo', ADMIN_TOOL, ...args], env: { LIMA_HOME: path.posix.join(home, '.hive', 'lima') } };
+  return { file: 'pkexec', args: [ADMIN_TOOL, ...args] };
+}
+// Linux, with no prompt: the port list (root writes it, anyone may read it) names each Hive with a user of its own and its
+// port, the passwd file gives its home, and own is the Hive installed in this account (~/hive), when there is one. In the
+// shape `h2-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
+function linuxHives(ports, passwd, own) {
+  const homes = new Map();
+  for (const l of String(passwd || '').split('\n')) { const w = l.split(':'); if (w.length >= 6) homes.set(w[0], w[5]); }
+  const list = own ? [{ user: own.user, home: own.home, port: own.port, state: 'unknown', here: true }] : [];
+  for (const l of String(ports || '').split('\n')) {
+    const w = l.trim().split(/\s+/);
+    if (w.length === 2 && /^[0-9]{1,5}$/.test(w[1]) && homes.has(w[0])) list.push({ user: w[0], home: homes.get(w[0]), port: Number(w[1]), state: 'unknown' });
+  }
+  const r = parseAdminList(JSON.stringify({ v: 1, hives: list }));
+  if (own && r.hives[0] && r.hives[0].user === own.user) r.hives[0].here = true;
+  return r;
+}
+// Where a local Hive's files are, as the person's own computer names them (DESIGN-many-hives.md, "Where a Hive's
+// projects live"): inside the Hive WSL system on Windows, its home on Linux. The Mac shares no folder with its VM, so
+// there it is null and the manager offers the Hive's own Files page.
+function filesPath(platform, h) {
+  if (!h || typeof h.home !== 'string' || !h.home.startsWith('/') || h.home.split('/').includes('..')) return null;
+  if (platform === 'darwin') return null;
+  if (platform === 'win32') return '\\\\wsl.localhost\\Hive' + h.home.replace(/\/+$/, '').replace(/\//g, '\\');
+  return h.home.replace(/(.)\/+$/, '$1');
+}
 function stringifyHives(state) {
   const hives = (state.hives || []).map(validHive).filter(Boolean);
   return JSON.stringify({ ...(state.extra || {}), v: 1, hives }, null, 1) + '\n';
@@ -540,4 +574,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, ADMIN_TOOL, adminCommand, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
