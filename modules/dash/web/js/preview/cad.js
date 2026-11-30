@@ -6,7 +6,7 @@
 // #mark=U3,R5&net=GND to point at parts and a net; the person dismisses it.
 // Pan: drag. Zoom: wheel or pinch, about the pointer. F fits, Esc clears. During a gesture the stage moves by a CSS transform; when
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
-import { h, s } from "../core/dom.js";
+import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 
 const API = "/api/cad/";
@@ -262,7 +262,7 @@ function boardPane(P, st, { it, path, root, go }) {
     onHover: (pt) => {
       if (!pt) { c.hud.textContent = ""; return; }
       const r = hit(pt, c); c.el.style.cursor = r ? "pointer" : "";
-      c.hud.textContent = !r ? "" : r.fp != null ? [P.fps[r.fp].ref, P.fps[r.fp].val, r.pad != null ? "pad " + P.fps[r.fp].pads[r.pad][0] + (P.nets[r.net] ? " · " + P.nets[r.net] : "") : ""].filter(Boolean).join(" · ") : (P.nets[r.net] || "no net");
+      c.hud.textContent = !r ? "" : r.fp != null ? [P.fps[r.fp].ref, P.fps[r.fp].val, r.pad != null ? tr(`pad ${P.fps[r.fp].pads[r.pad][0]}`) + (P.nets[r.net] ? " · " + P.nets[r.net] : "") : ""].filter(Boolean).join(" · ") : (P.nets[r.net] || tr("no net"));
     },
     onBox: b => region(b),
     onRedraw: () => {},
@@ -419,7 +419,7 @@ function schPane(S, st, { it, path, root }) {
       onHover: pt => {
         if (!pt) { c.hud.textContent = ""; return; }
         const r = hit(pt); c.el.style.cursor = r ? "pointer" : "";
-        c.hud.textContent = !r ? "" : r.sheet != null ? "Sheet " + sh.sheets[r.sheet].name : r.sym != null && !r.pin ? [sh.syms[r.sym].ref.replace(/^#/, ""), sh.syms[r.sym].val].join(" · ") : (r.pin ? `${sh.syms[r.sym].ref} pin ${r.pin[0]}${r.pin[1] && r.pin[1] !== "~" ? " (" + r.pin[1] + ")" : ""} · ` : "") + (nameOf(r.g) || (r.pin && r.pin[7]) || "unnamed net");
+        c.hud.textContent = !r ? "" : r.sheet != null ? tr(`Sheet ${sh.sheets[r.sheet].name}`) : r.sym != null && !r.pin ? [sh.syms[r.sym].ref.replace(/^#/, ""), sh.syms[r.sym].val].join(" · ") : (r.pin ? tr(`${sh.syms[r.sym].ref} pin ${r.pin[0]}${r.pin[1] && r.pin[1] !== "~" ? " (" + r.pin[1] + ")" : ""}`) + " · " : "") + (nameOf(r.g) || (r.pin && r.pin[7]) || tr("unnamed net"));
       },
       onBox: b => region(b),
     });

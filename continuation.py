@@ -92,7 +92,7 @@ def thread_posts(thread):
 def enabled(thread):
     """The goals.md of the project this thread belongs to, if it has `Continue: on` under `## Ladder`: (project, path, text), or None."""
     if not thread or thread in SYSTEM_THREADS: return None
-    th, hit = str(thread).lower(), None
+    th, hit, own_hits = str(thread).lower(), None, []
     for g in sorted(PROJECTS.glob("*/goals.md")):
         if g.parent.name.startswith("_"): continue
         try: txt = g.read_text(errors="replace")
@@ -105,9 +105,18 @@ def enabled(thread):
         # the project whose own ladder runs in this thread decides it: llm-playground's rungs name thread `fellows-study`, so its
         # `Continue: on` chained the study conversation that fellows-prep keeps off (ad388 2026-11-19)
         own = {x.lower() for x in G.THREAD.findall(m.group(1))} | {g.parent.name.lower()}
-        if th in own: return (g.parent.name, g, txt) if on else None
+        # Two ladders can name one thread: hive-buy (parked) and ultra-board both run in 11231554379b, and the first by name won, so
+        # we406's hop on 11-29 10:07 was told to re-read hive-buy's ladder (improve-survey 11-30 nothing grades). The ladder citing the
+        # newest post id is the one being worked; an own ladder that is off still keeps the thread off.
+        if th in own: own_hits.append((newest_id(rest[:end.start()] if end else rest), (g.parent.name, g, txt) if on else None)); continue
         if on and not hit and th in {t.lower() for t in G.THREAD.findall(txt)}: hit = g.parent.name, g, txt
-    return hit
+    return max(own_hits, key=lambda h: h[0])[1] if own_hits else hit
+
+POST_ID = re.compile(r"\b(1[0-2][0-3]\d[0-2]\d[0-5]\d[0-9a-f]{4})\b")
+
+def newest_id(text):
+    """The latest board post id (MMDDHHMM + 4 hex) cited in text, "" when none: ids sort by time within a year."""
+    return max(POST_ID.findall(text), default="")
 
 def set_off(thread):
     """Whether the project whose own ladder runs in this thread says `Continue: off` on purpose. The judge leaves such a thread alone: its shadow
@@ -691,7 +700,11 @@ def wake_note(k, thread, heir):
     if (j := k.get("judge")): return judge_note(k, j, thread, heir)
     head = (f"\n\nThis is a continuation (chain {k['chain']}, hop {k['hop']}). " + ("The agent before you" if heir else "Your last step") + f" (post {k['post']}) ended on: {k['line']}\n"
             "That line is your job: do the step and run its check, unless the thread shows it was overtaken, in which case say so and stop. "
-            "End your result post with the next `Next: <one concrete step, with its check>` if there is one you can take, or with a `Done:`, `Blocked:`, `Needs the person:` or `Waiting:` line if not; when that post is your last act, send it with `hive post --end` so the run stops there.\n"
+            "End your result post with the next `Next: <one concrete step, with its check>` if there is one you can take, or with a `Done:`, `Blocked:`, `Needs the person:` or `Waiting:` line if not; when that post is your last act, send it with `hive post --end` so the run stops there. "
+            # improve-survey 11-30: 2 of 11-29's 4 bare reaps were hops that parked on a background shell under a Next: or Done: line
+            "If you end the turn on a background shell instead, that last line is `Waiting:` naming the job and about when, not `Next:` or `Done:`. "
+            # improve-survey 11-30: abea9's hop at 11-30 01:12 and we406's at 11-29 10:07 were woken on Next steps that could not run yet (a window not closed, one rung a day), both graded nothing
+            "A Next step that cannot run before a date or time (a window that closes later, a once-a-day limit) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its words, so the next hop waits for it instead of waking now.\n"
             f"Before you write that line, re-read the ladder in {ladder_path(thread)} against what you just learned: tick what is done, and add, split or strike rungs if the goal "
             "has moved (the person, 2026-10-14 and k0492: goals get re-evaluated as work gets done, by the agent that did it, not by a round that comes later). "
             "Say in the post which rungs changed, on a line starting `Rungs:` (`Rungs: none changed, because ...` when none did). "

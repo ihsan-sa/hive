@@ -216,7 +216,7 @@ const newHive = () => lookA() && !!(S.app && S.app.app);
 
 export default {
   id: "now", label: () => (newHive() ? "Hive" : S.app.app ? "Agents" : "Now"), about: "what each agent is doing", tab: true,
-  escape() { closeCard(); },
+  escape() { if (!document.querySelector("dialog[open]")) closeCard(); },   // Escape on the Stop window shuts that window only
   leave() { leaveHive(); },
   render(ctx) {
     if (newHive()) return hivePage(ctx);

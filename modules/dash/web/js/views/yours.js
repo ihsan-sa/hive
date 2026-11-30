@@ -6,10 +6,11 @@ import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, waitingLater, waitingMoot, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
-import { quickPanel, closeQuick, laterButtons, setLater, quickIs } from "../ui/quick.js";
-import { answerer, flat, chatPlace } from "./comms.js";
+import { quickPanel, closeQuick, laterButtons, setLater, quickIs, decideBar } from "../ui/quick.js";
+import { answerer, flat, chatPlace, lineText, liftIn } from "./comms.js";
+import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
-import { focusOf, focusName, railSay } from "../core/foci.js";
+import { focusOf, focusName, focusById, railSay } from "../core/foci.js";
 import { clock, plural, short, ago } from "../core/format.js";
 import { threadTitle } from "../core/model.js";
 import { threadHref, href, go } from "../core/router.js";
@@ -67,7 +68,7 @@ function waitList(rows, key = "waits", ctx) {
   // R78: on a phone each list opens on its first rows; the rest is one tap away
   const cap = innerWidth < 640 ? (Y.cap[key] || 6) : Infinity, left = rows.length - cap;
   const shown = left > 0 ? rows.slice(0, cap) : rows;
-  const ul = h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
+  const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
     const ans = post && key !== "later" && key !== "moot" ? answerer(w) : null, why = key === "older" ? WHY[olderWhy(w)] : null;
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) },
       h("a", { class: "lr-in", href: threadHref(w.th), onclick: open(w), title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" },
@@ -78,6 +79,25 @@ function waitList(rows, key = "waits", ctx) {
           : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null);
   }));
   return left > 0 ? h("div", { class: "yr-capped", "data-key": key + "-c" }, ul, h("div", { class: "lr-more", "data-key": key + "-more" }, button(`Show ${Math.min(left, 20)} more`, () => { Y.cap[key] = cap + 20; ctx && ctx.update(); }, { kind: "quiet", size: "s" }))) : ul;
+}
+
+/** Look A draws each one as the home's Needs you row (views/comms.js homeNeeds), the person's ask (113012578158: "updated blocked on you view"):
+ *  its project on top (not under By focus, where the heading says it), the question, where and when, and Approve, Deny, Comment, Later and
+ *  Not needed under it. The whole row is Comment; the meta line's conversation link opens it at that message. Put-off ones keep Bring back. */
+function rowA(w, key, ctx, post) {
+  const off = key === "later" || key === "moot", open = post && !off ? answerer(w) : null, lf = liftIn(w.text || ""), why = key === "older" ? WHY[olderWhy(w)] : null;
+  const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
+  const jumpTo = e => { if (!w.post || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(w.post); };
+  return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th), "data-open": open ? "" : null, "data-dec": "",
+    // a press that began on a link or button and was let go on the row is called off, as on the home (WCAG 2.5.2)
+    onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
+    onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
+    ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
+    h("p", { class: "cm-need-q" }, w.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
+    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: threadHref(lf.th || w.th), onclick: jumpTo, title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
+      why ? [" \u00b7 ", why] : null, w.t ? [" \u00b7 ", when(w.t)] : null),
+    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button("Bring back", () => { setLater(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })) : null)
+      : open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) : null);
 }
 
 function entry(p) {

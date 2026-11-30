@@ -43,6 +43,8 @@ ENV_PREFIXES = ("CLAUDE_", "ANTHROPIC_", "ENABLE_", "DISABLE_", "BASH_MAX", "MAX
 ENV_KEEP = re.compile("^(" + "|".join(ENV_PREFIXES) + ")")
 WARM = "(Housekeeping while you sleep, not a task: reply with only the word ok and use no tools.)"
 WAKING_S = 300
+MAX_MB = 200  # a bigger transcript: `claude --resume` on it ran past the unit's MemoryMax=1500M (a0f4b 314 MB, ac009 324, aabe2 440 were OOM-killed
+              # mid-compaction, then retried each tick); the largest that compacted was 127 MB. Also spares the tick reading it every 2 min
 
 def now(): return time.time()
 def iso(t=None): return dt.datetime.fromtimestamp(now() if t is None else t, dt.timezone.utc).isoformat(timespec="seconds")
@@ -137,6 +139,9 @@ def candidates(any_idle=False):
         elif n in q: row["why"] = "a wake is queued"
         elif (STATE / "done" / n).exists(): row["why"] = "ended with hive done"
         p = transcript(login, sid) if sid else None
+        try: mb = p.stat().st_size / 2**20 if p else 0
+        except OSError: mb = 0
+        if mb > MAX_MB: row["why"] = row["why"] or f"transcript {mb:.0f} MB over {MAX_MB} MB"; p = None
         ts = tail_state(p) if p else None
         if not ts:
             row["why"] = row["why"] or "no transcript"; row["idle"] = (t0 - r["ended"]) / 60

@@ -35,6 +35,12 @@ html[data-look=a] .pj-wait{align-items:baseline;padding:7px 0}
 html[data-look=a] .pj-wait-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 html[data-look=a] :is(.pj-waits,.pj-yr) li{display:grid;grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .pj-wait-l{display:flex;gap:var(--s2);padding-left:24px}
+/* An item with its own buttons (Done, Comment, Later, Not needed) lights up whole on hover, buttons and all: the tint on its text line alone left the
+   buttons outside it, as if they belonged to the next item (the person, 113000105448: "highlight doesnt highlight the right blocks").
+   For you here is the same: its "in <conversation>" line belongs to the message above it (11300015c8aa). */
+html[data-look=a] :is(.pj-waits,.pj-yr) li:has(>.pj-wait-l){border-radius:var(--r-s)}
+html[data-look=a] :is(.pj-waits,.pj-yr) li:has(>.pj-wait-l):hover{background:var(--tint);box-shadow:0 0 0 6px var(--tint)}
+html[data-look=a] :is(.pj-waits,.pj-yr) li:has(>.pj-wait-l) button.pj-wait:hover{background:none;box-shadow:none}
 html[data-look=a] .pj-conv-m{font-size:12px;color:var(--ink-3);white-space:nowrap}
 html[data-look=a] .pj-conv-m[data-mark=needs]{color:var(--accent-ink)}
 html[data-look=a] .pj-conv-m[data-mark=working]{color:var(--good-ink)}
@@ -116,6 +122,9 @@ html[data-look=a] .cm-need-pj{color:var(--ink-2);font-weight:600;text-decoration
 html[data-look=a] .cm-need-pj:hover{text-decoration:underline}
 @media (max-width:699px){html[data-look=a] .cm-need-pjl{overflow:visible}html[data-look=a] .cm-need-pj{display:block;overflow:hidden;text-overflow:ellipsis;padding-block:12px;margin-block:-12px;position:relative}}   /* under a finger the project tag is a 40 px target, drawn as the same small line */
 @media (max-width:699px){html[data-look=a] .cm-need[data-dec]{padding:12px 10px 12px 14px}}
+/* Blocked on you and Your thoughts wanted (views/yours.js rowA) draw the same rows: the list sits in the page's flow, not pulled up under the home's heading */
+html[data-look=a] .cm-needs.yr-needs{margin:var(--s2) 0 0;max-width:none}
+html[data-look=a] .yr-needs .yr-w{display:grid;gap:2px 16px;align-items:start;padding:12px 14px}
 /* the classic phone rule hides a row's Answer, Later and Not needed (they go to its … menu); the decision bar keeps them in view */
 @media (max-width:699px){html[data-look=a] .cm-need-dec .cm-need-a,html[data-look=a] .cm-need-dec .nd-later,html[data-look=a] .cm-need-dec .nd-moot{display:inline-flex}}
 

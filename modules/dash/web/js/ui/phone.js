@@ -252,7 +252,7 @@ function draw() {
   C.el.hidden = !show && !other; if (other) return drawOther(other); if (!show) return;
   const who = C.agent === "the Hive" ? tr("the Hive") : C.agent;
   const st = esc(tr(C.err ? C.err : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
-    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg ? "Listening…" : C.thinking ? "Thinking…" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
+    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
   let prev = null;   // a name shows once per run of lines by the same speaker
   const lines = C.lines.slice(C.partial ? -3 : -4).map(l => { const same = l.who === prev; prev = l.who; return `<div class="ph-line${l.who === "you" ? " ph-you" : ""}">${same ? "" : `<b>${esc(l.who === "you" ? tr("You") : l.who || "")}</b> `}${esc(l.text)}</div>`; }).join("")
     + (C.partial ? `<div class="ph-line ph-you ph-partial">${prev === "you" ? "" : `<b>${esc(tr("You"))}</b> `}<i>${esc(C.partial)}…</i></div>` : "");

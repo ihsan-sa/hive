@@ -685,17 +685,18 @@ def focus_nudge(name, rec):
     The summary reminder comes once per result, not once per run: the mark holds when it was last given, and only a result posted
     after that is asked about, so an agent that ignores it is not held. Once per run missed a result posted after the first
     reminder (a70a4, chipflow-build-195) and a thread filed at this very Stop, whose ask had used the run's one reminder
-    (ad78e, a552f): projects/rsi-lab/pickup_causes.py, thread rsi-lab-pickups."""
+    (ad78e, a552f): projects/rsi-lab/pickup_causes.py, thread rsi-lab-pickups. Results from the EARLIER_S before the run count
+    too, when posted after the last reminder: a run that dies on an expired login gets no Stop (a12a5, 11-30)."""
     thread = rec.get("thread")
     if os.environ.get("HIVE_DOOR") or not rec.get("at") or not thread or WARDEN.fullmatch(name): return None
     f = STATE / "focus-asked" / name
     try:
         import focus
         at = dt.datetime.fromisoformat(rec["at"]); since = (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
-        results_from = since
+        results_from = since - focus.EARLIER_S
         try:
-            run, last = f.read_text().split()
-            if run == rec["at"]: results_from = max(since, float(last))
+            _, last = f.read_text().split()
+            results_from = max(results_from, float(last))
         except (OSError, ValueError): pass
         posts = focus.board_posts(); st = focus.state()  # once: a state() per thread posted in took ~1.3 s each, and a run in 9 threads (aef1b, 11-23 19:08) ran the Stop hook past its 10 s timeout, so it was killed before asking
         summary = "\n\n".join(focus.summary_nudges(name, thread, results_from, posts, st=st))
@@ -864,6 +865,32 @@ def wait_note(name, rec, payload, ps):
                 "`hive wait --until 'CMD' --timeout 590` instead: it returns as soon as CMD succeeds or a post for you arrives (exit 2).")
     return ("\n\nThese waited behind your foreground wait loop: posts reach you only when a tool call ends. Wait with "
             "`hive wait --until 'CMD' --timeout 590` instead: it returns as soon as CMD succeeds or a post for you arrives (exit 2).")
+
+def held_note(name, rec, payload, ps):
+    """The person's post waited 2 min or more behind a long foreground command that is no poll loop (wait_note covers those):
+    a test suite or build given a 5 min+ timeout. 11-29 read (a4f6b): 9 of the day's 11 replies over 90 s were aabe2's
+    foreground dash test runs (timeouts 330-1850 s) in a thread the person was talking in; person_reply_p90_s went 80 to 126.
+    Once a run, say so and point at run_in_background, which lets posts through at the next tool call."""
+    if payload.get("tool_name") != "Bash": return ""
+    ti = payload.get("tool_input") or {}
+    if ti.get("run_in_background") or POLL.search(str(ti.get("command", ""))): return ""
+    try:
+        if float(ti.get("timeout") or 0) < 300000: return ""
+    except (TypeError, ValueError): return ""
+    def age(p):
+        try:
+            t = dt.datetime.fromisoformat(str(p.get("at", "")))
+            return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except ValueError: return 0
+    held = [age(p) for p in ps if str(p.get("from", "")).lower() == "person"]
+    if not held or max(held) < 120: return ""
+    f = STATE / "held-noted" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}"
+    if f.exists(): return ""
+    try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
+    except OSError: pass
+    return (f"\n\nThe person's post waited {int(max(held) // 60)} min behind that command: posts reach you only when a tool call ends. "
+            "While the person is talking to you, start a test run or build that takes over a minute with run_in_background: true, "
+            "and carry on or answer; you are told when it finishes.")
 
 def stopped_note(payload, ps):
     """A foreground wait loop that ended as a failure with the person's post waiting: the starter stopped it so the post could
@@ -1105,6 +1132,8 @@ def main():
         if event == "PostToolUse":
             try: msg += wait_note(name, rec, payload, ps)
             except Exception: pass  # a note never holds up a post
+            try: msg += held_note(name, rec, payload, ps)
+            except Exception: pass
         try: msg += stopped_note(payload, ps)
         except Exception: pass
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": msg}}))

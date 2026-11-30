@@ -5,7 +5,12 @@ import { plainName } from "./simple.js";
 const KEY = "hive.notify";
 let known = null;   // ids already seen; null until the first poll, so what was waiting before doesn't fire a burst
 
-export const notifySupported = () => typeof Notification !== "undefined" && "serviceWorker" in navigator;
+// Inside the desktop app (html.in-app) the page shows no notices of its own and offers no push: the app sends its own for every Hive,
+// and both would mean each one twice. A push subscription this browser made before is dropped once; the server forgets it on its next send.
+const inApp = () => document.documentElement.classList.contains("in-app");
+export const notifySupported = () => typeof Notification !== "undefined" && "serviceWorker" in navigator && !inApp();
+if (inApp() && typeof navigator !== "undefined" && "serviceWorker" in navigator)
+  navigator.serviceWorker.getRegistration().then(r => r && r.pushManager && r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(() => {});
 export const notifyBlocked = () => notifySupported() && Notification.permission === "denied";
 export function notifyOn() {
   if (!notifySupported() || Notification.permission !== "granted") return false;

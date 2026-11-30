@@ -194,6 +194,8 @@ const SELF = {
     [/^Couldn't read the orders: (.*)$/, "No se pudieron leer los pedidos: $1"],
     [/^Couldn't read the shops: (.*)$/, (_, r) => `No se pudieron leer las tiendas: ${r === "the answer had no list" ? "la respuesta no traía ninguna lista" : r}`],
     [/^(\d+) older orders aren't shown \(hive order list --all\)\.$/, "No se muestran $1 pedidos más antiguos (hive order list --all)."],
+    // views/orders.js: the day an order has to be in hand leads the meta line, then tracking, receipt and when (nightly, 11-30 part 2).
+    [/^needed by ([^·]+?)((?: · .*)?)$/, (_, d, r) => `se necesita para el ${d}${r.replace(/ · tracking /, " · seguimiento ").replace(/ · receipt /, " · recibo ").replace(/(\d+\S*) ago/, "hace $1")}`],
     [/^tracking ([^·]+)((?: · .*)?)$/, (_, n, r) => `seguimiento ${n}${r.replace(/(\d+\S*) ago/, "hace $1")}`],
     [/^Couldn't load this page\. Reload to try again\. (.+)$/, "No se pudo cargar esta página. Recarga para intentarlo de nuevo. $1"],
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, 'Una pila admite como mucho $1 columnas. Suma las pequeñas en una sola columna "Other".'],

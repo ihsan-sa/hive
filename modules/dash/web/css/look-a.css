@@ -162,15 +162,10 @@ html[data-look=a] .sc-qa-f{display:flex;gap:var(--s3)}
 html[data-look=a] .sc-qa-f:empty{display:none}
 html[data-look=a] .sc-qa .sc-more{color:var(--ink-3);font-weight:var(--w-reg,400)}
 html[data-look=a] .sc-qa .sc-more:hover{color:var(--ink)}
-html[data-look=a] .sc-dots>i{background:var(--ink-3)}
 html[data-look=a] .sc-list{gap:var(--s2)}
 html[data-look=a] .sc-acts{gap:2px;margin-left:-8px}
 html[data-look=a] .sc-row-b{padding:8px 10px;margin-left:-10px;width:calc(100% + 20px)}
 html[data-look=a] .sc-done .sc-row-b{width:auto}
-/* Thinking… in the main chat: look A draws no avatar gutter, so it starts at the words */
-html[data-look=a] .cm-msgs .cm-think{--cm-think-pad:var(--s2,8px)}
-@container chat (max-width:640px){html[data-look=a] .cm-msgs .cm-think{--cm-think-pad:4px}}
-html[data-look=a] .sc-row-a[data-wait]{color:var(--ink-2)}
 html[data-look=a] .sc-none{margin:0}
 html[data-look=a] .sc-pin{min-width:22px;width:22px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--surface);color:var(--ink-3);box-shadow:none}
 html[data-look=a] .sc-pin>.ic{width:14px;height:14px}

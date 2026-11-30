@@ -15,5 +15,14 @@ const SELF = {
   "Lineage: loading": "Linaje: cargando",
   "the graph": "el gráfico",
   "who started whom: threads and the agents working in them": "quién inició a quién: las conversaciones y los agentes que trabajan en ellas",
+  // ui/kit.js loadingOr's error line for the lineage graph, a side chat's delete window (ui/sidechat.js), the pause-all window
+  // (ui/worktiers.js) and the hidden-steps note when full mode ends (ui/feed.js): nightly, from the 11-29 by-day part 2 run.
+  "Couldn't read the graph. It keeps trying.": "No se pudo leer el gráfico. Sigue intentándolo.",
+  "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "No se pudo actualizar el uso, así que esto muestra lo último que leyó. Sigue intentándolo.",
+  "Delete this side chat?": "¿Eliminar esta conversación lateral?",
+  "It leaves the list of side chats, and its mark leaves the chat. The messages stay on the board.": "Sale de la lista de conversaciones laterales y su marca sale de la conversación. Los mensajes siguen en el tablero.",
+  "To pause one focus or conversation instead, use its own menu.": "Para pausar solo un enfoque o una conversación, usa su propio menú.",
+  "All work is paused until you resume it.": "Todo el trabajo queda en pausa hasta que lo reanudes.",
+  "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "Los comandos y lo que dijo este agente están ocultos: el modo completo terminó con tu sesión. Vuelve a iniciar sesión para verlos.",
 };
 export default SELF;

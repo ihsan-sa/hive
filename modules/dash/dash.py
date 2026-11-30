@@ -5305,13 +5305,19 @@ def ladder_now(ttl=20):
         return json.dumps(d).encode() if live else raw
     except (ValueError, AttributeError): return raw
 
-def inbox_view(limit=200):
+def inbox_view(limit=200, brief=False):
     """Posts addressed to the person, newest first. "read" means handed over, by this page or by the door: both use the door's
-    file (~/.hive/delivered/person), so what's been read in one isn't handed over again in the other."""
+    file (~/.hive/delivered/person), so what's been read in one isn't handed over again in the other.
+    brief: what the desktop app polls for each Hive (projects/hive-app/goals.md, App layer): the unread count and, per post, only
+    id, thread, thread name, time, read and the first 120 characters."""
     INDEX.refresh()
     seen = delivered()
     items = [{**p, "read": p["id"] in seen, "answered": INDEX.answered.get(p["thread"], "") > str(p.get("at", ""))} for p in INDEX.mine]
-    return {"unread": sum(not x["read"] for x in items), "items": items[-limit:][::-1]}
+    out = items[-limit:][::-1]
+    if brief:
+        names = thread_names()
+        out = [{"id": p["id"], "thread": p["thread"], "name": names.get(p["thread"], ""), "at": p.get("at"), "read": p["read"], "text": p["text"][:120]} for p in out]
+    return {"unread": sum(not x["read"] for x in items), "items": out}
 
 
 def mark_read(ids=None):
@@ -8743,7 +8749,8 @@ def serve(port):
             elif u.path == "/api/target":
                 self.send(json.dumps(thread_target(q.get("thread", [""])[0])).encode(), J)
             elif u.path == "/api/inbox":
-                self.send(json.dumps(inbox_view()).encode(), J)
+                n = q.get("limit", [""])[0]
+                self.send(json.dumps(inbox_view(min(int(n), 200) if n.isascii() and n.isdigit() and len(n) <= 4 and int(n) > 0 else 200, brief=q.get("brief", [""])[0] == "1")).encode(), J)
             elif u.path == "/api/tip":
                 self.send(json.dumps(tip_now()).encode(), J)
             elif u.path == "/api/recap":

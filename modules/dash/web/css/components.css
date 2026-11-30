@@ -2361,11 +2361,6 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 /* the messages are the main chat's (.cm-msgs, message.js); the panel's body does the scrolling and the padding */
 .cm-msgs.sc-msgs{flex:none;overflow:visible;overscroll-behavior:auto;padding:0}
 .sc-top:empty,.sc-after:empty,.sc-msgs:empty{display:none}
-.sc-wait{display:flex;align-items:center;gap:8px;margin:0}
-.sc-dots{display:inline-flex;gap:3px}
-.sc-dots>i{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:sc-dot 1.2s ease-in-out infinite}
-.sc-dots>i:nth-child(2){animation-delay:.15s}.sc-dots>i:nth-child(3){animation-delay:.3s}
-@keyframes sc-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}
 .sc-empty{margin:auto 0;padding:var(--s4) var(--s2);color:var(--ink-2);font-size:var(--fs-small);text-align:center}
 .sc-empty p{margin:0 0 6px}
 .sc-how{text-align:left;padding:var(--s3) var(--s2)}
@@ -2382,8 +2377,7 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 .sc-row-s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-done{margin-top:var(--s4)}.sc-done-h{margin:0 10px var(--s1);font-size:var(--fs-meta);font-weight:var(--w-med)}.sc-done li{display:flex;align-items:center;gap:var(--s1)}.sc-done .sc-row-b{flex:1;min-width:0}.sc-done .sc-row-q{color:var(--ink-2);font-weight:400}.sc-done .sc-reopen{flex:none}
 .sc-row-a{flex:none;margin-top:2px;font-size:var(--fs-micro)}
-.sc-row-a[data-wait]{color:var(--good-ink)}
-@media (prefers-reduced-motion:reduce){.sc-pin[data-wait]::after,.sc-dots>i,.sc-hint,:is(.sc-hl,.sc-box,.sc-pin)[data-flash]{animation:none}}
+@media (prefers-reduced-motion:reduce){.sc-pin[data-wait]::after,.sc-hint,:is(.sc-hl,.sc-box,.sc-pin)[data-flash]{animation:none}}
 @media (max-width:700px){.sc-pin{min-width:26px;height:26px;line-height:22px}.sc-row-b{min-height:44px}}
 .cp-to{flex:0 1 auto;min-width:0;overflow:hidden}
 .cp-why{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

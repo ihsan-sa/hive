@@ -197,7 +197,8 @@ export function closePreview() {
   P.ctl && P.ctl.abort(); clearTimeout(P.live); sideLeave(); unmark();
   P.root.remove(); P.grip.remove(); document.body.removeAttribute("data-pv"); document.body.removeAttribute("data-pv-full");
   if (P.blob) { URL.revokeObjectURL(P.blob); P.blob = null; }
-  const back = P.back;
+  const it = P.items[P.i], gone = P.back && !P.back.isConnected;
+  const back = gone && it && it.refocus ? it.refocus() : P.back;   // the row under it was drawn again while it was open (a waiting item's conversation, ui/quick.js openConv)
   Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false });
   mark();
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
@@ -390,14 +391,14 @@ async function show(k, sure) {
 }
 
 // Text a file shows in the panel can be marked up, the notes sent to this conversation (preview/markup.js), and a web page in its
-// frame can be boxed (markup.js asks the page what is under the box). Pictures, sound, video and PDFs can't be selected here; a
+// frame can be boxed (markup.js asks the page what is under the box). Media and PDFs use a viewport overlay; a
 // library document has its own viewer (showDoc).
-const NOMARK = new Set(["image", "video", "audio", "pdf", "kicad"]);   // the KiCad viewer has its own boxes and Ask
+const NOMARK = new Set(["kicad"]);   // the KiCad viewer has its own boxes and Ask
 function marks(it, r) {
   const th = hashThread(), k = keyOf(it);
   if (P.mk && P.mk.k === k && P.mk.th === th) return;
   unmark();
-  if (!th || NOMARK.has(kindOf(it.name)) || !r || !r.node || r.node.classList.contains("pv-err")) return;
+  if (!th || NOMARK.has(kindOf(it.name)) || !r || !r.node) return;
   const my = P.seq;
   import("../preview/markup.js").then(m => {
     if (my !== P.seq || !P.root || P.list || P.mk) return;
@@ -457,7 +458,8 @@ addEventListener("hashchange", () => {
   if (P.root && P.list && !/^#comms\/./.test(location.hash)) { closePreview(); return; }
   const it = P.root && !P.list && P.items[P.i];
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
-  if (it && it.chat && hashThread() !== it.main) { closePreview(); return; }   // a side chat belongs to the conversation it is about
+  if (it && it.conv && (location.hash.split(/[/?]/)[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does
+  if (it && it.chat && !it.conv && hashThread() !== it.main) { closePreview(); return; }   // a side chat belongs to the conversation it is about
   if (P.root) mark();
 });
 

@@ -7,7 +7,7 @@ import { TIERS, tier, status } from "../core/status.js";
 import { threadHref, agentHref, href } from "../core/router.js";
 import { metrics, cols } from "../templates.js";
 import { table } from "../ui/table.js";
-import { pageHeader, section, tally, stats, share, rank, empty, waiting, button, seg, meter, statusWord, pageNav } from "../ui/kit.js";
+import { pageHeader, section, tally, stats, share, rank, empty, waiting, button, seg, meter, statusWord, pageNav, staleNote } from "../ui/kit.js";
 import { gaugeRows } from "../ui/gauge.js";
 import { openRef } from "../ui/refs.js";
 import { chart, carry } from "../ui/chart.js";
@@ -347,16 +347,18 @@ export default {
       section({ title: "Costliest agents", note: R.name + ": who spent the most" }, rank(top(byA).map(([k, v]) => ({ key: k, label: k ? agentLabel(k) : "No agent", value: v, text: money(v), tone: status(agentStatus(k).key).tone, href: agentHref(k), onClick: e => openRef(e, "agent", k) })))));
     const models = section({ title: "By model", note: R.name + ": spend split by model" }, !Object.keys(byM).length ? empty("No model cost in this range.") : rank(top(byM).map(([k, v]) => ({ key: k, label: k, value: v, text: money(v), tone: "data" }))));
 
+    // its read failed while the Hive answers: say these are the last figures read, as docs and settings do
+    const stale = S.usageFailed ? staleNote("Couldn't refresh usage, so this shows what it read last. It keeps trying.") : null;
     if (app) {
       const fold = (title, summary, ...b) => section({ fold: true, title, summary }, ...b);
       const hist = appChart(U, t, R), noHist = hist && hist.classList && hist.classList.contains("empty");   // one reading only: the fold's line says so, not a chart hidden in it
-      return metrics({ header: appHead(U, t, R, pick), sections: [appAccounts(U, t, R), others,
+      return metrics({ header: appHead(U, t, R, pick), sections: [stale, appAccounts(U, t, R), others,
         h("div", { class: "u-folds" },
           fold("Used, by hour", noHist ? "No history yet: it fills in as the accounts are read" : R.name, hist),
           fold("How much work was done", `${money(d1)} at list prices, ${R.name}`, spend, charts, models),
           hasTiers() ? fold("Cost by your priority list", "first, second, held", tiers) : null,
           fold("Costliest conversations and agents", R.name, who))] });
     }
-    return metrics({ header, sections: [totalSection(U, t, R), limits, others, spend, charts, hasTiers() ? tiers : null, who, models] });
+    return metrics({ header, sections: [stale, totalSection(U, t, R), limits, others, spend, charts, hasTiers() ? tiers : null, who, models] });
   },
 };

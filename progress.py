@@ -850,14 +850,18 @@ def reaped_signalled(log, posts, t0, t1):
     """Reaps of an agent whose latest post before the reap ended with a Waiting: line (it said what it waited on), against bare parked shells."""
     n = 0
     bar_rows = jsonl(HOME / ".hive" / "thread-status.jsonl")
+    # the reaped run's thread, from its start: an agent's newer bar or post in another thread ("Note for anyone editing the dash tests")
+    # hid a0f4b's "Waiting: on a rerun of the 13 checks" in ui-redesign, and its 11-29 16:38 reap counted bare (improve-survey, 11-30)
+    starts = sorted((r for r in log if r.get("event") == "start" and r.get("thread")), key=lambda r: r.get("at", ""))
     for r in log:
         if r.get("event") != "reaped" or r.get("move") or not (t0 <= r.get("at", "") <= t1): continue
-        mine = [p for p in posts if p.get("from") == r.get("name") and p.get("at", "") <= r.get("at", "")]
+        th = next((s["thread"] for s in reversed(starts) if s.get("name") == r.get("name") and s.get("at", "") <= r.get("at", "")), None)
+        mine = [p for p in posts if p.get("from") == r.get("name") and p.get("at", "") <= r.get("at", "") and (th is None or p.get("thread") == th)]
         if mine and re.search(r"(?mi)^\s*waiting:", max(mine, key=lambda p: p["at"]).get("text", "")): n += 1; continue
         try: tr = dt.datetime.fromisoformat(r["at"]).timestamp()
         except (KeyError, ValueError): continue
         # the stop gate also takes the reason from the status bar's last line (`hive status`), so a bar that says Waiting: counts
-        bars = [b for b in bar_rows if str(b.get("from", "")).lower() == r.get("name") and b.get("at", 0) <= tr]
+        bars = [b for b in bar_rows if str(b.get("from", "")).lower() == r.get("name") and b.get("at", 0) <= tr and (th is None or b.get("thread") == th)]
         if bars and (str(max(bars, key=lambda b: b["at"]).get("text", "")).strip().splitlines() or [""])[-1].lower().startswith("waiting:"): n += 1
     return n
 

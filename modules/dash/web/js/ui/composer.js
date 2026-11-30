@@ -57,8 +57,8 @@ export function draft(th) {
   const k = dkey(th); let d = D.get(k);
   if (!d) {
     let v = {}; try { v = JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) {}
-    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", files: [], err: "" };
-    D.set(k, d);
+    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", files: [], fsig: "", err: "" };
+    D.set(k, d); loadFiles(d);
     // A reload puts the draft back and the caret in it (R-1111-r16a), but not on a phone, where it would raise the keyboard.
     if (d.text && performance.now() < 8000 && innerWidth > 600) CP.focus = true;
   }
@@ -79,6 +79,26 @@ export function hasDraft(th) {
 function keep(d) {
   const k = dkey(d.th), rid = d.reply ? d.reply.id : d.replyId;
   try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus })); else localStorage.removeItem(k); } catch (e) {}
+  keepFiles(d);
+}
+// Files attached and not sent stay with the draft too, until sent or removed (the person, 11300015c8aa: "drafts should exist as well as for
+// attached material"). localStorage holds text only, so the files themselves go to IndexedDB under the draft's key and come back on a reload.
+const FDB = "hive-draft-files", FST = "files";
+let fdb = null;
+const fopen = () => fdb || (fdb = new Promise((ok, no) => { const r = indexedDB.open(FDB, 1); r.onupgradeneeded = () => r.result.createObjectStore(FST); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }).catch(() => null));
+const fsig = fs => fs.filter(f => f.file && !f.ink).map(f => f.name + ":" + f.size).join("|");
+function keepFiles(d) {
+  const sig = fsig(d.files); if (sig === d.fsig) return; d.fsig = sig;
+  const k = dkey(d.th), v = d.files.filter(f => f.file && !f.ink).map(f => f.file);
+  fopen().then(db => { if (!db) return; const s = db.transaction(FST, "readwrite").objectStore(FST); if (v.length) s.put(v, k); else s.delete(k); }).catch(() => {});
+}
+function loadFiles(d) {
+  const k = dkey(d.th);
+  fopen().then(db => db && new Promise(ok => { const r = db.transaction(FST).objectStore(FST).get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); })).then(v => {
+    if (!Array.isArray(v) || !v.length || D.get(k) !== d) return;
+    d.files.unshift(...v.filter(f => f instanceof Blob).map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null })));
+    keepFiles(d); refresh();
+  }).catch(() => {});
 }
 const field = th => document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || "(new)"))}"] .cp-t`);
 // Two tabs, one draft: another tab typed, picked or sent in a thread this tab has open, so this tab's copy follows it. Without this a
@@ -114,6 +134,13 @@ export function cancelReply() {
   d.reply = null; d.replyId = null; keep(d); refresh(); return true;
 }
 export const focusComposer = () => { CP.focus = true; refresh(); };
+/** Ready th's box to answer: replying to post p, or with quote q over it when there is no post to reply to ({who, where, text}), the cursor there.
+ *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
+export function aimReply(th, p, q, focus = true, to = null) {
+  const d = draft(th);
+  if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false }; }
+  d.to = to || null; keep(d); if (focus) CP.focus = th; refresh();
+}
 /** Put text in a thread's box (null: the home's) and the cursor after it, on the person's own click (Stuff to address's "Go through them with an agent"). Nothing is sent: they edit or send it. */
 export function prefill(th, text) { const d = draft(th); if (!d.text.trim()) { d.text = text; keep(d); } CP.focus = aim(th); refresh(); }
 /** Address the next message in a thread to who (the To menu's choice) and put the cursor in the box. Nothing is typed for the person. */
@@ -659,7 +686,7 @@ function addFiles(th, list) {
     if (/^image\.\w+$/i.test(f.name)) { const t = new Date(), p = n => String(n).padStart(2, "0"); f = new File([f], `pasted-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${f.name.split(".").pop()}`, { type: f.type }); }
     d.files.push({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null });
   }
-  refresh();
+  keepFiles(d); refresh();
 }
 // A share from another app (the manifest's share_target, E118): sw.js kept its words and files under ?shared=ID; they go into the new
 // conversation's box as if typed and attached, and the entry is deleted. Nothing is sent. The title only leads when it isn't already in the text.
@@ -1212,7 +1239,7 @@ function filesRow(th, d) {
   return h("div", { class: "cp-files", "data-key": "files" }, d.files.map((f, i) => h("span", { class: "cp-file", "data-key": i + f.name, "data-img": f.url ? "" : null },
     f.url ? h("img", { src: f.url, alt: "" }) : h("b", null, (f.name.split(".").pop() || "file").slice(0, 4).toUpperCase()),
     h("span", { class: "cp-fn" }, h("span", null, f.name), h("span", { class: "meta" }, size(f.size))),
-    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); refresh(); } }, "×"))));
+    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))));
 }
 /** Who the message would reach while it works (the agent it goes to, running now), or null. Only then can it interrupt. */
 /** E203i, E203k: the running agent this box reaches, in the app's look, or null. Its Stop is here (sendStop with an empty box, stopSend with words), not in the strip. */

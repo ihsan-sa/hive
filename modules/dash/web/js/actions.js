@@ -9,10 +9,11 @@ import { confirm } from "./ui/dialog.js";
 import { button, input, field, markBad } from "./ui/kit.js";
 
 // ---- Kill: the window is the first step, typing the exact code the second. The server checks the code again. ----
-export function killButton(n) {
+// said: what the view's own row calls this agent, where that isn't agentLabel (look A's Hive page lists agents by code).
+export function killButton(n, said) {
   if (!can("stop")) return null;
   // A round stop icon everywhere (the person, 2026-11-04 thread feedback); the confirm that follows still asks for the name.
-  if (S.app.app) return stopButton(`Stop ${agentLabel(n)}`, e => { e.stopPropagation(); askStop(n); }, "ac-kill");
+  if (S.app.app) return stopButton(`Stop ${said || agentLabel(n)}`, e => { e.stopPropagation(); askStop(n, said); }, "ac-kill");
   return stopButton(`Stop ${n}'s run now`, e => { e.stopPropagation(); askKill(n, `Stop ${n}'s run now`); }, "ac-kill");
 }
 export function stopButton(label, onClick, cls) {
@@ -58,7 +59,7 @@ export function askStop(n, said = agentLabel(n)) {
     title: `Stop ${said}?`, ok: "Stop after this step", failText: "It wasn't stopped",
     body: [
       L && L.doing && !(S.app && S.app.app && ownStep(L.doing)) ? h("p", { class: "meta" }, "Doing now: ", h("span", { "data-content": "" }, short(S.app && S.app.app ? plainStep(L.doing) : L.doing, 160))) : null,
-      `${capFirst(said)} finishes the step it's on, saves what it has, and stops. Nothing is lost, and a message in its conversation wakes it again.`,
+      `${said === n ? n : capFirst(said)} finishes the step it's on, saves what it has, and stops. Nothing is lost, and a message in its conversation wakes it again.`,
       h("p", { class: "meta" }, "Need it to stop this second? ", h("button", { type: "button", class: "linkbtn", onclick: () => { dlg.close(); askKill(n); } }, "Kill it instead"), ", which ends it at once without saving."),
     ],
     onOk: async () => { await post("/api/stop", { name: n, when: "after-step" }); await poll(); },

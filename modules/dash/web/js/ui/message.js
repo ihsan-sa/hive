@@ -902,6 +902,8 @@ function devHead(p, showThread) {
     woke.length ? h("span", { class: "msg-chip meta" }, woke.map(s => (s.resumed ? "woke " : "started ") + s.name).join(", ")) : null,
     h("span", { class: "msg-end" }, h("time", { class: "meta num", datetime: p.at, title: p.at }, clock(p.t)), signedMark(p)));
 }
+// Open or not from the start, so a report drawn already open (left open, or opened by a search) closes as a close: the chat holds the control pressed, not the message top.
+const expanded = (on, b) => { b.setAttribute("aria-expanded", String(on)); return b; };
 function devMessage(p, opts) {
   const long = devBody(p).length > DEV_LONG, files = p.files || [], ws = opts.mark, docs = docCards(p);
   // A word found past the cut would look like a false match: open the post so it shows.
@@ -916,12 +918,12 @@ function devMessage(p, opts) {
     cut(devBodyEl(p, ws)),
     files.length || docs.length ? h("div", { class: "msg-files" }, fileRow(p, files), docs) : null,
     tagChips(p),
-    long ? button(moreLabel(p), (e, b) => {
+    long ? expanded(OPEN.has(p.id), button(moreLabel(p), (e, b) => {
       if (OPEN.has(p.id)) OPEN.delete(p.id); else OPEN.add(p.id);
       b.closest(".msg").querySelector(".md").replaceWith(cut(devBodyEl(p, ws)));
       b.querySelector("span").textContent = tr(moreLabel(p));
       b.setAttribute("aria-expanded", String(OPEN.has(p.id)));
-    }, { kind: "quiet", size: "s", cls: "msg-more", icon: "chevron" }) : null);
+    }, { kind: "quiet", size: "s", cls: "msg-more", icon: "chevron" })) : null);
 }
 
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
