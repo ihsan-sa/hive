@@ -296,7 +296,7 @@ class P { static int Main(string[] a) {
   int u8 = Array.IndexOf(a, "-u");
   if (string.Join(" ", a).Contains("find projects") && u8 >= 0) {   // step 8.5: the copy of a Hive's projects, as tar on stdout, from its stand-in home
     var t = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32", "tar.exe"), "-cf - projects") { UseShellExecute = false, WorkingDirectory = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "homes", a[u8 + 1]) };
-    File.AppendAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "folder"), string.Join(" ", a).Substring(0, 40) + "\n");
+    File.AppendAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "folder"), string.Join(" ", a).Substring(0, 40) + "\\n");
     var tp = Process.Start(t); tp.WaitForExit(); return tp.ExitCode; }
   if (string.Join(" ", a).Contains("/usr/local/sbin/h2-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
   string j = string.Join(" ", a); var pm = System.Text.RegularExpressions.Regex.Match(j, "/usr/local/sbin/h2-admin (stop|start) ([a-z][a-z0-9-]*)$");
