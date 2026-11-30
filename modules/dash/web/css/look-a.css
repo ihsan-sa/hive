@@ -9,6 +9,11 @@ html[data-look=a]{--la-float:0 4px 12px oklch(0% 0 0 / .08),0 12px 32px oklch(0%
 html[data-look=a][data-theme=dark]{--la-float:var(--e2)}
 @media (prefers-color-scheme:dark){html[data-look=a]:not([data-theme=light]){--la-float:var(--e2)}}
 
+/* a refused save (pin, rename, archive): one line floating at the top of the chat, above the drawer too, until its Close */
+html[data-look=a] .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100% - 2 * var(--s3)));
+  margin:0;padding:var(--s1) var(--s1) var(--s1) var(--s3);display:flex;align-items:center;gap:var(--s2);background:var(--surface);border-radius:var(--r-l);box-shadow:var(--la-float)}
+@media (max-width:700px){html[data-look=a] .cm-convo>.cm-err{top:56px}}
+
 /* ---- the chat page has no top bar: the sidebar carries the wordmark, New chat, what waits, the Hive's state and every page ---- */
 @media (min-width:701px){
   html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
@@ -72,6 +77,7 @@ html[data-look=a] .la-li-t{flex:1 1 auto;min-width:0;overflow:hidden;white-space
 html[data-look=a] .la-li-w{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-meta);color:var(--ink-2)}
 html[data-look=a] .la-li-w[data-tone=good]{color:var(--good-ink)}
 html[data-look=a] .la-li-w[data-tone=warn]{color:var(--warn-ink)}
+html[data-look=a] .la-li-d{flex:none;font-size:var(--fs-meta)}
 html[data-look=a] .la-li.la-all{color:var(--ink-2);font-size:var(--fs-meta)}
 html[data-look=a] .la-li.la-all:hover{color:var(--ink)}
 html[data-look=a] .la-none{margin:0;padding:0 10px;color:var(--ink-2);font-size:var(--fs-meta)}
@@ -234,9 +240,9 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
 @media (max-width:700px){
   html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
   html[data-look=a] .cm:not([data-list]) :is(.la-top,.la-foot,.la-edge,.la-peekb){display:revert}   /* the drawer below brings them back; the list page (#comms/~list) keeps its own head */
-  html[data-look=a] body:not(:has(.top :is(.lost,.band))){--bar-h:0px}
-  html[data-look=a] body:not(:has(.top :is(.lost,.band))) #top{display:none}
-  html[data-look=a] body:not(:has(.top :is(.lost,.band))):not(:has(.cm[data-top=hidden])) #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))){--bar-h:0px}   /* only once the page that carries the ≡ is drawn: */
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))) #top{display:none}   /* while the app loads, the bar stays, so there is always a way round */
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))):not(:has(.cm[data-top=hidden])) #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
 }
 
 /* The phone (designs p01e, p01f; js/ui/looka.js laDrawer): no bottom bar. The sidebar is a drawer from the left over a dim, opened by the
@@ -271,6 +277,7 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   html[data-look=a] #main .cm:not([data-list]) .cm-head .cm-back{display:none}
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane>.cm-back{display:none}
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane .page>.ph:first-child>.subnav:first-child{margin-top:0}   /* the tabs' -8px lift put Now under the ≡ (drive_phone_targets) */
   html[data-look=a] #main .cm[data-home] .cm-home{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
   html[data-look=a] #main .cm[data-home] .cm-side{flex:none}
 }

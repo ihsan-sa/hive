@@ -6,7 +6,7 @@
 import { h } from "../core/dom.js";
 import { LOC } from "../core/format.js";
 import { S, can, post } from "../core/store.js";
-import { threadTitle, agentOn, threadRun } from "../core/model.js";
+import { threadTitle, agentOn, threadRun, threadParent } from "../core/model.js";
 import { plural, dur, ago } from "../core/format.js";
 import { href, go, threadHref } from "../core/router.js";
 import { simpleOn, plainName } from "../core/simple.js";
@@ -17,7 +17,8 @@ import { openPreview, fileHref } from "../ui/preview.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
 import { waitingLater } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
-import { draft, answer } from "../ui/composer.js";
+import { draft, answer, focusComposer } from "../ui/composer.js";
+import { boxOrigin } from "../ui/rootbox.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
 import { quickIs, laterButtons, setLater, decideBar } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
@@ -28,7 +29,7 @@ import { openQuick } from "../ui/quick.js";
 import { uploadFile } from "../core/upload.js";
 import { loadTiers, pauseOf, askPause, pausedStrip, PAUSE_SAYS } from "../ui/worktiers.js";
 import { lookA } from "../ui/looka.js";
-import { tracks } from "../ui/tracks.js";
+import { tracks, trackBlocks, tracksOn, personTimes } from "../ui/tracks.js";
 
 const idOf = arg => (arg === "misc" ? null : arg);
 const say = t => (simpleOn() ? plainPills(t) : pills(t));
@@ -142,6 +143,9 @@ const STEER_SAYS = "Goes to the focus's own conversation, for whoever keeps it. 
 // and it keeps its own box: the chat composer is one per page and sends to a thread's agent, not to the focus.
 function steerBox(f, ctx) {
   if (f.misc || !can("post")) return null;
+  // signed: this box can't sign, so it opens the focus's own conversation with the cursor in root's box (review of 11291649)
+  if (boxOrigin()) return h("div", { class: "fp-steer", "data-key": "fp-steer-box" },
+    button("Message the whole focus", () => { go("comms", f.thread || f.id); focusComposer(); }, { kind: "primary", size: "s", cls: "fp-steer-s", icon: "chat", title: STEER_SAYS }));
   const mine = FP.sent.filter(x => x.f === f.id && !(x.it.state === "sent" && x.it.id && S.byId[x.it.id]));
   return h("div", { class: "fp-steer", "data-key": "fp-steer" },
     mine.length ? h("ul", { class: "fp-steer-o", "aria-live": "polite" }, mine.map(({ it }) => h("li", { "data-key": "o" + it.lid, "data-state": it.state },
@@ -249,6 +253,7 @@ const PJ = { f: null, todos: false, made: false, brief: false, steer: false, you
 const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false }); };
 let todoOpen = (() => { try { return /[?&]lafull=1(&|$)/.test(location.search) || localStorage.getItem("pj.todos") === "1"; } catch (e) { return false; } })();
 const PJ_CONVS = 8, PJ_MADE = 6, PJ_YOURS = 3;
+const arcAt = f => (f.arc && f.arc.at ? f.arc.at * 1e3 : (leadOf(f) || {}).at || null);
 const arcOf = f => { const a = f.arc && String(f.arc.text || "").trim(); if (a) return a; const l = leadOf(f); return l ? l.body : ""; };   // as the home's catch-up reads it (comms.js)
 
 function pjMenu(b, f, ctx, tierOn, pz) {
@@ -322,7 +327,7 @@ function projectPage(ctx, f, x) {
   const openC = checks.filter(c => !finished(c)), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
   const todos = PJ.todos ? [...openC, ...fin] : openC;
   const made = (f.files || []).filter(m => !/^kb\//.test(m.path)).sort((a, b) => b.at - a.at), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
-  const arc = arcOf(f), aim = f.aim || "";
+  const arc = arcOf(f), aim = f.aim || "", tkOn = tracksOn();
   const brief = FP.brief && FP.brief.f === id ? briefSec(f, ctx) : PJ.brief ? briefSec(f, ctx) : null;
   const sent = FP.sent.some(m => m.f === id);
   const more = tierOn || can("config") || can("post") || f.brief?.text;
@@ -337,7 +342,7 @@ function projectPage(ctx, f, x) {
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
-        arc ? h("p", { class: "pj-arc" }, lineText(arc, { topic: false })) : null,
+        arc ? h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null) : null,
         waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
           const open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(liftIn(w.text).text))), w.t ? when(w.t, "pj-time") : null];
           const key = w.key || w.th + ":" + (w.post || w.src);
@@ -348,6 +353,10 @@ function projectPage(ctx, f, x) {
         pjYours(f, waits, ctx),
         news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
+        tkOn ? pjSec("tracks", "Tracks", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
+          trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id }),
+          rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, () => { FP.more = !FP.more; redraw(); }) : null,
+          FP.more ? h("ul", { class: "pj-convs" }, rows.filter(r => archived(r.th)).map(r => pjRow(r, false))) : null) :
         pjSec("convs", "Conversations", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
           all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, () => { FP.more = !FP.more; redraw(); }) : null)),

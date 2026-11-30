@@ -3,13 +3,14 @@
 // chat's own path (composer.answer: same signing, outbox, sending/sent/failed and Retry). The page under it stays put.
 import { h, tr } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
-import { threadHref } from "../core/router.js";
+import { threadHref, go } from "../core/router.js";
 import { displayText, isAgent, threadTitle } from "../core/model.js";
 import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { laterKey } from "../core/needs.js";
-import { answer, actions } from "./composer.js";
+import { answer, actions, replyTo, focusComposer } from "./composer.js";
+import { boxOrigin, boxTakes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
 import { icon } from "./icons.js";
@@ -24,6 +25,7 @@ const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 
 /** Open the panel for a waiting item w ({th, text, t, src, post?, focus?, key?}). opener gets focus back on close. */
 export function openQuick(w, opener) {
   if (!w) return;
+  if (boxOrigin()) return boxReply(w);   // signed: the panel's own Send can't sign, so its rows open the reply in root's box instead (review of 11291649)
   const same = Q.w && keyOf(Q.w) === keyOf(w);
   Q.w = w; Q.opener = opener || (typeof document !== "undefined" ? document.activeElement : null);
   if (!same) { Q.sent = []; Q.full = false; }
@@ -66,34 +68,65 @@ const keyOf = w => w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th);
  *  goes quoted to the focus), shows Sending… then Sent on the row, and once sent puts the item away (the "moot" later entry, which agents see too).
  *  A new question in the thread is a new item, so the conversation goes on as new rows. */
 const DEC = new Map();   // keyOf(w) -> {yes, it, w, put}
-export function decide(w, yes) {
+export function decide(w, yes) {   // yes: true, false, or "done"
   const g = target(w), k = keyOf(w);
-  const it = answer(g.th, yes ? "Approved." : "Denied.", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }) });
+  const it = answer(g.th, WORD[yes] + ".", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }) });
   DEC.set(k, { yes, it, w, put: false }); emit({ foci: true });
   // the outbox redraws only the chat; the page with the row hears of Sent or Couldn't send from here
   let was = it.state, n = 0; const tick = setInterval(() => { if (it.state !== was) { was = it.state; emit({ foci: true }); } if (++n > 150 || was === "sent") clearInterval(tick); }, 300);
   return it;
 }
-/** Approve and Deny fit a request; a question that asks which, what, how, when, where, who or why wants words, so it gets Comment alone, */
-export const yesNo = w => { const t = String(w.text || "");
-  // and a notice ("an agent stopped with an error") is something to look at, not to approve
-  return !/^\s*(?:\*\*[^*]*\*\*\s*)?(?:which|what|how|when|where|who|why)\b/i.test(t) && !(/\b(?:stopped|failed|crashed|errored|is down|ran out)\b/i.test(t) && !/\?|^\s*(?:say|approve|ok|okay|allow|confirm|decide|pick|choose|let)\b/i.test(t)); };
+/** What a waiting row asks of the person (the person, 112918483255: "not every need me is a yes no question so not all need approval yes no
+ *  option"): "yn" when it asks for a go (approve, allow, give the go, yes or no, whether something should, a should/can/is… question), which
+ *  gets Approve and Deny; "words" for a which/what/how… question or a notice ("an agent stopped with an error"), which gets Comment alone;
+ *  a thing to answer in words (choose, decide, reply with, say whether) gets Comment alone too, and
+ *  "todo" for a thing to do (run a line, open a link, pay), which gets Done, sending "Done." when it's done. A lead "**Project** (…):" is
+ *  skipped, so the project's own name never decides it. */
+const ASKS_GO = /\b(?:approve|approval|permission|allow|sign[- ]?off|green[- ]?light|(?:the|a|your) go[- ]ahead|give (?:the |your |a )?go|go or no[- ]go|yes or no|yes\/no|whether (?:\S+ ){0,3}should|ok(?:ay)? to)\b/i;
+const WANTS_WORDS = /^(?:choose|pick|decide|describe|explain|name|list)\b|\b(?:tell|say|reply|answer)(?: me| us| here)? (?:whether|which|what|how|with)\b|\bsend (?:one |a |an |the )?(?:line|example|amount|answer|numbers?|choice)\b/i;
+const POLAR = /^(?:should|shall|can|may|could|do|does|is|are|will|would|want|ok(?:ay)?)\b[^?]*\?/i;
+export const needKind = w => { const t = String(w.text || "").replace(/^\s*(?:\*\*[^*]*\*\*\s*)?(?:\([^)]*\)\s*)?:?\s*/, "");
+  if (/^(?:which|what|how|when|where|who|why)\b/i.test(t)) return "words";
+  if (/\b(?:stopped|failed|crashed|errored|is down|ran out)\b/i.test(t) && !ASKS_GO.test(t) && !/\?/.test(t)) return "words";
+  return ASKS_GO.test(t) || POLAR.test(t) ? "yn" : WANTS_WORDS.test(t) ? "words" : "todo"; };
+export const yesNo = w => needKind(w) === "yn";
+const WORD = { true: "Approved", false: "Denied", done: "Done" };
 /** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
  *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
 export function decideBar(w, open) {
   if (!open) return null;
+  if (boxOrigin()) return signedBar(w);
   const d = decided(w);
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": d.yes ? "" : null, "data-state": d.state },
     icon(d.state === "failed" ? "info" : d.yes ? "check" : "close"),
-    h("span", null, d.state === "failed" ? `Couldn't send ${d.yes ? "Approved" : "Denied"}${d.err ? ": " + d.err : ""}` : `${d.yes ? "Approved" : "Denied"} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
+    h("span", null, d.state === "failed" ? `Couldn't send ${WORD[d.yes]}${d.err ? ": " + d.err : ""}` : `${WORD[d.yes]} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const lat = laterButtons(w);
-  return h("span", { class: "dec" },
-    yesNo(w) ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
+  const lat = laterButtons(w), kind = needKind(w);
+  return h("span", { class: "dec", "data-kind": kind },
+    kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
+    kind === "yn" ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
       button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
     h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": "dialog", "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, lat));
+}
+/** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the
+ *  question, and the box's own Yes (held 0.6 s: a signed approve: of that post) and No answer it (the person, 11291600: "chat and premade yes no
+ *  boxes that send signed yes no"). A row with no post of its own (a summary line) opens its conversation with the cursor in the box. */
+function boxReply(w) {
+  const p = w.post && S.byId[w.post];
+  if (p && isAgent(p.from)) return replyTo(p);
+  if (w.th) { go("comms", w.th); focusComposer(); }
+}
+function signedBar(w) {
+  const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
+  const p = w.post && S.byId[w.post], kind = needKind(w), yn = kind === "yn" && p && isAgent(p.from) && boxTakes(p.th), hold = "Opens the reply in your signed box: hold Yes there to approve";
+  return h("span", { class: "dec", "data-signed": "", "data-kind": kind },
+    kind === "todo" ? button("Done", stop(() => boxReply(w)), { size: "s", cls: "dec-done", icon: "check", title: "Opens the reply in your signed box: say it's done there" }) : null,
+    yn ? [button("Approve", stop(() => boxReply(w)), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
+      button("Deny", stop(() => boxReply(w)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
+    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop(() => boxReply(w)) }, icon("chat"), h("span", null, "Comment")),
+    h("span", { class: "dec-later" }, laterButtons(w)));
 }
 /** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */
 export function decided(w) {

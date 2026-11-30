@@ -579,7 +579,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "$1에 초기화, $2 후"],
     [/^resets (.+)$/, "$1에 초기화"],
     [/^reset at (.+), no new reading yet$/, "$1에 초기화됨, 아직 새로 읽지 않음"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "$1 남음, 00:00 UTC에 초기화"],
+    [/^(\S+) left, resets at (.+)$/, "$1 남음, $2에 초기화"],
     [/^dashed: stop line (\d+)%$/, "점선: 중단선 $1%"],
     [/^(.+), weighted by plan$/, "$1, 요금제별 가중치 적용"],
     [/^Stop at (\d+)% of the week$/, "주간 $1%에서 중단"],

@@ -81,7 +81,7 @@ export function providerRow(name, p, checked) {
       note: [cap ? `Holds runs once this month's cost reaches $${cap}.` : "No monthly limit set in config.json.", read].filter(Boolean).join(" "),
       gauges: [
         { label: "This month (UTC)", value: money$(m), unit: cap ? `of $${cap}` : null, pct: cap ? Math.max((m / cap) * 100, m > 0 ? 1 : 0) : null, lines: [`${money$(p.daily)} today`, credit] },
-        f ? { label: "Free models today (UTC)", value: String(f.used), unit: `of ${f.limit} requests`, pct: Math.max((f.used / f.limit) * 100, f.used > 0 ? 1 : 0), lines: [`${f.remaining} left, resets at 00:00 UTC`, "also capped at 20 a minute"] } : null,
+        f ? { label: "Free models today (UTC)", value: String(f.used), unit: `of ${f.limit} requests`, pct: Math.max((f.used / f.limit) * 100, f.used > 0 ? 1 : 0), lines: [`${f.remaining} left, resets at ${clock(Math.ceil((now() + 1) / DAY) * DAY)}`, "also capped at 20 a minute"] } : null,
       ].filter(Boolean) };
   }
   if (p.kind === "codex") {

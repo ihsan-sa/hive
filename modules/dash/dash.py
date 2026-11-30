@@ -4053,24 +4053,43 @@ def approvals_list():
     for f in sorted(APPROVALS.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:60] if APPROVALS.is_dir() else []:
         try: out.append(json.loads(f.read_text()))
         except (OSError, ValueError): pass
+    approvals_settle(out)
     return sorted(out, key=lambda a: a.get("state") != "pending")
 
+APPROVAL_YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
+def approvals_settle(recs):
+    """The same rule as hive's approval_settle: a pending request whose ask post (rec "post") has the person's signed Yes or No under it
+    is settled by the newest such answer. Signed: root's word shell logged that exact post, or a key root pinned signed the words."""
+    want = {a["post"]: a for a in recs if a.get("state") == "pending" and isinstance(a.get("post"), str)}
+    if not want: return
+    try:
+        sys.path.insert(0, str(HOME / "core")); import signed as sg
+    except ImportError: return
+    hits = {}
+    for p in jlines(BOARD, tail_bytes=1 << 23):
+        a = want.get(p.get("reply_to"))
+        if not a or p.get("from") != "person": continue
+        if sg.shell_posted(p): words = str(p.get("text", ""))
+        else:
+            c = sg.check(p)
+            if c.get("state") != "pinned": continue
+            words = c.get("words", "")
+        if (m := APPROVAL_YES_NO.fullmatch(words)): hits[a["id"]] = (m.group(1).lower()[0] in "ya", p.get("id"))
+    for a in recs:
+        if a.get("id") not in hits: continue
+        yes, by = hits[a["id"]]
+        f = APPROVALS / (a["id"] + ".json")
+        with KILL_LOCK:
+            try: cur = json.loads(f.read_text())
+            except (OSError, ValueError): continue
+            if cur.get("state") != "pending": a.update(cur); continue
+            cur.update(state="approved" if yes else "denied", answered=datetime.now(timezone.utc).isoformat(timespec="seconds"), by=by)
+            f.write_text(json.dumps(cur)); a.update(cur)
+
 def approval_answer(d):
-    """The person's click on a request card. A major request needs the typed x. Writes the answer and tells the agent as the person."""
-    aid = str(d.get("id") or "")
-    if not APPROVAL_ID.fullmatch(aid): raise ValueError("no such request")
-    f = APPROVALS / (aid + ".json")
-    with KILL_LOCK:
-        try: a = json.loads(f.read_text())
-        except (OSError, ValueError): raise ValueError("no such request")
-        if a.get("state") != "pending": raise ValueError("that request was already answered")
-        yes = d.get("decision") == "approve"
-        if d.get("decision") not in ("approve", "deny"): raise ValueError("approve or deny")
-        if yes and a.get("major") and d.get("confirm") != "x": raise ValueError("type x to approve a major change")
-        a.update(state="approved" if yes else "denied", answered=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        f.write_text(json.dumps(a))
-    person_post(f"@{a['from']} {'APPROVED' if yes else 'DENIED'} request {aid} (answered with the dashboard button): {a.get('why', '')[:300]}", a.get("thread"))
-    return {"ok": True, "state": a["state"]}
+    """The old unsigned button answer. Refused: every approval is a signed reply now (the person, 11281131e5a7), so a request settles only from a
+    signed Yes or No under its ask post (approvals_settle). A page from before that change gets this word instead of approving for the person."""
+    raise ValueError("answer with a signed Yes or No reply to the request in its conversation")
 
 # ---------- feedback drafts (hive feedback-draft; the Send feedback window opens prefilled, the person presses Send) ----------
 FB_DRAFTS = STATE / "feedback-drafts"

@@ -529,7 +529,7 @@ export default {
 [/^resets (.+), in (\S+)$/, "setzt sich am $1 zurück, in $2"],
 [/^resets (.+)$/, "setzt sich am $1 zurück"],
 [/^reset at (.+), no new reading yet$/, "um $1 zurückgesetzt, noch keine neue Messung"],
-[/^(\S+) left, resets at 00:00 UTC$/, "$1 übrig, wird um 00:00 UTC zurückgesetzt"],
+[/^(\S+) left, resets at (.+)$/, "$1 übrig, wird um $2 zurückgesetzt"],
 [/^dashed: stop line (\d+)%$/, "gestrichelt: Stopp-Linie $1%"],
 [/^(.+), weighted by plan$/, "$1, nach Tarif gewichtet"],
 [/^Stop at (\d+)% of the week$/, "Stopp bei $1% der Woche"],

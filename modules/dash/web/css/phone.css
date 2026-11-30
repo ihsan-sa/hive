@@ -296,6 +296,7 @@
   .cm-need-m .ref{position:relative}
   /* R-1110f-c: at phone width who asked gives way, so the source reads whole beside the time instead of two stubs ("Go to market: la… · Foryou p…"); the row tap still opens the answer. */
   .cm-need-m>.cm-need-wsep,.cm-need-m>.cm-need-wsep+*{display:none}
+  .cm-need-m>a:first-child:has(~.cm-need-wsep){flex-shrink:1}   /* the line above hides its .ref, so the source stands alone: its .15 weight (components.css) then took only 15% of the overflow and a long name ran 930 px off a 390 phone (drive_long_390, sweep 2026-11-29) */
   .cm-need-m>a:first-child:has(~.th),.cm-need-m>.cm-need-in{display:none}   /* a focus item that names its conversation: the conversation alone, as the other rows show it ("T. · in Safety and…", friction re-check 2026-11-25) */
   .cm-need-m .ref::after{content:"";position:absolute;inset:-8px -2px}
   .tbl.tg .tb>.tr .ref{position:relative}

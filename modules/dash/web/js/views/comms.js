@@ -14,6 +14,7 @@ import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitO
 import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
+import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { SIDE_THREAD, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, go, parse } from "../core/router.js";
@@ -46,6 +47,7 @@ import { firstJobs, closeLine } from "../ui/firstjobs.js";
 import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
 import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
+import { boxOrigin } from "../ui/rootbox.js";
 
 const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN, HELPER_AFTER = 3 * MIN;
 const NONE = [];
@@ -111,6 +113,7 @@ const C = { laN: null, laP: null, view: (() => { try { const v = localStorage.ge
 /** A change to a conversation (pin, star, archive) is shown at once; when the server refuses it the list goes back, and this says why for a few seconds. */
 // a failed action's line, in the reader's words: h() only swaps whole strings, so the lead and the reason are swapped one by one
 const oops = (lead, e) => tr(lead) + " " + tr(String((e && e.message) || e || "the server didn't answer")) + ".";
+const errLine = ctx => C.err ? h("p", { class: "fmsg cm-err", "data-tone": "bad", role: "alert", "data-key": "err" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null;
 const tryMeta = (th, patch, ctx) => setMeta(th, patch).catch(e => { C.err = oops("Couldn't save that:", e); ctx.update(); });   // the error stays until its Close: no clock (WCAG 2.2.1)
 // What the message list holds. matched grows as posts arrive; pend is what sync() still has to append.
 const L = { key: null, src: null, seen: 0, matched: [], pend: [], evs: new Set(), rebuild: true, keep: false, shown: 0, day: "", prev: null, names: new Set(), opts: null,
@@ -480,11 +483,19 @@ function syncDrafts(c, box) {
   L.early = [];
   els.filter((el, i) => !above[i]).forEach((el, i) => { const at = L.drafts.children[i]; if (at !== el) L.drafts.insertBefore(el, at || null); });
   els.forEach((el, i) => { if (!above[i]) return; if (el.nextElementSibling !== above[i]) above[i].before(el); L.early.push([el, above[i]]); });
+  // a run's steps right under that agent's own reply carry on from it, with no second name over them (the person, 112918544e9c)
+  els.forEach((el, i) => { const pv = msgBefore(el); el.toggleAttribute("data-cont", !!pv && !!pv.dataset.key && S.byId?.[pv.dataset.key]?.from === ds[i].name); });
   // Thinking… (person 1129141000e5): the agent is on it and nothing is written yet, as the side chat says it; it goes when a draft or post shows
   const tk = L.drafts.querySelector(':scope > [data-key="thinking"]');
   if (thinking(th, ds)) { if (!tk) L.drafts.append(h("p", { class: "cm-think meta", "data-key": "thinking", role: "status" }, h("span", { class: "sc-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Thinking…")); }
   else tk?.remove();
   if (stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
+}
+/** The message drawn just above el in the conversation, or null when something else is (a send on its way, Show older, a fold). */
+function msgBefore(el) {
+  let n = el.previousElementSibling;
+  if (!n && el.parentElement === L.drafts) n = L.out && L.out.childElementCount ? null : (L.out || L.drafts).previousElementSibling;
+  return n && n.matches("article.msg") ? n : null;
 }
 /** The person's message here has no answer yet and no draft or steps show: the person's message is the last word (or one is on its way),
  *  and an agent's run is on this chat or the reply is still within its first minute. */
@@ -903,7 +914,7 @@ function sections(rs, ctx, opts) {
       h("div", { class: "tm-sec-hw", "aria-current": here ? "true" : null, ...dnd.grab },
         fid != null ? [
           h("button", { type: "button", class: "tm-sec-ch", "aria-expanded": String(!shut), title: shut ? "Show this section" : "Fold this section", "aria-label": (shut ? "Show " : "Fold ") + label, onclick: toggle }, icon(shut ? "chevron-right" : "chevron-down")),
-          stands.get(k) ? h("span", { class: "tm-sec-st", "data-key": "sec-st", "data-state": stands.get(k).key || "none", title: stands.get(k).head }, h("span", { class: "st", "data-tone": stands.get(k).tone, "aria-hidden": "true" }), h("span", { class: "vh" }, stands.get(k).head + ": ")) : null,
+          stands.get(k) ? h("span", { class: "tm-sec-st", "data-key": "sec-st", "data-state": stands.get(k).key || "none", title: stands.get(k).head }, h("span", { class: "st", "data-tone": stands.get(k).tone, "aria-hidden": "true" }), stands.get(k).key ? h("span", { class: "vh" }, stands.get(k).head + ": ") : null) : null,
           h("a", { class: "tm-sec-h tm-sec-link", href: href("focus", fid || "misc"), title: fid && can("post") ? `Open ${label}. Drag to reorder the focuses (Alt+Up or Alt+Down moves it)` : `Open ${label}`, draggable: fid && can("post") ? "false" : null, onkeydown: focusKeys(fid, ctx),
             onclick: e => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; if (here) { e.preventDefault(); toggle(); } else if (FOLD.has(k)) { FOLD.delete(k); saveFold(); } } }, h("span", { class: "tm-sec-nm" }, label)), count] :
         h("button", { type: "button", class: "tm-sec-h tm-fold", "aria-expanded": String(!shut), title: shut ? "Show this section" : "Fold this section", onclick: toggle },
@@ -971,7 +982,7 @@ function laRail(c) {
   const conv = d => { const s = stand(d.name), nd = waitsOn(d.name), on = c.thread === d.name;
     const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working") : null;
     return h("li", { "data-key": "r:" + d.name }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s)].filter(Boolean).join(" · ") },
-      h("span", { class: "la-li-t" }, railTitle(d.name)), tag)); };
+      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag)); };
   const pages = (S.app.pages || []).filter(p => p && p.href && p.label);
   const sec = (key, title, rows, ...foot) => rows.length ? h("section", { class: "la-sec", "data-key": key, "aria-label": title }, h("h3", { class: "la-sec-h" }, title), h("ul", null, rows), ...foot.filter(Boolean)) : null;
   const left = ds.length - Math.min(ds.length, C.laN);
@@ -1036,7 +1047,7 @@ const stOpen = new Set();   // threads whose summary is open (Nov 8 §8.4): a re
 const jobsOpen = new Set();
 // Open as a menu (chat.css .cm-hp), it closes as one: a press outside it or its ⋯, or Escape.
 if (typeof document !== "undefined") {
-  const shut = () => { if (jobsOpen.size) { jobsOpen.clear(); L.ctx && L.ctx.update(); } };
+  const shut = () => { if (jobsOpen.size) { jobsOpen.clear(); if (lookA()) C.more = null; L.ctx && L.ctx.update(); } };
   document.addEventListener("pointerdown", e => { if (jobsOpen.size && !(e.target.closest && e.target.closest(".cm-hp,.cm-jobs-b"))) shut(); }, true);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && jobsOpen.size && document.querySelector(".cm-hp")) shut(); });
 }
@@ -1047,14 +1058,17 @@ if (typeof document !== "undefined") {
 const wideMq = typeof matchMedia === "function" ? matchMedia("(min-width:700px)") : null;
 if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", () => L.ctx && L.ctx.update());
 const jobsFold = th => app() && !simpleOn() && !!th && !!stand(th);
-function jobsToggle(th) {
-  if (!jobsFold(th)) return null;
+// Look A on a computer has one ⋯ at the top right (the person, 11291640cf39: two ⋯ one under the other): it opens the tools row and this panel
+// together, so the status line has no ⋯ of its own there (head = true is that one button; jobsToggle(th) on the status line then gives nothing).
+const oneMore = () => lookA() && (!wideMq || wideMq.matches);
+function jobsToggle(th, head) {
+  if (!jobsFold(th) || !!head !== oneMore()) return null;
   const s = stand(th), n = inConversation(th, () => jobsFor(th)).length, runs = liveOn(th).length, kids = threadChildren(th).length;
   if (!(n || runs || kids || threadParent(th) || (s && (s.text || s.also || s.more.length)))) return null;
   const open = jobsOpen.has(th);
   return h("button", { type: "button", class: "btn cm-jobs-b", "data-kind": "icon", "data-size": "s", "aria-expanded": String(open), "aria-label": open ? "Hide the details" : "Show the details",
     title: open ? "Hide the details" : "Show the summary, who is on it, jobs and helpers",
-    onclick: e => { e.stopPropagation(); open ? jobsOpen.delete(th) : jobsOpen.add(th); L.ctx && L.ctx.update(); } }, icon("more"), n ? h("span", { class: "cm-jobs-n" }, String(n)) : null);
+    onclick: e => { e.stopPropagation(); open ? jobsOpen.delete(th) : jobsOpen.add(th); if (head) C.more = open ? null : th; L.ctx && L.ctx.update(); } }, icon("more"), n && !head ? h("span", { class: "cm-jobs-n" }, String(n)) : null);
 }
 const liveOn = th => (S.live ? S.live.agents : []).filter(a => a.thread === th);
 // The stand as the app look says it: no post id, ask id or leading step id in its lines (R16: the person cannot read them, and the home and the
@@ -1234,7 +1248,7 @@ function stripLines(th) {
     out.push(line("limited", [who(st.who), simpleOn() ? " is taking a break. " : ` stopped at a usage limit ${ago(st.t)} and hasn't carried on. `, room ? "There's room again now, so it should carry on by itself soon." : at ? `It carries on by itself after ${stamp(at)}.` : "It carries on by itself once there's room.",
       // the starter resumes a run held on its model's own limit at once on another model a message asks for (core/starter.py resume_model_switched)
       own && !simpleOn() ? " A message that picks another model has it carry on now." : null, held],
-      room && post && !held ? button("Carry on", () => say(th, "Please carry on where you stopped.", st.who), { size: "s" }) : null, { key: "limited" }));
+      room && post && !held ? button("Carry on", () => say(th, "Please carry on where you stopped.", st.who), { size: "s", title: boxOrigin() ? "Opens your signed box: ask it to carry on there" : null }) : null, { key: "limited" }));
   }
   if (st.key === "failed") out.push(line("failed", [who(st.who), simpleOn() ? " ran into a problem. Send a message and it tries again." : ` stopped with an error ${ago(st.t)}. A message wakes it to try again.`], null, { key: "failed" }));
   const folded = jobsFold(th);   // the head's ⋯ has who is on it, where it came from and its helpers (headPanel)
@@ -1572,7 +1586,7 @@ function head(c, ctx) {
       c.thread ? button("Files", () => import("../ui/preview.js").then(m => m.openFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" }) : null,
       c.thread ? asideBtn(c.thread) : null,
       c.thread ? topBtn() : null,
-      c.thread ? h("button", { type: "button", class: "btn cm-more-b", "data-kind": "icon", "aria-label": "More tools", title: "More tools", "aria-expanded": String(more),
+      c.thread ? jobsToggle(c.thread, true) || h("button", { type: "button", class: "btn cm-more-b", "data-kind": "icon", "aria-label": "More tools", title: "More tools", "aria-expanded": String(more),
         onclick: e => { e.stopPropagation(); C.more = more ? null : c.thread; ctx.update(); } }, icon("more")) : null),
     statusBar(c.thread),   // where it stands: its own row under the title and the tools (hidden on a phone, where the title's sub line says it)
     c.thread ? jobRows(c.thread) : null,   // HA-24: the jobs running for it, each with its newest line
@@ -1762,8 +1776,17 @@ function cuRow(f, xs) {
   const cs = (f && f.checks) || [], done = cs.filter(checkDone).length;
   return { id, f, xs, nd: nd.length, working: !!working, say, key, t, cs: cs.length, done, rank: nd.length ? 0 : working ? 1 : 2 };
 }
+/** The home's projects as blocks, as a project page's tracks one level up (ui/tracks.js projectBlocks; behind the tracks switch until reviewed). */
+function homeBlocks(fs) {
+  const ps = fs.map(f => { const nd = needsOf(f.id), cs = f.checks || [], lead = leadOf(f);
+    return { id: f.id, name: focusName(f), href: href("focus", f.id), arc: arcOf(f), arcAt: f.arc && f.arc.at ? f.arc.at * 1e3 : (lead && lead.at) || null,
+      rows: threadsOf(f.id).filter(r => !archived(r.th)), waitTh: new Set(nd.map(w => (w.src !== "summary" ? w.th : liftIn(w.text).th)).filter(Boolean)),
+      nd: nd.length, working: agentsOf(f.id).now.length > 0, t: Math.max(0, ...nd.map(w => w.t || 0)), cs: cs.length, done: cs.filter(checkDone).length, since: cardSince(f) }; });
+  return projectBlocks(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, personTimes: personTimes() });
+}
 function homeCatchUp() {
-  const win = RECAP.win, days = win === "visit" ? 0 : Number(win), since = days ? now() - days * DAY : SEEN_BEFORE;
+  // with the track blocks on, each block says what moved and when, so the window (Since last visit, 7 or 30 days) and its count have nothing to apply to
+  const tk = tracksOn(), win = tk ? "visit" : RECAP.win, days = win === "visit" ? 0 : Number(win), since = days ? now() - days * DAY : SEEN_BEFORE;
   if (days) loadRecap(days);
   if (S.foci === undefined && !fociFailed()) return null;
   const data = days ? RECAP.v[days] : null, asks = days ? data && data.done.map(a => ({ ...a, status: "done" })) : FIN.asks;
@@ -1774,7 +1797,7 @@ function homeCatchUp() {
     const st = statusWords(d.name), x = fin.get(d.name);
     by.get(f).push({ th: d.name, t: d.last, what: (x && x.what) || (st && st.t > since ? st.words : "") }); }
   const fs = (S.foci && !S.foci.failed ? fociOrder() : []).filter(f => !f.misc);
-  const all = fs.map(f => cuRow(f, by.get(f.id) || [])), live = all.filter(r => r.nd || r.working || r.xs.length).sort((a, b) => a.rank - b.rank || b.t - a.t);
+  const all = tk ? [] : fs.map(f => cuRow(f, by.get(f.id) || [])), live = all.filter(r => r.nd || r.working || r.xs.length).sort((a, b) => a.rank - b.rank || b.t - a.t);
   const quiet = all.filter(r => !live.includes(r)), other = by.has(null) ? cuRow(null, by.get(null)) : null;
   const sum = !moved.length ? (days ? `Nothing moved in the last ${days} days.` : "Nothing moved since your last visit.")
     : `${plural(moved.length, "conversation")} moved` + (days ? ` in the last ${days} days` : " since your last visit");
@@ -1789,10 +1812,12 @@ function homeCatchUp() {
       h("span", { class: "cm-cu-say" }, r.f ? r.say : `${plural(r.xs.length, "conversation")} moved`)); };
   return h("section", { class: "cm-rc cm-cu", "data-key": "catchup", "aria-label": "Your projects" },
     h("div", { class: "cm-rc-h" }, h("h2", null, "Projects"),
-      seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} poll(); }, { label: "How far back" })),
-    h("p", { class: "cm-rc-sum meta" }, sum),
-    live.length || other ? h("ul", { class: "cm-cu-l" }, live.map(row), other ? row(other) : null) : null,
-    quiet.length ? h("details", { class: "cm-cu-quiet", "data-key": "cu-quiet", open: CU.quiet || !live.length ? "" : null, ontoggle: (e, d) => { if (e.target === d) CU.quiet = d.open; } },
+      tk ? null : seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} poll(); }, { label: "How far back" })),
+    tk ? null : h("p", { class: "cm-rc-sum meta" }, sum),
+    tk ? homeBlocks(fs) : null,
+    tk && other ? h("ul", { class: "cm-cu-l", "data-other": "" }, row(other)) : null,   // conversations in no project that moved since the last visit
+    !tk && (live.length || other) ? h("ul", { class: "cm-cu-l" }, live.map(row), other ? row(other) : null) : null,
+    !tk && quiet.length ? h("details", { class: "cm-cu-quiet", "data-key": "cu-quiet", open: CU.quiet || !live.length ? "" : null, ontoggle: (e, d) => { if (e.target === d) CU.quiet = d.open; } },
       h("summary", { class: "meta" }, `Quiet · ${quiet.length}`),
       h("ul", { class: "cm-cu-ql" }, quiet.map(r => h("li", { "data-key": "q:" + r.id }, h("a", { href: href("focus", r.id), title: arcOf(r.f) || null }, focusName(r.f)),
         r.cs ? h("span", { class: "meta" }, ` · ${r.done} of ${r.cs}`) : null)))) : null);
@@ -2355,7 +2380,7 @@ function frame(ctx, c, pane) {
           app() && c.list && !simpleOn() ? viewBar(ctx) : null,
           simpleOn() ? null : lookA() ? (laCalm() ? null : laView(ctx, () => showMenu(ctx), words(C.tq).length ? null : h("span", { class: "cm-scope la-scope" }, app() && !C.imp ? h("button", { type: "button", class: "la-back", "data-key": "la-back", title: "Back to projects and recent", onclick: () => laFull(false) }, icon("chevron-left"), h("span", null, "Back")) : null, scopeBtns(ctx)))) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
           app() ? brought() : null,
-          C.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null),
+          lookA() ? null : errLine(ctx)),
         h("div", { class: "cm-tl", "data-own": "", "data-sig": "own", tabindex: "-1" }),
         lookA() ? sideFoot(ctx) : null,
         grip()),   // last, so Tab reaches it after the list it sits on the right edge of (WCAG 2.4.3)
@@ -2363,6 +2388,7 @@ function frame(ctx, c, pane) {
         convo,
         noTop ? topShow() : null,
         !c.thread ? quickPanel(ctx.update) : null,
+        lookA() ? errLine(ctx) : null,   // look A's list slides away while a chat is open, so a refused save shows over the chat, where it is seen
         post && c.thread ? h("div", { class: "cm-drop", "aria-hidden": "true", "data-key": "drop" }, "Drop files to attach them") : null));
 }
 

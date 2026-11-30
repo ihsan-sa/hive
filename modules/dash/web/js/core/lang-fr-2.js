@@ -398,7 +398,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "réinitialisation le $1, dans $2"],
     [/^resets (.+)$/, "réinitialisation le $1"],
     [/^reset at (.+), no new reading yet$/, "réinitialisé à $1, pas encore de nouvelle lecture"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "il reste $1, réinitialisation à 00:00 UTC"],
+    [/^(\S+) left, resets at (.+)$/, "il reste $1, réinitialisation à $2"],
     [/^dashed: stop line (\d+)%$/, "en pointillés : ligne d'arrêt $1 %"],
     [/^(.+), weighted by plan$/, "$1, pondéré par abonnement"],
     [/^Stop at (\d+)% of the week$/, "Arrêter à $1 % de la semaine"],

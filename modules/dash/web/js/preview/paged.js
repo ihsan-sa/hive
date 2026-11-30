@@ -135,7 +135,7 @@ export function paged(text, { cut, md: given, zoom } = {}) {   // zoom: the read
   const wrap = h("div", { class: "pg-sheets" });
   const root = h("div", { class: "pv-pg", "data-paging": "" }, wrap,
     cut ? h("p", { class: "pv-cut meta" }, "Cut here: the file is longer. Download it for the rest.") : null);
-  const md = given || markdown(text);
+  const md = given || markdown(text, null, null, { dated: true });
   let ro = null, tries = 0;
   const lay = () => {
     if (!root.isConnected) { if (++tries < 600) requestAnimationFrame(lay); return; }   // measured only once it is on screen (given up after ~10 s off it)

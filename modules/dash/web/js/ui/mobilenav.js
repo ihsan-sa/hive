@@ -93,18 +93,24 @@ if (typeof document !== "undefined") {
   // conversation and the composer sit on the keyboard.
   const vv = window.visualViewport, root = document.body;
   let tall = innerHeight;
-  const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|submit|reset|file|color)$/.test(a.type))); };
+  // root's signed box (ui/rootbox.js) is a cross-origin frame: typing in it leaves the frame as the active element here. Without it the page
+  // stayed full height, the phone scrolled the whole page up to show the box, and the ☰ and the head went off the top (the person, 112917282f77).
+  const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || a.tagName === "TEXTAREA" || (a.tagName === "IFRAME" && a.classList.contains("rb-f")) || (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|submit|reset|file|color)$/.test(a.type))); };
   const kb = () => {
     const vh = vv ? vv.height : innerHeight;
     if (!typing()) tall = Math.max(innerHeight, vh);
     const open = typing() && matchMedia("(pointer:coarse), (max-width:699px)").matches && vh < tall - 120;
     if (open) { root.style.setProperty("--vvh", Math.round(vh) + "px"); if (root.dataset.kb !== "open") root.dataset.kb = "open"; if (vv && vv.offsetTop) scrollTo(0, 0); }
     else if (root.dataset.kb) { delete root.dataset.kb; root.style.removeProperty("--vvh"); }
+    // the keyboard gone, a page that doesn't scroll itself comes back to its top: the phone can leave it pushed up after typing in a frame
+    if (!open && scrollY > 0 && document.scrollingElement.scrollHeight <= innerHeight + 1) scrollTo(0, 0);
   };
   if (vv) { vv.addEventListener("resize", kb); vv.addEventListener("scroll", kb); }
   addEventListener("resize", kb);
   addEventListener("focusin", () => setTimeout(kb, 60));
   addEventListener("focusout", () => setTimeout(kb, 60));
+  addEventListener("blur", () => setTimeout(kb, 60));   // focus went into a frame (root's box): no focusin here
+  addEventListener("focus", () => setTimeout(kb, 60));
 
   const phone = () => root.clientWidth < 700;
   // Press and hold a message (500ms, without moving) to show its tools (.msg-tools); a tap elsewhere hides them.

@@ -398,7 +398,7 @@ function syncGraph(D) {
   if (!GS.view.user) fitView(L); applyView();
   syncCap(D);
   stage.setAttribute("aria-label", `${tr("Graph of the hive")}: ${tr(M.count)}. ${tr(`Tab walks ${S.app.app ? "conversations" : "threads"} and agents; Enter selects, Escape clears.`)}`);
-  if (M.q !== GS.q) { GS.q = M.q; if (S2.hits[0] && !isFree) scroller.scrollTo({ top: Math.max(0, S2.hits[0].y - 60), behavior: reduced() ? "auto" : "smooth" }); }
+  GS.q = M.q;   // the old bands view scrolled to the first hit here; the map is always free now and its search lights the hits instead
   legend(L);
 }
 function syncCap(D) {

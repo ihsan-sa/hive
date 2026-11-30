@@ -580,7 +580,7 @@ export default {
     [/^resets (.+), in (\S+)$/, "direset pada $1, dalam $2"],
     [/^resets (.+)$/, "direset pada $1"],
     [/^reset at (.+), no new reading yet$/, "direset pada $1, belum ada pembacaan baru"],
-    [/^(\S+) left, resets at 00:00 UTC$/, "sisa $1, direset pukul 00:00 UTC"],
+    [/^(\S+) left, resets at (.+)$/, "sisa $1, direset pukul $2"],
     [/^dashed: stop line (\d+)%$/, "putus-putus: garis henti $1%"],
     [/^(.+), weighted by plan$/, "$1, dibobot menurut paket"],
     [/^Stop at (\d+)% of the week$/, "Berhenti di $1% minggu ini"],
