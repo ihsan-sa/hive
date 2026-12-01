@@ -1789,6 +1789,7 @@ class Hunt:
         self.person_signal_searches, self.person_signal_found = 0, 0
         self.fresher_signal_searches, self.fresher_signal_found, self.fresher_cut = 0, 0, 0
         self.held_signal_searches, self.held_signal_found = 0, 0
+        self.returned, self.unread_reads = {}, 0   # {query: its first UNREAD_UPTO hits} and the pages held_unread opened
         self.menu_statement_searches, self.menu_statement_found = 0, 0
         self.unsignalled_refreshed = 0   # near misses that took their organisation's signal page mid-run: finish_menu_rows judges them again (hop 40, fnwords89's Stevens)
         self.head_searches = 0  # head-first searches of an org's own site, for an org with no lead after its angles
@@ -3479,6 +3480,44 @@ class Hunt:
             out.append(((tier, rnd, listed, i), (k, r)))
         return [kr for _, kr in sorted(out, key=lambda x: x[0])]
 
+    UNREAD_UPTO, UNREAD_PER_ORG, UNREAD_SECONDS = 10, 6, 45
+    NEWSY_URL = re.compile(r"news|stor(?:y|ies)|press|article|blog|/20\d\d/", re.I)   # a page where someone speaks: Berry's was spc-newsroom/..., Phillips's a govtech.com story
+    def held_unread(self, todo):
+        """Opens, for the organisations of these held heads, the hits their own searches returned down to #UNREAD_UPTO that nothing read: a hit on the organisation's own site, or one of a search that names the organisation (quoted, or by site:), those whose title or snippet says a must word or whose address reads as news first, then official ones, then by rank, UNREAD_PER_ORG an organisation taken in turns, on a clock of its own (UNREAD_SECONDS). The pages go into the case, so held_saved weighs each head on them. Berry's quote page was hit #8 of `site:spcollege.edu "artificial intelligence" workforce development`, past the 3 that search read, and Phillips's govtech story hit #7 of `"Alabama Community College" dean ...`; neither snippet names them, and their name searches never returned either page (1po and 1pp, rung 6z12zzzzn). Returns how many pages it opened."""
+        if not self.case or not todo or not self.returned: return 0
+        with self.tally_lock: returned = list(self.returned.items())
+        lists = []
+        for org in dict.fromkeys(r["organisation"] for _, r in todo):
+            d = self.domains.get(org) or self.domains.get(people.org_core(org)) or self.learned.get(org)
+            d = d[0] if isinstance(d, (list, tuple)) and d else d
+            names = {fold(x) for x in (org, people.org_core(org)) if x}
+            got = {}
+            for q, hits in returned:
+                fq = fold(q)
+                named = any(f'"{x}"' in fq for x in names) or (isinstance(d, str) and d and f"site:{d.lower()}" in q.lower())
+                for i, h in enumerate(hits):
+                    u = h.get("url") or ""
+                    if not u.startswith("http") or u in got: continue
+                    off = people.official(org, u, self.domains)
+                    if not (off or named) or skipped_host(u, self.skip_hosts) or JOB_POSTING.search(urllib.parse.urlsplit(u).path or "") or search_results_url(u) or weak_signal_url(u) or u.lower().endswith(".pdf"): continue
+                    said = fold(f"{h.get('title', '')} {h.get('snippet', '')}")
+                    talk = 0 if (any(people.term_regex(w).search(said) for w in self.must) or self.NEWSY_URL.search(u)) else 1
+                    got[u] = min(got.get(u, (9, 9, 99)), (talk, 0 if off else 1, i))
+            fresh = [u for u, _ in sorted(got.items(), key=lambda x: x[1]) if self.case.page(u) is None and self.case.page_at(u) is None]
+            lists.append(fresh[:self.UNREAD_PER_ORG])
+        want = [u for row in itertools.zip_longest(*lists) for u in row if u]   # one an organisation a turn, so the clock doesn't go to the first few
+        if not want: return 0
+        until = min(self.deadline, time.monotonic() + self.UNREAD_SECONDS) if self.deadline else time.monotonic() + self.UNREAD_SECONDS
+        def read(u):
+            if time.monotonic() >= until: return 0
+            try: fetcher.fetch(u, self.case)
+            except Exception: return 0
+            return 1
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: n = sum(ex.map(read, want))
+        self.unread_reads += n
+        self.log(f"held unread: opened {n} of {len(want)} returned but unread hits at {len({r['organisation'] for _, r in todo})} organisations with held heads")
+        return n
+
     def held_signals(self, search=True):
         """Near misses held only for want of their own signal (verified heads of a careers or workforce unit whose organisation's signal isn't theirs, or has none) get a search for them with the must word, side by side; one named beside it on a page of the organisation's, or one naming it, takes that sentence as its signal and is judged again as a readmit is. With search=False only the pages the case already holds are looked at. On unless the spec says `"held_signal": false`."""
         if not self.must or self.s.get("held_signal") is False: return 0
@@ -3487,6 +3526,7 @@ class Hunt:
         todo = [(k, r) for k, r in todo if not any(x["organisation"] == r["organisation"] and people.same_person(r["name"], x["name"]) for x in self.leads.values())]
         if not todo: return 0
         t0, back = time.monotonic(), 0
+        if search and self.held_unread(todo): self._named_at = str(self.case.page_count()[0])   # their returned hits first, so the saved pages below include them
         self.saved_naming([r["name"] for _, r in todo], fresh=True)   # one pass over the case for every head, before the workers start
         until, saved = time.monotonic() + self.SAVED_SECONDS, {}
         for k, r in todo:   # every head's saved pages first, on a clock of their own: in fnwords158-zp the workers ran each head's saved pages and then its searches, so the heads late in the order met a spent deadline and Castonguay's article, saved in p1, was never opened in p2 or p3
@@ -3927,6 +3967,7 @@ class Hunt:
                 try: got += self.weigh(org, fetcher.fetch(u, self.case), "(staff link) " + u)
                 finally: self._in_staff = False
         others = None   # the other people's name patterns, built once a line block needs them
+        alts = None     # every title the page prints for each name, built once a check fails on the longest
         page_org = org
         for per in sorted(found_people, key=lambda p: (not people.names_org(page_org, p["title"]), self.role_rank(p["title"]))):  # a title naming this organisation before one naming a unit of it
             org = page_org   # member_view may file one person under a member institution; the next starts from the page's organisation
@@ -3936,6 +3977,12 @@ class Hunt:
             if k in self.leads or any(r["organisation"] == org and people.same_person(per["name"], r["name"]) for r in self.leads.values()): continue
             res = people.check(page, per["name"], per["title"], org, self.domains)
             if not res["official"] and (known := self.on_known_site(org, page)): res = people.check(page, per["name"], per["title"], org, {org: [known]})
+            if res["status"] not in ("verified", "secondary"):  # the longest title is not always the one the page seats: another it prints for them may be (Berry's card under her bio's "Acting Dean of ..."; Lance's post without the "Graduate Certificate" run on; deans3-1pn)
+                if alts is None: people.people_in(text, page["people_ld"], alts := {})
+                for t in alts.get(fold(per["name"]), []):
+                    if t == per["title"] or not self.good_role(t): continue
+                    r2 = people.check(page, per["name"], t, org, self.domains)
+                    if r2["status"] == "verified": per, res = dict(per, title=t), r2; break
             org, res, ptext = self.member_view(per["name"], per["title"], org, page, res)
             res = undated_down(res, page.get("final_url") or page["url"])
             if res["status"] not in ("verified", "secondary") and not res.get("left") and not res.get("other_employer") and not res.get("stale"): continue
@@ -4257,7 +4304,22 @@ class Hunt:
         """Whether this org has a given page, one of its first `upto` angles, or its site search still to run."""
         return (any((org, "(page) " + u) not in self.tried for u in self.pages.get(org, []))
                 or any((org, a) not in self.tried and (org, a) not in self.failed for a in self.angles[:upto])
-                or self.site_due(org))
+                or self.site_due(org)
+                or bool((upto is None or upto > 1) and self.known_site(org) and not self.org_count(org) and self.heads_due(org, upto)))
+
+    def known_site(self, org):
+        """Whether the org's site is known with no search: has_work runs in the main thread before each round, where org_domain's search would hold all the workers."""
+        d = self.domains.get(org) or self.domains.get(people.org_core(org)) or self.learned.get(org)
+        if d: return True
+        with self.save_lock: return bool(self.guessed.get(org))
+
+    def heads_due(self, org, upto=None):
+        """The head queries still to ask. Round 1 (upto 1) asks only those that stand in for a first site search: a name from a hit title, or the site search of an org whose site wasn't known. The staff and leadership searches wait for a later round, after every org has had its first angle and site search: in deans3-1pk they took 2814 of round 1's 6136 worker-seconds (46%), 274 searches, and verified no one, nor in 1pk0 or 1pi (one in 1pj), while round 1 never reached Middlesex (6z12zzzzl)."""
+        qs = self.head_queries(org)
+        if upto == 1:
+            plain = [a for a in qs if not a.endswith('"')]
+            qs = [a for a in qs if a.endswith('"')] + (plain[:1] if plain and not self.site_query(org) else [])   # head_queries puts the stand-in site search first after the names
+        return [a for a in qs if (org, a) not in self.tried and (org, a) not in self.failed]
 
     def try_org(self, org, upto=None):
         """Given pages first, then angles one by one (the first `upto` of them, or all), until this org has given all it may."""
@@ -4296,7 +4358,7 @@ class Hunt:
             self.log_rows.append({"org": org, "angle": angle, "hits": len(hits), "read": read, "found": found, **self.split_secs(t0, t_search, t_read), "read_routes": routes, "at": now()})
             self._save()
         self.site_angle(org)
-        self.head_search(org)
+        self.head_search(org, upto)
 
     DEAD_AFTER = 20   # failed calls, with none answered, before a source is dropped for the rest of the run
 
@@ -4321,6 +4383,8 @@ class Hunt:
         asked = [("ddg_deep" if deep else "ddg_twice" if twice else x) if x == "ddg" else x for x in srcs]   # deep: ddg's next pages too (discovery)
         late = []
         hits, errs = engines.search(q, asked, n=n, case=self.case, grace=None if deep or wait else self.ENGINE_GRACE, late=late)   # no grace when deep (ddg's next pages take seconds more, and the grace would cut discovery's deep answer off) or wait (a people-first search needs every engine's answer: see people_first)
+        if hits and not deep:
+            with self.tally_lock: self.returned.setdefault(q, [dict(h) for h in hits[:self.UNREAD_UPTO]])   # every search's answer, read or not, for held_unread
         errs = {("ddg" if k in ("ddg_twice", "ddg_deep") else k): v for k, v in errs.items()}   # tallied, dropped and reported as the ddg it is
         late = {("ddg" if k in ("ddg_twice", "ddg_deep") else k) for k in late}
         with self.tally_lock:
@@ -4469,9 +4533,9 @@ class Hunt:
             qs.insert(0, f'(site) site:{d} {self.s.get("site_terms") or " ".join(words)}')
         return [f'(site) site:{d} "{n}"' for n in self.title_heads.get(org, [])[:2]] + qs  # first: Houston CC's workforce dean was named only in a LinkedIn hit title, never fetched (fnwords130)
 
-    def head_search(self, org):
+    def head_search(self, org, upto=None):
         """Head first: before an organisation with no lead can end as "No named head", search its own site for its heads, one query at a time until one gives a lead. A head on a page without the `must` word comes in by the (site) path, as a near miss until the word is found on the site."""
-        for a in self.head_queries(org) if not self.org_count(org) else []:
+        for a in self.heads_due(org, upto) if not self.org_count(org) else []:
             if self.org_count(org) or not self.wants_more(org) or time.monotonic() > self.deadline: return
             if (org, a) in self.tried or (org, a) in self.failed: continue
             with self.save_lock: self.head_searches += 1
@@ -4796,7 +4860,7 @@ class Hunt:
                 with cf.ThreadPoolExecutor(max_workers=workers) as ex:
                     list(ex.map(lambda o: timed(o, upto), todo)); rounds += 1  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
             elif discover: self.discover(discover.pop(0))  # its new orgs get their first round before anyone's later angles
-            elif upto < len(self.angles): upto += 1
+            elif upto <= len(self.angles): upto += 1   # one round past the last angle, for the head searches round 1 left (6z12zzzzl)
             else: break
         out_of_time, self.deadline = time.monotonic() >= self.deadline, end
         self.log(self.time_spent(engine_secs0, rows0, side0))
@@ -4966,7 +5030,7 @@ class Hunt:
         if n_disc: lines += ["## Organisations found by discovery", f"The {n_disc} organisations the discovery searches added to the {len(self.orgs) - n_disc} the spec names:", *[f"- {full(o)}" + (f" ({o})" if o in self.full_names else "") for o in found[:60]], *([f"- and {n_disc - 60} more"] if n_disc > 60 else []), *([f"Left out as outside the goal's country, their own site not a .edu one: {', '.join(f'{o} ({u})' for o, u in self.left_out.items())}."] if self.left_out else []), ""]
         if untried: lines += ["## Organisations not tried", *[f"- {o}" for o in untried[:30]], ""]
         (out_dir / "REPORT.md").write_text("\n".join(lines) + "\n")
-        return {"status": status, "leads": len(rows), "verified": n_ver, "verified_signal_own_site": n_sig_own, "verified_kinds": kinds, "fresher_signal_searches": self.fresher_signal_searches, "fresher_signal_found": self.fresher_signal_found, "verified_near_person": n_near, "verified_roster": n_roster, "target": self.target, "near": len(self.near), "out": str(out_dir.resolve()), "stopped": self.stop_reason, "departure_searches": self.departure_searches, "person_signal_searches": self.person_signal_searches, "person_signal_found": self.person_signal_found, "held_signal_searches": self.held_signal_searches, "held_signal_found": self.held_signal_found, "menu_statement_searches": self.menu_statement_searches, "menu_statement_found": self.menu_statement_found, "domain_searches": self.domain_searches, "head_searches": self.head_searches, "official_upgrades": self.official_upgrades, "side_secs": {k: round(self.side_secs.get(k, 0.0), 1) for k in self.SIDE_KINDS}, "lead_list": [{k: r.get(k, "") for k in ("name", "title", "organisation", "check_status", "source_url", "signal")} for r in rows], "no_named_head": [{"org": o, "url": nh[o]} for o in sorted(nh)], "site_heads": [{"org": o, "name": sh[o][0], "title": sh[o][1], "url": sh[o][2]} for o in sorted(sh)]}
+        return {"status": status, "leads": len(rows), "verified": n_ver, "verified_signal_own_site": n_sig_own, "verified_kinds": kinds, "fresher_signal_searches": self.fresher_signal_searches, "fresher_signal_found": self.fresher_signal_found, "verified_near_person": n_near, "verified_roster": n_roster, "target": self.target, "near": len(self.near), "out": str(out_dir.resolve()), "stopped": self.stop_reason, "departure_searches": self.departure_searches, "person_signal_searches": self.person_signal_searches, "person_signal_found": self.person_signal_found, "held_signal_searches": self.held_signal_searches, "held_signal_found": self.held_signal_found, "unread_reads": self.unread_reads, "menu_statement_searches": self.menu_statement_searches, "menu_statement_found": self.menu_statement_found, "domain_searches": self.domain_searches, "head_searches": self.head_searches, "official_upgrades": self.official_upgrades, "side_secs": {k: round(self.side_secs.get(k, 0.0), 1) for k in self.SIDE_KINDS}, "lead_list": [{k: r.get(k, "") for k in ("name", "title", "organisation", "check_status", "source_url", "signal")} for r in rows], "no_named_head": [{"org": o, "url": nh[o]} for o in sorted(nh)], "site_heads": [{"org": o, "name": sh[o][0], "title": sh[o][1], "url": sh[o][2]} for o in sorted(sh)]}
 
 
 def md_cell(x):

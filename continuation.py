@@ -180,7 +180,23 @@ def carry_on(r):
         if not got[1].lower().startswith("done:"): return None
         break
     rung = open_rung(r.get("thread")) if posts else None
+    if rung and (who := others_rung(rung, posts[-1].get("text") or "", r.get("name"))):
+        drop({"thread": r.get("thread"), "post": posts[-1]["id"], "name": r.get("name"), "line": f"Next: {rung[:400]}"}, f"others_rung:{who}"); return None
     return {"line": f"Next: {rung[:400]}", "post": posts[-1]["id"], "since": epoch(posts[-1].get("at")) or 0} if rung else None
+
+OWNED_BY = re.compile(r"`?\b([a-z][0-9a-f]{4})\b`?['’]s\b")
+def others_rung(rung, text, name):
+    """The agent the run's own last post says holds the rung carry_on would hand it, or None. The key is the rung's title up to its first comma, colon,
+    bracket or full stop ("App layer", "One command"), found in one sentence with another agent's possessive ("is a884d's", "`a149b`'s and running").
+    3 of 9 self-woken nothing grades 11-24..12-01 were this: a7d0d 12-01 ("the next open one, App layer, step 1, is a884d's"), aef1b 11-28, a884d 11-30."""
+    bold = re.match(r"\W*\*\*(.+?)\*\*", rung)
+    key = (bold.group(1) if bold else re.split(r"[,:(.;]", re.sub(r"^\W+", "", rung), maxsplit=1)[0]).replace("`", "").strip().lower()
+    if len(key) < 4: return None
+    for s in re.split(r"(?<=[.!?])\s+|\n", text):
+        if key in s.lower().replace("`", "").replace('"', ""):
+            for m in OWNED_BY.finditer(s):
+                if m.group(1) != str(name or "").lower(): return m.group(1)
+    return None
 
 WAIT_CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\s*(UTC|Z\b)?", re.I)
 # a range ("about 35 to 70 minutes", "in 20-40 min") holds to its far end: a22ea 11-26 18:00, the floor read it as no time and started af28b on the rung a22ea's reminder was about to wake it for
@@ -553,6 +569,45 @@ def job_eta(line, t=None):
     if when <= t: when += 86400
     return when if when - t <= JOB_ETA_MAX else None
 
+CI_RUN = re.compile(r"(?:actions/runs/|\brun (?:view |watch )?(?:id )?#?)(\d{10,12})\b", re.I)
+CI_REPO = re.compile(r"(?:github\.com/|(?:-R|--repo) )([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?=/|[\s`)\"'.,;]|$)")
+CI_TAIL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/actions/runs/|gh run \w+ \d+ (?:-R|--repo) ([\w.-]+/[\w.-]+)")
+CI_CAP = 6 * 3600   # a run that never ends (or a status we cannot read) holds the step this long after the post, then it launches anyway
+CI_EVERY = 600      # read a run's status at most this often (the gh API limit is shared by the whole box)
+def ci_run(line):
+    """The GitHub Actions run a Next waits on, as {"id", "repos"}, or None. Read from the whole line, check included: a884d's 1130193821de ended
+    "Next: Many Hives 8.6, check: e2e prints `ok open local other` on every e2e runner of run 46540181325" and was woken while test-branch run
+    46540181325 was still queued (the early_wake reading behind hive-meta's CI-run rung, af547 2026-12-01). The id is 10 to 12 digits after "run" or an
+    actions/runs URL; the repo is the one the line names, else the ones the board's tail has run URLs or `-R` for (most named first)."""
+    if not (m := CI_RUN.search(line or "")): return None
+    named = CI_REPO.findall(line)
+    try:
+        with BOARD.open("rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL)); data = fh.read().decode(errors="replace")
+        seen = Counter(a or b for a, b in CI_TAIL.findall(data))
+    except OSError: seen = Counter()
+    repos = list(dict.fromkeys(named + [r for r, _ in seen.most_common(4)]))
+    return {"id": m.group(1), "repos": repos[:5]} if repos else None
+
+def ci_pending(ci, t=None):
+    """True while the run is not `completed`. Its status is cached in DIR/ci/<id>.json and read again at most every CI_EVERY s; the repo found is kept.
+    A run no candidate repo knows, or any gh error, is not pending: a wrong hold costs more than one early hop."""
+    t = t or now().timestamp()
+    f = DIR / "ci" / f"{safe(ci.get('id'))}.json"
+    try: c = json.loads(f.read_text())
+    except (OSError, ValueError): c = {}
+    if c.get("status") == "completed" or c.get("repo") == "": return False
+    if t - (c.get("at") or 0) < CI_EVERY: return True
+    for repo in ([c["repo"]] if c.get("repo") else ci.get("repos") or []):
+        try: out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{ci['id']}", "--jq", ".status"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError): return False
+        if out.returncode == 0 and out.stdout.strip():
+            c = {"repo": repo, "status": out.stdout.strip(), "at": t}; break
+    else: c = {"repo": "", "status": "", "at": t}
+    try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(c))
+    except OSError: pass
+    return bool(c["repo"]) and c["status"] != "completed"
+
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
 SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
 def short_date(step, t):
@@ -643,13 +698,14 @@ def _on_run_end(r, c, st, alive):
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": got["post"], "name": r.get("name"), "thread": r.get("thread"), "line": got["line"], "since": got["since"], "at": iso()}
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
     if (wf := job_marker(got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
+    if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
     why = check(intent, st, c, alive)
     if not why and any(not q.get("continue") for q in (st.get("pending") or {}).get(r.get("name"), [])): why = "agent_queued"  # it wakes anyway
     if why:
         claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
     DIR.mkdir(parents=True, exist_ok=True)
     tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
-    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file") if k in intent})
+    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci") if k in intent})
     return intent
 
 def enqueue(st, c, alive, stays_on):
@@ -664,6 +720,7 @@ def enqueue(st, c, alive, stays_on):
         if k["name"] in (alive or {}): continue
         if (k.get("not_before") or 0) > now().timestamp(): continue
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
+        if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
         if k.get("judge") and not judge_acts():
             claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
         if (why := check(k, st, c, alive)):

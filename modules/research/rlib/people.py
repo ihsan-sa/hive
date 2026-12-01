@@ -140,14 +140,15 @@ def _row_names_another(text, m):
     return len(cells) >= 2 and any(_cell_name(x)[0] and clean_name(_cell_name(x)[0]) != own for x in cells)
 
 
-def people_in(text, ld=()):
-    """[{name, title, how}] on a page, one per name, with the longest title seen. Candidates, not facts: check() decides."""
+def people_in(text, ld=(), alts=None):
+    """[{name, title, how}] on a page, one per name, with the longest title seen. Candidates, not facts: check() decides. With `alts` (a dict), every title seen for a name is kept there too, by fold(name), in page order: the longest can be the one check() can't seat ("Ms. Belinthia Berry is the Acting Dean of Workforce Development" in her bio, under the card "Belinthia Berry / Dean, Workforce Development": partial, so the dean was dropped while her associate and assistant deans were held; St. Petersburg, deans3-1pn)."""
     text = _plain(text)
     out = {}
     def add(name, title, how):
         name, title = clean_name(name), clean_title(title)
         if not plausible_name(name) or not _ROLE_RE.search(title): return
         k = fold(name)
+        if alts is not None and title not in alts.setdefault(k, []): alts[k].append(title)
         if k not in out or len(title) > len(out[k]["title"]): out[k] = {"name": name, "title": title, "how": how}
     for p in ld: add(p["name"], p["title"], "structured")
     found = [m for pat in _PATS for m in pat.finditer(text)]

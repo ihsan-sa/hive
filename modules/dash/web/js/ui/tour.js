@@ -233,12 +233,14 @@ function end() {
 // read holds just the newest part, where a busy Hive's person may have written nothing yet that day, and that read as a new Hive (a54ea's review, 2026-11-25).
 // Once the whole board has judged it not new it stays not new (the person's messages only grow and age), so look() stops filtering all the posts on
 // every call: that was 122 ms a time on a 48k-post board (a43dd's profile, 2026-11-30).
-let oldHive = false;
+// The mark holds while the board only grows: a board that shrank (another Hive's board loaded in its place, or a drive that empties it) is judged again.
+let oldHive = 0;
 const newHive = () => {
-  if (oldHive) return false;
+  if (oldHive && S.posts.length >= oldHive) return false;
+  oldHive = 0;
   const day = Date.now() - 864e5; let n = 0, old = false;
   for (const p of S.posts) if (p.from === "person") { n++; if (p.t < day) { old = true; break; } }
-  const isNew = n < 5 && !old; if (!isNew && S.history) oldHive = true; return isNew;
+  const isNew = n < 5 && !old; if (!isNew && S.history) oldHive = Math.max(S.posts.length, 1); return isNew;
 };
 const asked = () => { try { return !!new URLSearchParams(location.search).get("tour"); } catch (e) { return false; } };
 /** Offer it once in this browser, on a Hive new to its person, once someone is signed in and setup is finished: not over the walkthrough. */

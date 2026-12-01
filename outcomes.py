@@ -741,6 +741,11 @@ def cmd_grade(a):
             led = jsonl(LEDGER); due = due_rereads(led); found, c = reread(due, posts, asks, out=lambda s: None, taken=taken_posts(led, {r["key"] for r in due})); cost += c
             if found: print(f"outcomes: second read of {len(found)} hand-off partials, {sum(v['landed'] for v in found.values())} landed")
         except Exception as e: print(f"outcomes: second read failed: {e}", file=sys.stderr)
+    if not a.dry and not other and not back:   # a rule landed since a row was graded: put the rows it now covers out of the score (R101)
+        try:
+            n = apply_rerule(rerule_found(recent(f"{RERULE_H}h"), log, posts, iso(now() - dt.timedelta(hours=RERULE_H)))) if RERULE_H else 0
+            if n: print(f"outcomes: {n} earlier grades re-graded by rule")
+        except Exception as e: print(f"outcomes: rerule failed: {e}", file=sys.stderr)
     print(f"{graded} runs graded ({len(chosen) + len(closers)} by the model, {len(chosen) if back else len(closers)} of them closers, {len(model_runs) - len(chosen) - len(closers)} left ungraded: chain not chosen or past ROOT_MAX), {drafts} drafts, ${cost:.2f}")
 
 def draw(batch, model, asks, rng=random):
@@ -1081,6 +1086,51 @@ def _apply_rereads(found, path, done, out):
     tmp = path.with_name(path.name + ".reread.tmp"); tmp.write_text("\n".join(out) + "\n"); os.replace(tmp, path)
     return len(done)
 
+RERULE_H = 72   # how far back the hourly grade re-applies the out-of-score rules to model grades
+
+def rerule_found(rows, log, posts, since):
+    """Model-graded rows (ended after `since`) that a rule landed since now puts out of the score: {key: (flag, why)}. A rule fix is checked by
+    replay, but the rows graded before it stay as they were: ad97d and aabe2, cut by the expired login at 11-30 17:30, were graded nothing at
+    18:22Z; the login_rejected cut (345c703, 22:22Z) and resume_carries (1f4cfbc, 23:16Z) replay them out of the score, yet on 12-01 both still
+    counted as 2 of the 11 nothing grades in `hive progress` (hive-meta R101)."""
+    by_id = {p.get("id"): p for p in posts}; pauses = person_pauses(posts); until = iso(now() - dt.timedelta(seconds=SETTLE_S)); found = {}
+    for r in rows:
+        if r.get("by") == "rule" or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
+        mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
+        if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
+        elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")
+        elif reap_resumed(r, log): found[r["key"]] = ("reap_resumed", "reaped on a background wait and resumed on the same post; that run carries the ask")
+        elif mine and (lc := limit_cut(r, log, until)):
+            found[r["key"]] = ("limit_resumed", "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log)
+                               else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask")
+    return found
+
+def apply_rerule(found, path=None):
+    """Rewrite each found row in place: not_asked by rule, its flag set, the old grade kept as `was`, `reruled` the time. The first row of a key only,
+    the file replaced whole under the ledger lock, as apply_rereads does."""
+    path = Path(path or LEDGER); done, out = set(), []
+    if not found: return 0
+    with ledger_lock(path):
+        for line in path.read_text().splitlines():
+            try: r = json.loads(line)
+            except ValueError: out.append(line); continue
+            k = r.get("key") if isinstance(r, dict) else None
+            if k in found and k not in done:
+                done.add(k); flag, why = found[k]
+                r = {**r, flag: True, "was": r.get("grade"), "grade": "not_asked", "why": why, "by": "rule", "reruled": iso()}
+                line = json.dumps(r, ensure_ascii=False)
+            out.append(line)
+        tmp = path.with_name(path.name + ".rerule.tmp"); tmp.write_text("\n".join(out) + "\n"); os.replace(tmp, path)
+    return len(done)
+
+def cmd_rerule(a):
+    rows, log, posts = recent(a.since), jsonl(LOG), jsonl(BOARD)
+    found = rerule_found(rows, log, posts, iso(now() - span(a.since)) if a.since else "")
+    by = {r["key"]: r for r in rows}
+    for k, (flag, why) in found.items(): print(f"{by[k].get('ended', '')[:16]}  {by[k].get('name')}  {by[k].get('grade')} -> not_asked ({flag})")
+    if found and not a.dry: apply_rerule(found)
+    print(f"-- {len(found)} rows {'would be ' if a.dry else ''}re-graded by rule")
+
 def due_rereads(rows, t=None, back_h=REREAD_BACK_H):
     t = t or now(); lo, hi = iso(t - dt.timedelta(hours=REREAD_H + back_h)), iso(t - dt.timedelta(hours=REREAD_H))
     seen, out = set(), []
@@ -1162,6 +1212,7 @@ def main(argv=None):
     p.add_argument("--closers-since", default="", metavar="DATE", help="backfill: the ungraded runs ended after DATE that could close a follow-up miss (could_close), tagged closer; the cursor doesn't move"); p.set_defaults(f=cmd_grade)
     p = sp.add_parser("reread", help="second read of hand-off partials 24 h on (the hourly grade does the due ones)"); p.add_argument("keys", nargs="*"); p.add_argument("--since", default="", help="look back this far past the 24 h (default 72h)")
     p.add_argument("--dry", action="store_true"); p.add_argument("--force", action="store_true", help="with keys: read even a row already read or not a hand-off partial"); p.add_argument("--limit", type=int, default=0); p.add_argument("--model", default="sonnet"); p.set_defaults(f=cmd_reread)
+    p = sp.add_parser("rerule", help="re-apply the out-of-score rules (limit or login cut, reap, pause, edit) to model grades made before a rule landed"); p.add_argument("--since", default="72h"); p.add_argument("--dry", action="store_true"); p.set_defaults(f=cmd_rerule)
     p = sp.add_parser("list"); p.add_argument("--since", default="24h"); p.add_argument("--grade"); p.add_argument("--name"); p.set_defaults(f=cmd_list)
     p = sp.add_parser("stats"); p.add_argument("--since", default="24h"); p.add_argument("--json", action="store_true"); p.add_argument("--by", choices=["provider"], help="delivery per provider, person-woken and agent-woken apart"); p.set_defaults(f=cmd_stats)
     a = ap.parse_args(argv); a.f(a)
