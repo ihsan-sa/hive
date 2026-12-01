@@ -2,12 +2,15 @@
    frame around it (tabs, tools, cards) is the app's. Read only: nothing here edits a design. */
 .cad{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;height:100%;font-size:var(--fs-small,13px)}
 .cad [hidden]{display:none!important}
-.cad-top{display:flex;align-items:center;gap:var(--s3);padding:0 var(--s2) var(--s2);border-bottom:1px solid var(--line);flex:none}
-.cad-tabs{display:flex;gap:var(--s1);flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.cad-top{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:0 var(--s2) var(--s2);border-bottom:1px solid var(--line);flex:none}
+.cad-tabs{display:flex;gap:var(--s1);flex:0 1 auto;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none}
 .cad-tab{appearance:none;border:0;background:none;color:var(--ink-2);font:inherit;font-weight:500;padding:var(--s2) var(--s3);border-radius:var(--r-s);cursor:pointer;white-space:nowrap}
 .cad-tab:hover{color:var(--ink);background:var(--sunken)}
-.cad-tab[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
-.cad-tools{display:flex;gap:var(--s1);flex:none}
+.cad-tab{position:relative}
+.cad-tab[aria-selected=true]{color:var(--ink)}
+.cad-tab[aria-selected=true]::after{content:"";position:absolute;left:var(--s2);right:var(--s2);bottom:0;height:2px;border-radius:1px;background:var(--accent)}
+.cad-tab:focus-visible,.cad-lrow:focus-visible,.cad-ib:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.cad-tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1);flex:1 1 auto;min-width:0;justify-content:flex-start}
 .cad-ib{appearance:none;display:grid;place-items:center;width:32px;height:32px;border:1px solid transparent;border-radius:var(--r-s);background:none;color:var(--ink-2);cursor:pointer}
 .cad-ib svg{width:18px;height:18px}
 .cad-ib:hover{color:var(--ink);background:var(--sunken)}
@@ -25,9 +28,13 @@
 .cad-l{position:absolute;inset:0;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;background-repeat:no-repeat;pointer-events:none}
 .cad-paper{background-color:#F5F4EF}
 .cad-ov{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-.cad[data-net] .cad-l{filter:brightness(.42) saturate(.6)}
-.cad[data-tab=sch][data-net] .cad-l{filter:none;opacity:.55}
+.cad-l{transition:filter .15s,opacity .15s}
+.cad[data-net] .cad-l{filter:brightness(.3) saturate(.5)}
+.cad[data-tab=sch][data-net] .cad-l{filter:none;opacity:.4}
 .cad-selbox{fill:none;stroke:var(--accent);stroke-width:2}
+.cad-selpad{fill:#FFFFFF;fill-opacity:.85;stroke:#FFFFFF;stroke-width:1}
+.cad-selpad[data-on]{stroke:var(--accent);stroke-width:2.5}
+.cad-acts{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin-top:var(--s3)!important}
 .cad-markbox{fill:#FFB00014;stroke:#FFB000;stroke-width:2;stroke-dasharray:6 3}
 .cad-region,.cad-boxing{fill:color-mix(in srgb,var(--accent) 12%,transparent);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 3}
 .cad-ring{fill:none;stroke:#FF4D4D;stroke-width:2.5}
@@ -62,6 +69,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cad-layers h4,.cad-sheets h4{margin:var(--s1) var(--s2) var(--s2);font-size:var(--fs-meta,12px);color:var(--ink-3);font-weight:600}
 .cad-lrow{appearance:none;display:flex;align-items:center;gap:var(--s2);width:100%;padding:5px var(--s2);border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cad-lrow:hover{background:var(--sunken)}
+.cad-lrow:focus:not(:focus-visible){outline:none}
 .cad-lrow i{flex:none;width:12px;height:12px;border-radius:3px}
 .cad-lrow[aria-pressed=false]{color:var(--ink-3)}
 .cad-lrow[aria-pressed=false] i{opacity:.25}
@@ -100,3 +108,15 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
   .cad-card{top:auto;bottom:0;right:0;left:0;width:auto;max-height:55%;border-radius:var(--r-m) var(--r-m) 0 0}
   .cad-markbar{max-width:calc(100% - 16px)}
 }
+/* the 3D tab (board3dPane in cad.js; the viewer's own rules are in model3d.css) */
+.cad-3d{margin:var(--s2)}
+.cad-tools .m3d-b{align-self:center}
+/* Comments on the board and schematic (cad.js notes2d): pins in the overlay at a fixed screen size, the list on the left. */
+.cad-pin path,.cad-pin circle{fill:#e8590c;stroke:#fff;stroke-width:2}
+.cad-pin.done path,.cad-pin.done circle{fill:#7a8088}
+.cad-pin.on path,.cad-pin.on circle{fill:var(--accent)}
+.cad-pin text{fill:#fff;font:600 11px system-ui,sans-serif;text-anchor:middle;pointer-events:none}
+.cad-notes{left:8px;cursor:auto;user-select:text;-webkit-user-select:text}
+.cad-view .m3d-ask{cursor:auto;user-select:text;-webkit-user-select:text}
+.cad-view.cad-aim{cursor:crosshair}
+.cad-ncount{display:inline-block;margin-left:4px;min-width:16px;padding:0 4px;border-radius:8px;background:#e8590c;color:#fff;font-size:10px;line-height:16px;text-align:center}

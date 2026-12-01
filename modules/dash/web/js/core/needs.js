@@ -89,9 +89,14 @@ function liveText({ st }) {
 // A read can land before that timer has fired, so the list also goes when what it reads has changed: the badge once kept 2 for a poll's length where the count was 3 (R74).
 // The inbox's read marks are one of the reads too (liveStates asks seen): a conversation opened and marked read inside the task that drew it kept its
 // "For you" at the top of the chat until the next draw (HA-11).
-const readsNow = () => [S.ver, S.foci, S.needsYou, IB.items], sameReads = (a, b) => !!a && a.every((x, i) => x === b[i]);   // the foci, needs and inbox reads don't move S.ver
-let memo = null, memoAt = null;
-const all = () => { const at = readsNow(); if (!memo || !sameReads(memoAt, at)) { memo = waitingOnNow(); memoAt = at; setTimeout(() => { memo = null; }, 0); } return memo; };
+// It used to go at the end of every task, so each poll's redraw worked it out again: 100-160 ms on every page, every few seconds (adeaf's timings, 2026-11-30).
+// Now it holds across tasks while what it reads is the same, for at most HOLD_MS (its time windows move that little), and a click, change or form send drops it,
+// since a local mark (seen, faded, done) can change it without a new read.
+const HOLD_MS = 15000;
+const readsNow = () => [S.ver, S.foci, S.needsYou, IB.items, S.live, S.pending, simpleOn(), Math.floor(Date.now() / HOLD_MS), acts], sameReads = (a, b) => !!a && a.every((x, i) => x === b[i]);   // the foci, needs, inbox, live and pending reads don't move S.ver
+let memo = null, memoAt = null, acts = 0;
+if (typeof document !== "undefined") for (const ev of ["click", "change", "submit"]) document.addEventListener(ev, () => { acts++; setTimeout(() => { acts++; }, 0); }, true);   // before and after the handler's own marks
+const all = () => { const at = readsNow(); if (!memo || !sameReads(memoAt, at)) { memo = waitingOnNow(); memoAt = at; } return memo; };
 export function waitingOn() { return all().filter(w => !laterOf(w)); }
 /** Later and Not needed (the person, 1108133400fb): the person puts a needs-you item off, or says it isn't needed any more.
  *  It leaves the top level (the badge, the home, the rail) and a Later one lists on its focus page until they bring it back.
@@ -195,7 +200,7 @@ export const isBlocked = w => waitKind(w) === "blocked";
  * focus's) is likely obsolete after FAST_FOR; on quiet work it stays relevant, just not first, and leaves the count after RECENT_FOR. */
 export const RECENT_FOR = 2 * DAY, FAST_FOR = DAY, MOVED = 15;
 let pace = null, paceAt = null;
-const paceMemo = () => { const at = readsNow(); if (!pace || !sameReads(paceAt, at)) { pace = new Map(); paceAt = at; setTimeout(() => { pace = null; }, 0); } return pace; };
+const paceMemo = () => { const at = readsNow(); if (!pace || !sameReads(paceAt, at)) { pace = new Map(); paceAt = at; } return pace; };
 /** Posts since t in w's conversation and the other conversations of its focus. */
 function movedSince(w) {
   const m = paceMemo(), k = (w.key || w.th) + "@" + w.t; if (m.has(k)) return m.get(k);
@@ -219,9 +224,13 @@ function olderOne(w) {
 }
 export const isOlder = w => !!olderWhy(w);
 /** What waits on the person now: the list without the older ones. */
-export const waitingNow = () => waitingOn().filter(w => !isOlder(w));
+// Both are kept per board state like waitingOn's own list: the badge, Home, the rail and each project card ask for them on one draw, and each
+// refiltered the whole list through isOlder, 117 ms a call on a busy board (a43dd's profile, 2026-11-30). Handed out as copies.
+let split = null, splitAt = null;
+const splitNow = () => { const at = readsNow(); if (!split || !sameReads(splitAt, at)) { split = { now: [], older: [] }; for (const x of waitingOn()) (isOlder(x) ? split.older : split.now).push(x); splitAt = at; } return split; };
+export const waitingNow = () => splitNow().now.slice();
 /** The "Stuff to address" group: waiting, but past its time (olderWhy), newest first. */
-export const waitingOlder = () => waitingOn().filter(isOlder);
+export const waitingOlder = () => splitNow().older.slice();
 /** The one number: how many things wait on the person now (the older ones are in Stuff to address, not counted). */
 export const needsN = () => waitingNow().length;
 /** The count split for the new look's side list: what blocks on the person, and where their thoughts are welcome. */
@@ -234,7 +243,13 @@ export const needsKnown = () => S.waitsIn.meta && S.waitsIn.status && S.history 
 export const needsSplit = () => { const w = waitingOn(), recent = w.filter(x => !isOlder(x)).length; return { recent, older: w.length - recent }; };
 /** Whether this thread is on the list: the rail's Needs you group and the one count read the same answer. */
 /** Does this conversation itself wait on the person (a live ask, a Needs line, a state word)? A focus summary's asks belong to the focus and show on its card, not here. */
-export const waitsOn = th => waitingNow().some(w => (w.th === th || (w.also || []).includes(th)) && w.src !== "summary");
+// The rail asks this up to 4 times per conversation per draw (1,600 on the live board): the set of conversations on the list is made once per read (a4106, a43dd: 240-315 ms of each 330-460 ms draw).
+let onSet = null, onAt = null;
+export const waitsOn = th => {
+  const at = readsNow();
+  if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } }
+  return onSet.has(th);
+};
 /** This conversation's own place on the list, for its head (model.js threadStand): {where: "now" | "older" | "later" | "moot", text, src, st, t}, or null when it isn't on it.
  *  where is "now" exactly when waitsOn(th) is true, so the head and the count can't disagree. A conversation folded into another's row (one act settles both) is where
  *  that row is and answers with its own words. A focus summary's asks belong to the focus, not here. */

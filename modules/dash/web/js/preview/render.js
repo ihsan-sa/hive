@@ -192,6 +192,7 @@ export async function render(it, { source, mode, signal } = {}) {
   let k = kindOf(it.name);
   if (k === "kicad" && !source) return { node: (await import("./cad.js")).cadView(it, { signal }), source: true };   // KiCad's own drawing, with parts and nets to click (cad.js); Source shows the file
   if (k === "kicad") k = "code";
+  if (k === "model3d") return { node: (await import("./model3d.js")).model3dView(it, { signal }) };   // STEP, STL, VRML, GLB: meshed by the server, turned in <model-viewer>
   if (it.kb) {   // the Knowledge API gives images and PDFs as bytes and everything else as text, so the rest shows as text
     if (["video", "audio", "xlsx", "docx", "pptx"].includes(k)) return noPreview(it, "This kind of project file doesn't show here yet. Attach it to a message to preview it.");
     if (k === "svg") k = "code";   // a project page (html) runs in the panel through the server, redacted (R111)

@@ -357,6 +357,7 @@ export default {
   "Auto follows this device's light or dark setting.": "“स्वचालित” इस डिवाइस की हल्के या गहरे रंग की सेटिंग का पालन करता है।",
   "Boards": "बोर्ड",
   "Classic look": "क्लासिक रूप",
+  "New look": "नया रूप",
   "Standard": "मानक",
   "Compact": "सघन",
   "Mono": "मोनो",

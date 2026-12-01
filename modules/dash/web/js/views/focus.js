@@ -23,20 +23,21 @@ import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineTex
 import { quickIs, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
 import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
-import { railSay } from "../core/foci.js";
+import { railSay, foci } from "../core/foci.js";
 import { jump } from "../ui/message.js";
 import { openQuick } from "../ui/quick.js";
 import { uploadFile } from "../core/upload.js";
 import { loadTiers, pauseOf, askPause, pausedStrip, PAUSE_SAYS } from "../ui/worktiers.js";
 import { lookA } from "../ui/looka.js";
 import { tracks, trackBlocks, tracksOn, personTimes } from "../ui/tracks.js";
+import { mergeDialog, splitDialog, historySec, mergedNote, mergedTo } from "../ui/pjmoves.js";
 
 const idOf = arg => (arg === "misc" ? null : arg);
 const say = t => (simpleOn() ? plainPills(t) : pills(t));
 const FP = { more: false, yours: 3, mine: false, sent: [], brief: null, typed: {} };   // typed: the steer box's unsent words per focus, kept for the session (WCAG 3.3.7)   // sent: what the steer box sent from this page, with its state   // the Quiet and archived conversations, shown on asking (this page only)
 
 /** Start a new conversation already tagged with this focus: the composer carries the tag and posts it with the first message. */
-export function newIn(id) { draft(null).focus = id || ""; go("comms", "~new"); }
+export function newIn(id, track) { const d = draft(null); d.focus = id || ""; d.track = id && track || ""; go("comms", "~new"); }   // track: a named track in it (ROUTING.md step 3)
 
 // The page, v3 (designs/ui-redesign-v3/V3-HANDOFF.md 3b): a header with the state and aim, then a main column (Needs you first, Now,
 // To do, Lately, Conversations) and a side column (Agents, Activity). Every line full length: the card clamps, the page doesn't.
@@ -249,8 +250,8 @@ function shareSec(id) {
 /* ---- Look A: the project page (dash rethink frames p04a-d, thread 11281131e5a7; drawn only in look A) ----
    A focus is a project: its name and aim, where it is headed (the arc), what waits on the person, what is new since they last looked, its
    conversations, its to-dos and what it made. What a project can have done to it sits in the one menu at the top right (css/project-a.css). */
-const PJ = { f: null, todos: false, made: false, brief: false, steer: false, yours: false };   // what this visit has opened, per focus
-const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false }); };
+const PJ = { f: null, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, from: null };   // from: the merged-away project whose old link led here   // what this visit has opened, per focus
+const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, from: null }); };
 let todoOpen = (() => { try { return /[?&]lafull=1(&|$)/.test(location.search) || localStorage.getItem("pj.todos") === "1"; } catch (e) { return false; } })();
 const PJ_CONVS = 8, PJ_MADE = 6, PJ_YOURS = 3;
 const arcAt = f => (f.arc && f.arc.at ? f.arc.at * 1e3 : (leadOf(f) || {}).at || null);
@@ -261,10 +262,13 @@ function pjMenu(b, f, ctx, tierOn, pz) {
     onclick: e => { e.stopPropagation(); closeRowMenu(); run(); } }, h("span", { class: "menu-i-t" }, label));
   const open = what => { PJ[what] = !(what === "brief" && FP.brief); ctx.update(); setTimeout(() => { const el = document.querySelector(what === "brief" ? "#main .pj .fp-brief textarea, #main .pj .fp-brief" : "#main .pj .fp-steer-in"); el?.scrollIntoView({ block: "center" }); el?.focus?.(); }, 60); };
   const brief = f.brief || { text: "", files: [] };
-  const n = threadsOf(f.id).length;
+  const n = threadsOf(f.id).length, others = foci().some(x => x.id !== f.id);
   const items = [
     tierOn && pz ? it(pz.held ? "Resume this project" : "Pause this project", "pj-pause", () => askPause("focus", f.id, null, ctx.update), pz.held ? null : PAUSE_SAYS) : null,
     can("config") ? it("Rename", "pj-rename", () => renameFocusDialog(f, ctx)) : null,
+    // reshape it (the person, 11301616812d): one of the person's priority projects can take others in but is not merged away
+    can("config") && !f.own && others ? it("Merge into another project…", "pj-merge", () => mergeDialog(f, ctx), "Its tracks, chats and open to-dos move there; undo for a week") : null,
+    can("config") && n ? it("Split or move tracks…", "pj-split", () => splitDialog(f, ctx), "Move some tracks or chats to a new project or another one") : null,
     can("config") || brief.text || (brief.files || []).length ? it("Instructions for chats here", "pj-brief", () => {
       if (can("config")) FP.brief = { f: f.id, text: brief.text || "", add: [], drop: [], err: "", busy: false };
       open("brief"); }) : null,
@@ -331,6 +335,8 @@ function projectPage(ctx, f, x) {
   const brief = FP.brief && FP.brief.f === id ? briefSec(f, ctx) : PJ.brief ? briefSec(f, ctx) : null;
   const sent = FP.sent.some(m => m.f === id);
   const more = tierOn || can("config") || can("post") || f.brief?.text;
+  // The project's own + (the person, 11301636e603): a new chat filed under this project, beside each track's own + for its track.
+  const newBtn = can("post") ? h("button", { type: "button", class: "pj-new", "data-key": "new", title: `Start a new chat in ${focusName(f)}; the agent it starts works out the rest`, onclick: () => newIn(id) }, icon("plus"), "New chat") : null;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },
     h("div", { class: "pj-top" }, h("span", { class: "pj-bar-name", "aria-hidden": "true" }, name),
       more ? h("button", { type: "button", class: "pj-menu-b", "data-key": "pj-menu", "aria-label": "Project menu", title: "Project menu", "aria-haspopup": "true", "aria-expanded": String(menuIs("pj:" + id)), "data-open": menuIs("pj:" + id) ? "" : null,
@@ -339,6 +345,7 @@ function projectPage(ctx, f, x) {
       h("div", { class: "pj-main" },
         h("header", { class: "pj-hd" }, h("h1", { class: "pj-name" }, name), aim ? h("p", { class: "pj-aim" }, aim) : null,
           pz && pz.held ? pausedStrip("focus", id, null, ctx.update) : null),
+        PJ.from ? mergedNote(PJ.from) : null,
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
@@ -353,13 +360,14 @@ function projectPage(ctx, f, x) {
         pjYours(f, waits, ctx),
         news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
-        tkOn ? pjSec("tracks", "Tracks", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
-          trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id }),
+        tkOn ? pjSec("tracks", "Tracks", newBtn,
+          trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id, move: can("config") ? pre => splitDialog(f, ctx, pre) : null }),
           rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null,
           FP.more ? h("ul", { class: "pj-convs" }, rows.filter(r => archived(r.th)).map(r => pjRow(r, false))) : null) :
-        pjSec("convs", "Conversations", can("post") ? h("button", { type: "button", class: "pj-new", onclick: () => newIn(id) }, "New conversation") : null,
+        pjSec("convs", "Conversations", newBtn,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
-          all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null)),
+          all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null),
+        historySec(f, ctx, pjSec, PJ.hist, () => { PJ.hist = !PJ.hist; redraw(); })),
       checks.length || made.length ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
         // the to-dos are mostly the agents' own checklist (the person, 1129151366e0: "are these todos rlly useful tbh idk maybe just clutter"): one line
         // that says how many are open and opens the open ones; done ones only on Show done. Folded or open is kept per device.
@@ -376,6 +384,9 @@ function projectPage(ctx, f, x) {
 
 function page(ctx) {
   const id = idOf(ctx.arg), f = id ? focusById(id) : MISC;
+  // an old project's link (merged away): open the one it went into, with a line that says so
+  const mt = !f && mergedTo(id);
+  if (mt && focusById(mt.to)) { queueMicrotask(() => { pjReset(mt.to); PJ.from = id; history.replaceState(null, "", href("focus", mt.to)); dispatchEvent(new HashChangeEvent("hashchange")); }); return h("div", { class: "page fp" }); }
   if (!f) return h("div", { class: "page fp" }, S.foci && !S.foci.failed ? empty(`No focus called ${ctx.arg}. It may have been merged or renamed.`, { kind: "empty" }) : waiting(fociFailed(), "Reading…", "the focuses"), h("p", null, h("a", { href: href("comms") }, "Back to Chat")));
   const st = stateOf(id), rows = threadsOf(id), active = rows.filter(r => r.active && !archived(r.th)), quiet = rows.filter(r => !r.active && !archived(r.th)), arch = rows.filter(r => archived(r.th));
   const ag = agentsOf(id), needs = needsOf(id), live = needs.filter(w => w.src !== "summary"), asked = askedOf(id), sum = f.summary, checks = f.checks || [], done = checks.filter(c => finished(c));

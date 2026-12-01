@@ -527,7 +527,7 @@ def order_hint(p):
         return m.hint(p, BOARD)
     except Exception: return None
 
-UPKEEP = ("tick", "focus_done", "focus_add", "status")
+UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "status")
 def upkeep_given(a): return any(getattr(a, k, None) for k in UPKEEP)
 
 def post_upkeep(a, p, pid):
@@ -542,6 +542,9 @@ def post_upkeep(a, p, pid):
     for fa in getattr(a, "focus_add", None) or []:
         foc, _, txt = fa.partition(":")
         steps.append((f"--focus-add {fa!r}", py + [str(CORE / "focus.py"), "check", "add", foc.strip(), txt.strip()], None))
+    for cl in getattr(a, "card_line", None) or []:   # L172c: one card line without focus show/set (3.7 calls a keeper round in L172b)
+        foc, _, txt = cl.partition(":")
+        steps.append((f"--card-line {cl!r}", py + [str(CORE / "focus.py"), "line", foc.strip(), txt.strip()] + (["--lead", a.card_lead] if getattr(a, "card_lead", None) else []), None))
     if (st := getattr(a, "status", None)):
         lines = [l.strip() for l in st.replace("\\n", "\n").splitlines() if l.strip()]
         stop = p.get("reason")   # the post's stop line stays the bar's last: split off in a person's chat, still in the text in a work thread
@@ -577,7 +580,7 @@ def cmd_post(a):
               "so the person reads one message. Next time end the reply itself with the line." + (" --end has no post to end on: the run stops at its next Stop." if getattr(a, "end", False) else ""), file=sys.stderr, flush=True)
         return
     if os.environ.get("HIVE_BROKER") and upkeep_given(a):   # the box's goals.md, focus store and bar are not the ones outside
-        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check and hive status as their own commands.")
+        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line and hive status as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "text": text}, a.file or [])
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
@@ -1859,7 +1862,7 @@ def cmd_foryou(a):
         if not a.posts or (bad := [i for i in a.posts if str(i) not in was]): sys.exit(f"hive foryou reopen: not closed by an agent: {', '.join(a.posts and bad or ['(no post given)'])}")
         away.reopen_for_yous(list(a.posts), os.environ.get("HIVE_NAME", "anon"), a.why.strip()); print(f"reopened {len(a.posts)}"); return
     ids = list(dict.fromkeys(list(a.posts) + [r["post"] for r in rows if a.thread and r["thread"] == a.thread]))
-    known = {str(p.get("id")) for p in posts() if foryou and foryou.lines(p.get("text"))}
+    known = {str(p.get("id")) for p in posts() if foryou and foryou.lines(p.get("text"))} | {str(r["post"]) for r in rows}  # a listed one is closable even when its For you: heading stands alone above numbered steps
     if bad := [i for i in ids if str(i) not in known]: sys.exit(f"hive foryou close: no For you line in: {', '.join(bad)}")
     if not ids: sys.exit("hive foryou close: give post ids or a --thread with an open For you")
     if foryou and (gap := foryou.close_gap(a.why, ids, [str(r["post"]) for r in rows], [i for i, e in away.asks.ledger().items() if e.get("status") not in away.asks.CLOSED and e.get("kind") != "direction"], {str(p.get("from", "")).lower() for p in posts()})):
@@ -2002,6 +2005,8 @@ p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, t
 p.add_argument("--goals", metavar="GOALS_MD", help="with --tick: the goals.md to tick in")
 p.add_argument("--focus-done", dest="focus_done", action="append", metavar="ID", help="after posting, tick this focus to-do (c0123), as hive focus check done ID (repeatable)")
 p.add_argument("--focus-add", dest="focus_add", action="append", metavar="FOCUS:TEXT", help="after posting, add a to-do to the focus, as hive focus check add FOCUS TEXT (repeatable)")
+p.add_argument("--card-line", dest="card_line", action="append", metavar="FOCUS:TEXT", help="after posting, put one Now line on the focus card, as hive focus line FOCUS TEXT: TEXT is \"Topic (#thread): what is being done\" and replaces the Now line with that topic or #thread, else is added; no focus show or set needed (repeatable)")
+p.add_argument("--card-lead", dest="card_lead", metavar="TEXT", help="with --card-line: also rewrite the card's In short")
 p.add_argument("--status", metavar="TEXT", help="after posting, set the thread's status bar to TEXT (lines split on newlines or \\n), as hive status THREAD does; the post's stop line is put last by itself")
 p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop (it needs the stop line as last line; anything after it in the same command still runs)")
 p.add_argument("--tag", action="append", metavar="KIND:ID", help="tag the post (repeatable): focus:site, agent:a5c83, thread:release-train. The thread's focus and the agents and threads named are added by themselves; hive search tag:focus:site finds them")

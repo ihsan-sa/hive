@@ -24,7 +24,7 @@ export function loadFoci(force) {
     L.p = null; L.failed = !v;
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
     if (L.want) { if (now() - L.want.at > 60e3 || sameOrder(v.foci, L.want.ids)) L.want = null; else v.foci = arrange(v.foci, L.want.ids); }   // a read that left before the move landed keeps the moved order
-    const sig = x => JSON.stringify(x && [x.tags, (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden])]) + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "");   // the brief too (E37): a saved group instruction shows at once
+    const sig = x => JSON.stringify(x && [x.tags, (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden])]) + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once
     if (sig(v) !== sig(S.foci)) { S.foci = v; emit({ foci: true }); }
     return v;
   });
@@ -126,6 +126,13 @@ export function focusOf(th) {
     t = btwParent(t) || threadParent(t);
   }
   return null;
+}
+/** The named track a thread is filed under (the focus track command): {key: "focus/id", id, focus, name, summary: {text, at} | null}, or null. Work lives in a
+ *  track inside a project, not in one conversation (the person, 113015002146); a conversation not filed under one groups by its parents. */
+export function trackOf(th) {
+  const k = S.foci && S.foci.track_of && S.foci.track_of[th]; if (!k) return null;
+  const [fid, id] = k.split("/"), f = foci().find(x => x.id === fid), t = f && (f.tracks || []).find(x => x.id === id);
+  return t ? { key: k, id, focus: fid, name: t.name || id, summary: t.summary || null } : null;
 }
 /** Whether the person would list this thread at all: not a helper's side thread, not the hive's own, not marked away. */
 // An agent at work in it right now keeps a "likely not needed" thread on its focus (the interaction round, 2026-11-13): the rule pass greys a
@@ -262,7 +269,7 @@ const BOXLINE = /(^|\n)[ \t]*`?pytutor:box\/[0-9a-f]{16}`?[ \t]*(?=\n|$)/g;
 /** A one-line preview said for the person (R21): ids scrubbed, a leading "Rung:"/"Next:" word and any step word gone, agent codes as codePill. */
 export const sayPlain = (text, max = 70) => short(scrub(fenceWords(text).replace(BOXLINE, "$1Python box").replace(/(^|[\s(\[,;:"'])#([\w.-]*\w)/g, (m, a, w) => (S.threads.has(w) ? a + threadTitle(w) : m)).replace(/`/g, "").replace(/\s+/g, " ").replace(/^\s*(?:rung(?:\s+done)?|next|step)\s*:\s*/i, "")).replace(/\b(?:(?:the|rung)\s+)?R\d+[a-z]?\b/g, "the step").replace(/\b(?:[Ll]eftovers\s+)?rung(?:\s+\d+[a-z]?(?:\s+part\s+\w+)?)?(?=\s*[:(" ]|$)/g, "step").replace(/\bstep\s*:\s*/g, ""), max);
 /** A thread's title for a list row: a 12-hex post id in it is dropped. */
-export const railTitle = t => { const x = scrub(threadTitle(t)); return x && x !== "Untitled" ? x : threadTitle(t); };
+export const railTitle = t => { const x = scrub(threadTitle(t)); return x && x !== "Untitled" ? x : threadTitle(t) || "A conversation"; };
 export function railSay(text, max = 70) {
   const t = sayPlain(text, max);
   const out = []; let last = 0, m; const re = /(^|[^\w`])`?([a-z][0-9a-f]{4})`?(?![\w-])/g;

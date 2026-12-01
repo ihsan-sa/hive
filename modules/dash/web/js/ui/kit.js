@@ -293,3 +293,18 @@ export function defs(rows) {
   if (!rows.length) return null;
   return h("dl", { class: "defs" }, rows.map(r => h("div", { "data-key": r.k, title: r.hint || null }, h("dt", null, r.k), h("dd", null, r.v))));
 }
+
+// A "Save as" menu (details.pv-save, on a Knowledge note and in the file preview) shuts on Escape and on a press outside it, as the other
+// menus do; Escape shuts only the menu, not the preview under it. Opened where its right-hand anchoring would run it off the left edge
+// (the button wrapped to the start of its row on a phone), it hangs from its left side instead. Checked by test/drive_kb_save.mjs.
+addEventListener("keydown", e => {
+  const d = e.key === "Escape" && document.querySelector("details.pv-save[open]");
+  if (d) { e.stopImmediatePropagation(); d.open = false; d.querySelector("summary")?.focus({ preventScroll: true }); }
+}, true);
+document.addEventListener("pointerdown", e => { for (const d of document.querySelectorAll("details.pv-save[open]")) if (!d.contains(e.target)) d.open = false; }, true);
+document.addEventListener("toggle", e => {
+  const d = e.target, m = d.matches?.("details.pv-save[open]") && d.querySelector(".pv-menu");
+  if (!m) return;
+  m.removeAttribute("data-flip");
+  if (m.getBoundingClientRect().left < 4) m.setAttribute("data-flip", "");
+}, true);

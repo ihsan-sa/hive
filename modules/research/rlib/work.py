@@ -1656,6 +1656,15 @@ TIMED_SPEAKER = re.compile(r"^\s*[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,2}\s*
 SAID_NAME = re.compile(r"\b(?:said|says|added|adds|noted|notes|explained|according to)\b", re.I)
 HOSTED_IT = re.compile(r"\b(?:co-?)?(?:hosted|led|moderated|organi[sz]ed|presented|facilitated|ran)\b", re.I)   # "... hosted by Jane Doe": her sentence picks up the event the line before describes (Brooklyn's AI-careers panel, fnwords89 review)
 
+
+def college_news_first(hits, pattern):
+    """A people-first search's hits with a college's own story first: a page on a .edu site, or a news hit whose publisher (the title's last " - " part, as Google News gives it) is a college ("... - Wake Forest University"), then the rest in their order. Its 10 reads ran out on the 25-hit merge before Wake Forest's own story of Chan, Google News's 8th hit, in fnwords158-zzv and zzz; in zzw, zzx and zzy it was 2nd and Chan was verified (6z12zzw)."""
+    def own(h):
+        if registrable(domain_of(h.get("url") or "")).endswith(".edu"): return True
+        parts = re.split(r"\s+[-\u2013\u2014|]\s+", h.get("title") or "")
+        return len(parts) > 1 and bool(pattern.fullmatch(" ".join(parts[-1].split())))
+    return sorted(hits, key=lambda h: not own(h))
+
 class Hunt:
     """A list to a target. It keeps trying other angles and other organisations until it reaches the target or truly runs out, and it never pads: a row is in the list only if a saved page backs it.
     Running again on the same case picks up where the last run stopped; pages and searches are reused."""
@@ -2110,7 +2119,7 @@ class Hunt:
             url, excerpt = re.match(r"\(the organisation's, from (\S+)\) (.*)", row["signal"], re.S).groups()
             ai = [people.term_regex(w) for w in (self.must or ["artificial intelligence", "AI"])]
             text = (self.case.page_at(url) or {}).get("text", "")
-            if (best := unit_news_line(text, row.get("title", ""), ai, within=excerpt)): row["signal"] = f"(the organisation's, from {url}) {best}"
+            if (best := unit_news_line(text, row.get("title", ""), ai, within=excerpt) or unit_news_line(text, row.get("title", ""), ai)): row["signal"] = f"(the organisation's, from {url}) {best}"   # any line of the story that names the unit, when the stored one does not: zzo kept "With the emergence of AI in various industries ..." from UF News's C3 story and held Glover, where zzk and zzn kept its C3 line and listed her (6z12zzr)
         return row
 
     def org_signal_shape(self, row):
@@ -2149,7 +2158,7 @@ class Hunt:
         news = (NEWS_PAGE.search(host + u.path) or re.search(r"/news-and-events/|/news-releases?/", u.path)) and not listing_url(url)
         last = re.sub(r"\.\w+$", "", ([x for x in u.path.lower().split("/") if x] or [""])[-1])
         story = news and (path_year(url) or last.count("-") >= 2)
-        if story and "unit" in shapes and any(w in title for w in CAREER_WORDS) and registrable(host) == registrable(sh) and (unit_news_line(excerpt, row.get("title", ""), ai) or unit_news_line(sp.get("text", ""), row.get("title", ""), ai, within=excerpt)) and unit_named(row.get("title", ""), sp.get("text", ""), url):
+        if story and "unit" in shapes and any(w in title for w in CAREER_WORDS) and registrable(host) == registrable(sh) and (unit_news_line(excerpt, row.get("title", ""), ai) or unit_news_line(sp.get("text", ""), row.get("title", ""), ai)) and unit_named(row.get("title", ""), sp.get("text", ""), url):
             try: days = (dt.date.fromisoformat(str(row.get("read_on") or dt.date.today())[:10]) - dt.date.fromisoformat(str(signal_page_date(sp, url) or "")[:10])).days
             except ValueError: days = None
             if days is None or days > 365: return "", "the organisation's news of their unit is not from the year before it was read"
@@ -2903,8 +2912,8 @@ class Hunt:
         q = " ".join([f"site:{host}", f'"{self.must[0]}"'] + words)
         a = "(fresher signal) " + q
         with self.save_lock:
-            if (org, a) in self.failed: return False
-            site_done = (org, a) in self.tried   # asked on a run whose name search the deadline cut: only the name search is left
+            site_failed = (org, a) in self.failed   # the site search failed (ddg's HTTP 202 for academicaffairs.southtexascollege.edu in fnwords158-zzu and -zzv): the name search is still asked, as it found Petrosian's 2025 Rio Grande Guardian story in zzt's reload
+            site_done = (org, a) in self.tried or site_failed   # asked on a run whose name search the deadline cut: only the name search is left
             if site_done and ((org, "(fresher signal, name) " + self.name_signal_query(r)) in self.tried or self.field_phrase(r) is None): return False
             if not site_done: self.fresher_signal_searches += 1
         doms = self.domains if (self.domains.get(org) or self.domains.get(people.org_core(org))) else {**self.domains, org: reg}
@@ -2913,12 +2922,11 @@ class Hunt:
         hits, errs = [], []
         if not site_done:
             try: hits, errs = self.search(q, n=8, only=srcs)
-            except Exception:
+            except Exception: hits, errs, site_failed = [], [], True
+            if site_failed or len(errs) >= len([x for x in srcs if x in self.sources]):
+                site_failed, hits = True, []
                 with self.save_lock: self.failed.add((org, a))
-                return False
-            if len(errs) >= len([x for x in srcs if x in self.sources]):
-                with self.save_lock: self.failed.add((org, a))
-                return False
+                if self.field_phrase(r) is None: return False
         read, own, unit, cut = 0, None, None, False
         old_urls = {str(r.get(k) or "").rstrip("/") for k in ("signal_url", "source_url")} | {stored_signal_url(r).rstrip("/")}
         for h in hits:
@@ -2948,7 +2956,7 @@ class Hunt:
             if signal_kind(f"(the organisation's, from {url}) {excerpt}") != "statement" or self.earlier_job_excerpt(pg["text"], excerpt): continue
             unit = (url, excerpt, d)
         if cut and not own: return self.search_cut(r, "fresher_signal_tried", org, a)
-        if not site_done:
+        if not site_done and not site_failed:
             with self.save_lock: self.tried.add((org, a)); self.log_rows.append({"org": org, "angle": a, "hits": len(hits), "read": read, "found": int(bool(own or unit)), "secs": round(time.monotonic() - t0, 2), "at": now()})
         was = stored_signal_url(r) or r.get("source_url", "")
         how = f"a search of {host} with '{self.must[0]}'"
@@ -2965,7 +2973,7 @@ class Hunt:
             url, ex, d = unit
             r["note"] = "; ".join(x for x in [n for n in note_items(r.get("note")) if n and not n.startswith("their unit's newer page")] + [f"their unit's newer page {url} ({d}) says: {ex}"] if x)
         else:
-            r["note"] = "; ".join(x for x in (r.get("note"), f"their signal is from {old}; a search of {host} with '{self.must[0]}'{' and one for their name' if self.field_phrase(r) is not None else ''} found no newer page with their own sentence or their unit's") if x)
+            r["note"] = "; ".join(x for x in (r.get("note"), f"their signal is from {old}; {'one search for their name (the search of ' + host + ' failed)' if site_failed else 'a search of ' + host + ' with ' + repr(self.must[0]) + (' and one for their name' if self.field_phrase(r) is not None else '')} found no newer page with their own sentence or their unit's") if x)
             return False
         with self.save_lock: self.fresher_signal_found += 1
         self.log(f"  fresher signal: {r['name']} ({org}) — {own[0]} ({own[2]}, was {old})" if own else f"  fresher signal: {r['name']} ({org}) — only their unit's newer page, in the note: {unit[0]} ({unit[2]}); the signal stays the one from {old}")   # fnwords158's log named Glover's unit page as if it had replaced her 2021 signal
@@ -2988,7 +2996,7 @@ class Hunt:
         return " ".join(x for x in (f'"{people.clean_name(r["name"])}"', min(self.must, key=len), self.field_phrase(r) or "") if x)
 
     def name_signal(self, r, old, old_urls, doms):
-        """One search for the person's quoted name, the shortest `must` word and the spec's phrase for their field (field_phrase), for a newer page of their own words than the old signal: up to three hits that are the organisation's or name the person, not on `skip_hosts`, are read, and one that names the organisation, is dated after `old` and within the 365 days before the row was read, and has their own sentence with a must word that searched_signal_why lets stand is (url, sentence, date, how). The engines gave Campbell's Stearns Center podcast of 2026-03-25 for '"Saskia Campbell" AI career readiness', not for her name with AI or "artificial intelligence" alone (fnwords155 review). None when nothing is found or the search failed, "cut" when the deadline stopped it before its hits were read."""
+        """One search for the person's quoted name, the shortest `must` word and the spec's phrase for their field (field_phrase), for a newer page of their own words than the old signal: up to three hits that are the organisation's or name the person, not on `skip_hosts`, not a social or video page and not a site's home page, are read, those whose snippet has the person saying something first, and one that names the organisation, is dated after `old` and within the 365 days before the row was read, and has their own sentence with a must word that searched_signal_why lets stand is (url, sentence, date, how). The engines gave Campbell's Stearns Center podcast of 2026-03-25 for '"Saskia Campbell" AI career readiness', not for her name with AI or "artificial intelligence" alone (fnwords155 review). None when nothing is found or the search failed, "cut" when the deadline stopped it before its hits were read."""
         if self.field_phrase(r) is None: return None
         org, name = r["organisation"], r["name"]
         q = self.name_signal_query(r)
@@ -3010,11 +3018,16 @@ class Hunt:
         except ValueError: year_ago = (dt.date.today() - dt.timedelta(days=365)).isoformat()
         since = max(old, year_ago)   # a page that is newer but still over a year old (Spaulding's LinkedIn post of 2024-08, Hammond's of 2025-06) is no fresher signal
         bad = lambda u: u.rstrip("/") in old_urls or skipped_host(u, self.skip_hosts) or weak_signal_url(u) or search_results_url(u) or JOB_POSTING.search(urllib.parse.urlsplit(u).path or "")
+        unread = lambda u: registrable(domain_of(u)) in SOCIAL or (urllib.parse.urlsplit(u).path or "/") == "/"   # a video or social page the fetcher is refused, or a site's home page, which carries no date: zzt's three reads for Petrosian went to texasborderbusiness, a blocked YouTube video and STC's Academic Affairs home page, so the Rio Grande Guardian story of 2025-12-19 with her quote, fifth of the same hits in zzs (where it was read), went unread (fnwords158 zzv)
+        def quoted(h):
+            t = fold(f"{h.get('title', '')} . {h.get('snippet', '')}")
+            return any(re.match(r"(?:[^.;!?]|\.(?=[\w,])){0,60}?\b" + SAID + r"\b", t[m.end():], re.I) for m in near.finditer(t))
+        hits = sorted(hits, key=lambda h: not quoted(h))   # a hit whose snippet has the person saying something is read first; the engines order the same hits differently from run to run
         for h in hits:
             if read >= 3: break
             if time.monotonic() >= self.deadline: cut = True; break
             u = h["url"]
-            if bad(u) or not (people.official(org, u, doms) or near.search(fold(f"{h.get('title', '')} . {h.get('snippet', '')}"))): continue
+            if bad(u) or unread(u) or not (people.official(org, u, doms) or near.search(fold(f"{h.get('title', '')} . {h.get('snippet', '')}"))): continue
             read += 1
             pg = fetcher.fetch(u, self.case)
             if pg.get("status") != "ok": continue
@@ -4219,6 +4232,8 @@ class Hunt:
 
     DEAD_AFTER = 20   # failed calls, with none answered, before a source is dropped for the rest of the run
 
+    NET_FAULTS = ("can't resolve",)   # errors of the machine's network, not the source's, which never count toward dropping it: in lead-list-fnwords158-zzr a DNS blip at the start failed ddg's, bing_news's and google_news's first 20 calls while bing (resolved before it) answered, so all three were dropped for the run, ddg the only engine that keeps to site:, and the run verified 3 against 12-16
+
     SITE_SOURCES = ("ddg",)   # the engines whose hits survive a site: query: bing's feed ignores site: (72 of fnwords62's 79 site searches got the same Alamo pages), bing_news answers with an empty feed, and google_news links sit on news.google.com, which merge's site filter drops. Asking them made a site search wait 2.74 s, against 0.95 s for ddg asked twice
 
     ORG_NEWS_SECOND = ("bing_web",)   # fresher_org_signal's second engine, asked alone when ddg's hits give no story: ddg never returned UF News's C3 story of 2026-04-01 for `site:ufl.edu "AI" career connections center news` in two fnwords151 reloads, bing_web returned it each time and keeps to site:. It drives a browser (17 s a call, so the hunt leaves it out), and this search is one a row on an old organisation signal
@@ -4243,7 +4258,8 @@ class Hunt:
         with self.tally_lock:
             for x in late: self.late_tally[x] = self.late_tally.get(x, 0) + 1
             for x in srcs:
-                if x not in late: self.source_tally.setdefault(x, [0, 0])[0 if x in errs else 1] += 1   # a late engine neither answered nor failed
+                if x in late or any(w in str(errs.get(x, "")) for w in self.NET_FAULTS): continue   # a late engine neither answered nor failed, and one the network couldn't reach (a name lookup that failed) didn't fail itself
+                self.source_tally.setdefault(x, [0, 0])[0 if x in errs else 1] += 1
             answered = any(t[1] for t in self.source_tally.values())
             dead = [x for x in self.sources if answered and self.source_tally.get(x, [0, 0])[1] == 0 and self.source_tally.get(x, [0, 0])[0] >= self.DEAD_AFTER]
             if dead:   # never all of them: a dead one needs another that answered, and that one has an answer
@@ -4567,7 +4583,7 @@ class Hunt:
             self.failed.add(("(people)", q)); return 0
         self.answered = True
         found, read, routes = 0, 0, {}
-        for h in hits:
+        for h in college_news_first(hits, self.pattern):
             if read >= max(10, 2 * self.read) or len(self.leads) >= self.target or time.monotonic() > self.deadline: break
             if skipped_host(h["url"], self.skip_hosts): continue  # no relevance floor: a news story quoting a head rarely repeats a quoted search's words in its title, and 0.2 left 11 of 16 such searches with 1 page read or none
             p, _ = self.read_page(h["url"], routes)

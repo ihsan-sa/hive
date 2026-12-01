@@ -49,7 +49,7 @@ html[data-look=a] .pj-mark[data-mark=needs]{width:7px;height:7px;border-radius:1
 html[data-look=a] .pj-mark[data-mark=working]{background:var(--good);box-shadow:none}
 html[data-look=a] .pj-yr .pj-wait-t{-webkit-line-clamp:1}
 html[data-look=a] .pj-mark[data-mark=msg]{width:6px;height:6px;background:var(--ink-3);box-shadow:none}
-html[data-look=a] .pj-yr-in a{font-size:12px;color:var(--ink-3);text-decoration:none}
+html[data-look=a] .pj-yr-in a{min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--ink-3);text-decoration:none}
 html[data-look=a] .pj-yr-in a:hover{color:var(--ink);text-decoration:underline}
 html[data-look=a] .pj-mark[data-mark=ended]{height:2px;border-radius:1px;background:var(--ended);box-shadow:none}
 html[data-look=a] .pj-made a{display:flex;align-items:center;gap:10px;min-height:34px;color:var(--ink);text-decoration:none;border-radius:var(--r-s)}
@@ -192,3 +192,31 @@ html[data-look=a] .trk-dot[data-state=stopped]{background:var(--ink-3);box-shado
 html[data-look=a] .trk-all-b{margin-top:var(--s1)}
 html[data-look=a] .pj-arc .pj-time{margin-left:var(--s2);white-space:nowrap}
 @media (max-width:700px){html[data-look=a] .trk{gap:var(--s1)}}
+/* A track's + (ROUTING.md step 3): a new chat filed under the track; at the end of its head row */
+html[data-look=a] .trk-hd:has(.trk-new){grid-template-columns:12px minmax(0,1fr) auto auto auto}
+html[data-look=a] .trk-new{display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--line);border-radius:var(--r-s,6px);background:none;color:var(--ink-2);font:inherit;font-size:17px;line-height:1;cursor:pointer}
+html[data-look=a] .trk-new:hover{background:var(--tint);color:var(--ink)}
+html[data-look=a] .trk-new:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:700px){
+  html[data-look=a] .trk-hd:has(.trk-new){grid-template-columns:12px minmax(0,1fr) auto auto}
+  html[data-look=a] .trk-new{grid-row:1;grid-column:4;width:44px;height:44px}
+}
+/* projects that change shape: the History list, the Merge and Split windows, a track's Move */
+html[data-look=a] .pj ul.pj-hist{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+html[data-look=a] .pj-hist li{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);align-items:baseline}
+html[data-look=a] .pj-hist-t{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+html[data-look=a] .pj-hist li[data-undone] .pj-hist-t{color:var(--ink-3)}
+html[data-look=a] :is(.pj-hist-u,.pj-hist-why){color:var(--ink-3)}
+html[data-look=a] .pj-merged{margin:0 0 var(--s3)}
+.pjm-list{display:grid;gap:var(--s1);max-height:40vh;overflow:auto;margin:0 0 var(--s3)}
+.pjm-list .field-l{margin:var(--s2) 0 0}
+.pjm-c{display:flex;gap:var(--s2);align-items:baseline;min-height:32px;cursor:pointer;overflow-wrap:anywhere}
+.pjm-c input{flex:none}
+.pjm-to{border:0;padding:0;margin:0 0 var(--s3);display:grid;gap:var(--s1)}
+.pjm-sub{margin-left:calc(var(--s2) + 16px)}
+.pjm-sub :is(input,select):disabled{opacity:.5}
+html[data-look=a] .trk-move{margin-top:var(--s2)}
+@media (max-width:600px){.pjm-c{min-height:44px;align-items:center}html[data-look=a] .pj-hist .pj-hist-b{min-height:44px}}
+/* The project's own + New chat (beside each track's +) */
+html[data-look=a] .pj-new{display:inline-flex;align-items:center;gap:4px}
+html[data-look=a] .pj-new .ic{width:14px;height:14px}

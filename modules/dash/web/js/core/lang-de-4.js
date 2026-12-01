@@ -11,6 +11,7 @@ export default {
   "Astra": "Astra",
   "Fable 5.2": "Fable 5.2",
   "Alt+Shift+S": "Alt+Shift+S",
+  "Ctrl+Alt+S": "Ctrl+Alt+S",
   "Hive": "Hive",
   "Hive": "Hive",
   "Claude": "Claude",

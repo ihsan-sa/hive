@@ -9,6 +9,7 @@ import { pinned, important } from "./threadmeta.js";
 import { button } from "./kit.js";
 import { FEEDBACK_KEY } from "./feedback.js";
 import { oneKeyOn } from "../core/onekey.js";
+import { foci, focusName } from "../core/foci.js";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 const MOD = MAC ? "⌘" : "Ctrl+";
@@ -30,10 +31,15 @@ function items() {
   const out = [], simple = simpleOn();
   for (const v of views) if (simple && !SIMPLE_NAV.main.includes(v.id)) continue; else if (v.label && v.id !== "agent" && v.id !== "deck" && v.tab !== false && (typeof v.tab !== "function" || v.tab())) out.push({ kind: "Page", name: typeof v.label === "function" ? v.label() : v.label, to: href(v.id) });
   if (!simple) for (const a of S.agents || []) out.push({ kind: "Agent", name: a, to: agentHref(a) });
+  // projects by their name now and the names they went by: an old one, renamed or merged away, still finds where its work is (thread 11301616812d)
+  const mv = (S.foci && S.foci.moves) || {};
+  for (const f of foci()) out.push({ kind: "Project", name: focusName(f), to: href("focus", f.id), alt: (mv.old_names || {})[f.id] || [] });
+  for (const [old, m] of Object.entries(mv.merged || {})) if (m.name && foci().some(f => f.id === m.to)) out.push({ kind: "Project", name: m.name, to: href("focus", m.to), was: focusName(m.to) });
   for (const d of S.threads.values()) if (!simple || pinned(d.name) || important(d.name) || (threadKinds(d) & (SHOW.you | SHOW.updates)) && d.posts.some(p => p.from === "person")) out.push({ kind: "Chat", name: threadTitle(d.name) || d.name, to: threadHref(d.name), last: d.last || 0 });
   return out;
 }
-const score = (it, q) => { const n = String(it.name).toLowerCase(); return !q ? 1 : n.startsWith(q) ? 3 : n.split(/[\s\-_/]+/).some(w => w.startsWith(q)) ? 2 : n.includes(q) ? 1 : 0; };
+const score1 = (name, q) => { const n = String(name).toLowerCase(); return !q ? 1 : n.startsWith(q) ? 3 : n.split(/[\s\-_/]+/).some(w => w.startsWith(q)) ? 2 : n.includes(q) ? 1 : 0; };
+const score = (it, q) => Math.max(score1(it.name, q), ...(q && it.alt ? it.alt.map(a => score1(a, q) && score1(a, q) - 0.5) : [0]));   // an old name ranks just under a current one
 
 export function openSwitcher() {
   const all = items(); let sel = 0, shown = [];
@@ -45,7 +51,7 @@ export function openSwitcher() {
     const q = box.value.trim().toLowerCase();
     shown = all.map(it => [it, score(it, q)]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || (b[0].last || 0) - (a[0].last || 0)).slice(0, 12).map(x => x[0]);
     sel = Math.min(sel, Math.max(0, shown.length - 1));
-    list.replaceChildren(...(shown.length ? shown.map((it, i) => h("button", { type: "button", id: `qs-o-${i}`, class: "qs-i", role: "option", "aria-selected": String(i === sel), onclick: () => go(it) }, h("b", null, it.name), h("span", null, it.kind)))
+    list.replaceChildren(...(shown.length ? shown.map((it, i) => h("button", { type: "button", id: `qs-o-${i}`, class: "qs-i", role: "option", "aria-selected": String(i === sel), onclick: () => go(it) }, h("b", null, it.name), h("span", null, it.was ? `Now in ${it.was}` : it.alt && it.alt.length && q && !score1(it.name, q) ? `Project, was ${it.alt.find(a => score1(a, q))}` : it.kind)))
       : [h("p", { class: "qs-none" }, "Nothing matches.")]));
     if (shown.length) box.setAttribute("aria-activedescendant", `qs-o-${sel}`); else box.removeAttribute("aria-activedescendant");
   };

@@ -70,4 +70,4 @@ export default [
 ];
 
 // Where each view sits in the app's bar: core/nav.js.
-export { APP_NAV, SIMPLE_NAV } from "../core/nav.js";
+export { APP_NAV, APP_NAV_A, RETIRED_A, SIMPLE_NAV } from "../core/nav.js";

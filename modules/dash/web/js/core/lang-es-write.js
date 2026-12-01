@@ -23,7 +23,6 @@ const W = {
   "No PDF matches.": "Ningún PDF coincide.",
   "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have.": "Aún no hay nada. Nuevo empieza un documento; Buscar abre un archivo Markdown o LaTeX que ya tienes.",
   "Couldn't refresh the documents, so this shows the list it read last. It keeps trying.": "No se pudieron actualizar los documentos, así que esto muestra la última lista leída. Sigue intentándolo.",
-  "Made": "Hecho para ti",
   "Outputs": "Resultados",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "Lo que escribes: Markdown y LaTeX con cada versión guardada, y los PDF de la biblioteca",
   "What the Hive keeps: its notes, projects and modules": "Lo que guarda la Hive: sus notas, proyectos y módulos",

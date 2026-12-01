@@ -83,14 +83,14 @@ const ring = pct => s("svg", { class: "top-ring", viewBox: "0 0 16 16", "aria-hi
   s("circle", { cx: 8, cy: 8, r: 6, fill: "none", stroke: pct <= 10 ? "var(--bad)" : pct <= 25 ? "var(--warn)" : "var(--data)", "stroke-width": 2.5, "stroke-linecap": "round",
     "stroke-dasharray": `${(Math.min(100, Math.max(0, pct)) * 0.377).toFixed(1)} 37.7`, transform: "rotate(-90 8 8)" }));
 /** A pill that opens a page: the whole pill is the link (a stretched anchor), so the pill keeps the bar's own look. */
-const goPill = (to, say, attrs, ...kids) => h("span", { ...attrs, class: "top-pill" }, ...kids, h("a", { class: "top-pill-go", href: href(to), "aria-label": say, title: attrs.title || say }));
+const goPill = (to, say, attrs, ...kids) => h("span", { ...attrs, class: "top-pill" }, ...kids, h("a", { class: "top-pill-go", href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), "aria-label": say, title: attrs.title || say }));
 /** Voice call with the Hive from any page: the same call as the composer's phone button, with nobody picked, so the Hive answers and can put you through. */
 const callBtn = () => phoneReady() && can("post") ? button("Call the Hive", () => { if (!inCall()) startCall({ to: null }); },
   { kind: "icon", size: "s", icon: "phone", cls: "top-call", title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something." }) : null;
 /** What's left on the accounts in use now, for the top bar's pill and look A's sidebar foot; null before usage is known. */
 export function usageLeft() {
   const all = logins(), tot = totalUse(all), act = activeUse(S.usage || { logins: all });
-  if (!act) return null;
+  if (!act || !act.parts.length) return null;   // in use but not read yet: no figure, not 100% (nightly, 11302003b04e)
   const left = Math.max(0, 100 - Math.round(act.pct)), left5 = act.five ? Math.max(0, 100 - Math.round(act.five.pct)) : null;
   const names = act.ls.map(l => l.name + (l.plan ? " " + l.plan : "")).join(", ");
   const ro = runOut(S.usage || { logins: all }), out = ro && ro.at != null ? ro.at : null;
@@ -155,7 +155,7 @@ function band(current) {
     : st.why === "paused" ? "Every Claude account is paused, so no new agents start. Running ones finish their turn."
     : (st.own ? "Agents have stopped starting on their own: every Claude account is past its usage line. Your own messages still start one, and running ones finish their turn." : "The Hive has stopped starting agents: every Claude account is past its usage line. Running ones finish their turn.") + (st.until ? ` Agents start again ${stamp(st.until)}.` : "");
   return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"), text,
-    (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
+    (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
 }
 
 // ---- tabs: on the developer route every view in registry order; in the app core/nav.js says where each one sits ----

@@ -28,13 +28,21 @@ html[data-look=a] .la-hive .btn.hv-primary:hover{background:var(--accent);filter
 html[data-look=a] .la-hive .hv-pause{display:flex;align-items:center;justify-content:flex-end;gap:12px;font-size:13px;color:var(--ink-3)}
 html[data-look=a] .la-hive .hv-pause>span{margin-right:auto}
 html[data-look=a] .la-hive .hv-agents{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+html[data-look=a] .la-hive .hv-groups{display:grid;gap:28px;margin-top:24px}
+html[data-look=a] .la-hive .hv-proj-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}
+html[data-look=a] .la-hive .hv-proj-h a{color:inherit;text-decoration:none}
+@media (max-width:640px){html[data-look=a] .la-hive .hv-proj-h a{display:inline-flex;align-items:center;min-height:44px}}   /* a 44 px target on a phone (app_a11y_pages at 390: it was 23) */
+html[data-look=a] .la-hive .hv-proj-h a:hover{text-decoration:underline}
+html[data-look=a] .la-hive .hv-n{white-space:nowrap;font-size:12px;font-weight:400;color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-track+.hv-track{margin-top:12px}
+html[data-look=a] .la-hive .hv-track-h{margin:0 0 2px;font-size:12px;font-weight:500;color:var(--ink-3);text-transform:none}
 html[data-look=a] .la-hive .hv-agent{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;column-gap:16px;align-items:center;min-height:64px;margin:0 -12px;padding:8px 12px;border-radius:12px;cursor:pointer}
 html[data-look=a] .la-hive .hv-agent:hover,html[data-look=a] .la-hive .hv-agent[data-open],html[data-look=a] .la-hive .hv-agent[data-state=asks]{background:var(--tint)}
 html[data-look=a] .la-hive .hv-mark{width:8px;height:8px;border-radius:50%;background:var(--good);justify-self:center}
 html[data-look=a] .la-hive .hv-mark[data-tone=quiet]{background:none;box-shadow:inset 0 0 0 1.5px var(--quiet)}
 html[data-look=a] .la-hive .hv-mark[data-tone=gone]{background:var(--bad)}
 html[data-look=a] .la-hive .hv-main{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
-html[data-look=a] .la-hive .hv-title{display:block;min-width:0;margin:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;font-size:15px;line-height:1.4;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-hive .hv-title{display:block;min-width:0;min-height:24px;margin:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;font-size:15px;line-height:1.4;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .la-hive .hv-lead{color:var(--ink-3)}
 html[data-look=a] .la-hive .hv-sub{font-size:12px;line-height:1.5;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .la-hive .hv-sub .now-model{font-size:inherit;color:inherit}
@@ -64,8 +72,8 @@ html[data-look=a] .la-hive .hv-tab tbody th{color:var(--ink)}
 html[data-look=a] .la-hive .hv-tab td{color:var(--ink-2)}
 html[data-look=a] .la-hive .hv-tab .num{text-align:right;font-variant-numeric:tabular-nums}
 html[data-look=a] .la-hive .hv-tab tbody tr+tr>*{box-shadow:inset 0 1px 0 var(--tint)}
-html[data-look=a] .la-hive .hv-tab a,html[data-look=a] .la-hive .hv-tree a{color:var(--ink);text-decoration:none}
-html[data-look=a] .la-hive .hv-tab a:hover,html[data-look=a] .la-hive .hv-tree a:hover{text-decoration:underline}
+html[data-look=a] .la-hive .hv-tab a{color:var(--ink);text-decoration:none}
+html[data-look=a] .la-hive .hv-tab a:hover{text-decoration:underline}
 html[data-look=a] .la-hive .hv-dot{display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--good);vertical-align:middle}
 html[data-look=a] .la-hive .hv-models{display:grid;gap:6px}
 html[data-look=a] .la-hive .hv-models li{display:grid;grid-template-columns:minmax(0,160px) minmax(0,1fr) 72px 40px;column-gap:12px;align-items:center;font-size:14px}
@@ -74,10 +82,6 @@ html[data-look=a] .la-hive .hv-mbar{height:6px;border-radius:3px;background:var(
 html[data-look=a] .la-hive .hv-mbar i{display:block;height:100%;border-radius:3px;background:var(--quiet)}
 html[data-look=a] .la-hive .hv-models .num{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-2)}
 html[data-look=a] .la-hive .hv-models .hv-mpc{color:var(--ink-3);font-size:12px}
-html[data-look=a] .la-hive .hv-tree{display:grid;gap:14px;font-size:14px;overflow-x:auto}
-html[data-look=a] .la-hive .hv-tree ul{margin:2px 0 0 7px;padding-left:16px;border-left:1.5px solid var(--tint)}
-html[data-look=a] .la-hive .hv-lnode{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;min-height:28px;line-height:28px}
-html[data-look=a] .la-hive .hv-lnode b{font-weight:600;color:var(--ink)}
 html[data-look=a] .la-hive .hv-lmeta{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere;min-width:0}
 
 /* the agent's card, floating on the right */
@@ -156,6 +160,9 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-main{grid-column:2;grid-row:1}
   html[data-look=a] .la-hive .hv-up{grid-column:3;grid-row:1;align-self:start}
   html[data-look=a] .la-hive .hv-acts{grid-column:2 / -1;grid-row:2}
+  /* its helpers under its own words, the buttons after them (a1831: the helper line sat under Stop, as if Stop's) */
+  html[data-look=a] .la-hive .hv-agent>.hv-kids{grid-row:2}
+  html[data-look=a] .la-hive .hv-agent:has(>.hv-kids)>.hv-acts{grid-row:3}
   html[data-look=a] .la-hive .hv-title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
   html[data-look=a] .la-hive .hv-sub{white-space:normal;overflow-wrap:anywhere}
   html[data-look=a] .la-hive .hv-card{z-index:60;inset:0;width:auto;border-radius:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -170,5 +177,118 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-every tr>:nth-child(2),html[data-look=a] .la-hive .hv-every tr>:nth-child(3),html[data-look=a] .la-hive .hv-every tr>:nth-child(5){display:none}
   html[data-look=a] .la-hive .hv-spans tr>:nth-child(3){display:none}
   html[data-look=a] .la-hive .hv-models li{grid-template-columns:minmax(0,110px) minmax(0,1fr) 64px 36px;column-gap:8px}
-  html[data-look=a] .la-hive .hv-tree ul{margin-left:4px;padding-left:12px}
+}
+/* an agent's helpers, under its line: one row each, with what it was asked */
+html[data-look=a] .la-hive .hv-agent>.hv-kids{grid-column:2/-1;min-width:0;cursor:default;--now-cols:minmax(0,1fr) max-content max-content max-content max-content 0}
+html[data-look=a] .la-hive .hv-agent>.hv-kids .sa-kids{margin-top:0;grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .la-hive .hv-agent>.hv-kids .sa-more{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* a1831: the Usage, Machine and History tabs carry the old pages' data (113015265e4d) */
+html[data-look=a] .la-hive .hv-answer{margin:0;font-size:17px;line-height:1.5;color:var(--ink);max-width:68ch}
+html[data-look=a] .la-hive .hv-answer[data-tone=warn],html[data-look=a] .la-hive .hv-answer[data-tone=bad]{font-weight:600}
+html[data-look=a] .la-hive .hv-uword{font-size:13px;color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .la-hive .hv-uword[data-tone=warn],html[data-look=a] .la-hive .hv-uword[data-tone=bad]{color:var(--ink);font-weight:600}
+html[data-look=a] .la-hive .hv-logins li[data-dim] .hv-login{color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-bar{position:relative}
+html[data-look=a] .la-hive .hv-bar u{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink-2)}
+html[data-look=a] .la-hive .hv-urow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+html[data-look=a] .la-hive .hv-urow .btn{min-height:28px}
+html[data-look=a] .la-hive .hv-sec.hv-stats{display:flex;align-items:center;gap:16px}
+html[data-look=a] .la-hive .hv-sec.hv-stats .hv-note{flex:1;font-size:14px;color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,240px) minmax(0,1fr) 72px}
+html[data-look=a] .la-hive .hv-spend .hv-mname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-hive .hv-jobs,html[data-look=a] .la-hive .hv-reqs,html[data-look=a] .la-hive .hv-owed{display:grid;grid-template-columns:minmax(0,1fr);margin:0;padding:0;list-style:none}
+html[data-look=a] .la-hive .hv-jobs li{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr) auto;column-gap:16px;align-items:baseline;min-height:32px;font-size:14px}
+html[data-look=a] .la-hive .hv-jobs .hv-by{text-align:left;font-size:14px;color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-cmd{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-hive .hv-jobs .hv-up{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-look=a] .la-hive .hv-bigjobs li{grid-template-columns:8px minmax(0,200px) minmax(0,1fr) 56px;column-gap:14px;align-items:center;min-height:34px;border-bottom:1px solid var(--line)}
+html[data-look=a] .la-hive .hv-bigjobs li:last-child{border-bottom:0}
+html[data-look=a] .la-hive .hv-bigjobs .hv-by{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+html[data-look=a] .la-hive .hv-bigjobs .hv-cmd{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-bigjobs .hv-up{text-align:right}
+html[data-look=a] .la-hive .hv-bigjobs [data-mark=waiting] .hv-by,html[data-look=a] .la-hive .hv-bigjobs [data-mark=waiting] .hv-cmd{color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-bigjobs [data-mark=running] .hv-umark{background:var(--good);box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 45%,transparent);animation:hv-breathe 2s ease-out infinite}
+html[data-look=a] .la-hive .hv-bigjobs li.hv-jgh{display:flex;gap:8px;align-items:baseline;min-height:0;padding:14px 0 4px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-bigjobs li.hv-jgh:first-child{padding-top:2px}
+html[data-look=a] .la-hive .hv-bigjobs .hv-jn{font-weight:400;font-variant-numeric:tabular-nums}
+@keyframes hv-breathe{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 45%,transparent)}70%,100%{box-shadow:0 0 0 6px transparent}}
+@media (prefers-reduced-motion:reduce){html[data-look=a] .la-hive .hv-bigjobs [data-mark=running] .hv-umark{animation:none}}
+html[data-look=a] .la-hive .hv-reqs li{display:grid;grid-template-columns:72px minmax(0,150px) minmax(0,1fr);column-gap:16px;align-items:baseline;min-height:32px;font-size:14px}
+html[data-look=a] .la-hive .hv-reqs li:has(> .hv-by){grid-template-columns:56px minmax(0,110px) minmax(0,1fr)}
+html[data-look=a] .la-hive .hv-reqs time{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-look=a] .la-hive .hv-reqs .hv-by{text-align:left}
+html[data-look=a] .la-hive .hv-reqs .hv-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-reqs .hv-line a{color:var(--ink);text-decoration:none}
+html[data-look=a] .la-hive .hv-reqs .hv-line a.hv-talk{color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-owed li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;min-height:32px;font-size:14px}
+html[data-look=a] .la-hive .hv-owed .hv-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-hive .hv-askt{color:var(--ink)}
+html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6px}
+@media (max-width:700px){
+  html[data-look=a] .la-hive .hv-answer{font-size:16px}
+  html[data-look=a] .la-hive .hv-sec.hv-stats{flex-direction:column;align-items:stretch}
+  html[data-look=a] .la-hive .hv-sec.hv-stats .hv-morebtn{align-self:flex-start}
+  html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,130px) minmax(0,1fr) 64px;column-gap:8px}
+  html[data-look=a] .la-hive .hv-jobs li{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:6px 0}
+  html[data-look=a] .la-hive .hv-jobs .hv-cmd{grid-column:1/-1;grid-row:2;font-size:13px;color:var(--ink-2)}
+  html[data-look=a] .la-hive .hv-bigjobs li{grid-template-columns:8px minmax(0,1fr) 44px;column-gap:10px}
+  html[data-look=a] .la-hive .hv-bigjobs .hv-cmd{grid-column:2/-1;font-size:12px;color:var(--ink-3)}
+  html[data-look=a] .la-hive .hv-reqs li,html[data-look=a] .la-hive .hv-reqs li:has(> .hv-by){grid-template-columns:56px minmax(0,1fr);row-gap:2px;padding:6px 0}
+  html[data-look=a] .la-hive .hv-reqs .hv-line{grid-column:2;white-space:normal}
+  html[data-look=a] .la-hive .hv-owed li{grid-template-columns:minmax(0,1fr);row-gap:2px;padding:6px 0}
+  html[data-look=a] .la-hive .hv-owed .hv-line{white-space:normal}
+}
+html[data-look=a] .la-hive:not([data-tab=working]) .hv-body{position:relative}   /* a1831: holds the tab's hidden h2 (.vh is absolute) */
+@media (max-width:600px){html[data-look=a] .la-hive:not([data-tab=working]) :is(a.hv-more,a.hv-by){display:inline-flex;align-items:center;min-height:24px}}   /* a1831: 24 px tap targets at phone width */
+/* a1831: the Agents tab and its three pages drawn inside it (Lineage, Timeline, All agents; person, 1130162004e1) */
+html[data-look=a] .la-hive[data-tab=agents] .hv-col{max-width:1280px;gap:20px}
+html[data-look=a] .la-hive .hv-subs{display:flex;gap:20px}
+html[data-look=a] .la-hive .hv-subs a{display:inline-flex;align-items:center;min-height:30px;font-size:13px;color:var(--ink-3);text-decoration:none}
+html[data-look=a] .la-hive .hv-subs a:hover{color:var(--ink)}
+html[data-look=a] .la-hive .hv-subs a[aria-current=page]{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
+html[data-look=a] .la-hive .hv-embed{margin-top:-8px;min-width:0}
+html[data-look=a] .la-hive .hv-embed > :is(.cvp,.map){border:1px solid var(--line);border-radius:10px;overflow:clip}   /* clip, not hidden: the map's side pane stays sticky on a phone */
+html[data-look=a] .la-hive .hv-embed > .cvp{height:max(480px,calc(100dvh - 230px))}
+html[data-look=a] .la-hive .hv-embed > .page{width:auto;max-width:none;margin:0;padding:0}
+html[data-look=a] .la-hive .hv-embed :is(.cvp-nav,.subnav){display:none}
+html[data-look=a] .la-hive .hv-embed .ph :is(.ph-t,.subnav){display:none}
+html[data-look=a] .la-hive .hv-embed .ph{padding:0;margin:0 0 12px;border:0}
+/* a1831: an agent's helpers as one short line, opening to small one-line rows (person, 113017015603); "Also running" under Working (11301706e536) */
+html[data-look=a] .sa-fold{display:grid;gap:2px;min-width:0;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa-fhead{display:inline-flex;align-items:center;gap:var(--s1);justify-self:start;max-width:100%;min-height:24px;padding:0 var(--s1) 0 0;border:0;background:none;font:inherit;color:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] button.sa-fhead{cursor:pointer}
+html[data-look=a] button.sa-fhead:hover{color:var(--ink)}
+html[data-look=a] .sa-fhead svg{flex:none;width:12px;height:12px;transition:transform .15s}
+html[data-look=a] .sa-fold[data-open] .sa-fhead svg{transform:rotate(180deg)}
+html[data-look=a] .sa-farr{flex:none;color:var(--ink-4,var(--ink-3))}
+html[data-look=a] .sa-frows{list-style:none;margin:0;padding:0 0 0 var(--s4);display:grid;grid-template-columns:max-content minmax(0,1fr) max-content max-content;column-gap:var(--s3)}
+html[data-look=a] .sa-frow{display:contents}
+html[data-look=a] .sa-frow>*{min-width:0;line-height:24px;white-space:nowrap}
+html[data-look=a] .sa-fst{color:var(--ink-3)}
+html[data-look=a] .sa-frow[data-s=running]>.sa-fst{color:var(--ok,var(--ink-2));font-weight:var(--w-med)}
+html[data-look=a] .sa-ftask{display:flex;gap:var(--s1);overflow:hidden}
+html[data-look=a] .sa-ftask .sa-desc{color:var(--ink-2)}
+html[data-look=a] .sa-fage,html[data-look=a] .sa-fusd{font-variant-numeric:tabular-nums;text-align:right;color:var(--ink-3)}
+html[data-look=a] .sa-fmore{margin:0;padding-left:var(--s4);line-height:24px}
+html[data-look=a] .ag .tb>.tr.sa-foldrow,html[data-look=a] .ag .tb>.tr.sa-foldrow>:first-child{background:none;box-shadow:none;min-height:0}
+html[data-look=a] .ag .tb>.tr.sa-foldrow{padding:0 8px 6px 34px}
+html[data-look=a] .ag .tb>.tr:has(+.sa-foldrow){border-bottom:0;padding-bottom:2px}   /* the line belongs to the agent above it */
+html[data-look=a] .ag .tb>.tr.sa-foldrow>[role=cell]{grid-column:1/-1;overflow:visible}
+html[data-look=a] .ag .tb>.tr.sa-foldrow>:first-child::before,html[data-look=a] .ag .tb>.tr.sa-foldrow>:first-child::after{display:none}
+html[data-look=a] .la-hive .hv-agent>.hv-kids>.sa-fold{margin-top:-2px}
+html[data-look=a] .sa-also{margin-top:var(--s5)}
+html[data-look=a] .sa-also-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}
+html[data-look=a] .sa-also-n{font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
+html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
+@media (max-width:640px){html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;padding-left:var(--s2)}html[data-look=a] .sa-frow>.sa-fst,html[data-look=a] .sa-frow>.sa-fusd{display:none}html[data-look=a] .sa-frow[data-s=running]>.sa-ftask::before{content:"● ";color:var(--ok,var(--ink-2))}}
+/* a1831: the five tab names fit a phone; on a narrower one the row scrolls on its own, not the page */
+@media (max-width:480px){
+  html[data-look=a] .la-hive .hv-head nav{gap:12px;justify-content:space-between;overflow-x:auto;scrollbar-width:none}
+  html[data-look=a] .la-hive .hv-head nav a{flex:none}
+}
+/* a1831: Lineage on a phone runs edge to edge, so its cards are wide enough to tell the agents apart (a0f4b, 1130192084d5) */
+@media (max-width:480px){
+  html[data-look=a] .la-hive .hv-embed>.map{margin:0 -16px;border-width:1px 0;border-radius:0}
+  html[data-look=a] .la-hive .hv-embed>.map .map-chart{padding:var(--s3) 0}
 }

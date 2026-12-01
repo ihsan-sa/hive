@@ -16,6 +16,7 @@ import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
 import { icon } from "./icons.js";
 import { when } from "./when.js";
+import { outFor, outButtons } from "./outyes.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
 const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null };
@@ -68,7 +69,7 @@ export function closeQuick() {
 }
 /** Put w off (the person, 1108133400fb, 110813526b10): "later" moves it off the home and its count into Later on its focus page and on
  *  Waits on you; "moot" (Not needed) drops it; "back" brings it back. Shown at once here, kept by focus.py (the "later" action), so agents see it too. */
-export function setLater(w, what) {
+export function setLater(w, what, extra) {
   const key = laterKey(w), F = S.foci || (S.foci = { foci: [], tags: {} });
   const rest = (F.later || []).filter(e => e.key !== key);
   const fid = w.focus || (F.tags || {})[w.th] || null;
@@ -77,7 +78,7 @@ export function setLater(w, what) {
   S.foci = { ...F, later: what === "back" ? rest : [{ key, what, th: w.th, focus: fid, text: w.text || "", t: w.t || null, from: "person", at: Date.now() / 1e3 }, ...rest] };
   if (Q.w && keyOf(Q.w) === keyOf(w) && what !== "back") closeQuick();
   emit({ foci: true });
-  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null } }).then(() => loadFoci(true), () => loadFoci(true));
+  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(extra || {}) } }).then(r => { loadFoci(true); return r; }, e => { loadFoci(true); throw e; });
 }
 /** The two quiet buttons beside Answer. Each has an icon and its name as aria-label: the home's waiting rows show the icon alone (css §1), the panel shows both. */
 const laterBtn = (label, ic, cls, title, fn) => { const b = button(label, e => { if (e) e.stopPropagation(); fn(); }, { size: "s", kind: "quiet", cls, title, icon: ic }); b.setAttribute("aria-label", tr(label)); return b; };
@@ -117,6 +118,10 @@ export const yesNo = w => needKind(w) === "yn";
 const WORD = { true: "Approved", false: "Denied", done: "Done" };
 /** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
  *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
+/** A row's words and its post's, where an email it points at is named (ui/outyes.js). */
+const rowText = w => { const p = w.post && S.byId[w.post]; return [w.text, p && p.text].filter(Boolean).join("\n"); };
+/** A waiting row's actions. When the row points at an email waiting on the person (ui/outyes.js), its Yes and No come first, in place of
+ *  Approve and Deny: they take the email card's own path. */
 export function decideBar(w, open) {
   if (!open) return null;
   if (boxOrigin()) return signedBar(w);
@@ -126,8 +131,9 @@ export function decideBar(w, open) {
     h("span", null, d.state === "failed" ? `Couldn't send ${WORD[d.yes]}${d.err ? ": " + d.err : ""}` : `${WORD[d.yes]} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const lat = laterButtons(w), kind = needKind(w);
+  const lat = laterButtons(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w);
   return h("span", { class: "dec", "data-kind": kind },
+    out.length ? outButtons(out) : null,
     kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
     kind === "yn" ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
       button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
@@ -137,19 +143,36 @@ export function decideBar(w, open) {
 /** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the
  *  question, and the box's own Yes (held 0.6 s: a signed approve: of that post) and No answer it (the person, 11291600: "chat and premade yes no
  *  boxes that send signed yes no"). A row with no post of its own (a summary line) opens its conversation with the cursor in the box. */
-function boxReply(w) {
+function boxReply(w, opener) {
+  const g = target(w);
+  if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
   const p = w.post && S.byId[w.post];
   if (p && isAgent(p.from)) return replyTo(p);
   if (w.th) { go("comms", w.th); focusComposer(); }
 }
+/** Done with root's signed box on (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a one
+ *  line -- and then dismiss the card ... ideally dont make it bring up a whole separate page"). The page can't sign, so the card goes at once and
+ *  the dash posts the line itself, as "dash", saying it was a button press (dash.py focus_do, later.done): to the agent that asked, when one did. */
+function doneNote(w) {
+  const g = target(w), p = g.reply;
+  DONE_ERR.delete(keyOf(w));
+  const fail = e => { DONE_ERR.set(keyOf(w), String((e && (e.message || e)) || "no answer")); setLater(w, "back").catch(() => {}); };
+  return setLater(w, "moot", { done: true, done_th: g.th, reply: p ? p.id : null, to: p ? p.from : null })
+    .then(r => { if (r && r.err) fail(r.err); }, fail);
+}
+/** A Done whose line couldn't post: the card comes back with this error and Retry (aabe2, 113017565b68: not a silent catch). */
+const DONE_ERR = new Map();   // keyOf(w) -> error text
 function signedBar(w) {
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const p = w.post && S.byId[w.post], kind = needKind(w), yn = kind === "yn" && p && isAgent(p.from) && boxTakes(p.th), hold = "Opens the reply in your signed box: hold Yes there to approve";
+  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && p && isAgent(p.from) && boxTakes(p.th), hold = "Opens the reply in your signed box: hold Yes there to approve";
+  const derr = DONE_ERR.get(keyOf(w));
   return h("span", { class: "dec", "data-signed": "", "data-kind": kind },
-    kind === "todo" ? button("Done", stop(() => boxReply(w)), { size: "s", cls: "dec-done", icon: "check", title: "Opens the reply in your signed box: say it's done there" }) : null,
-    yn ? [button("Approve", stop(() => boxReply(w)), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
-      button("Deny", stop(() => boxReply(w)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
-    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop(() => boxReply(w)) }, icon("chat"), h("span", null, "Comment")),
+    derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, `Couldn't post Done: ${derr}`)) : null,
+    out.length ? outButtons(out) : null,
+    kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { size: "s", cls: "dec-done", icon: "check", title: "Done: puts a one-line \u201cdone\u201d in the conversation and clears the card" }) : null,
+    yn ? [button("Approve", stop(e => boxReply(w, e && e.currentTarget)), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
+      button("Deny", stop(e => boxReply(w, e && e.currentTarget)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
+    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop(e => boxReply(w, e && e.currentTarget)) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, laterButtons(w)));
 }
 /** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */
@@ -160,10 +183,14 @@ export function decided(w) {
   return { yes: d.yes, state, err: d.it.err || "", retry: () => { actions.retry(d.it); emit({ foci: true }); } };
 }
 
+/** The last conversation a line names as #id that this page knows, or null. */
+const ownThread = t => { let th = null; for (const m of String(t || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)) { const id = m[1].replace(/[.-]+$/, ""); if (S.threads && S.threads.has(id)) th = id; } return th; };
 /** Where it is answered and how: {th, reply, to, quote, focus}. */
 function target(w) {
   const f = w.focus ? focusById(w.focus) : null;
-  if (w.src === "summary") return { th: w.th, reply: null, to: f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f };
+  // a summary line answers in the conversation it names ("… (#113014246535)." or ", in #th"), the item's own chat; with none, in the focus's
+  if (w.src === "summary") { const own = ownThread(w.text);
+    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f }; }
   const p = w.post && S.byId[w.post];
   return { th: w.th, reply: p && isAgent(p.from) ? p : null, to: null, quote: null, focus: f, post: p || null };
 }

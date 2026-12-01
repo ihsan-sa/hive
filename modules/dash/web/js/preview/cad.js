@@ -18,6 +18,8 @@ const rank = id => id === "Edge.Cuts" ? 90 : id === "F.Cu" ? 50 : id === "B.Cu" 
   : id.startsWith("B.") ? { "B.Fab": 1, "B.CrtYd": 2, "B.SilkS": 3, "B.Mask": 4, "B.Paste": 5 }[id] ?? 6
   : id.startsWith("F.") ? { "F.Mask": 55, "F.Paste": 56, "F.SilkS": 60, "F.CrtYd": 62, "F.Fab": 63 }[id] ?? 64 : 70;
 const BOARD_BG = "#001023", PAPER = "#F5F4EF", HI = "#FFFFFF", MARK = "#FFB000";
+const light = (hex, k = .45) => "#" + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 255 * k).toString(16).padStart(2, "0")).join("");
+const SCH_NET = "#0A84FF", SCH_HALO = "#9CD0FF";
 const CAP_Z = 400;   // px per mm at the closest zoom
 const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
 const thread = it => it.thread || (/^#comms\/([^/?]+)/.exec(location.hash) || [])[1] && decodeURIComponent(/^#comms\/([^/?]+)/.exec(location.hash)[1]);
@@ -37,9 +39,9 @@ export function cadView(it, { signal } = {}) {
   const status = h("p", { class: "cad-load meta" }, "Opening ", it.name, " in KiCad…");
   body.append(status);
 
-  const TABS = [["board", "Board"], ["sch", "Schematic"], ["bom", "BOM"], ["checks", "Checks"]];
+  const TABS = [["board", "Board"], ["3d", "3D"], ["sch", "Schematic"], ["bom", "BOM"], ["checks", "Checks"]];
   function drawTabs() {
-    tabs.replaceChildren(...TABS.filter(([k]) => k === "bom" || k === "checks" || (k === "board" ? st.pcbPath : st.schPath)).map(([k, label]) => {
+    tabs.replaceChildren(...TABS.filter(([k]) => k === "bom" || k === "checks" || (k === "board" || k === "3d" ? st.pcbPath : st.schPath)).map(([k, label]) => {
       const b = h("button", { type: "button", role: "tab", class: "cad-tab", "aria-selected": String(st.tab === k), "data-k": k }, label);
       b.addEventListener("click", () => show(k)); return b;
     }));
@@ -65,6 +67,7 @@ export function cadView(it, { signal } = {}) {
     sch: async () => schPane(await loadSch(), st, { it, path: st.schPath, root, go: show }),
     bom: async () => bomPane(st, { loadPcb, loadSch, go: show }),
     checks: async () => checksPane(st, { signal, go: show }),
+    "3d": async () => board3dPane(st, { signal, go: show }),
   };
   // Open the first tab; once its index is in, the other file (board or schematic) is known.
   (async () => {
@@ -132,12 +135,15 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
   c.fly = (x, y, span = 12) => {   // center (x, y) with about span mm across
     const z = clampZ(Math.min(c.W, c.H) / Math.max(span, 1)); c.z = z; c.tx = c.W / 2 - (x - bx) * z; c.ty = c.H / 2 - (y - by) * z; commit();
   };
-  c.flyBox = b => { const z = clampZ(Math.min(c.W / (b[2] - b[0] || 1), c.H / (b[3] - b[1] || 1)) * .6); c.z = z; c.tx = c.W / 2 - ((b[0] + b[2]) / 2 - bx) * z; c.ty = c.H / 2 - ((b[1] + b[3]) / 2 - by) * z; commit(); };
+  // Fit a box into the part of the view the open card leaves free (on wide views the card sits over the right edge).
+  let pending = null;   // a box asked for before the view had a size: shown instead of the first fit
+  c.flyBox = b => { if (!c.W) { pending = b; return; } const cd = view.querySelector(".cad-card:not([hidden])"), r = cd && c.W > 640 ? cd.offsetWidth + 16 : 0, W = c.W - r;
+    const z = clampZ(Math.min(W / (b[2] - b[0] || 1), c.H / (b[3] - b[1] || 1)) * .7); c.z = z; c.tx = W / 2 - ((b[0] + b[2]) / 2 - bx) * z; c.ty = c.H / 2 - ((b[1] + b[3]) / 2 - by) * z; commit(); };
   let fitted = false;
   new ResizeObserver(() => {
     const r = view.getBoundingClientRect(); if (!r.width || !r.height) return;
     const was = c.W; c.W = r.width; c.H = r.height;
-    if (!fitted) { fitted = true; c.fit(); } else { if (was) { c.tx += (c.W - was) / 2; } c.fz = Math.min(c.W / bw, c.H / bh) * .94; commit(); }
+    if (!fitted) { fitted = true; if (pending) { c.flyBox(pending); pending = null; } else c.fit(); } else { if (was) { c.tx += (c.W - was) / 2; } c.fz = Math.min(c.W / bw, c.H / bh) * .94; commit(); }
   }).observe(view);
 
   // Wheel and trackpad: zoom about the pointer; a trackpad's two-finger scroll pans.
@@ -260,47 +266,90 @@ function boardPane(P, st, { it, path, root, go }) {
     return best;
   }
   // overlay groups, bottom to top
-  const gHoles = s("g", { class: "cad-holes" }), gNet = s("g", { class: "cad-net" }), gSel = s("g", { class: "cad-sel" }), gMark = s("g", { class: "cad-mark" }), gBox = s("g", { class: "cad-box" });
+  const gHoles = s("g", { class: "cad-holes" }), gNet = s("g", { class: "cad-net" }), gHov = s("g", { class: "cad-hov" }), gSel = s("g", { class: "cad-sel" }), gMark = s("g", { class: "cad-mark" }), gBox = s("g", { class: "cad-box" });
   for (const f of P.fps) for (const p of f.pads) if (p[8] > 0) gHoles.append(s("circle", { cx: p[1], cy: p[2], r: p[8] / 2 }));
   for (const v of P.vias) gHoles.append(s("circle", { cx: v[0], cy: v[1], r: v[3] / 2 }));
   gHoles.setAttribute("fill", BOARD_BG);
   const sel = { fp: -1, net: 0, box: null };
   const card = h("div", { class: "cad-card", hidden: true });
   const markBar = h("div", { class: "cad-markbar", hidden: true });
+  let N = null;   // comments (notes2d)
   const c = canvas(P.box, {
     bg: BOARD_BG, layers,
-    onClick: (pt, e) => { const r = hit(pt, c); if (!r) return clear(); if (r.fp != null) pick(r.fp, r.pad); else netOn(r.net, true); },
+    onClick: (pt, e) => { if (N && N.click(pt)) return; const r = hit(pt, c); hover(null); if (!r) return clear(); if (r.fp != null) pick(r.fp, r.pad); else netOn(r.net, true); },
     onHover: (pt) => {
-      if (!pt) { c.hud.textContent = ""; return; }
-      const r = hit(pt, c); c.el.style.cursor = r ? "pointer" : "";
+      if (!pt) { c.hud.textContent = ""; hover(null); return; }
+      const r = hit(pt, c); c.el.style.cursor = r ? "pointer" : ""; hover(r);
       c.hud.textContent = !r ? "" : r.fp != null ? [P.fps[r.fp].ref, P.fps[r.fp].val, r.pad != null ? tr(`pad ${P.fps[r.fp].pads[r.pad][0]}`) + (P.nets[r.net] ? " · " + P.nets[r.net] : "") : ""].filter(Boolean).join(" · ") : (P.nets[r.net] || tr("no net"));
     },
     onBox: b => region(b),
-    onRedraw: () => {},
+    onRedraw: () => { for (const l of halos) l.setAttribute("stroke-width", +l.dataset.w + c.px(2.5)); N && N.redraw(); },
   });
-  c.ov.append(gHoles, gNet, gSel, gMark, gBox);
+  c.ov.append(gHoles, gNet, gHov, gSel, gMark, gBox);
   c.el.append(markBar, card);
+  N = notes2d({ st, view: "board", go,
+    targetAt: pt => { const r = hit(pt, c); return r && r.fp != null ? P.fps[r.fp].ref : ""; },
+    onOpen: n => { const i = n.target ? P.fps.findIndex(f => f.ref === n.target) : -1; if (i >= 0) pick(i); c.fly(n.at[0], n.at[1], 12); } });
+  N.attach(c);
 
-  // A net through the board: its tracks, vias and pads in white over the dimmed board.
-  function drawNet(g, net, color) {
-    g.replaceChildren(); if (!net) return;
-    const grp = s("g", { stroke: color, fill: color, "stroke-linecap": "round", opacity: ".85" });
-    for (const t of P.tracks) if (t[6] === net && cuVis(t[5])) grp.append(s("line", { x1: t[0], y1: t[1], x2: t[2], y2: t[3], "stroke-width": t[4] }));
-    for (const v of P.vias) if (v[4] === net) grp.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, stroke: "none" }));
-    for (const f of P.fps) for (const p of f.pads) if (p[7] === net) grp.append(padShape(p, { stroke: "none" }));
-    for (const z of P.zones) if (z.net === net) for (const [l, pts] of z.fill || []) if (cuVis(l)) grp.prepend(s("polygon", { points: pts.map(p => p.join(",")).join(" "), "fill-opacity": ".35", stroke: "none" }));
-    g.append(grp);
+  // A net through the board, over the dimmed board: tracks and pads in a bright tint of their own layer's colour with a white
+  // edge, so F.Cu and B.Cu still tell apart; its planes filled faintly and outlined; vias white. MARK draws it all in amber.
+  const halos = [];
+  const tint = (l, color) => color !== HI ? color : light(COL[lname[l]] || "#9AA");
+  function drawNet(g, net, color, { faint = false } = {}) {
+    if (!faint) { g.replaceChildren(); for (let i = halos.length - 1; i >= 0; i--) if (!halos[i].isConnected || halos[i].closest("g.cad-net,g.cad-mark") === g) halos.splice(i, 1); }
+    if (!net) return;
+    const edge = color === HI ? "#FFFFFF" : color, grp = s("g", { "stroke-linecap": "round", opacity: faint ? ".55" : "1" });
+    const planes = s("g"), under = s("g", { stroke: edge, "stroke-opacity": ".9" }), over = s("g"), holes = s("g", { fill: BOARD_BG });
+    for (const z of P.zones) if (z.net === net) for (const [l, pts] of z.fill || []) if (cuVis(l)) planes.append(s("polygon", { points: pts.map(p => p.join(",")).join(" "), fill: tint(l, color), "fill-opacity": faint ? ".12" : ".28", stroke: tint(l, color), "stroke-width": faint ? 1 : 1.5, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }));
+    for (const t of P.tracks) if (t[6] === net && cuVis(t[5])) {
+      if (!faint) { const hl = s("line", { x1: t[0], y1: t[1], x2: t[2], y2: t[3], "stroke-width": t[4] + c.px(2.5), "data-w": t[4] }); under.append(hl); halos.push(hl); }
+      over.append(s("line", { x1: t[0], y1: t[1], x2: t[2], y2: t[3], "stroke-width": t[4], stroke: tint(t[5], color) }));
+    }
+    for (const f of P.fps) for (const p of f.pads) if (p[7] === net) {
+      over.append(padShape(p, { fill: p[8] > 0 ? edge : tint((p[9] || [0])[0], color), stroke: edge, "stroke-width": faint ? .5 : 1, "vector-effect": "non-scaling-stroke" }));
+      if (p[8] > 0) holes.append(s("circle", { cx: p[1], cy: p[2], r: p[8] / 2 }));
+    }
+    for (const v of P.vias) if (v[4] === net) { over.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, fill: edge })); holes.append(s("circle", { cx: v[0], cy: v[1], r: v[3] / 2 })); }
+    grp.append(planes, under, over, holes); g.append(grp);
+  }
+  // The box around everything on a net, for "Zoom to net".
+  function netBox(net) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity], add = (x, y, r = 0) => { b[0] = Math.min(b[0], x - r); b[1] = Math.min(b[1], y - r); b[2] = Math.max(b[2], x + r); b[3] = Math.max(b[3], y + r); };
+    for (const t of P.tracks) if (t[6] === net) { add(t[0], t[1], t[4]); add(t[2], t[3], t[4]); }
+    for (const v of P.vias) if (v[4] === net) add(v[0], v[1], v[2]);
+    for (const f of P.fps) for (const p of f.pads) if (p[7] === net) add(p[1], p[2], Math.max(p[3], p[4]));
+    for (const z of P.zones) if (z.net === net) for (const [, pts] of z.fill || []) for (const [x, y] of pts) add(x, y);
+    return b[0] < Infinity ? b : null;
+  }
+  // Hover: a thin white outline of what a click would pick (a part's box, a pad, a track, a via or a plane's pour).
+  let hovKey = "";
+  function hover(r) {
+    const k = !r ? "" : JSON.stringify([r.fp, r.pad, r.track, r.via, r.net, r.layer]);
+    if (k === hovKey) return; hovKey = k; gHov.replaceChildren(); if (!r) return;
+    const a = { fill: "none", stroke: "#FFFFFF", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke", "stroke-opacity": ".9" };
+    if (r.fp != null) { const f = P.fps[r.fp]; if (r.pad != null) gHov.append(padShape(f.pads[r.pad], a)); if (sel.fp !== r.fp) gHov.append(s("rect", { x: f.box[0], y: f.box[1], width: f.box[2] - f.box[0], height: f.box[3] - f.box[1], ...a, "stroke-dasharray": "4 3", "stroke-opacity": ".7" })); }
+    else if (r.track != null) { const t = P.tracks[r.track]; gHov.append(s("line", { x1: t[0], y1: t[1], x2: t[2], y2: t[3], stroke: "#FFFFFF", "stroke-opacity": ".55", "stroke-width": t[4] + c.px(3), "stroke-linecap": "round" })); }
+    else if (r.via != null) { const v = P.vias[r.via]; gHov.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, ...a })); }
+    else if (r.layer != null) { for (const z of P.zones) if (z.net === r.net) for (const [l, pts] of z.fill || []) if (l === r.layer) gHov.append(s("polygon", { points: pts.map(p => p.join(",")).join(" "), ...a, "stroke-dasharray": "6 4" })); }
   }
   function netOn(net, withCard) {
-    sel.net = net || 0; sel.fp = -1; gSel.replaceChildren(); drawNet(gNet, sel.net, HI);
+    hover(null); sel.net = net || 0; sel.fp = -1; gSel.replaceChildren(); drawNet(gNet, sel.net, HI);
     root.toggleAttribute("data-net", !!sel.net); flag();
     if (withCard && sel.net) netCard(sel.net); else if (!sel.net) card.hidden = true;
   }
   function pick(i, pad) {
     const f = P.fps[i]; sel.fp = i; sel.net = pad != null ? f.pads[pad][7] : 0;
-    drawNet(gNet, sel.net, HI); root.toggleAttribute("data-net", !!sel.net);
-    gSel.replaceChildren(s("rect", { x: f.box[0], y: f.box[1], width: f.box[2] - f.box[0], height: f.box[3] - f.box[1], class: "cad-selbox", "vector-effect": "non-scaling-stroke" }));
+    partNets(f); root.setAttribute("data-net", "");
+    gSel.replaceChildren(s("rect", { x: f.box[0], y: f.box[1], width: f.box[2] - f.box[0], height: f.box[3] - f.box[1], class: "cad-selbox", "vector-effect": "non-scaling-stroke" }),
+      ...f.pads.map(p => padShape(p, { class: "cad-selpad", "vector-effect": "non-scaling-stroke", "data-on": p === f.pads[pad] ? "" : null })));
     partCard(f, pad); flag();
+  }
+  // A part's nets: each faintly (planes left out: they'd cover the board), the chosen one bright.
+  function partNets(f) {
+    drawNet(gNet, 0, HI);
+    for (const n of new Set(f.pads.map(p => p[7]).filter(Boolean))) if (n !== sel.net && !P.zones.some(z => z.net === n)) drawNet(gNet, n, HI, { faint: true });
+    if (sel.net) { const g2 = s("g"); gNet.append(g2); drawNet(g2, sel.net, HI); }
   }
   function clear() { sel.fp = -1; sel.net = 0; sel.box = null; gSel.replaceChildren(); gNet.replaceChildren(); gBox.replaceChildren(); card.hidden = true; root.removeAttribute("data-net"); flag(); }
   const flag = () => root.toggleAttribute("data-sel", sel.fp >= 0 || !!sel.net || !!sel.box || !markBar.hidden);
@@ -310,22 +359,26 @@ function boardPane(P, st, { it, path, root, go }) {
     const ds = f.props.Datasheet && /^https?:\/\//.test(f.props.Datasheet) ? f.props.Datasheet : null;
     const netList = h("ul", { class: "cad-nets" }, [...nets].slice(0, 24).map(([n, pins]) => {
       const b = h("button", { type: "button", class: "cad-link", "aria-pressed": String(P.nets[sel.net] === n) }, n);
-      b.addEventListener("click", () => { const id = P.nets.indexOf(n); sel.net = id; drawNet(gNet, id, HI); root.setAttribute("data-net", ""); flag(); netList.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
+      b.addEventListener("click", () => { const id = P.nets.indexOf(n); sel.net = id; partNets(f); root.setAttribute("data-net", ""); flag(); netList.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
       return h("li", null, b, h("span", { class: "meta" }, " ", pins.length > 4 ? pins.length + " pads" : "pad " + pins.join(", ")));
     }), nets.size > 24 ? h("li", { class: "meta" }, `and ${nets.size - 24} more`) : null);
     fillCard(h("h3", null, f.ref, " ", h("span", { class: "cad-val" }, f.val)),
       h("dl", null, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])),
       ds ? h("a", { class: "cad-link", href: ds, target: "_blank", rel: "noopener noreferrer" }, "Datasheet") : null,
       nets.size ? [h("h4", null, "Nets"), netList] : null,
+      h("p", { class: "cad-acts" }, linkBtn("Comment", () => N.ask([(f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2], f.ref)),
+        st.schPath ? linkBtn("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.focus && q.focus([f.ref]); }) : null),
       askBtn(() => `${f.ref} (${[f.val, shortFp(f.fp), f.side === "B" ? "bottom" : "top"].filter(Boolean).join(", ")})${pad != null ? ` pad ${f.pads[pad][0]}${P.nets[f.pads[pad][7]] ? " on " + P.nets[f.pads[pad][7]] : ""}` : ""} on ${path}`));
   }
   function netCard(net) {
     const name = P.nets[net], parts = new Map(); let len = 0, n = 0;
     for (const t of P.tracks) if (t[6] === net) { len += Math.hypot(t[2] - t[0], t[3] - t[1]); n++; }
     for (const f of P.fps) for (const p of f.pads) if (p[7] === net) (parts.get(f.ref) || parts.set(f.ref, []).get(f.ref)).push(p[0]);
-    const vias = P.vias.filter(v => v[4] === net).length;
+    const vias = P.vias.filter(v => v[4] === net).length, planes = new Set();
+    for (const z of P.zones) if (z.net === net) for (const [l] of z.fill || []) planes.add(String(lname[l] || l));
     fillCard(h("h3", null, name || "No net"),
-      h("dl", null, h("dt", null, "Pads"), h("dd", null, String([...parts.values()].reduce((a, b) => a + b.length, 0))), h("dt", null, "Tracks"), h("dd", null, `${n} · ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias))),
+      h("dl", null, h("dt", null, "Pads"), h("dd", null, String([...parts.values()].reduce((a, b) => a + b.length, 0))), h("dt", null, "Tracks"), h("dd", null, `${n} · ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias)), planes.size ? [h("dt", null, "Planes"), h("dd", null, [...planes].join(", "))] : null),
+      h("p", { class: "cad-acts" }, linkBtn("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath ? linkBtn("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }) : null),
       parts.size ? [h("h4", null, "Parts"), h("p", { class: "cad-refs" }, [...parts.keys()].slice(0, 60).map((r, i) => { const b = h("button", { type: "button", class: "cad-link" }, r); b.addEventListener("click", () => { const k = P.fps.findIndex(f => f.ref === r); if (k >= 0) { pick(k); c.flyBox(P.fps[k].box); } }); return [i ? ", " : "", b]; }), parts.size > 60 ? ` and ${parts.size - 60} more` : "")] : null,
       askBtn(() => `net ${name} (${parts.size} parts: ${[...parts.keys()].slice(0, 12).join(", ")}${parts.size > 12 ? "…" : ""}) on ${path}`));
   }
@@ -346,6 +399,7 @@ function boardPane(P, st, { it, path, root, go }) {
     card.replaceChildren(x, ...kids.flat().filter(Boolean)); card.hidden = false;
   }
   const askBtn = text => askButton(it, () => text(), "board");
+  const linkBtn = (label, on) => { const b = h("button", { type: "button", class: "cad-link" }, label); b.addEventListener("click", on); return b; };
 
   // An agent's marks (#mark=U3,R5&net=GND): amber, until dismissed.
   function marks() {
@@ -365,7 +419,7 @@ function boardPane(P, st, { it, path, root, go }) {
   const list = h("div", { class: "cad-layers", hidden: true });
   const rowsL = [...layers].sort((a, b) => rank(b.id) - rank(a.id)).map(L => {
     const b = h("button", { type: "button", class: "cad-lrow", "aria-pressed": String(!L.el.hidden) }, h("i", { style: `background:${COL[L.id] || "#9AA"}` }), L.name.replace(/^User\./, ""));
-    b.addEventListener("click", () => { L.el.hidden = !L.el.hidden; b.setAttribute("aria-pressed", String(!L.el.hidden)); if (sel.net) drawNet(gNet, sel.net, HI); });
+    b.addEventListener("click", () => { L.el.hidden = !L.el.hidden; b.setAttribute("aria-pressed", String(!L.el.hidden)); if (sel.fp >= 0) partNets(P.fps[sel.fp]); else if (sel.net) drawNet(gNet, sel.net, HI); });
     return b;
   });
   list.append(h("h4", null, "Layers"), ...rowsL);
@@ -375,8 +429,9 @@ function boardPane(P, st, { it, path, root, go }) {
   const node = h("div", { class: "cad-split" }, list, c.el);
   if (st.marks) marks();
   return {
-    node, tools: [boxBtn, layersBtn, fitBtn],
-    key: e => { if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || !card.hidden) clear(); else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
+    node, tools: [N.tool, boxBtn, layersBtn, fitBtn], notes: N, shown: () => N.load(),
+    key: e => { if (N.key(e)) return; if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || !card.hidden) clear(); else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
+    net: name => { const id = P.nets.indexOf(name); if (id > 0) { netOn(id, true); const b = netBox(id); if (b) requestAnimationFrame(() => requestAnimationFrame(() => c.flyBox(b))); } },
     focus: (refs, at) => {   // from BOM or Checks
       if (refs && refs.length) { const fs = refs.map(r => P.fps.findIndex(f => f.ref === r)).filter(i => i >= 0); if (fs.length) { st.marks = { refs, net: "" }; marks(); if (fs.length === 1) pick(fs[0]); } }
       if (at) { gBox.replaceChildren(s("circle", { cx: at[0], cy: at[1], r: c.px(14), class: "cad-ring", "vector-effect": "non-scaling-stroke" })); requestAnimationFrame(() => { c.fly(at[0], at[1], 8); gBox.firstChild && gBox.firstChild.setAttribute("r", c.px(14)); }); sel.box = [at[0], at[1], at[0], at[1]]; flag(); }
@@ -385,11 +440,11 @@ function boardPane(P, st, { it, path, root, go }) {
 }
 
 // ---------- Schematic ----------
-function schPane(S, st, { it, path, root }) {
-  let cur = 0, c = null, net = "";
+function schPane(S, st, { it, path, root, go }) {
+  let cur = 0, c = null, net = "", N = null;
   const side = h("nav", { class: "cad-sheets", "aria-label": "Sheets" });
   const wrap = h("div", { class: "cad-split" }, side), card = h("div", { class: "cad-card", hidden: true });
-  const gNet = s("g", { class: "cad-snet" }), gSel = s("g", { class: "cad-sel" }), gBox = s("g", { class: "cad-box" });
+  const gNet = s("g", { class: "cad-snet" }), gHov = s("g", { class: "cad-hov" }), gSel = s("g", { class: "cad-sel" }), gBox = s("g", { class: "cad-box" });
   let sheetBtns = [];
   if (S.sheets.length > 1) {
     sheetBtns = S.sheets.map((sh, i) => { const b = h("button", { type: "button", class: "cad-lrow", "aria-current": String(i === cur) }, sh.name === "Root" ? (sh.title || "Top") : sh.name); b.addEventListener("click", () => open(i)); return b; });
@@ -421,43 +476,69 @@ function schPane(S, st, { it, path, root }) {
     c = canvas(sh.box, {
       bg: PAPER, layers: [L],
       onClick: pt => {
-        const r = hit(pt); if (!r) return clear();
+        if (N && N.click(pt)) return;
+        const r = hit(pt); hover(null); if (!r) return clear();
         if (r.sheet != null) { const to = S.sheets.findIndex(x => x.path === sh.sheets[r.sheet].path); if (to >= 0) return open(to); }
         if (r.sym != null && !r.pin && !sh.syms[r.sym].power) return pickSym(r.sym);
         if (r.sym != null && sh.syms[r.sym].power && !r.pin) { const p = sh.syms[r.sym].pins[0]; if (p) return netOn(nameOf(p[6]) || p[7], true); }
         netOn(nameOf(r.g) || (r.pin && r.pin[7]) || "", true, r.g);
       },
       onHover: pt => {
-        if (!pt) { c.hud.textContent = ""; return; }
-        const r = hit(pt); c.el.style.cursor = r ? "pointer" : "";
+        if (!pt) { c.hud.textContent = ""; hover(null); return; }
+        const r = hit(pt); c.el.style.cursor = r ? "pointer" : ""; hover(r);
         c.hud.textContent = !r ? "" : r.sheet != null ? tr(`Sheet ${sh.sheets[r.sheet].name}`) : r.sym != null && !r.pin ? [sh.syms[r.sym].ref.replace(/^#/, ""), sh.syms[r.sym].val].join(" · ") : (r.pin ? tr(`${sh.syms[r.sym].ref} pin ${r.pin[0]}${r.pin[1] && r.pin[1] !== "~" ? " (" + r.pin[1] + ")" : ""}`) + " · " : "") + (nameOf(r.g) || (r.pin && r.pin[7]) || tr("unnamed net"));
       },
       onBox: b => region(b),
+      onRedraw: () => { for (const e of gNet.querySelectorAll("[data-px]")) e.setAttribute("r", c.px(+e.dataset.px)); N && N.redraw(); },
     });
-    c.ov.append(gNet, gSel, gBox); c.el.append(card);
+    c.ov.append(gNet, gHov, gSel, gBox); c.el.append(card);
+    c.hitRef = pt => { const r = hit(pt); return r && r.sym != null && !sh.syms[r.sym].power ? sh.syms[r.sym].ref : ""; };
+    if (N) N.attach(c);
     const old = wrap.querySelector(".cad-view"); old ? old.replaceWith(c.el) : wrap.append(c.el);
     gSel.replaceChildren(); gBox.replaceChildren(); sel.sym = -1; sel.box = null;
     if (net) drawNet(net); else { card.hidden = true; gNet.replaceChildren(); }
     flag(); then && then();
   }
+  // A net on the sheet: a wide light-blue glow under a solid blue core, its pins and labels dotted, over the faded paper.
   function drawNet(name, g0) {
     const sh = S.sheets[cur]; gNet.replaceChildren(); if (!name && g0 == null) return;
     const gs = new Set(); sh.gnet.forEach((n, g) => { if (name && n === name) gs.add(g); }); if (g0 != null) gs.add(g0);
-    const grp = s("g", { stroke: "#00A0FF", fill: "#00A0FF", "stroke-linecap": "round", opacity: ".75" });
-    for (const w of sh.wires) if (gs.has(w[5])) grp.append(s("line", { x1: w[0], y1: w[1], x2: w[2], y2: w[3], "stroke-width": .45 }));
-    for (const y of sh.syms) for (const p of y.pins) if (gs.has(p[6])) grp.append(s("line", { x1: p[2], y1: p[3], x2: p[4], y2: p[5], "stroke-width": .45 }), s("circle", { cx: p[2], cy: p[3], r: .5, stroke: "none" }));
-    for (const l of sh.labels) if (gs.has(l.g)) grp.append(s("circle", { cx: l.at[0], cy: l.at[1], r: .8, stroke: "none" }));
-    gNet.append(grp);
+    const segs = [];
+    for (const w of sh.wires) if (gs.has(w[5])) segs.push([w[0], w[1], w[2], w[3]]);
+    for (const y of sh.syms) for (const p of y.pins) if (gs.has(p[6])) segs.push([p[2], p[3], p[4], p[5]]);
+    const line = (q, a) => s("line", { x1: q[0], y1: q[1], x2: q[2], y2: q[3], ...a });
+    const halo = s("g", { stroke: SCH_HALO, "stroke-linecap": "round", "stroke-opacity": ".8" }), core = s("g", { stroke: SCH_NET, fill: SCH_NET, "stroke-linecap": "round" });
+    for (const q of segs) { halo.append(line(q, { "stroke-width": 9, "vector-effect": "non-scaling-stroke" })); core.append(line(q, { "stroke-width": .5 })); }
+    // each pin and label also gets a ring that keeps its size on screen, so a net that is only labels still shows when zoomed out
+    const ring = (x, y) => halo.append(s("circle", { cx: x, cy: y, r: c.px(9), "data-px": 9, fill: SCH_HALO, "fill-opacity": ".55", stroke: SCH_NET, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
+    for (const y of sh.syms) for (const p of y.pins) if (gs.has(p[6])) { ring(p[2], p[3]); core.append(s("circle", { cx: p[2], cy: p[3], r: .55, stroke: "none" })); }
+    for (const l of sh.labels) if (gs.has(l.g)) { ring(l.at[0], l.at[1]); core.append(s("circle", { cx: l.at[0], cy: l.at[1], r: .8, stroke: "none" })); }
+    gNet.append(halo, core);
     root.toggleAttribute("data-net", true);
   }
+  // Hover: a faint glow on the wire or pin under the pointer, a dashed box round a symbol.
+  let hovKey = "";
+  function hover(r) {
+    const k = !r ? "" : JSON.stringify([cur, r.sym, r.pin && r.pin[0], r.g, r.sheet]);
+    if (k === hovKey) return; hovKey = k; gHov.replaceChildren(); if (!r) return;
+    const sh = S.sheets[cur], a = { stroke: SCH_NET, "stroke-opacity": ".35", "stroke-width": 7, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" };
+    const box = b => s("rect", { x: b[0] - .5, y: b[1] - .5, width: b[2] - b[0] + 1, height: b[3] - b[1] + 1, fill: "none", stroke: SCH_NET, "stroke-width": 1.5, "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke" });
+    if (r.sheet != null) gHov.append(box(sh.sheets[r.sheet].box));
+    else if (r.sym != null && !r.pin) { if (sel.sym !== r.sym) gHov.append(box(sh.syms[r.sym].box)); }
+    else if (r.pin) gHov.append(s("line", { x1: r.pin[2], y1: r.pin[3], x2: r.pin[4], y2: r.pin[5], ...a }));
+    else if (r.g != null) for (const w of sh.wires) if (w[5] === r.g) gHov.append(s("line", { x1: w[0], y1: w[1], x2: w[2], y2: w[3], ...a }));
+  }
+  const linkBtn = (label, on) => { const b = h("button", { type: "button", class: "cad-link" }, label); b.addEventListener("click", on); return b; };
+  const onBoard = on => st.pcbPath ? linkBtn("Show on board", async () => { await go("board"); const q = st.panes.board; q && on(q); }) : null;
   function netOn(name, withCard, g) {
-    net = name; sel.sym = -1; gSel.replaceChildren(); drawNet(name, name ? null : g); flag();
+    hover(null); net = name; sel.sym = -1; gSel.replaceChildren(); drawNet(name, name ? null : g); flag();
     if (!withCard) return;
     const where = S.sheets.map((sh, i) => [i, sh.gnet.filter(n => n === name).length, sh]).filter(([, n]) => n && name);
     const pins = []; for (const sh of S.sheets) for (const y of sh.syms) if (!y.power) for (const p of y.pins) if (p[7] === name || (name && sh.gnet[p[6]] === name)) pins.push(y.ref + "." + p[0]);
     fillCard(h("h3", null, name || "Unnamed net"),
       pins.length ? [h("h4", null, `${pins.length} pin${pins.length === 1 ? "" : "s"}`), h("p", { class: "cad-refs" }, [...new Set(pins)].slice(0, 60).join(", "), pins.length > 60 ? "…" : "")] : null,
       where.length > 1 ? [h("h4", null, "On sheets"), h("p", { class: "cad-refs" }, where.map(([i, , sh], k) => { const b = h("button", { type: "button", class: "cad-link" }, sh.name === "Root" ? (sh.title || "Top") : sh.name); b.addEventListener("click", () => open(i)); return [k ? ", " : "", b]; }))] : null,
+      name ? h("p", { class: "cad-acts" }, onBoard(q => q.net && q.net(name))) : null,
       name ? askButton(it, () => `net ${name} (${[...new Set(pins)].slice(0, 12).join(", ")}${pins.length > 12 ? "…" : ""}) in ${path}`, "schematic") : null);
   }
   function pickSym(k) {
@@ -470,6 +551,7 @@ function schPane(S, st, { it, path, root }) {
       h("dl", null, [["Symbol", y.lib], ["Footprint", shortFp(y.fp)], ...Object.entries(y.props).filter(([k2]) => k2 !== "Datasheet"), y.dnp ? ["Fitted", "No (DNP)"] : null].filter(r => r && r[1]).map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
       ds ? h("a", { class: "cad-link", href: ds, target: "_blank", rel: "noopener noreferrer" }, "Datasheet") : null,
       pins.length ? [h("h4", null, "Pins"), list] : null,
+      h("p", { class: "cad-acts" }, linkBtn("Comment", () => N.ask([(y.box[0] + y.box[2]) / 2, (y.box[1] + y.box[3]) / 2], y.ref)), onBoard(q => q.focus && q.focus([y.ref]))),
       askButton(it, () => `${y.ref} (${[y.val, y.lib].filter(Boolean).join(", ")}) on sheet ${sh.name === "Root" ? (sh.title || "Top") : sh.name} of ${path}`, "schematic"));
     flag();
   }
@@ -485,11 +567,23 @@ function schPane(S, st, { it, path, root }) {
   function clear() { net = ""; sel.sym = -1; sel.box = null; gNet.replaceChildren(); gSel.replaceChildren(); gBox.replaceChildren(); card.hidden = true; root.removeAttribute("data-net"); flag(); }
   function fillCard(...kids) { card.replaceChildren(btn("Close", "close", clear), ...kids.flat().filter(Boolean)); card.hidden = false; }
   open(0);
+  N = notes2d({ st, view: "sch", go, sheet: () => S.sheets[cur].path || "", targetAt: pt => c.hitRef(pt),
+    onOpen: n => { const i = S.sheets.findIndex(sh => (sh.path || "") === (n.sheet || "")); const fly = () => { const k = n.target ? S.sheets[cur].syms.findIndex(y => y.ref === n.target) : -1; if (k >= 0) pickSym(k); c.fly(n.at[0], n.at[1], 60); }; if (i >= 0 && i !== cur) open(i, () => requestAnimationFrame(fly)); else fly(); } });
+  N.attach(c);
   const boxBtn = btn("Mark a region (or Shift-drag)", "marquee", () => { c.boxMode = !c.boxMode; boxBtn.setAttribute("aria-pressed", String(c.boxMode)); }, { "aria-pressed": "false" });
   const fitBtn = btn("Fit (F)", "fit", () => c.fit());
   return {
-    node: wrap, tools: [boxBtn, fitBtn],
-    key: e => { if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); clear(); return; } c.key(e); },
+    node: wrap, tools: [N.tool, boxBtn, fitBtn], notes: N, shown: () => N.load(),
+    key: e => { if (N.key(e)) return; if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); clear(); return; } c.key(e); },
+    net: name => {   // from the board: open the first sheet the net is on, light it and fit to it
+      const i = S.sheets.findIndex(sh => sh.gnet.includes(name)); if (i < 0) return;
+      open(i, () => requestAnimationFrame(() => { netOn(name, true); const sh = S.sheets[cur], gs = new Set(sh.gnet.map((n, g) => n === name ? g : -1)), b = [Infinity, Infinity, -Infinity, -Infinity];
+        const add = (x, y) => { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); };
+        for (const w of sh.wires) if (gs.has(w[5])) { add(w[0], w[1]); add(w[2], w[3]); }
+        for (const y of sh.syms) for (const p of y.pins) if (gs.has(p[6])) add(p[2], p[3]);
+        for (const l of sh.labels) if (gs.has(l.g)) add(l.at[0], l.at[1]);
+        if (b[0] < Infinity) c.flyBox([b[0] - 5, b[1] - 5, b[2] + 5, b[3] + 5]); }));
+    },
     focus: (refs, at, sheet) => {
       const i = sheet != null ? sheet : refs && refs.length ? S.sheets.findIndex(sh => sh.syms.some(y => y.ref === refs[0])) : cur;
       open(i >= 0 ? i : cur, () => requestAnimationFrame(() => {
@@ -580,4 +674,129 @@ async function checksPane(st, { signal, go }) {
     out.append(ul);
   });
   return { node: out };
+}
+
+// ---------- Comments on the 2D views ----------
+// The same notes as the 3D view (model3d.js notesApi, /api/cad/notes, ~/kb/cad-notes): one list per design, keyed by the
+// board's path (the schematic's when there is no board), so the board, schematic and 3D tabs show the same comments.
+// A 2D note is { view: "board" | "sch", target: the ref under it or "", at: [x, y] in mm, sheet: the sheet's path }.
+// Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
+function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen = () => {} }) {
+  const doc = "path:" + String(st.pcbPath || st.schPath || "").replace(/^\/+/, "");
+  let c = null, api = null, notes = [], sel = 0, aim = false, loaded = null;
+  const g = s("g", { class: "cad-pins" });
+  const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
+  const list = h("ol", { class: "m3d-nl" });
+  const side = h("div", { class: "m3d-side cad-notes", hidden: "" },
+    h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a spot to pin a comment there", () => start()), B("×", "Close", () => toggle(false))),
+    h("p", { class: "meta m3d-nhelp" }, "One list for the board, schematic and 3D. Everyone opening this design sees it."), list);
+  const hint = h("div", { class: "m3d-hint", hidden: "" });
+  const tool = B("Comments", "Comments pinned to the design", () => toggle(side.hidden), { "aria-pressed": "false" });
+  const keep = el => { for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "dblclick"]) el.addEventListener(ev, e => e.stopPropagation()); };
+  keep(side);
+  const shown = n => n.view === view && n.at && (view !== "sch" || (n.sheet || "") === sheet());
+  const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => api = m.notesApi(doc)))
+    .then(a => a.list()).then(n => { notes = n; draw(); fill(); }).catch(e => { c && (c.hud.textContent = tr("Comments couldn't be read:") + " " + (e.message || e)); });
+  const label = () => { const k = notes.filter(n => n.status !== "done").length; tool.textContent = tr("Comments"); tool.title = k ? tr(`${k} open comment${k === 1 ? "" : "s"}`) : tr("Comments pinned to the design"); if (k) tool.append(h("span", { class: "cad-ncount" }, String(k))); };
+  function draw() {
+    label(); if (!c) return;
+    const k = c.px(1);
+    g.replaceChildren(...notes.filter(shown).map(n => {
+      const p = s("g", { transform: `translate(${n.at[0]} ${n.at[1]}) scale(${k})`, class: "cad-pin" + (n.status === "done" ? " done" : "") + (n.id === sel ? " on" : "") },
+        s("path", { d: "M0 0 L-6 -10 L6 -10 Z" }), s("circle", { cx: 0, cy: -17, r: 11 }), s("text", { x: 0, y: -13 }, String(n.id)));
+      p.append(s("title", {}, (n.target ? n.target + ": " : "") + n.text));
+      return p;
+    }));
+  }
+  function toggle(on) {
+    side.hidden = !on; tool.setAttribute("aria-pressed", String(on));
+    if (on) { fill(); load(); }
+  }
+  function start() { aim = true; hint.textContent = tr("Click where the comment goes (Esc cancels)"); hint.hidden = false; c && c.el.classList.add("cad-aim"); }
+  function stop() { aim = false; hint.hidden = true; c && c.el.classList.remove("cad-aim"); }
+  function ask(at, target) {
+    stop();
+    const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: target ? "Comment on " + target : "Comment" });
+    const f = h("form", { class: "m3d-ask" }, h("b", {}, target || (view === "sch" ? "Schematic" : "Board")), ta,
+      h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Pin it"), B("Cancel", "", () => f.remove())));
+    keep(f);
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); const text = ta.value.trim(); if (!text) return;
+      try {
+        if (!api) await load();
+        notes = await api.add({ view, target: target || "", at: [+at[0].toFixed(3), +at[1].toFixed(3)], sheet: view === "sch" ? sheet() : "", text });
+        f.remove(); sel = notes.length ? notes[notes.length - 1].id : 0; draw(); if (side.hidden) toggle(true); else fill();
+      } catch (err) { ta.setCustomValidity(err.message || String(err)); ta.reportValidity(); }
+    });
+    ta.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") f.remove(); if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) f.requestSubmit(); });
+    c.el.querySelector(".m3d-ask")?.remove(); c.el.append(f); ta.focus();
+  }
+  async function open(id) {
+    if (loaded) await loaded;   // opened from another tab right after this one was made: wait for its list
+    const n = notes.find(x => x.id === id); if (!n) return;
+    sel = id;
+    if (n.view !== view) {   // made in another tab: open it there
+      const to = n.view === "sch" ? "sch" : n.view === "board" ? "board" : "3d";
+      await go(to); const q = st.panes[to];
+      if (q && q.notes) q.notes.open(id); else if (q && q.select && n.target) q.select(n.target);
+      return;
+    }
+    draw(); fill(); onOpen(n);
+  }
+  function fill() {
+    if (side.hidden) return;
+    list.replaceChildren(...notes.map(n => {
+      const act = (what, text) => api.act(n.id, what, text).then(x => { notes = x; draw(); fill(); }).catch(e => { c && (c.hud.textContent = tr("That didn't save:") + " " + (e.message || e)); });
+      const t = h("p", { class: "m3d-nt" }, n.text);
+      const where = n.view === "sch" ? "schematic" : n.view === "board" ? "board" : "3D";
+      const li = h("li", { class: "m3d-n" + (n.id === sel ? " on" : "") + (n.status === "done" ? " done" : "") },
+        h("div", { class: "m3d-nh" }, h("span", { class: "m3d-pin m3d-pin-s" + (n.status === "done" ? " done" : "") }, String(n.id)), h("b", {}, n.target || where),
+          h("span", { class: "meta" }, (n.view !== view ? where + " · " : "") + String(n.time || "").replace("T", " ").slice(5, 16))),
+        t,
+        h("span", { class: "m3d-card-b" },
+          B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
+          B("Edit", "", () => {
+            const ta = h("textarea", { class: "m3d-ta", rows: "3" }); ta.value = n.text;
+            ta.addEventListener("keydown", e => e.stopPropagation());
+            const f = h("form", { class: "m3d-edit" }, ta, h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Save"), B("Cancel", "", () => fill())));
+            f.addEventListener("submit", e => { e.preventDefault(); if (ta.value.trim()) act("edit", ta.value.trim()); });
+            t.replaceWith(f); ta.focus();
+          }),
+          B("Delete", "", () => { if (confirm("Delete comment " + n.id + "?")) act("delete"); })));
+      li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) open(n.id); });
+      return li;
+    }));
+    if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Press + Comment and click a spot, or Comment on a part's card."));
+    list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  }
+  const N = {
+    tool, open, load, ask: (at, target) => ask(at, target),
+    notes: () => notes, pins: () => g.childNodes.length,
+    attach(cv) { c = cv; c.ov.append(g); c.el.append(side, hint); if (aim) c.el.classList.add("cad-aim"); draw(); },
+    redraw: draw,
+    // A click: on a pin opens it; while aiming, places a comment. True when it took the click.
+    click(pt) {
+      if (aim) { ask(pt, targetAt(pt)); return true; }
+      const k = c.px(1);
+      for (const n of notes.filter(shown)) if (Math.hypot(pt[0] - n.at[0], pt[1] - (n.at[1] - 17 * k)) <= 12 * k) { open(n.id); return true; }
+      return false;
+    },
+    key(e) { if (e.key === "Escape" && aim) { e.preventDefault(); e.stopPropagation(); stop(); return true; } return false; },
+  };
+  load();
+  return N;
+}
+
+// ---------- 3D ----------
+// The board as KiCad builds it in 3D (cad.py pcb_glb: kicad-cli pcb export glb, with the parts' models, copper, mask and silk),
+// turned in the three.js viewer (model3d.js): parts tree, explode, move, section, comments. The first open of a board takes a few seconds; then it's cached by the files' hash.
+async function board3dPane(st, { signal, go }) {
+  const m = await import("./model3d.js");
+  const r = await m.mesh({ path: st.pcbPath }, signal);
+  const miss = r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : "";
+  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""),
+    onNote: async n => { await go(n.view); const q = st.panes[n.view]; if (q && q.notes) q.notes.open(n.id); } });   // a board or schematic comment opens in its tab
+  v.node.classList.add("cad-3d");
+  if (st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view
+  return { node: v.node, tools: v.tools, key: v.key, notes: { open: id => v.openNote(id) }, shown: () => v.loadNotes() };   // a 3D comment opened from the board or schematic list
 }

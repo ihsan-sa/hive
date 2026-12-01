@@ -41,11 +41,13 @@ cat <<'ADMIN'
 #!/usr/bin/env python3
 """hive-admin list [--json] | stop USER | start USER: the Hives in this Linux, for the app's manager. Run as root (it reads every Hive's home).
 A Hive is a user whose home holds .hive-installed, or one given a port (an install under way). Each: user, home, port,
-version (the release it runs), state (running: its web app answers; stopped; installing) and update (installed tag,
-newest release seen, failed releases it skips, last error, from the Hive's .hive/update.json). list writes nothing. stop USER turns that Hive's linger off and stops its user manager, so every service of
+version (the release it runs), mem (bytes its user slice holds now), state (running: its web app answers; stopped; installing) and update (installed tag,
+newest release seen, failed releases it skips, last error, from the Hive's .hive/update.json); --json adds system: this
+Linux's total and available memory. list writes nothing. stop USER turns that Hive's linger off and stops its user manager, so every service of
 it ends and it stays stopped after a reboot; start USER turns linger back on and starts the manager, which brings up the
-services its install enabled. Both take only a Hive that has finished installing."""
-import json, os, pwd, socket, stat, subprocess, sys
+services its install enabled. Both take only a Hive that has finished installing. open USER prints that Hive's sign-in address
+(its own `hive open --print`, run as its user, which starts it if it was stopped) and nothing else, for the app's Open on its row."""
+import json, os, pwd, re, socket, stat, subprocess, sys
 PORTS = os.environ.get("HIVE_PORTS", "/var/lib/hive/ports")
 def users():
     f = os.environ.get("HIVE_ADMIN_PASSWD")  # the tests' stand-in for the passwd database
@@ -64,18 +66,26 @@ def answers(port):
         with socket.create_connection(("127.0.0.1", port), timeout=1): return True
     except OSError: return False
 def text(v): return v if isinstance(v, str) and len(v) < 2000 else None
+CG = os.environ.get("HIVE_CGROUP", "/sys/fs/cgroup")  # the tests' stand-in for the cgroup tree
+def mem(uid):  # bytes the Hive's user slice holds now (every process of that user), or None
+    try: return int(open(f"{CG}/user.slice/user-{uid}.slice/memory.current").read().strip())
+    except (OSError, ValueError): return None
+def system():  # this Linux's memory: total and available bytes (on the Mac and Windows, the VM's)
+    try: m = {w[0].rstrip(":"): int(w[1]) * 1024 for w in (l.split() for l in open(os.environ.get("HIVE_MEMINFO", "/proc/meminfo"))) if len(w) >= 2 and w[1].isdigit()}
+    except OSError: return None
+    return {"total": m.get("MemTotal"), "available": m.get("MemAvailable")}
 def hives():
     try: given = {w[0]: int(w[1]) for w in (l.split() for l in open(PORTS)) if len(w) == 2 and w[1].isdigit()}
     except OSError: given = {}
     out = []
-    for u, home, _ in users():
+    for u, home, uid in users():
         installed = os.path.isfile(os.path.join(home, ".hive-installed"))
         if not installed and u not in given: continue
         web, up = readjson(os.path.join(home, ".hive", "web.json")), readjson(os.path.join(home, ".hive", "update.json"))
         port = given.get(u) or (web.get("port") if type(web.get("port")) is int else None)
         failed = [t for t in up.get("failed", []) if text(t)] if isinstance(up.get("failed"), list) else []
         state = "installing" if not installed else "running" if port and answers(port) else "stopped"
-        out.append({"user": u, "home": home, "port": port, "version": text(up.get("tag")), "state": state,
+        out.append({"user": u, "home": home, "port": port, "version": text(up.get("tag")), "state": state, "mem": mem(uid),
                     "update": {"tag": text(up.get("tag")), "newest": text(up.get("newest")), "failed": failed, "error": text(up.get("error")),
                                "checked": up.get("checked") if type(up.get("checked")) in (int, float) else None}})
     return sorted(out, key=lambda h: (h["port"] is None, h["port"] or 0, h["user"]))
@@ -94,9 +104,20 @@ if a[:1] in (["stop"], ["start"]) and len(a) == 2:   # the app's Stop and Start 
     else: done = run("loginctl", "enable-linger", user) and run("systemctl", "start", f"user@{uid}.service")
     if not done: sys.exit(f"hive-admin: couldn't {verb} {user}")
     print(f"{'stopped' if verb == 'stop' else 'started'} {user}"); sys.exit(0)
-if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json] | hive-admin stop USER | hive-admin start USER | hive-admin pin-link USER")
+if a[:1] == ["open"] and len(a) == 2:   # the app's Open on another Hive's row (Many Hives step 8.6)
+    user = a[1]
+    h = {x["user"]: x for x in hives()}.get(user)
+    if not h: sys.exit(f"hive-admin: {user} is not a Hive here")
+    if h["state"] == "installing": sys.exit(f"hive-admin: {user} is still installing; wait for it to finish")
+    try: r = subprocess.run(["runuser", "-l", user, "-c", "hive open --print"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=240)
+    except (OSError, subprocess.TimeoutExpired): r = None
+    # Only a local address, and only the first: the key to that Hive goes to the app and nowhere else (no log, no other line).
+    url = next((w for w in (r.stdout.split() if r else []) if re.fullmatch(r"http://(localhost|127\.0\.0\.1):\d{1,5}/\S*", w)), None)
+    if not url: sys.exit(f"hive-admin: {user} didn't give its address; it may still be starting, so try again in a minute")
+    print(url); sys.exit(0)
+if a[:1] != ["list"] or a[1:] not in ([], ["--json"]): sys.exit("usage: hive-admin list [--json] | hive-admin stop USER | hive-admin start USER | hive-admin open USER | hive-admin pin-link USER")
 hs = hives()
-if a[1:] == ["--json"]: print(json.dumps({"v": 1, "hives": hs}, indent=1))
+if a[1:] == ["--json"]: print(json.dumps({"v": 1, "hives": hs, "system": system()}, indent=1))
 else:
     for h in hs: print(f"{h['user']}\t{h['port'] or '-'}\t{h['state']}\t{h['version'] or '-'}\t{h['home']}")
     if not hs: print("No Hives here.")

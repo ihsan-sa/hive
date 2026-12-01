@@ -2568,7 +2568,7 @@ dialog.rc-rail[open]{display:flex;flex-direction:column;gap:var(--s2)}
 .ph-rings{bottom:auto;top:calc(var(--bar-h,56px) + 12px);padding:0;border:0;background:none;box-shadow:none;display:grid;gap:8px}
 .ph-call[hidden],.ph-rings[hidden]{display:none}
 /* an open menu or popover sits in the top bar's or bottom nav's stacking context (z 30/50), below the card's 60: step the card and rings under it while one is open (UI test round 18) */
-body:has(.menu,.pv-menu,.cm-menu,.lr-menu) :is(.ph-call,.ph-rings){z-index:1}
+body:has(.menu,.pv-menu,.cm-menu,.lr-menu,.la-menu) :is(.ph-call,.ph-rings){z-index:1}
 .ph-top,.ph-ring{display:flex;align-items:center;gap:12px}
 .ph-ring{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--e2);padding:12px 14px}
 .ph-ring>div{flex:1;min-width:0}
@@ -2767,6 +2767,7 @@ text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--in
 .pv-save{position:relative}.pv-save>summary{list-style:none;display:inline-flex;gap:4px;align-items:center;cursor:pointer}.pv-save>summary::-webkit-details-marker{display:none}
 .pv-save .pv-menu{left:auto;right:0;top:calc(100% + 4px);min-width:11em}
 .pv-save:not([open]) .pv-menu{display:none}
+.pv-save .pv-menu[data-flip]{left:0;right:auto}
 .pv-md>.md{max-width:72ch;font-size:var(--fs-read);line-height:1.65}
 .pv-md>.md .md-h1{font-size:1.7em;margin:.2em 0 .5em;letter-spacing:-.01em}
 .pv-md>.md .md-h2{font-size:1.3em;margin:1.5em 0 .4em;padding-bottom:.2em;border-bottom:1px solid var(--line)}
@@ -3620,6 +3621,19 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .cm-notes .cm-one-b .ic{width:14px;height:14px;flex:none}
 .cm-notes .cm-one-t{overflow:hidden;text-overflow:ellipsis}
 .cm-one-also{margin:0 0 2px 6px;white-space:pre-wrap}
+/* a run of messages the Show setting hides, folded into one clickable line */
+.cm-fold{padding:2px var(--s3);min-height:28px}
+.cm-fold-b{display:flex;align-items:center;gap:6px;font-style:italic}
+.cm-fold-b .ic{width:14px;height:14px;flex:none;opacity:.7}
+.cm-fold-b .cm-one-t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm-fold-b .cm-fold-at{flex:none;white-space:nowrap}
+.cm-fold[data-open]{border-top:1px dashed var(--line,rgba(127,127,127,.3))}
+/* "Show less" at the foot of an opened run or an opened one-line message: folds it back in place */
+.cm-less{padding:0 var(--s3) 4px}
+.cm-less-b{display:inline-flex;align-items:center;gap:6px;color:var(--ink-3)}
+.cm-less-b .ic{width:14px;height:14px;flex:none}
+@media (pointer:coarse),(max-width:640px){.cm-less-b{min-height:44px}}
+.cm-bts small{display:block;opacity:.7}
 .cm-showall[aria-pressed="true"]{background:var(--hover,rgba(127,127,127,.18))}
 @media (max-width:640px){.cm-one-b{min-height:44px;display:flex;align-items:center}
   .cm-one-t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}   /* a flex button doesn't cut its text with "…"; the span must (a0ad9 #4: "…agent A: Taking the Spanis" at 390) */
@@ -4123,8 +4137,14 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 .rc-buy-shops a{display:inline-block;min-height:24px;line-height:24px}
 .rc-buy-best::marker{font-weight:700}
 .rc-buy-nolink{color:var(--warn-ink)}
-.rc-out-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-meta);line-height:1.5;max-height:28rem;overflow:auto}   /* outward card: the whole email, line breaks kept */
+.rc-out-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}   /* outward card: the whole email at the normal text size, line breaks kept, no inner scroll */
 .rc-out .rc-buy-act{justify-content:space-between}
+button.rc-buy-no{padding:6px 14px;border-radius:var(--r-m);border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
+.dec-out{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}   /* Needs you row: Yes and No for the email it points at (ui/outyes.js) */
+.dec-out-l{max-width:min(18rem,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dec-out-n{flex-basis:100%}
+.dec[data-kind=out],html[data-look=a] .dec[data-kind=out]{flex-wrap:wrap}
 /* The Outbox page (views/outbox.js): an attached PNG or JPEG as a small picture, the line under it */
 .ob-file{margin:0 0 var(--s2)}
 .ob-th{display:inline-flex;align-items:center;min-height:24px}   /* a link on its own in a row: a 24 px target (WCAG 2.5.8, drive_app_a11y_pages) */
@@ -4190,6 +4210,9 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 .appr-s[data-tone=bad]{color:var(--bad-ink)}
 .appr-b{flex:none;align-self:center}
 .appr-c+.appr-b{margin-left:auto}
+/* rootwarden approved and did it (rootword.js rootApproval): the same card, inside root's reply above its text */
+.appr-root{--tone:var(--good);margin:var(--s2) 0;width:min(560px,100%);box-sizing:border-box}
+.appr-root .appr-s{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 
 /* ---------- Ink in the chat (thread 112515205dbf; design ~/designs/ink-chat). JS: js/ink/*.js ----------
    One primitive, the sheet, in two places here: in a message (.ink-sheet, the ```ink fence's "space to write") and over the

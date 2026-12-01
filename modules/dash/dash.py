@@ -647,7 +647,9 @@ def thread_names():
         db = None
         try:
             db = sqlite3.connect(f"file:{THREAD_NAMES_DB}?mode=ro", uri=True, timeout=2)
-            names = {t: n for t, n in db.execute("select thread, name from label") if n and THREAD_ID.fullmatch(t)}
+            cols = {r[1] for r in db.execute("pragma table_info(label)")}   # "short" is the chat list's 1-3 word name; an older index has only the slug
+            q = "select thread, coalesce(nullif(short, ''), name) from label" if "short" in cols else "select thread, name from label"
+            names = {t: n for t, n in db.execute(q) if n and THREAD_ID.fullmatch(t)}
         except sqlite3.Error: return _names["names"]
         finally:
             if db: db.close()
@@ -895,6 +897,17 @@ def focus_do(d, full=True, driven=False):
         r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py")] + args, capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
         if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
         foci_c.t = 0
+        # Done on a to-do card (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a
+        # one line -- and then dismiss the card"). With root's signed box on the page can't post words as the person, so the line goes as
+        # "dash", says it was a button press, and is unsigned: it marks a to-do done, it is never an approval.
+        th = str(x.get("done_th") or x.get("th") or "")   # a summary line's own conversation, which the card's key doesn't carry
+        if what == "moot" and x.get("done") is True and th and THREAD_NAME.fullmatch(th):
+            rp, to = str(x.get("reply") or ""), str(x.get("to") or "")
+            cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th] + (["--reply-to", rp] if re.fullmatch(r"[0-9a-f]{12}", rp) else []) + (["--to", to] if NAME_RE.fullmatch(to) and to not in ("person", "dash") else [])
+            line = "✓ Done. The person pressed Done on this item's Needs you card (a button on the dash, not a signed message)."
+            p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)
+            if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
+            return {"ok": True, "later": what, "key": key, "said": p.stdout.strip()}
         return {"ok": True, "later": what, "key": key}
     if "new" in d:   # {new: {name, thread?}}: a focus made from a move list, and the chat moved into it (E201c, GAPS row 28: a newcomer has none to move into)
         x = d.get("new") if isinstance(d.get("new"), dict) else {}
@@ -930,6 +943,41 @@ def focus_do(d, full=True, driven=False):
         if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
         foci_c.t = 0
         return {"ok": True, "focus": fid, "name": args[2] if "rename" in d else None, "retired": "retire" in d}
+    if "merge" in d or "split" in d or "undo_move" in d:   # projects that change shape (the person, 11301616812d): pjmove.py does it and keeps the note
+        if not full: raise ValueError("only a full sign-in can merge, split or move projects")
+        if "undo_move" in d:
+            mid = str(d.get("undo_move") or "")
+            if not re.fullmatch(r"m[0-9a-f]{10}", mid): raise ValueError("bad move")
+            args = ["undo", mid]
+        else:
+            x = d.get("merge") if "merge" in d else d.get("split")
+            x = x if isinstance(x, dict) else {}
+            src = str(x.get("from") or "").strip().lower(); why = " ".join(str(x.get("why") or "").split())[:300]
+            if not FOCUS_ID.fullmatch(src) or src == "misc": raise ValueError("bad focus")
+            if "merge" in d:
+                into = str(x.get("into") or "").strip().lower()
+                if not FOCUS_ID.fullmatch(into) or into == "misc": raise ValueError("bad focus")
+                args = ["merge", src, into]
+            else:
+                tracks = [str(t) for t in x.get("tracks") or []]; ths = [str(t) for t in x.get("threads") or []]
+                if len(tracks) > 60 or len(ths) > 200 or not all(FOCUS_ID.fullmatch(t) for t in tracks) or not all(THREAD_NAME.fullmatch(t) for t in ths): raise ValueError("bad tracks or chats")
+                args = ["split", src] + (["--tracks", ",".join(tracks)] if tracks else []) + (["--threads", ",".join(ths)] if ths else [])
+                if x.get("into"):
+                    into = str(x["into"]).strip().lower()
+                    if not FOCUS_ID.fullmatch(into) or into == "misc": raise ValueError("bad focus")
+                    args += ["--into", into]
+                else:
+                    name = " ".join(str(x.get("name") or "").split())[:80]
+                    if not name or not name.isprintable(): raise ValueError("give the new project a name")
+                    args += ["--to=" + name]
+            if why: args += ["--why=" + why]
+        r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(Path(__file__).with_name("pjmove.py"))] + args + ["--json"], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "HIVE_HOME": str(HOME), "HIVE_NAME": "person"})
+        try: out = json.loads(r.stdout)
+        except ValueError: out = {}
+        if r.returncode or not isinstance(out, dict) or out.get("error"): raise ValueError(str(out.get("error") if isinstance(out, dict) and out.get("error") else (r.stderr or "the move failed").strip())[:200])
+        foci_c.t = 0
+        return {"ok": True, **out}
     if "restore" in d:   # {restore: id}: a retired focus brought back under its old name, its chats with it (E201g)
         if not full: raise ValueError("only a full sign-in can bring back a focus")
         fid = str(d.get("restore") or "").strip().lower()
@@ -987,14 +1035,32 @@ def thread_shown(thread):
         try: return p.stat().st_size
         except OSError: return -1
     key = (size(BOARD), size(LOG), size(ASKS_FILE))
+    if _shown_rule[0] is not None and _shown_rule[0] != key:
+        # The log grows with every run, so the key is almost always new, and deciding the board takes 1.5 s alone and over 4 s beside
+        # the page's 17 MB board load: the chat's hold ran out and the fold landed under a reader already scrolling (a43dd, 113019313b30).
+        # So answer from the last rule at once and decide again in the background; posts newer than it draw in full, as with no entry,
+        # and "stale" tells the page to ask again in a few seconds.
+        if _shown_rule_lock.acquire(blocking=False):
+            threading.Thread(target=_shown_refresh, args=(key,), daemon=True).start()
+        return {"thread": thread, "posts": _shown_rule[1].get(thread, {}), "stale": True}
     with _shown_rule_lock:
-        if _shown_rule[0] != key:
-            board = [r for r in jlines(BOARD) if isinstance(r, dict)]
-            every, by_thread = shown_rule_mod().board_shown(board, jlines(LOG), jlines(ASKS_FILE)), {}
-            for r in board:
-                if r.get("id") in every: by_thread.setdefault(r.get("thread"), {})[r["id"]] = every[r["id"]]
-            _shown_rule[:] = [key, by_thread]
+        if _shown_rule[0] != key: _shown_decide(key)
         return {"thread": thread, "posts": _shown_rule[1].get(thread, {})}
+
+
+def _shown_decide(key):
+    board = [r for r in jlines(BOARD) if isinstance(r, dict)]
+    every, by_thread = shown_rule_mod().board_shown(board, jlines(LOG), jlines(ASKS_FILE)), {}
+    for r in board:
+        if r.get("id") in every: by_thread.setdefault(r.get("thread"), {})[r["id"]] = every[r["id"]]
+    _shown_rule[:] = [key, by_thread]
+
+
+def _shown_refresh(key):
+    """Runs holding _shown_rule_lock, taken by the caller (so only one refresh runs at a time); releases it when done."""
+    try: _shown_decide(key)
+    except Exception as e: print("thread-shown refresh:", e, file=sys.stderr)
+    finally: _shown_rule_lock.release()
 
 
 # ---------- the status bar at the top of a thread (GET /api/thread-status) ----------
@@ -1070,6 +1136,7 @@ META_LOCK = threading.Lock()
 
 IMPORTANT = STATE / "important.jsonl"   # `hive important THREAD --why ...` appends {thread, from, why, at, off?}; the person's own mark is "important" in thread-meta
 RENAMED = STATE / "renamed.jsonl"       # `hive rename THREAD "title"`: {thread, from, title, at}; the person's own title wins
+PERSON_RENAMES = STATE / "thread-renames.jsonl"   # the person's own renames from the app: {at, thread, to}, for the chat's "Renamed to" lines; thread-meta-log.jsonl keeps only that a title changed
 FADED = STATE / "faded.jsonl"           # `hive fade THREAD --why ...`, same records: an agent's word that the person likely needn't look at the thread any more
 FADED_RULES = STATE / "faded-rules.jsonl"   # the plain-rule pass (fade_rules.py, E20): same records with from "rule"; `fade_rules.py --undo` takes them all back
 THREAD_OPENED = STATE / "thread-opened.jsonl"   # POST /api/opened: one line per thread the person opens in the app {at, thread, from}
@@ -1097,15 +1164,29 @@ def thread_meta():
             m = dict(v.get(th) or {})
             if a["at"] > m.get(off, 0) and not m.get(key):
                 m[key] = a["at"]; m[by] = a["by"]; m[why] = a["why"]; v[th] = m
-    best = {}
+    best, hist = {}, {}
     try: lines = RENAMED.read_text().splitlines()[-1000:]
     except OSError: lines = []
     for ln in lines:
-        try: r = json.loads(ln); best[str(r["thread"])] = " ".join(str(r["title"]).split())[:80]
+        try: r = json.loads(ln); th = str(r["thread"]); t = " ".join(str(r["title"]).split())[:80]; at = int(float(r["at"]) * 1000)
         except (ValueError, KeyError, TypeError): continue
+        best[th] = t
+        if t: hist.setdefault(th, []).append({"title": t, "at": at, "by": "agent"})
+    try: lines = PERSON_RENAMES.read_text().splitlines()[-2000:]   # the person's own renames
+    except OSError: lines = []
+    for ln in lines:
+        try: r = json.loads(ln); to = r.get("to"); th = str(r["thread"]); at = int(float(r["at"]) * 1000)
+        except (ValueError, KeyError, TypeError, AttributeError): continue
+        if isinstance(to, str) and to: hist.setdefault(th, []).append({"title": to[:80], "at": at, "by": "person"})
     for th, t in best.items():
         m = dict(v.get(th) or {})
         if t and not m.get("title") and THREAD_NAME.fullmatch(th): m["title"] = t; m["titleBy"] = "agent"; v[th] = m
+    for th, h in hist.items():   # each rename in time order, for the chat's "Renamed to" lines; a repeat of the same title is left out
+        if not THREAD_NAME.fullmatch(th): continue
+        h.sort(key=lambda x: x["at"]); out = []
+        for x in h:
+            if not out or out[-1]["title"] != x["title"]: out.append(x)
+        m = dict(v.get(th) or {}); m["renames"] = out[-20:]; v[th] = m
     return v
 
 def set_thread_meta(d):
@@ -1146,6 +1227,10 @@ def set_thread_meta(d):
             ch = {k: (True if k == "title" else d[k]) for k in ("title", "pin", "archived", "important", "faded") if k in d}
             with THREAD_META_LOG.open("a") as f: f.write(json.dumps({"at": round(now_ms / 1000, 3), "thread": th, "from": "app", "change": ch}) + "\n")
         except OSError: pass
+        if "title" in d and m.get("title"):   # the new title itself goes to its own file, so the chat can show "Renamed to" it; the log above stays free of the words
+            try:
+                with PERSON_RENAMES.open("a") as f: f.write(json.dumps({"at": round(now_ms / 1000, 3), "thread": th, "to": m["title"]}) + "\n")
+            except OSError: pass
     return m
 
 
@@ -2974,7 +3059,7 @@ _index = [None, b""]
 def index_html():
     """index.html with a modulepreload link for every module app.js imports, found by following the static imports.
     Without them the browser finds the 120 modules one import level at a time: seven round trips through the tunnel before anything draws."""
-    look = (jload(HOME / "core" / "config.json", {}) or {}).get("look")   # "a": this Hive opens in look A unless a browser chose otherwise (js/ui/looka.js)
+    look = (jload(HOME / "core" / "config.json", {}) or {}).get("look", "a")   # look A is every Hive's default; "look": "off" keeps the classic look, and a browser's own pick wins (js/ui/looka.js)
     stamp = web_stamp() + repr(look)
     if _index[0] == stamp: return _index[1]
     page = (UI_DIR / "index.html").read_bytes()
@@ -3394,8 +3479,8 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files"}
-POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
+POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
@@ -4270,7 +4355,7 @@ def stale_word(text, plain_word, card):
     return bool(card) and plain_word is not True and bool(WORD_LINE.match(str(text or "")))
 EDIT_NOTE = "(edited message {v}: this version replaces it. Answer it instead, as if that message and your answer to it were never sent; anything already done for it stays done, so don't redo it.)\n"
 
-def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limited=False, simple=False, model=None, sig=None, interrupt=False, effort=None, notice=False, edit_of=None, retry_of=None, files_from=None, focus=None):
+def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limited=False, simple=False, model=None, sig=None, interrupt=False, effort=None, notice=False, edit_of=None, retry_of=None, files_from=None, focus=None, track=None):
     """A post as the person. As the Slack mirror does it: a plain message wakes the agent on the thread (thread_agent), a reply wakes the author
     of the post replied to, and no thread (or a thread with no agent yet) starts a new agent. Mentions in the text win.
     signer: who signed in, from a verified Access token, when more than one person can: it heads the text, so an agent and the board can see who wrote it.
@@ -4289,6 +4374,8 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     text = str(text or "").strip()
     focus = str(focus or "").lower() or None
     if focus and (thread or not FOCUS_ID.fullmatch(focus)): focus = None
+    track = str(track or "").lower() if focus else ""   # track: a named track in that focus (a track card's +, projects/ui-redesign/ROUTING.md step 3); the chat is filed under it too
+    if track and not FOCUS_ID.fullmatch(track): track = ""
     for k, v in (("edit", edit_of), ("retry", retry_of)):
         if v is not None and (not thread or not re.fullmatch(r"[0-9a-f]{6,20}", str(v))): raise ValueError(f"the message to {k} isn't one in this conversation")
     if retry_of: text, notice, interrupt, reply_to, uploads = "", True, False, None, ()
@@ -4361,6 +4448,9 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     if focus and not btw:
         try: focus_do({"thread": pid, "focus": focus})
         except (ValueError, OSError, subprocess.SubprocessError): pass   # it stays in Misc, where the title menu can file it
+        if track:   # focus.py makes no track from --add alone: a track gone meanwhile only leaves the chat in its focus
+            try: subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "track", focus, track, "--add", pid], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"}); foci_c.t = 0
+            except (OSError, subprocess.SubprocessError): pass
     return {"id": pid, "thread": thread or pid, "said": short(r.stderr.replace("hive post: ", "", 1), 300)}
 
 
@@ -5277,12 +5367,25 @@ def foci_look(v, key, look):
             if f.get("id") == key: f["seen"] = look
     return json.dumps(d).encode()
 
+_pjmove = []
+def pjmove_mod():
+    """pjmove.py loaded once (it reads the move notes and project names; its writing runs as its own process)."""
+    if not _pjmove:
+        spec = importlib.util.spec_from_file_location("pjmove", Path(__file__).with_name("pjmove.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _pjmove.append(m)
+    return _pjmove[0]
+
 def foci_bytes():
     """core/focus.py json: the foci (labels, hand-written summaries, to-do, lint) the home's cards are built from (2026-11-07),
     with each one's share of the hive's runs, posts and cost over the last day and week (activity: focus.py's counts, the costs from Usage here)."""
     out = core_json("focus.py", "json", timeout=20)
     if isinstance(out, dict) and out.get("activity"): out["activity"] = foci_costs(out["activity"], USAGE)
     if isinstance(out, dict): out["retired"] = foci_retired({str(f.get("id")) for f in out.get("foci") or []})   # E201g: the focus page's Retired list, to bring one back
+    if isinstance(out, dict):   # merges, splits and renames: each project's history, old names, and where a merged one went (pjmove.py)
+        try: out["moves"] = pjmove_mod().for_page({str(f.get("id")) for f in out.get("foci") or []}, HOME)
+        except Exception as e: out["moves"] = {"error": str(e)[:200]}
+        for x in out.get("retired") or []:
+            m = (out["moves"].get("merged") or {}).get(x["id"])
+            if m: x["merged_into"] = {"id": m["to"], "name": next((f.get("name") for f in out.get("foci") or [] if f.get("id") == m["to"]), m.get("to_name")), "move": m["move"]}
     if not isinstance(out, dict) and foci_c.v: return foci_c.v  # a read that failed keeps the last good list: an empty one reads as "no such focus" on every focus page
     return json.dumps(out if isinstance(out, dict) else {"foci": [], "tags": {}, "error": "focus.py gave nothing"}).encode()
 foci_c = CachedStale(foci_bytes, 20)  # stale, not Cached: at nice 15 focus.py took 2 to 9 s on a cold read, and every page that opened then waited on it (design round 2026-11-09)
@@ -8658,7 +8761,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -8702,14 +8805,24 @@ def serve(port):
                 if self.route == "open": return self.send_error(404)
                 arg = lambda k: q.get(k, [""])[0]
                 try:
-                    if u.path == "/api/cad/svg":
+                    if u.path == "/api/cad/model3d":   # a 3D file as one cached GLB (cad.model3d / pcb_glb): ?path= a project file, or ?file=<post id>/<name>
+                        if arg("file"):
+                            m = re.fullmatch(r"([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", arg("file"))
+                            f = HOME_FILES / m[1] / m[2] if m else None
+                            if not f or f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.deny(404, "no such file")
+                        else:
+                            f = kb_path(arg("path").strip("/"))
+                            if not f or not f.is_file(): return self.deny(404, "no such file")
+                        r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else cad_mod().model3d(f)
+                        return self.send(json.dumps(r, separators=(",", ":")).encode(), J)
+                    if u.path in ("/api/cad/svg", "/api/cad/glb"):
                         f = cad_mod().cache_file(arg("key"), arg("f"))
                         if not f: return self.deny(404, "that drawing is gone; open the file again")
                         body = f.read_bytes()
                         if "gzip" in self.headers.get("Accept-Encoding", ""): body, gz = gzip.compress(body, 5), True
                         else: gz = False
                         self.send_response(200)
-                        self.send_header("Content-Type", "image/svg+xml")
+                        self.send_header("Content-Type", "model/gltf-binary" if f.suffix == ".glb" else "image/svg+xml")
                         self.send_header("Content-Length", str(len(body)))
                         if gz: self.send_header("Content-Encoding", "gzip")
                         self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
@@ -8971,7 +9084,7 @@ def serve(port):
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
@@ -9015,6 +9128,10 @@ def serve(port):
                     return self.deny(400, str(e))
                 except TypeError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
+            if u.path == "/api/cad/notes":   # comments pinned to parts in the CAD viewer (cad.notes_do): ~/kb/cad-notes
+                try: return self.send(json.dumps(cad_mod().notes_do(d)).encode(), J)
+                except KeyError as e: return self.deny(404, str(e))
+                except (ValueError, TypeError) as e: return self.deny(400, str(e))
             if u.path == "/api/docs/notes":
                 try: return self.send(json.dumps(docs_mod().notes_do(d)).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
@@ -9038,7 +9155,7 @@ def serve(port):
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
                     elif u.path == "/api/post" and stale_word(d.get("text"), d.get("plain_word"), word_shell("word_card")): raise ValueError(STALE_WORD)
-                    elif u.path == "/api/post": res = person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"))
+                    elif u.path == "/api/post": res = person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"), track=d.get("track"))
                     elif u.path == "/api/side-ask": res = side_ask(d.get("q"), signer=self.signer, limited="config" not in self.can)
                     elif u.path == "/api/thread-meta": res = set_thread_meta(d)
                     elif u.path == "/api/shown": res = dismiss_shown(d)

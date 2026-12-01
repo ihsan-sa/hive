@@ -14,6 +14,12 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "Renamed to": "Renombrado a",   // views/comms.js: the quiet line where a chat got a new name
+  "Not on a project": "Sin proyecto",
+  "Not on a track": "Sin pista",
+  "Running agents, by project and track": "Agentes en marcha, por proyecto y pista",
+  "Not sent yet": "Aún sin enviar",
+  "Date": "Fecha",
   "Skills and modules": "Skills y módulos",
   "A skill your agents can use.": "Una habilidad que tus agentes pueden usar.",
   "Adding…": "Añadiendo…",
@@ -56,6 +62,7 @@ const SELF = {
   "Auto follows this device's light or dark setting.": "Automático sigue el ajuste claro u oscuro de este dispositivo.",
   "Boards": "Placas",
   "Classic look": "Aspecto clásico",
+  "New look": "Aspecto nuevo",
   "Standard": "Estándar",
   "Compact": "Compacto",
   "Mono": "Mono",
@@ -90,6 +97,12 @@ const SELF = {
   "The recording is attached as a voice memo, so it isn't lost. Send it, or remove it.": "La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala.",
   "This device keeps whichever look you pick.": "Este dispositivo conserva el aspecto que elijas.",
   "Tracks": "Pistas",
+  // look A's project page (views/focus.js projectPage)
+  "Since you last looked": "Desde tu última visita",
+  "To-dos": "Tareas",
+  "To-dos and files": "Tareas y archivos",
+  "all done": "todas hechas",
+  "Hide done": "Ocultar las hechas",
   "View": "Vista",
   "What the Hive drafted or ordered": "Lo que el Hive redactó o pidió",
   "What went into each model call, newest first. Open one to see its pieces.": "Lo que entró en cada llamada al modelo, lo más reciente primero. Abre una para ver sus partes.",
@@ -136,8 +149,11 @@ const SELF = {
   __patterns: [
     [/^Zoom (\d+)%, back to the sheet's width$/, "Ampliación $1 %, volver al ancho de la hoja"],   // ink/sheet.js zoom button, for a screen reader
     [/^pad (\S+)$/, "pad $1"], [/^Sheet (.+)$/, "Hoja $1"], [/^(\S+) pin (\S+)( \(.+\))?$/, (_, r, p, n) => `${r} pin ${p}${n || ""}`],   // preview/cad.js hover line
+    [/^New chat in (.+)$/, (_, x) => "Nuevo chat en " + x],   // a track's + (ui/tracks.js newInTrack)
+    [/^Start a new chat in (.+); the agent it starts works out the rest$/, (_, x) => "Empieza un chat nuevo en " + x + "; el agente que arranca se encarga del resto"],
     [/^Show (more|less) of (.+)$/, (_, w, x) => (w === "more" ? "Mostrar más de " : "Mostrar menos de ") + x],   // a track's or project's Show more, named for a screen reader (ui/tracks.js)
     [/^Show all (\d+) results$/, "Mostrar los $1 resultados"],
+    [/^Show (\d+) done$/, (_, n) => n === "1" ? "Mostrar 1 hecha" : `Mostrar ${n} hechas`],
     [/^Finished earlier \((\d+)\)$/, "Terminadas antes ($1)"],
     [/^(\d+) need you$/, "$1 te necesitan"],
     [/^Nothing moved in the last (\d+) days\.$/, "Nada se movió en los últimos $1 días."],
@@ -158,6 +174,7 @@ const SELF = {
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Eso no sonó como tu voz registrada, así que no se añadió ninguna palabra. La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala."],
     [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "No se pudo pasar la voz a texto (@X@), así que la grabación queda adjunta como nota de voz. Envíala o quítala.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "la transcripción tarda más de 30 minutos" : x)],
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Ajustes, todas las páginas y ayuda" : "") + (p === "," ? "," : s ? " ·" : "·") + " correo nuevo"],
+    [/^ · also on (.+)$/, (_, x) => " · también en " + x],
     [/^(\d+) new in Mail$/, (_, n) => n === "1" ? "1 nuevo en Correo" : `${n} nuevos en Correo`],
   ],
 };

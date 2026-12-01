@@ -11,14 +11,16 @@ import { snapshot } from "./snapshot.js";
 import { uploadFile } from "../core/upload.js";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
-export const FEEDBACK_KEY = MAC ? "⌥⇧S" : "Alt+Shift+S";
+export const FEEDBACK_KEY = MAC ? "⌃⌥S" : "Ctrl+Alt+S";   // Alt+Shift+S works too, as it always has
 const BOX = "#e5484d";   // the same on any picture, whatever the theme
 const GREY = "rgb(0 0 0 / .38)";   // over the frozen screen; a box shows through it at full brightness. Never in the file that's sent.
 const FB = { open: false, comment: "" };
 const toMakers = () => !!S.app.settings;
 export const canFeedback = () => !!S.app.app && can("post") && (toMakers() || setupDone());   // to the makers it needs no agents, so it works when setup is what's wrong
 addEventListener("keydown", e => {
-  if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== "KeyS" || e.repeat || !canFeedback()) return;
+  // Ctrl+Alt+S, or Alt+Shift+S. Ctrl+Alt is AltGr on some keyboards, so there it goes by the letter typed (an AltGr letter isn't "s"); a Mac has no AltGr, and Option changes the letter, so there it goes by the key.
+  const ctrlAlt = e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (MAC ? e.code === "KeyS" : (e.key || "").toLowerCase() === "s"), altShift = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS";
+  if (!(ctrlAlt || altShift) || e.repeat || !canFeedback()) return;
   e.preventDefault(); openFeedback();
 });
 

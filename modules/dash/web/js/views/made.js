@@ -15,7 +15,17 @@ const host = u => { try { return new URL(u).host.replace(/^www\./, ""); } catch 
 const hostPage = u => { try { const x = new URL(u), p = (x.pathname + x.search).replace(/\/$/, ""); return host(u) + (p.length > 36 ? p.slice(0, 35) + "\u2026" : p); } catch (e) { return null; } };
 
 /** [{key, name, url, kind, th, t, id, size, from}], newest first. A link given twice counts once, at its latest. */
+// Kept until the board changes: it walks every post, and a page re-renders on each poll (about 190 ms on a big board). Callers only read the list.
+let madeMemo = null;
 export function madeThings() {
+  let n = 0; for (const d of S.threads.values()) n += d.posts.length;
+  const key = S.ver + ":" + S.threads.size + ":" + n;
+  if (madeMemo && madeMemo.key === key) return madeMemo.out;
+  const out = madeList();
+  madeMemo = { key, out };
+  return out;
+}
+function madeList() {
   const out = [], seen = new Set();
   for (const d of S.threads.values()) {
     if (!d.posts.some(p => p.from === "person")) continue;

@@ -356,6 +356,7 @@ export default {
   "Auto follows this device's light or dark setting.": "「自動」はこの端末のライト/ダーク設定に従います。",
   "Boards": "ボード",
   "Classic look": "クラシック表示",
+  "New look": "新しい表示",
   "Standard": "標準",
   "Compact": "コンパクト",
   "Mono": "モノ",

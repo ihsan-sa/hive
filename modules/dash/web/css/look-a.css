@@ -51,6 +51,10 @@ html[data-look=a] .cm-fpane[data-wide]>.cm-back{display:none}
 html[data-look=a] .cm-fpane:has(>:is(.cvp,.kb)){display:flex;flex-direction:column;padding-bottom:0}
 html[data-look=a] .cm-fpane>.cm-back{flex:none}
 html[data-look=a] .cm-fpane>:is(.cvp,.kb[data-in]){flex:1 1 0;height:auto;min-height:0}
+/* Timeline and Lineage keep the tabs where All agents has them (a0f4b, 11301500d458): the pane already pads the page, so their row and toolbar start on the page's own column */
+html[data-look=a] .cm-fpane>:is(.cvp,.map){--col-x:max(0px,(100% - var(--page-max)) / 2)}
+html[data-look=a] .cm-fpane>:is(.cvp,.map)>.cvp-nav{padding-top:0}
+html[data-look=a] .cm-fpane:has(>:is(.cvp,.map)){scrollbar-gutter:stable}
 @container (min-width:641px){html[data-look=a] .cm-fpane>.kb{flex:1 1 0;height:auto;min-height:0}}
 @container (max-width:640px){html[data-look=a] .cm-fpane>.kb:not([data-in]){flex:none;margin-bottom:var(--s6)}}   /* the list at its full length, the room under it the pane's padding gave */
 
@@ -72,7 +76,20 @@ html[data-look=a] .la-viewb:hover{color:var(--ink);background:var(--tint)}
 /* ---- the calm sidebar (comms.js laRail): Projects, Recent, Modules, each a one-line list; the full list behind All conversations ---- */
 html[data-look=a] .la-rail{display:grid;gap:var(--s3);padding:var(--s1) 0 var(--s3)}
 html[data-look=a] .la-sec{display:grid;gap:1px;min-width:0}
-html[data-look=a] .la-sec-h{margin:0 0 2px;padding:0 10px;font-size:var(--fs-meta);font-weight:var(--w-semi,600);color:var(--ink-3,var(--ink-2));letter-spacing:.01em}
+/* three kinds of line, three looks (the person, 113016123f72: "show more and show less, and modules, etc, they all look the same"): a section
+   heading is small capitals over a hairline and takes no clicks; a row you open is body text on a hover tint; Show more/less is a short accent
+   line with a chevron */
+html[data-look=a] .la-sec-h{margin:0 0 4px;padding:0 10px;font-size:11px;line-height:16px;font-weight:var(--w-semi,600);color:var(--ink-3,var(--ink-2));letter-spacing:.07em;text-transform:uppercase;cursor:default;user-select:none}
+html[data-look=a] .la-sec+.la-sec{padding-top:var(--s2);border-top:1px solid var(--line,var(--border))}
+/* Not needed on a chat row: shown in place of the time on hover or keyboard focus, always on a touch screen (the person, 11301628bda6) */
+html[data-look=a] .la-sec li:has(>.la-li-x){position:relative}
+html[data-look=a] .la-li-x{position:absolute;top:50%;right:4px;translate:0 -50%;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:var(--tint);color:var(--ink-2);cursor:pointer;opacity:0;pointer-events:none}
+html[data-look=a] .la-li-x svg{width:14px;height:14px}
+html[data-look=a] .la-li-x:hover{color:var(--ink)}
+html[data-look=a] .la-sec li:hover>.la-li-x,html[data-look=a] .la-li-x:focus-visible{opacity:1;pointer-events:auto}
+html[data-look=a] .la-sec li:hover>.la-li:has(~.la-li-x) .la-li-w{visibility:hidden}
+@media (hover:none){html[data-look=a] .la-li-x{opacity:1;pointer-events:auto;background:none;width:36px;height:36px}html[data-look=a] .la-sec li>.la-li:has(~.la-li-x){padding-right:40px}}
+html[data-look=a] .la-li-ago{color:var(--ink-3,var(--ink-2));font-variant-numeric:tabular-nums}
 html[data-look=a] .la-sec ul{display:grid;gap:1px;margin:0;padding:0;list-style:none}
 html[data-look=a] .la-sec li{min-width:0;margin:0}
 html[data-look=a] .la-li{display:flex;align-items:center;gap:8px;min-width:0;width:100%;min-height:30px;margin:0;padding:0 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
@@ -84,8 +101,15 @@ html[data-look=a] .la-li-w{flex:none;display:inline-flex;align-items:center;gap:
 html[data-look=a] .la-li-w[data-tone=good]{color:var(--good-ink)}
 html[data-look=a] .la-li-w[data-tone=warn]{color:var(--warn-ink)}
 html[data-look=a] .la-li-d{flex:none;font-size:var(--fs-meta)}
-html[data-look=a] .la-li.la-all{color:var(--ink-2);font-size:var(--fs-meta)}
-html[data-look=a] .la-li.la-all:hover{color:var(--ink)}
+/* a section's title folds it (the person, 11301634673c); a chat marked not needed sits at the bottom, muted */
+html[data-look=a] .la-sec-b{display:flex;align-items:center;gap:4px;width:100%;margin:0;padding:2px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer;border-radius:4px}
+html[data-look=a] .la-sec-b svg{width:12px;height:12px;opacity:0;transition:opacity .12s}
+html[data-look=a] .la-sec-b:hover{color:var(--ink-2)}
+html[data-look=a] .la-sec-b:hover svg,html[data-look=a] .la-sec-b:focus-visible svg,html[data-look=a] .la-sec[data-shut] .la-sec-b svg{opacity:1}
+html[data-look=a] .la-sec-b:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (hover:none){html[data-look=a] .la-sec-b{min-height:32px}html[data-look=a] .la-sec-b svg{opacity:1}}
+html[data-look=a] .la-sec li[data-sunk]>.la-li{color:var(--ink-3,var(--ink-2))}
+html[data-look=a] .la-sec li[data-sunk]>.la-li .la-li-t{opacity:.75}
 html[data-look=a] .la-none{margin:0;padding:0 10px;color:var(--ink-2);font-size:var(--fs-meta)}
 html[data-look=a] .la-back{display:inline-flex;align-items:center;gap:4px;margin:0 auto 0 0;padding:4px 8px;border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);cursor:pointer;border-radius:var(--r-m,8px)}
 html[data-look=a] .la-back:hover{color:var(--ink);background:var(--tint)}
@@ -101,6 +125,8 @@ html[data-look=a] .la-use[data-tone=bad]{color:var(--bad)}
 html[data-look=a] .la-use>.top-ring{width:14px;height:14px;flex:none}
 html[data-look=a] .la-pill{display:flex;align-items:center;gap:8px;min-width:0;flex:1;font-size:var(--fs-meta);color:var(--ink-2)}
 html[data-look=a] .la-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .la-pill>.la-pill-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none;line-height:24px;border-radius:var(--r-s,4px)}
+html[data-look=a] .la-pill>.la-pill-t:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 html[data-look=a] .la-pill-b{margin-left:auto;padding:4px 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;text-decoration:none}
 html[data-look=a] .la-pill-b:hover{background:var(--tint)}
 html[data-look=a] .la-foot-r{display:flex;gap:2px;flex:none}
@@ -422,6 +448,12 @@ html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
   html[data-look=a] .cm-head[data-more]>.cm-tools>.btn[data-kind=icon]{width:36px;min-width:36px}
   html[data-look=a] .cm-tools .avs::before{content:none}
   html[data-look=a] .cm-head[data-more]>.cm-tools>:is(.cm-showall,.ink-pen):not([aria-pressed=true]){border-color:transparent;background:none}
+  /* The faces lead the row and their list hangs from their left: hung from the right, as at full width, it ran 177 px off the screen's left edge */
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w{order:-1}
+  /* the open row sits under the ≡, not beside it: it takes the head's whole width back, or nine tools in 318 px wrapped to two lines (a1c2a, la_pages at 390) */
+  html[data-look=a] #main .cm:not([data-list]) .cm-head[data-more]>.cm-tools{margin-left:-52px;flex-basis:calc(100% + 52px);max-width:calc(100% + 52px)}
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w>.avs-pop{left:0;right:auto;max-width:calc(100vw - 16px)}
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w .avs-pop-l{align-items:flex-start}
 }
 
 /* Any page's list on a phone, as the Inbox already does: a row with a line under its title gives the title a whole line, the rest goes
@@ -515,8 +547,10 @@ html[data-look=a] .cm-cu-ql{display:grid;gap:0}
 html[data-look=a] .cm-cu-ql a{display:inline-flex;align-items:center;min-height:44px}
 }
 }
-html[data-look=a] .la-li.la-more{color:var(--ink-2);font-size:var(--fs-meta)}
-html[data-look=a] .la-li.la-more:hover{color:var(--ink)}
+html[data-look=a] .la-li.la-more{width:auto;justify-self:start;gap:4px;min-height:26px;padding:0 10px 0 6px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
+html[data-look=a] .la-li.la-more:hover{background:var(--tint);color:var(--ink)}
+@media (max-width:700px){html[data-look=a] .la-li.la-more{min-height:40px}}
+html[data-look=a] .la-li.la-more svg{flex:none;width:14px;height:14px}
 
 /* A page's tab row (Agents, Usage, Admin jobs, History...) as the pill tabs of the rest of look A, not the underlined row of the
    look before it: no rule under the row, the page you are on on a grey pill. The bar's own row (.cm-places) keeps its rule. */
@@ -531,4 +565,5 @@ html[data-look=a] .subnav:not(.cm-places>.subnav) a[aria-current=page]::after{di
    loading rows, and the rows sit in the page's own column. A load that fails puts its line in the bar (.lost/.band), which then shows. ---- */
 html[data-look=a] body:has(#main .skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{visibility:hidden;animation:la-top-late 0s 8s forwards}   /* a load that hangs past 8 s gets the bar back, a way round */
 @keyframes la-top-late{to{visibility:visible}}
+html[data-look=a][data-boot-chat] body:has(#main>.page>.skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{position:fixed;inset:0 0 auto;z-index:20}   /* a chat page (index.html's boot script reads the address) lands with no bar: a hidden bar that kept its 49 px moved the whole page up when the chat drew (2026-11-30, the phone's first-load jump). If it comes back at 8 s it lies over the loading rows' top margin */
 html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(48px,12vh,120px)}   /* same column as the page that lands, so nothing jumps sideways */

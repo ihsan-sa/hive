@@ -21,6 +21,8 @@ export default chatPlace("mail", {
     if (!can("files")) return needFull("Mail", "Mail");
     const d = M.data;
     if (!d && !M.asked) { M.asked = true; load(ctx); }
+    // Look A loads in the reader's own frame and list column, so the page doesn't start narrow and jump left when the mail lands
+    if (!d && lookA()) return h("div", { class: "page mr", "data-key": "mail" }, h("section", { class: "mr-list", "aria-label": "Emails" }, pageHeader({ title: "Mail" }), empty("Reading…", { kind: "loading" })));
     if (!d) return h("div", { class: "page", "data-width": "narrow", "data-key": "mail" }, pageHeader({ title: "Mail" }), empty("Reading…", { kind: "loading" }));
     if (lookA()) return reader(ctx, d);
     // Look A: no lead sentence (it is the title's hover), no chevrons, held mail in one quiet line under the list, attachments as plain names.

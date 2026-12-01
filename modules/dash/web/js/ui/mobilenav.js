@@ -38,7 +38,7 @@ export function mobileNav({ views, current, nav, update }) {
     const L = layout(views, nav, on, current);
     active = L.active;
     const all = [...L.main, ...L.icons];
-    main = BAR.map(id => all.find(v => v.id === id)).filter(Boolean);
+    main = BAR.map(id => all.find(v => v.id === id)).filter(Boolean);   // in the new look Usage is a tab of the Hive page, so the bar has three and More
     if (main.length < 2) main = all.filter(v => v.id !== "start").slice(0, 4);   // simple view: Chat and Settings
     groups = moreGroups(views, nav, on, L, main.map(v => v.id), lab);
   } else {

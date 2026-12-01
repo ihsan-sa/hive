@@ -1,7 +1,7 @@
 // Korean (rung E112b-ko, 2026-11-22): the strings Spanish has in lang-es-5.js.
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 // NAMES are kept as they are on purpose: product and model names, sizes, a command and a path read the same in any language.
-const NAMES = ["Astra", "Fable 5.2", "Alt+Shift+S", "Hive", "Hive", "Claude", "Codex", "Haiku 5.5", "Opus 5.5", "Sonnet 5.5", "Aa", "npm install -g @openai/codex", "~/projects/project/file.txt", "two small gaps the route check passed on rerun"];
+const NAMES = ["Astra", "Fable 5.2", "Alt+Shift+S", "Ctrl+Alt+S", "Hive", "Hive", "Claude", "Codex", "Haiku 5.5", "Opus 5.5", "Sonnet 5.5", "Aa", "npm install -g @openai/codex", "~/projects/project/file.txt", "two small gaps the route check passed on rerun"];
 // a length from format.js dur(): "21h", "5m" and "2d" read the same; only its words change
 const AGO = a => a === "just now" ? "방금" : a.replace(/^(\d+(?:,\d)?|\d+\.\d)(s|m|h|d) ago$/, (_, n, u) => `${n.replace(",", ".")}${{ s: "초", m: "분", h: "시간", d: "일" }[u]} 전`);
 const DUR = d => d === "under a minute" ? "1분 미만" : d;

@@ -40,6 +40,7 @@ html[data-look=a] .sa .set-s>[data-key=install]{margin-top:var(--s5);color:var(-
 /* memory: one line a thing, quiet Delete */
 html[data-look=a] .sa [data-key=memory] li{min-height:36px;border:0}
 html[data-look=a] .sa [data-key=memory] li .btn{border:0;background:none;box-shadow:none;color:var(--ink-2)}
+html[data-look=a] .sa [data-key=memory] li .btn:focus-visible{box-shadow:var(--ring)}   /* the row's flat button still shows the keyboard's ring */
 
 /* the logins and their week */
 html[data-look=a] .sa .sa-acct{display:grid;gap:6px;padding:10px 0}

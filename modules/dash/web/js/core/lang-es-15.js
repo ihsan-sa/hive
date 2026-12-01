@@ -50,6 +50,10 @@ export default {
   "Helpers are what an agent starts inside its own run. You can't message one.": "Los ayudantes son lo que un agente inicia dentro de su propia ejecución. No se les puede escribir.",
   "Still finishing for an agent that has ended": "Aún terminando para un agente que ya acabó",
   "Also running, not started by an agent": "También en marcha, sin que lo iniciara un agente",
+  // look A's one-line helper fold under an agent, and Working's "Also running" (a1831, 2026-11-30)
+  "Also running": "También en marcha",
+  "Temporary files": "Archivos temporales",
+  "outside the board": "fuera del tablero",
   // the Agents page's Show switch and its figures
   "Agents, each with its helpers under it": "Agentes, cada uno con sus ayudantes debajo",
   "Only agents: the ones on the board": "Solo agentes: los del tablero",
@@ -87,6 +91,9 @@ export default {
   "starting": "arrancando",
   "(no task given)": "(sin tarea indicada)",
   __patterns: [
+    [/^(\d+) helpers?((?: · \d+ running)?)((?: · \$[\d.,]+)?)((?: · last (?:just now|.+ ago))?)$/, (_, n, r, u, l) => [help(n), r && `${r.match(/\d+/)[0]} en marcha`, u && u.slice(3), l && "el último " + (l.endsWith("just now") ? "ahora mismo" : "hace " + l.slice(8, -4))].filter(Boolean).join(" · ")],
+    [/^and (\d+) older helpers?$/, (_, n) => `y ${n} ${pl(n, "ayudante anterior", "ayudantes anteriores")}`],
+    [/^Helpers of (.+)$/, "Ayudantes de $1"],
     // the board's bridge held by a page that went quiet (views/board.js, 2026-11-20)
     [/^A page \((.+)\) that hasn't been heard from for (\d+) s still holds the bridge, most likely one that closed\. The run starts once that hold lapses, within (\d+) s\.$/, (_, w, q, l) => `Una página (${w === "a signed-in tab" ? "una pestaña con sesión iniciada" : w}) de la que no se sabe nada desde hace ${q} s aún tiene el puente; lo más probable es que se cerrara. La ejecución empieza cuando esa reserva caduque, en ${l} s como mucho.`],
     [/^--- the bridge is held by a page \((.+)\) that hasn't been heard from for (\d+) s, most likely one that closed: the run starts once that hold lapses, within (\d+) s$/, (_, w, q, l) => `--- el puente lo tiene una página (${w === "a signed-in tab" ? "una pestaña con sesión iniciada" : w}) de la que no se sabe nada desde hace ${q} s, lo más probable es que se cerrara: la ejecución empieza cuando esa reserva caduque, en ${l} s como mucho`],

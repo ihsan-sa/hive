@@ -15,8 +15,9 @@ import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
 import { replyTo, quoteRef } from "./composer.js";
+import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
-import { wordButton, approvalLine, cardSig } from "./rootword.js";
+import { wordButton, approvalLine, cardSig, rootApproval } from "./rootword.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
 import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember } from "./preview.js";
@@ -336,12 +337,28 @@ const flash = (b, text) => copyText(text).then(() => { const was = b.textContent
 function closeMenu() {
   document.querySelector(".rc-menu")?.remove(); document.querySelector(".rc-more>.scrim")?.remove();
   document.querySelector('.rc-moreb[aria-expanded="true"], .msg-moreb[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
-  menuFor = null;
+  menuFor = null; menuUp = false; DETAILS.id = null;   // Esc or a click outside closes Details too, so the next ⋯ opens the menu again
 }
+// A message's menu opens upward when the room under its button, inside the scrolling list and above the composer, is too small:
+// the last message's menu otherwise opened under the composer or past the list's edge, where nothing of it showed.
+let menuUp = false;
+const menuSide = () => (menuUp ? "top-end" : "bottom-end");
+function placeMenu(b, menu) {
+  if (!b || !menu || getComputedStyle(menu).position === "fixed") return;   // the phone's bottom sheet sits where it sits
+  const r = b.getBoundingClientRect(), need = menu.offsetHeight + 8;
+  let top = 0, bottom = innerHeight;
+  for (let el = b.parentElement; el && el !== document.body; el = el.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(el).overflowY)) { const c = el.getBoundingClientRect(); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); break; }
+  }
+  for (const cp of document.querySelectorAll(".cp")) { const c = cp.getBoundingClientRect(); if (c.height && c.top >= r.bottom - 1 && c.left < r.right && c.right > r.left) bottom = Math.min(bottom, c.top); }
+  menuUp = bottom - r.bottom < need && r.top - top > bottom - r.bottom;
+  menu.dataset.side = menuSide();
+}
+const openMenu = (b, menu) => { b.parentNode.append(scrim(closeMenu), menu); placeMenu(b, menu); };
 addEventListener("click", e => { if (menuFor && !e.target.closest?.(".rc-more,dialog.fb")) closeMenu(); }, true);
 // Capture, so Escape closes only this menu and doesn't also cancel a reply or close the conversation's side panel.
 addEventListener("keydown", e => { if (e.key === "Escape" && menuFor && !document.querySelector("dialog[open]")) { e.stopPropagation(); closeMenu(); } }, true);
-const moreMenu = (p, ws) => h("div", { class: "rc-menu menu", role: "menu", "data-side": "bottom-end" },
+const moreMenu = (p, ws) => h("div", { class: "rc-menu menu", role: "menu", "data-side": menuSide() },
   h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: () => { copyText(displayText(p)); closeMenu(); } }, "Copy as Markdown"),
   h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: () => { copyText(mdPlain(displayText(p))); closeMenu(); } }, "Copy as plain text"),
   h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: (e, b) => {
@@ -355,7 +372,7 @@ function more(p, ws) {
     h("button", { type: "button", class: "rc-t rc-moreb", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More for this message", onclick: (e, b) => {
       const was = menuFor === p.id;
       closeMenu();
-      if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); b.parentNode.append(scrim(closeMenu), moreMenu(p, ws)); }
+      if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); openMenu(b, moreMenu(p, ws)); }
     } }, "⋯"),
     open ? [scrim(closeMenu), moreMenu(p, ws)] : null);
 }
@@ -386,8 +403,10 @@ function body(p, ws) {
   if (readLen(t) > LONG) { const r = report(t, p.id, ws); if (r) return r; }
   if (!t.trim()) return (p.files || []).length ? null : h("div", { class: "msg-b" }, h("p", { class: "meta" }, "No text"));
   // A post with footnotes shows whole: head and tail parse apart, so a note hidden in the middle leaves its mark as literal text and the Sources list renumbers (E59).
-  const f = readLen(t) > LONG && !OPEN.has(p.id) && !/\[\^[^\]\s]+\]/.test(t) ? fold(t) : null;
-  if (!f) return h("div", { class: "msg-b" }, markBody(mdIn(t, p), ws));
+  const cuts = readLen(t) > LONG && !/\[\^[^\]\s]+\]/.test(t), f = cuts && !OPEN.has(p.id) ? fold(t) : null;
+  // its middle shown: Show less at its foot puts the cut back (the person, 11301616: "it should also be possible to collapse an expanded message")
+  if (!f) return h("div", { class: "msg-b" }, markBody(mdIn(t, p), ws), cuts && OPEN.has(p.id) && fold(t)
+    ? button("Show less", (e, b) => { OPEN.delete(p.id); b.closest(".msg-b").replaceWith(body(p, ws)); }, { kind: "quiet", size: "s", cls: "msg-more msg-less", icon: "chevron-up" }) : null);
   return h("div", { class: "msg-b", "data-folded": "" },
     markBody(mdIn(f.head, p), ws),
     button(`Show the middle: ${f.lines > 2 || f.words == null ? f.lines + " more lines" : int(f.words) + " more words"}`, (e, b) => { OPEN.add(p.id); b.closest(".msg-b").replaceWith(body(p, ws)); }, { kind: "quiet", size: "s", cls: "msg-more" }),
@@ -475,11 +494,18 @@ export function messageHead(p, { showThread = true, mark, asks, side } = {}) {
     asks ? h("span", { class: "msg-mark" }, "Waits on you") : null);   // the last thing on the head line (the Nov 8 handoff §8.3)
 }
 
+// A message's Reply: words selected in that message go along as the quote above the box (the person, 11301438e229).
+function replyWith(p) {
+  const sel = selected(), mine = sel && sel.m.dataset.key === p.id ? sel : null;
+  replyTo(p);
+  if (mine) { askQuote(mine.m, mine.text, clock(p.t), true); getSelection().removeAllRanges(); }
+}
+
 /** Under the message, shown on hover or focus: Reply, Copy, ⋯ and the time. Own messages carry the To in Reply's title. */
 function messageActions(p, mark) {
   const mine = p.from === "person", tos = p.men.filter(m => m !== "new" && m !== p.from);
   return h("div", { class: "msg-end" },
-    can("post") ? button("Reply", () => replyTo(p), { kind: "icon", size: "s", icon: "reply", cls: "msg-reply", title: mine && tos.length ? `Reply · this went to ${tos.map(agentLabel).join(", ")}` : "Reply to this message; it goes to its author" }) : null,
+    can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", cls: "msg-reply", title: mine && tos.length ? `Reply · this went to ${tos.map(agentLabel).join(", ")}` : "Reply to this message; it goes to its author" }) : null,
     copyBtn(p),
     more(p, mark),
     h("time", { class: "meta num", datetime: p.at, title: stamp(p.t) }, (mine && tos.length ? `to ${tos.map(agentLabel).join(", ")} · ` : "") + clock(p.t)));
@@ -589,6 +615,7 @@ function appMessage(p, opts) {
     h("div", { class: "msg-c" },
       messageHead(p, { ...opts, asks }),
       relayLine(p),
+      rootApproval(p),   // rootwarden approved and did it: a card at the top of its reply (rootword.js)
       p.reply_to ? quote(p) : null,
       EDIT.id === p.id ? editBox(p, opts) : boxes.length && !q.disp ? null : body(q, ws),
       boxes.length ? h("div", { class: "msg-boxes", "data-key": "boxes" }, boxes.map(id => boxEmbed(p.id, id))) : null,
@@ -800,7 +827,7 @@ function toolsMenu(p, ws) {
   const item = (label, fn, sub, cls) => h("button", { type: "button", class: "menu-i" + (cls ? " " + cls : ""), role: "menuitem", onclick: fn }, label, sub ? h("small", null, sub) : null);
   if (DETAILS.id === p.id) {
     const tos = p.men.filter(m => m !== p.from);
-    return h("div", { class: "rc-menu menu msg-det", role: "dialog", "aria-label": "Message details", "data-side": "bottom-end" },
+    return h("div", { class: "rc-menu menu msg-det", role: "dialog", "aria-label": "Message details", "data-side": menuSide() },
       h("dl", { class: "kv" },
         h("dt", null, "From"), h("dd", null, who(p.from)),
         h("dt", null, "To"), h("dd", null, tos.length ? tos.map(m => m === "person" ? "you" : m).join(", ") : "the conversation"),
@@ -809,8 +836,8 @@ function toolsMenu(p, ws) {
       h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."),
       button("Close", () => { DETAILS.id = null; closeMenu(); }, { size: "s", kind: "quiet" }));
   }
-  return h("div", { class: "rc-menu menu", role: "menu", "data-side": "bottom-end" },
-    can("post") ? item("Quote", () => { closeMenu(); quoteRef(p.th, { who: who(p.from), where: clock(p.t), text: quoteText(p) }); }, "Selected words, or the first lines", "msg-quote") : null,
+  return h("div", { class: "rc-menu menu", role: "menu", "data-side": menuSide() },
+    can("post") ? item("Quote", () => { closeMenu(); quoteRef(p.th, { post: p.id, who: who(p.from), where: clock(p.t), text: quoteText(p) }); }, "Selected words, or the first lines", "msg-quote") : null,
     item("Copy link", (e, b) => { copyText(linkOf(p)); closeMenu(); }, null, "msg-link"),
     item("Copy as Markdown", () => { copyText(displayText(p)); closeMenu(); }),
     p.from !== "person" && (window.speechSynthesis || (S.app && S.app.phone)) ? (reading(p.id)
@@ -823,7 +850,7 @@ function toolsMenu(p, ws) {
       was?.replaceWith(body(p, ws));
     }),
     h("div", { class: "menu-sep", role: "separator" }),
-    item("Details", (e, b) => { const box = b.closest(".rc-more"); closeMenu(); DETAILS.id = p.id; menuFor = p.id; box.firstChild.setAttribute("aria-expanded", "true"); box.append(scrim(closeMenu), toolsMenu(p, ws)); }, null, "msg-details"),
+    item("Details", (e, b) => { const box = b.closest(".rc-more"); closeMenu(); DETAILS.id = p.id; menuFor = p.id; box.firstChild.setAttribute("aria-expanded", "true"); openMenu(box.firstChild, toolsMenu(p, ws)); }, null, "msg-details"),
     h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."));
 }
 // Quote: the words selected inside this message, else its first lines.
@@ -835,13 +862,13 @@ function quoteText(p) {
 function msgTools(p, ws, opts = {}) {
   const mine = p.from === "person", tos = p.men.filter(m => m !== "new" && m !== p.from), open = menuFor === p.id;
   return h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" },
-    can("post") ? button("Reply", () => replyTo(p), { kind: "icon", size: "s", icon: "reply", cls: "msg-reply", title: mine && tos.length ? `Reply · this went to ${tos.map(agentLabel).join(", ")}` : "Reply to this message; it goes to its author" }) : null,
+    can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", cls: "msg-reply", title: mine && tos.length ? `Reply · this went to ${tos.map(agentLabel).join(", ")}` : "Reply to this message; it goes to its author" }) : null,
     opts.canRetry ? null : copyBtn(p),   // the last reply's Copy shows in the row under it (versionBar)
     mine ? editButton(p, opts, "icon") : null,
     h("span", { class: "rc-more pop" },
       h("button", { type: "button", class: "btn msg-moreb", "data-kind": "icon", "data-size": "s", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More actions", title: "More actions", onclick: (e, b) => {
         const was = menuFor === p.id; closeMenu();
-        if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); b.parentNode.append(scrim(closeMenu), toolsMenu(p, ws)); }
+        if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); openMenu(b, toolsMenu(p, ws)); }
       } }, icon("more")),
       open ? [scrim(closeMenu), toolsMenu(p, ws)] : null));
 }
@@ -869,7 +896,7 @@ function devBodyEl(p, ws) {
 const moreLabel = p => OPEN.has(p.id) ? "Show less" : `Show all · ${devBody(p).length.toLocaleString("en-US")} characters`;
 // On hover, top right: Copy text, Copy link, and ⋯ for the raw post, its id and the author's page. Reply only where this address can post.
 function devTools(p, ws) {
-  const open = menuFor === p.id, menu = () => h("div", { class: "rc-menu menu", role: "menu", "data-side": "bottom-end" },
+  const open = menuFor === p.id, menu = () => h("div", { class: "rc-menu menu", role: "menu", "data-side": menuSide() },
     h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: (e, b) => {
       const m = b.closest(".msg"); closeMenu();
       if (RAW.has(p.id)) RAW.delete(p.id); else RAW.add(p.id);
@@ -878,13 +905,13 @@ function devTools(p, ws) {
     h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: () => { copyText(p.id); closeMenu(); } }, `Copy post id · ${p.id}`),
     SYS.has(p.from) || OUTSIDE.has(p.from) ? null : h("a", { class: "menu-i", role: "menuitem", href: agentHref(p.from), onclick: closeMenu }, `${p.from}'s page`));
   return h("div", { class: "msg-tools" },
-    can("post") ? button("Reply", () => replyTo(p), { kind: "icon", size: "s", icon: "reply", title: "Reply" }) : null,
+    can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", title: "Reply" }) : null,
     button("Copy text", (e, b) => copyPress(b, devBody(p)), { kind: "icon", size: "s", icon: "copy", title: "Copy text" }),
     button("Copy link", (e, b) => copyPress(b, `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(p.th)}/${p.id}`), { kind: "icon", size: "s", icon: "link", title: "Copy link" }),
     h("span", { class: "rc-more pop" },
       h("button", { type: "button", class: "btn msg-moreb", "data-kind": "icon", "data-size": "s", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More for this post", title: "More", onclick: (e, b) => {
         const was = menuFor === p.id; closeMenu();
-        if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); b.parentNode.append(scrim(closeMenu), menu()); }
+        if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); openMenu(b, menu()); }
       } }, icon("more")), open ? [scrim(closeMenu), menu()] : null));
 }
 function devReceipt(p, m) {
@@ -915,6 +942,7 @@ function devMessage(p, opts) {
   return h("article", { class: "msg", tabindex: "-1", "data-key": p.id, "data-who": SYS.has(p.from) ? "sys" : p.from === "person" || p.from === "box" ? "person" : null, "data-cont": opts.cont ? "" : null, "data-report": long ? "" : null },
     devHead(p, opts.showThread !== false),
     devTools(p, ws),
+    rootApproval(p),
     cut(devBodyEl(p, ws)),
     files.length || docs.length ? h("div", { class: "msg-files" }, fileRow(p, files), docs) : null,
     tagChips(p),

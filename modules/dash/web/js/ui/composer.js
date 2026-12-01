@@ -57,7 +57,7 @@ export function draft(th) {
   const k = dkey(th); let d = D.get(k);
   if (!d) {
     let v = {}; try { v = JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) {}
-    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", files: [], fsig: "", err: "" };
+    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", track: v.track || "", files: [], fsig: "", err: "" };
     D.set(k, d); loadFiles(d);
     // A reload puts the draft back and the caret in it (R-1111-r16a), but not on a phone, where it would raise the keyboard.
     if (d.text && performance.now() < 8000 && innerWidth > 600) CP.focus = true;
@@ -78,7 +78,7 @@ export function hasDraft(th) {
 }
 function keep(d) {
   const k = dkey(d.th), rid = d.reply ? d.reply.id : d.replyId;
-  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus })); else localStorage.removeItem(k); } catch (e) {}
+  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus, track: d.track || "" })); else localStorage.removeItem(k); } catch (e) {}
   keepFiles(d);
 }
 // Files attached and not sent stay with the draft too, until sent or removed (the person, 11300015c8aa: "drafts should exist as well as for
@@ -112,14 +112,16 @@ window.addEventListener("storage", e => {
   if (e.newValue && el && document.hasFocus() && document.activeElement === el) return;   // typing here now: this tab's next keystroke wins
   const rid = v.reply || null;
   if ((d.reply ? d.reply.id : d.replyId) !== rid) d.reply = null;
-  Object.assign(d, { text: v.text || "", replyId: rid, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: d.naming || !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "" });
+  Object.assign(d, { text: v.text || "", replyId: rid, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: d.naming || !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", track: v.track || "" });
   if (el && el.value !== d.text) { el.value = d.text; mdSync(el); }
   refresh();
 });
 
 /** Start a reply to a post from anywhere: opens its thread and puts the cursor in the composer. */
 export function replyTo(p) {
-  const d = draft(p.th); d.reply = p; d.replyId = p.id; d.to = null; keep(d);
+  const d = draft(p.th); d.reply = p; d.replyId = p.id; d.to = null;
+  if (boxOrigin() && d.quote && d.quote.post && d.quote.post !== p.id) d.quote = null;   // another post's marked words don't go with this reply
+  keep(d);
   if (CP.slot.side === p.th && document.querySelector(".pv .cp")) { CP.focus = p.th; return refresh(); }   // a Reply in the side chat answers in its own box
   CP.focus = true; go("comms", p.th); refresh();
 }
@@ -166,7 +168,12 @@ function disarm(th) { if (!CP.mode[th]) return; delete CP.mode[th]; CP.focus = t
 /** Quote a piece of a message above a thread's box ("Ask about this", a summary's Reply) and put the cursor there.
  *  q: {who, where, text, code}. Only one quote at a time: a new one replaces it. The person's words stay as they are. */
 export function quoteRef(th, q) {
-  const d = draft(th); d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: !!q.code }; keep(d);
+  const d = draft(th); d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: !!q.code };
+  if (q.post) {   // the post it was taken from: root's box takes a quote as the marked part of a reply to that post, so the newest quote picks the reply
+    d.quote.post = q.post;
+    if (boxOrigin() && (d.reply ? d.reply.id : d.replyId) !== q.post) { d.reply = null; d.replyId = null; }
+  }
+  keep(d);
   CP.focus = aim(th); refresh();   // a quote from the side chat goes to its box
 }
 const QMAX = 12;
@@ -178,6 +185,32 @@ export function quotePrefix(q) {
   body = body.map(l => (l.length > 300 ? l.slice(0, 299) + "…" : l));
   if (q.code && lines.length > 1) body = ["```", ...body, "```"];
   return `> ${[q.who, q.where].filter(Boolean).join(", ")}:\n` + body.map(l => "> " + l).join("\n") + "\n\n";
+}
+const MARK_MAX = 600;   // the longest marked part root's box takes
+/** The part of a post's own text that quoted words come from: what is drawn drops Markdown marks, and root's box only takes a part
+ *  found word for word in the post. The words as given when no such part is found (the box then says it can't match them). */
+export function verbatim(raw, sel) {
+  raw = String(raw || ""); let out = String(sel || "").trim();
+  if (!raw.includes(out)) {
+    // link targets, footnote marks and list numbers are in the text but not on the screen
+    const hidden = [...raw.matchAll(/\]\([^)\n]*\)|\[\^[^\]\n]*\]|^[ \t]*\d+[.)](?=[ \t])/gm)].map(m => [m.index, m.index + m[0].length]);
+    const marks = s => [...s.matchAll(/[\p{L}\p{N}]/gu)];
+    const have = marks(raw).filter(m => !hidden.some(([a, b]) => m.index >= a && m.index < b)), want = marks(out).map(m => m[0]);
+    const at = want.length ? have.map(m => m[0]).join("\u0000").indexOf(want.join("\u0000")) : -1;
+    if (at >= 0) {
+      const i = have.map(m => m[0]).join("\u0000").slice(0, at).split("\u0000").length - 1, last = have[i + want.length - 1];
+      let a = have[i].index, b = last.index + last[0].length;
+      const head = out.match(/^[^\p{L}\p{N}]*/u)[0], tail = out.match(/[^\p{L}\p{N}]*$/u)[0];
+      if (head && raw.slice(a - head.length, a) === head) a -= head.length;
+      if (tail && raw.startsWith(tail, b)) b += tail.length;
+      for (const m of ["**", "`"]) if ((raw.slice(a, b).split(m).length - 1) % 2) {   // a pair the part cuts in half is taken whole
+        if (raw.slice(0, a).endsWith(m)) a -= m.length; else if (raw.startsWith(m, b)) b += m.length;
+      }
+      out = raw.slice(a, b);
+    }
+  }
+  if (out.length > MARK_MAX) { const cut = out.slice(0, MARK_MAX + 1).search(/\s\S*$/); out = out.slice(0, cut > 0 ? cut : MARK_MAX).trimEnd(); }
+  return out;
 }
 const QUOTE_HEAD = /^> [^\n]*:\n(?:>[^\n]*\n)*\n/;
 
@@ -256,7 +289,7 @@ const readUnsent = () => { try { const v = JSON.parse(localStorage.getItem(UNSEN
 const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); } catch (e) {} };
 const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Date.now() - (x.at || 0) < CLAIM_MS;
 const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x.wire, reply: x.reply ? { id: x.reply.id, from: x.reply.from, text: x.reply.text, th: x.reply.th } : null,
-  quote: x.quote, about: x.about || null, to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, t: x.t, err: x.err, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
+  quote: x.quote, about: x.about || null, to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
   const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
@@ -309,7 +342,7 @@ async function deliver(it) {
   it.state = "sending"; it.err = ""; refresh();
   try {
     if (!it.refs) { it.uploading = it.files.length > 0; refresh(); const refs = []; for (const f of it.files) refs.push(await uploadFile(f.file)); it.refs = refs; it.uploading = false; }
-    const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
+    const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
     it.id = res.id; it.state = "sent"; const thr = it.th;
     if (!it.th && res.thread) { it.th = res.thread; go("comms", res.thread); loadApp(); }   // the server files it under the focus picked in the box (and the agent gets that group's instructions, E37); a failure leaves it in Misc, where the title menu can file it
     else if (sideMain(thr) && res.thread) { it.th = res.thread; window.dispatchEvent(new CustomEvent("cp:side", { detail: { key: thr, thread: res.thread, uid: it.uid, about: it.about || null } })); loadApp(); }   // a new side chat: the panel goes on to its thread
@@ -319,7 +352,7 @@ async function deliver(it) {
   saveUnsent(); refresh();
 }
 function queue(th, d, r, interrupt = false) {
-  const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, state: "sending", err: "", t: now() };
+  const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, state: "sending", err: "", t: now() };
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
   OUT.push(it); deliver(it);
@@ -736,12 +769,12 @@ function typedModel(text) { const w = named(text); return MODEL_WORDS.includes(w
 /** A new conversation's focus (the person, 110715182bab): the home card it is filed under, Misc when none. Prefilled when it starts from a focus. */
 function focusPick(d) {
   const fs = foci(); if (!fs.length && !d.focus) return null;
-  const open = CP.menu === "focus", f0 = d.focus && fs.find(f => f.id === d.focus), label = d.focus ? (f0 ? f0.name || f0.id : d.focus) : "No focus";
-  const pick = v => { d.focus = v; keep(d); CP.menu = false; refresh(); };
+  const open = CP.menu === "focus", f0 = d.focus && fs.find(f => f.id === d.focus), t0 = f0 && d.track && (f0.tracks || []).find(t => t.id === d.track), label = d.focus ? (f0 ? f0.name || f0.id : d.focus) + (t0 ? " › " + (t0.name || t0.id) : "") : "No focus";
+  const pick = v => { if (v !== d.focus) d.track = ""; d.focus = v; keep(d); CP.menu = false; refresh(); };
   return h("div", { class: "pop cp-fpop", "data-key": "focus" },
     h("button", { type: "button", class: "dd cp-fbtn", "data-picked": d.focus ? "" : null, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Focus: " + label,
-      title: "Which focus this conversation is filed under on the home; No focus leaves it in Other", onclick: toggle("focus") },
-      h("span", { class: "cp-lab", "aria-hidden": "true" }, "Focus"), icon("folder", { cls: "cp-ficon" }), h("span", { class: "cp-fname" }, label), icon("chevron")),
+      title: t0 ? label : "Which focus this conversation is filed under on the home; No focus leaves it in Other", onclick: toggle("focus") },
+      h("span", { class: "cp-lab", "aria-hidden": "true" }, "Focus"), icon("folder", { cls: "cp-ficon" }), h("span", { class: "cp-fname" }, t0 ? t0.name || t0.id : label), icon("chevron")),
     open ? h("div", { class: "menu cp-fmenu", role: "listbox", "aria-label": "Focus", "data-side": "bottom-end", "data-w": "wide", "data-key": "fm" },
       menuHead("Filed under on the home", "h"),
       menuItem("No focus", "Leaves it in Other", () => pick(""), { role: "option", key: "f:", sel: !d.focus }),
@@ -1276,9 +1309,11 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     const d = draft(th);
     // a reply to an agent's post gets the box's Yes and No (signed approve: / plain No; root judges each Yes), the person, 11291600: "approve on a
     // post just by replying ... chat and premade yes no boxes that send signed yes no"
-    const rp = d.reply || (d.replyId && S.byId[d.replyId]);
-    return rootBox({ thread: th, reply: d.reply ? d.reply.id : d.replyId, yesno: !!(rp && isAgent(rp.from)), hints: shellHints(th), top, place,
-      cb: { refresh, dropReply: () => { const x = draft(th); if (x.reply || x.replyId) { x.reply = null; x.replyId = null; keep(x); refresh(); } } } });
+    // words quoted from a post (highlight then Reply, Ask, Quote) go along as the marked part of a reply to it; this box draws no quote of its own
+    const rid = d.reply ? d.reply.id : d.replyId, q = d.quote && d.quote.post && (!rid || rid === d.quote.post) ? d.quote : null;
+    const reply = rid || (q && q.post), rp = d.reply || (reply && S.byId[reply]);
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && isAgent(rp.from)), hints: shellHints(th), top, place,
+      cb: { refresh, dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
   }
   const d = draft(th), r = recipient(th), k = "cp:" + (th || "(new)"), ink = th ? inkPending(th) : null, inkx = th && INKX.has(th), empty = !d.text.trim() && !d.files.length && !ink;
   if ((CP.focus === true && !side) || CP.focus === th && th || autofocus === true) { CP.focus = false; queueMicrotask(() => { const t = field(th); if (t && document.activeElement !== t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); }
