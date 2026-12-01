@@ -1017,7 +1017,8 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     }[process.platform];
     if (process.platform !== 'linux' || require('child_process').spawnSync('xdotool', ['version']).status === 0) {
       assert.ok(!app.windows().some(p => /composer\.html\?quick/.test(p.url()) && !p.isClosed()), 'no composer before the key press');
-      q = await composer(() => require('child_process').execFileSync(keys[0], keys[1], { timeout: 60000, stdio: 'pipe' }));
+      // Not execFileSync: the stand-in Hives answer from this process, and the app leaves one that stops answering.
+      q = await composer(() => require('util').promisify(require('child_process').execFile)(keys[0], keys[1], { timeout: 60000 }));
       await q.selectOption('#pick', rid);
       await q.fill('#t', 'From the keyboard.');
       const had = posts.length;
