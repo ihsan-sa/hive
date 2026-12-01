@@ -2476,11 +2476,14 @@ def side_note(posts, tail=262144):
 def first_line_note(posts):
     """improve-survey 11-26 (a1b7b): of the 31 waits over 120 s for a reply to the person in 11-19..26 (one per reply), 13 were runs
     woken within 30 s that then worked 2 to 6 min before their first post in the thread; orientation's "post one line first" sits deep
-    in the system prompt and was not followed. Said at the top of the waking prompt, only when the person wrote a waking post."""
+    in the system prompt and was not followed. Said at the top of the waking prompt, only when the person wrote a waking post.
+    everyday E262a (ae232, 12-01): on E261 t68 the line said "I'm scanning your home network now" and the reply said 14 s later it
+    could not see the network; a blind reader called it a claim taken back, so the line names only work the agent can do."""
     if not any(str(p.get("from", "")).lower() == "person" for p in posts): return ""
     return (" If answering the person takes more than about two minutes of work (reading files, running checks, building), first post one "
             "line in their thread saying what you are taking and when to expect the result, then do the work: they chase after a minute "
-            "of silence. An answer you can give from what you know or one quick look needs no such line.")
+            "of silence. That line names only work you know you can do from here: never \"I'm scanning your network\" or \"checking your "
+            "device\" when you cannot reach it. An answer you can give from what you know or one quick look needs no such line.")
 
 SHORT_ASK = re.compile(r"\b(in (a|one|two|three|a couple of) (few )?(lines?|sentences?|words)|in a few lines|briefly|short answer|in short|tl;?dr|quick(ly)? explain|one[- ]liner|keep it (short|brief))\b", re.I)
 

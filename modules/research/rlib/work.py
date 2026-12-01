@@ -1408,6 +1408,15 @@ def ai_in_passing(sentence, must):
     return rest != f and not re.search(t, rest)
 
 
+RESEARCH_LINE = re.compile(r"\b(?:(?:his|her|their|[a-z-]+['\u2019]s)\s+(?:research|scholarship|teaching)(?:\s+(?:interests?|areas?|agenda))?\s+(?:focus(?:es)?|cent(?:er|re)s?|includes?|spans?|explores?|examines?)\b|\b(?:research|teaching) interests?\s+(?:include|are|span)\b|\bareas? of (?:research|expertise)\b)", re.I)
+def research_line_why(r, page):
+    """Why a verified row whose signal is an undated line on the person's research or teaching interests is marked partial, or '': "Dr. Santanam's research focuses on AI strategy, analytics, ..." on his ASU faculty profile names AI as a subject he studies, not AI work in his post, and with no date it can't be placed in the window (deans3-1pz review, WRONG; rung 6z12zzzzt)."""
+    sig = " ".join(str(r.get("signal") or "").split())
+    if not sig or sig.startswith("(") or r.get("signal_date") or (page or {}).get("date"): return ""
+    if not RESEARCH_LINE.search(sig): return ""
+    return f"{SIGNAL_MARK}it is an undated line on their research interests, not AI work in their post"
+
+
 def passing_signal_why(r, page, must):
     """Why a row's own signal weighs too little to verify it, or '': its AI words are in passing (ai_in_passing) and neither its page's title nor the row's title names AI, so nothing says AI is what they spoke on (Rotyliano's "Demystifying the Recruiter Experience with an ATS Simulation", fnwords146 review)."""
     sig = str(r.get("signal") or "")
@@ -2059,7 +2068,7 @@ class Hunt:
             self.log(f"  ~ {r['name']} ({r['organisation']}): partial, {why[len(SIGNAL_MARK):]}")
 
     def signal_why(self, r, page):
-        return signal_title_why(r, page, r.get("organisation") or "") or passing_signal_why(r, page, self.must) or narration_own_words_why(r, page, self.must, self.signal_on_own_site(r)) or stale_narration_why(r, page, self.must) or stale_own_why(r)
+        return signal_title_why(r, page, r.get("organisation") or "") or research_line_why(r, page) or passing_signal_why(r, page, self.must) or narration_own_words_why(r, page, self.must, self.signal_on_own_site(r)) or stale_narration_why(r, page, self.must) or stale_own_why(r)
 
     def own_copy(self, r, page):
         """The organisation's own copy of the story a row's signal page republished, or None. Petrosian's signal was the Edinburg Advocate's copy of South Texas College's news story, marked down as the publisher's framing (fnwords156), while fnwords155 had cited news.southtexascollege.edu's. One `site:` search of the organisation's site for the story's title (the publisher's " - The Edinburg Advocate" cut off); the first official hit of the same title (of up to three) that names the person and carries their signal, or a sentence of theirs with a `must` word, becomes the signal. A failed search leaves the row untried, for the next run."""
@@ -3416,6 +3425,7 @@ class Hunt:
         return self._named
 
     SAVED_SECONDS = 60
+    HELD_SEARCH_SECONDS = 30   # the held heads' searches, after their saved pages: see held_signals
     def held_saved(self, r, until=None):
         """A held head's own signal on a page the case already holds (read for another search, another head or an earlier pass), held to the rules a searched page is: (URL, sentence, date) or three ''. fnwords158-zo searched again for heads whose page was saved, and spent its held-signal time on searches (6z12zp). `until` is its own time limit (held_signals gives it SAVED_SECONDS of its own), else the run's deadline."""
         until = until or self.deadline
@@ -3539,11 +3549,13 @@ class Hunt:
         if not search:
             got = [saved.get(k, ("", "", "")) + ("",) for k, _ in todo]
         else:
+            cut, self.deadline = self.deadline, min(self.deadline, time.monotonic() + self.HELD_SEARCH_SECONDS)   # the searches on a cap of their own: over deans3-1pq to -1pv they took 70 to 105 s a run and found 0, every find being on a saved page (6z12zzzzp)
             plans = {k: self.held_plan(r) for k, r in todo}   # every head's first search before any head's second: in 1pq the searches ran head by head and reached some 25 of 80 heads; Berry was #46 and never searched (6z12zzzzo)
             with cf.ThreadPoolExecutor(max_workers=self.workers) as ex:
                 got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0]), plans[kr[0]][:1]), todo))
                 again = [i for i, ((k, r), g) in enumerate(zip(todo, got)) if not g[0] and len(plans[k]) > 1]   # nothing found by the first search (held_signal stops at the deadline itself)
                 for i, g in zip(again, ex.map(lambda i: self.held_signal(todo[i][1], ("", "", ""), plans[todo[i][0]][1:]), again)): got[i] = g
+            self.deadline = cut
         for (k, r), (url, sig, when, word) in zip(todo, got):
             if not url: continue
             with self.save_lock: self.held_signal_found += 1
@@ -4349,7 +4361,7 @@ class Hunt:
             self.answered = True
             for h in hits:
                 if skipped_host(h["url"], self.skip_hosts): self.note_title_head(org, h)
-            hits = sorted((h for h in hits if not skipped_host(h["url"], self.skip_hosts)), key=lambda h: (not people.official(org, h["url"], self.domains), -h["score"]))
+            hits = self.read_order(org, [h for h in hits if not skipped_host(h["url"], self.skip_hosts)])
             found, read, t_read, routes = 0, 0, 0.0, {}
             for h in hits[:self.read]:
                 if h["relevance"] < 0.2: continue
@@ -4363,6 +4375,28 @@ class Hunt:
             self._save()
         self.site_angle(org)
         self.head_search(org, upto)
+
+    NEWS_SOURCES = engines.NEWS_SOURCES
+
+    @staticmethod
+    def own_story(org, h):
+        """Is this a news.google.com hit whose publisher (the feed's `[Publisher]` at the snippet's end) is the organisation itself: its own newsroom's story, which sits on Google's host until read."""
+        if domain_of(h["url"]) != "news.google.com": return False
+        m = re.search(r"\[([^\[\]]+)\]\s*$", h.get("snippet") or "")
+        return bool(m) and fold(people.org_core(m.group(1))).strip() == fold(people.org_core(org)).strip()
+
+    def read_order(self, org, hits):
+        """The order an angle search's hits are read in: the organisation's own pages first, its own stories through Google News counted among them, and within those a news-feed story and a web page in turn, the better-scored kind first.
+        In deans3-1pr to 1pv, Bing and DDG agreed on South Texas College's AI program pages, which name no one, and those 4 took all 4 read slots of `"South Texas College" dean workforce development artificial intelligence`. STC's own stories naming De La Rosa and Margo came through Google News, sorted with outside pages, and were never read. In 1pq, Bing returned other pages and DDG came in late, so they were read and both people were verified (6z12zzzzp)."""
+        key = lambda h: -h["score"]
+        own = [h for h in hits if people.official(org, h["url"], self.domains) or self.own_story(org, h)]
+        rest = sorted((h for h in hits if h not in own), key=key)
+        story = lambda h: bool(h.get("sources")) and all(s in self.NEWS_SOURCES for s in h["sources"])   # only a news feed returned it (Bing's web feed dates every hit, so a date doesn't mark a story)
+        stories = sorted((h for h in own if story(h)), key=key)
+        pages = sorted((h for h in own if not story(h)), key=key)
+        if stories and pages and stories[0]["score"] > pages[0]["score"]: pages, stories = stories, pages
+        mixed = [h for pair in itertools.zip_longest(pages, stories) for h in pair if h is not None]
+        return mixed + rest
 
     DEAD_AFTER = 20   # failed calls, with none answered, before a source is dropped for the rest of the run
 
@@ -4571,6 +4605,7 @@ class Hunt:
         self._save()
 
     DISCOVER_N = 40   # hits a discovery search asks each engine for, with ddg's next pages (engines.ddg_deep): at 15, the same two queries named 21 to 31 organisations a run over fnwords150 to fnwords153, from a union of 41, and the verified count moved with them (10, 9, 9, 8)
+    DISCOVER_RETRY_PAUSE = 3.0   # seconds before a discovery search asks again a source that answered HTTP 429
     DISCOVER_SWAPS = ((r"\bworkforce\b(?!\s+development)", "career services"), (r"\bcareer readiness\b", "workforce development"), (r"\bcareer services\b", "workforce development"), (r"\bworkforce development\b", "career services"))
     def discover_queries(self):
         """The spec's discovery searches, each followed by its variants: the query with its careers wording put as workforce and its workforce wording as career services (DISCOVER_SWAPS, one swap a variant). Two queries alone named 47 organisations in fnwords155 and 32 in fnwords156 as the engines' answers moved; on Nov 27 the two variants of fnwords156's pair named 41 organisations the pair did not (14 and 22 from the pair, 11 and 30 from the variants). `discover_variants: false` asks the spec's queries alone."""
@@ -4592,6 +4627,13 @@ class Hunt:
         """A discovery search and the site checks of the colleges it names, adding nothing: several run side by side (6z12zzzzk), and discover_add takes their answers in the queries' order."""
         if ("(discover)", q) in self.tried: return None
         hits, errs = self.search(q, n=self.DISCOVER_N, deep=True)
+        busy = [x for x, e in errs.items() if "429" in str(e) and x in self.sources]
+        if busy and len(errs) < len(self.sources):   # a source that said "too many requests" is asked once more after a pause: discovery's searches go side by side with people-first's at the pass's start, and Google News refused 2 of the 4 in deans3-1ps and -1pw (HTTP 429), then answered a call a second later. Florida Atlantic (Britton) came only from its 32nd story for one of those queries, and those two runs never had the college (6z12zzzzq)
+            time.sleep(self.DISCOVER_RETRY_PAUSE)
+            more, errs2 = self.search(q, n=self.DISCOVER_N, deep=True, only=busy)
+            seen = {h["url"] for h in hits}
+            hits = [*hits, *(h for h in more if h["url"] not in seen)]
+            errs = {k: v for k, v in errs.items() if k not in busy or k in errs2}
         if len(errs) >= len(self.sources): return hits, errs, None
         known, names = {fold(o) for o in self.orgs}, []
         for h in hits:
@@ -4827,7 +4869,7 @@ class Hunt:
         self.stored_fresher_signals()
         if self.contact_heads(): self._save()
         engine_secs0, rows0, side0 = dict(engines.SECS), len(self.log_rows), dict(self.side_secs)
-        end, reserve = self.deadline, (min(150.0, 0.125 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("held_signal") is not False else 0.0)
+        end, reserve = self.deadline, (min(150.0, 0.125 * float(self.s.get("max_seconds", 1800)), self.SAVED_SECONDS + self.HELD_SEARCH_SECONDS + 15.0) if self.must and self.s.get("held_signal") is not False else 0.0)
         unit_floor = min(90.0, 0.075 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("unit_signal") is not False else 0.0   # time kept for the end-of-run unit search (finish_menu_rows), taken from the angle loop: in fnwords158-zzf and -zzg the loop's last 13 minutes of pass 1 fed no verified row, while the unit search, reached past the deadline, ran 0 s (6z12zzf)
         self.deadline = end - reserve - unit_floor  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs. Halved from min(300, 0.2*max_seconds) in 6z12zt: fnwords158-zr's five held rounds took about 900 s, and their searches found 3 rows, none verified; its 2 verified held rows came from saved pages (about 30 s)
         if reserve and len(self.leads) < self.target and any(self.held_signal_due(r) for r in self.near.values()):   # a resumed case: the heads an earlier pass held go first, on a share of the time of their own (fnwords158-zo's fourth pass gave them 0 s, its angle loop and rechecks having spent the reserve: 6z12zp)

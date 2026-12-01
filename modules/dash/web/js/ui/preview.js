@@ -460,6 +460,7 @@ addEventListener("keydown", e => {
   const cv = P.items && P.items[P.i] && P.items[P.i].conv, cpt = e.target.closest?.("aside.pv .cp-t");
   const bare = cv && cpt && !cpt.value && !P.root.querySelector(".cp .pop > .menu, .cp-ac, .cp-files > *");   // a row's conversation opened by Comment or Answer, nothing typed: one Escape closes it (the quote it was opened with goes with it)
   if (!bare && e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
+  if (!e.target.closest?.("aside.pv") && e.target.closest?.(".cp")?.querySelector(".cp-quote, .cp-reply, .cp-ac, .pop > .menu")) return;   // in the page's own box with a quote, a reply, the @ list or the menu up: its Escape drops that first, then the next one closes this (look A nightly 12-01)
   if (P.root.querySelector(".cp .pop > .menu, .cp-ac")) return;   // the chat box's menu or @ list is open: it closes first (composer.js)
   if (P.root.querySelector(".dv-card,.dv[data-boxing],.dv[data-side] .dv-count[aria-expanded=true]")) return;   // a note being written or a box being drawn: the viewer's Escape cancels that first
   const mc = P.root.querySelector(".pv-mk-card:not([hidden])"), mg = P.root.querySelector(".pv-mk-go:not([hidden])");

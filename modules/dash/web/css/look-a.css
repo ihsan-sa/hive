@@ -118,6 +118,7 @@ html[data-look=a] .la-back svg{width:14px;height:14px}
 @media (max-width:700px){html[data-look=a] .la-li{min-height:44px}html[data-look=a] .la-back{min-height:40px}}
 html[data-look=a] .la-viewb svg{width:14px;height:14px}
 html[data-look=a] .la-foot{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);padding:var(--s2) var(--s3) var(--s3);flex:none}
+html[data-look=a] .la-route{flex-basis:100%;display:flex}   /* full or limited, for a sign-in from outside: its own line above the Hive's state */
 /* usage left, a line of its own over the agents line; the whole line opens Usage */
 html[data-look=a] .la-use{flex:1 0 100%;display:flex;align-items:center;gap:8px;min-width:0;padding:2px 0;font-size:var(--fs-meta);color:var(--ink-2);text-decoration:none}
 html[data-look=a] .la-use>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}

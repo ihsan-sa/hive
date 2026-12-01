@@ -50,6 +50,7 @@ ROUND = re.compile(r"\bkeeper round\b", re.I)
 BUILD = re.compile(r"\b(built|landed|committed|shipped|implemented|prototype|first version)\b", re.I)   # a post that says something was built
 BUILD_D = 1.0   # a project with no ladder and a build post this recent needs one now (Nov 6 build rule), not after IDLE_D
 BRIEF = re.compile(r"^@\S+ keeper round\b", re.I)   # a round's brief: to @new, or to the thread's last worker
+READER_D = 14   # brief(): a thread the person posted in within this many days gets the plain-words rule for the round's result post
 ASK = "Every open rung on this ladder waits on a date"   # how the brief for a ladder with only dated rungs opens (brief()); thread_state reads it back from the board as asked_at
 ASK_AHEAD_H = 6    # no ask when the first dated rung opens within this many hours: that rung is the next round's work
 ASK_EVERY_H = 24   # one ask a day for a ladder: a round that weighed it and found nothing is not asked again every hour
@@ -622,7 +623,11 @@ def brief(row):
         " Read the thread's last posts and the files they name for what it learned, then do the rung yourself.") if big else ""
     nocont = ("\n\n**This ladder has no `Continue:` line** under its `## Ladder`, so the starter drops every `Next:` here and the next step waits for a floor start."
               " Add `Continue: on` in this run (or `Continue: off (why)` if steps here must not chain).") if row.get("no_continue") else ""
-    return head + rung + fresh + last_nothing(to, row.get("thread")) + card_flags(row.get("thread")) + nocont + """
+    # hive-meta Person ladder, 12-01 status-question read (aff3f): 3 of the 5 round reports in ladder words that came just before the person asked "is it all done?" / "what is the status?" were keeper rounds in threads the person posts in (a79ca abundant-take-home, a884d hive-app, we406 outward)
+    pd = row.get("person_d")
+    reader = (f"\n\n**The person posts in this thread** (last {pd:.0f} d ago), so they read your result post. Open it with one plain sentence on where the whole work stands and what is left, by when if a day is known, before any rung words; "
+              "write the rest for them too: no bare rung ids, reminder ids or `Measure now` without saying what it means.") if isinstance(pd, (int, float)) and pd <= READER_D else ""
+    return head + rung + fresh + last_nothing(to, row.get("thread")) + card_flags(row.get("thread")) + nocont + reader + """
 
 Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.

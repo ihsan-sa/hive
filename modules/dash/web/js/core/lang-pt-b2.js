@@ -1,5 +1,8 @@
 // pt: look A's sidebar words (lang-es-rail.js) and the rest Spanish had that pt lacked after lang-pt-b1; product-test ask k3709, 2026-11-30.
 const SELF = {
+  "the new tier didn't show up": "o novo nível não apareceu",
+  "Widen to the chat": "Alargar à largura do chat",
+  "Back to the message's width": "Voltar à largura da mensagem",
   "Project chats": "Chats de projetos",
   "Chats": "Chats",
   "Modules": "Módulos",
@@ -30,6 +33,15 @@ const SELF = {
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "Mostrados por inteiro",
   "Folded into lines": "Recolhidos em linhas",
+  // the project page's own limits (Spanish: lang-es-pjctl.js); product-test, 2026-12-01.
+  "Weekly limit": "Limite semanal",
+  "Weekly limit for this project": "Limite semanal deste projeto",
+  "All limits": "Todos os limites",
+  "Every tier, pause and limit": "Cada nível, pausa e limite",
+  "Run, pause and limit": "Execução, pausa e limite",
+  "None of its own": "Nenhum próprio",
+  "Stops at": "Para em",
+  "Past this share of the week's usage, nothing new in this project starts.": "Passada esta parte do uso da semana, nada novo começa neste projeto.",
   __patterns: [
     [/^(\d+) more chats? after these$/, "$1 chats a mais depois destes"],
     [/^Bring back: (.+)$/, "Recuperar: $1"],

@@ -8,7 +8,7 @@ import { helperFold, helperKey, alsoRunning } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
-import { button, waiting, figPending, icon } from "../ui/kit.js";
+import { button, waiting, figPending, icon, staleNote } from "../ui/kit.js";
 import { killButton, askStopLine } from "../actions.js";
 import { loginRow, leftAnswer, providerRow } from "./usage.js";
 import { hiveStopped } from "../ui/shell.js";
@@ -22,7 +22,7 @@ const TABS = [["working", "Working"], ["history", "History"], ["agents", "Agents
 // The Agents tab's own pages: [address, name, the view drawn inside the tab].
 const SUBS = [["lineage", "Lineage", meshView], ["timeline", "Timeline", timelineView], ["all-agents", "All agents", agentsView]];
 export const tabOf = arg => (TABS.some(x => x[0] === arg) ? arg : SUBS.some(x => x[0] === arg) ? "agents" : "working");
-const V = { open: null, span: "day", earlier: false, more: 0, ctx: null, sub: "lineage", emb: null };   // open: the agent whose card is up; sub: the Agents page last open; emb: the view drawn inside it now
+const V = { openAt: 0, open: null, span: "day", earlier: false, more: 0, ctx: null, sub: "lineage", emb: null };   // open: the agent whose card is up; sub: the Agents page last open; emb: the view drawn inside it now
 
 export function closeCard() { if (V.emb && V.emb.escape && V.emb.escape()) return true; if (!V.open) return false; V.open = null; V.ctx && V.ctx.update(); return true; }
 export const leaveEmbed = () => embed(null, null);   // the classic look draws no Agents tab, so a switch of look leaves its page
@@ -48,10 +48,13 @@ function agentsTab(ctx) {
 }
 
 // One read per address: kept for `every` ms, asked again on the next draw after that (the live poll redraws the page).
+// Each visit to a Hive address asks its tab's reads again, as each visit to a classic page does, so a failed refresh shows when the tab opens.
+// (#progress and #ledger both land on History: the visit counts even when the tab doesn't change.)
+addEventListener("hashchange", () => { if (/^#now(\/|$)/.test(location.hash) && V.ctx) { V.openAt = Date.now(); V.ctx.update(); } });
 const R = {};
 function read(url, every, ctx) {
   const r = R[url] || (R[url] = { at: 0, data: null, failed: false, busy: false });
-  if (!r.busy && Date.now() - r.at >= every) {
+  if (!r.busy && (Date.now() - r.at >= every || r.at < V.openAt)) {
     r.busy = true;
     jget(url).then(v => { r.data = v; r.failed = false; }, () => { r.failed = true; }).finally(() => { r.at = Date.now(); r.busy = false; ctx.update(); });
   }
@@ -317,7 +320,10 @@ const GAUGE = { Weekly: "Week", "5-hour": "5 hours" };
 function loginLi(U, l, t) {
   const r = loginRow(U, l, t), [tone, word] = acctWord(r), w = r.gauges.find(g => g.label === "Weekly") || {};
   const pc = w.pct == null ? null : Math.max(0, Math.min(100, w.pct)), stop = w.stop != null && w.stop < 100 ? w.stop : null;
-  const line = (w.lines || []).filter(Boolean);
+  // the row's note carries what the classic row's lines carry: the week's reset, the 5-hour window's, and a held model's wait (person, 2026-11-06 and 2026-11-16)
+  const f = r.gauges.find(g => g.label === "5-hour"), rs = g => g && (g.lines || []).find(x => typeof x === "string");
+  const line = [...(w.lines || []), f && rs(f) ? "5 hours " + rs(f) : null,
+    ...r.gauges.filter(g => g.model && (g.held || g.pct >= 90)).map(g => `${g.label} ${rs(g) || ""}`.trim() + (g.held ? `; ${g.label} agents wait, other models keep working` : ""))].filter(Boolean);
   return h("li", { "data-key": "l:" + l.name, "data-dim": r.dim ? "" : null },
     h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, l.name || "Claude"), r.tag ? h("span", { class: "hv-plan" }, r.tag) : null,
       h("span", { class: "hv-uword", "data-tone": tone }, word), h("span", { class: "hv-grow" }),
@@ -343,7 +349,7 @@ const bars = (key, rs, name) => { const top = rs.length ? rs[0][1] : 0; return h
   h("span", { class: "hv-mname" }, name ? name(k) : k), h("span", { class: "hv-mbar", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(1, Math.round(100 * v / top))}%` })), h("span", { class: "num" }, money(v))))); };
 function usage(ctx) {
   const U = S.usage;
-  if (!U) return waiting(false, "Reading…", "usage");
+  if (!U) return waiting(false, "Reading…", "usage", "usage");
   const t = now(), A = leftAnswer(U, t), logins = U.logins || [], day = dayStart(t), wk = weekStart(t);
   const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
   const out = [
@@ -391,7 +397,7 @@ const whenAt = ms => (dayKey(ms) === dayKey(now()) ? clock(ms) : dayName(ms));
 function machine(ctx) {
   if (!can("read")) return h("p", { class: "hv-none" }, "This sign-in can't see the machine.");
   const jobs = read("/api/jobs", 10000, ctx), root = read("/api/rootwarden", 15000, ctx);
-  if (!jobs.data && !root.data) return waiting(jobs.failed && root.failed, "Reading…", "the machine");
+  if (!jobs.data && !root.data) return waiting(jobs.failed && root.failed, "Reading…", "the machine", "machine");
   const J = jobs.data || {}, T = J.machine || {}, mem = T.mem, disks = T.disks || [], say = machineSay(T), ts = now() / 1e3;
   const rows = [];
   if (say) rows.push(["CPU", `${say.cpu}% in use` + (T.cpus ? ` of ${T.cpus} cores` : "")]);
@@ -417,8 +423,8 @@ function machine(ctx) {
   const since = s => { const m = /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC/.exec(s || ""); return m ? Date.parse(`${m[1]}T${m[2]}Z`) : null; };
   const mark = u => (u.state === "failed" || (u.result && u.result !== "success") ? "failed" : u.sub === "running" ? "running" : "idle");
   const outside = J.outside || [];
-  return [say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.text) : null,
-    rows.length ? h("dl", { class: "hv-facts", "data-key": "m:facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : h("p", { class: "hv-none" }, jobs.failed ? "Couldn't read the machine. It keeps trying." : "Reading…"),
+  return [stale("m:stale", jobs, root), say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.text) : null,
+    rows.length ? h("dl", { class: "hv-facts", "data-key": "m:facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : jobs.failed ? h("p", { class: "hv-none" }, "Couldn't read the machine. It keeps trying.") : waiting(false, "Reading…", "the machine", "machine"),   // root's list can land first: the figures still wait in their shape (R53/R65)
     jobs.data ? h("section", { class: "hv-sec", "data-key": "m:jobs" }, h("h3", null, "Big jobs"),
       run.length || queued.length ? h("ul", { class: "hv-jobs hv-bigjobs" }, jobGroup("jg:run", "Running", run, false), jobGroup("jg:wait", "Waiting", queued, true))
         : h("p", { class: "hv-none" }, "No big jobs are running or waiting.")) : null,
@@ -441,6 +447,9 @@ function machine(ctx) {
           h("span", { class: "hv-up" }, `${fix(o.cores || 0, 1)} cores · ${sizeMb(o.mem || 0)}`)))) : h("p", { class: "hv-none" }, "Nothing else is busy."))) : null];
 }
 
+const STALE = "Couldn't refresh, so this shows what it read last. It keeps trying.";
+/** A refresh that failed after a good read: said above what the tab read last, as the classic pages say it (rootwarden.js, ledger.js). */
+const stale = (key, ...rs) => (rs.some(r => r && r.failed && r.data) ? h("div", { "data-key": key }, staleNote(STALE)) : null);
 // ---- History: who started whom, what's still owed, how runs ended ----
 const ASK = { open: "nobody on it yet", owned: "in hand", held: "held", person: "waits on you" };
 const GRADE = { delivered: "delivered", partial: "partial", nothing: "nothing", silent: "silent", quiet: "quiet", not_asked: "not asked" };
@@ -462,11 +471,12 @@ function owed(ctx) {
 function historyTab(ctx) {
   fresh();
   if (Date.now() - F.helpAt > 60000) { F.helpAt = Date.now(); loadHelpers(false); }
-  const out = [owed(ctx),   // who started whom is the Agents tab's Lineage map now (person, 1130162004e1)
+  const L = read("/api/ledger?limit=40", 30000, ctx);   // read with the fold shut too, so the old Ledger address (#ledger opens this tab) says when its refresh fails
+  const out = [stale("h:stale", R["/api/progress"], L), owed(ctx),   // who started whom is the Agents tab's Lineage map now (person, 1130162004e1)
     h("section", { class: "hv-sec", "data-key": "h:ends" }, h("h3", null, "How each run ended"), history(ctx)),
     h("div", { class: "hv-row", "data-key": "h:fold" }, fold("history", ctx))];
   if (F.history) {
-    const L = read("/api/ledger?limit=40", 30000, ctx), P = R["/api/progress"] || {}, rec = ((P.data && P.data.outcomes && P.data.outcomes.recent) || []).slice(0, 20);
+    const P = R["/api/progress"] || {}, rec = ((P.data && P.data.outcomes && P.data.outcomes.recent) || []).slice(0, 20);
     out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
       rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
         return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),

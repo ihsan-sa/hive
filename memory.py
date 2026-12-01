@@ -219,24 +219,29 @@ def brief(thread, saving=True):
     What to know and where it goes, not steps: the model judges whether the goal is a physical product, what to ask and when."""
     key = "product." + (slug(thread) or "goal")
     out = ("\n\n# When the goal here is a physical product\n"
-           "If the person wants a physical product designed, built or ordered (a circuit board, a gadget, a device), know these before you pick its "
+           "If the person wants a physical product designed, built or ordered (a circuit board, a gadget), know these before you pick its "
            "shape or anything costs money: what it does and for whom; where it is used; how it is powered; their experience; which design choices you "
            "may make alone; the budget, all-in (boards, parts, assembly, case, shipping, duties); when they need it; where it ships; its form (a bare "
            "board, or assembled and flashed; a case or not) and how many. With no view from them: indoors and dry, USB-C from a certified adapter (a "
            "beginner stays at low voltage), no rush, and for a beginner assembled and flashed. The budget and where it ships have no default.\n"
-           "Start from what you have: the goal (it often answers three or four of these)"
+           "Start from the goal (it often answers several)"
            + (", the `intake.` lines above" if saving else "") + " and this chat, not old chats. Ask only what is still missing, each when it starts "
            "to matter, in plain words; offer a guess to confirm (\"ship to Canada?\") rather than ask cold, and go on with what doesn't wait on the "
-           "answer. A beginner often finds a quick picture or block diagram easier to answer about. Leave out what you can decide yourself (layers, "
-           "footprints, the regulator, the fab's settings), and check without asking what this kind of product usually needs (safety, charging, "
-           "firmware updates, mounting): `kb find` is for that, never for facts about the person.\n")
+           "answer. A sketch or block diagram often helps a beginner answer. Don't ask what you can decide yourself (layers, footprints, the "
+           "regulator, fab settings), and check without asking what this kind of product usually needs (safety, charging, firmware updates, "
+           "mounting): `kb find` is for that, never for facts about the person.\n")
     if saving:
-        out += ("Save each answer as a field, in the person's own words (the goal's words count), instead of a plain `hive remember`:\n"
+        out += ("Save each answer as a field, in the person's own words (the goal's words count), instead of a plain `hive remember`. A default or "
+                "guess of yours is not an answer: keep it out until they confirm it.\n"
                 "- `hive remember --field experience \"...\"`: what they have built, designed or ordered.\n"
-                "- `hive remember --field autonomy \"...\"`: which design choices you may make alone, their limits quoted, never wider than they said.\n"
-                "- `hive remember --field ship-to \"...\"`: the country, plus the province or state; never a street.\n"
-                f"- `hive remember --field {key} \"does: ...; used: ...; powered: ...; budget: ...; by: ...; form: ...\"`: this product, the whole "
-                "line again with each new answer (add `autonomy:` or `ship-to:` when this product's differ), at most 300 characters; past that, give "
+                "- `hive remember --field autonomy \"...\"`: how they want design choices made on any product of theirs: what you may decide alone, "
+                "what they keep, what they review before you go on; in their words, never wider. What they say of themselves or of a kind of choice "
+                "goes here (\"I'm new to this, you choose\", \"I choose the chips\"); leave tied to this product (its outline, a named part, a value) "
+                "goes in its line as `autonomy:`. Unsure? A limit goes here, leave in the product's line: a kept limit is safe, wider leave is not.\n"
+                "- `hive remember --field ship-to \"...\"`: the country and province or state, never a street.\n"
+                f"- `hive remember --field {key} \"does: ...; used: ...; powered: ...; budget: ...; by: ...; form: ...\"`: this product, only the parts "
+                "they answered, the whole line again each save (`autonomy:` for leave on it, `ship-to:` when it ships elsewhere), at most 300 "
+                "characters; past that, give "
                 f"the longest parts lines of their own (`--field {key}.powered \"...\"`).\n"
                 "A save replaces its key's line. Other `intake.product.` lines are earlier products: use one only as a guess to confirm.\n")
     else:
@@ -345,6 +350,7 @@ def remember(args):
             fail("--field KEY: experience, autonomy, ship-to, product.SLUG or product.SLUG.PART (SLUG: the goal thread's name, in a-z, 0-9 and -, "
                  "at most 32; PART: a word in a-z, 0-9 and -, at most 16, starting with a letter)")
         field = "intake." + m[1]
+        if text and not re.search(r"[^\W_]", text): fail("that value has no words in it: save what the person said (to drop a line, `hive forget ID`)")
         text = f"{field}: {text}" if text else ""
     elif intake_on() and text.lower().startswith("intake."): fail("a line that starts with intake. is a field: save it with `hive remember --field KEY \"value\"`")
     if not text: fail("nothing to remember")
@@ -360,6 +366,7 @@ def remember(args):
         if field:   # one line per key: the first keeps its id, any others with that key go
             same = [x for x in items if x["text"].lower().startswith(field + ":")]
             if same: replace = same[0]["id"]; items = [x for x in items if x not in same[1:]]
+            if len(same) == 1 and same[0]["text"].lower() == text.lower(): print(f"already in memory: {text}"); return   # it keeps the chat it was said in
         if any(x["text"].lower() == text.lower() and x["id"] != replace for x in items): print(f"already in memory: {text}"); return
         new = {"id": replace or secrets.token_hex(3), "text": text, "date": dt.date.today().isoformat(), "chat": thread or "settings", "how": "asked" if asked else "kept"}
         items = [new if x["id"] == replace else x for x in items] if replace else items + [new]

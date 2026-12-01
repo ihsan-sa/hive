@@ -1,5 +1,8 @@
 // id: look A's sidebar words (lang-es-rail.js) and the rest Spanish had that id lacked after lang-id-b1; product-test ask k3709, 2026-11-30.
 const SELF = {
+  "the new tier didn't show up": "tingkat baru tidak muncul",
+  "Widen to the chat": "Lebarkan selebar obrolan",
+  "Back to the message's width": "Kembali ke lebar pesan",
   "Project chats": "Obrolan proyek",
   "Chats": "Obrolan",
   "Modules": "Modul",
@@ -30,6 +33,15 @@ const SELF = {
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "Ditampilkan penuh",
   "Folded into lines": "Dilipat jadi baris",
+  // the project page's own limits (Spanish: lang-es-pjctl.js); product-test, 2026-12-01.
+  "Weekly limit": "Batas mingguan",
+  "Weekly limit for this project": "Batas mingguan untuk proyek ini",
+  "All limits": "Semua batas",
+  "Every tier, pause and limit": "Setiap tingkat, jeda, dan batas",
+  "Run, pause and limit": "Jalan, jeda, dan batas",
+  "None of its own": "Tidak punya sendiri",
+  "Stops at": "Berhenti di",
+  "Past this share of the week's usage, nothing new in this project starts.": "Setelah melewati bagian penggunaan minggu ini, tidak ada hal baru yang dimulai di proyek ini.",
   __patterns: [
     [/^(\d+) more chats? after these$/, "$1 obrolan lagi setelah ini"],
     [/^Bring back: (.+)$/, "Kembalikan: $1"],

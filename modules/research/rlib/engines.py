@@ -362,6 +362,9 @@ SECS, _SECS_LOCK = {}, __import__("threading").Lock()   # seconds each source sp
 LIVE = {}   # source -> searches sent to it, cache hits aside: a hunt's report says when its pass ran from the case's cache (fnwords146 review)
 
 
+NEWS_SOURCES, NEWS_WAIT = ("google_news", "bing_news"), 3   # a news feed's hits alone start a longer grace, NEWS_WAIT times the grace, while a web engine is still out
+
+
 def search(q, sources, n=10, case=None, grace=None, late=None):
     """Run the sources side by side. (merged, {source: error}). A source that errors stays out of the merge and stays in the report, and isn't cached, so a rerun asks it again.
     With `grace` (seconds), once one source has answered with hits the search waits at most that long for the rest, then returns what it has: the late ones finish on their own and save their answer to the case, so a rerun has it, but this search doesn't wait (fnwords67: 33 of 292 searches waited over 6 s, up to 48 s, and took 371 of the 923 engine-seconds). Their names go in `late` (a list) if one is given; they are neither answers nor errors."""
@@ -385,9 +388,10 @@ def search(q, sources, n=10, case=None, grace=None, late=None):
     ex = cf.ThreadPoolExecutor(max_workers=max(1, len(sources)))
     try:
         pending = {ex.submit(one, s): s for s in sources}
-        until, got = None, {}
+        until, news_until, got = None, None, {}
         while pending:
-            left = None if until is None else until - time.monotonic()
+            stop = until if until is not None else news_until
+            left = None if stop is None else stop - time.monotonic()
             if left is not None and left <= 0: break
             done, _ = cf.wait(pending, timeout=left, return_when=cf.FIRST_COMPLETED)
             for f in done:
@@ -395,7 +399,9 @@ def search(q, sources, n=10, case=None, grace=None, late=None):
                 s, hits, err = f.result()
                 got[s] = hits
                 if err: errors[s] = err
-                if hits and grace is not None and until is None: until = time.monotonic() + grace
+            if grace is None or until is not None or not any(got.values()): continue
+            if any(h for s, h in got.items() if s not in NEWS_SOURCES) or all(s in NEWS_SOURCES for s in pending.values()): until = time.monotonic() + grace
+            elif news_until is None: news_until = time.monotonic() + NEWS_WAIT * grace   # news hits alone, a web engine still out: in deans3-1pv ddg was refused and Google News's 8 stories answered `"Alabama Community College" vice president workforce continuing education AI` first; Bing's answer, ACCS's staff directory first (Phillips's page in 1pq to 1pu), came past the grace and was never read (6z12zzzzp)
         lists = [got[s] for s in sources if s in got]   # in the sources' order, as before, so merge breaks ties the same way
         if late is not None: late.extend(pending.values())
     finally:

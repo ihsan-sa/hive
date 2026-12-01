@@ -247,8 +247,8 @@ export class Sheet {
     if (f) this.el.dataset.fold = f; else delete this.el.dataset.fold;
     if (this.wrap) { if (f === "shut") { this.wrap.dataset.hold = ""; this.wrap.title = tr("Collapsed: click to open"); } else { delete this.wrap.dataset.hold; this.wrap.removeAttribute("title"); } }   // comms.js PIN_SEL
     const shut = f === "shut", wide = f === "wide";
-    if (this.foldB) { this.foldB.setAttribute("aria-expanded", String(!shut)); const say = shut ? "Expand" : "Collapse"; this.foldB.title = say; this.foldB.setAttribute("aria-label", say); this.foldB.replaceChildren(icon(shut ? "chevron-down" : "chevron-up")); }
-    if (this.wideB) { this.wideB.setAttribute("aria-pressed", String(wide)); const say = wide ? "Back to the message's width" : "Widen to the chat"; this.wideB.title = say; this.wideB.setAttribute("aria-label", say); }
+    if (this.foldB) { this.foldB.setAttribute("aria-expanded", String(!shut)); const say = shut ? tr("Expand") : tr("Collapse"); this.foldB.title = say; this.foldB.setAttribute("aria-label", say); this.foldB.replaceChildren(icon(shut ? "chevron-down" : "chevron-up")); }
+    if (this.wideB) { this.wideB.setAttribute("aria-pressed", String(wide)); const say = wide ? tr("Back to the message's width") : tr("Widen to the chat"); this.wideB.title = say; this.wideB.setAttribute("aria-label", say); }
     this.widen();
   }
   /** Widened: as wide as the chat pane (less its padding), the left edge lined up with it; the ink grows with it. */

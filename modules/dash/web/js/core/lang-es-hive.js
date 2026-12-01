@@ -1,5 +1,8 @@
 // Spanish: the words of look A's Hive page tabs (views/hive-a.js: Usage, Machine, History). Exact English keys.
 const SELF = {
+  "the new tier didn't show up": "el nivel nuevo no apareció",
+  "Widen to the chat": "Ensanchar al ancho del chat",
+  "Back to the message's width": "Volver al ancho del mensaje",
   "New agents wait for the usage limit": "Los agentes nuevos esperan al límite de uso",
   "Its process is gone": "Su proceso ya no existe",
   "Totals": "Totales",

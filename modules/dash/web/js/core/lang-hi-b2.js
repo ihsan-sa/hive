@@ -1,5 +1,8 @@
 // hi: look A's sidebar words (lang-es-rail.js) and the rest Spanish had that hi lacked after lang-hi-b1; product-test ask k3709, 2026-11-30.
 const SELF = {
+  "the new tier didn't show up": "नया टियर दिखाई नहीं दिया",
+  "Widen to the chat": "चैट की चौड़ाई तक फैलाएँ",
+  "Back to the message's width": "संदेश की चौड़ाई पर वापस",
   "Project chats": "प्रोजेक्ट चैट",
   "Chats": "चैट",
   "Modules": "मॉड्यूल",
@@ -30,6 +33,15 @@ const SELF = {
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "पूरा दिखाया गया",
   "Folded into lines": "पंक्तियों में समेटा गया",
+  // the project page's own limits (Spanish: lang-es-pjctl.js); product-test, 2026-12-01.
+  "Weekly limit": "साप्ताहिक सीमा",
+  "Weekly limit for this project": "इस प्रोजेक्ट की साप्ताहिक सीमा",
+  "All limits": "सभी सीमाएँ",
+  "Every tier, pause and limit": "हर स्तर, विराम और सीमा",
+  "Run, pause and limit": "चलना, विराम और सीमा",
+  "None of its own": "अपनी कोई नहीं",
+  "Stops at": "यहाँ रुकता है",
+  "Past this share of the week's usage, nothing new in this project starts.": "सप्ताह के उपयोग के इस हिस्से के बाद, इस प्रोजेक्ट में कुछ नया शुरू नहीं होता।",
   __patterns: [
     [/^(\d+) more chats? after these$/, "इनके बाद $1 और चैट"],
     [/^Bring back: (.+)$/, "वापस लाएँ: $1"],

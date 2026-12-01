@@ -17,6 +17,7 @@ import { statusDot, button, icon, scrim, setPageRow, signInAgain } from "./kit.j
 import { banner, forget } from "./banner.js";
 import { newVersionNote } from "./newversion.js";
 import { starNote } from "./starnote.js";
+import { demoNote } from "./demonote.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { D as deck, supported as deckSupported } from "../deck/control.js";
 import { oneKey } from "../core/onekey.js";
@@ -191,7 +192,7 @@ document.addEventListener("click", e => { if (NAV.open && !e.target.closest(".mo
 addEventListener("keydown", e => { if (e.key === "Escape" && NAV.open) { NAV.open = false; NAV.update && NAV.update(); } });
 
 /** Full or limited, for a sign-in from outside. Limited is loud, since things quietly go missing from the page in it. */
-function modeBadge(mode) {
+export function modeBadge(mode) {
   const caps = "Allowed: " + (S.app.can || []).join(", ");
   if (mode === "full") {
     const m = Math.ceil((S.app.full_left || 0) / 60);
@@ -259,5 +260,5 @@ export function topBar({ views, current, update, nav }) {
     h("div", { class: "top-sub", "aria-hidden": "true" }, bits()),
     extra,
     app ? bandNow(current) : null,
-    newVersionNote(update) || starNote(update));   // its own row under the bar, so nothing on the page is covered; one row at a time
+    demoNote() || newVersionNote(update) || starNote(update));   // its own row under the bar, so nothing on the page is covered; one row at a time
 }

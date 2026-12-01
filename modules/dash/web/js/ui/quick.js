@@ -19,7 +19,7 @@ import { when } from "./when.js";
 import { outFor, outButtons } from "./outyes.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
-const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null };
+const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null, convTh: null };
 const LONG = 280;   // characters past which the question clamps at four lines, with "Show the whole question"
 const refresh = () => Q.update && Q.update();
 const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 699px)").matches;
@@ -50,7 +50,7 @@ function openConv(w, g, opener) {
   const o = opener instanceof Element ? opener : document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
   const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
-  Q.conv = me;
+  Q.conv = me; Q.convTh = g.th;   // the thread it opened: a summary line's item has none of its own (target() finds it), so quickIs checks this one
   // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
   const onclose = () => { if (Q.conv === me) Q.conv = null; if (o && o.isConnected && o.hasAttribute("aria-expanded")) o.setAttribute("aria-expanded", "false"); undo(); };
   openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split("?")[0], tools: mine ? null : () => laterButtons(w), at: g.reply ? g.reply.id : null, back: o && o !== document.body ? o : null, refocus, onclose }], 0);
@@ -60,7 +60,7 @@ export const quickOpen = () => !!Q.w;
 /** aria-haspopup for a waiting item's opener: the classic look's answer panel is a dialog; look A opens the side panel, a page region, so no popup is announced. */
 export const popup = () => (typeof document !== "undefined" && document.documentElement.dataset.look === "a" ? null : "dialog");
 /** Whether w is the item open in the panel (its opener shows aria-expanded). */
-export const quickIs = w => !!(w && ((Q.w && keyOf(Q.w) === keyOf(w)) || (Q.conv === keyOf(w) && previewKey() === "chat:" + w.th)));
+export const quickIs = w => !!(w && ((Q.w && keyOf(Q.w) === keyOf(w)) || (Q.conv === keyOf(w) && previewKey() === "chat:" + (Q.convTh || w.th))));
 export function closeQuick() {
   if (!Q.w) return false;
   const o = Q.opener; Q.w = null; Q.opener = null; Q.sent = []; refresh();
@@ -78,13 +78,13 @@ export function setLater(w, what, extra) {
   S.foci = { ...F, later: what === "back" ? rest : [{ key, what, th: w.th, focus: fid, text: w.text || "", t: w.t || null, from: "person", at: Date.now() / 1e3 }, ...rest] };
   if (Q.w && keyOf(Q.w) === keyOf(w) && what !== "back") closeQuick();
   emit({ foci: true });
-  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(extra || {}) } }).then(r => { loadFoci(true); return r; }, e => { loadFoci(true); throw e; });
+  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(extra || {}) } }).then(r => { loadFoci(true); return r; }, e => { loadFoci(true); throw e; });   // it throws for the Done path's own catch; a button that only moves it adds .catch: the foci read back undoes the move (the nightly's notices drive, 12-01)
 }
 /** The two quiet buttons beside Answer. Each has an icon and its name as aria-label: the home's waiting rows show the icon alone (css §1), the panel shows both. */
 const laterBtn = (label, ic, cls, title, fn) => { const b = button(label, e => { if (e) e.stopPropagation(); fn(); }, { size: "s", kind: "quiet", cls, title, icon: ic }); b.setAttribute("aria-label", tr(label)); return b; };
 export const laterButtons = w => [
-  laterBtn("Later", "clock", "nd-later", "Later: not now, move it out of the count", () => setLater(w, "later")),
-  laterBtn("Not needed", "close", "nd-moot", "Not needed: it's obsolete or done, drop it", () => setLater(w, "moot")),
+  laterBtn("Later", "clock", "nd-later", "Later: not now, move it out of the count", () => setLater(w, "later").catch(() => {})),
+  laterBtn("Not needed", "close", "nd-moot", "Not needed: it's obsolete or done, drop it", () => setLater(w, "moot").catch(() => {})),
 ];
 const keyOf = w => w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th);
 
@@ -110,7 +110,11 @@ export function decide(w, yes) {   // yes: true, false, or "done"
 const ASKS_GO = /\b(?:approve|approval|permission|allow|sign[- ]?off|green[- ]?light|(?:the|a|your) go[- ]ahead|give (?:the |your |a )?go|go or no[- ]go|yes or no|yes\/no|whether (?:\S+ ){0,3}should|ok(?:ay)? to)\b/i;
 const WANTS_WORDS = /^(?:choose|pick|decide|describe|explain|name|list)\b|\b(?:tell|say|reply|answer)(?: me| us| here)? (?:whether|which|what|how|with)\b|\bsend (?:one |a |an |the )?(?:line|example|amount|answer|numbers?|choice)\b/i;
 const POLAR = /^(?:should|shall|can|may|could|do|does|is|are|will|would|want|ok(?:ay)?)\b[^?]*\?/i;
+// several approvals in one line ("four Approve cards so rootwarden can install …"): one press can't cover them, root takes one word per action
+// and each has its own card in the conversation. Its Approve opened the chat with the line quoted and said nothing about why (the person, 120108373e3f)
+const CARDS = /\b(?:[2-9]|1\d|two|three|four|five|six|seven|eight|nine|ten|several)\s+(?:root\s+)?(?:approve|approval|yes)\s+(?:cards|presses|clicks|words)\b/i;
 export const needKind = w => { const t = String(w.text || "").replace(/^\s*(?:\*\*[^*]*\*\*\s*)?(?:\([^)]*\)\s*)?:?\s*/, "");
+  if (CARDS.test(t)) return "cards";
   if (/^(?:which|what|how|when|where|who|why)\b/i.test(t)) return "words";
   if (/\b(?:stopped|failed|crashed|errored|is down|ran out)\b/i.test(t) && !ASKS_GO.test(t) && !/\?/.test(t)) return "words";
   return ASKS_GO.test(t) || POLAR.test(t) ? "yn" : WANTS_WORDS.test(t) ? "words" : "todo"; };
@@ -135,6 +139,7 @@ export function decideBar(w, open) {
   return h("span", { class: "dec", "data-kind": kind },
     out.length ? outButtons(out) : null,
     kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
+    kind === "cards" ? cardsButton(w, stop) : null,
     kind === "yn" ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
       button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
     h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
@@ -151,6 +156,12 @@ function boxReply(w, opener) {
   // no agent post to reply to (a summary line, a status bar): its words go quoted over the box, and the dash attaches them once the signed
   // message posts (composer.js "loose"); before, the conversation opened with nothing to say what was answered (the person, 1201005353aa)
   if (g.th) { aimReply(g.th, null, g.quote || { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }, true, g.to); go("comms", g.th); focusComposer(); }
+}
+/** A line that asks for several approvals (CARDS): the way to its cards, and a note that says each is approved on its own card. */
+function cardsButton(w, stop) {
+  const th = target(w).th, why = "Each action has its own card in the conversation: approve each one there. One press here can't cover them.";
+  return [th ? button("Open the cards", stop(() => go("comms", th)), { size: "s", cls: "dec-cards", icon: "check", title: why }) : null,
+    h("span", { class: "dec-out-n meta", role: "note" }, tr(why))];
 }
 /** Done with root's signed box on (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a one
  *  line -- and then dismiss the card ... ideally dont make it bring up a whole separate page"). The page can't sign, so the card goes at once and
@@ -175,6 +186,7 @@ function signedBar(w) {
     derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, `Couldn't post Done: ${derr}`)) : null,
     out.length ? outButtons(out) : null,
     kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { size: "s", cls: "dec-done", icon: "check", title: "Done: puts a one-line \u201cdone\u201d in the conversation and clears the card" }) : null,
+    kind === "cards" ? cardsButton(w, stop) : null,
     yn ? [button("Approve", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
       button("Deny", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
     h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop((e, n) => boxReply(w, n || (e && e.target))) }, icon("chat"), h("span", null, "Comment")),
@@ -184,7 +196,7 @@ function signedBar(w) {
 export function decided(w) {
   const d = DEC.get(keyOf(w)); if (!d) return null;
   const state = d.it.state === "failed" ? "failed" : d.it.state === "sent" ? "sent" : "sending";
-  if (state === "sent" && !d.put) { d.put = true; setTimeout(() => setLater(d.w, "moot"), 2500); }
+  if (state === "sent" && !d.put) { d.put = true; setTimeout(() => setLater(d.w, "moot").catch(() => {}), 2500); }
   return { yes: d.yes, state, err: d.it.err || "", retry: () => { actions.retry(d.it); emit({ foci: true }); } };
 }
 
