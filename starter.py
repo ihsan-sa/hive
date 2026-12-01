@@ -3034,6 +3034,72 @@ def gated_now(r, t):
     except ValueError: return False
     return d.replace(tzinfo=dt.timezone.utc).timestamp() > t
 
+FLOOR_FINDS = STATE / "floor_finds.jsonl"
+AGENT_NAME = re.compile(r"a[0-9a-f]{4}")
+
+def tail_posts(path=None, nbytes=4_000_000):
+    """The board's last nbytes as posts (a floor start reads the tail, not the 60 MB file). Any error: none."""
+    path, out = path or BOARD, []
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - nbytes)); raw = f.read().decode(errors="replace")
+    except OSError: return out
+    for line in raw.splitlines()[1 if n > nbytes else 0:]:
+        try: out.append(json.loads(line))
+        except ValueError: pass
+    return out
+
+def owned_asks(thread, path=None):
+    """{ask id: owner} for asks in this thread whose state now is owned (~/asks.jsonl folded as asks.ledger does)."""
+    items = {}
+    try:
+        with open(path or HOME / "asks.jsonl", errors="replace") as f:
+            for line in f:
+                if thread not in line and '"owner"' not in line and '"status"' not in line: continue
+                try: r = json.loads(line)
+                except ValueError: continue
+                i = r.get("id")
+                if not i: continue
+                e = items.setdefault(i, {}); e.update({k: v for k, v in r.items() if k in ("thread", "status", "owner")} if e else r)
+    except OSError: return {}
+    return {i: e.get("owner") for i, e in items.items() if e.get("thread") == thread and e.get("status") == "owned" and e.get("owner")}
+
+def floor_find(r, t, alive, posts=None, asks=None):
+    """L183 (hive-meta, 2026-12-01): what this floor start found to move, and which event should have carried it. The person's
+    direction k1303 (11-07) keeps the floor; their 11-08 words retire the rounds once passes pick nothing up, so each start says why it
+    was needed: a `Next:` line dropped (its run ended and nothing carried it), a `Waiting:` that lapsed, an owned ask whose owner is
+    asleep, or a ladder with nobody on it. Read-only on the board and asks; returns the record floor() appends when config floor_finds is on."""
+    th = r["thread"]
+    mine = [p for p in (posts if posts is not None else tail_posts()) if p.get("thread") == th]
+    last = next((p for p in reversed(mine) if AGENT_NAME.fullmatch(str(p.get("from", "")).lower())), None)
+    line = ""
+    if last:
+        line = str(last.get("reason") or "").strip() or ((str(last.get("text") or "").strip().splitlines() or [""])[-1].strip())
+    cause, why = "nobody_on_ladder", ""
+    if line.startswith("Next:"):   # a Next: naming an after: date still ahead is a dated hand-on, not a dropped one (meta-reflect, gtm-ladder 12-01)
+        m = re.search(r"after:(\d{4}-\d\d-\d\d(?:T\d\d:\d\d)?)", line)
+        try: ahead = bool(m) and dt.datetime.fromisoformat(m.group(1)).replace(tzinfo=dt.timezone.utc).timestamp() > t
+        except ValueError: ahead = False
+        cause, why = ("next_dated" if ahead else "next_dropped"), line[:200]
+    elif line.startswith("Waiting:"): cause, why = "waiting_lapsed", line[:200]
+    else:
+        live = {str(n).lower() for n in alive}
+        own = {i: o for i, o in (asks if asks is not None else owned_asks(th)).items() if str(o).lower() not in live}
+        if own: cause, why = "ask_owner_asleep", ", ".join(f"{i} {o}" for i, o in sorted(own.items())[:5])
+    return {"at": dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat(timespec="seconds"), "thread": th, "focus": r.get("kind") == "focus",
+            "rung": (str(r.get("rung") or "")[:120] or None), "quiet_h": None if r.get("quiet_s") is None else round(r["quiet_s"] / 3600, 2),
+            "cause": cause, "why": why, "last_post": last.get("id") if last else None, "last_from": last.get("from") if last else None}
+
+def note_floor_find(c, r, t, alive, path=None):
+    """Append floor_find's record to ~/.hive/floor_finds.jsonl when config floor_finds is true (off by default). Never stops a start."""
+    if not c.get("floor_finds"): return None
+    try:
+        rec = floor_find(r, t, alive)
+        with open(path or FLOOR_FINDS, "a") as f: f.write(json.dumps(rec) + "\n")
+        return rec
+    except Exception as e:
+        log(event="floor_find_error", why=f"{type(e).__name__}: {e}"[:300]); return None
+
 def floor(c, st, alive, login):
     """Keep the ladders moving with no gaps on the timeline, one start a minute at most, so work overlaps instead of arriving in bursts (the person, 2026-11-07, direction k1303; before it, post 1106181196b0).
     First tier, the focuses and floor_threads: a thread nobody is on gets its next agent floor_focus_gap_s after its last agent post or floor start, however many runs are going elsewhere, up to floor_focus_max running (floor_gap below backs off an unmoved ladder).
@@ -3094,6 +3160,7 @@ def floor(c, st, alive, login):
         except Exception: pass
         with BOARD.open("a") as f:
             f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [text.split()[0]], "thread": r["thread"], **({"model": model} if text.startswith("@new ") else {}), "text": text}) + "\n")
+        note_floor_find(c, r, t, alive)
         log(event="floor", thread=r["thread"], running=len(alive), tier=1 if first(r) else 2, **({ask_tag: True} if r["thread"] in asked_away else {})); return
     if below: floor_idle(st, running, why)
 

@@ -1285,6 +1285,10 @@ def old_org_signal_why(r):
 
 
 
+def phase_line(carry, opening, loop, busy, workers, rounds):
+    """Where a pass's wall time went before the end-of-run steps, and how busy the round loop kept its workers: deans3-1pi's time line counted 3576 worker-seconds of searches against about 8000 its 8 workers had, and its log had no clock to say where the rest went (6z12zzzzk)."""
+    return f"phases: carried reads {carry:.0f}s, people first and discovery {opening:.0f}s, round loop {loop:.0f}s over {rounds} round{'s' if rounds != 1 else ''} with its {workers} workers busy {busy:.0f} worker-seconds ({100 * busy / max(1e-9, loop * workers):.0f}%)"
+
 def unsure_org_signal_why(r):
     """Why a verified row on the organisation's signal is marked partial when that signal cannot be tied to now or to them, or '': deans3-1pb's review (2026-12-01) rated three such rows WRONG. Dodge's was a sentence in another person's bio on Ivy Tech's system-administration page (a staff or bio page speaks for the people on it, not the organisation); Schoff's SUNY Poly workshop page gave no date; Steinwandt's was DMACC's continuing-education landing page, dated only by the site's record of its page, which tells when the page was last saved, not when the words were written."""
     m = re.match(r"\(the organisation's, from (\S+)\)", str(r.get("signal") or ""))
@@ -4514,23 +4518,39 @@ class Hunt:
 
     def discover(self, q):
         """New organisations from a discovery search: names in result titles and snippets."""
-        if ("(discover)", q) in self.tried: return 0
+        return self.discover_add(q, self.discover_find(q))
+
+    def discover_find(self, q):
+        """A discovery search and the site checks of the colleges it names, adding nothing: several run side by side (6z12zzzzk), and discover_add takes their answers in the queries' order."""
+        if ("(discover)", q) in self.tried: return None
         hits, errs = self.search(q, n=self.DISCOVER_N, deep=True)
-        for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
-        if len(errs) >= len(self.sources):
-            self.failed.add(("(discover)", q))
-            self._save()
-            return 0
-        self.answered = True
-        fresh = []
-        known = {fold(o) for o in self.orgs}
+        if len(errs) >= len(self.sources): return hits, errs, None
+        known, names = {fold(o) for o in self.orgs}, []
         for h in hits:
             for m in self.pattern.finditer(f"{h['title']} . {h['snippet']}"):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
                 if fold(o) in known or not_an_org(o): continue
                 known.add(fold(o))
-                if (site := self.abroad(o)): self.left_out[o] = site; continue
-                fresh.append(o)
+                names.append((o, self.abroad(o)))
+        return hits, errs, names
+
+    def discover_add(self, q, got):
+        """discover_find's answer into the case: its new colleges join self.orgs, those abroad go to left_out."""
+        if got is None: return 0
+        hits, errs, names = got
+        for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
+        if names is None:
+            self.failed.add(("(discover)", q))
+            self._save()
+            return 0
+        self.answered = True
+        fresh = []
+        known = {fold(o) for o in [*self.orgs, *self.left_out]}
+        for o, site in names:
+            if fold(o) in known: continue
+            known.add(fold(o))
+            if site: self.left_out[o] = site; continue
+            fresh.append(o)
         # ddg blocked (403) or dropped: fnwords154's p3 asked both queries then, bing and the news feeds named 7 new organisations (the probe before it, with ddg, 28), and ddg, back by p5, was never asked again. What answered stands; a later run asks again.
         (self.failed if "ddg" in self.sources0 and ("ddg" in errs or "ddg" not in self.sources) else self.tried).add(("(discover)", q))
         self.discovered += fresh
@@ -4746,31 +4766,42 @@ class Hunt:
             self.deadline = min(end - reserve, time.monotonic() + reserve)
             self.held_signals(search=False)   # saved pages only: the end round has a floor of its own for the searches, and in fnwords158-zr the start rounds' searches (294 s over p2 and p3) found nothing verified (6z12zt)
             self.deadline = end - reserve - unit_floor
+        t_start = time.monotonic()
         self.carried_reads()
-        pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
-        if pf and len(self.leads) < self.target:
-            with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(self.people_first, pf))  # first: ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
-        early = set()
-        for q in list(discover):   # discovery opens the pass: deans3-1pc stopped inside round 1 of the spec's 91 orgs with no discover search asked, and the colleges behind Koermer and Petrosian come only from it (6z12zzzzg). One at a time: discover() adds to self.orgs.
-            if len(self.leads) >= self.target or time.monotonic() >= self.deadline: break
-            before = len(self.orgs)
-            self.discover(discover.pop(0))
-            early.update(self.orgs[before:])
+        t_carry = time.monotonic()
+        pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried] if len(self.leads) < self.target else []
+        early, ask = set(), [] if len(self.leads) >= self.target else [discover.pop(0) for _ in list(discover)]
+        if pf or ask:   # discovery opens the pass: deans3-1pc stopped inside round 1 of the spec's 91 orgs with no discover search asked, and the colleges behind Koermer and Petrosian come only from it (6z12zzzzg)
+            with cf.ThreadPoolExecutor(max_workers=workers) as ex:   # its searches side by side, ahead of people-first's in the same pool: one at a time after people-first, deans3-1pk0's four took 180 s with 7 of 8 workers idle and round 1 waited on them (6z12zzzzk)
+                found = [ex.submit(self.discover_find, q) for q in ask]
+                list(ex.map(self.people_first, pf))  # ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
+                for q, f in zip(ask, found):   # added in the queries' order, so round 1's turn is the same from run to run
+                    before = len(self.orgs)
+                    self.discover_add(q, f.result())
+                    early.update(self.orgs[before:])
         rest = [o for o in self.orgs if fold(o) not in self.first]
         found, own = [o for o in rest if o in early], [o for o in rest if o not in early]
         turn = {o: n for n, o in enumerate(o for pair in itertools.zip_longest(found, own) for o in pair if o is not None)}  # one of each in turn, a discovered college first: put first, deans3-1pe's and -1pf's ~58 discovered colleges kept round 1 from 23 and 33 of the spec's 91, Middlesex (Nahabedian) among them (6z12zzzzi)
+        t_disc, busy, rounds, busy_lock = time.monotonic(), [0.0], 0, threading.Lock()
+        def timed(o, upto):
+            t = time.monotonic()
+            try: self.try_org(o, upto)
+            finally:
+                with busy_lock: busy[0] += time.monotonic() - t
         upto = 1  # breadth first: every org's first angle and site search, then discovery, then the later angles. Depth first, a fresh case of 91 orgs spent its whole 1200 s pass on three angles each and never reached discovery, while the site searches found 12 of the 17 verified rows and the angles after the first found 3 of 324 searches (fnwords51)
         while len(self.leads) < self.target and time.monotonic() < self.deadline:
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
             todo.sort(key=lambda o: (self.first.get(fold(o), len(self.first)), turn.get(o, len(turn))))  # orgs_from's colleges first, verified rows' first, then this pass's discovered colleges and the spec's in turn (6z12zzzzh, 6z12zzzzi); later discoveries after them
             if todo:
                 with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-                    list(ex.map(lambda o: self.try_org(o, upto), todo))  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
+                    list(ex.map(lambda o: timed(o, upto), todo)); rounds += 1  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
             elif discover: self.discover(discover.pop(0))  # its new orgs get their first round before anyone's later angles
             elif upto < len(self.angles): upto += 1
             else: break
         out_of_time, self.deadline = time.monotonic() >= self.deadline, end
         self.log(self.time_spent(engine_secs0, rows0, side0))
+        t_loop = time.monotonic()
+        self.log(phase_line(t_carry - t_start, t_disc - t_carry, t_loop - t_disc, busy[0], workers, rounds))
         if len(self.leads) < self.target:   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
             self.deadline = max(end - unit_floor, time.monotonic() + min(reserve, 120.0))   # the unit search's share stays its own
             self.held_signals()

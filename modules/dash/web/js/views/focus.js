@@ -27,7 +27,7 @@ import { railSay, foci } from "../core/foci.js";
 import { jump } from "../ui/message.js";
 import { openQuick } from "../ui/quick.js";
 import { uploadFile } from "../core/upload.js";
-import { loadTiers, pauseOf, askPause, pausedStrip, PAUSE_SAYS } from "../ui/worktiers.js";
+import { loadTiers, pauseOf, askPause, pausedStrip, projectControls, PAUSE_SAYS } from "../ui/worktiers.js";
 import { lookA } from "../ui/looka.js";
 import { tracks, trackBlocks, tracksOn, personTimes } from "../ui/tracks.js";
 import { mergeDialog, splitDialog, historySec, mergedNote, mergedTo } from "../ui/pjmoves.js";
@@ -344,8 +344,9 @@ function projectPage(ctx, f, x) {
         onclick: (e, n) => { e.preventDefault(); e.stopPropagation(); const b = (n || e.target).closest("button"), was = b.hasAttribute("data-open"); closeRowMenu(); if (!was) pjMenu(b, f, ctx, tierOn, pz); } }, icon("more")) : null),
     h("div", { class: "pj-grid", "data-solo": checks.length || made.length ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
       h("div", { class: "pj-main" },
+        // Pause, Resume and the weekly limit in the open, under the name (the person, 1201033176c8); the … menu keeps its Pause item too
         h("header", { class: "pj-hd" }, h("h1", { class: "pj-name" }, name), aim ? h("p", { class: "pj-aim" }, aim) : null,
-          pz && pz.held ? pausedStrip("focus", id, null, ctx.update) : null),
+          tierOn ? projectControls(id, ctx.update) : null),
         PJ.from ? mergedNote(PJ.from) : null,
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
         brief,

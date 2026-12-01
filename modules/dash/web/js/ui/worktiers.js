@@ -314,3 +314,54 @@ export function pausedStrip(kind, id, fid, done) {
     h("span", { class: "chip tier-chip", "data-tone": st("paused").tone, title: PAUSE_SAYS }, pausedWords(p)),
     button("Resume", e => { if (e && e.stopPropagation) e.stopPropagation(); askPause(kind, id, fid, done); }, { size: "s", kind: "quiet", icon: "play", cls: "pause-resume", busy: isBusy("tiers-resume") || isBusy("tiers-set") || isBusy("tiers-unset") }));
 }
+
+// ---- Pause, Resume and the weekly limit on a project's own page (the person, 1201033176c8: "should be able to pause resume set limits etc
+// on the project page"). Pause goes through askPause above. The limit is the stop point of the project's tier: a project with a tier to itself
+// changes that tier's stop; one that shares a tier (most sit in the default one) gets a tier of its own, named after it, with that stop, so the
+// limit holds for this project alone and a later Pause can end at a set time. The Off tier has no limit to set (a paused project sits there).
+const PL = { f: null, say: null };
+const tierName = fid => { const base = (focusById(fid) ? focusName(fid) : fid).replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^[^A-Za-z0-9]+/, "").slice(0, 40).trim() || "Project " + fid.slice(0, 30);
+  const taken = n => tiers().some(t => t.name.toLowerCase() === n.toLowerCase());
+  if (!taken(base)) return base;
+  for (let i = 2; i < 100; i++) { const n = base.slice(0, 37).trim() + " " + i; if (!taken(n)) return n; }
+  return "Project " + Date.now().toString(36); };
+const aloneIn = (t, fid) => !!t && !t.default && String(t.id) !== OFF && ((t.holds || {}).focus || []).includes(fid) && !((t.holds || {}).focus || []).some(x => x !== fid) && !["thread", "job"].some(k => ((t.holds || {})[k] || []).length);
+async function setLimit(fid, v, done) {
+  const p = pauseOf("focus", fid); if (!p || !v) return;
+  const t = p.t, name = focusById(fid) ? focusName(fid) : fid, words = v === "none" ? "no weekly limit of its own" : `stops at ${v}% of the week`;
+  const what = `${name} ${words}.`;
+  PL.f = fid; PL.say = null;
+  try {
+    const r = await act("tiers-limit", what, async () => {
+      if (aloneIn(t, fid)) return post("/api/work-tiers", { op: "stop", tier: String(t.id), pct: v });
+      const n = tierName(fid), made = await post("/api/work-tiers", v === "none" ? { op: "new", name: n } : { op: "new", name: n, pct: v });
+      const nt = (made.tiers || []).find(z => z.name === n); if (!nt) throw new Error("the new tier didn't show up");
+      return post("/api/work-tiers", { op: "set", what: "focus:" + fid, tier: String(nt.id) });
+    }, done, what);
+    if (r === false) return;
+    if (r && r.tiers) { T.data = r; T.at = Date.now(); }
+    PL.say = { text: `Saved: ${words}.`, tone: "good" };
+    const said = PL.say; setTimeout(() => { if (PL.say === said) { PL.say = null; done && done(); } }, 6000);
+  } catch (e) { PL.say = { text: `Nothing changed: ${e.message}`, tone: "bad" }; loadTiers(done, true); }
+  done && done();
+}
+/** The row under a project's name: where it stands (Running, Paused…, Stopped at its limit), Pause… or Resume, and its weekly limit.
+ *  null before the tiers are read or without the right to change them. */
+export function projectControls(fid, done) {
+  const p = pauseOf("focus", fid); if (!p) return null;
+  const t = p.t, [k, words] = tierState(t), off = String(t.id) === OFF;
+  const shared = !aloneIn(t, fid) && !off;
+  const state = p.held ? pausedStrip("focus", fid, null, done)
+    : k !== "inuse" ? h("span", { class: "chip tier-chip", "data-key": "pj-state", "data-tone": st(k).tone, title: STATE_HINT[k] || null }, words) : null;   // Running says nothing: Pause… beside it is the sign (no chip for a calm project, a9179's review)
+  const pause = p.held ? null : button("Pause…", () => askPause("focus", fid, null, done), { size: "s", kind: "quiet", icon: "pause", cls: "pj-pause", title: PAUSE_SAYS, busy: isBusy("tiers-pause") || isBusy("tiers-set") });
+  const cur = t.stop == null ? "none" : String(t.stop);
+  const limit = off ? null : h("label", { class: "pj-limit", "data-key": "pj-limit" }, h("span", { class: "pj-limit-l" }, "Weekly limit"),
+    h("select", { class: "input", "aria-label": "Weekly limit for this project",
+      title: shared ? `It shares the ${t.name} work tier${t.default ? " with everything that has no tier of its own" : ""}; a limit set here gives this project a tier of its own.` : "Past this share of the week's usage, nothing new in this project starts.",
+      disabled: isBusy("tiers-limit") || null, onchange: e => setLimit(fid, e.target.value, done) },
+      shared ? h("option", { value: "", selected: "" }, `${t.name} tier: ${t.stop == null ? "no limit" : t.stop + "% of the week"}`) : null,
+      STOPS.map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "None of its own" : l.replace("Stop at", "Stops at")))));
+  const say = PL.f === fid && PL.say ? h("p", { class: "fmsg pj-ctl-say", "data-tone": PL.say.tone, role: "status" }, PL.say.text) : null;
+  return h("div", { class: "pj-ctl", "data-key": "pj-ctl", role: "group", "aria-label": "Run, pause and limit" }, state, pause, limit,
+    h("a", { class: "pj-ctl-more", href: "#settings/work-tiers", title: "Every tier, pause and limit" }, "All limits"), say);
+}

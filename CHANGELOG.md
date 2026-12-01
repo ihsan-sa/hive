@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-01
+
+- A project whose plan names no thread no longer counts another project's work as its own, so its next round is no longer held back by it.
+
 ## Typing and switching stay smooth on a busy Hive
 
 The dashboard no longer works out every chat's people, closing lines and run state again each time a message arrives, so the steady redraw while you type is much shorter. On a board of about 48,000 messages, the slowest of these went from 100–220 ms to under 30 ms each, and the Agents page now gathers in about 24 ms instead of 58. The phone's first load no longer jumps: the top bar is in place from the start.

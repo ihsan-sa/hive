@@ -1080,7 +1080,7 @@ const SA = [["you", "You"], ["accounts", "Accounts and limits"], ["connectors", 
 // an old link -> [section, the Advanced fold it opens]
 const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], "usage-limit": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
   devices: ["devices"], "this-device": ["devices"], "access-from-outside": ["devices"], advanced: ["advanced"], "set-once": ["advanced", "updates"], "power-and-sandbox": ["advanced", "models"],
-  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"], "this-hive": ["advanced", "hive"], brand: ["advanced", "hive"] };
+  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"], projects: ["advanced", "projects"], "this-hive": ["advanced", "hive"], brand: ["advanced", "hive"] };
 
 // One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
 // A signed-out login gets its Sign in here too: the person looked for it at these meters and found none (112920092b28). The button
