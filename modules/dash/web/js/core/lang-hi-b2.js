@@ -27,6 +27,9 @@ const SELF = {
   "Temporary files": "अस्थायी फ़ाइलें",
   "outside the board": "बोर्ड के बाहर",
   "Root approved": "Root ने मंज़ूरी दी",
+  // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
+  "Shown in full": "पूरा दिखाया गया",
+  "Folded into lines": "पंक्तियों में समेटा गया",
   __patterns: [
     [/^(\d+) more chats? after these$/, "इनके बाद $1 और चैट"],
     [/^Bring back: (.+)$/, "वापस लाएँ: $1"],

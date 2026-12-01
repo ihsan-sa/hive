@@ -10,6 +10,8 @@ import { codeBlock } from "./code.js";
 import { openApproval, cardWhy } from "../ui/rootword.js";
 import { parseOutward } from "./outward_parse.js";
 import { rel } from "./buy_parse.js";
+// the Outbox reason sent with No: a record for the agents, never shown to the person, so it stays out of the language tables (lang_notices read it as a confirm line, nightly 11302003b321)
+const NO_WHY = "the person pressed No";
 
 const kb = n => n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 const row = (k, ...v) => h("div", { class: "rc-buy-row" }, h("div", { class: "rc-buy-k" }, k), h("div", { class: "rc-buy-v" }, ...v));
@@ -26,7 +28,7 @@ function noButton(d, note, yes) {
       body: [tr("It is cancelled now and never sent. The agent that asked is told in its thread."),
         h("label", { class: "field" }, h("span", { class: "field-l" }, tr("Why (optional, the agent reads this)")), why)],
       onOk: async () => {
-        try { await post("/api/outbox", { do: "reject", id: d.id, why: why.value.trim() || "the person pressed No" }); }
+        try { await post("/api/outbox", { do: "reject", id: d.id, why: why.value.trim() || NO_WHY }); }
         catch (e) { throw Error(e.status === 403 ? tr("this connection can't act on the Outbox") : e.message); }
         note.textContent = tr("Not sent. The email is cancelled."); b.disabled = true; yes.disabled = true;
       },

@@ -8,6 +8,8 @@ import { h, tr } from "../core/dom.js";
 import { can, jget, post, emit } from "../core/store.js";
 import { confirm } from "./dialog.js";
 import { openApproval } from "./rootword.js";
+// the Outbox reason sent with No: a record for the agents, never shown to the person, so it stays out of the language tables (lang_notices read it as a confirm line, nightly 11302003b321)
+const NO_WHY = "the person pressed No";
 import { parseOutward } from "../rich/outward_parse.js";
 import { button } from "./kit.js";
 
@@ -57,7 +59,7 @@ function no(d, done) {
     body: [h("p", null, `“${d.subject}”`), tr("It is cancelled now and never sent. The agent that asked is told in its thread."),
       h("label", { class: "field" }, h("span", { class: "field-l" }, tr("Why (optional, the agent reads this)")), why)],
     onOk: async () => {
-      try { await post("/api/outbox", { do: "reject", id: d.id, why: why.value.trim() || "the person pressed No" }); }
+      try { await post("/api/outbox", { do: "reject", id: d.id, why: why.value.trim() || NO_WHY }); }
       catch (e) { throw Error(e.status === 403 ? tr("this connection can't act on the Outbox") : e.message); }
       done();
     },

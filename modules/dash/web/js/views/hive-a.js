@@ -8,7 +8,7 @@ import { helperFold, helperKey, alsoRunning } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
-import { button, waiting, figPending } from "../ui/kit.js";
+import { button, waiting, figPending, icon } from "../ui/kit.js";
 import { killButton, askStopLine } from "../actions.js";
 import { loginRow, leftAnswer, providerRow } from "./usage.js";
 import { hiveStopped } from "../ui/shell.js";
@@ -22,11 +22,11 @@ const TABS = [["working", "Working"], ["history", "History"], ["agents", "Agents
 // The Agents tab's own pages: [address, name, the view drawn inside the tab].
 const SUBS = [["lineage", "Lineage", meshView], ["timeline", "Timeline", timelineView], ["all-agents", "All agents", agentsView]];
 export const tabOf = arg => (TABS.some(x => x[0] === arg) ? arg : SUBS.some(x => x[0] === arg) ? "agents" : "working");
-const V = { open: null, span: "day", more: 0, ctx: null, sub: "lineage", emb: null };   // open: the agent whose card is up; sub: the Agents page last open; emb: the view drawn inside it now
+const V = { open: null, span: "day", earlier: false, more: 0, ctx: null, sub: "lineage", emb: null };   // open: the agent whose card is up; sub: the Agents page last open; emb: the view drawn inside it now
 
 export function closeCard() { if (V.emb && V.emb.escape && V.emb.escape()) return true; if (!V.open) return false; V.open = null; V.ctx && V.ctx.update(); return true; }
 export const leaveEmbed = () => embed(null, null);   // the classic look draws no Agents tab, so a switch of look leaves its page
-export function leaveHive() { V.open = null; V.more = 0; M.n = 25; embed(null, null); }
+export function leaveHive() { V.open = null; V.earlier = false; V.more = 0; M.n = 25; embed(null, null); }
 /** Enters the view drawn inside the Agents tab and leaves the one before, as the router does for a page of its own (its live feed, its timers). */
 function embed(view, ctx) {
   if (V.emb === view) return;
@@ -272,25 +272,29 @@ function card(ctx) {
 const dayKey = t => new Date(t).toDateString();
 const longDay = t => new Date(t).toLocaleDateString(LOC, { weekday: "long", month: "short", day: "numeric" });
 const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
-const PAGE = 60;
+const PAGE = 60, FIRST = 30;   // closed, the list is the newest day's (or week's) latest FIRST runs; "Earlier" opens the rest, PAGE at a time
 function history(ctx) {
   const t = now(), week = V.span === "week";
   const ends = S.posts.filter(p => p.reason && !SYS.has(p.from) && p.from !== "person").reverse();   // reason: the Done:/Waiting: line a run ends on
   const head = p => (week ? (weekStart(p.t) === weekStart(t) ? "This week" : weekStart(p.t) === weekStart(weekStart(t) - DAY) ? "Last week" : "Week of " + dayName(weekStart(p.t)))
     : dayKey(p.t) === dayKey(t) ? "Today" : dayKey(p.t) === dayKey(new Date(t).setHours(0, 0, 0, 0) - 1) ? "Yesterday" : longDay(p.t));
-  const groups = [];
-  for (const p of ends.slice(0, PAGE * (V.more + 1))) { const k = head(p); if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, rows: [] }); groups[groups.length - 1].rows.push(p); }
+  let first = 0; while (first < Math.min(FIRST, ends.length) && head(ends[first]) === head(ends[0])) first++;
+  const grouped = list => { const gs = []; for (const p of list) { const k = head(p); if (!gs.length || gs[gs.length - 1].k !== k) gs.push({ k, rows: [] }); gs[gs.length - 1].rows.push(p); } return gs; };
+  const to = first + PAGE * (V.more + 1), recent = grouped(ends.slice(0, first)), older = V.earlier ? grouped(ends.slice(first, to)) : [];
   const line = p => { const s = String(p.reason || "").replace(/^done:\s*/i, "") || firstSentence(displayText(p)); return s.charAt(0).toUpperCase() + s.slice(1); };
-  const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(V.span === v), onclick: () => { V.span = v; V.more = 0; ctx.update(); } }, label);
+  const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(V.span === v), onclick: () => { V.span = v; V.earlier = false; V.more = 0; ctx.update(); } }, label);
+  const day = (g, key, titled) => h("section", { class: "hv-day", "data-key": key + g.k }, titled ? h("h3", null, g.k) : null, h("ul", null, g.rows.map(p => {
+    const text = labelCodes(line(p));
+    return h("li", { "data-key": p.id || p.t + p.from },
+      h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
+      h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
+      byLink(p.from));
+  })));
   return [h("div", { class: "hv-span", role: "group", "aria-label": "Group by", "data-key": "span" }, pick("day", "Day"), pick("week", "Week")),
-    groups.map(g => h("section", { class: "hv-day", "data-key": "d:" + g.k }, h("h3", null, g.k), h("ul", null, g.rows.map(p => {
-      const text = labelCodes(line(p));
-      return h("li", { "data-key": p.id || p.t + p.from },
-        h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
-        h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
-        byLink(p.from));
-    })))),
-    ends.length > PAGE * (V.more + 1) ? h("div", null, button("Show earlier", () => { V.more++; ctx.update(); }, { cls: "hv-btn" })) : null,
+    recent.map(g => day(g, "d:", true)),
+    ends.length > first ? h("div", { "data-key": "earlier" }, toggle([icon("chevron-right"), "Earlier"], V.earlier, () => { V.earlier = !V.earlier; V.more = 0; ctx.update(); }, "hv-earlier")) : null,
+    older.map(g => day(g, "e:", !recent.some(r => r.k === g.k))),   // the rest of the newest day goes on without a second heading
+    V.earlier && ends.length > to ? h("div", { "data-key": "showearlier" }, button("Show earlier", () => { V.more++; ctx.update(); }, { cls: "hv-btn" })) : null,
     ends.length ? null : h("p", { class: "hv-none" }, "No finished work yet.")];
 }
 

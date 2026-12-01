@@ -27,6 +27,9 @@ const SELF = {
   "Temporary files": "임시 파일",
   "outside the board": "보드 밖",
   "Root approved": "Root가 승인함",
+  // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
+  "Shown in full": "전체 표시",
+  "Folded into lines": "줄로 접어 표시",
   __patterns: [
     [/^(\d+) more chats? after these$/, "이 뒤로 채팅 $1개 더"],
     [/^Bring back: (.+)$/, "되돌리기: $1"],

@@ -3,7 +3,7 @@ import { h } from "../core/dom.js";
 import { S, SYS, OUTSIDE } from "../core/store.js";
 import { threadTitle, displayText } from "../core/model.js";
 import { ago } from "../core/format.js";
-import { pageHeader, empty, icon, waiting } from "../ui/kit.js";
+import { pageHeader, empty, icon, waiting, button } from "../ui/kit.js";
 import { fileUrl, pageUrl, PAGE, TYPE, fsize } from "../ui/message.js";
 import { openPreview, remember, kindOf, badgeOf, previewKey } from "../ui/preview.js";
 import { inChatPlace, chatEscape, chatLeave } from "./comms.js";
@@ -62,19 +62,24 @@ function row(t, files) {
     sub(word(k, t.name), fsize(t.size), "from " + threadTitle(t.th)));
 }
 
+// The list shows the newest rows and "Show more" adds STEP. A phone starts with fewer, so the page stays under 5,000 px at 390 (R88).
+const STEP = 100, FIRST = matchMedia("(max-width: 640px)").matches ? 50 : STEP;
+let added = 0;   // rows "Show more" has added, until the page is left
+
 export default {
   id: "made", label: () => lookA() ? "Outputs" : "Files and links", about: "files and links from your conversations",
   tab: () => !!S.app.app,
-  leave: chatLeave, escape: chatEscape,
+  leave() { added = 0; chatLeave(); }, escape: chatEscape,
   render(ctx) {
     if (!S.live) return h("div", { class: "page" }, waiting(S.failed, "Reading…", "your files and links"));
-    const things = madeThings(), files = things.filter(t => t.kind !== "link");
+    const things = madeThings(), files = things.filter(t => t.kind !== "link"), shown = things.slice(0, FIRST + added);   // files: all of them, for the preview's previous and next
     // In Chat's own layout (comms.js inChatPlace), the way the design shows it: the rail beside it with Files lit in its foot.
     return inChatPlace(ctx, "made", h("div", { class: "page", "data-key": "made" },
       // Look A calls it Made (the person, k3401: "understandable… without outright calling it artifacts"); the classic look keeps its name.
       lookA() ? pageHeader({ title: "Outputs", lead: "Files and links agents made for you, newest first. To change one, say so in its conversation." })
         : pageHeader({ title: "Files and links", lead: "Files and links from your conversations, newest first. To change one, say so in its conversation." }),
-      things.length ? h("div", { class: "list mf-list" }, things.map(t => row(t, files)))
-        : empty("When your Hive gives you a file or a link, you'll find it here too.", { title: "No files or links yet" })));
+      things.length ? h("div", { class: "list mf-list" }, shown.map(t => row(t, files)))
+        : empty("When your Hive gives you a file or a link, you'll find it here too.", { title: "No files or links yet" }),
+      things.length > shown.length ? h("div", { class: "lr-more", "data-key": "more" }, button("Show more", () => { added += STEP; ctx.update(); }, { kind: "quiet", size: "s" })) : null));
   },
 };

@@ -3633,7 +3633,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .cm-less-b{display:inline-flex;align-items:center;gap:6px;color:var(--ink-3)}
 .cm-less-b .ic{width:14px;height:14px;flex:none}
 @media (pointer:coarse),(max-width:640px){.cm-less-b{min-height:44px}}
-.cm-bts small{display:block;opacity:.7}
+.cm-bts small{display:block}
 .cm-showall[aria-pressed="true"]{background:var(--hover,rgba(127,127,127,.18))}
 @media (max-width:640px){.cm-one-b{min-height:44px;display:flex;align-items:center}
   .cm-one-t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}   /* a flex button doesn't cut its text with "…"; the span must (a0ad9 #4: "…agent A: Taking the Spanis" at 390) */

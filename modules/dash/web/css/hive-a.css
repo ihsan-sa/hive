@@ -20,6 +20,11 @@ html[data-look=a] .la-hive .hv-talk:hover{color:var(--ink);text-decoration:under
 /* the buttons the frames draw: a tinted word, 32 px */
 html[data-look=a] .la-hive .btn.hv-btn{display:inline-flex;align-items:center;width:auto;height:32px;min-height:32px;margin:0;padding:0 14px;border:0;border-radius:8px;background:var(--tint);color:var(--ink);font-size:14px;font-weight:600;text-decoration:none;opacity:1;white-space:nowrap}
 html[data-look=a] .la-hive .btn.hv-btn:hover{background:color-mix(in oklab,var(--ink) 10%,transparent)}
+/* History's "Earlier": one line across the list that opens the older runs, its chevron turned while they show */
+html[data-look=a] .la-hive .btn.hv-btn.hv-earlier{display:flex;justify-content:flex-start;gap:8px;width:100%;padding:0 4px;border-top:1px solid var(--line,var(--border));border-radius:0;background:none}
+html[data-look=a] .la-hive .btn.hv-btn.hv-earlier:hover{background:var(--tint)}
+html[data-look=a] .la-hive .hv-earlier svg{width:16px;height:16px;flex:none}
+html[data-look=a] .la-hive .hv-earlier[aria-expanded=true] svg{rotate:90deg}
 html[data-look=a] .la-hive .btn.hv-stop:hover{color:var(--bad-ink)}
 html[data-look=a] .la-hive .btn.hv-primary{background:var(--accent);color:var(--on-accent)}
 html[data-look=a] .la-hive .btn.hv-primary:hover{background:var(--accent);filter:brightness(1.08)}

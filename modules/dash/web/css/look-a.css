@@ -15,11 +15,12 @@ html[data-look=a] .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);l
 @media (max-width:700px){html[data-look=a] .cm-convo>.cm-err{top:56px}}
 
 /* ---- the chat page has no top bar: the sidebar carries the wordmark, New chat, what waits, the Hive's state and every page ---- */
+/* the stopped line shows here too while the sidebar is hidden, since then its "Paused" pill can't be seen (a16c1, 113020414710) */
 @media (min-width:701px){
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #top{display:none}
-  html[data-look=a] body:not([data-kb=open]):has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main{min-height:100dvh}
-  html[data-look=a] body:not([data-kb=open]):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main .cm{height:100dvh}
-  html[data-look=a] body[data-kb=open]:not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))) #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
+  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #top{display:none}
+  html[data-look=a] body:not([data-kb=open]):has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main{min-height:100dvh}
+  html[data-look=a] body:not([data-kb=open]):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main .cm{height:100dvh}
+  html[data-look=a] body[data-kb=open]:not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
   html[data-look=a] .cm{background:var(--bg)}
 
   /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
