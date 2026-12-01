@@ -297,3 +297,10 @@ html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
   html[data-look=a] .la-hive .hv-embed>.map{margin:0 -16px;border-width:1px 0;border-radius:0}
   html[data-look=a] .la-hive .hv-embed>.map .map-chart{padding:var(--s3) 0}
 }
+/* a1831: Pause, Resume and the weekly limit under a project's name (the person, 1201033176c8) */
+html[data-look=a] .pj-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:4px}
+html[data-look=a] .pj-limit{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
+html[data-look=a] .pj-limit select.input{width:auto;min-height:32px;padding-block:4px;font-size:13px}
+html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}
+html[data-look=a] .pj-ctl-say{flex-basis:100%;margin:0;font-size:13px}
+@media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:24px}}

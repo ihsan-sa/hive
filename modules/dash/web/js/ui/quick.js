@@ -4,7 +4,7 @@
 import { h, tr } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
 import { threadHref, go } from "../core/router.js";
-import { displayText, isAgent, threadTitle } from "../core/model.js";
+import { displayText, agentish, threadTitle } from "../core/model.js";
 import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
@@ -47,7 +47,7 @@ function openConv(w, g, opener) {
   const on = /^#comms\/([^/?]+)/.exec(location.hash);
   if (on && decodeURIComponent(on[1]) === g.th) return g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to);
   if (Q.w) closeQuick();
-  const o = opener || document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
+  const o = opener instanceof Element ? opener : document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
   const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
   Q.conv = me;
@@ -147,8 +147,10 @@ function boxReply(w, opener) {
   const g = target(w);
   if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
   const p = w.post && S.byId[w.post];
-  if (p && isAgent(p.from)) return replyTo(p);
-  if (w.th) { go("comms", w.th); focusComposer(); }
+  if (p && agentish(p.from)) return replyTo(p);
+  // no agent post to reply to (a summary line, a status bar): its words go quoted over the box, and the dash attaches them once the signed
+  // message posts (composer.js "loose"); before, the conversation opened with nothing to say what was answered (the person, 1201005353aa)
+  if (g.th) { aimReply(g.th, null, g.quote || { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }, true, g.to); go("comms", g.th); focusComposer(); }
 }
 /** Done with root's signed box on (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a one
  *  line -- and then dismiss the card ... ideally dont make it bring up a whole separate page"). The page can't sign, so the card goes at once and
@@ -162,17 +164,20 @@ function doneNote(w) {
 }
 /** A Done whose line couldn't post: the card comes back with this error and Retry (aabe2, 113017565b68: not a silent catch). */
 const DONE_ERR = new Map();   // keyOf(w) -> error text
+/** The signed card's buttons. Approve and Deny show for a yes/no whose conversation root's box takes, with or without its post loaded yet: before, a
+ *  post still loading (or a summary line, which has none) gave a card with no Approve at all (the person, 1201005353aa: "approval buttons dont work sometimes"). */
 function signedBar(w) {
-  const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && p && isAgent(p.from) && boxTakes(p.th), hold = "Opens the reply in your signed box: hold Yes there to approve";
+  // clicks are delegated (core/dom.js delegate): e.currentTarget is the document, so the button comes as n; it is the panel's opener and focus-back
+  const stop = fn => (e, n) => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e, n); };
+  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && boxTakes(p && agentish(p.from) ? p.th : target(w).th), hold = "Opens the reply in your signed box: hold Yes there to approve";
   const derr = DONE_ERR.get(keyOf(w));
   return h("span", { class: "dec", "data-signed": "", "data-kind": kind },
     derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, `Couldn't post Done: ${derr}`)) : null,
     out.length ? outButtons(out) : null,
     kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { size: "s", cls: "dec-done", icon: "check", title: "Done: puts a one-line \u201cdone\u201d in the conversation and clears the card" }) : null,
-    yn ? [button("Approve", stop(e => boxReply(w, e && e.currentTarget)), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
-      button("Deny", stop(e => boxReply(w, e && e.currentTarget)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
-    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop(e => boxReply(w, e && e.currentTarget)) }, icon("chat"), h("span", null, "Comment")),
+    yn ? [button("Approve", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
+      button("Deny", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
+    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop((e, n) => boxReply(w, n || (e && e.target))) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, laterButtons(w)));
 }
 /** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */
@@ -189,10 +194,12 @@ const ownThread = t => { let th = null; for (const m of String(t || "").matchAll
 function target(w) {
   const f = w.focus ? focusById(w.focus) : null;
   // a summary line answers in the conversation it names ("… (#113014246535)." or ", in #th"), the item's own chat; with none, in the focus's
-  if (w.src === "summary") { const own = ownThread(w.text);
+  // a bullet that took a file row's post (needs.js saidBySummary) answers that post, so Approve and Comment reply to the agent that asked (the person, 1201005353aa)
+  if (w.src === "summary") { const own = ownThread(w.text), q = w.post && S.byId[w.post];
+    if (q && agentish(q.from)) return { th: q.th, reply: q, to: null, quote: null, focus: f, post: q };
     return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f }; }
   const p = w.post && S.byId[w.post];
-  return { th: w.th, reply: p && isAgent(p.from) ? p : null, to: null, quote: null, focus: f, post: p || null };
+  return { th: w.th, reply: p && agentish(p.from) ? p : null, to: null, quote: null, focus: f, post: p || null };
 }
 
 function send(el) {

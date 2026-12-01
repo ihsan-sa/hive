@@ -14,7 +14,7 @@ import { S, can, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, 
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go } from "../core/router.js";
-import { isAgent, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState } from "../core/model.js";
+import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState } from "../core/model.js";
 import { short, mdPlain, now, fix } from "../core/format.js";
 import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
@@ -246,7 +246,7 @@ export function recipient(th) {
   if (sideMain(th)) return { who: "new", why: "btw" };
   const d = draft(th), s = serverWho(th), sv = s && s.who;
   if (isBtw(d.text) || d.to === "btw") return { who: "new", why: "btw", server: sv };   // typed /btw, or "A new agent, on the side" in To
-  if (d.reply) return { who: isAgent(d.reply.from) ? d.reply.from : sv, why: "reply", server: sv };
+  if (d.reply) return { who: agentish(d.reply.from) ? d.reply.from : sv, why: "reply", server: sv };
   const w = namedWord(d.text, th); if (w) return { who: wordTarget(w, th), why: "named", server: sv, to: w };
   if (d.to) return { who: wordTarget(d.to, th) || d.to, why: "chosen", server: sv, to: d.to };
   // E203c: right after Stop, the next message goes back to the agent that was stopped (named, so the starter starts it again), on its own model
@@ -541,7 +541,7 @@ export function say(th, text, to) {
 /** With root's signed box on, the page never posts words for the person (an unsigned yes would pass for theirs): a send from outside the
  *  conversation opens it with the box replying instead, and nothing goes. The stub it returns is never in the outbox. */
 function toBox(th, reply, text = "") {
-  if (reply && isAgent(reply.from)) replyTo(reply); else { CP.focus = true; go("comms", th); refresh(); }
+  if (reply && agentish(reply.from)) replyTo(reply); else { CP.focus = true; go("comms", th); refresh(); }
   return { th, text, state: "box", t: Date.now(), lid: "box" + Date.now() };
 }
 /** Answer from outside the conversation (the quick-answer panel, ui/quick.js): the same queue, signing, outbox and Retry as the box.
@@ -550,7 +550,7 @@ function toBox(th, reply, text = "") {
 export function answer(th, text, { reply = null, to = null, quote = null } = {}) {
   if (boxOrigin()) return toBox(th, reply, text);
   const s = serverWho(th), sv = (s && s.who) || null;
-  const r = reply ? { who: isAgent(reply.from) ? reply.from : sv, why: "reply", server: sv } : to ? { who: to, why: "chosen", server: sv } : recipient(th);
+  const r = reply ? { who: agentish(reply.from) ? reply.from : sv, why: "reply", server: sv } : to ? { who: to, why: "chosen", server: sv } : recipient(th);
   const it = queue(th, { text, files: [], reply, quote, name: "" }, r); refresh();
   return it;
 }
@@ -1064,7 +1064,6 @@ const sizeWord = () => SIZES.find(s => s[0] === readScale())[1];
 
 // An agent the log hasn't reached yet (the first load reads only its tail, so an older conversation's agent isn't in S.agents) is still an agent:
 // without this the To button showed its bare code beside a "+" avatar, as if it were a new agent.
-const agentish = n => !!n && (isAgent(n) || (/^a[0-9a-f]{4}$/.test(n) && /\d/.test(n)));   // a code the log has not started yet (its start is past the first 600 kB) still reads as an agent; a word like "abcde" does not
 /** The To button: who this goes to, as an avatar and a name. Why (a reply, a name typed) is in its title. */
 function toChip(th, r) {
   const f = r.to && focusWord(r.to), n = r.who, btw = r.why === "btw";
@@ -1312,8 +1311,14 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // words quoted from a post (highlight then Reply, Ask, Quote) go along as the marked part of a reply to it; this box draws no quote of its own
     const rid = d.reply ? d.reply.id : d.replyId, q = d.quote && d.quote.post && (!rid || rid === d.quote.post) ? d.quote : null;
     const reply = rid || (q && q.post), rp = d.reply || (reply && S.byId[reply]);
-    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && isAgent(rp.from)), hints: shellHints(th), top, place,
-      cb: { refresh, dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
+    // A quote with no post of its own (a Needs-you summary line's Comment): root's box takes no quote, so its chip shows over the box and,
+    // once the person's signed message posts, the dash attaches the words to it as a reply (rootbox.js posted, dash.py focus_do attach).
+    // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
+    const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && agentish(rp.from)), hints: shellHints(th), top: loose ? [top || null, quoteChip(d)] : top, place,
+      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text } : null; },
+        dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
+        dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
   }
   const d = draft(th), r = recipient(th), k = "cp:" + (th || "(new)"), ink = th ? inkPending(th) : null, inkx = th && INKX.has(th), empty = !d.text.trim() && !d.files.length && !ink;
   if ((CP.focus === true && !side) || CP.focus === th && th || autofocus === true) { CP.focus = false; queueMicrotask(() => { const t = field(th); if (t && document.activeElement !== t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); }

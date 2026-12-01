@@ -86,6 +86,44 @@ def if_job_hint(cond, to, by, mins=None):
             "wakes you when it passes, and a waiter that gets reaped is resumed on the same post. Then hive remind rm the reminder above.")
 
 
+# L182 (hive-meta, 2026-12-01): over 11-17..12-01, 51 reminder or lapsed-Waiting: wakes came while the agent's own `heavy` job ran,
+# about $127 a week leaving out a12a5's two long runs; 19 of them woke with the job still running. `heavy --notify THREAD` (R39b) posts
+# "finished rc N" naming the agent when the job ends, and nothing pointed to it. Read-only: ~/.hive/heavy's slot, quick and first .who/.pid
+# files and the w.* tickets of jobs waiting in line.
+HEAVY_DIR = HOME / ".hive" / "heavy"
+
+
+def heavy_running(name, d=None):
+    """[(pid, cmd)] of this agent's heavy jobs that are running or waiting in line now; any read error reads as none."""
+    d, out = d or HEAVY_DIR, []
+    if not name or name == "person": return out
+    try:
+        for who in sorted(d.glob("*.who")):
+            try:
+                pid = int((who.with_suffix(".pid")).read_text().split()[0]); os.kill(pid, 0)
+                w = who.read_text().split(None, 2)
+            except (OSError, ValueError, IndexError, ProcessLookupError, PermissionError): continue
+            if w and w[0].lower() == name.lower(): out.append((pid, w[2].strip() if len(w) > 2 else ""))
+        for t in sorted(d.glob("w.*")):
+            try:
+                pid = int(t.name.rsplit(".", 1)[1]); os.kill(pid, 0)
+                if t.read_text().split("\n", 1)[0].strip().lower() == name.lower(): out.append((pid, "(waiting in line)"))
+            except (OSError, ValueError, IndexError, ProcessLookupError, PermissionError): continue
+    except OSError: return []
+    return out
+
+
+def heavy_hint(name, thread, d=None, what="reminder"):
+    """The nudge printed when an agent sets itself a reminder, or stops on Waiting:, while one of its own heavy jobs runs."""
+    jobs = heavy_running(name, d)
+    if not jobs: return ""
+    pid, cmd = jobs[0]
+    return (f"heavy: you have {len(jobs)} `heavy` job(s) running now (pid {pid}: `{' '.join(cmd.split())[:80]}`). A {what} set on a guess at its "
+            f"end wakes you early or late; `heavy --notify {thread or 'THREAD'} ...` posts `finished rc N` naming you in the thread when the job ends, "
+            f"and that post wakes you then. For this job, a background waiter does the same: `timeout 21600 sh -c 'while kill -0 {pid}; do sleep 30; done'` "
+            "with run_in_background. Next time start a long job with heavy --notify.")
+
+
 def woke_thread():
     """As hive's: HIVE_THREAD, else the run record of HIVE_NAME (a warm agent has no HIVE_THREAD)."""
     if (t := os.environ.get("HIVE_THREAD")): return t
@@ -304,6 +342,7 @@ def main(argv):
         # on stderr (ae232's own-job wait of 2026-11-29 05:36; 14 of 115 --if reminders set 11-26..11-29 did one of the two)
         if (h := own_job_hint(it["text"], it["to"], by.lower(), mins) or if_job_hint(cond, it["to"], by.lower(), mins)): print(f"{h} (this reminder: {it['id']})", flush=True)
         elif not os.environ.get("HIVE_REMIND_NO_IF") and (h := if_hint(it["text"], cond, by)): print(h, file=sys.stderr)  # the sandbox can't set --if
+        if by != "person" and it["to"] == by.lower() and (h := heavy_hint(by.lower(), it["thread"])): print(f"{h} (this reminder: {it['id']})", flush=True)
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None
         items = [it for it in load(STATE / "reminders.json") if mine(it, by, here) and (not thread or it["thread"] == thread)]

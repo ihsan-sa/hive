@@ -722,6 +722,11 @@ def cmd_post(a):
     upkeep_bad = post_upkeep(a, p, pid) if upkeep_given(a) else 0
     if not a.as_: remind_asks(pid, p["thread"])
     if not a.as_: remind_own(p["thread"])
+    if not a.as_ and HASH_NAME.fullmatch(str(p["from"]).lower()) and re.match(r"\s*Waiting:", str(p.get("reason") or (text.strip().splitlines() or [""])[-1])):
+        try:  # L182: a Waiting: stop while the agent's own heavy job runs: point to heavy --notify (read-only; any error says nothing)
+            sys.path.insert(0, str(CORE)); import remind as _rm
+            if (w := _rm.heavy_hint(str(p["from"]).lower(), p["thread"], what="Waiting: stop")): print(w, flush=True)
+        except Exception: pass
     receipt(list(dict.fromkeys(to)), ignored, ext, me)
     if not a.as_ and (w := held_tier_note(to, ext, me, p["thread"])):
         print(w, file=sys.stderr, flush=True)

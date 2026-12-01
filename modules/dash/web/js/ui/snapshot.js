@@ -62,7 +62,11 @@ function keepScroll(from, to) {
   kids.forEach((c, i) => {
     const t = twins[i]; if (cutAt >= 0 || !t || !seen(c) || !flows(c) || c.scrollTop) return;
     const path = rowsIn(c); if (!path) return;
-    let L = c, T = t; for (const j of path) { L = L.children[j]; T = T && T.children[j]; }
+    // The cut moves the whole kid by less, so it only works when nothing sits beside the list or a box on the way down to it: the focus
+    // page's side column, beside its main column, came out shifted by the cut, or pulled into view when it was
+    // above it (drive_feedback_snapshot_focus).
+    const beside = e => [...e.parentElement.children].some(s => { if (s === e || !s.getClientRects().length) return false; const a = s.getBoundingClientRect(), b = e.getBoundingClientRect(); return a.top < b.bottom - 1 && b.top < a.bottom - 1; });
+    let L = c, T = t; for (const j of path) { L = L.children[j]; T = T && T.children[j]; if (beside(L)) return; }
     if (!T || T.children.length !== L.children.length) return;
     const rows = [...L.children], r0 = rows.find(flows), rs = rows.find(r => flows(r) && seen(r));
     if (!r0 || !rs) return;

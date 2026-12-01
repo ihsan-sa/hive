@@ -1,5 +1,5 @@
 """The long jobs: crawl a site, dig a question recursively, verify a list, hunt a list to its target, analyse what came back."""
-import collections, concurrent.futures as cf, csv, html, datetime as dt, functools, json, os, re, shlex, statistics as st, subprocess, threading, time, unicodedata, urllib.parse
+import collections, concurrent.futures as cf, csv, html, datetime as dt, functools, itertools, json, os, re, shlex, statistics as st, subprocess, threading, time, unicodedata, urllib.parse
 from pathlib import Path
 from . import engines, extract, fetcher, net, people
 from .extract import PEOPLE_PAGE, canonical, domain_of, fold, registrable
@@ -1006,7 +1006,7 @@ def search_results_url(url):
 
 VENDOR_TOOL = r"(?:jobscan|vmock|big ?interview|quinncia|yoodli|interview ?stream|candid ?career|careerspots|focus ?2|resume ?worded|kickresume|rezi|hirevue|symplicity)"
 SIGNAL_VENDOR = re.compile(r"\b" + VENDOR_TOOL + r"\b(?:'s)?(?:,[^,.;]{1,60},)?\s+(?:uses|is|offers|provides|helps|lets|gives|scans|analy[sz]es|reviews|scores|checks|matches|features|can|will)\b|\b(?:powered by|log ?in to|sign up for|access|try) " + VENDOR_TOOL + r"\b|\b\w+ uses (?:ai|artificial intelligence)(?: and machine learning)? to give job seekers\b", re.I)  # the tool is what the sentence is about ("Jobscan, FREE for all students, offers ... AI"); a sentence that only names one ("we no longer use HireVue; our coaches teach AI") is the college's, and a college that sells degrees (Purdue Global) is not a vendor (review 112215240022)
-SIGNAL_COURSE_URL = re.compile(r"(?:^|[./])(?:microcred\w*|ce|continuing\w*|onlineworkforce|\w*careertraining|mylearning|ed2go|\w*catalog\w*)\.|/preview_(?:program|course)\.php|/(?:(?:[a-z0-9]+-){0,2}courses?(?:-(?:catalog|list|search|schedule|descriptions?|offerings?))?|training-programs?|workforce-training|certificates?|bootcamps?|microcredentials?|search/publiccourse\w*|category/programstream)(?:[/.]|$)", re.I)
+SIGNAL_COURSE_URL = re.compile(r"(?:^|[./])(?:microcred\w*|ce|continuing\w*|onlineworkforce|\w*careertraining|mylearning|ed2go|\w*catalog\w*)\.|/preview_(?:program|course)\.php|/(?:(?:[a-z0-9]+-){0,2}courses?(?:-(?:catalog|list|search|schedule|descriptions?|offerings?))?|training-programs?|workforce-training|certificates?|bootcamps?|microcredentials?|search/publiccourse\w*|category/programstream|ce|continuing-education)(?:[/.]|$)", re.I)
 STAFF_PATH = re.compile(r"/(?:[\w-]*-)?(?:directory|staff|personnel|people|faculty|administration|contacts?|team|bios?|profiles?)(?:-[\w-]+)?(?:[/.]|$)", re.I)  # a staff page on a catalog or continuing-education host is still a staff page (catalog.morainepark.edu/directory, review 112215240022); a "course" path segment is a short one (/ai-courses/, /course-catalog/), not a news slug or /discourse/
 SIGNAL_COURSE_TEXT = re.compile(r"\b(?:certificate of achievement|course description|related courses|search courses|course fee|contact hours|credit hours?|\d+[- ]credit(?:[- ]hours?)?|program overview|paying for college|designed to introduce (?:\w+ ){0,2}students to)\b", re.I)  # "AI Blue Collar, designed to introduce students to the exciting world of AI" is a program page's blurb (Broward /iteng/ai-blue-collar/, Fortin, fnwords75 replay); words a course page prints and a sentence does not; header buttons ("Request Info", "Register now") and sentences ("earn a degree", "earn CEUs") are on every kind of page (Germanna's header, review 112215240022)
 SIGNAL_ADVERT = re.compile(r"\bEarn (?:a|an|[Yy]our) (?:[A-Z][\w&-]* ){0,2}(?:Degree|Certificate|Diploma)\b|\b100% Online\b|\bA\.A\.S\.|\bB\.A\.S\.|\bAssociate (?:in|of) (?:Applied )?(?:Arts|Science)\b|^\s*[A-Z]{2,5}[- ]\d{3}[A-Z]?\s+[-–:]\s")  # case-sensitive: a program advert's button ("Earn a Degree in Data Science & AI 100% Online", Alamo) a course code heading ("ITI-524 - Intro to Generative AI") or a degree's name ("Artificial Intelligence, A.A.S."); a sentence's "earn a degree" is not one
@@ -1283,6 +1283,20 @@ def old_org_signal_why(r):
     if days <= 365: return ""
     return f"{SIGNAL_MARK}it is the organisation's signal, not theirs, and from {str(r['signal_date'])[:10]}, {days / 365.25:.1f} years before the page was read"
 
+
+
+def phase_line(carry, opening, loop, busy, workers, rounds):
+    """Where a pass's wall time went before the end-of-run steps, and how busy the round loop kept its workers: deans3-1pi's time line counted 3576 worker-seconds of searches against about 8000 its 8 workers had, and its log had no clock to say where the rest went (6z12zzzzk)."""
+    return f"phases: carried reads {carry:.0f}s, people first and discovery {opening:.0f}s, round loop {loop:.0f}s over {rounds} round{'s' if rounds != 1 else ''} with its {workers} workers busy {busy:.0f} worker-seconds ({100 * busy / max(1e-9, loop * workers):.0f}%)"
+
+def unsure_org_signal_why(r):
+    """Why a verified row on the organisation's signal is marked partial when that signal cannot be tied to now or to them, or '': deans3-1pb's review (2026-12-01) rated three such rows WRONG. Dodge's was a sentence in another person's bio on Ivy Tech's system-administration page (a staff or bio page speaks for the people on it, not the organisation); Schoff's SUNY Poly workshop page gave no date; Steinwandt's was DMACC's continuing-education landing page, dated only by the site's record of its page, which tells when the page was last saved, not when the words were written."""
+    m = re.match(r"\(the organisation's, from (\S+)\)", str(r.get("signal") or ""))
+    if not m: return ""
+    if STAFF_PATH.search(urllib.parse.urlsplit(m.group(1)).path): return f"{SIGNAL_MARK}it is the organisation's signal, read on a staff or bio page, so its words may be about someone else"
+    if not str(r.get("signal_date") or "").strip(): return f"{SIGNAL_MARK}it is the organisation's signal, not theirs, and its page gives no date"
+    if str(r.get("signal_date_from") or "").startswith("the site's record of its page"): return f"{SIGNAL_MARK}it is the organisation's signal, not theirs, dated only by the site's record of its page"
+    return ""
 
 OWN_QUOTE = re.compile(r"\u201c([^\u201c\u201d]{12,600})\u201d|\"([^\"]{12,600})\"")
 def own_quotes(text, name):
@@ -2462,9 +2476,10 @@ class Hunt:
         return self.org_count(org) < self.per_org or any(r["organisation"] == org and BELOW_HEAD.search(fold(r.get("title", ""))) for r in self.leads.values())
 
     def function_fit(self, title, signal=""):
-        """A verified title is not buyer fit: the title or the person's own quote must name the function (career, workforce...)."""
+        """A verified title is not buyer fit: the title or the person's own quote must name the function (career, workforce...). A title naming one of the spec's role_focus words names it too: deans3-1pd held South Texas College's "Vice President and Provost for Academic Affairs and Economic Development", which its role_focus (economic) takes and its function_words don't (6z12zzzzg). The signal alone still needs a function word."""
         low = fold(f"{title} {signal}")
-        return any(people.term_regex(w).search(low) for w in self.function_words)
+        if any(people.term_regex(w).search(low) for w in self.function_words): return True
+        return bool(self.role_focus) and any(people.term_regex(w).search(fold(title)) for w in self.role_focus)
 
     ADULT_ED_NOTE = "adult basic education, not career services"
 
@@ -4503,23 +4518,39 @@ class Hunt:
 
     def discover(self, q):
         """New organisations from a discovery search: names in result titles and snippets."""
-        if ("(discover)", q) in self.tried: return 0
+        return self.discover_add(q, self.discover_find(q))
+
+    def discover_find(self, q):
+        """A discovery search and the site checks of the colleges it names, adding nothing: several run side by side (6z12zzzzk), and discover_add takes their answers in the queries' order."""
+        if ("(discover)", q) in self.tried: return None
         hits, errs = self.search(q, n=self.DISCOVER_N, deep=True)
-        for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
-        if len(errs) >= len(self.sources):
-            self.failed.add(("(discover)", q))
-            self._save()
-            return 0
-        self.answered = True
-        fresh = []
-        known = {fold(o) for o in self.orgs}
+        if len(errs) >= len(self.sources): return hits, errs, None
+        known, names = {fold(o) for o in self.orgs}, []
         for h in hits:
             for m in self.pattern.finditer(f"{h['title']} . {h['snippet']}"):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
                 if fold(o) in known or not_an_org(o): continue
                 known.add(fold(o))
-                if (site := self.abroad(o)): self.left_out[o] = site; continue
-                fresh.append(o)
+                names.append((o, self.abroad(o)))
+        return hits, errs, names
+
+    def discover_add(self, q, got):
+        """discover_find's answer into the case: its new colleges join self.orgs, those abroad go to left_out."""
+        if got is None: return 0
+        hits, errs, names = got
+        for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
+        if names is None:
+            self.failed.add(("(discover)", q))
+            self._save()
+            return 0
+        self.answered = True
+        fresh = []
+        known = {fold(o) for o in [*self.orgs, *self.left_out]}
+        for o, site in names:
+            if fold(o) in known: continue
+            known.add(fold(o))
+            if site: self.left_out[o] = site; continue
+            fresh.append(o)
         # ddg blocked (403) or dropped: fnwords154's p3 asked both queries then, bing and the news feeds named 7 new organisations (the probe before it, with ddg, 28), and ddg, back by p5, was never asked again. What answered stands; a later run asks again.
         (self.failed if "ddg" in self.sources0 and ("ddg" in errs or "ddg" not in self.sources) else self.tried).add(("(discover)", q))
         self.discovered += fresh
@@ -4735,22 +4766,42 @@ class Hunt:
             self.deadline = min(end - reserve, time.monotonic() + reserve)
             self.held_signals(search=False)   # saved pages only: the end round has a floor of its own for the searches, and in fnwords158-zr the start rounds' searches (294 s over p2 and p3) found nothing verified (6z12zt)
             self.deadline = end - reserve - unit_floor
+        t_start = time.monotonic()
         self.carried_reads()
-        pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
-        if pf and len(self.leads) < self.target:
-            with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(self.people_first, pf))  # first: ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
+        t_carry = time.monotonic()
+        pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried] if len(self.leads) < self.target else []
+        early, ask = set(), [] if len(self.leads) >= self.target else [discover.pop(0) for _ in list(discover)]
+        if pf or ask:   # discovery opens the pass: deans3-1pc stopped inside round 1 of the spec's 91 orgs with no discover search asked, and the colleges behind Koermer and Petrosian come only from it (6z12zzzzg)
+            with cf.ThreadPoolExecutor(max_workers=workers) as ex:   # its searches side by side, ahead of people-first's in the same pool: one at a time after people-first, deans3-1pk0's four took 180 s with 7 of 8 workers idle and round 1 waited on them (6z12zzzzk)
+                found = [ex.submit(self.discover_find, q) for q in ask]
+                list(ex.map(self.people_first, pf))  # ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)
+                for q, f in zip(ask, found):   # added in the queries' order, so round 1's turn is the same from run to run
+                    before = len(self.orgs)
+                    self.discover_add(q, f.result())
+                    early.update(self.orgs[before:])
+        rest = [o for o in self.orgs if fold(o) not in self.first]
+        found, own = [o for o in rest if o in early], [o for o in rest if o not in early]
+        turn = {o: n for n, o in enumerate(o for pair in itertools.zip_longest(found, own) for o in pair if o is not None)}  # one of each in turn, a discovered college first: put first, deans3-1pe's and -1pf's ~58 discovered colleges kept round 1 from 23 and 33 of the spec's 91, Middlesex (Nahabedian) among them (6z12zzzzi)
+        t_disc, busy, rounds, busy_lock = time.monotonic(), [0.0], 0, threading.Lock()
+        def timed(o, upto):
+            t = time.monotonic()
+            try: self.try_org(o, upto)
+            finally:
+                with busy_lock: busy[0] += time.monotonic() - t
         upto = 1  # breadth first: every org's first angle and site search, then discovery, then the later angles. Depth first, a fresh case of 91 orgs spent its whole 1200 s pass on three angles each and never reached discovery, while the site searches found 12 of the 17 verified rows and the angles after the first found 3 of 324 searches (fnwords51)
         while len(self.leads) < self.target and time.monotonic() < self.deadline:
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
-            todo.sort(key=lambda o: self.first.get(fold(o), len(self.first)))  # orgs_from's colleges first, verified rows' first; the rest keep their order
+            todo.sort(key=lambda o: (self.first.get(fold(o), len(self.first)), turn.get(o, len(turn))))  # orgs_from's colleges first, verified rows' first, then this pass's discovered colleges and the spec's in turn (6z12zzzzh, 6z12zzzzi); later discoveries after them
             if todo:
                 with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-                    list(ex.map(lambda o: self.try_org(o, upto), todo))  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
+                    list(ex.map(lambda o: timed(o, upto), todo)); rounds += 1  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
             elif discover: self.discover(discover.pop(0))  # its new orgs get their first round before anyone's later angles
             elif upto < len(self.angles): upto += 1
             else: break
         out_of_time, self.deadline = time.monotonic() >= self.deadline, end
         self.log(self.time_spent(engine_secs0, rows0, side0))
+        t_loop = time.monotonic()
+        self.log(phase_line(t_carry - t_start, t_disc - t_carry, t_loop - t_disc, busy[0], workers, rounds))
         if len(self.leads) < self.target:   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
             self.deadline = max(end - unit_floor, time.monotonic() + min(reserve, 120.0))   # the unit search's share stays its own
             self.held_signals()
@@ -4859,7 +4910,7 @@ class Hunt:
             if not r.get("signal_date") and r.get("signal") and not str(r["signal"]).startswith("(") and (r.get("signal_url") or r.get("source_url")) == r.get("source_url"): r["signal_date"] = r.get("page_date") or ""   # a signal read on the row's own page is as old as that page: fnwords119 left signal_date empty on 4 of 6 verified rows
             r["signal_date_from"] = signal_date_from(r, self.case)   # here, after the last change to signal_date: set in mark_signals, Cormio's and four other own-page rows got none, their date filled from page_date just above (6z6 reload)
             age[id(r)] = with_age_note(r)
-            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r)):   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
+            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r)):   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
                 r["check_status"] = "partial"
                 if why not in str(r.get("note") or ""): r["note"] = "; ".join(x for x in (r.get("note"), why) if x)
         rows = sorted(self.leads.values(), key=lambda r: (r["check_status"] != "verified", r["signal_near_person"] != "yes", r["organisation"]))
