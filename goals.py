@@ -780,6 +780,29 @@ def tier_held_of(threads):
         return out
     except Exception: return {}
 
+def tick_paths(rows, th, projects=None):
+    """Every goals.md whose ladder runs in thread `th`, then the project a lane thread (rsi-lab-bench) is named after. Two ladders can share
+    a thread (hive-buy and ultra-board, 11231554379b): --tick took the first row's file only and refused ultra-board's rung (a1434, 2026-12-01)."""
+    out = []
+    for r in rows:
+        if r["thread"] == th and r.get("goals_path") and str(r["goals_path"]) not in map(str, out): out.append(r["goals_path"])
+    try: pj = max((d for d in Path(projects or PROJECTS).iterdir() if (d / "goals.md").exists() and (th == d.name or th.startswith(d.name + "-"))), key=lambda d: len(d.name), default=None)
+    except OSError: pj = None
+    if pj and str(pj / "goals.md") not in map(str, out): out.append(pj / "goals.md")
+    return out
+
+def tick_in(paths, words, post):
+    """Tick `words` in the one file of `paths` where they pick exactly one open rung. Returns (path, new text, line); raises ValueError when no
+    file or more than one has such a rung, naming each file's own refusal."""
+    hits, why = [], []
+    for p in paths:
+        f = Path(p).expanduser()
+        try: new, line = tick(f.read_text(errors="replace"), words, post); hits.append((f, new, line))
+        except (OSError, ValueError) as e: why.append(f"{f}: {e}")
+    if len(hits) == 1: return hits[0]
+    if hits: raise ValueError(f"{words!r} picks an open rung in {len(hits)} goals.md files in this thread: give --file (or --goals)\n  " + "\n  ".join(f"{f}: {l.strip()[:100]}" for f, _, l in hits))
+    raise ValueError("\n".join(why) or f"no goals.md to tick {words!r} in")
+
 def pick_row(rows, th):
     """The row a round on `th` is briefed from. Two ladders can share a thread (hive-buy and ultra-board): the first unparked one with
     a due rung wins, then any unparked one, so a parked ladder never hides the other's rung (ad275, 2026-11-29)."""
@@ -803,16 +826,13 @@ def main():
         if not a.rung: sys.exit("--tick needs --rung WORDS")
         post = next((e for e in jsonl(BOARD) if e.get("id") == a.tick), None)
         if not post: sys.exit(f"post {a.tick} is not on the board: tick with your result post's id (`hive read --thread T -n 3` shows it)")
-        path = a.file
-        if not path:
-            r = next((r for r in goals()["rows"] if r["thread"] == post.get("thread") and r.get("goals_path")), None)
-            th = str(post.get("thread") or "")   # a lane thread (rsi-lab-bench) falls back to the project it is named after
-            pj = max((d for d in PROJECTS.iterdir() if (d / "goals.md").exists() and (th == d.name or th.startswith(d.name + "-"))), key=lambda d: len(d.name), default=None)
-            if not r and not pj: sys.exit(f"no goals.md has a ladder in thread {th}: give --file")
-            path = r["goals_path"] if r else pj / "goals.md"
-        f = Path(path).expanduser()
-        try: new, line = tick(f.read_text(errors="replace"), a.rung, a.tick)
-        except ValueError as e: sys.exit(f"{f}: {e}")
+        if a.file: paths = [a.file]
+        else:
+            th = str(post.get("thread") or "")
+            paths = tick_paths(goals()["rows"], th)
+            if not paths: sys.exit(f"no goals.md has a ladder in thread {th}: give --file")
+        try: f, new, line = tick_in(paths, a.rung, a.tick)
+        except ValueError as e: sys.exit(str(e))
         f.write_text(new); print(f"ticked in {f}:\n{line.strip()}"); return
     if a.cont:
         try: sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); fof = lambda th: _F.focus_of(_fst, th)

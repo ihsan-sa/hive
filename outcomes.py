@@ -945,10 +945,16 @@ def could_close(rows, cands, posted, hours=FOLLOW_H):
 # review, rsi-lab-challenge 11251059f44e: rewriting grades moves every frozen before/after and R39): the first row of the key gets a `reread`
 # mark, and a landed one `landed_after: POST`. `handoff_stats` reads them as their own share; delivered_pct stays what the first read said.
 HANDOFF = re.compile(r"hand|handed|waiting|wait on|awaits|not yet|pending|delegat|passed (it )?to|briefed|started (a|an) |spawned|nothing (landed|built)|left to|for (a|the) (builder|reviewer|helper)|queued"
-                     r"|reminder|\bre-?ran\b|rerun (is )?(under way|scheduled|started|running)|restarted|re-?measure started|started the (run|job|build|re)|\bwaits\b", re.I)
+                     r"|reminder|\bre-?ran\b|rerun (is )?(under way|scheduled|started|running)|restarted|re-?measure started|started the (run|job|build|re)|\bwaits\b"
+                     r"|\bpass(ed|ing)\b[^.;]{0,40}?\bto (builder|rootwarden|root\b|warden|@?[a-z][0-9a-f]{4}\b|an? (new |fresh )?(agent|builder|helper|reviewer)|the (builder|dash lead|lead|owner|agent|helper|reviewer|warden))", re.I)
 # first line as projects/rsi-lab/handoff_sample.py; the second (abea9, 11-29): a rerun or CI restarted with a reminder set is a hand-off to
 # that reminder, and 7 of the 9 remind-wake partials 11-26..28 read so, but 5 of the 7 had no word the first line knew, so none was read
 # again (projects/rsi-lab/REPORT.md, "Remind wakes graded partial"). Over partials 11-22..29 it adds 15 to the 95 the first line caught.
+# The third (aceaa, 12-01, R100c): "passed the approval to builder afaaf", not only "passed it to". ONGOING (work still running, or left
+# outstanding) counts too unless the run was paused: of 24 misses on the person's asks hand-sorted 11-24..12-01, 6 were hand-offs no word
+# here knew (projects/hive-meta/continuity.md, "R100b"). Over partials 11-22..30 they add 8 to the 128 already caught, all 8 read by hand as hand-offs; 2 paused ones kept out.
+ONGOING = re.compile(r"\bstill (going|running|building|in progress|under ?way)\b|\bin progress\b|\boutstanding\b", re.I)
+PAUSED = re.compile(r"\bpaus(e|ed|ing)\b", re.I)
 REREAD_H = 24              # hours after a run ends that its hand-off is read again
 REREAD_BACK_H = 72         # the hourly pass looks this far back, so a missed hour (a limit) is caught up
 REREAD_MAX = 20            # second reads an hour, a cost guard
@@ -961,7 +967,10 @@ NOT_HANDOFF = re.compile(r"\b(wak(e|ing|en)|woken)\b[^.;]{0,30}\bhand-?over", re
 RECEIVER = re.compile(r"(?<![\w`])@([a-z][0-9a-f]{4}|rootwarden)\b")
 
 def handoff_partial(r):
-    return r.get("grade") == "partial" and r.get("by") != "rule" and not r.get("reread") and not r.get("closer") and bool(HANDOFF.search(str(r.get("why") or ""))) and not NOT_HANDOFF.search(str(r.get("why") or ""))
+    return r.get("grade") == "partial" and r.get("by") != "rule" and not r.get("reread") and not r.get("closer") and _handoff_why(str(r.get("why") or ""))
+
+def _handoff_why(w):
+    return bool(HANDOFF.search(w) or (ONGOING.search(w) and not PAUSED.search(w))) and not NOT_HANDOFF.search(w)
 
 def follow_posts(r, posts, by_id, first=None, hours=REREAD_H):
     """The run's own posts and what followed where it sent the work, in the `hours` after it ended."""

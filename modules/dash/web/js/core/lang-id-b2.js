@@ -27,6 +27,9 @@ const SELF = {
   "Temporary files": "File sementara",
   "outside the board": "di luar papan",
   "Root approved": "Root menyetujui",
+  // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
+  "Shown in full": "Ditampilkan penuh",
+  "Folded into lines": "Dilipat jadi baris",
   __patterns: [
     [/^(\d+) more chats? after these$/, "$1 obrolan lagi setelah ini"],
     [/^Bring back: (.+)$/, "Kembalikan: $1"],

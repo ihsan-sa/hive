@@ -407,7 +407,7 @@ def reader(f, posts, now=None):
     away = (at[-1] - back[-1]) / 3600 if h < 3 and back else h
     came = f", coming back after {span(away)} away" if away > h else ""
     how = ("they are following closely, so the card can be about the current step" if away < 3 else
-           "its first bullets say what was done and what was found since then, at the level they would ask about, then what is next" if away < 72 else
+           "its first bullets say what was done and what was found since then, at the level they would ask about, then what is next; and the In short line says where the whole piece of work stands, what is left of it and by when, since a card that tells only the latest step gets asked \"where are we\"" if away < 72 else
            "they have been away from it, so it opens with where the whole thing stands and why, and leaves out steps")
     return f"The person last wrote in this focus {span(h)} ago{came} ({week} posts on {days} of the last 7 days): {how}." + look
 

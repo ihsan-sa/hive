@@ -546,12 +546,18 @@ def last_per_id(path, limit=None):
     except OSError: pass
     return out
 
+# Each of these children reads the whole board: 200-480 MB apiece (58 MB board, 2026-11-30), charged to the dash's 2 GB cap. Unbounded,
+# a cold start ran progress, focus, goals and asks together on top of the dash's own 300-500 MB and the unit was OOM-killed (3 in 5 min).
+CORE_JSON_SLOTS = threading.BoundedSemaphore(2)
+
+
 def core_json(script, *args, timeout=90):
-    """One core script's --json output, at low priority so the dash never slows an agent. None when it can't answer."""
+    """One core script's --json output, at low priority so the dash never slows an agent. None when it can't answer.
+    At most two run at once; a third waits its turn (the wait isn't counted against its timeout)."""
     f = HOME / "core" / script
     if not f.exists(): return None
     try:
-        r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=timeout, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
+        with CORE_JSON_SLOTS: r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=timeout, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
     except (OSError, ValueError, subprocess.TimeoutExpired): return None
 
@@ -2766,6 +2772,8 @@ def agent_input(name, full=True, limit=40, turn=None):
 
 
 _work = {}  # session log path -> {"off", "files": {path: [n, last, kind]}, "commits": [...], "prs": [...]}: read on from where it stopped
+WORK_DIR = STATE / "work"  # one {log path: _work entry} file per agent, so a restart reads on from there instead of from the top (a0f4b's 48 logs, 373 MB, took 1.5 s)
+_work_locks, _work_saved = {}, {}  # per agent: one scan at a time (two at once could count a log's lines twice); when its file was last written
 WORK_BUCKET = 300  # tokens over time, in 5-minute steps: [start, input, output, cache read, cache write, model calls]
 EDIT_TOOLS = {"Edit": "edit", "MultiEdit": "edit", "Write": "write", "NotebookEdit": "edit"}
 SHELL_WRITE = re.compile(r"(?:\bcat\s*>{1,2}\s*|\btee\s+(?:-a\s+)?)([~/\w.\-]+)[^\n]*<<|\bsed\s+-i(?:\s+-E)?\s+(?:'[^'\n]*'|\"[^\"\n]*\")\s+([~/\w.\-]+)\s*(?:$|[;&|\n])")
@@ -2775,7 +2783,12 @@ PR_TITLE = re.compile(r"""\bgh\s+pr\s+create\b[^\n]*?--title\s+(?:"([^"\n]+)"|'(
 
 def _work_scan(q):
     k = str(q)
-    w = _work.get(k) or {"off": 0, "files": {}, "commits": [], "prs": [], "b": {}, "mid": None}
+    w = _work.get(k)
+    try: size = q.stat().st_size
+    except OSError: size = None
+    if w and size is not None and size < w["off"]: w = None   # a cut-down log: read it again from the top
+    if not w: w = {"off": 0, "files": {}, "commits": [], "prs": [], "b": {}, "mid": None}
+    elif size == w["off"]: return w   # nothing new: don't open it
     home = str(HOME)
     def path(x):
         x = str(x or "").strip()
@@ -2826,6 +2839,29 @@ def _work_scan(q):
     return w
 
 
+def _work_logs(name, ps):
+    """_work_scan over the logs PS of agent NAME, with what an earlier run of the dash saved: read in once, written back when a scan
+    found more, at most every 30 s (lost only if the dash stops in between, and then those lines are read again)."""
+    f = WORK_DIR / (name + ".json")
+    if name not in _work_saved:
+        d = jload(f, {})
+        for k, w in (d.items() if isinstance(d, dict) else ()):
+            if k not in _work and isinstance(w, dict) and isinstance(w.get("off"), int):
+                try: w["b"] = {int(t): v for t, v in (w.get("b") or {}).items()}
+                except (TypeError, ValueError): continue
+                _work[k] = w
+        _work_saved[name] = 0
+    before = {str(q): (_work.get(str(q)) or {}).get("off") for q in ps}
+    ws = [_work_scan(q) for q in ps]
+    if any((_work.get(k) or {}).get("off") != o for k, o in before.items()) and time.time() - _work_saved[name] > 30:
+        try:
+            WORK_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_name(f.name + ".tmp"); tmp.write_text(json.dumps({str(q): _work[str(q)] for q in ps if str(q) in _work})); os.replace(tmp, f)
+            _work_saved[name] = time.time()
+        except OSError: pass
+    return ws
+
+
 def agent_work(name, full=True):
     """What an agent made or changed, from all its session logs: files it edited or wrote (by tool, or a shell heredoc or sed -i),
     commits it made and PRs it opened, with when. Best effort: a file written by a script it ran isn't seen.
@@ -2834,15 +2870,15 @@ def agent_work(name, full=True):
     try: ps = sorted((HOME / "sessions").glob(name + "-*.jsonl"), key=lambda q: q.stat().st_mtime)
     except OSError: return {}
     files, commits, prs, buckets = {}, [], [], {}
-    for q in ps:
-        w = _work_scan(q)
-        for t0, b in w["b"].items():
-            r = buckets.setdefault(t0, [0, 0, 0, 0, 0])
-            for i in range(5): r[i] += b[i]
-        for f, (n, t, kind) in w["files"].items():
-            r = files.setdefault(f, [0, 0, kind]); r[0] += n; r[1] = max(r[1], t or 0)
-            if kind == "write": r[2] = kind
-        commits += w["commits"]; prs += w["prs"]
+    with _work_locks.setdefault(name, threading.Lock()):   # the merge too: a scan running beside it would change these dicts under it
+        for w in _work_logs(name, ps):
+            for t0, b in w["b"].items():
+                r = buckets.setdefault(t0, [0, 0, 0, 0, 0])
+                for i in range(5): r[i] += b[i]
+            for f, (n, t, kind) in w["files"].items():
+                r = files.setdefault(f, [0, 0, kind]); r[0] += n; r[1] = max(r[1], t or 0)
+                if kind == "write": r[2] = kind
+            commits += w["commits"]; prs += w["prs"]
     rows = sorted(({"p": f, "n": n, "t": t, "k": k} for f, (n, t, k) in files.items()), key=lambda r: -(r["t"] or 0))
     out = {"files": rows[:60], "nfiles": len(rows), "commits": commits[-30:][::-1], "ncommits": len(commits), "prs": prs[-20:][::-1],
            "step": WORK_BUCKET, "b": [[t0, *b] for t0, b in sorted(buckets.items())]}

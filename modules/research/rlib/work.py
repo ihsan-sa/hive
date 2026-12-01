@@ -1801,7 +1801,7 @@ class Hunt:
         if isinstance(dirs, str): dirs = [dirs]
         if not isinstance(dirs, list) or not all(isinstance(x, str) and x.strip() for x in dirs): raise ValueError("spec orgs_from is a list of earlier case folders (or their hunt.json files) whose organisations this run also tries")
         known = {fold(o) for o in self.orgs}
-        added, sites, firsts = [], collections.defaultdict(collections.Counter), ([], [])
+        added, sites, firsts, heads = [], collections.defaultdict(collections.Counter), ([], []), []
         for d in dirs:
             f = Path(d).expanduser()
             if f.is_dir(): f = f / "hunt.json"
@@ -1813,6 +1813,10 @@ class Hunt:
             leads = old.get("leads") or []
             if isinstance(leads, dict): leads = list(leads.values())
             names = [r.get("organisation") for r in leads if r.get("check_status") == "verified"] + [r.get("organisation") for r in leads]
+            for r in leads:  # an earlier verified person is searched by name on their college's site first (head_queries): South Texas College was carried and searched in zzza and zzzc, but its staff searches no longer returned Petrosian's page, and she was missed (6z12zzx)
+                o, n = r.get("organisation"), r.get("name")
+                if r.get("check_status") != "verified" or not isinstance(o, str) or not isinstance(n, str) or not people.plausible_name(n): continue
+                heads.append((fold(strip_programme(o)), n))
             near = old.get("near") or []
             if isinstance(near, dict): near = list(near.values())
             for r in [*leads, *near]:  # the site an earlier official row was read on: the carried college's name search was most of the 142 site searches that held up zzc's first angles
@@ -1826,6 +1830,11 @@ class Hunt:
                 known.add(fold(o)); added.append(o)
         self.discovered += added
         self.orgs += added
+        named = {fold(o): o for o in self.orgs}
+        for k, n in heads:
+            if k not in named: continue
+            got = self.title_heads.setdefault(named[k], [])
+            if not any(people.same_person(n, x) for x in got): got.append(n)
         self.first = {k: n for n, k in enumerate(dict.fromkeys(firsts[0] + firsts[1]))}  # every college behind an earlier row, verified first, opens each round (run): appended after the spec's 91, zze's carried colleges got their first angle at the end of pass 1 or in pass 2 and their site and later angles never ran, 9 verified against zzd's 13 (6z12zze)
         for o, c in sites.items():  # the case's own rows (seed_from_rows) and the spec's domains come first
             if not (self.domains.get(o) or self.domains.get(people.org_core(o))): self.learned.setdefault(o, c.most_common(1)[0][0])

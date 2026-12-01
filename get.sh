@@ -463,6 +463,7 @@ The Hive will run in your own account, as you, with its files in $H.
 Agents run in a sandbox around that folder, and work there without asking. From inside, your other files, ~/.ssh and your other logins aren't there to read.
 Three things stay open to them: that folder, the sign-in of the account they run on, and the internet, so anything they can read they can send.
 To do something outside the sandbox they ask. The app asks you how much of that the Hive may settle by itself; an approved step runs as you.
+In this account, posts can't be proved to be yours: with no separate user, root keeps no key out of the agents' reach, so the Hive shows no signed mark on any message.
 WARN
   command -v bwrap >/dev/null 2>&1 || cat <<WARN
 

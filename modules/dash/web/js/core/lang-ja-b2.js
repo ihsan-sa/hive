@@ -27,6 +27,9 @@ const SELF = {
   "Temporary files": "一時ファイル",
   "outside the board": "ボードの外",
   "Root approved": "Root が承認",
+  // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
+  "Shown in full": "すべて表示",
+  "Folded into lines": "行にまとめて表示",
   __patterns: [
     [/^(\d+) more chats? after these$/, "ほかに $1 件のチャット"],
     [/^Bring back: (.+)$/, "戻す: $1"],

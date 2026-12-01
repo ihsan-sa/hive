@@ -53,6 +53,9 @@ export default {
   // look A's one-line helper fold under an agent, and Working's "Also running" (a1831, 2026-11-30)
   "Also running": "También en marcha",
   "Temporary files": "Archivos temporales",
+  // the chat menu's Behind the scenes line (views/comms.js, a999c's fold, 2026-11-30)
+  "Shown in full": "Se muestran completos",
+  "Folded into lines": "Plegados en líneas",
   "outside the board": "fuera del tablero",
   // the Agents page's Show switch and its figures
   "Agents, each with its helpers under it": "Agentes, cada uno con sus ayudantes debajo",

@@ -61,6 +61,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
   const ex = h("input", { type: "range", min: "0", max: "100", value: "0", class: "m3d-range", "aria-label": "Explode" });
   ex.addEventListener("input", () => call("explode", +ex.value / 100));
+  ex.addEventListener("change", () => call("fitOut"));
   const secAxis = h("select", { class: "m3d-sel", "aria-label": "Section plane" }, ...[["", "No section"], ["x", "Section X"], ["y", "Section Y"], ["z", "Section Z"]].map(([v, t]) => h("option", { value: v }, t)));
   const sec = h("input", { type: "range", min: "0", max: "1000", value: "500", class: "m3d-range", "aria-label": "Section position", disabled: "" });
   const secFlip = B("⇅", "Flip which side is cut away", () => call("section", secAxis.value, +sec.value / 1000, true), { disabled: "" });
@@ -134,14 +135,31 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
       box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
       const flat = [s.x, s.y, s.z][thin] < 0.25 * size;
-      for (const p of parts) {
-        const b = new T.Box3().setFromObject(p.o), c = b.getCenter(new T.Vector3());
-        const d = c.sub(center);
-        if (flat) { const t = d.getComponent(thin); d.setComponent(thin, (t >= 0 ? 1 : -1) * (0.35 * size + Math.abs(t) * 3)); }
+      // Each part's full-explode offset, scaled to the model: it spreads out SPREAD times its distance from the middle,
+      // plus a push of at least PUSH model sizes, so parts packed near the middle also come well apart.
+      // The biggest part (a board, a case) stays put when it fills most of the model.
+      const SPREAD = 3, PUSH = 0.5, boxes = parts.map(p => new T.Box3().setFromObject(p.o)), diag = s.length() || 1;
+      const len = b => b.isEmpty() ? 0 : b.getSize(new T.Vector3()).length();
+      let base = -1, big = 0; boxes.forEach((b, i) => { if (len(b) > big) { big = len(b); base = i; } });
+      if (big < 0.6 * diag) base = -1;
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      parts.forEach((p, i) => {
+        const b = boxes[i], d = b.isEmpty() ? new T.Vector3() : b.getCenter(new T.Vector3()).sub(center);
+        if (i === base) d.set(0, 0, 0);
+        else if (flat) {
+          const t = d.getComponent(thin), h = b.isEmpty() ? 0 : b.getSize(new T.Vector3()).getComponent(thin);
+          d.setComponent(thin, 0).multiplyScalar(SPREAD);
+          d.setComponent(thin, (t >= 0 ? 1 : -1) * (PUSH * size + Math.abs(t) * 3 + h * 2));
+        } else {
+          const r = d.length();
+          if (r < 0.02 * size) { const y = 1 - 2 * (i + 0.5) / parts.length, q = Math.sqrt(1 - y * y), a = golden * i; d.set(Math.cos(a) * q, y, Math.sin(a) * q); }
+          else d.divideScalar(r);
+          d.multiplyScalar(r * SPREAD + PUSH * size);
+        }
         const inv = new T.Matrix4().copy(p.o.parent.matrixWorld).invert(); inv.setPosition(0, 0, 0);
         p.dir.copy(d).applyMatrix4(inv);
         p.o.userData.part = p;
-      }
+      });
     }
     const partOf = o => { while (o && !(o.userData && o.userData.part)) o = o.parent; return o; };
     const place = p => { p.o.position.copy(p.p0).addScaledVector(p.dir, explodeK).add(p.moved); };
@@ -264,7 +282,14 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
     }
 
     // ---- explode and move ----
-    function explode(k) { explodeK = k * k * 1.2; for (const p of parts) place(p); render(); }
+    function explode(k) { explodeK = k * k; for (const p of parts) place(p); render(); }
+    // On letting go of the slider: zoom out, keeping the angle, if the spread parts no longer fit the view.
+    function fitOut() {
+      box.setFromObject(model); if (box.isEmpty()) return;
+      const c = box.getCenter(new T.Vector3()), r = box.getSize(new T.Vector3()).length() / 2;
+      const need = r / Math.sin((camera.fov * Math.PI / 180) / 2) * (camera.aspect < 1 ? 1 / camera.aspect : 1) * 1.05;
+      if (camera.position.distanceTo(c) < need * 0.9) frame(null);
+    }
     function moveMode(on = !moving) {
       moving = on && !!sel; moveB.setAttribute("aria-pressed", String(moving));
       tc.enabled = moving; tcHelper.visible = moving;
@@ -410,7 +435,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
     canvas.addEventListener("keydown", keyFn);
 
     Object.assign(api, {
-      look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, section,
+      look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, fitOut, section,
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
       dispose: () => { cancelAnimationFrame(raf); ro.disconnect(); tc.dispose(); controls.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); },
@@ -424,7 +449,11 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
       const n = parts.length;
       status.textContent = tr(`${n} part${n === 1 ? "" : "s"} · click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan`) + (info ? " · " + info : "");
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
-      node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length };
+      node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length,
+        // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap
+        spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
+          let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
+          return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
       for (const [f, a] of later.splice(0)) api[f](...a);
       loadNotes(); loop();
     }, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; },

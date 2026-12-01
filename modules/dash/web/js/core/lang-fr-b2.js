@@ -27,6 +27,9 @@ const SELF = {
   "Temporary files": "Fichiers temporaires",
   "outside the board": "hors du tableau",
   "Root approved": "Root a approuvé",
+  // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
+  "Shown in full": "Affichés en entier",
+  "Folded into lines": "Repliés en lignes",
   __patterns: [
     [/^(\d+) more chats? after these$/, "$1 chats de plus après ceux-ci"],
     [/^Bring back: (.+)$/, "Remettre : $1"],
