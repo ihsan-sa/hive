@@ -3374,7 +3374,7 @@ class Hunt:
         return f"{toks[0]} {toks[-1]}"
 
     def held_plan(self, r):
-        """The searches for a held head, as (query, the held_signal_tried mark once it has run, the must word): their name and the shortest must word on the organisation's site, then on the whole web, then the longest must word on the web; for a name printed with three parts, the same again for first + last name. fnwords112's held heads, 49 of 146: the person_signal query (name, organisation, 'artificial intelligence') found 0, the first two 3 (hop 4 of chain 112310401a21).
+        """The searches for a held head, as (query, the held_signal_tried mark once it has run, the must word): their name and the longest must word, both quoted, on the organisation's site, then their name and the shortest on the whole web, then the longest must word on the web; for a name printed with three parts, the same again for first + last name. fnwords112's held heads, 49 of 146: the person_signal query (name, organisation, 'artificial intelligence') found 0, the first two 3 (hop 4 of chain 112310401a21).
         Marks: "yes" the first two full-name queries done, "2" all the full-name ones, "3" the first + last ones too."""
         org, nm = r["organisation"], people.clean_name(r["name"])
         w, long = min(self.must, key=len), max(self.must, key=len)
@@ -3382,8 +3382,9 @@ class Hunt:
         d = d[0] if isinstance(d, (list, tuple)) and d else d
         if not (isinstance(d, str) and d) and people.official(org, r.get("source_url", ""), self.domains): d = own_site(org, domain_of(r.get("source_url", "")))
         def plan(n):
-            return ([(f"site:{d} {n} {w}", w)] if isinstance(d, str) and d else []) + [(f"{n} {w}", w)] + ([(f"{n} {long}", long)] if long != w else [])   # then the longest word on the whole web: "Molly Dodge AI" never found her House testimony, which "Molly Dodge artificial intelligence" did (fnwords148 review)
-        full = [(q, "2" if long != w and x == long else "yes", x) for q, x in plan(nm)]
+            return ([(f'site:{d} "{n}" "{long}"', long)] if isinstance(d, str) and d else []) + [(f"{n} {w}", w)] + ([(f"{n} {long}", long)] if long != w else [])   # on the site, the name and the longest word quoted: `site:spcollege.edu Belinthia Berry AI` never returned Berry's quote page, `site:spcollege.edu "Belinthia Berry" "artificial intelligence"` returns it first (6z12zzzzo); then the longest word on the whole web: "Molly Dodge AI" never found her House testimony, which "Molly Dodge artificial intelligence" did (fnwords148 review)
+        pl = plan(nm)
+        full = [(q, "2" if long != w and i == len(pl) - 1 else "yes", x) for i, (q, x) in enumerate(pl)]
         sn = self.short_name(nm)
         short = [(q, "3" if i == len(plan(sn)) - 1 else "2", x) for i, (q, x) in enumerate(plan(sn))] if sn else []
         tried = r.get("held_signal_tried")
@@ -3435,7 +3436,7 @@ class Hunt:
         return "", "", ""
 
     @side_search("held signal")
-    def held_signal(self, r, saved=None):
+    def held_signal(self, r, saved=None, qs=None):
         """One held head's searches. `saved` is held_saved's answer when held_signals has already looked. A page that names the organisation (or is its own), isn't older than max_age_years, and prints a must word in the person's own sentence or the one beside it gives the row that sentence as its signal. A page the case already holds is looked at first, with no search (held_saved). Returns (the signal page's URL, the sentence, its date, the must word searched, or "" for a saved page), or four ''."""
         name, org = r["name"], r["organisation"]
         if saved is None:
@@ -3445,12 +3446,12 @@ class Hunt:
         if url: return url, ex, when, ""
         near = people.name_regex(name)
         own = {r.get("source_url", "").rstrip("/")}
-        qs = self.held_plan(r)
+        qs = self.held_plan(r) if qs is None else qs   # held_signals passes a part of the plan: each head's first search, then the rest
         for q, mark, word in qs:
             if time.monotonic() >= self.deadline: break
             r["held_signal_tried"] = mark   # only once searched: fnwords113's sweep reached 57 searches for 93 heads and marked all 93 tried, so a rerun would skip the rest (see held_plan for the marks)
             with self.save_lock: self.held_signal_searches += 1
-            hits, _ = self.search(q, n=8)
+            hits, _ = self.search(q, n=8, wait=True)   # every engine, no grace: in 1pt Google News answered `site:spcollege.edu "Belinthia Berry" "artificial intelligence"` first with 6 news.google.com links naming no one, and Bing's answer, her quote page first, came past the grace and was never read (6z12zzzzo)
             read = 0
             for h in hits:
                 if read >= 4 or time.monotonic() >= self.deadline: break
@@ -3538,8 +3539,11 @@ class Hunt:
         if not search:
             got = [saved.get(k, ("", "", "")) + ("",) for k, _ in todo]
         else:
+            plans = {k: self.held_plan(r) for k, r in todo}   # every head's first search before any head's second: in 1pq the searches ran head by head and reached some 25 of 80 heads; Berry was #46 and never searched (6z12zzzzo)
             with cf.ThreadPoolExecutor(max_workers=self.workers) as ex:
-                got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0])), todo))
+                got = list(ex.map(lambda kr: (saved[kr[0]] + ("",)) if saved.get(kr[0], ("",))[0] else self.held_signal(kr[1], saved.get(kr[0]), plans[kr[0]][:1]), todo))
+                again = [i for i, ((k, r), g) in enumerate(zip(todo, got)) if not g[0] and len(plans[k]) > 1]   # nothing found by the first search (held_signal stops at the deadline itself)
+                for i, g in zip(again, ex.map(lambda i: self.held_signal(todo[i][1], ("", "", ""), plans[todo[i][0]][1:]), again)): got[i] = g
         for (k, r), (url, sig, when, word) in zip(todo, got):
             if not url: continue
             with self.save_lock: self.held_signal_found += 1

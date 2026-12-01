@@ -142,7 +142,13 @@ WINDOW = 14 * 86400
 def words(line):
     """The content words of a For you line: lower case, 3 letters or more, common words and route words left out, code spans removed."""
     line = foryou.SPAN.sub(" ", str(line))   # a command or a quoted word is the route, not the thing asked
-    return {w for w in (x.strip(".,;:!?()[]{}'\"`*_") for x in line.lower().split()) if len(w) >= 3 and w not in STOP and w not in ROUTE}
+    ws = {w for w in (x.strip(".,;:!?()[]{}'\"`*_") for x in line.lower().split()) if len(w) >= 3 and w not in STOP and w not in ROUTE}
+    return {SAME.get(w, w) for w in ws}
+
+# one word for each spelling of a sign-in: the two missed login repeats (11291910ef21, 12010006f4d7 after 112421136b6e) shared only 3 words with it (a3973, 2026-12-01)
+SAME = {w: "signin" for w in "login logins log-in logged signing sign sign-in sign-ins signin signed re-login relogin".split()} | {"accounts": "account", "settings": "setting"}
+# a line naming every word of one topic asks the same thing as another that does, whatever else it says
+TOPICS = [{"claude", "signin"}]
 
 def answers(p, post_id, author):
     """The person's post p answers For you post_id from author: it replies to that post, or names the author (@author in the text, or in to)."""
@@ -150,8 +156,9 @@ def answers(p, post_id, author):
     return str(p.get("reply_to") or "") == post_id or bool(re.search(rf"@{re.escape(author)}\b", str(p.get("text") or "").lower())) or author in {str(x).lower().lstrip("@") for x in to}
 
 def alike(a, b):
-    """Two For you lines ask the same thing: at least 4 content words shared, and 60% of the shorter line's. Replaying 14 days of the board, this caught the sign-in and H4-yes repeats."""
+    """Two For you lines ask the same thing: both name a whole TOPICS entry, or at least 4 content words shared, and 60% of the shorter line's. Replaying 14 days of the board, this caught the sign-in and H4-yes repeats."""
     common = a & b
+    if any(t <= common for t in TOPICS): return True
     return len(common) >= 4 and len(common) >= 0.6 * min(len(a), len(b))
 
 def repeats(text, thread, pid, posts, open_ids, now=None):
