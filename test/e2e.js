@@ -23,7 +23,8 @@ const localApp = process.env.LOCALAPPDATA;
 // root will in pins.json, and print the Hive's id; the stand-in Hives check each post against it, as the root checker will.
 const HIVE = require('crypto').randomBytes(16).toString('hex'), OTHERHIVE = require('crypto').randomBytes(16).toString('hex');
 const pinsFile = path.join(home, 'pins.txt');
-const posts = [];   // every post a stand-in Hive was sent: {at (which Hive), body, raw, r (its check), dash (the X-H2-Dash header)}
+const posts = [];   // every post a stand-in Hive was sent: {at (which Hive), body, raw, r (its check), dash (the header it came with)}
+let h2Dash = false;   // the stand-ins are released Hives; true makes them H2's dashboard
 function postsTo(which, hiveId) {
   const nonces = new Set();
   return (req, res) => {
@@ -31,16 +32,18 @@ function postsTo(which, hiveId) {
     req.on('end', () => {
       let body = null; try { body = JSON.parse(b); } catch { }
       const pinned = fs.existsSync(pinsFile) ? [fs.readFileSync(pinsFile, 'utf8').trim()] : [];
-      const r = lib.checkPost(body, { hive: hiveId, pinned, seen: nonces, now: Date.now() });
+      const d = lib.DIALECTS[h2Dash ? 1 : 0], dash = d.header.toLowerCase();
+      if (req.headers[dash] !== '1') { res.statusCode = 403; return res.end('{}'); }   // as the dashboards do, before reading it
+      const r = lib.checkPost(body, { hive: hiveId, pinned, seen: nonces, now: Date.now(), tag: d.tag });
       if (r.ok) nonces.add(body.sig.nonce);
-      posts.push({ at: which, body, raw: b, r, dash: req.headers['x-h2-dash'] });
+      posts.push({ at: which, body, raw: b, r, dash });
       res.setHeader('content-type', 'application/json'); res.statusCode = r.ok ? 200 : 403;
       res.end(JSON.stringify(r.ok ? { id: 'p' + posts.length } : { error: r.why }));
     });
   };
 }
 const localPosts = postsTo('local', HIVE), remotePosts = postsTo('remote', OTHERHIVE);
-const rePost = (p, raw) => new Promise((ok, no) => { const q = http.request({ host: '127.0.0.1', port: p, path: '/api/post', method: 'POST', headers: { 'content-type': 'application/json' } }, r => { let o = ''; r.on('data', d => { o += d; }); r.on('end', () => ok({ code: r.statusCode, j: JSON.parse(o) })); }); q.on('error', no); q.end(raw); });
+const rePost = (p, raw) => new Promise((ok, no) => { const q = http.request({ host: '127.0.0.1', port: p, path: '/api/post', method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-dash': '1' } }, r => { let o = ''; r.on('data', d => { o += d; }); r.on('end', () => ok({ code: r.statusCode, j: JSON.parse(o) })); }); q.on('error', no); q.end(raw); });
 const ps1 = () => {
   const bad = (home + '\\broken');
   return `Write-Host "The Hive will run in your own account, as you."
@@ -483,7 +486,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   const first = posts.at(-1);
   assert.ok(first && first.at === 'local' && first.r.ok, 'the Hive took it: ' + JSON.stringify(first && first.r));
   assert.strictEqual(first.body.text, 'Ship the first build.'); assert.strictEqual(first.body.thread, 'abc');
-  assert.strictEqual(first.body.sig.key, pin, 'signed with the pinned key'); assert.strictEqual(first.dash, '1');
+  assert.strictEqual(first.body.sig.key, pin, 'signed with the pinned key'); assert.strictEqual(first.dash, 'x-hive-dash', 'a released Hive gets its own header and tag');
   assert.strictEqual(await bar.locator('#t').inputValue(), '', 'the box is cleared');
   await bar.screenshot({ path: path.join(shots, '3b-bar.png') });
   console.log('ok signed from start');
@@ -518,6 +521,12 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   assert.ok(!(await bar.evaluate(() => window.bar.send('a\uD800b', 'def'))).ok, 'ill-formed text refused');
   await page.evaluate(() => { location.hash = ''; });
   console.log('ok no replay');
+  h2Dash = true;
+  await bar.waitForFunction(() => document.querySelector('#to').textContent === 'To a new thread').catch(() => { });
+  const h2sent = await bar.evaluate(() => window.bar.send('For H2.', ''));
+  assert.ok(h2sent.ok && posts.at(-1).dash === 'x-h2-dash' && posts.at(-1).r.ok, 'H2\'s dashboard gets its header and tag: ' + JSON.stringify(h2sent));
+  h2Dash = false;
+  console.log('ok both dashboards');
 
   // An inside link loads in the window; an outside one must not (asked of the shell itself: the driver loses track after a blocked link).
   await page.locator('#in').click(); await page.waitForSelector('#thread');

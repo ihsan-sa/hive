@@ -38,7 +38,9 @@ jobs:
       - if: runner.os == 'macOS'
         run: codesign --verify --deep --strict --verbose=2 "$(dirname "$(dirname "$(dirname "${{ matrix.app }}")")")"
       - run: ${{ matrix.run }} node test/smoke.js "${{ matrix.app }}"
+      # Both e2e steps stop at 60 min (Windows ARM's two passes take about 40): a hang must not run to GitHub's 6 h limit.
       - if: runner.os == 'Linux'
+        timeout-minutes: 60
         run: xvfb-run -a node test/e2e.js && HIVE_APP_BIN="$PWD/${{ matrix.app }}" xvfb-run -a node test/e2e.js
       # The same stand-in test on a Mac (no accept step there): the setup, failure and repair screens, the proof check, one copy at a time.
       # On Windows the stand-in site serves a PowerShell install.ps1, and a compiled stand-in wsl.exe leads the PATH.
@@ -47,6 +49,7 @@ jobs:
       - if: runner.os != 'Linux'
         shell: bash
         env: { HIVE_TEST_SLOW: "${{ matrix.slow }}" }
+        timeout-minutes: 60
         run: node test/e2e.js && HIVE_APP_BIN="$PWD/${{ matrix.app }}" node test/e2e.js
       # The real install through the packaged app, on this throwaway machine: the site's installer, then the Hive's own web app in the window.
       - if: runner.os == 'Linux'

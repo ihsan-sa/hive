@@ -570,6 +570,11 @@ t('signed from the start: the device key signs, and a Hive takes only its own fr
   assert.deepStrictEqual(Object.keys(b), ['text', 'thread', 'reply_to', 'sig']);
   assert.deepStrictEqual(checkPost(b, o()), { ok: true, fp: keyFingerprint(dev.key) });
   const no = (body, more) => checkPost(body, o(more)).why;
+  // A released Hive's tag and H2's don't stand in for each other.
+  const [pubD, h2D] = lib.DIALECTS;
+  assert.deepStrictEqual([pubD.header, pubD.tag, h2D.header, h2D.tag], ['X-Hive-Dash', 'hive-post-v2', 'X-H2-Dash', lib.SIG_TAG]);
+  const rel = signPost(dev, { hive: H, words: 'x', at, nonce: 'n0', tag: pubD.tag });
+  assert.ok(checkPost(rel, o({ tag: pubD.tag })).ok && !checkPost(rel, o()).ok && !checkPost(b, o({ tag: pubD.tag })).ok);
   const edit = (f, s = {}) => ({ ...b, ...f, sig: { ...b.sig, ...s } });
   assert.strictEqual(no(b, { hive: 'cd'.repeat(16) }), 'signed for another Hive');
   assert.strictEqual(no(b, { seen: new Set(['n1']) }), 'a copy: this signature was used before');

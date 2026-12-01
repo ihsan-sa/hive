@@ -554,12 +554,15 @@ function validIcons(d) {
 // or sent twice. The fields and the signature are as the dashboard's sign.js gives them (raw key, r||s), at version 2.
 const crypto = require('crypto');
 const SIG_TAG = 'h2-post-v2', SIG_WINDOW = 300, WORDS_MAX = 20000;
+// The two names a Hive's dashboard goes by: a released Hive's (core/dist/export.sh renames H2's at release) and H2's own. Each
+// has its header and the tag its checker expects under a signature; a dashboard answers the other's header with 403, unread.
+const DIALECTS = [{ header: 'X-Hive-Dash', tag: 'hive-post-v2' }, { header: 'X-H2-Dash', tag: SIG_TAG }];
 const HIVE_ID = /^[a-f0-9]{32}$/;
 // The token the app adds to the local Hive view's user agent when its signed bar sits under the page (the dash hides its own composer).
 const BAR_UA = 'HiveBar/1';
 const barAgent = ua => (String(ua || '').split(/\s+/).includes(BAR_UA) ? String(ua) : `${String(ua || '').trim()} ${BAR_UA}`.trim());
 const b64u = b => Buffer.from(b).toString('base64url');
-function signedBytes(f, words) { return Buffer.from([SIG_TAG, f.at, f.nonce, f.hive, f.thread, f.reply_to, words].join('\n')); }
+function signedBytes(f, words, tag = SIG_TAG) { return Buffer.from([tag, f.at, f.nonce, f.hive, f.thread, f.reply_to, words].join('\n')); }
 // A new device key, as {pkcs8 (base64), key (the raw public key, base64url)}.
 function newDeviceKey() {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -572,16 +575,16 @@ function deviceKey(pkcs8) {
 }
 const keyFingerprint = key => crypto.createHash('sha256').update(Buffer.from(key, 'base64url')).digest('hex').slice(0, 20);
 // The body the app posts: {text, thread, reply_to, sig}. at and nonce are given by the tests only.
-function signPost(dev, { hive, thread = '', reply_to = '', words, at = new Date().toISOString(), nonce = b64u(crypto.randomBytes(16)) }) {
+function signPost(dev, { hive, thread = '', reply_to = '', words, at = new Date().toISOString(), nonce = b64u(crypto.randomBytes(16)), tag = SIG_TAG }) {
   for (const v of [hive, thread, reply_to, at, nonce]) if (typeof v !== 'string' || v.includes('\n')) throw new Error('a signed field is not one line');
   if (typeof words !== 'string' || !words.isWellFormed()) throw new Error('the words are not well-formed text');   // lone surrogates would all sign as U+FFFD
   const f = { v: 2, key: dev.key, at, nonce, hive, thread, reply_to, n: Buffer.byteLength(words) };   // n: the words' length in UTF-8 bytes, the same count in every language
   const pk = crypto.createPrivateKey({ key: Buffer.from(dev.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
-  f.s = b64u(crypto.sign('sha256', signedBytes(f, words), { key: pk, dsaEncoding: 'ieee-p1363' }));
+  f.s = b64u(crypto.sign('sha256', signedBytes(f, words, tag), { key: pk, dsaEncoding: 'ieee-p1363' }));
   return { text: words, thread, reply_to, sig: f };
 }
 // What a Hive's checker says of a posted body: {ok: true, fp} or {ok: false, why}. o: {hive (its id), pinned (raw keys),
-// seen (a Set of nonces already used), now (ms)}. The caller adds the nonce to seen once the post is kept.
+// seen (a Set of nonces already used), now (ms), tag (the dialect's; H2's if none)}. The caller adds the nonce to seen once the post is kept.
 function checkPost(body, o) {
   const no = why => ({ ok: false, why });
   const s = body && body.sig, text = body && body.text;
@@ -597,7 +600,7 @@ function checkPost(body, o) {
     raw = Buffer.from(s.key, 'base64url');
     if (raw.length !== 65 || raw[0] !== 4) return no('the key is not a P-256 key');
     const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: b64u(raw.subarray(1, 33)), y: b64u(raw.subarray(33)) }, format: 'jwk' });
-    good = crypto.verify('sha256', signedBytes(s, text), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s.s, 'base64url'));
+    good = crypto.verify('sha256', signedBytes(s, text, o.tag), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s.s, 'base64url'));
   } catch { return no('the signature cannot be read'); }
   if (!good) return no('the signature does not match the words');
   if (o.seen.has(s.nonce)) return no('a copy: this signature was used before');
@@ -669,4 +672,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

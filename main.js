@@ -123,7 +123,8 @@ function display(W) {
   if (v) {
     // The bar goes under the Hive's view in the list (they don't overlap), so the Hive's view stays the top one.
     if (bar && !bw.contentView.children.includes(bar)) bw.contentView.addChildView(bar, 0);
-    if (bar) { barThread(W); devSoon(); }
+    if (bar) barThread(W);
+    devSoon();   // with no bar too: a Hive whose id isn't known yet is asked for it now, not at the next focus
     if (!bw.contentView.children.includes(v)) bw.contentView.addChildView(v);
     layout(W);
     const t = v.webContents.getTitle();
@@ -227,20 +228,21 @@ function deviceKey() {
 }
 const publicKey = () => { try { return deviceKey().key; } catch (e) { log('device key: ' + e.message); return null; } };
 // The signed post, to the Hive's own address, in its session (so its sign-in cookie goes with it).
-function postSigned(h, url, body) {
+function postSigned(h, url, body, header) {
   return new Promise(done => {
     let q, out = '', end = false;
     const fin = r => { if (!end) { end = true; clearTimeout(tm); done(r); } };
     const tm = setTimeout(() => { try { q.abort(); } catch { } fin({ ok: false, why: "The Hive didn't answer. Try again." }); }, 15000);
     try { q = net.request({ url, method: 'POST', session: sessionFor(h), useSessionCookies: true, redirect: 'error' }); }
     catch (e) { return fin({ ok: false, why: "Couldn't reach the Hive." }); }
-    q.setHeader('content-type', 'application/json'); q.setHeader('X-H2-Dash', '1');
+    q.setHeader('content-type', 'application/json');
+    q.setHeader(header, '1');
     q.on('response', r => {
       r.on('data', d => { if (out.length < 4096) out += d; });
       r.on('end', () => {
         let j = {}; try { j = JSON.parse(out); } catch { }
         if (r.statusCode >= 200 && r.statusCode < 300) return fin({ ok: true, id: typeof j.id === 'string' ? j.id.slice(0, 40) : '' });
-        fin({ ok: false, why: 'The Hive said: ' + (typeof j.error === 'string' ? lib.plain(j.error).replace(/\s+/g, ' ') : 'no (' + r.statusCode + ')').slice(0, 160) });   // its words, marked as its
+        fin({ ok: false, status: r.statusCode, said: typeof j.error === 'string', why: 'The Hive said: ' + (typeof j.error === 'string' ? lib.plain(j.error).replace(/\s+/g, ' ') : 'no (' + r.statusCode + ')').slice(0, 160) });   // its words, marked as its
       });
       r.on('error', () => fin({ ok: false, why: "The Hive's answer broke off." }));
     });
@@ -918,9 +920,14 @@ function gotHiveId(h, hive) {
   for (const W of all()) {
     const v = W.views.get(h.id), wc = v && v.webContents;
     if (wc && !wc.isDestroyed() && barMeant(h) && !/\bHiveBar\//.test(wc.getUserAgent())) {
-      wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
-      let u = null; try { u = new URL(wc.getURL()); } catch { }
-      if (u && u.pathname === '/login') wc.loadURL(u.origin + '/'); else wc.reload();   // the sign-in page, with its key gone from the hash, would ask again
+      const again = () => {
+        if (wc.isDestroyed() || /\bHiveBar\//.test(wc.getUserAgent())) return;
+        wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
+        let u = null; try { u = new URL(wc.getURL()); } catch { }
+        if (u && u.pathname === '/login') wc.loadURL(u.origin + '/'); else wc.reload();   // the sign-in page, with its key gone from the hash, would ask again
+      };
+      // A new user agent or a reload would abort a first load still under way, which reads as a Hive that didn't answer: wait for it.
+      if (wc.isLoading() || !wc.getURL()) wc.once('did-stop-loading', again); else again();
     }
     display(W);
   }
@@ -1251,10 +1258,16 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
   if (!key) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
   // The dash strips the text before it checks the signature (dash.py person_post), so sign the stripped words or a trailing newline breaks it.
-  try { body = lib.signPost(key, { hive: hiveOf(h), thread: now, words: text.trim() }); }
-  catch (err) { log('bar sign: ' + err.message); return { ok: false, why: "Couldn't sign it." }; }
   let url; try { url = new URL(h === local ? hiveUrl : h.saved.url).origin + '/api/post'; } catch { return { ok: false, why: "The Hive's address is wrong." }; }
-  const r = await postSigned(h, url, body);
+  // A released Hive's dialect first. A 403 may be the other dashboard turning the header away before it reads anything: sign for that one.
+  let r;
+  for (const d of lib.DIALECTS) {
+    try { body = lib.signPost(key, { hive: hiveOf(h), thread: now, words: text.trim(), tag: d.tag }); }
+    catch (err) { log('bar sign: ' + err.message); return { ok: false, why: "Couldn't sign it." }; }
+    const got = await postSigned(h, url, body, d.header);
+    if (!r || got.said || got.status !== 403) r = got;   // the other dashboard's bare 403 doesn't hide the first one's reason
+    if (got.status !== 403) break;
+  }
   if (!r.ok && devWhy === 'new') r.why += ' (This app made a new key after its old one could not be read, so the Hive needs it pinned again.)';
   log('bar post ' + (r.ok ? 'sent' : 'refused: ' + r.why) + (now ? ' to thread ' + now : ' to a new thread'));
   return r;
