@@ -2,7 +2,7 @@
 // own page in a new window, where the person checks it and pays; nothing here pays or sends anything.
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
-import { ago, LOC } from "../core/format.js";
+import { ago, LOC, now, DAY } from "../core/format.js";
 import { block, button, empty, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
@@ -20,11 +20,21 @@ async function load(ctx) {
   O.loading = false; O.t = Date.now(); ctx.update();
 }
 
+// Integrations rung 52: a card needed within 2 days (or already past) says so in amber, "yours to act on", so a late order shows before the day goes by.
+function needBy(need) {
+  if (!need || isNaN(need)) return null;
+  const day = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x; };
+  const n = Math.round((day(need) - day(now())) / DAY);
+  const txt = "needed by " + need.toLocaleDateString(LOC, { weekday: "short", month: "short", day: "numeric" });
+  if (n > 2) return txt;
+  return h("span", { class: "order-soon" }, txt + ", " + (n < 0 ? "already past" : n === 0 ? "today" : n === 1 ? "tomorrow" : "in 2 days"));
+}
+
 function card(o) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
   const need = o.need_by && !OVER.has(o.state) && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
-  const meta = [need && !isNaN(need) ? "needed by " + need.toLocaleDateString(LOC, { weekday: "short", month: "short", day: "numeric" }) : null,
-    o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when].filter(Boolean).join(" · ");   // look A: the conversation link says where it came from; the agent's code says nothing more
+  const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
+    .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
   const go = o.url && https(o.url) && !OVER.has(o.state) && !o.test;
   return block({ title: o.shop || "Order", sub: o.total || null, state: statusLabel(TONE[o.state] || "off", o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),
@@ -32,7 +42,7 @@ function card(o) {
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
     go ? h("div", { class: "frow" }, h("a", { class: "btn", "data-kind": BUY.has(o.state) ? "primary" : null, "data-size": "s", href: o.url, target: "_blank", rel: "noreferrer noopener" }, o.source === "buy" && o.state === "waiting" && /(^|\.)link\.com$/.test(o.host) ? "Open in Link" : BUY.has(o.state) ? "Open the order" : "Open the shop"),
       h("span", { class: "muted order-host" }, o.host)) : null,
-    h("p", { class: "muted order-meta" }, meta, o.thread ? [meta ? " · " : "", h("a", { href: "#comms/t:" + encodeURIComponent(o.thread) }, "conversation")] : null));
+    h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: "#comms/t:" + encodeURIComponent(o.thread) }, "conversation")] : null));
 }
 
 // Its name, label and tab rule are in views/index.js, which loads this file when the page opens.

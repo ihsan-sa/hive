@@ -84,7 +84,7 @@ main() {
     vm_up || die "couldn't start the VM to copy out $(keep_words), so nothing changed"
     mkdir -p "$K"
     # shellcheck disable=SC2016  # these expand in the VM
-    "$L" shell --workdir / hive sudo -u "$U" -H bash -lc 'cd; set --; for p in '"$(keep_paths | tr '\n' ' ')"'; do [ -e "$p" ] && set -- "$@" "$p"; done; [ $# = 0 ] || tar -cf - "$@"' </dev/null > "$K/.copy.tar" \
+    "$L" shell --workdir / hive sudo -u "$U" -H bash -c 'cd; set --; for p in '"$(keep_paths | tr '\n' ' ')"'; do [ -e "$p" ] && set -- "$@" "$p"; done; [ $# = 0 ] || tar -cf - "$@"' </dev/null > "$K/.copy.tar" \
       && { [ ! -s "$K/.copy.tar" ] || tar -xf "$K/.copy.tar" -C "$K"; } \
       || die "couldn't copy $(keep_words) out of the VM, so nothing was deleted. What came across so far is in $K"
     rm -f "$K/.copy.tar"

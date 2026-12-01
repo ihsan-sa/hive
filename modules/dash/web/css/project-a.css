@@ -6,6 +6,9 @@ html[data-look=a] .cm-fpane>.page.fp.pj{max-width:1040px}
 html[data-look=a] .cm-fpane:has(>.page.pj){padding-top:88px}
 html[data-look=a] .cm-fpane:has(>.page.pj)>.cm-back{display:none}
 html[data-look=a] .pj-top .pj-menu-b{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);right:16px;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
+/* the top bar comes back on a desktop when a band shows (the Hive paused, the link lost: look-a.css): its own ⋯ would lie over this one, so this one stays with the page, under the bar (aabe2, 2026-11-30) */
+@media (min-width:701px){html[data-look=a] body:has(.top :is(.lost,.band)) .pj-top{position:relative}
+  html[data-look=a] body:has(.top :is(.lost,.band)) .pj-top .pj-menu-b{position:absolute;top:12px}}
 html[data-look=a] .pj-menu-b:hover,html[data-look=a] .pj-menu-b[data-open]{background:var(--tint)}
 html[data-look=a] .pj-bar-name{display:none}
 html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:80px;align-items:start}
@@ -220,3 +223,8 @@ html[data-look=a] .trk-move{margin-top:var(--s2)}
 /* The project's own + New chat (beside each track's +) */
 html[data-look=a] .pj-new{display:inline-flex;align-items:center;gap:4px}
 html[data-look=a] .pj-new .ic{width:14px;height:14px}
+/* How the work moved (js/ui/pjstory.js): one prose line per day, the day in bold, each chat's name a link */
+html[data-look=a] .pj ul.pj-story{margin:0;padding:0;list-style:none;display:grid;gap:var(--s2)}
+html[data-look=a] .pj-story li{overflow-wrap:anywhere;line-height:1.5}
+html[data-look=a] .pj-story-d{font-weight:600}
+html[data-look=a] .pj-story-th{color:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}

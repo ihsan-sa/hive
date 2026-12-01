@@ -415,6 +415,7 @@ def live_usage(base=30, most=900):
     while True:
         c = jload(HOME / "core" / "config.json", {}) or {}
         off = paused_logins()
+        if holder_hive(): time.sleep(base); continue  # a demo Hive: no sign-in to read with; the starter reads the holder
         for l in c.get("logins") or []:
             p = str(Path(l).expanduser())
             if p in off or due.get(p, 0) > time.time(): continue
@@ -480,9 +481,21 @@ def usage_history():
     return _hist["rows"]
 
 
+def holder_hive():
+    """True on a demo Hive (projects/demo-hives): its Claude calls go through the owner's login holder, so it has no sign-in
+    of its own and the usage API can't be asked; the starter's usage.json carries the holder's "% of the allowance used"."""
+    try:
+        c = str(HOME / "core")
+        if c not in sys.path: sys.path.insert(0, c)  # called every live_usage pass: add it once
+        import sandbox
+        return bool(sandbox.holder())
+    except Exception: return False
+
+
 def plan_of(p):
     """A login's plan as a short label ("Pro", "Max 20x"), from the non-secret fields of its credentials file; None if unknown.
     Reads only subscriptionType and rateLimitTier, never the tokens."""
+    if holder_hive(): return "Demo allowance"
     try: o = json.loads((Path(p) / ".credentials.json").read_text())["claudeAiOauth"]
     except (OSError, ValueError, KeyError, TypeError): return None
     sub, tier = str(o.get("subscriptionType") or ""), str(o.get("rateLimitTier") or "")

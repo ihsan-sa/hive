@@ -28,7 +28,7 @@ export function inkWait() {
 // ---- the tool in hand (one for the whole page) ----
 export const TOOL = { t: "pen", c: "ink", pen: false, pencil: false };
 export function setTool(k, v) { TOOL[k] = v; dispatchEvent(new CustomEvent("ink:tool")); }
-export const PENS = { ink: "var(--pen-ink)", blue: "var(--pen-blue)", green: "var(--pen-green)" };
+export const PENS = { ink: "var(--pen-ink)", blue: "var(--pen-blue)", red: "var(--pen-red)", green: "var(--pen-green)" };   // green is no longer offered; old strokes keep it
 
 // ---- the drawings on messages, hidden or shown (this device; person, thread 111014537970) ----
 const OFF = "dash.ink.off";
@@ -86,17 +86,25 @@ export function addStroke(th, sid, st, meta) {
   p.strokes.push(st); UNDO.push({ th, sid, add: st }); REDO.length = 0; touch(th, sid); save(th);
 }
 /** The eraser: the person's own strokes only. One not sent yet goes; a sent one is named in the next message's erase list. */
-export function eraseStroke(th, sid, id) {
-  const p = pSheet(th, sid), i = p.strokes.findIndex(x => x.id === id);
-  if (i >= 0) { const [st] = p.strokes.splice(i, 1); UNDO.push({ th, sid, drop: st, at: i }); }
-  else if (!p.erase.includes(id)) { p.erase.push(id); UNDO.push({ th, sid, erase: id }); }
-  else return;
+export function eraseStroke(th, sid, id) { eraseStrokes(th, sid, [id]); }
+/** One rub of the eraser: every stroke it touched goes at once, as one undo step and one ink:change. Erasing stroke by stroke
+ *  sent a change (and a repaint of every sheet) for each, mid-gesture (the person, 113021176091: "laggy"). */
+export function eraseStrokes(th, sid, ids) {
+  const p = pSheet(th, sid), ops = [];
+  for (const id of ids) {
+    const i = p.strokes.findIndex(x => x.id === id);
+    if (i >= 0) { const [st] = p.strokes.splice(i, 1); ops.push({ th, sid, drop: st, at: i }); }
+    else if (!p.erase.includes(id)) { p.erase.push(id); ops.push({ th, sid, erase: id }); }
+  }
+  if (!ops.length) return;
+  UNDO.push(ops.length === 1 ? ops[0] : { th, sid, group: ops });
   REDO.length = 0; touch(th, sid); save(th);
 }
+const parts = o => o.group || [o];   // an undo entry's single ops (an eraser rub is a group)
 export function dropStroke(th, sid, id) {   // a loop handed to a side chat, or Clear in the bubble: gone without an undo step
   const p = own(pend(th).sheets, sid); if (!p) return;
   p.strokes = p.strokes.filter(x => x.id !== id);
-  for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && l[i].sid === sid && (l[i].add || l[i].drop || {}).id === id) l.splice(i, 1);
+  for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && l[i].sid === sid && parts(l[i]).some(o => (o.add || o.drop || {}).id === id)) l.splice(i, 1);
   touch(th, sid); save(th);
 }
 /** Pending strokes moved where the ground under them went (over.js: a picture above them loaded): {id: [dx, dy]}, in units.
@@ -112,11 +120,14 @@ export function shiftStrokes(th, sid, moves) {
   touch(th, sid); save(th);
 }
 function apply(op, back) {
+  if (op.group) { for (const o of back ? op.group.slice().reverse() : op.group) apply1(o, back); touch(op.th, op.sid); save(op.th); return; }
+  apply1(op, back); touch(op.th, op.sid); save(op.th);
+}
+function apply1(op, back) {
   const p = pSheet(op.th, op.sid);
   if (op.add) { if (back) p.strokes = p.strokes.filter(x => x.id !== op.add.id); else p.strokes.push(op.add); }
   else if (op.drop) { if (back) p.strokes.splice(Math.min(op.at, p.strokes.length), 0, op.drop); else p.strokes = p.strokes.filter(x => x.id !== op.drop.id); }
   else if (op.erase) { if (back) p.erase = p.erase.filter(x => x !== op.erase); else p.erase.push(op.erase); }
-  touch(op.th, op.sid); save(op.th);
 }
 export const canUndo = th => UNDO.some(o => o.th === th), canRedo = th => REDO.some(o => o.th === th);
 export function undo(th) { for (let i = UNDO.length - 1; i >= 0; i--) if (UNDO[i].th === th) { const [o] = UNDO.splice(i, 1); apply(o, true); REDO.push(o); return true; } return false; }
@@ -145,7 +156,7 @@ export function clearSent(th, packed) {
     const ids = new Set(k.strokes), er = new Set(k.erase);
     hd[sid] = { strokes: p.strokes.filter(x => ids.has(x.id)), erase: p.erase.filter(e => er.has(e)), t: Date.now() };
     p.strokes = p.strokes.filter(x => !ids.has(x.id)); p.erase = p.erase.filter(e => !er.has(e));
-    for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) { const o = l[i]; if (o.th === th && o.sid === sid && (ids.has((o.add || o.drop || {}).id) || er.has(o.erase))) l.splice(i, 1); }
+    for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) { const o = l[i]; if (o.th === th && o.sid === sid && parts(o).some(q => ids.has((q.add || q.drop || {}).id) || er.has(q.erase))) l.splice(i, 1); }
   }
   touch(th); save(th, true);
 }

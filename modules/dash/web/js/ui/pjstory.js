@@ -1,0 +1,105 @@
+// The project page's "How the work moved" (look A; projects/ui-redesign/ROUTING.md, "Next", step 1): a few dated lines in prose, one per day, newest
+// first, so someone away for three days can tell what happened from the page alone. Every line comes from what the chats already leave behind:
+// a chat started (its first message), a chat that finished or got stuck or asks the person (its summary's state line, at the time the summary was
+// written), and the project's own moves (splits, merges, renames: pjmoves.js). Nothing new is asked of the agents.
+import { h } from "../core/dom.js";
+import { S } from "../core/store.js";
+import { LOC } from "../core/format.js";
+import { threadTitle, stRead } from "../core/model.js";
+import { threadHref } from "../core/router.js";
+import { moveLine } from "./pjmoves.js";
+
+const DAY = 864e5, WINDOW = 7 * DAY, DAYS_SHOWN = 5, NAMED = 3, TAIL = 90;
+// the summary states that count as something happening; Done is a finish, the rest say where a chat was left that day
+const SAID = { done: 1, stuck: 1, asks: 1, ended: 1 };
+
+/** A state line's words, short: the first sentence, cut at a word under TAIL characters. Agent tags and code ticks out. */
+function short(t) {
+  let s = String(t || "").replace(/`/g, "").replace(/\s*\(a[0-9a-f]{4,5}\)/g, "").trim();
+  const dot = s.search(/[.;](\s|$)/); if (dot > 0) s = s.slice(0, dot);
+  if (s.length > TAIL) { s = s.slice(0, TAIL); const sp = s.lastIndexOf(" "); s = (sp > 40 ? s.slice(0, sp) : s).replace(/[,:;\s-]+$/, "") + "…"; }
+  return s;
+}
+const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+let wd = null;
+/** "Today", "Yesterday", else the weekday ("Tuesday"); in the interface language for the weekday. */
+function dayName(t, now) {
+  const n = Math.round((dayStart(now) - dayStart(t)) / DAY);
+  if (n <= 0) return "Today";
+  if (n === 1) return "Yesterday";
+  return (wd ||= new Intl.DateTimeFormat(LOC, { weekday: "long" })).format(new Date(t));
+}
+
+/** The events of the last WINDOW for a project: [{at, th?, kind, text}]. rows: the project's chats ({th}); id: the project's id. */
+export function storyEvents(id, rows, now = Date.now()) {
+  const from = now - WINDOW, out = [];
+  for (const r of rows) {
+    const d = S.threads.get(r.th);
+    // a start only once the whole board is in (S.history): before that, a chat's first message held may not be its first
+    if (d && S.history && d.first >= from) out.push({ at: d.first, th: r.th, kind: "started" });
+    const st = S.threadStatus && S.threadStatus[r.th], at = st && st.at ? st.at * 1e3 : 0;
+    if (at < from) continue;
+    const s = stRead(st.text).state;
+    if (s && SAID[s.key]) out.push({ at, th: r.th, kind: s.key, text: short(s.tail) });
+  }
+  const moves = (S.foci && S.foci.moves && S.foci.moves.history && S.foci.moves.history[id]) || [];
+  for (const x of moves) if (x.at && x.at * 1e3 >= from && !x.undone && x.kind !== "made") out.push({ at: x.at * 1e3, kind: "move", text: moveLine(x, id) });
+  // a chat that started and finished the same day says both, started first
+  const seen = new Set();
+  return out.sort((a, b) => b.at - a.at).filter(e => { const k = e.kind + ":" + (e.th || e.text); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** "A", "A and B", "A, B and C": a list of nodes or words joined as a sentence would. */
+function andList(xs) {
+  const out = [];
+  xs.forEach((x, i) => { if (i) out.push(i === xs.length - 1 ? [" ", "and", " "] : ", "); out.push(x); });
+  return out;
+}
+// how busy a chat was that day: its posts on that day, so the names a line picks are the chats that did the most
+const busy = (th, k) => { const d = S.threads.get(th); return d ? d.posts.filter(p => p.t >= k && p.t < k + DAY).length : 0; };
+
+/** The days, newest first: [{day, at, groups: [{kind, ths (busiest first), n} | {kind: "move", texts}]}]. */
+export function storyDays(events, now = Date.now()) {
+  const by = new Map();
+  for (const e of events) { const k = dayStart(e.at); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+  return [...by.entries()].sort((a, b) => b[0] - a[0]).slice(0, DAYS_SHOWN).map(([k, es]) => {
+    // one sentence per kind, in this order: what finished, what asks the person, what got stuck or stopped, what started, then the project's moves
+    const groups = [], said = new Set(es.filter(e => SAID[e.kind]).map(e => e.th));
+    const began = new Set(es.filter(e => e.kind === "started").map(e => e.th));
+    for (const kind of ["done", "asks", "stuck", "ended", "started"]) {
+      // a chat that started and finished (or asked, or stopped) the same day is said once: "Quiz started and finished"
+      const of = es.filter(e => e.kind === kind && !(kind === "started" && said.has(e.th)));
+      if (!of.length) continue;
+      const tail = new Map(of.map(e => [e.th, e.text]));
+      const ths = [...tail.keys()].sort((a, b) => busy(b, k) - busy(a, k));
+      groups.push({ kind, ths: ths.slice(0, NAMED), n: ths.length, tail, fresh: ths.every(th => began.has(th)) });
+    }
+    const moves = es.filter(e => e.kind === "move").sort((a, b) => a.at - b.at).map(e => e.text);
+    if (moves.length) groups.push({ kind: "move", texts: moves });
+    return { day: dayName(k, now), at: Math.max(...es.map(e => e.at)), groups };
+  });
+}
+
+// The words around the links, each a whole key for the language tables (core/lang-*-story.js): one chat says "A finished.", several
+// say the count first, "3 chats finished: A, B and C.", and past NAMED "10 chats finished, among them A, B and C." The count first
+// keeps the verb clear of the names, so each language can say it with its own plural.
+const ONE = { done: "finished", asks: "asked you", stuck: "got stuck", ended: "was stopped", started: "started" };
+const MANY = { done: "finished", asks: "asked you", stuck: "got stuck", ended: "were stopped", started: "started" };
+
+/** One kind's sentence as words and links. The state line's words ride in each link's tooltip. */
+function sentence(g) {
+  if (g.kind === "move") return [g.texts.join(". ") + ". "];
+  const links = g.ths.map(th => { const t = threadTitle(th), tip = g.tail.get(th); return h("a", { href: threadHref(th), class: "pj-story-th", title: tip ? t + ": " + tip : t }, t); });
+  const both = g.fresh && g.kind !== "started" ? "started and " : "";
+  if (g.n === 1) return [links[0], " ", both + ONE[g.kind] + ".", " "];
+  const lead = `${g.n} ${g.kind === "started" ? "new " : ""}chats ${both}${MANY[g.kind]}` + (g.n > g.ths.length ? ", among them" : ":");
+  return [lead, " ", ...andList(links), ". "];
+}
+
+/** The section: null when nothing moved in the last week. sec: the page's own section maker (focus.js pjSec). */
+export function storySec(id, rows, sec) {
+  const days = storyDays(storyEvents(id, rows));
+  if (!days.length) return null;
+  return sec("story", "How the work moved", null, h("ul", { class: "pj-story" }, days.map(d => h("li", { "data-key": "d:" + d.day },
+    h("b", { class: "pj-story-d" }, d.day, ":"), " ", ...d.groups.flatMap(sentence)))));
+}

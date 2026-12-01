@@ -11,7 +11,7 @@ import { icon } from "../ui/icons.js";
 import * as K from "./store.js";
 
 const TOOLS = [["pen", "Pen", "pen", "P"], ["hl", "Highlighter", "highlighter", "H"], ["eraser", "Eraser", "eraser", "E"], ["lasso", "Select: circle something to ask about it", "lasso", "S"]];
-const COLS = [["ink", "Black"], ["blue", "Blue"], ["green", "Green"]];
+const COLS = [["ink", "Black"], ["blue", "Blue"], ["red", "Red"]];
 const thNow = () => { const b = document.querySelector("#main .cm-msgs"), k = b && b.dataset.key || ""; return k.startsWith("m:") && k.length > 2 && can("post") ? k.slice(2) : null; };
 const focusTh = () => { const f = document.querySelector(".ink-focus"); return f && f.dataset.th; };
 const inkTh = () => focusTh() || thNow();

@@ -284,7 +284,7 @@ const sameTo = (a, b) => a.men.join() === b.men.join();
 // Opening a folded message (a one-line post, the middle of a long one, its steps) holds that message still and lets it grow downward
 // (the person, 11292353e9c2: "make it lock in place and then the content just expands"). Until the reader scrolls, or for PIN_MS,
 // whatever else would move the list (the redraw, a picture landing above, staying at the end) puts the message back where it was instead.
-const PIN_MS = 2500, PIN_SEL = ".cm-one-b, .msg-more, .msg-relayed-t, .ran-all, summary, [aria-expanded]:not([aria-haspopup])";
+const PIN_MS = 2500, PIN_SEL = ".cm-one-b, .msg-more, .msg-relayed-t, .ran-all, summary, [aria-expanded]:not([aria-haspopup]), [data-hold]";   // data-hold: a control that changes its message's size (an ink sheet's Widen, a collapsed sheet's strip)
 function pinFrom(box, e) {
   const b = e.target.closest && e.target.closest(PIN_SEL); if (!b || b.closest(".cm-jump, .cm-older")) return;
   let row = b; while (row && row.parentElement !== box) row = row.parentElement;

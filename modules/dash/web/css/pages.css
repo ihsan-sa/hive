@@ -113,3 +113,4 @@
 .order-items{margin:0;padding-left:1.2em;color:var(--ink);overflow-wrap:anywhere}
 .order-host,.order-meta{font-size:var(--fs-small);overflow-wrap:anywhere}
 .order-note{overflow-wrap:anywhere}   /* a note or reason with a long word wraps instead of widening the card (long walk, 390, 2026-11-26) */
+.order-meta .order-soon{color:var(--accent-ink);font-weight:var(--w-semi,600)}   /* needed within 2 days: amber text, 7.3:1 (integrations rung 52) */

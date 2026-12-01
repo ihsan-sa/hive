@@ -86,6 +86,8 @@ function line(x, id) {
   return x.kind === "split" ? `Split from ${x.from_name}: ${what || plural(x.threads, "chat")}` : `${what ? what.charAt(0).toUpperCase() + what.slice(1) : plural(x.threads, "chat")} came from ${x.from_name}`;
 }
 
+export const moveLine = line;   // the same words in "How the work moved" (pjstory.js)
+
 /** The project page's History (look A): its renames, merges, splits and moves, newest first, each with Undo while it can be undone.
  *  Nothing to show (made and never changed): no section. sec(key, title, more, ...kids): the page's own section maker. */
 export function historySec(f, ctx, sec, open, toggle) {

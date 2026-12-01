@@ -46,6 +46,9 @@ const unitPt = (art, e) => { const r = frameRect(art), k = W / r.width; return [
 const wants = e => e.pointerType === "pen" || (e.pointerType === "mouse" && K.TOOL.pen && e.button === 0);
 
 document.addEventListener("pointerdown", e => {
+  // a stroke whose lift never came (the capture went with a redraw, the browser took the touch) ends here, so the chat can't go
+  // deaf to the pen (the person, 113021176091: "stops working or writing temporarily")
+  if (cur && wants(e) && e.pointerId !== cur.pid && performance.now() - cur.t0 > 50) up({ pointerId: cur.pid, pointerType: e.pointerType, clientX: -1e4, clientY: -1e4 });
   if (cur || !wants(e) || !e.target.closest) return;
   if (!e.target.closest("#main .cm-msgs") || e.target.closest(NO_START)) return;
   const th = chatTh(), art = th && artAt(e.clientX, e.clientY); if (!art) return;
@@ -103,7 +106,13 @@ function hold(p) {
     c.p = sn.p; c.snap = sn.k; liveDraw();
   }, 500);
 }
-function erase(p) { for (const st of K.ownStrokes(cur.th, cur.sid)) if (nearStroke(st, p[0], p[1], 8)) K.eraseStroke(cur.th, cur.sid, st.id); }
+// what the eraser touches goes from view at once and from the ink as one step (one undo) when it lifts: erasing each stroke as it
+// was touched saved and redrew the chat for every one, and a long rub lagged (the person, 113021176091)
+const inkPath = (sid, id) => { const m = MARKS.get(sid); return m && m.svg.querySelector(`path[data-id="${CSS.escape(id)}"]`); };
+function erase(p) {
+  const gone = cur.gone ||= new Set();
+  for (const st of K.ownStrokes(cur.th, cur.sid)) if (!gone.has(st.id) && nearStroke(st, p[0], p[1], 8)) { gone.add(st.id); const el = inkPath(cur.sid, st.id); if (el) el.style.display = "none"; }
+}
 function stop() {
   removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", cancel, true);
   document.body.removeAttribute("data-ink-drawing");
@@ -112,10 +121,12 @@ function stop() {
   if (c && c.erase) unring();   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
   return c;
 }
-function cancel(e) { if (cur && e.pointerId === cur.pid) stop(); }
+addEventListener("lostpointercapture", e => { if (cur && e.pointerId === cur.pid) up(e); }, true);
+function cancel(e) { if (cur && e.pointerId === cur.pid) { const c = stop(); if (c.gone) for (const id of c.gone) { const el = inkPath(c.sid, id); if (el) el.style.display = ""; } } }
 function up(e) {
   if (!cur || e.pointerId !== cur.pid) return;
   const c = stop(), quick = performance.now() - c.t0 < 250;
+  if (c.erase && c.gone && c.gone.size) K.eraseStrokes(c.th, c.sid, [...c.gone]);   // a tap that rubs one out counts too
   if (!c.moved) {
     // a tap passes through: a mouse's click follows by itself; a Pencil's touch was claimed, so its click is made here
     if (c.stylus && quick) { const el = document.elementFromPoint(e.clientX, e.clientY); if (el && el.click) el.click(); }
