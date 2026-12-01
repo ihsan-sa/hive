@@ -1048,7 +1048,8 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
       fs.writeFileSync(one, 'first file'); fs.writeFileSync(two, Buffer.from([0, 1, 2, 255]));
       const cdp = await nav.context().newCDPSession(nav);
       const drop = async (id, files) => {
-        const b = await nav.locator('#tile-' + id).boundingBox(), at = { x: b.x + b.width / 2, y: b.y + b.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
+        // The rail is redrawn as Hives answer, and a box asked for in that instant is null (an Intel Mac, run 46714121681).
+        const b = await until(() => nav.locator('#tile-' + id).boundingBox(), 'the icon is there to drop on'), at = { x: b.x + b.width / 2, y: b.y + b.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
         for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...at });
       };
       const had = posts.length;
