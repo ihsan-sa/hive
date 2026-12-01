@@ -15,8 +15,10 @@
 // the mode. A wheel over the layer lets the frame scroll for a moment.
 // markup(it, thread, { root, body, key, where }) → { bar, stop, refresh }: bar goes under the body; stop() ends the listeners;
 // refresh() redraws the boxes after the body was drawn again.
-import { h, tr } from "../core/dom.js";
-import { S, post } from "../core/store.js";
+import { h, tr, copyText } from "../core/dom.js";
+import { S, post, subscribe } from "../core/store.js";
+import { boxOrigin, boxTakes } from "../ui/rootbox.js";
+import { aimReply } from "../ui/composer.js";
 import { partner, isAgent } from "../core/model.js";
 import { button, icon } from "../ui/kit.js";
 
@@ -234,12 +236,29 @@ export function markup(it, thread, { root, body, key, where }) {
     const who = agentOf(thread), ns = notes.slice();
     const text = (who ? "@" + who + " " : "") + `Notes on ${it.name} (${where}), from the file preview in this conversation.\n\n` +
       ns.map((n, i) => `${i + 1}. ` + (n.box ? where1(n) : `On "${n.q}"`) + `: ${n.t}`).join("\n\n");
+    if (boxOrigin() && boxTakes(thread)) return viaBox(text, ns);
     sending = true; err = null; paint();
     try { await post("/api/post", { text, thread }); notes = notes.filter(n => !ns.includes(n)); save(K, notes); open = false; boxes(); }
     catch (e) { err = tr("Couldn't send") + ": " + e.message; }
     sending = false; paint();
   }
 
+  // With root's signed box on, the notes' words go in the person's own signed message (aff3f 1201122454c8: notes are instructions): Send
+  // copies them and puts the cursor in this conversation's box; once a post of the person's here carries their first line, they leave the bar.
+  let boxed = null;
+  function viaBox(text, ns) {
+    boxed = { ns, mark: text.split("\n")[0].replace(/^@\S+ /, "") };
+    copyText(text).then(() => { hint = tr("Notes copied. Paste them into your message box and send: they leave this list once your message posts."); err = null; paint(); },
+      () => { err = tr("Couldn't copy the notes."); paint(); });
+    aimReply(thread, null, null, true);
+  }
+  const unsub = subscribe(w => {
+    if (!boxed || !w || !w.posts) return;
+    if (!w.posts.some(x => x.from === "person" && x.thread === thread && String(x.text || "").includes(boxed.mark))) return;
+    notes = notes.filter(n => !boxed.ns.includes(n)); boxed = null; hint = null; save(K, notes); open = false; boxes(); paint();
+  });
+  ac.signal.addEventListener("abort", unsub);
+  let hint = null;
   const bar = h("div", { class: "pv-mk", role: "region", "aria-label": tr("Your notes") });
   function paint() {
     const pages = canBox(), web = !sheets().length && pages;
@@ -251,6 +270,7 @@ export function markup(it, thread, { root, body, key, where }) {
         h("div", { class: "pv-mk-q" }, x.box && x.box.f ? tr(x.box.pt ? "Spot on the page" : "Box on the page") + (x.box.path ? " · " + x.box.path : "") + (x.q ? ": “" + clip(x.q, 120) + "”" : "") : x.box ? tr((x.box.pt ? "Spot on page " : "Box on page ") + x.box.p) + (x.q ? ": “" + clip(x.q, 120) + "”" : "") : "“" + clip(x.q, 140) + "”"), h("div", { class: "pv-mk-t" }, x.t),
         button("Remove note", () => { notes.splice(i, 1); save(K, notes); paint(); boxes(); }, { kind: "icon", icon: "close", size: "s", cls: "pv-mk-x" })))) : null,
       err ? h("div", { class: "pv-mk-err", role: "alert" }, err) : null,
+      hint && n ? h("div", { class: "meta pv-mk-hint", role: "status" }, hint) : null,
       h("div", { class: "pv-mk-row" },
         pages ? h("button", { type: "button", class: "pv-mk-box btn", "data-size": "s", "data-kind": "quiet", "aria-pressed": String(boxing), title: tr("Comment mode: click a spot or drag a box") + " (" + BOXKEY + ")", onclick: () => setBox(!boxing) },
           icon("chat"), h("span", null, tr(boxing ? "Commenting · Esc" : "Comment"))) : null,
@@ -258,7 +278,7 @@ export function markup(it, thread, { root, body, key, where }) {
           tr(n === 1 ? "1 note" : n + " notes"), h("span", { class: "meta" }, " · " + tr(open ? "hide" : "show")))
           : h("span", { class: "meta pv-mk-hint" }, tr(boxing ? "Click a spot or drag a box" : web ? "Press Comment, then click a spot or drag a box" : "Select words to add a note, or press Comment")),
         h("span", { class: "pv-sp" }),
-        n ? button(sending ? "Sending…" : who ? "Send to " + who : "Send to this chat", send, { size: "s", kind: "primary", cls: "pv-mk-send" }) : null)].filter(Boolean));
+        n ? button(sending ? "Sending…" : boxOrigin() && boxTakes(thread) ? "Copy to your message box" : who ? "Send to " + who : "Send to this chat", send, { size: "s", kind: "primary", cls: "pv-mk-send" }) : null)].filter(Boolean));
     const sb = bar.querySelector(".pv-mk-send"); if (sb) sb.disabled = sending || !n;
   }
   paint();

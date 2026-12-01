@@ -140,7 +140,7 @@ export const focusComposer = () => { CP.focus = true; refresh(); };
  *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
 export function aimReply(th, p, q, focus = true, to = null) {
   const d = draft(th), was = { reply: d.reply, replyId: d.replyId, quote: d.quote, to: d.to };
-  if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false }; }
+  if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false, ...(q.kind ? { kind: q.kind } : {}) }; }
   d.to = to || null; keep(d); if (focus) CP.focus = th; refresh();
   const set = { reply: d.reply, quote: d.quote, to: d.to };
   // Undo, for a panel closed with nothing written: the box goes back to the reply, quote and recipient it had, so a look at a waiting item leaves no aim behind
@@ -1316,7 +1316,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
     return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && agentish(rp.from)), hints: shellHints(th), top: loose ? [top || null, quoteChip(d)] : top, place,
-      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text } : null; },
+      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
   }

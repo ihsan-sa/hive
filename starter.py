@@ -2558,13 +2558,15 @@ def group_left_note(first):
     return (f"\n\nThis chat is no longer in the person's group \"{f['name']}\": that group's instructions and files no longer apply here. "
             "Answer as you would in any chat (if earlier replies here followed the group's instructions, for example in another language, stop doing so).")
 
-def memory_note(first):
+def memory_note(first, prov=None):
     """The person's memory (~/memory.md, core/memory.py, E39) for a run woken by their own web-chat message in a chat they started there; "" for
     every other run (a door, a keeper, a tidy run, another agent's post). In the opening message, not the system prompt: which run qualifies is only
-    known at hand-off, and a save or delete then reaches the very next start, warm agent included. Never stops a start."""
+    known at hand-off, and a save or delete then reaches the very next start, warm agent included. Never stops a start.
+    With "intake": "on" any other run on a product job, a product run's helper above all, gets the profile instead (memory.profile(), G1c): the
+    person-wide intake lines and that product's. Only on Claude or a Codex login, never another provider (warden w7fc9: these carry private context)."""
     try:
         import memory
-        return memory.note(first)
+        return memory.note(first) or ("" if prov and family(prov[0], prov[1]) != "codex" else memory.profile(first))
     except Exception: return ""
 
 def page_edit_note(name, first, tail=1048576):
@@ -2854,7 +2856,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if kind != "warden" and not asked and not resume:
         prompt += ahead["recall"].result() + ahead["neighbours"].result()
     if kind != "warden": prompt += group_note(first, fresh=not resume)
-    if kind != "warden": prompt += memory_note(first)
+    if kind != "warden": prompt += memory_note(first, prov)
     if kind != "warden": prompt += page_edit_note(name, first)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
         prompt += (f" An earlier run of @{name} on {left['model']} stopped at that model's usage limit with this work under way, and you have none of its memory. "

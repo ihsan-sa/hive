@@ -296,9 +296,41 @@ def person_waits(name, rec):
     stop_log(name, rec, "person_waits", items=[r["id"] for r in items])
     return waits.stop_text(items)
 
+def remote_waits_open(name, rec, pids=None):
+    """Once per run, at Stop and on `hive post --end`: this run's live background shells that only wait on GitHub or a web page
+    (bin/cc-cite-hook remote_wait). Ending on one, the starter reaps it 15 min later and wakes the agent only to park it again;
+    the PreToolUse hook warns once at launch, and 4 of 4 reaps on 11-30..12-01 (a4698 twice, a884d, a495e) resent past it
+    (projects/improve-survey, post 12011206206b). `pids` maps pid to command line, for tests; by default the children of rec["pid"]."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("pid"): return None
+    mark = STATE / "remotewait-stop" / name
+    try:
+        if mark.read_text() == str(rec.get("at")): return None
+    except OSError: pass
+    try:
+        if pids is None:
+            pids = {}
+            for st in Path("/proc").glob("[0-9]*/stat"):
+                try:
+                    if int(st.read_text().rsplit(")", 1)[1].split()[1]) != int(rec["pid"]): continue
+                    pids[int(st.parent.name)] = (st.parent / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+                except (OSError, ValueError, IndexError): continue
+        import importlib.machinery
+        hook = importlib.machinery.SourceFileLoader("cc_cite_hook", str(Path(__file__).resolve().parent / "bin/cc-cite-hook")).load_module()
+        live = sorted(p for p, c in pids.items() if hook.remote_wait(c))
+    except Exception: return None
+    if not live: return None
+    try: mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(rec.get("at")))
+    except OSError: pass
+    stop_log(name, rec, "remote_wait", pids=live)
+    return (f"Your background shell (pid {', '.join(map(str, live))}) only waits on GitHub or a web page. If you end now, the starter kills it "
+            "15 min after your turn ends and wakes you only to look. Kill it (`kill PID`) and end with "
+            f"`hive remind at +20m \"check WHAT\" --to {name} --if \"TEST\"`, where TEST is the loop's done test "
+            "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it wakes you, with your memory, once it passes. "
+            "If the wait really must stay a shell, end again and the stop goes through.")
+
 def open_at_stop(name, rec):
     """The Stop prompt's one reminder of what is still open: the agent's own asks, and what waits on the person."""
-    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec)) if x) or None
+    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec), remote_waits_open(name, rec)) if x) or None
 
 STOP_WORDS = ("Done", "Blocked", "Needs the person", "Waiting", "Told to stop", "Next")  # how a stop reason starts, as the last line of the status bar
 STOP_FRESH_S = 900  # a reason older than this was written before the work that came after it
@@ -431,7 +463,7 @@ def end_decision(name, rec, post):
     (these checks are once-only, so what they say can't wait for a Stop that would no longer repeat it). A post handed over by a tool call beside this
     one holds it first: ending would throw it away unread, and the starter counts it as delivered. The reply call this saves is 1.46% of run money."""
     if delivered_since(name, post_time(post) - END_FRESH_S): why = "A post reached you around this one, so read it first."
-    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
+    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
     if why:
         d = STATE / "end-held"; d.mkdir(parents=True, exist_ok=True); (d / name).write_text(post["id"])
         return "Not ended on that post, because:\n\n" + why
@@ -643,7 +675,7 @@ def rung_still_open(text, rung, now=None):
         for d in re.findall(r"after:(\S+)", m.group(2)):
             try:
                 a = dt.datetime.fromisoformat(d.rstrip(".,;)").replace("Z", "+00:00"))
-                if (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)) > now: return False
+                if (a if a.tzinfo else a.astimezone() if len(d.rstrip(".,;)")) == 10 else a.replace(tzinfo=dt.timezone.utc)) > now: return False   # a day alone is Toronto midnight, as goals reads it
             except ValueError: continue
         return True
     return False
@@ -722,7 +754,7 @@ def stops(since_h=24.0):
     try: rows = [json.loads(l) for l in (STATE / STOP_LOG).read_text().splitlines() if l.strip()]
     except (OSError, ValueError): rows = []
     for r in rows:
-        if r.get("at", 0) < time.time() - since_h * 3600 or r.get("event") in ("owns_open", "person_waits"): continue  # those are the reminder's (measure_asks.py), not the gate's
+        if r.get("at", 0) < time.time() - since_h * 3600 or r.get("event") in ("owns_open", "person_waits", "remote_wait"): continue  # those are the reminder's (measure_asks.py), not the gate's
         x = runs.setdefault((r.get("name"), r.get("run")), {"asked": None, "last": None, "why": "", "event": ""})
         if r.get("event") == "asked" and x["asked"] is None: x["asked"] = r["at"]
         x["last"], x["event"] = r["at"], r.get("event")

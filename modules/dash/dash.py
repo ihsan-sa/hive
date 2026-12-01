@@ -928,7 +928,7 @@ def focus_do(d, full=True, driven=False):
             if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
             return {"ok": True, "later": what, "key": key, "said": p.stdout.strip()}
         return {"ok": True, "later": what, "key": key}
-    if "attach" in d:   # {attach: {th, post, who, where, text}}: a Needs-you line the person commented on from root's signed box
+    if "attach" in d:   # {attach: {th, post, who, where, text, kind?, files?}}: a Needs-you line the person commented on from root's signed box
         # Root's box takes no quote (only a post to reply to), so a summary line's words were lost from the comment (the person,
         # 1201005353aa: "comment on needs me ... doesnt attacht the needs me"). Once the signed message posts, the page sends its id and
         # the line; the dash replies to it with the line, as "dash", unsigned and marked as the dash's: context, never an approval.
@@ -954,8 +954,22 @@ def focus_do(d, full=True, driven=False):
         where = ", ".join(w for w in (" ".join(str(x.get("who") or "").split())[:80], " ".join(str(x.get("where") or "").split())[:40]) if w)
         quoted = "\n".join("> " + l for l in text.splitlines()[:12])
         line = f"The person's message above answers this item{(' (' + where + ')') if where else ''}:\n{quoted}\n\n(Attached by the dash: the person pressed Comment on the item's Needs you card. Not a signed message.)"
+        files = []
+        if x.get("kind") == "feedback":   # the feedback form, written in root's box (aff3f 12011209a82e): the page it was on and its screenshot
+            refs = [UPLOAD_REF.fullmatch(str(u)) for u in (x.get("files") or [])[:4]] if isinstance(x.get("files"), list) else []
+            if not all(refs): raise ValueError("an attachment wasn't recognised")
+            files = [INCOMING / m[1] / m[2] for m in refs]
+            if not all(f.is_file() and not f.is_symlink() for f in files): raise ValueError("an attachment is gone")
+            page = " ".join(str(x.get("where") or "").split())[:40]
+            line = (f"Feedback on the app, from the {page or 'home'} page: the person's message above." + (" Their screenshot is attached." if files else "")
+                    + "\n\n(Attached by the dash: the person sent it from the feedback form. Not a signed message.)")
+        elif x.get("kind") == "file":   # the file editor's Ask, written in root's box (aff3f 1201122454c8): a path is context, not an instruction
+            path = text.splitlines()[0].strip()
+            if not re.fullmatch(r"~/[\w./ +@-]{1,300}", path) or ".." in path.split("/"): raise ValueError("bad file path")
+            line = (f"About {path}, open in the dash editor: the person's message above is about this file. Edit the file in place; the editor picks up the change and keeps every version."
+                    "\n\n(Attached by the dash: the person asked from the file editor. Not a signed message.)")
         to = next((str(t).lstrip("@") for t in (mine.get("to") or []) if NAME_RE.fullmatch(str(t).lstrip("@")) and str(t).lstrip("@") not in ("person", "dash")), "")
-        cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th, "--reply-to", pid] + (["--to", to] if to else [])   # to the agent the message went to, as the Done line does
+        cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th, "--reply-to", pid] + [a for f in files for a in ("--file", str(f))] + (["--to", to] if to else [])   # to the agent the message went to, as the Done line does
         p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)
         if p.returncode and to: p = subprocess.run(cmd[:-2], input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)   # a name hive won't take: the thread still gets it
         if p.returncode: raise ValueError(short(p.stderr, 200) or "the line didn't post")
