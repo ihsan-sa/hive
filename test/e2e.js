@@ -1004,6 +1004,31 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     await until(async () => q.isClosed(), 'Esc twice closes it');
     console.log('ok quick post signed');
 
+    // Step 6 (ask k3783): the same shortcut pressed as the system presses it, with nothing in the app called for it.
+    // Windows and Mac build machines must pass; Linux does where xdotool is installed.
+    const keys = {
+      win32: ['powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference = 'Stop'
+Add-Type -Name K -Namespace H -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'
+foreach ($k in 0x11, 0x10, 0x20) { [H.K]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
+Start-Sleep -Milliseconds 100
+foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }`, 'utf16le').toString('base64')]],
+      darwin: ['osascript', ['-e', 'tell application "System Events" to key code 49 using {command down, shift down}']],
+      linux: ['xdotool', ['key', 'ctrl+shift+space']],
+    }[process.platform];
+    if (process.platform !== 'linux' || require('child_process').spawnSync('xdotool', ['version']).status === 0) {
+      assert.ok(!app.windows().some(p => /composer\.html\?quick/.test(p.url()) && !p.isClosed()), 'no composer before the key press');
+      q = await composer(() => require('child_process').execFileSync(keys[0], keys[1], { timeout: 60000, stdio: 'pipe' }));
+      await q.selectOption('#pick', rid);
+      await q.fill('#t', 'From the keyboard.');
+      const had = posts.length;
+      await q.press('#t', 'Enter');
+      await until(async () => posts.length > had, 'the post from the shortcut arrives');
+      assert.ok(posts.at(-1).r.ok, 'signed: ' + JSON.stringify(posts.at(-1).r));
+      assert.ok(posts.at(-1).raw.includes('From the keyboard.'), posts.at(-1).raw);
+      await until(async () => q.isClosed(), 'the composer closes after sending');
+      console.log('ok shortcut pressed');
+    } else console.log('note: no xdotool here, so the shortcut is not pressed');
+
     // Step 4: each rail icon says whether its Hive can be reached, and a post to one that can't is kept and sent later.
     const rail = async (id, state) => { await until(async () => { const p = app.windows().find(p => /setup\.html/.test(p.url()) && !p.isClosed()); return p && (await p.locator(`#tile-${id} .health.${state}`).count()) === 1; }, `the icon of ${id} shows ${state}`); };
     await menuClick(app, 'hives-manager');   // a window with the app's page and rail
