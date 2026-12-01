@@ -1,7 +1,7 @@
 // The Hive as a desktop app. A thin shell: it finds the Hive on this machine (or installs it with the site's own installer),
 // asks it for its address, and shows the web app in a window. All the product is the web app, so it has one version on every system.
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, shell, session, net, Menu, screen, clipboard, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, shell, session, net, Menu, screen, clipboard, dialog, safeStorage, globalShortcut } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -1159,6 +1159,7 @@ function hivesItems(f) {
   const item = (h, i) => ({ id: 'hive-' + h.id, label: h.name.replace(/&/g, '&&'), type: 'radio', checked: !!f && h === f.chosen && !f.aside,
     ...(i < 9 ? { accelerator: 'CmdOrCtrl+' + (i + 1), registerAccelerator: mac } : {}), click: act(W => choose(W, h)) });
   return [...hives().map(item), { type: 'separator' },
+    { id: 'hives-post', label: 'New Post…', ...(quickKey ? { accelerator: QUICK_KEY, registerAccelerator: false } : {}), click: () => quickOpen() },
     { id: 'hives-new-window', label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', registerAccelerator: mac, click: () => create((alive(f) ? f : front())?.chosen || local) },
     { type: 'separator' },
     { id: 'hives-connect', label: 'Connect to a Hive…', click: act(W => showAside(W, 'connect')) },
@@ -1328,7 +1329,8 @@ function trayShow() {
   if (said === trayWas) return;
   trayWas = said;
   const items = [...list.map(({ h, n }) => ({ id: 'tray-' + h.id, label: lib.trayLabel(h.name, n), click: () => showApp(h) })),
-    { type: 'separator' }, { id: 'tray-open', label: 'Open Hive', click: () => showApp() }, { id: 'tray-quit', label: 'Quit Hive', click: () => app.quit() }];
+    { type: 'separator' }, { id: 'tray-post', label: 'New Post…', ...(quickKey ? { accelerator: QUICK_KEY, registerAccelerator: false } : {}), click: () => quickOpen() },
+    { id: 'tray-open', label: 'Open Hive', click: () => showApp() }, { id: 'tray-quit', label: 'Quit Hive', click: () => app.quit() }];
   const m = Menu.buildFromTemplate(items), tip = total ? `Hive: ${lib.countText(total)} unread` : 'Hive';
   tray.setContextMenu(m); tray.setToolTip(tip);
   if (process.platform === 'darwin') tray.setTitle(lib.countText(total));
@@ -1451,12 +1453,22 @@ const barSender = e => e.senderFrame && isComposer(e.senderFrame.url) && all().f
 ipcMain.handle('bar-send', async (e, text, thread) => {
   const W = barSender(e);
   if (!W) return { ok: false, why: 'Not from the bar.' };
-  if (typeof text !== 'string' || !text.trim() || text.length > lib.WORDS_MAX || !text.isWellFormed()) return { ok: false, why: 'Nothing to send, or too long.' };
-  if (lib.hiddenChars(text)) return { ok: false, why: 'It has hidden characters (bidi or zero-width) in it. Take them out, or type it.' };
+  const bad = badWords(text);
+  if (bad) return { ok: false, why: bad };
   const h = W.chosen, v = W.views.get(h.id);
   if (!barWanted(W) || !v) return { ok: false, why: "The Hive isn't open." };
   const now = v ? lib.threadOf(v.webContents.getURL()) : '';
   if (String(thread || '') !== now) { barThread(W); return { ok: false, why: 'The thread changed. Check it and send again.' }; }
+  return signAndPost(h, text, now);
+});
+// What's wrong with the words, before anything is signed.
+function badWords(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > lib.WORDS_MAX || !text.isWellFormed()) return 'Nothing to send, or too long.';
+  if (lib.hiddenChars(text)) return 'It has hidden characters (bidi or zero-width) in it. Take them out, or type it.';
+  return '';
+}
+// The owner's words, signed with this device's key as it is sent, into one Hive's thread ('' a new one).
+async function signAndPost(h, text, now) {
   let body;
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
   if (!key) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
@@ -1472,9 +1484,62 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
     if (got.status !== 403) break;
   }
   if (!r.ok && devWhy === 'new') r.why += ' (This app made a new key after its old one could not be read, so the Hive needs it pinned again.)';
-  log('bar post ' + (r.ok ? 'sent' : 'refused: ' + r.why) + (now ? ' to thread ' + now : ' to a new thread'));
+  log('post ' + (r.ok ? 'sent' : 'refused: ' + r.why) + (now ? ' to thread ' + now : ' to a new thread'));
+  return r;
+}
+// App layer, step 3 (goals.md): a system-wide shortcut (and the tray and Hives menus) opens a small composer of its own,
+// composer.html?quick, for a new thread in a Hive picked there. Signed as it is sent, like the bar's.
+const QUICK_KEY = 'CommandOrControl+Shift+Space';
+let quick = null, quickKey = false;
+const quickHives = () => hives().filter(h => barMeant(h) && !h.pending);
+function quickState() {
+  const list = quickHives(), f = front();
+  const pick = [hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
+  return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '' };
+}
+function quickPush() { if (alive({ bw: quick })) quick.webContents.send('quick', quickState()); }
+function quickOpen() {
+  if (!started) return;
+  if (alive({ bw: quick })) { quickPush(); quick.show(); quick.focus(); }
+  else {
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, width = Math.min(600, area.width), height = 190;
+    const bw = quick = new BrowserWindow({
+      width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 4),
+      title: 'New post', useContentSize: true, backgroundColor: bg(), alwaysOnTop: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      icon: path.join(__dirname, 'build', 'icon.png'),
+      webPreferences: { preload: path.join(__dirname, 'composer-preload.js'), partition: 'app', ...PREFS },
+    });
+    if (process.platform !== 'darwin') bw.removeMenu();
+    const wc = bw.webContents;
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    const own = (e, url) => { if (!isComposer(e.url || url)) e.preventDefault(); };
+    wc.on('will-navigate', own); wc.on('will-redirect', own);
+    menuFor(wc, null, null);
+    bw.on('page-title-updated', e => e.preventDefault());
+    bw.on('closed', () => { if (quick === bw) quick = null; });
+    bw.loadFile(composerFile, { query: { quick: '1' } }).then(() => { quickPush(); wc.focus(); }, () => { });
+  }
+  if (process.platform === 'darwin') app.focus({ steal: true });
+}
+// The system may refuse the shortcut (another app holds it, or a Wayland desktop gives apps none): the menus still open it.
+function quickStart() {
+  try { quickKey = globalShortcut.register(QUICK_KEY, quickOpen); } catch (e) { log('shortcut: ' + e.message); }
+  if (!quickKey) log('the shortcut for a new post could not be registered');
+  if (testing()) globalThis.quickPost = { key: QUICK_KEY, open: quickOpen };
+  menu();
+}
+const quickSender = e => !!(e.senderFrame && isComposer(e.senderFrame.url) && alive({ bw: quick }) && e.sender === quick.webContents);
+ipcMain.handle('quick-send', async (e, text, id) => {
+  if (!quickSender(e)) return { ok: false, why: 'Not from the composer.' };
+  const bad = badWords(text);
+  if (bad) return { ok: false, why: bad };
+  const h = quickHives().find(x => x.id === String(id));
+  if (!h) { quickPush(); return { ok: false, why: "That Hive isn't there to post to. Check the one picked and send again." }; }
+  const r = await signAndPost(h, text, '');
+  if (r.ok && store.extra.quickHive !== h.id) { store.extra.quickHive = h.id; saveHives(); }
   return r;
 });
+ipcMain.on('quick-close', e => { if (quickSender(e)) quick.close(); });
 // Approve (step 4): only from a window's own bar, only a card that bar is showing now, with the code it showed. The app signs
 // the ask exactly as it drew it; the pinner checks the rest (this device pinned, the commitment, the time, the nonce).
 ipcMain.handle('bar-approve', async (e, fp, code) => {
@@ -1826,13 +1891,14 @@ else {
     const lastRemote = remotes.find(h => h.id === store.extra.last);
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
-    trayStart(); loginStart();
+    quickStart(); trayStart(); loginStart();
     open(); checkNewer(); inboxSoon(true);
     if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
     app.on('activate', () => { if (!all().length) showApp(); });
   });
   // Closing the last window leaves the app in the tray (lastClosed). The Hive itself runs in the background either way.
   app.on('window-all-closed', () => { lastClosed(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); });
   app.on('before-quit', e => {
     // Closed with the first screen still up: said too, and the quit waits for it (3 s at most).
     firstEnded('closed');

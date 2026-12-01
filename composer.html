@@ -22,9 +22,15 @@
   #cardText { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   #code { font: 600 16px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; white-space: nowrap; }
   #card button { height: 32px; white-space: nowrap; } #card button.quiet { background: transparent; color: var(--fg); border: 1px solid var(--bd); }
+  /* The quick composer (?quick), a window of its own: a Hive to pick instead of a thread, and the note on its own line. */
+  #pick { display: none; font: inherit; color: var(--fg); background: var(--box); border: 1px solid var(--bd); border-radius: 6px; padding: 2px 6px; max-width: 55%; }
+  body.quick { border-top: 0; padding: 10px 12px; gap: 8px; }
+  body.quick #head { align-items: center; flex-wrap: wrap; row-gap: 4px; white-space: normal; overflow: visible; }
+  body.quick #pick { display: inline-block; } body.quick #to { margin-right: auto; }
+  body.quick #note { order: 3; margin: 0; flex-basis: 100%; min-height: 1.4em; }
 </style></head>
 <body>
-<div id="head"><span id="to">To a new thread</span><span id="signed">Signed by this app</span><span id="note" role="status"></span></div>
+<div id="head"><select id="pick" aria-label="Hive to post to"></select><span id="to">To a new thread</span><span id="signed">Signed by this app</span><span id="note" role="status"></span></div>
 <div id="card" role="region" aria-live="polite"><span id="cardText"></span><button id="yes" type="button"></button><button id="no" class="quiet" type="button"></button></div>
 <form id="f"><textarea id="t" rows="1" aria-label="Message to your Hive" placeholder="Message your Hive"></textarea><button id="go" type="submit">Send</button></form>
 <script>
@@ -46,15 +52,37 @@
     if (check === 'long') check = '';
     if (!check) note(lines() > 1 ? lines() + ' lines' : '');
   });
+  // The quick composer: opened by the system-wide shortcut, it posts a new thread to the Hive picked here, then closes.
+  const quick = new URLSearchParams(location.search).has('quick');
+  let leaving = false;
+  if (quick) {
+    document.body.className = 'quick'; $('to').textContent = 'New thread'; $('t').placeholder = 'Message the Hive';
+    const none = on => { $('t').disabled = $('go').disabled = on; if (on) note('Open a Hive in the app first.', 'err'); };
+    if (window.bar) window.bar.onQuick(s => {
+      const list = Array.isArray(s.hives) ? s.hives : [], was = $('pick').value;
+      $('pick').replaceChildren(...list.map(h => new Option(String(h.name), String(h.id))));
+      $('pick').value = list.some(h => h.id === was) && $('t').value ? was : String(s.pick || '');
+      if (!list.length) none(true); else if ($('t').disabled) { none(false); note(''); }
+      if (!$('t').disabled) $('t').focus();
+    });
+    addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.isComposing || !window.bar) return;
+      e.preventDefault();
+      if ($('t').value.trim() && !leaving) { leaving = true; note('Press Esc again to drop this text.', 'err'); } else window.bar.close();
+    });
+    $('t').addEventListener('input', () => { leaving = false; });
+    $('pick').addEventListener('change', () => { $('t').focus(); });
+  }
   async function send() {
     const text = $('t').value;
-    if (busy || !text.trim() || !window.bar) return;
+    if (busy || !text.trim() || !window.bar || $('go').disabled) return;
     if (check === 'thread') { check = ''; $('to').className = ''; note('The thread changed: ' + label(thread).toLowerCase() + ' now. Send again to post there.', 'err'); return; }
     if (hidden() && check !== 'long') { check = 'long'; note('It is ' + lines() + ' lines, more than the box shows. Read it all, then Send again.', 'err'); return; }
     check = ''; busy = true; $('go').disabled = true; note('Sending…');
-    let r; try { r = await window.bar.send(text, thread); } catch { r = { ok: false, why: "Couldn't send it." }; }
+    let r; try { r = await (quick ? window.bar.quickSend(text, $('pick').value) : window.bar.send(text, thread)); } catch { r = { ok: false, why: "Couldn't send it." }; }
     busy = false; $('go').disabled = false;
-    if (r && r.ok) { $('t').value = ''; note('Sent, signed', 'ok'); } else note((r && r.why) || "Couldn't send it.", 'err');
+    if (r && r.ok) { $('t').value = ''; note('Sent, signed', 'ok'); if (quick) { $('go').disabled = true; setTimeout(() => window.bar.close(), 900); } }
+    else note((r && r.why) || "Couldn't send it.", 'err');
   }
   // Approve a device (step 4). The app tells this bar where this device stands for the Hive and which new devices ask; the
   // card takes the box's place. Only the code is for comparing: the asker's name is its own word and the card says so.

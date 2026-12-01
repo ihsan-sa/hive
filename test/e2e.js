@@ -941,6 +941,8 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     // This block leaves the list and the windows as the test after it expects them.
     const keep = ['hives.json', 'window-state.json'].map(f => path.join(userData, f)).map(f => [f, fs.readFileSync(f)]);
     rinbox.items = []; rinbox.unread = 2;
+    // The pinning tests left the other Hive with the pinner's stand-in id; its dashboard checks posts against OTHERHIVE.
+    { const j = JSON.parse(hivesJson()); j.hives.find(h => h.id === rid).hive = OTHERHIVE; fs.writeFileSync(keep[0][0], JSON.stringify(j)); }
     ({ app, page } = await start({ HIVE_APP_TRAY: '1' }));
     const until = async (fn, what) => { const end = Date.now() + WAIT; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(what + ': ' + JSON.stringify(await app.evaluate(() => globalThis.tray && globalThis.tray.items))); await new Promise(r => setTimeout(r, 200)); } };
     const label = id => app.evaluate((_e, id) => (globalThis.tray?.items.find(i => i[0] === id) || [])[1], id);
@@ -952,6 +954,39 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     assert.strictEqual(await label('tray-local'), 'This computer', 'no count on a Hive with nothing unread');
     assert.strictEqual(await app.evaluate(() => globalThis.tray.tip), 'Hive: 2 unread');
     console.log('ok tray counts');
+
+    // Step 3: the system-wide shortcut's composer. A test can't press a system-wide key everywhere, so it checks the system
+    // holds it and calls what it calls. Wayland and some runners may refuse it; then the tray's New Post is the way in.
+    const held = await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered(globalThis.quickPost.key));
+    if (process.platform === 'linux') assert.ok(held, 'the shortcut is registered');
+    else if (!held) console.log('note: the system refused the shortcut here');
+    const composer = async open => {
+      await open();
+      const q = await until(async () => app.windows().find(p => /composer\.html\?quick/.test(p.url()) && !p.isClosed()), 'the composer opens');
+      await q.waitForFunction(() => document.querySelector('#pick').options.length > 0);
+      return q;
+    };
+    let q = await composer(() => app.evaluate(() => globalThis.quickPost.open()));
+    await q.selectOption('#pick', rid);
+    await q.fill('#t', 'From anywhere.');
+    await q.screenshot({ path: path.join(shots, '11c-quick-post.png') });
+    const before = posts.length;
+    await q.press('#t', 'Enter');
+    await until(async () => posts.length > before, 'the post arrives');
+    const sent = posts.at(-1);
+    assert.strictEqual(sent.at, 'remote', 'only to the Hive picked');
+    assert.ok(sent.r.ok, 'signed: ' + JSON.stringify(sent.r));
+    assert.ok(sent.raw.includes('From anywhere.'), sent.raw);
+    await until(async () => q.isClosed(), 'the composer closes after sending');
+    assert.strictEqual(posts.length, before + 1, 'sent once');
+    q = await composer(() => trayClick('tray-post'));
+    assert.strictEqual(await q.inputValue('#pick'), rid, 'the Hive used last is picked');
+    await q.fill('#t', 'half typed');
+    await q.press('#t', 'Escape');
+    await q.waitForFunction(() => /Esc again/.test(document.querySelector('#note').textContent));
+    await q.press('#t', 'Escape').catch(() => { });
+    await until(async () => q.isClosed(), 'Esc twice closes it');
+    console.log('ok quick post signed');
     await until(windows, 'a window');
     await closeAll();
     await until(async () => (await windows()) === 0, 'every window closes');
