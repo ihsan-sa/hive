@@ -1520,6 +1520,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
 
   if (win) wipe();
   forgetHives();
+  workSrv.closeAllConnections(); workSrv.close();   // hive-work's stand-in too: left open, node never exits after ok e2e
   server.close(); fs.rmSync(home, { recursive: true, force: true });
   console.log('ok e2e');
 })().catch(async e => { console.error('FAILED', e);
