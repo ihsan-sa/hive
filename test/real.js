@@ -22,6 +22,9 @@ async function ownPage(app) {
 // read as root where the Hive runs (this machine, the Windows Linux system "Hive", or the Mac's VM "hive").
 async function pinsCheck(dir) {
   const { execFileSync } = require('child_process');
+  // Linux: the app installs in this account (--this-account, no root), and root pins nothing for such a Hive (get.sh says its
+  // posts can't be proved). The Hive with a user of its own (pkexec) is pinned; e2e's link tests cover the pin itself there.
+  if (process.platform === 'linux') { console.log('install pins app key linux: not checked, the app installs in this account, which root never pins'); return; }
   const hive = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'hives.json'), 'utf8')).localHive || ''; } catch { return ''; } })();
   const fp = (/device key made, ([0-9a-f]{20})/.exec(fs.readFileSync(path.join(dir, 'app.log'), 'utf8')) || [])[1] || '';
   const file = '/var/lib/hive-word/hive/pins.json';
