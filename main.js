@@ -232,7 +232,7 @@ function postSigned(h, url, body, header) {
   return new Promise(done => {
     let q, out = '', end = false;
     const fin = r => { if (!end) { end = true; clearTimeout(tm); done(r); } };
-    const tm = setTimeout(() => { try { q.abort(); } catch { } fin({ ok: false, why: "The Hive didn't answer. Try again." }); }, 15000);
+    const tm = setTimeout(() => { try { q.abort(); } catch { } fin({ ok: false, unsure: true, why: "The Hive didn't answer. Try again." }); }, 15000);
     try { q = net.request({ url, method: 'POST', session: sessionFor(h), useSessionCookies: true, redirect: 'error' }); }
     catch (e) { return fin({ ok: false, why: "Couldn't reach the Hive." }); }
     q.setHeader('content-type', 'application/json');
@@ -242,11 +242,11 @@ function postSigned(h, url, body, header) {
       r.on('end', () => {
         let j = {}; try { j = JSON.parse(out); } catch { }
         if (r.statusCode >= 200 && r.statusCode < 300) return fin({ ok: true, id: typeof j.id === 'string' ? j.id.slice(0, 40) : '' });
-        fin({ ok: false, status: r.statusCode, said: typeof j.error === 'string', why: 'The Hive said: ' + (typeof j.error === 'string' ? lib.plain(j.error).replace(/\s+/g, ' ') : 'no (' + r.statusCode + ')').slice(0, 160) });   // its words, marked as its
+        fin({ ok: false, status: r.statusCode, unsent: r.statusCode === 401, unsure: r.statusCode >= 500, said: typeof j.error === 'string', why: 'The Hive said: ' + (typeof j.error === 'string' ? lib.plain(j.error).replace(/\s+/g, ' ') : 'no (' + r.statusCode + ')').slice(0, 160) });   // its words, marked as its
       });
-      r.on('error', () => fin({ ok: false, why: "The Hive's answer broke off." }));
+      r.on('error', () => fin({ ok: false, unsure: true, why: "The Hive's answer broke off." }));
     });
-    q.on('error', () => fin({ ok: false, why: "Couldn't reach the Hive." }));
+    q.on('error', e => fin({ ok: false, unsent: lib.notSent(e && e.message), unsure: !lib.notSent(e && e.message), why: "Couldn't reach the Hive." }));
     q.end(JSON.stringify(body));
   });
 }
@@ -254,13 +254,22 @@ function postSigned(h, url, body, header) {
 const COLORS = ['#2f62c9', '#0f7a65', '#8a3fb8', '#b4461b', '#0e6f8a', '#6b6f1a'];
 const placeOf = h => h.kind === 'other' ? h.user + "'s Hive on this computer" : hostOf(h.saved.url);
 function where(h) {
-  if (h.kind === 'other') return 'On this computer · ' + h.user + (h.down ? ' · not answering' : '');
-  return h === local ? (hiveUrl ? 'On this computer' : 'On this computer, not running') : hostOf(h.saved.url) + (h.signin ? ' · sign in needed' : h.down ? ' · not answering' : '');
+  const s = health(h), more = s === 'signin' ? ' · sign in needed' : s === 'down' ? ' · not answering' : '';
+  if (h.kind === 'other') return 'On this computer · ' + h.user + more;
+  return h === local ? (hiveUrl ? 'On this computer' + more : 'On this computer, not running') : hostOf(h.saved.url) + more;
+}
+// App layer, step 4: 'ok' (reachable), 'signin' (sign-in needed), 'down' (can't reach), '' (not asked yet). The latest inbox
+// answer says it; before one, a window's failed load.
+function health(h) {
+  if (h.signin) return 'signin';
+  if (h === local && !hiveUrl) return 'down';
+  const st = inbox.get(h.id);
+  return (st && st.reach) || (h.down ? 'down' : '');
 }
 function rail(W) {
   const mac = process.platform === 'darwin';
   sendTo(W, 'rail', { show: many(), folded: folded(), list: hives().map((h, i) => ({ id: h.id, name: h.name, ini: ([...String(h.name).trim()][0] || '?').toUpperCase(), local: h === local,
-    where: where(h), current: h === W.chosen, icon: icons[h.id] || null, count: countOf(h), key: i < 9 ? (mac ? '⌘' : 'Ctrl+') + (i + 1) : '',
+    where: where(h), health: health(h), current: h === W.chosen, icon: icons[h.id] || null, count: countOf(h), key: i < 9 ? (mac ? '⌘' : 'Ctrl+') + (i + 1) : '',
     color: h === local ? '#f5b800' : COLORS[hives().filter(x => x !== local).indexOf(h) % COLORS.length], ink: h === local ? '#1a1a1a' : '#ffffff' })) });
 }
 // Each Hive's icon (step 8b), kept in icons.json beside hives.json as {id: data: address}: the picture its page names as its icon,
@@ -608,6 +617,7 @@ async function openOther(W, h, at) {
 function otherFailed(W, h, why) {
   h.down = true; h.why = why;
   log("couldn't open " + h.user + "'s Hive: " + why);
+  inboxSoon(true);
   for (const o of all()) { closeView(o, h.id); if (o.chosen === h && !o.aside) display(o); else rail(o); }
 }
 function otherFrom(s) {
@@ -629,6 +639,7 @@ function openRemote(W, h, at) {
 function remoteFailed(W, h, why) {
   h.down = true; h.why = why;
   log('cannot reach ' + hostOf(h.saved.url) + ': ' + why);
+  inboxSoon(true);
   closeView(W, h.id);
   if (W.chosen === h && !W.aside) display(W); else rail(W);
 }
@@ -1130,6 +1141,7 @@ function removeHive(id, quiet) {
     if (W.chosen === h) { W.chosen = home(); if (!W.views.has(W.chosen.id)) openHive(W, W.chosen); }
   }
   forget(h); iconTry.delete(h.id); setIcon(h.id, null);
+  keptSave(outbox.filter(k => k.to !== h.id));
   store.extra.removed = [...removedIds(), h.id];
   if (store.extra.last === h.id) store.extra.last = home().id;
   saveHives();
@@ -1193,7 +1205,7 @@ function mainMenu(W, x, y) {
 // is asked for its inbox in its own session (so with its own sign-in), every 60 s and when a window comes to the front. The page never
 // calls the app. A new unread post gives one system notice (none while a focused window shows that Hive); its click opens that thread
 // in that Hive. The counts go on the rail's tiles and the dock, taskbar or launcher. State lives only while the app runs.
-const inbox = new Map();   // hive id -> { seen: Set | null, unread, ok: bool | null, at }
+const inbox = new Map();   // hive id -> { seen: Set | null, unread, ok: bool | null (an inbox came), reach: health's word, at }
 let inboxTimer = null, inboxBusy = false, inboxLast = 0;
 const INBOX_MS = () => Number(process.env.HIVE_APP_INBOX_MS) || 60000;   // the tests shorten it
 const inboxNotices = new Set();   // kept so a click still arrives (as shown, above)
@@ -1210,28 +1222,41 @@ let inboxAgain = false;
 async function inboxTick() {
   if (inboxBusy) { inboxAgain = true; return; }
   inboxBusy = true; inboxLast = Date.now();
-  try { await Promise.all(hives().map(h => inboxOne(h).catch(e => log('inbox ' + h.id.slice(0, 8) + ': ' + e.message)))); }
+  try { await Promise.all(hives().map(h => inboxAsk(h))); }
   finally { inboxBusy = false; inboxShow(); if (inboxAgain) { inboxAgain = false; setImmediate(() => inboxTick()); } }
+}
+const inboxRuns = new Map();   // one ask per Hive at a time
+function inboxAsk(h) {
+  let p = inboxRuns.get(h.id);
+  if (!p) { p = inboxOne(h).catch(e => log('inbox ' + h.id.slice(0, 8) + ': ' + e.message)).finally(() => inboxRuns.delete(h.id)); inboxRuns.set(h.id, p); }
+  return p;
 }
 async function inboxOne(h) {
   const base = inboxBase(h);
   const st = inbox.get(h.id) || { seen: null, unread: 0, ok: null, at: 0 };
   inbox.set(h.id, st);
-  if (!base) { st.unread = 0; return; }
+  if (!base) { st.unread = 0; st.reach = null; return; }
   let o; try { o = new URL(base).origin; } catch { return; }
-  let got = null, why = '';
+  let got = null, why = '', reach = 'down';
   try {
     const r = await sessionFor(h).fetch(o + '/api/inbox?limit=5&brief=1', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const len = Number(r.headers.get('content-length') || 0);
+    // Any answer but a server's or its proxy's failure means it is there (an older Hive has no inbox).
+    reach = r.status === 401 || r.status === 403 ? 'signin' : r.status >= 500 ? 'down' : 'ok';
     if (r.status !== 200) why = 'answered ' + r.status;
     else if (len > 64000) why = 'answer too long';
     else { const b = await r.text(); if (b.length <= 64000) { try { got = lib.inboxRead(JSON.parse(b)); } catch { } } if (!got) why = 'answer not an inbox'; }
-  } catch (e) { why = String(e.message || e).slice(0, 120); }
+  } catch (e) {
+    why = String(e.message || e).slice(0, 120);
+    if (h.kind === 'remote' && h.saved.gate && !(await gateCookie(h))) reach = 'signin';   // the gate sends an unsigned ask away
+  }
   if (!hives().includes(h)) return void inbox.delete(h.id);
+  st.reach = reach;
   const was = st.ok;
   st.ok = !!got; st.at = Date.now();
   // Said in the log only when it changes, so a Hive that is down for a day doesn't fill it.
   if (was !== st.ok) log('inbox ' + (h === local ? "this computer's Hive" : h.kind === 'other' ? h.user + "'s Hive" : hostOf(h.saved.url)) + (got ? ' answers' : ': ' + why));
+  if (reach === 'ok') keptFlush(h).catch(e => log('kept post: ' + e.message));
   if (!got) { st.unread = 0; return; }
   st.unread = got.unread;
   const { fresh, seen } = lib.inboxNews(st.seen, got);
@@ -1459,7 +1484,7 @@ ipcMain.handle('bar-send', async (e, text, thread) => {
   if (!barWanted(W) || !v) return { ok: false, why: "The Hive isn't open." };
   const now = v ? lib.threadOf(v.webContents.getURL()) : '';
   if (String(thread || '') !== now) { barThread(W); return { ok: false, why: 'The thread changed. Check it and send again.' }; }
-  return signAndPost(h, text, now);
+  return sendOrKeep(h, text, now);
 });
 // What's wrong with the words, before anything is signed.
 function badWords(text) {
@@ -1471,7 +1496,7 @@ function badWords(text) {
 async function signAndPost(h, text, now) {
   let body;
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
-  if (!key) return { ok: false, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
+  if (!key) return { ok: false, later: true, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
   // The dash strips the text before it checks the signature (dash.py person_post), so sign the stripped words or a trailing newline breaks it.
   let url; try { url = new URL(h === local ? hiveUrl : h.saved.url).origin + '/api/post'; } catch { return { ok: false, why: "The Hive's address is wrong." }; }
   // A released Hive's dialect first. A 403 may be the other dashboard turning the header away before it reads anything: sign for that one.
@@ -1487,15 +1512,97 @@ async function signAndPost(h, text, now) {
   log('post ' + (r.ok ? 'sent' : 'refused: ' + r.why) + (now ? ' to thread ' + now : ' to a new thread'));
   return r;
 }
+// App layer, step 4 (goals.md): a post typed while its Hive can't be reached (or needs a sign-in) is kept on this computer in
+// kept-posts.json, only the owner's to read, and signed and sent when the Hive answers again. Where the keychain locks the
+// device key it locks this file too, and an unlocked one is not taken: otherwise writing a file would get words signed. Only a
+// post that surely didn't arrive is sent by itself. Any other failure holds it, and the quick composer gives it back.
+let outbox = [], keptShut = false;
+const flushing = new Set();
+const keptFile = () => path.join(app.getPath('userData'), 'kept-posts.json');
+const sealed = () => { try { return useKeychain() && keyLocked() && safeStorage.isEncryptionAvailable(); } catch { return false; } };
+function loadKept() {
+  keptShut = false; outbox = [];
+  let raw; try { raw = fs.readFileSync(keptFile(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') { keptShut = true; log('kept posts not read: ' + e.message); } return; }
+  try {
+    const j = JSON.parse(raw);
+    if (j.enc) outbox = lib.keptRead(JSON.parse(safeStorage.decryptString(Buffer.from(j.data, 'base64'))));
+    else if (!sealed()) outbox = lib.keptRead(j.data);
+    else log('kept posts: an unlocked file was not taken');
+  } catch (e) { keptShut = true; log('kept posts not read (left as they are): ' + e.message); }   // a keychain not open yet
+}
+// False when the list couldn't be written: then nothing changes.
+function keptSave(list) {
+  if (keptShut) loadKept();
+  if (keptShut) return false;
+  const f = keptFile(), tmp = f + '.tmp';
+  try {
+    const enc = sealed(), data = enc ? safeStorage.encryptString(JSON.stringify(list)).toString('base64') : list;
+    try { fs.unlinkSync(tmp); } catch { }
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, enc, data }) + '\n', { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, f);
+  } catch (e) { log('kept posts not saved: ' + e.message); return false; }
+  outbox = list;
+  return true;
+}
+const keptDrop = id => { if (outbox.some(k => k.id === id)) keptSave(outbox.filter(k => k.id !== id)); };
+const away = h => ['down', 'signin'].includes(health(h));
+async function sendOrKeep(h, text, thread) {
+  if (away(h)) { await inboxAsk(h); inboxShow(); }   // it may be back
+  let r = null;
+  if (!away(h)) {
+    r = await signAndPost(h, text, thread);
+    if (r.ok || !r.unsent) return r;
+    inboxSoon(true);
+  }
+  if (keptShut) loadKept();
+  const same = k => k.to === h.id && k.thread === thread && k.text === text.trim() && !k.held;
+  const item = { id: lib.newId(), to: h.id, hive: hiveOf(h), thread, text: text.trim(), held: '' };
+  if (!outbox.some(same) && !(outbox.length < lib.KEPT_MAX && keptSave([...outbox, item]))) return r || { ok: false, why: "Couldn't reach the Hive, and couldn't keep the post. Your text is still here." };
+  log('post kept: ' + (health(h) === 'signin' ? 'sign-in needed' : "the Hive can't be reached"));
+  return { ok: false, kept: true, why: health(h) === 'signin' ? `Kept on this computer. It's sent, signed, once you sign in to ${h.name}.` : `Kept on this computer. It's sent, signed, when ${h.name} answers again.` };
+}
+// The kept posts for Hive h, oldest first, now that it answers.
+async function keptFlush(h) {
+  if (flushing.has(h.id)) return;
+  if (keptShut) loadKept();
+  flushing.add(h.id);
+  try {
+    for (;;) {
+      const k = outbox.find(x => x.to === h.id && !x.held);
+      if (!k || !hives().includes(h)) return;
+      const r = k.hive === hiveOf(h) ? await signAndPost(h, k.text, k.thread) : { ok: false, why: 'This is another Hive than the one it was typed for.' };
+      if (r.unsent || r.later) return;
+      if (!outbox.some(x => x.id === k.id)) continue;
+      // A thread's post that failed has no composer to come back to, so it comes back as a new post that names its thread.
+      const why = r.ok ? '' : (r.unsure ? r.why.replace(' Try again.', '') + ' It may have arrived: look before you send it again.' : String(r.why)).slice(0, 300);
+      const held = r.ok ? null : { ...k, thread: '', text: k.thread ? `(for thread ${k.thread}) ${k.text}`.slice(0, lib.WORDS_MAX) : k.text, held: why };
+      if (!keptSave(held ? outbox.map(x => (x.id === k.id ? held : x)) : outbox.filter(x => x.id !== k.id))) return;
+      if (held) say(`A kept post to ${h.name} wasn't sent`, 'Click to see it. ' + held.held, () => quickOpen());
+      else say(`Sent to ${h.name}`, 'The post kept on this computer: ' + lib.plain(k.text).replace(/\s+/g, ' ').slice(0, 100), () => openThread(h, k.thread ? lib.threadUrl(new URL(inboxBase(h)).origin, k.thread) : inboxBase(h)));
+    }
+  } finally { flushing.delete(h.id); }
+}
+// A system notice of the app's own.
+function say(title, body, click) {
+  if (testing()) return void (globalThis.said = globalThis.said || []).push({ title, body, click });
+  const { Notification } = require('electron');
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body });
+  inboxNotices.add(n);
+  n.on('click', () => { inboxNotices.delete(n); click(); });
+  n.on('close', () => inboxNotices.delete(n));
+  n.show();
+}
 // App layer, step 3 (goals.md): a system-wide shortcut (and the tray and Hives menus) opens a small composer of its own,
 // composer.html?quick, for a new thread in a Hive picked there. Signed as it is sent, like the bar's.
 const QUICK_KEY = 'CommandOrControl+Shift+Space';
 let quick = null, quickKey = false;
-const quickHives = () => hives().filter(h => barMeant(h) && !h.pending);
+const quickHives = () => hives().filter(h => lib.HIVE_ID.test(hiveOf(h)) && !h.pending);   // one that is away too: its post is kept
 function quickState() {
   const list = quickHives(), f = front();
   const pick = [hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
-  return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '' };
+  const back = outbox.find(k => k.held && !k.thread && list.some(h => h.id === k.to));   // a kept post that wasn't sent comes back here
+  return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '', back: back ? { id: back.id, to: back.to, text: back.text, why: back.held } : null };
 }
 function quickPush() { if (alive({ bw: quick })) quick.webContents.send('quick', quickState()); }
 function quickOpen() {
@@ -1529,17 +1636,20 @@ function quickStart() {
   menu();
 }
 const quickSender = e => !!(e.senderFrame && isComposer(e.senderFrame.url) && alive({ bw: quick }) && e.sender === quick.webContents);
-ipcMain.handle('quick-send', async (e, text, id) => {
+ipcMain.handle('quick-send', async (e, text, id, back) => {
   if (!quickSender(e)) return { ok: false, why: 'Not from the composer.' };
   const bad = badWords(text);
   if (bad) return { ok: false, why: bad };
   const h = quickHives().find(x => x.id === String(id));
   if (!h) { quickPush(); return { ok: false, why: "That Hive isn't there to post to. Check the one picked and send again." }; }
-  const r = await signAndPost(h, text, '');
-  if (r.ok && store.extra.quickHive !== h.id) { store.extra.quickHive = h.id; saveHives(); }
+  const r = await sendOrKeep(h, text, '');
+  if (r.ok || r.kept) {
+    if (back) keptDrop(String(back));
+    if (store.extra.quickHive !== h.id) { store.extra.quickHive = h.id; saveHives(); }
+  }
   return r;
 });
-ipcMain.on('quick-close', e => { if (quickSender(e)) quick.close(); });
+ipcMain.on('quick-close', (e, drop) => { if (!quickSender(e)) return; if (drop) keptDrop(String(drop)); quick.close(); });
 // Approve (step 4): only from a window's own bar, only a card that bar is showing now, with the code it showed. The app signs
 // the ask exactly as it drew it; the pinner checks the rest (this device pinned, the commitment, the time, the nonce).
 ipcMain.handle('bar-approve', async (e, fp, code) => {
@@ -1886,7 +1996,7 @@ else {
     showApp();
   });
   app.whenReady().then(() => {
-    loadHives(); loadIcons(); sessionFor(local);
+    loadHives(); loadIcons(); loadKept(); sessionFor(local);
     // The windows open as they were left, each on its Hive; a window saved before there were many shows the Hive shown last.
     const lastRemote = remotes.find(h => h.id === store.extra.last);
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);

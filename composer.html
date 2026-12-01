@@ -54,7 +54,7 @@
   });
   // The quick composer: opened by the system-wide shortcut, it posts a new thread to the Hive picked here, then closes.
   const quick = new URLSearchParams(location.search).has('quick');
-  let leaving = false;
+  let leaving = false, back = '';   // back: the kept post shown here again
   if (quick) {
     document.body.className = 'quick'; $('to').textContent = 'New thread'; $('t').placeholder = 'Message the Hive';
     const none = on => { $('t').disabled = $('go').disabled = on; if (on) note('Open a Hive in the app first.', 'err'); };
@@ -63,12 +63,13 @@
       $('pick').replaceChildren(...list.map(h => new Option(String(h.name), String(h.id))));
       $('pick').value = list.some(h => h.id === was) && $('t').value ? was : String(s.pick || '');
       if (!list.length) none(true); else if ($('t').disabled) { none(false); note(''); }
+      if (s.back && !$('t').value) { back = String(s.back.id); $('t').value = String(s.back.text); $('pick').value = String(s.back.to); note('Not sent: ' + String(s.back.why), 'err'); }
       if (!$('t').disabled) $('t').focus();
     });
     addEventListener('keydown', e => {
       if (e.key !== 'Escape' || e.isComposing || !window.bar) return;
       e.preventDefault();
-      if ($('t').value.trim() && !leaving) { leaving = true; note('Press Esc again to drop this text.', 'err'); } else window.bar.close();
+      if ($('t').value.trim() && !leaving) { leaving = true; note('Press Esc again to drop this text.', 'err'); } else window.bar.close(leaving ? back : '');
     });
     $('t').addEventListener('input', () => { leaving = false; });
     $('pick').addEventListener('change', () => { $('t').focus(); });
@@ -79,9 +80,9 @@
     if (check === 'thread') { check = ''; $('to').className = ''; note('The thread changed: ' + label(thread).toLowerCase() + ' now. Send again to post there.', 'err'); return; }
     if (hidden() && check !== 'long') { check = 'long'; note('It is ' + lines() + ' lines, more than the box shows. Read it all, then Send again.', 'err'); return; }
     check = ''; busy = true; $('go').disabled = true; note('Sending…');
-    let r; try { r = await (quick ? window.bar.quickSend(text, $('pick').value) : window.bar.send(text, thread)); } catch { r = { ok: false, why: "Couldn't send it." }; }
+    let r; try { r = await (quick ? window.bar.quickSend(text, $('pick').value, back) : window.bar.send(text, thread)); } catch { r = { ok: false, why: "Couldn't send it." }; }
     busy = false; $('go').disabled = false;
-    if (r && r.ok) { $('t').value = ''; note('Sent, signed', 'ok'); if (quick) { $('go').disabled = true; setTimeout(() => window.bar.close(), 900); } }
+    if (r && (r.ok || r.kept)) { $('t').value = ''; back = ''; note(r.ok ? 'Sent, signed' : r.why, 'ok'); if (quick) { $('go').disabled = true; setTimeout(() => window.bar.close(), r.ok ? 900 : 3000); } }
     else note((r && r.why) || "Couldn't send it.", 'err');
   }
   // Approve a device (step 4). The app tells this bar where this device stands for the Hive and which new devices ask; the

@@ -245,7 +245,11 @@ function simDevice() {
 // A one-page PDF with nothing on it, for the PDF viewer.
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
 const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let rstate = '';   // the other Hive: '' fine, 'down' (answers nothing), 'signin' (turns the session away), 'refuse' (takes no post)
 const remote = http.createServer((req, res) => {
+  if (rstate === 'down') return req.socket.destroy();
+  if (rstate === 'signin' && req.url.startsWith('/api/')) { res.statusCode = 401; return res.end('{"error":"sign in"}'); }
+  if (rstate === 'refuse' && req.method === 'POST') { res.statusCode = 403; return res.end('{"error":"not that one"}'); }
   if (req.method === 'POST' && req.url === '/api/post') return remotePosts(req, res);
   if (req.method === 'POST' && req.url === '/api/pin') return remotePin(req, res);
   if (req.url.startsWith('/api/proof?n=')) return res.end(require('crypto').createHmac('sha256', 'OTHERKEY').update(`proof:${rport}:${req.url.split('n=')[1]}`).digest('hex'));
@@ -987,6 +991,59 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     await q.press('#t', 'Escape').catch(() => { });
     await until(async () => q.isClosed(), 'Esc twice closes it');
     console.log('ok quick post signed');
+
+    // Step 4: each rail icon says whether its Hive can be reached, and a post to one that can't is kept and sent later.
+    const rail = async (id, state) => { await until(async () => { const p = app.windows().find(p => /setup\.html/.test(p.url()) && !p.isClosed()); return p && (await p.locator(`#tile-${id} .health.${state}`).count()) === 1; }, `the icon of ${id} shows ${state}`); };
+    await menuClick(app, 'hives-manager');   // a window with the app's page and rail
+    await menuClick(app, 'hives-sidebar');   // unfolded (a test before folded it; the strip shows no marks)
+    await rail(rid, 'ok'); await rail('local', 'ok');
+    rstate = 'down'; await rail(rid, 'down'); await rail('local', 'ok');
+    await app.windows().find(p => /setup\.html/.test(p.url()) && !p.isClosed()).screenshot({ path: path.join(shots, '11e-rail-health.png') });
+    rstate = 'signin'; await rail(rid, 'signin');
+    rstate = ''; await rail(rid, 'ok');
+    console.log('ok rail health');
+    const keptFile = path.join(userData, 'kept-posts.json'), keptNow = () => { try { return JSON.parse(fs.readFileSync(keptFile, 'utf8')); } catch { return null; } };
+    const typeAway = async text => {
+      const q = await composer(() => app.evaluate(() => globalThis.quickPost.open()));
+      await q.selectOption('#pick', rid);
+      await q.fill('#t', text);
+      await q.press('#t', 'Enter');
+      await q.waitForFunction(() => /Kept on this computer/.test(document.querySelector('#note').textContent));
+      assert.strictEqual(await q.inputValue('#t'), '', 'the box is cleared');
+      await q.screenshot({ path: path.join(shots, '11f-kept-post.png') });
+      await until(async () => q.isClosed(), 'the composer closes');
+    };
+    const held0 = posts.length;
+    rstate = 'down'; await rail(rid, 'down');
+    await typeAway('Typed while away.');
+    assert.strictEqual(posts.length, held0, 'nothing sent while away');
+    assert.strictEqual(keptNow().v, 1, 'kept in a file');
+    if (process.platform !== 'win32') assert.strictEqual(fs.statSync(keptFile).mode & 0o777, 0o600, "the owner's only");
+    await app.close();
+    ({ app, page } = await start({ HIVE_APP_TRAY: '1' }));   // it survives a restart
+    await new Promise(r => setTimeout(r, 3500));
+    assert.strictEqual(posts.length, held0, 'still not sent');
+    rstate = '';
+    await until(async () => posts.length > held0, 'sent when it is back');
+    const late = posts.at(-1);
+    assert.ok(late.at === 'remote' && late.r.ok && late.raw.includes('Typed while away.'), 'signed then: ' + JSON.stringify(late.r));
+    await until(() => app.evaluate(() => (globalThis.said || []).some(n => /^Sent to /.test(n.title))), 'it says so');
+    await new Promise(r => setTimeout(r, 3500));
+    assert.strictEqual(posts.length, held0 + 1, 'sent once');
+    // One the Hive turns down comes back in the composer, and Esc twice drops it.
+    rstate = 'down'; await menuClick(app, 'hives-manager'); await rail(rid, 'down');
+    await typeAway('Turned down later.');
+    rstate = 'refuse';
+    await until(() => app.evaluate(() => (globalThis.said || []).some(n => /wasn't sent/.test(n.title))), "it says it wasn't sent");
+    q = await composer(() => app.evaluate(() => globalThis.quickPost.open()));
+    await q.waitForFunction(() => document.querySelector('#t').value === 'Turned down later.' && /Not sent/.test(document.querySelector('#note').textContent));
+    await q.press('#t', 'Escape');
+    await q.waitForFunction(() => /Esc again/.test(document.querySelector('#note').textContent));
+    await q.press('#t', 'Escape').catch(() => { });
+    await until(async () => q.isClosed(), 'dropped');
+    await until(async () => JSON.stringify(keptNow()?.data) === '[]', 'nothing left');
+    rstate = '';
+    console.log('ok draft kept offline');
     await until(windows, 'a window');
     await closeAll();
     await until(async () => (await windows()) === 0, 'every window closes');

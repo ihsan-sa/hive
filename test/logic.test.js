@@ -668,3 +668,13 @@ t('signed from the start: the device key signs, and a Hive takes only its own fr
   for (const k of ['a', 'b']) assert.deepStrictEqual(checkPost(VEC[k], { hive: VEC.hive, pinned: [VEC.key], seen: new Set(), now: Date.parse(VEC[k].sig.at) }), { ok: true, fp: keyFingerprint(VEC.key) }, 'core\'s vector ' + k);
   console.log('ok signed post');
 });
+{
+  assert(lib.notSent('net::ERR_CONNECTION_REFUSED') && lib.notSent('net::ERR_NAME_NOT_RESOLVED'), 'nothing was sent');
+  for (const m of ['net::ERR_EMPTY_RESPONSE', 'net::ERR_CONNECTION_RESET', 'net::ERR_TIMED_OUT', '', undefined]) assert(!lib.notSent(m), 'it may have arrived: ' + m);
+  const good = { id: 'a', to: 'local', hive: 'a'.repeat(32), thread: '', text: 'hi', held: '' };
+  const hid = require('assert');
+  hid.deepStrictEqual(lib.keptRead([{ ...good, extra: 1 }, null, { ...good, text: '' }, { ...good, hive: '../x' }, { ...good, thread: 'a/b' }, { ...good, text: 'x\u202ey' }, { ...good, text: 'x'.repeat(lib.WORDS_MAX + 1) }]), [good]);
+  assert.strictEqual(lib.keptRead('no').length, 0);
+  assert.strictEqual(lib.keptRead(Array(lib.KEPT_MAX + 5).fill(good)).length, lib.KEPT_MAX);
+  console.log('ok kept posts read');
+}

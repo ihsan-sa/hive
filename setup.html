@@ -4,7 +4,7 @@
 <title>Hive</title>
 <style>
   :root { color-scheme: dark light;
-    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --onmain:#111; --count:#d92b2b; --countink:#ffffff; }
+    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --onmain:#111; --count:#d92b2b; --countink:#ffffff; --ok:#2e9e4f; --warn:#f0a202; --warnink:#1a1a1a; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; }
   #page { flex: 1; min-width: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
@@ -26,6 +26,13 @@
   nav#rail .strip .count { position: static; display: block; min-width: 0; width: 8px; height: 8px; padding: 0; margin-top: 6px; font-size: 0; }
   nav#rail .badge svg { width: 12px; height: 12px; stroke: var(--fg); fill: none; stroke-width: 2; }
   nav#rail .down .hex { filter: grayscale(1); }
+  /* Whether the Hive can be reached (App layer, step 4): a green dot, ! for sign in, x for can't reach. */
+  nav#rail .health { position: absolute; left: 6px; bottom: 3px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--rail); font: 700 11px/14px system-ui, sans-serif; text-align: center; pointer-events: none; }
+  nav#rail .health.ok { background: var(--ok); }
+  nav#rail .health.signin, nav#rail .health.down { left: 4px; bottom: 2px; width: 14px; height: 14px; }
+  nav#rail .health.signin { background: var(--warn); color: var(--warnink); }
+  nav#rail .health.down { background: var(--count); color: var(--countink); }
+  nav#rail .strip .health { display: none; }
   nav#rail .add { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 2px dashed var(--bd); background: none; color: var(--p); font-size: 24px; line-height: 1; padding: 0; }
   nav#rail .add:hover { border-color: var(--fg); color: var(--fg); }
   /* Step 8c: the Menu button on top (the Hives menu, labelled), the fold at the foot; folded, a 16px strip that opens on a click. */
@@ -75,7 +82,7 @@
   .row .foot { font-size: 14px; color: var(--small); align-self: center; }
   @keyframes s { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --onmain:#111; --count:#c62020; --countink:#ffffff; } }
+  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --onmain:#111; --count:#c62020; --countink:#ffffff; --ok:#237d3e; --warn:#f0a202; --warnink:#1a1a1a; } }
 </style></head>
 <body><nav id="rail" hidden aria-label="Your Hives"></nav><div id="page"><main>
   <img src="build/icon.png" alt="">
@@ -353,7 +360,7 @@ hive.on('rail', r => {
   menu.setAttribute('aria-label', 'Hives menu'); menu.title = 'Hives menu'; menu.setAttribute('aria-haspopup', 'menu');
   menu.onclick = () => { const b = menu.getBoundingClientRect(); hive.mainMenu(b.right, b.top); };
   const tiles = r.list.map(h => {
-    const b = document.createElement('button'); b.className = 'tile' + (h.current ? ' on' : '') + (/not answering|not running/.test(h.where) ? ' down' : '');
+    const b = document.createElement('button'); b.className = 'tile' + (h.current ? ' on' : '') + (h.health === 'down' ? ' down' : '');
     b.id = 'tile-' + h.id;
     const n = Number(h.count) || 0, shown = n > 99 ? '99+' : String(n);
     const label = h.name + (n ? ', ' + shown + ' unread' : '') + (h.where ? ', ' + h.where : '') + (h.key ? ' (' + h.key + ')' : '');
@@ -363,6 +370,7 @@ hive.on('rail', r => {
     const hex = document.createElement('span'); hex.className = 'hex'; hex.style.background = h.color; hex.style.color = h.ink;
     if (h.icon) { const i = document.createElement('img'); i.src = h.icon; i.alt = ''; i.onerror = () => i.replaceWith(h.ini); hex.append(i); } else hex.textContent = h.ini;
     b.append(ring, hex);
+    if (h.health) { const m = Object.assign(document.createElement('span'), { className: 'health ' + h.health, textContent: h.health === 'signin' ? '!' : h.health === 'down' ? '×' : '' }); m.setAttribute('aria-hidden', 'true'); b.append(m); }
     if (h.local) { const g = document.createElement('span'); g.className = 'badge'; g.innerHTML = MONITOR; b.append(g); }
     if (n) b.append(Object.assign(document.createElement('span'), { className: 'count', textContent: shown }));   // the unread posts for the person on that Hive (App layer)
     b.onclick = () => hive.railPick(h.id);

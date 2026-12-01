@@ -9,6 +9,6 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('bar', {
   dismiss: fp => ipcRenderer.send('bar-dismiss', String(fp)),
   // The quick composer's own (composer.html?quick): the Hives it can post to, a new thread in one, and closing itself.
   onQuick: fn => ipcRenderer.on('quick', (_e, s) => fn(s && typeof s === 'object' ? s : {})),
-  quickSend: (text, hive) => ipcRenderer.invoke('quick-send', String(text), String(hive)),
-  close: () => ipcRenderer.send('quick-close'),
+  quickSend: (text, hive, back) => ipcRenderer.invoke('quick-send', String(text), String(hive), String(back || '')),
+  close: drop => ipcRenderer.send('quick-close', String(drop || '')),
 });
