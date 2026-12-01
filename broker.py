@@ -408,6 +408,19 @@ def keepalive(s):
             if hasattr(socket, opt): s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), v)
     except OSError: pass
 
+HOLDER_HOST = "claude.holder"
+HOLDER_DIR = "/run/demo-holder"  # the only folder a holder socket may be in (made by root on the demo machine)
+
+def holder_sock():
+    """The login holder's socket, when settings.json names one (demo Hives). Read each time, so it can be set or moved without a restart.
+    Only a socket directly in HOLDER_DIR, reached with no symlink on the way, so the setting can't point the broker at docker's or another Hive's socket."""
+    import stat
+    p = (sandbox.settings() or {}).get("login_holder")
+    if not isinstance(p, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.sock", os.path.basename(p)): return None
+    if os.path.dirname(p) != HOLDER_DIR or os.path.realpath(p) != p: return None
+    try: return p if stat.S_ISSOCK(os.lstat(p).st_mode) else None
+    except OSError: return None
+
 def serve_egress(c):
     out = None
     try:
@@ -429,10 +442,14 @@ def serve_egress(c):
             kept = b"".join(l + b"\r\n" for l in rest.split(b"\r\n\r\n", 1)[0].split(b"\r\n") if l and not l.lower().startswith((b"proxy-", b"connection:")))
             forward = f"{method} {m[3] or '/'} {ver}\r\nConnection: close\r\n".encode("latin-1") + kept + b"\r\n" + rest.split(b"\r\n\r\n", 1)[1]
         host = host.strip("[]")
-        try: info = resolve(host, int(port))
-        except (OSError, ValueError): info = None
-        if not info: return c.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 53\r\n\r\nThe sandbox doesn't reach this machine or local nets\n\n")
-        out = socket.socket(info[0], socket.SOCK_STREAM); out.settimeout(30); out.connect(info[4]); keepalive(out)
+        hold = holder_sock() if forward is not None and host == HOLDER_HOST else None
+        if hold:  # a demo Hive: Claude is asked through the login holder, outside, which alone has the real login
+            out = socket.socket(socket.AF_UNIX); out.settimeout(30); out.connect(hold)
+        else:
+            try: info = resolve(host, int(port))
+            except (OSError, ValueError): info = None
+            if not info: return c.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 53\r\n\r\nThe sandbox doesn't reach this machine or local nets\n\n")
+            out = socket.socket(info[0], socket.SOCK_STREAM); out.settimeout(30); out.connect(info[4]); keepalive(out)
         if forward is None: c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
         else: out.sendall(forward)
         out.settimeout(None); c.settimeout(None)

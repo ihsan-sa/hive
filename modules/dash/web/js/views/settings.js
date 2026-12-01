@@ -1195,6 +1195,9 @@ export default {
     if (!S.app.app) return h("div", { class: "page", "data-width": "narrow" }, empty("Settings show only in the app, opened from this machine.", { kind: "page", title: "Settings" }));
     const [slug, row] = (ctx.arg || "").split("/");   // #settings/modules/slack-door: the section, then a row to open on (modulesSection's F.goRow)
     if (row && slug === "modules" && F.goTo !== ctx.arg) { F.goTo = ctx.arg; F.goRow = row; }   // once per link, so "Hide the full list" stays hidden
+    if (row === "signin" && slug === "accounts" && S.app.setup && F.goTo !== ctx.arg && can("logins")) { F.goTo = ctx.arg;   // #settings/accounts/signin: the sign-in starts by itself, once per link, so a member's first step is just opening the link
+      const logins = S.app.setup.logins || [], name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
+      if (!logins.some(l => l.signed_in) && !isBusy("signin")) queueMicrotask(() => startSignin("login-first", name, false, ctx.update)); }   // never over a working account: a signed-in Hive just shows Accounts
     if (saOn()) return saRender(ctx, slug, row);
     const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
     const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), kbWipeSection(ctx)].filter(Boolean);

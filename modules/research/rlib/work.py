@@ -1134,9 +1134,21 @@ def note_items(note):
     return out
 
 
+def signal_day(r):
+    """A row's signal_date, or its page_date when it has none and its signal was read on its own page (no signal_url, or the source's): a people-first row carries only page_date until report fills signal_date, so Murphy's 2025-10-02 quote, read on 2026-11-30, was never searched past or marked for its age (fnwords158-zzzd review, WEAK; rung 6z12zzy)."""
+    d = str(r.get("signal_date") or "")
+    if not d and r.get("signal") and not str(r["signal"]).startswith("(") and (r.get("signal_url") or r.get("source_url")) == r.get("source_url"): d = str(r.get("page_date") or "")
+    ev = EVENT_YEAR.search(str(r.get("signal") or ""))
+    if ev and d[:4].isdigit() and ev.group(1) < d[:4]: return f"{ev.group(1)}-01-01"   # an earlier year's event: a later page date (Trzaskowski's was a last edit) does not date it, and the year alone can't show it is within 12 months
+    return d
+
+
+EVENT_YEAR = re.compile(r"\b(?:at|during|for|from)\s+the\s+(20\d\d)\s+(?:[\w'’&.-]+\s+){0,6}?(?:summit|conference|symposium|forum|convening|expo|institute|retreat|meeting|workshop|panel|fair|showcase)\b", re.I)   # a sentence naming the year of the event it reports: "at the 2025 Maryville College AI Summit" (fnwords158-zzzd review)
+
+
 def signal_age(r):
-    """Days from a row's signal_date to its read_on (today when the row has none), or None when either is not a date."""
-    try: return (dt.date.fromisoformat(str(r.get("read_on") or dt.date.today())[:10]) - dt.date.fromisoformat(str(r.get("signal_date") or "")[:10])).days
+    """Days from a row's signal date (signal_day) to its read_on (today when the row has none), or None when either is not a date."""
+    try: return (dt.date.fromisoformat(str(r.get("read_on") or dt.date.today())[:10]) - dt.date.fromisoformat(signal_day(r)[:10])).days
     except ValueError: return None
 
 
@@ -1155,7 +1167,9 @@ def stale_own_why(r):
     if r.get("signal_near_person") not in ("yes", "roster") or r.get("fresher_signal_tried") != "yes": return ""   # the mark waits for the search for a newer one (fresher_signal), as stale_narration_why's does
     days = signal_age(r)
     if days is None or days <= 365: return ""
-    return f"{SIGNAL_MARK}their own signal is from {str(r['signal_date'])[:10]}, {days / 365.25:.1f} years before the page was read, past the 12 months a person's own signal counts for"
+    sd = signal_day(r)
+    when = f"the {sd[:4]} event its words name" if sd != str(r.get("signal_date") or "") and sd.endswith("-01-01") and EVENT_YEAR.search(str(r.get("signal") or "")) else sd[:10]
+    return f"{SIGNAL_MARK}their own signal is from {when}, {days / 365.25:.1f} years before the page was read, past the 12 months a person's own signal counts for"
 
 
 def with_age_note(r):
@@ -1387,8 +1401,12 @@ def passing_signal_why(r, page, must):
     has = lambda t: any(people.term_regex(m).search(fold(str(t or ""))) for m in must)
     if has(page.get("title")) or has(r.get("title")): return ""
     ai = [s for s in people._sentences(" ".join(sig.split())) if has(s)]
-    if not ai or not all(ai_in_passing(s, must) for s in ai): return ""
-    return f"{SIGNAL_MARK}its only AI words are in passing ({ai[0][:80]}), on a page whose title doesn't name AI"
+    if not ai: return ""
+    if all(ai_in_passing(s, must) for s in ai): return f"{SIGNAL_MARK}its only AI words are in passing ({ai[0][:80]}), on a page whose title doesn't name AI"
+    sents = people._sentences(" ".join(str(page.get("text") or "").split()))
+    n = sum(1 for s in sents if has(s))
+    if 0 < n <= 2 and n < 0.1 * len(sents): return f"{SIGNAL_MARK}AI is in only {n} of its {len(sents)} sentences, on a page whose title doesn't name AI: a line in a page about something else"   # Ehl's internship article, 2 of 42 (fnwords158-zzzd review, WEAK); the lowest of the 17 rows it confirmed, Newell's, has 4 of 22
+    return ""
 
 
 def _date_forms(iso):
@@ -1794,9 +1812,32 @@ class Hunt:
         self.seed_from_rows()
         self.recheck_stored()
 
+    def carried_reads(self):
+        """Each person an earlier case of the same brief verified (orgs_from) is weighed again on the pages that row was verified on, its signal page first, then the page that confirmed the title, so the run's checks (age, in passing, official recheck) judge them as they stand today. A search's answer drifts: zzzd verified Kass Moore on Vegas Inc's story quoting her and UNLV's page for her; zzzh's searches reached her only on UNLV's staff directory, with no signal of her own, and she was held partial (6z12zzzz). Someone already listed, or at a college that wants nobody more, is skipped. Returns how many rows it listed."""
+        named, seen = {fold(o): o for o in self.orgs}, {}
+        for k, n, urls in getattr(self, "carried_rows", []):   # 27 earlier cases carry Moore, most with the same two pages: each page once a person
+            got_urls = seen.setdefault((k, people.person_key(n)), (n, []))[1]
+            got_urls += [u for u in urls if u not in got_urls]
+        def one(item):
+            (k, _), (n, urls) = item
+            if len(self.leads) >= self.target or time.monotonic() > self.deadline: return 0
+            org = named.get(k)
+            if not org or not self.wants_more(org): return 0
+            pk, got = people.person_key(n), 0
+            for u in urls:
+                if pk in self.leads or any(people.same_person(n, r["name"]) for r in self.leads.values()): break
+                pg = fetcher.fetch(u, self.case)
+                own = pg.get("status") == "ok" and (people.official(org, pg.get("final_url") or u, self.domains, pg.get("text") or "", pg.get("title")) or bool(self.on_known_site(org, pg)))
+                got += self.weigh(org, pg, ("(site) " if own else "(carried) ") + u, only={pk})   # their own college's page is read as a site page, which weighs a head without the AI word on it
+            return got
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: got = sum(ex.map(one, list(seen.items())))   # some 30 people, two live reads each: one by one they would hold up the pass's first round
+        if got: self.log(f"orgs_from: {got} earlier verified people listed again from their own pages")
+        if got: self._save()
+        return got
+
     def carry_orgs(self, dirs):
         """Organisations behind the rows earlier cases of the same brief listed join this one's discovered list (spec `orgs_from`: their case folders or hunt.json files), those behind a verified row first, each with the site an official row of it was read on, so it needs no search for its name. A search engine's answer drifts over hours, so a college an earlier run's answer named can be missing from this run's: four runs of the same code on fnwords158 got 12, 9, 8 and 11 verified, and 11 of the rows one run lacked were in none of its engine answers (Kaylor and Heiser: the discover answer named Boise State and Western Michigan in zr and zy, and neither in zza or zzb; 6z12zz). Each name goes through the load's own tests, and a name an earlier case left out (outside the spec's country) stays out. What the earlier discovery found and no row came of is not carried: zzc carried 189 such names, and their site searches and first angles took the pass, so no organisation got a second angle and 4 of the 16 colleges behind earlier verified rows got no query at all (6z12zzd). Returns the names added."""
-        self.first = {}
+        self.first, self.carried_rows = {}, []
         if dirs is None: return []
         if isinstance(dirs, str): dirs = [dirs]
         if not isinstance(dirs, list) or not all(isinstance(x, str) and x.strip() for x in dirs): raise ValueError("spec orgs_from is a list of earlier case folders (or their hunt.json files) whose organisations this run also tries")
@@ -1817,6 +1858,8 @@ class Hunt:
                 o, n = r.get("organisation"), r.get("name")
                 if r.get("check_status") != "verified" or not isinstance(o, str) or not isinstance(n, str) or not people.plausible_name(n): continue
                 heads.append((fold(strip_programme(o)), n))
+                urls = [u for u in (r.get("signal_url"), r.get("source_url")) if isinstance(u, str) and u.startswith("http")]
+                if urls: self.carried_rows.append((fold(strip_programme(o)), n, list(dict.fromkeys(urls))))   # their own pages are read again at the start (carried_reads): zzzh read Moore only on UNLV's staff directory, held her for want of a signal, and never read the Vegas Inc story zzzd verified her on (6z12zzzz)
             near = old.get("near") or []
             if isinstance(near, dict): near = list(near.values())
             for r in [*leads, *near]:  # the site an earlier official row was read on: the carried college's name search was most of the 142 site searches that held up zzc's first angles
@@ -2901,7 +2944,7 @@ class Hunt:
 
     def fresher_due(self, r):
         """A verified row whose signal is the person's own and older than FRESH_SINCE or more than 365 days before the row was read, not searched for a newer one before. Hammond's (2025-05), Campbell's (2025-09) and Spaulding's (2024-07) signals were all after FRESH_SINCE, so none was searched, while a GMU podcast of 2026-03-25 had Campbell on AI at length (fnwords155 review)."""
-        d = str(r.get("signal_date") or "")
+        d = signal_day(r)
         days = signal_age(r)
         return (bool(self.must) and r.get("check_status") == "verified" and r.get("signal_near_person") == "yes" and bool(d) and (d < self.FRESH_SINCE or (days is not None and days > 365))
                 and not r.get("fresher_signal_tried") and self.s.get("fresher_signal") is not False)
@@ -2911,6 +2954,7 @@ class Hunt:
         """A verified head whose own signal is older than FRESH_SINCE gets one `site:` search of the site their row's page is on (the unit's own host, career.ufl.edu, not ufl.edu) with the first `must` word, and the unit's words when that site is the whole organisation's. The first official page newer than the old signal that has the person's own sentence with the word replaces the signal. When there is none, one search for the person's quoted name with the shortest `must` word and the spec's phrase for their field (name_signal) may find it on another site that names the organisation. Failing both, the first that names their unit (or is the unit's own host) and says the word beside a careers or workforce word goes in the note, since a head is never listed on the organisation's signal alone. Glover's stored signal was a 2021 quote while her centre's AI-in-careers page was live (fnwords125 review). Returns True when the row changed."""
         if not self.fresher_due(r): return False
         r["fresher_signal_tried"] = "yes"
+        if not r.get("signal_date"): r["signal_date"] = signal_day(r)   # a people-first row's date is its page's
         org, old = r["organisation"], str(r["signal_date"])
         host = (urllib.parse.urlsplit(r.get("source_url", "")).hostname or "").lower()
         if not host: return False
@@ -4691,6 +4735,7 @@ class Hunt:
             self.deadline = min(end - reserve, time.monotonic() + reserve)
             self.held_signals(search=False)   # saved pages only: the end round has a floor of its own for the searches, and in fnwords158-zr the start rounds' searches (294 s over p2 and p3) found nothing verified (6z12zt)
             self.deadline = end - reserve - unit_floor
+        self.carried_reads()
         pf = [q for q in self.people_first_queries() if ("(people)", q) not in self.tried]
         if pf and len(self.leads) < self.target:
             with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(self.people_first, pf))  # first: ten such searches named 8 quoted careers heads that 91 organisations' own searches never listed (hop 9)

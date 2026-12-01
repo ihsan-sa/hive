@@ -4222,6 +4222,7 @@ button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
   --pen-ink:var(--ink);
   --pen-blue:light-dark(oklch(48% .16 255),oklch(74% .13 250));
   --pen-green:light-dark(oklch(50% .13 155),oklch(76% .13 155));
+  --pen-red:light-dark(oklch(53% .2 25),oklch(70% .17 22));   /* the person's red: a little warmer than an agent's --ag-1 */
   --pen-hl:light-dark(oklch(86% .16 95 / .55),oklch(80% .14 95 / .35));
   /* the agents' pens, in the order agents first draw in a thread; the first is the tutor's red pen (pen ink, not a status) */
   --ag-1:light-dark(oklch(54% .19 28),oklch(70% .17 28));
@@ -4281,11 +4282,41 @@ button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
 .ink-sheet-c[data-paper=dot]>.ink-paper{background-image:radial-gradient(circle,var(--paper-dot) 1.1px,transparent 1.4px);background-size:calc(var(--rule-gap) * .75) calc(var(--rule-gap) * .75)}
 .ink-sheet-c[data-paper=blank]>.ink-paper{background:none}
 .ink-sheet-c[data-tool=eraser]{cursor:cell}
-.ink-invite{position:absolute;left:7.5cqw;top:calc((var(--rows,0) + .55) * var(--rule-gap));display:flex;align-items:center;gap:8px;color:var(--ink-3);font:22px/1 var(--hand);pointer-events:none;transition:opacity var(--dur-l) var(--ease)}
-.ink-invite .ic{width:18px;height:18px;stroke-width:1.6}
-.ink-invite small{font:var(--fs-meta)/1 var(--font);color:var(--ink-3);margin-left:4px}
-.ink-sheet:not([data-empty]) .ink-invite{opacity:0}
-.ink-sheet[data-empty] .ink-sheet-c:hover .ink-invite{color:var(--ink-2)}
+/* the paper's tone (sheet.js TONES): Light is white paper in either theme (its pens, rules and print turn with it), Soft a quieter grey */
+.ink-sheet-c[data-tone]{background:var(--paper)}
+.ink-sheet-c[data-tone=light],.ink-focus-s[data-tone=light]{color-scheme:light;color:var(--ink)}
+.ink-sheet-c[data-tone=soft],.ink-focus-s[data-tone=soft]{--paper:var(--sunken)}
+.ink-sheet .ink-sheet-c[data-tone=light] .ink-s[data-tool=hl]{mix-blend-mode:multiply}
+/* the sheet folded to a strip (the header and the top of the page, fading out; a click opens it where it is) or widened to the chat
+   pane (sheet.js widen sets its width) — the person, 113021176091 */
+.ink-sheet-w{position:relative;min-width:0;overflow-anchor:none}
+.ink-sheet[data-fold=shut] .ink-sheet-w{max-height:clamp(56px,11cqw,104px);overflow:hidden;cursor:pointer;-webkit-mask:linear-gradient(#000 40%,transparent);mask:linear-gradient(#000 40%,transparent)}
+.ink-sheet[data-fold=shut] .ink-sheet-c{pointer-events:none}
+.ink-sheet[data-fold=shut]:hover .ink-sheet-w{-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent)}
+.ink-sheet[data-fold=wide]{max-width:none;position:relative;z-index:1}
+.ink-sheet-h .ink-wide[aria-pressed=true]{color:var(--accent);background:var(--accent-bg)}
+/* the paper picker: four swatches under the header's paper button */
+.ink-pp{position:relative;flex:none;display:inline-flex}
+.ink-sheet:has(.ink-pp-m:not([hidden])){overflow:visible;z-index:5}   /* the paper menu hangs past a short or collapsed sheet */
+.ink-sheet:has(.ink-pp-m:not([hidden])) .ink-sheet-w{border-radius:0 0 var(--r-l) var(--r-l);overflow:clip}
+.ink-pp-m{position:absolute;right:0;top:calc(100% + 6px);z-index:20;display:grid;gap:4px;padding:4px;border-radius:var(--r-m);background:var(--surface);box-shadow:0 0 0 1px var(--line),var(--e2);animation:ink-pop .14s var(--ease)}
+.ink-pp-m[hidden]{display:none}
+.ink-pp-o{display:grid;justify-items:center;gap:4px;padding:6px 6px 4px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
+.ink-pp-o:hover{background:var(--hover);color:var(--ink)}
+.ink-pp-o:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-pp-o[aria-checked=true]{color:var(--ink);background:var(--accent-bg)}
+.ink-pp-o[aria-checked=true] .ink-pp-sw{box-shadow:0 0 0 1.5px var(--accent)}
+.ink-pp-r{display:flex;gap:2px}
+.ink-pp-tr{display:flex;gap:2px;padding:3px;border-radius:var(--r-s);background:var(--sunken)}
+.ink-pp-t{flex:1;min-height:26px;padding:0 8px;border:0;border-radius:calc(var(--r-s) - 2px);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
+.ink-pp-t:hover{color:var(--ink)}
+.ink-pp-t:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-pp-t[aria-checked=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.ink-pp-sw{display:block;width:40px;height:30px;border-radius:5px;background-color:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.ink-pp-sw[data-paper=ruled]{background-image:linear-gradient(90deg,transparent 7px,var(--paper-margin) 7px 8px,transparent 8px),linear-gradient(transparent 6px,var(--paper-rule) 6px 7px,transparent 7px);background-size:100% 100%,100% 7px}
+.ink-pp-sw[data-paper=grid]{background-image:linear-gradient(var(--paper-grid) 1px,transparent 1px),linear-gradient(90deg,var(--paper-grid) 1px,transparent 1px);background-size:6px 6px}
+.ink-pp-sw[data-paper=dot]{background-image:radial-gradient(circle,var(--paper-dot) 1px,transparent 1.3px);background-size:6px 6px}
+.ink-focus-h .ink-pp-m{top:calc(100% + 8px)}
 .ink-grow{position:absolute;left:0;right:0;bottom:0;height:var(--rule-gap);background:linear-gradient(transparent,color-mix(in oklab,var(--paper) 80%,transparent));pointer-events:none;opacity:0}
 .ink-sheet[data-writing] .ink-grow{opacity:1}
 .ink-sheet-f{display:flex;align-items:center;gap:var(--s2);min-height:36px;padding:4px 6px 4px var(--s3);border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--ink-3)}
@@ -4298,7 +4329,7 @@ button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
 .ink-who button::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,var(--pen-ink))}
 .ink-who button[aria-pressed=false]{color:var(--ink-3);text-decoration:line-through}
 .ink-who button[aria-pressed=false]::before{background:none;box-shadow:inset 0 0 0 1.5px var(--c,var(--pen-ink))}
-@container (max-width:480px){.ink-sheet-h .ink-who{display:none}.ink-invite{font-size:18px}}
+@container (max-width:480px){.ink-sheet-h .ink-who{display:none}}
 
 /* 2. ink over the chat: one layer over the messages' scroll box. It never takes the pointer: with the pen on,
    drawing listens on the document, so with it off reading, selecting and scrolling are exactly as before. */
@@ -4423,6 +4454,26 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-focus-tb .ink-send{height:36px;margin-left:4px}
 .ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
 .ink-focus-tb .ink-t{width:44px;height:44px}
+/* settled on an edge (sheet.js movable): flat along the top or bottom, upright on a side; it glides there when let go */
+.ink-focus-tb[data-edge]{translate:none}
+.ink-focus-tb[data-edge=left],.ink-focus-tb[data-edge=right]{flex-direction:column;flex-wrap:nowrap;max-width:none;max-height:calc(100% - 76px);overflow-y:auto;padding:8px 4px;scrollbar-width:none}
+.ink-focus-tb[data-edge=left] hr,.ink-focus-tb[data-edge=right] hr{width:22px;height:1px;margin:4px 0}
+.ink-focus-tb[data-edge=left] .ink-grip,.ink-focus-tb[data-edge=right] .ink-grip{align-self:stretch;width:auto;min-height:0;height:28px;min-width:44px;padding:6px 10px}
+.ink-focus-tb[data-edge=left] .ink-send,.ink-focus-tb[data-edge=right] .ink-send{margin:4px 0 0;padding:0 8px}
+.ink-focus-tb[data-edge=left] .ink-close,.ink-focus-tb[data-edge=right] .ink-close{margin:2px 0 0}
+.ink-focus-tb[data-edge=left] .ink-sw,.ink-focus-tb[data-edge=right] .ink-sw{height:36px}
+.ink-focus-tb[data-gliding]{transition:left .22s var(--ease),top .22s var(--ease)}
+/* Space held (or the middle button) moves the page under a mouse */
+.ink-focus[data-pan] .ink-focus-s,.ink-focus[data-pan] .ink-sheet-c{cursor:grab}
+.ink-focus[data-pan=grab] .ink-focus-s,.ink-focus[data-pan=grab] .ink-sheet-c{cursor:grabbing}
+/* while the bar is carried, the edge it will settle on shows as an accent strip */
+.ink-focus[data-snap-to]::after{content:"";position:absolute;z-index:1;border-radius:2px;background:var(--accent);opacity:.8;pointer-events:none;animation:ink-pop .14s var(--ease)}
+.ink-focus[data-snap-to=top]::after{top:56px;left:12px;right:12px;height:3px}
+.ink-focus[data-snap-to=bottom]::after{bottom:calc(20px + env(safe-area-inset-bottom,0px));left:12px;right:24px;height:3px}
+.ink-focus[data-snap-to=left]::after{left:4px;top:64px;bottom:20px;width:3px}
+.ink-focus[data-snap-to=right]::after{right:20px;top:64px;bottom:20px;width:3px}   /* clear of the page's scrollbar */
+.ink-focus-tb[data-dragging]{cursor:grabbing;box-shadow:var(--e3,var(--e2));opacity:.96}
+.ink-focus .ink-sheet[data-zooming]{will-change:transform}
 @media (max-width:640px){
   .ink-pen-l,.ink-pen kbd,.ink-on-k{display:none}
   .ink-sheet-h .ink-who{display:none}
@@ -4430,9 +4481,9 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
   .ink-bubble .btn{height:40px}
   .ink-chip{height:44px}
   .ink-focus-tb .ink-sw{width:28px}
-  .ink-focus-tb hr:nth-of-type(2){flex:0 0 100%;width:auto;height:1px;margin:0}
+  .ink-focus-tb:not([data-edge=left]):not([data-edge=right]) hr:nth-of-type(2){flex:0 0 100%;width:auto;height:1px;margin:0}
 }
-@media print{.ink-tb,.ink-bubble,.ink-invite,.ink-on{display:none}}
+@media print{.ink-tb,.ink-bubble,.ink-on,.ink-sheet-h .btn,.ink-pp{display:none}.ink-sheet[data-fold] .ink-sheet-w{max-height:none;mask:none}}
 /* the person's sent ink (ui/message.js inkLine): one quiet line under the message, however many sheets */
 .ink-line{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 6px;min-height:24px;font-size:var(--fs-small);color:var(--ink-3)}
 .ink-line>.ic{flex:none;width:14px;height:14px}

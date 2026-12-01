@@ -31,6 +31,7 @@ import { loadTiers, pauseOf, askPause, pausedStrip, PAUSE_SAYS } from "../ui/wor
 import { lookA } from "../ui/looka.js";
 import { tracks, trackBlocks, tracksOn, personTimes } from "../ui/tracks.js";
 import { mergeDialog, splitDialog, historySec, mergedNote, mergedTo } from "../ui/pjmoves.js";
+import { storySec } from "../ui/pjstory.js";
 
 const idOf = arg => (arg === "misc" ? null : arg);
 const say = t => (simpleOn() ? plainPills(t) : pills(t));
@@ -367,6 +368,8 @@ function projectPage(ctx, f, x) {
         pjSec("convs", "Conversations", newBtn,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
           all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null),
+        // the story after the tracks (ROUTING.md step 1): a few dated lines of what the chats did this week
+        storySec(id, rows, pjSec),
         historySec(f, ctx, pjSec, PJ.hist, () => { PJ.hist = !PJ.hist; redraw(); })),
       checks.length || made.length ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
         // the to-dos are mostly the agents' own checklist (the person, 1129151366e0: "are these todos rlly useful tbh idk maybe just clutter"): one line

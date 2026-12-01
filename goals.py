@@ -310,6 +310,11 @@ def goals(t=None):
         s = st.get(f["thread"], {}); g = claimed.get(f["thread"]); row = {"kind": "focus", "name": f"{f['n']}. {f['title']}", "thread": f["thread"], "measure": pmeasure.get(f["thread"]), **state_row(s, f["thread"], open_asks, t, idle_d=FOCUS_IDLE_H / 24)}
         rows.append(with_ladder(row, g, t))
     taken = {g["project"] for g in claimed.values()}
+    owned = {}   # thread -> the projects it belongs to: by name, by a ladder or topic ladder heading, or as the focus whose ladder they carry
+    for g in projects:
+        for th in [g["project"], (g["ladder"] or {}).get("thread")] + [l["thread"] for l in g.get("ladders") or []]:
+            if th: owned.setdefault(th, set()).add(g["project"])
+    for th, g in claimed.items(): owned.setdefault(th, set()).add(g["project"])
     for g in projects:
         for lad in g.get("ladders") or []:   # a topic ladder of its own (hive-meta's Reflection ladder, thread meta-reflect): a goal at a focus's pace in that thread
             if lad["thread"] in fth or any(r["thread"] == lad["thread"] for r in rows): continue
@@ -318,6 +323,11 @@ def goals(t=None):
         if lad and lad["thread"]:
             s = dict(st.get(lad["thread"], {})); rows.append(with_ladder({"kind": "project", "name": g["project"], "goal": g["goal"], "thread": lad["thread"], "measure": g["measure"], "edited_d": days(g["edited"], t), **state_row(s, lad["thread"], open_asks, t, idle_d=FOCUS_IDLE_H / 24)}, g, t)); continue
         th = g["project"]; cands = [th] + [k for k in g["threads"] if k != th] + [k for k in st if k != th and k not in g["threads"] and (k.startswith(th + "-") or k.startswith(th + "_"))]
+        if g["ladder"] and g["project"] not in taken:
+            # its ladder names no thread: a sibling topic ladder's thread, or another project's, is not this row's, or its agents hold the row busy and
+            # an ask posted there counts as this ladder's (hivelab-site on hive-app's build thread, hive-meta on its topic ladders: no ask from 11-25 on, ad59f 11-30)
+            topic = {l["thread"] for l in g.get("ladders") or []}
+            cands = [k for k in cands if k == th or (k not in topic and not owned.get(k, set()) - {th})]
         best = max(cands, key=lambda k: st.get(k, {}).get("agent_at", ""))
         s = dict(st.get(best, {})); s["running"] = set().union(*(st.get(k, {}).get("running", set()) for k in cands))
         row = {"kind": "project", "name": g["project"], "goal": g["goal"], "thread": best, "measure": g["measure"], "edited_d": days(g["edited"], t), **state_row(s, cands, open_asks, t)}

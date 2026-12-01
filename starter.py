@@ -479,6 +479,26 @@ def box():
     import sys; sys.path.insert(0, str(CORE)); import sandbox
     return sandbox if sandbox.on() else None
 
+def holder_of():
+    """A demo Hive's login holder ({"sock", "token"}, sandbox.holder), else None: its agents ask Claude through it with a dummy,
+    and its usage is the Hive's allowance, read from the holder (projects/demo-hives). Never on Hive or an ordinary install."""
+    sb = box()
+    return sb.holder() if sb and hasattr(sb, "holder") else None
+
+def holder_allowance(h):
+    """GET /allowance from the holder's socket: {"used_pct", "limited", ...} for this Hive alone. Answered by the holder itself."""
+    import socket
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10); s.connect(h["sock"])
+        s.sendall(f"GET /allowance HTTP/1.1\r\nHost: claude.holder\r\nAuthorization: Bearer {h['token']}\r\nConnection: close\r\n\r\n".encode())
+        got = b""
+        while len(got) < 65536 and (d := s.recv(65536)): got += d
+    head, _, body = got.partition(b"\r\n\r\n")
+    if not head.startswith(b"HTTP/1.1 200"): raise OSError("holder said " + repr(head[:80]))
+    r = json.loads(body)
+    if not isinstance(r.get("used_pct"), (int, float)): raise ValueError("no used_pct")
+    return r
+
 BOX_SHAPE = 4  # in a sandbox the run is: bwrap, its init, the supervisor, then the agent's own process. Under that are its jobs.
 box_state = {"ok": None, "at": 0.0}
 
@@ -1468,8 +1488,9 @@ def running(st=None, by_hand=False):
                 until = time.time() + AUTH_HOLD_S
                 limits[login] = max(limits.get(login, 0), until)
                 st.setdefault("resume", {})[r["name"]] = {**r, "session": sid or r["session"], "reset": until, "why": "login"}
-                log(event="login_rejected", name=r["name"], login=login)
-                st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
+                log(event="login_rejected", name=r["name"], login=login, **({"holder": True} if holder_of() else {}))
+                if not holder_of():  # a demo Hive has no sign-in: its holder refused (allowance spent), and the pause notice says so, not "sign in again"
+                    st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
             elif st is not None and not died and r["name"] not in st.get("resume", {}) and queue_pause_resume(st, r, pause_mark(r)):
                 pass  # a pause stopped it: it comes back once when the pause lifts (pause_resumes, the resume loop)
             elif st is not None and "shells" not in st.get("resume", {}).get(r["name"], {}) and (lost := lost_subagents(r.get("out"))) and st.setdefault("lost_resumes", {}).get(f"{r['name']}:{r.get('post')}", 0) < 2:
@@ -1686,9 +1707,15 @@ def usage(c, u):
     prev, prev5, prevr = load("usage.json", {}), load("usage_5h.json", {}), load("usage_resets.json", {})  # the file, so a restart carries too
     prevs = load("usage_scoped.json", {})
     u, five, resets, scoped = {"_checked": time.time()}, {}, {}, {}
+    hold = holder_of()
     for login in c["logins"]:
         d = Path(login).expanduser()
         try:
+            if hold:  # a demo Hive: its "usage" is the share of its allowance spent, which only the holder knows; no 5-hour line, no reset
+                u[str(d)] = holder_allowance(hold)["used_pct"]; five[str(d)] = None; scoped[str(d)] = {}
+                resets[str(d)] = {"weekly": None, "five_hour": None, "has_five_hour": False}
+                fresh_reads[str(d)] = (u[str(d)], None, {})
+                continue
             tok = json.loads((d / ".credentials.json").read_text())["claudeAiOauth"]["accessToken"]
             req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
                 "Authorization": f"Bearer {tok}", "anthropic-beta": "oauth-2025-04-20"})
@@ -2697,6 +2724,9 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
         login = env.get("CODEX_HOME") or env.get("KIMI_CODE_HOME") or env["CLAUDE_CONFIG_DIR"]
         if hasattr(impl, "command") and (argv := impl.command(prov[1], prov[2], prompt, system, sid, resume)):  # another harness (codex)
             env.pop("CLAUDE_CONFIG_DIR", None)
+    if not prov and (h := holder_of()):  # a demo Hive: the holder, outside, has the real login; the run gets its address and the Hive's dummy
+        for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"): env.pop(k, None)
+        env["ANTHROPIC_BASE_URL"], env["CLAUDE_CODE_OAUTH_TOKEN"] = "http://claude.holder", h["token"]
     if effort and not prov: env["CLAUDE_EFFORT"] = effort
     drop = tool_trial(name, sid, quiet=quiet) if kind != "warden" and not prov else None
     if kind != "warden" and not prov and cache_trial(name, sid, quiet=quiet): env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
@@ -3458,6 +3488,9 @@ def pause_notice(c, signed_in, st=None):
     """What the person is told when no login can take work: true for this install's fallback (config.json fallback and providers), not always Codex."""
     if not signed_in:
         return "No Claude account is signed in yet, so only your own asks start, on another provider if one is set up. Sign in under Settings > Accounts."
+    if holder_of():  # a demo Hive: no account of its own to unpause or sign in; its owner's allowance is what ran out (projects/demo-hives)
+        return ("This demo Hive has used the allowance its owner gave it on their Claude account, so new work and stopped agents wait. "
+                "Ask the owner for more: once they add some, everything waiting carries on by itself.")
     def names(chain): return sorted({pv[0] for m in chain if (pv := provider_of(c, m)) and not pv[1].get("paused")})
     fb = c.get("fallback") or {}
     own = names(agents_chain(c))
@@ -3808,7 +3841,7 @@ def main():
             log(event="paused" if paused else "resumed", usage=u)
         if paused and not st.get("pause_told") and time.time() - st.get("pause_at", 0) >= PAUSE_TELL:
             st["pause_told"] = True
-            post(pause_notice(c, any((Path(l).expanduser() / ".credentials.json").exists() for l in c["logins"]), st), ["person"])
+            post(pause_notice(c, bool(holder_of()) or any((Path(l).expanduser() / ".credentials.json").exists() for l in c["logins"]), st), ["person"])
         login = pick_login(c, room, st.get("limits"))  # None: every login is paused, past the stop line or held on a limit
         hold = box_holds() or launch_held(st) or daily_cap_holds(c, st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # a provider run held on its limit, asked since for a Claude model: its session can't move, so the post wakes it as a new run

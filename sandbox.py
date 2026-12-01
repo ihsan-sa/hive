@@ -41,6 +41,19 @@ def power():
     p = (settings() or {}).get("power", 2)
     return p if p in (1, 2, 3) else 1
 
+HOLDER_DIR, HOLDER_URL = "/run/demo-holder", "http://claude.holder"
+
+def holder():
+    """{"sock", "token"} on a demo Hive whose Claude calls go through the login holder (projects/demo-hives), else None.
+    settings.json's login_holder names the socket (only one directly in HOLDER_DIR; the broker checks it again) and
+    login_holder_token the Hive's dummy: it works only on that socket, so it is no secret. Only with the sandbox on:
+    the holder is reached through the broker, and agents have no Claude sign-in of their own."""
+    s = settings() or {}
+    p, t = s.get("login_holder"), s.get("login_holder_token")
+    if not on() or not isinstance(p, str) or not isinstance(t, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{16,200}", t): return None
+    if os.path.dirname(p) != HOLDER_DIR or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.sock", os.path.basename(p)): return None
+    return {"sock": p, "token": t}
+
 def account_home():
     """The person's real home: a Hive inside their account has HOME set to its folder."""
     try: return Path((HOME / ".hive-account").read_text().strip())

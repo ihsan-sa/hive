@@ -15,11 +15,54 @@ import * as K from "./store.js";
 import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR } from "./draw.js";
 
 const LIVE = new Map();   // th \0 sid -> {el, ghost, sheet}
-const COARSE = matchMedia("(any-pointer: coarse)");
 const COLORS = { red: "var(--ag-1)", violet: "var(--ag-2)", purple: "var(--ag-2)", teal: "var(--ag-3)", orange: "var(--ag-4)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
 export const sheetTitle = (sh, sid) => sid === "board" ? "Whiteboard" : /^m-/.test(sid) ? msgName(S.byId[sid.slice(2)]) : (sh && sh.title) || "Writing space";
 const msgName = post => !post ? "a message" : K.isPerson(post.from) ? "your message" : capFirst(agentLabel(post.from) || post.from) + "'s message";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+// Per-sheet choices kept on this device: the paper under the ink and how the sheet sits in the chat (the person, 113021176091)
+const FOLD = "dash.ink.fold", PAPER = "dash.ink.paper", TONE = "dash.ink.tone";
+const kept = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+const folds = () => kept(FOLD), papers = () => kept(PAPER);
+export const PAPERS = [["ruled", "Ruled"], ["grid", "Grid"], ["dot", "Dots"], ["blank", "Blank"]];
+// the paper's tone: the dash's own surface, white paper even in the dark (what a printout looks like), or a soft grey that is easy on the eyes
+export const TONES = [["", "Theme"], ["light", "Light"], ["soft", "Soft"]];
+export const toneOf = (th, sid) => kept(TONE)[th + "\0" + sid] || "";
+/** The paper of a sheet as shown here: the person's pick, else what the agent asked for, else ruled. */
+export const paperOf = (th, sid, asked) => papers()[th + "\0" + sid] || asked || "ruled";
+export function setPaper(th, sid, v, key = PAPER) {
+  const all = kept(key), k = th + "\0" + sid;
+  if (v) all[k] = v; else delete all[k];
+  try { localStorage.setItem(key, JSON.stringify(all)); } catch (e) {}
+  dispatchEvent(new CustomEvent("ink:paper", { detail: { th, sid } }));
+}
+/** The paper picker: a button that opens four swatches (ruled, grid, dots, blank) and the paper's tone under them. */
+export function paperPick(th, sid) {
+  const menu = h("div", { class: "ink-pp-m", role: "menu", "aria-label": "Paper", hidden: "" });
+  const opts = PAPERS.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-o", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v); shut(); } },
+    h("span", { class: "ink-pp-sw", "data-paper": v }), h("span", {}, label)));
+  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v, TONE); mark(); } }, label));
+  menu.append(h("div", { class: "ink-pp-r", role: "group", "aria-label": "Pattern" }, ...opts), h("div", { class: "ink-pp-tr", role: "group", "aria-label": "Tone" }, ...tones));
+  const mark = () => { const cur = paperOf(th, sid, cell.dataset.cur), tone = toneOf(th, sid); for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.v === cur)); for (const o of tones) o.setAttribute("aria-checked", String(o.dataset.v === tone)); };
+  const b = button("Paper", () => menu.hidden ? open() : shut(), { kind: "icon", size: "s", icon: "layers", cls: "ink-pp-b" });
+  b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
+  const cell = h("span", { class: "ink-pp" }, b, menu);
+  let ac = null;
+  const shut = () => { if (menu.hidden) return; menu.hidden = true; b.setAttribute("aria-expanded", "false"); if (ac) ac.abort(); ac = null; };
+  const open = () => {
+    menu.hidden = false; b.setAttribute("aria-expanded", "true"); mark();
+    ac = new AbortController();
+    addEventListener("pointerdown", e => { if (!cell.isConnected || !cell.contains(e.target)) shut(); }, { capture: true, signal: ac.signal });
+    addEventListener("keydown", e => { if (!cell.isConnected) { shut(); return; } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); b.focus({ preventScroll: true }); } }, { capture: true, signal: ac.signal });
+    (menu.querySelector("[aria-checked=true]") || opts[0]).focus({ preventScroll: true });
+  };
+  menu.addEventListener("keydown", e => {
+    const all = [...opts, ...tones], i = all.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (d && i >= 0) { e.preventDefault(); all[(i + d + all.length) % all.length].focus(); }
+  });
+  cell.shut = shut;
+  return cell;
+}
 
 const BLOCK = "p,li,div,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,dd,dt";
 /** Where printed words are in root (an @"words" anchor): their client rect, or null. The text is read as shown: runs of space
@@ -127,16 +170,23 @@ export class Sheet {
     this.title = h("span", { class: "ink-sheet-t" });
     this.who = h("span", { class: "ink-who" });
     const tools = [];
-    if (mode === "msg" && th) tools.push(button("Write", () => openFocus(th, sid), { kind: "quiet", size: "s", icon: "pen", cls: "ink-write", title: "Write on this sheet with a finger" }));
+    if (mode === "msg" && th) {
+      // the person, 113021176091: "make it possible to collapse the draw views when they're in chat or expand them or fully open
+      // them", and "change the background paper view"
+      this.foldB = button("Collapse", () => this.setFold(this.fold === "shut" ? "" : "shut"), { kind: "icon", size: "s", icon: "chevron-up", cls: "ink-fold" });
+      this.wideB = button("Widen", () => this.setFold(this.fold === "wide" ? "" : "wide"), { kind: "icon", size: "s", icon: "expand", cls: "ink-wide" });
+      this.wideB.dataset.hold = "";   // the chat holds the sheet still while it widens, as it does a fold (comms.js PIN_SEL)
+      tools.push(paperPick(th, sid), this.wideB, this.foldB, button("Open", () => openFocus(th, sid), { kind: "quiet", size: "s", icon: "open", cls: "ink-write", title: "Open full screen to write" }));
+    }
     this.head = h("div", { class: "ink-sheet-h" }, this.title, this.who, ...tools);
     this.p = h("div", { class: "ink-sheet-p" });
     this.gPrint = s("g", { class: "ink-printed" }); this.gOwn = s("g", { class: "ink-own" }); this.gLayers = s("g", { class: "ink-layers" }); this.gLive = s("g", { class: "ink-live" });
     this.svg = s("svg", { class: "ink-svg", viewBox: `0 0 ${W} ${6 * LINE}`, "aria-hidden": "true" }, this.gPrint, this.gLayers, this.gOwn, this.gLive);
-    this.invite = h("div", { class: "ink-invite" }, icon("pen"), mode !== "msg" ? "Write here" : COARSE.matches ? "Tap to open, or write with your Pencil" : "Write here", mode === "msg" && !COARSE.matches ? h("small", {}, "drag to draw, click to open") : null);
     this.paper = h("div", { class: "ink-paper" });
-    this.c = h("div", { class: "ink-sheet-c", "data-paper": "ruled" }, this.paper, this.p, this.svg, this.invite, h("div", { class: "ink-grow" }));
+    this.c = h("div", { class: "ink-sheet-c", "data-paper": "ruled" }, this.paper, this.p, this.svg, h("div", { class: "ink-grow" }));
+    this.wrap = h("div", { class: "ink-sheet-w" }, this.c);   // what a collapsed sheet clips to a strip
     this.f = h("div", { class: "ink-sheet-f" });
-    this.el = h("div", { class: "ink-sheet", "data-mode": mode, "data-own": "", "data-sig": sid, "data-key": "ink-" + sid, "data-sheet": sid, "data-empty": "" }, this.head, this.c, this.f);
+    this.el = h("div", { class: "ink-sheet", "data-mode": mode, "data-own": "", "data-sig": sid, "data-key": "ink-" + sid, "data-sheet": sid, "data-empty": "" }, this.head, this.wrap, this.f);
     this.el._sheet = this;
     if (mode === "msg" || mode === "focus") {
       const c = this.c;
@@ -148,7 +198,8 @@ export class Sheet {
       // A tap or a plain click on the sheet (or its title line) opens its page (the person, 112720497dfd); a scroll sends no click, a drag still draws.
       if (mode === "msg") this.el.addEventListener("click", e => {
         const tap = this.tap; this.tap = false;
-        if (!th || e.target.closest("a, button, input, .rc-im, .ink-sheet-f")) return;
+        if (!th || e.target.closest("a, button, input, .rc-im, .ink-sheet-f, .ink-pp-m")) return;
+        if (this.fold === "shut" && this.wrap.contains(e.target)) { this.setFold(""); return; }   // a collapsed sheet opens where it is
         if (tap || (this.head.contains(e.target) && !getSelection().toString())) openFocus(th, sid);
       }, sig);
       // iPad Safari: a Pencil on a pan-y surface would scroll; claiming its touch keeps the stroke (a finger still scrolls)
@@ -159,6 +210,15 @@ export class Sheet {
       addEventListener("ink:change", e => { if ((!e.detail || e.detail.th === th) && !(mode === "msg" && K.writePage())) this.paint(); }, sig);
       addEventListener("ink:tool", () => this.toolAttr(), sig);
       this.toolAttr();
+      // a pointer whose capture went (the element moved in the page, the browser took the touch) ends its stroke: a stroke left open
+      // made the sheet deaf to the next one (the person, 113021176091: "stops working or writing temporarily")
+      c.addEventListener("lostpointercapture", e => { if (this.cur && e.pointerId === this.pid) this.up(e, false); }, sig);
+    }
+    if (mode !== "static") addEventListener("ink:paper", e => { if (!e.detail || (e.detail.th === th && e.detail.sid === sid)) this.paint(); }, sig);
+    if (mode === "msg" && th) {
+      this.fold = folds()[th + "\0" + sid] || "";
+      this.foldAttr();
+      addEventListener("resize", () => { if (this.fold === "wide") this.widen(); }, sig);
     }
     this.ro = new ResizeObserver(() => this.measure()); this.ro.observe(this.c); this.ro.observe(this.p);   // maths and pictures arrive late
     this.io = new IntersectionObserver(es => { for (const e of es) { this.seen = e.isIntersecting && mode !== "snap"; if (this.seen) this.play(); } }, { threshold: .25 }); this.io.observe(this.el);
@@ -166,6 +226,42 @@ export class Sheet {
     this.paint();
   }
   toolAttr() { this.c.dataset.tool = K.TOOL.t; }
+  /** Collapsed ("shut": the header and a strip of the sheet), as laid out (""), or widened to the chat pane ("wide"). Kept per sheet. */
+  setFold(f) {
+    if (f === this.fold) return;
+    const w = this.wrap, from = w.getBoundingClientRect().height;
+    this.fold = f; const all = folds(), k = this.th + "\0" + this.sid;
+    if (f) all[k] = f; else delete all[k];
+    try { localStorage.setItem(FOLD, JSON.stringify(all)); } catch (e) {}
+    this.foldAttr();
+    // the height glides from what it was to what it is (no jump in the chat under it); never while writing
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = w.getBoundingClientRect().height; if (Math.abs(to - from) < 2) return;
+    w.style.maxHeight = from + "px"; w.style.overflow = "hidden"; void w.offsetHeight;
+    w.style.transition = "max-height .22s var(--ease)"; w.style.maxHeight = to + "px";
+    const end = () => { w.style.transition = w.style.maxHeight = w.style.overflow = ""; };
+    w.addEventListener("transitionend", end, { once: true }); setTimeout(end, 400);
+  }
+  foldAttr() {
+    const f = this.fold;
+    if (f) this.el.dataset.fold = f; else delete this.el.dataset.fold;
+    if (this.wrap) { if (f === "shut") { this.wrap.dataset.hold = ""; this.wrap.title = tr("Collapsed: click to open"); } else { delete this.wrap.dataset.hold; this.wrap.removeAttribute("title"); } }   // comms.js PIN_SEL
+    const shut = f === "shut", wide = f === "wide";
+    if (this.foldB) { this.foldB.setAttribute("aria-expanded", String(!shut)); const say = shut ? "Expand" : "Collapse"; this.foldB.title = say; this.foldB.setAttribute("aria-label", say); this.foldB.replaceChildren(icon(shut ? "chevron-down" : "chevron-up")); }
+    if (this.wideB) { this.wideB.setAttribute("aria-pressed", String(wide)); const say = wide ? "Back to the message's width" : "Widen to the chat"; this.wideB.title = say; this.wideB.setAttribute("aria-label", say); }
+    this.widen();
+  }
+  /** Widened: as wide as the chat pane (less its padding), the left edge lined up with it; the ink grows with it. */
+  widen() {
+    const el = this.el, pane = el.isConnected && el.closest(".cm-msgs");
+    if (this.fold !== "wide" || !pane) { el.style.width = el.style.marginLeft = ""; return; }
+    el.style.width = el.style.marginLeft = "";
+    if (!this.paneRO && this.ac) { this.paneRO = new ResizeObserver(() => this.widen()); this.paneRO.observe(pane); this.ac.signal.addEventListener("abort", () => this.paneRO.disconnect()); }   // a sidebar or a split moves it too
+    const B = pane.getBoundingClientRect(), P = { left: B.left + pane.clientLeft, width: pane.clientWidth }, E = el.getBoundingClientRect(), pad = Math.min(24, Math.max(8, P.width * .03));
+    const want = Math.min(1400, P.width - 2 * pad); if (want <= E.width + 8) return;
+    const left = Math.max(P.left + pad, Math.min(E.left, P.left + (P.width - want) / 2));
+    el.style.width = want + "px"; el.style.marginLeft = left - E.left + "px";
+  }
   /** What the sheet is now: its offer, its layers, the person's ink. */
   model() {
     const f = this.th ? K.fold(this.th) : null, sh = f && f.sheets.get(this.sid);
@@ -194,6 +290,7 @@ export class Sheet {
   /** Lay the drawing and the paper over what shows. In a message, ink past the sheet's edges zooms the whole sheet out to fit;
    *  on the Write page (this.view, grown by roam) the page scrolls over it, and what was in view stays put as it grows. */
   lay(more) {
+    if (this.zl && this.mode === "focus") return;   // mid-pinch: laid out when the hands stop (liveEnd lays it)
     const H = this.H, box = inkBox(this.th ? K.ownStrokes(this.th, this.sid) : [], H);
     const focus = this.mode === "focus" && this.sc, was = this.view;
     this.box = box;
@@ -228,6 +325,7 @@ export class Sheet {
   turn() {
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
     if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
+    if (this.zl) this.liveEnd();
     const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + h / 2) / s;
     this.fit(); this.lay();
     // more paper can bring in a scrollbar, which narrows the view: centre again until the size holds
@@ -244,6 +342,7 @@ export class Sheet {
   paperAt(cx, cy) { const sc = this.sc, v = this.view, s = this.base / W; return [v[0] + (sc.scrollLeft + cx) / s, v[1] + (sc.scrollTop + cy) / s]; }
   zoomAt(f, cx, cy) {
     const sc = this.sc, v = this.view; if (!sc || !v) return;
+    if (this.zl) this.liveEnd();
     const [x, y] = this.paperAt(cx, cy); this.zoomTo((this.zoom || 1) * f, x, y, cx, cy);
   }
   /** Zoom to z with the paper point (x, y) under (cx, cy). */
@@ -258,9 +357,45 @@ export class Sheet {
     this.roam();
     if (this.onzoom) this.onzoom(z);
   }
+  // A pinch or a wheel zooms the sheet as a picture first (a transform: the browser only moves pixels), and lays it out at the new
+  // size once the hands stop. Laying out the whole sheet at every step of a pinch was what made the zoom lag and jump (the person,
+  // 113021176091: "the zoom in and out doesnt work well, nor does the navigation").
+  /** The zoom as it shows, live or laid out. */
+  liveZ() { return this.zl ? this.zl.z : this.zoom || 1; }
+  /** The point of the sheet's own box (before the live transform) under (cx, cy) of the scroller. */
+  elAt(cx, cy) {
+    const sc = this.sc, zl = this.zl, L = parseFloat(this.el.style.left) || 0, T = parseFloat(this.el.style.top) || 0;
+    const k = zl ? zl.k : 1, tx = zl ? zl.t[0] : 0, ty = zl ? zl.t[1] : 0;
+    return [(sc.scrollLeft + cx - L - tx) / k, (sc.scrollTop + cy - T - ty) / k];
+  }
+  /** Show zoom z with the sheet's point E (elAt) under (cx, cy). */
+  liveSet(z, E, cx, cy) {
+    const sc = this.sc; if (!sc || !this.view) return;
+    z = Math.max(ZMIN, Math.min(ZMAX, z));
+    const z0 = this.zoom || 1, k = z / z0, L = parseFloat(this.el.style.left) || 0, T = parseFloat(this.el.style.top) || 0;
+    const t = [sc.scrollLeft + cx - L - k * E[0], sc.scrollTop + cy - T - k * E[1]];
+    this.zl = { z, k, t, E, cx, cy };
+    Object.assign(this.el.style, { transformOrigin: "0 0", transform: `translate(${t[0]}px,${t[1]}px) scale(${k})` });
+    this.el.setAttribute("data-zooming", "");
+    if (this.onzoom) this.onzoom(z);
+  }
+  /** Lay the sheet out at the zoom that shows, the same point under the same place. */
+  liveEnd() {
+    const zl = this.zl; if (!zl) return;
+    clearTimeout(this.zlT);
+    const sc = this.sc, L = parseFloat(this.el.style.left) || 0, T = parseFloat(this.el.style.top) || 0;
+    const [x, y] = this.paperAt(L + zl.E[0] - sc.scrollLeft, T + zl.E[1] - sc.scrollTop);
+    this.zl = null; this.el.style.transform = this.el.style.transformOrigin = ""; this.el.removeAttribute("data-zooming");
+    this.zoomTo(zl.z, x, y, zl.cx, zl.cy);
+  }
+  /** A wheel step (Ctrl/⌘ and the wheel, a trackpad's pinch) by f about (cx, cy); laid out once the wheel rests. */
+  wheelZoom(f, cx, cy) {
+    this.liveSet(this.liveZ() * f, this.elAt(cx, cy), cx, cy);
+    clearTimeout(this.zlT); this.zlT = setTimeout(() => this.liveEnd(), 160);
+  }
   /** Endless paper: whenever the view comes within half a screen of an edge, a screen more is laid there. */
   roam() {
-    const sc = this.sc, v = this.view; if (!sc || !v || !sc.clientWidth) return;
+    const sc = this.sc, v = this.view; if (!sc || !v || !sc.clientWidth || this.zl) return;
     const s = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, sw = Math.ceil(cw / s / G) * G, sh = Math.ceil(ch / s / G) * G;
     const n = v.slice();
     if (sc.scrollLeft < cw / 2 && v[0] > -FAR) n[0] -= sw;
@@ -273,7 +408,11 @@ export class Sheet {
   paint() {
     const M = this.model(), th = this.th, sid = this.sid;
     this.title.replaceChildren(M.title);
-    this.c.dataset.paper = M.info.paper || "ruled";
+    const paper = this.c.dataset.paper = this.mode === "static" || !this.th ? M.info.paper || "ruled" : paperOf(this.th, this.sid, M.info.paper);
+    const tone = this.mode === "static" || !this.th ? "" : toneOf(this.th, this.sid);
+    for (const t of this.mode === "focus" && this.sc ? [this.c, this.sc] : [this.c]) if (tone) t.dataset.tone = tone; else delete t.dataset.tone;   // the Write page's paper runs past the sheet
+    for (const pp of [...this.el.querySelectorAll(".ink-pp"), ...(this.ppx || [])]) pp.dataset.cur = M.info.paper || "ruled";   // the paper the sheet asked for, under the person's pick
+    if (this.fold === "wide" && this.el.isConnected && !this.wided) { this.wided = true; this.widen(); }   // a sheet built off the page widens once it is on it
     // printed text and figure: rebuilt only when the offer changes
     const psig = M.printed + "\0" + JSON.stringify(M.figure);
     if (this.psig !== psig) {
@@ -381,7 +520,10 @@ export class Sheet {
     K.handMoved();
     // The Pencil always writes: a stroke whose lift never arrived is finished here, and a palm that started one is dropped. Waiting
     // for that lift left the sheet deaf to the pen.
-    if (this.cur && e.pointerType === "pen") { if (this.curType === "pen") this.up({ pointerId: this.pid, pointerType: "pen", clientX: -1e4, clientY: -1e4 }); else this.cancel(); }
+    // The same holds for a mouse (it has one button to press): a press while a stroke is open means its release was lost.
+    if (this.cur && (e.pointerType === "pen" || (e.pointerType === "mouse" && this.curType === "mouse"))) {
+      if (this.curType === e.pointerType) this.up({ pointerId: this.pid, pointerType: this.curType, clientX: -1e4, clientY: -1e4 }); else this.cancel();
+    }
     if (e.isPrimary) this.tap = false;
     // where a press began, to tell a tap from a stroke; a palm resting while (or just after) the Pencil writes is not a tap
     if (this.mode === "msg") this.press = e.isPrimary && !this.cur && !(e.pointerType === "touch" && Date.now() - (this.penAt || 0) < 1500) ? { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 } : null;
@@ -395,19 +537,21 @@ export class Sheet {
     if (e.pointerType === "pen" && !K.TOOL.pencil) K.setTool("pencil", true);
     e.preventDefault();
     const at = this.pt(e), t = K.TOOL.t;
-    this.c.setPointerCapture(e.pointerId);
+    try { this.c.setPointerCapture(e.pointerId); } catch (err) {}   // a pointer that already lifted can't be captured; the stroke still starts
     this.pid = e.pointerId; this.curType = e.pointerType;
     this.el.setAttribute("data-writing", "");
     const bx = this.el.closest(".cm-msgs"); if (bx) bx.dispatchEvent(new Event("rc-hand"));   // writing up the chat lets go of its end (goSheet letGo)
-    if (t === "eraser") { this.cur = { erase: true }; this.hover(e); this.erase(at); return; }
-    this.unhover();   // the hover dot shows where the pen will land; once it writes, the stroke shows that
+    if (t === "eraser") { this.cur = { erase: true, gone: new Set() }; this.hover(e); this.erase(at); return; }
+    this.unhover();
     this.cur = { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: t === "hl" ? 16 : 2.8, p: [at], lasso: t === "lasso" };
     this.livePath = s("path", { class: "ink-s", "data-tool": this.cur.t === "hl" ? "hl" : null, style: this.cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[this.cur.c] || K.PENS.ink}` });
     this.gLive.replaceChildren(this.livePath);
     this.hold(at);
   }
   move(e) {
-    if (!this.cur && ((e.pointerType === "pen" && !e.buttons) || (e.pointerType === "mouse" && K.TOOL.t === "eraser" && !e.buttons))) { this.hover(e); if (e.pointerType === "pen") return; }   // a Pencil held above the glass (iPad Pro): a dot shows where it will write
+    // the eraser's ring shows where it will rub, under a Pencil held above the glass or a mouse; a pen shows no dot (the person,
+    // 113021176091: "remove the little dot that follows the pencil tip")
+    if (!this.cur && (e.pointerType === "pen" || e.pointerType === "mouse") && !e.buttons) { if (K.TOOL.t === "eraser" || this.hoverEl) this.hover(e); if (e.pointerType === "pen") return; }
     if (this.pan && this.touches && this.touches.has(e.pointerId)) {
       if (this.curType === "pen" && (this.cur || Date.now() - (this.penAt || 0) < 600)) { this.touches.set(e.pointerId, [e.clientX, e.clientY]); return; }   // a palm moving as the Pencil writes must not slide the paper
       const was = this.touches.get(e.pointerId), sc = this.c.closest(".ink-focus-s");
@@ -416,11 +560,12 @@ export class Sheet {
       const m0 = this.touches.size === 2 ? two() : null;
       this.touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (sc && m0 && m0[2] > 40) {
-        // measured from where the pinch began, so the small steps of each finger don't add up to drift
+        // measured from where the pinch began, so the small steps of each finger don't add up to drift; the point between the
+        // fingers stays under them, so a pinch also pans
         const r = sc.getBoundingClientRect();
-        if (!this.pinch) this.pinch = { z: this.zoom || 1, d: m0[2], at: this.paperAt(m0[0] - r.left, m0[1] - r.top) };
+        if (!this.pinch) this.pinch = { z: this.liveZ(), d: m0[2], E: this.elAt(m0[0] - r.left, m0[1] - r.top) };
         const m1 = two(), P = this.pinch;
-        this.zoomTo(P.z * m1[2] / P.d, P.at[0], P.at[1], m1[0] - r.left, m1[1] - r.top);
+        this.liveSet(P.z * m1[2] / P.d, P.E, m1[0] - r.left, m1[1] - r.top);
       } else if (sc) { sc.scrollTop -= (e.clientY - was[1]) / this.touches.size; sc.scrollLeft -= (e.clientX - was[0]) / this.touches.size; }
       return;
     }
@@ -438,11 +583,9 @@ export class Sheet {
     if (this.cur.erase) { this.hover(e); return; }   // the eraser's ring moves with it as it rubs (person, thread 11281131e5a7)
     // the line under the pen is drawn once a frame, however many points arrive in it
     this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; if (this.cur && !this.cur.erase) this.livePath.setAttribute("d", outline(this.cur)); });
-    const y = this.cur.p.at(-1)[1];
-    if (this.mode !== "focus" && y > this.H - LINE * 1.2) { this.extra += 2 * LINE; this.paint(); }   // writing nears the bottom: the paper grows two lines
   }
   hover(e) {
-    if (!this.th) return;
+    if (!this.th || K.TOOL.t !== "eraser") { this.unhover(); return; }
     const [x, y] = this.pt(e), t = K.TOOL.t;
     let d = this.hoverEl;
     if (!d || !d.isConnected) { d = this.hoverEl = s("circle", { class: "ink-hover" }); this.gLive.append(d); }
@@ -459,10 +602,17 @@ export class Sheet {
       this.cur.p = sn.p; this.cur.snap = sn.k; this.livePath.setAttribute("d", outline(this.cur));
     }, 500);
   }
+  /** The eraser rubs: what it touches goes from view at once, and from the sheet as one step (one undo) when it lifts. Erasing
+   *  each stroke as it was touched repainted the sheet and saved it for every one, which lagged a long rub. */
   erase(p) {
-    for (const st of K.ownStrokes(this.th, this.sid)) if (nearStroke(st, p[0], p[1], 8)) K.eraseStroke(this.th, this.sid, st.id);
+    const gone = this.cur.gone;
+    for (const st of K.ownStrokes(this.th, this.sid)) if (!gone.has(st.id) && nearStroke(st, p[0], p[1], 8)) {
+      gone.add(st.id);
+      const el = this.gOwn.querySelector(`path[data-id="${CSS.escape(st.id)}"]`); if (el) el.style.display = "none";
+    }
   }
-  cancel() { clearTimeout(this.holdT); this.cur = null; this.gLive.replaceChildren(); this.el.removeAttribute("data-writing"); }
+  unerase(cur) { if (cur && cur.gone) for (const id of cur.gone) { const el = this.gOwn.querySelector(`path[data-id="${CSS.escape(id)}"]`); if (el) el.style.display = ""; } }
+  cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.gLive.replaceChildren(); this.el.removeAttribute("data-writing"); }
   up(e, cancelled) {
     this.moved(e);
     K.handMoved();
@@ -472,11 +622,11 @@ export class Sheet {
     if (mine) this.press = null;
     const tap = !!mine && !cancelled && q.far < (e.pointerType === "mouse" ? 4 : 10) && (e.pointerType === "touch" || (!K.TOOL.pen && K.TOOL.t !== "eraser" && (e.pointerType !== "pen" || !K.ownStrokes(this.th, this.sid).length)));
     if (tap) this.tap = true;
-    if (this.touches) { this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinch = null; if (!this.touches.size) this.pan = false; }
+    if (this.touches) { this.touches.delete(e.pointerId); if (this.touches.size < 2 && this.pinch) { this.pinch = null; this.liveEnd(); } if (!this.touches.size) this.pan = false; }
     if (!this.cur || e.pointerId !== this.pid) return;
     clearTimeout(this.holdT);
     const cur = this.cur; this.cur = null; this.el.removeAttribute("data-writing");
-    if (cur.erase) return;
+    if (cur.erase) { if (cancelled) this.unerase(cur); else if (cur.gone.size) K.eraseStrokes(this.th, this.sid, [...cur.gone]); return; }
     if (tap) { this.gLive.replaceChildren(); return; }   // it opens the page, so it leaves no dot
     if (cancelled && cur.p.length < 3) { this.gLive.replaceChildren(); return; }
     if (cur.lasso) {
@@ -490,6 +640,8 @@ export class Sheet {
     const st = { id: cur.id, t: cur.t, c: cur.c, w: cur.w, p: cur.p.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100]) };
     if (cur.snap) st.snap = cur.snap;
     this.gLive.replaceChildren();
+    // writing near the bottom grows the paper two lines, once the pen lifts: growing under a moving pen shifted the chat as it wrote
+    if (this.mode !== "focus" && Math.max(...st.p.map(q => q[1])) > this.H - LINE * 1.2) this.extra += 2 * LINE;
     K.addStroke(this.th, this.sid, st, { title: this.model().title, h: this.H });
   }
   /** Flash the sheet (its card was clicked). */
@@ -582,6 +734,7 @@ function homeCard(th, sid, sh) {
 
 // ---------- the Write page (a phone, or anyone who wants a finger to draw) ----------
 let FOCUS = null;
+const typing = e => { const t = e.target; return t && t.closest && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])"); };
 export function openFocus(th, sid) {
   closeFocus();
   const sheet = new Sheet(th, sid, { mode: "focus" });
@@ -590,7 +743,7 @@ export function openFocus(th, sid) {
   const sc = h("div", { class: "ink-focus-s" }, h("div", { class: "ink-pad" }, sheet.el));
   const back = document.activeElement;
   const page = h("div", { class: "ink-focus", role: "dialog", "aria-modal": "true", tabindex: "-1", "data-th": th, "aria-label": "Write on " + sheet.model().title },
-    h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), button("Done", done, { kind: "primary", size: "s" })),
+    h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), button("Done", done, { kind: "primary", size: "s", cls: "ink-done" })),
     sc, bar);
   const send = sheet.send = button("Send", () => { closeFocus(); dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid] } })); }, { kind: "primary", size: "s", cls: "ink-send", title: "Send what you wrote" });
   send.disabled = !(K.inkPending(th)?.sheets || []).includes(sid);
@@ -612,48 +765,139 @@ export function openFocus(th, sid) {
   const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
   zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
   sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", tr(`Zoom ${n}%, back to the sheet's width`)); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
-  page.firstElementChild.insertBefore(h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin), page.firstElementChild.lastElementChild);
+  const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin);
+  page.firstElementChild.insertBefore(zg, page.firstElementChild.lastElementChild);
+  const pp = paperPick(th, sid); sheet.ppx = [pp]; page.firstElementChild.insertBefore(pp, zg); sheet.paint();
   sc.addEventListener("wheel", e => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); const r = sc.getBoundingClientRect();
-    sheet.zoomAt(Math.exp(-Math.max(-50, Math.min(50, e.deltaMode ? e.deltaY * 16 : e.deltaY)) * .01), e.clientX - r.left, e.clientY - r.top);
+    sheet.wheelZoom(Math.exp(-Math.max(-50, Math.min(50, e.deltaMode ? e.deltaY * 16 : e.deltaY)) * .01), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false, signal: sheet.ac.signal });
+  // Safari on a Mac pinches with gesture events, not the wheel; on an iPad the fingers' own pointers do it (Sheet.move)
+  let gz = null;
+  const gp = e => { const r = sc.getBoundingClientRect(); return [(e.clientX ?? r.left + r.width / 2) - r.left, (e.clientY ?? r.top + r.height / 2) - r.top]; };
+  sc.addEventListener("gesturestart", e => { e.preventDefault(); if (sheet.touches && sheet.touches.size) return; const p = gp(e); gz = { z: sheet.liveZ(), E: sheet.elAt(...p) }; }, { signal: sheet.ac.signal });
+  sc.addEventListener("gesturechange", e => { e.preventDefault(); if (gz && e.scale > 0) sheet.liveSet(gz.z * e.scale, gz.E, ...gp(e)); }, { signal: sheet.ac.signal });
+  sc.addEventListener("gestureend", e => { e.preventDefault(); if (gz) { gz = null; sheet.liveEnd(); } }, { signal: sheet.ac.signal });
   addEventListener("keydown", e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-    const f = { "=": 1.25, "+": 1.25, "-": .8, "_": .8, "0": 1 / (sheet.zoom || 1) }[e.key]; if (!f) return;
+    if (e.altKey || typing(e)) return;
+    // Ctrl/⌘ with + − 0; and, as in drawing apps, Shift+0 or Shift+1 back to 100% (the sheet's width)
+    const f = e.ctrlKey || e.metaKey ? { "=": 1.25, "+": 1.25, "-": .8, "_": .8, "0": 1 / (sheet.zoom || 1) }[e.key]
+      : e.shiftKey && e.code === "Digit0" ? 1 / (sheet.zoom || 1) : 0;
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "Digit1") {   // Fit: the whole sheet in view, never past its width
+      e.preventDefault(); const z = sheet.zoom || 1, hh = sheet.c.offsetHeight / z;
+      sheet.zoomAt(Math.max(ZMIN, Math.min(1, (sc.clientHeight - 16) / hh)) / z, sc.clientWidth / 2, 0);
+      requestAnimationFrame(() => { const r = sheet.c.getBoundingClientRect(), v = sc.getBoundingClientRect(); sc.scrollTop += r.top + r.height / 2 - (v.top + sc.clientHeight / 2); sc.scrollLeft += r.left + r.width / 2 - (v.left + sc.clientWidth / 2); });
+      return;
+    }
+    if (!f) return;
     e.preventDefault(); sheet.zoomAt(f, ...mid());
   }, { signal: sheet.ac.signal });
+  // a mouse moves the page with Space held (or the middle button) and a drag, as in drawing apps; a pen or finger already can
+  let space = false, grab = null;
+  const keyNative = () => { const a = document.activeElement; return a && a !== page && a !== document.body && a.matches(":focus-visible"); };   // a keyboard user's Space still presses the focused button
+  addEventListener("keydown", e => {
+    if (e.code !== "Space" || typing(e) || keyNative()) return;
+    e.preventDefault(); if (!space) { space = true; page.setAttribute("data-pan", ""); }
+  }, { capture: true, signal: sheet.ac.signal });
+  const spaceUp = e => { if (e.code && e.code !== "Space") return; if (e.type === "keyup" && space) e.preventDefault(); space = false; if (!grab) page.removeAttribute("data-pan"); };
+  addEventListener("keyup", spaceUp, { capture: true, signal: sheet.ac.signal });
+  addEventListener("blur", spaceUp, { signal: sheet.ac.signal });
+  sc.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || !(e.button === 1 || (e.button === 0 && space))) return;
+    e.preventDefault(); e.stopPropagation();
+    grab = { id: e.pointerId, x: e.clientX, y: e.clientY, l: sc.scrollLeft, t: sc.scrollTop };
+    page.setAttribute("data-pan", "grab");
+    try { sc.setPointerCapture(e.pointerId); } catch (err) {}
+  }, { capture: true, signal: sheet.ac.signal });
+  sc.addEventListener("pointermove", e => {
+    if (!grab || e.pointerId !== grab.id) return;
+    e.stopPropagation();
+    sc.scrollLeft = grab.l - (e.clientX - grab.x); sc.scrollTop = grab.t - (e.clientY - grab.y);
+  }, { capture: true, signal: sheet.ac.signal });
+  const letGo = e => { if (!grab || e.pointerId !== grab.id) return; e.stopPropagation(); grab = null; space ? page.setAttribute("data-pan", "") : page.removeAttribute("data-pan"); };
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) sc.addEventListener(t, letGo, { capture: true, signal: sheet.ac.signal });
+  sc.addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); }, { signal: sheet.ac.signal });   // no autoscroll or paste
   page.focus({ preventScroll: true });
 }
-/** The Write page's toolbar floats and goes where it is dragged (by its grip or any bare part of it; arrows on the grip), and
- *  stays there next time. The place is kept as a share of the free room, so it survives a turned iPad. */
-const TB = "dash.ink.tb";
-function movable(bar, page, signal) {
-  const grip = h("button", { type: "button", class: "ink-grip", "aria-label": "Move the toolbar", title: "Drag to move the toolbar" });
+/** The Write page's toolbar sits on an edge of the page: dragged (by its grip or any bare part of it) it follows the hand, and let
+ *  go it slides to the nearest edge, lying along it (the person, 113021176091: "make the palette bar snap to edges"). On the left
+ *  or right it stands upright. The place is kept as {edge, t}: t the share along the edge, so it survives a turned iPad. Arrow
+ *  keys on the grip move it along its edge, or across to the edge they point at. */
+const TB = "dash.ink.tb", EDGES = ["top", "right", "bottom", "left"], M = 12;
+export function movable(bar, page, signal, { key = TB, top: headOf = () => page.firstElementChild.offsetHeight, fallback = { edge: "bottom", t: .5 } } = {}) {
+  const grip = h("button", { type: "button", class: "ink-grip", "aria-label": "Move the toolbar", title: "Drag to move the toolbar; it settles on the nearest edge" });
   let at = null, from = null;
-  try { const v = JSON.parse(localStorage.getItem(TB)); if (Array.isArray(v) && v.every(Number.isFinite)) at = v; } catch (e) {}
-  const head = () => page.firstElementChild.offsetHeight;   // never over the title and Done
-  const room = () => [Math.max(1, page.clientWidth - bar.offsetWidth), Math.max(1, page.clientHeight - head() - bar.offsetHeight)];
-  const place = () => {
-    if (!at) return;
-    const [w, hh] = room(); Object.assign(bar.style, { left: at[0] * w + "px", top: head() + at[1] * hh + "px", bottom: "auto", translate: "none" });
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    if (v && EDGES.includes(v.edge) && Number.isFinite(v.t)) at = { edge: v.edge, t: Math.max(0, Math.min(1, v.t)) };
+    else if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) at = { edge: v[1] < .25 ? "top" : "bottom", t: v[0] };   // the old free place
+  } catch (e) {}
+  at ||= { ...fallback };
+  const area = () => { const top = headOf(); return { l: 0, t: top, w: page.clientWidth, h: page.clientHeight - top }; };
+  const xy = (edge, t) => {
+    const A = area(), w = bar.offsetWidth, hh = bar.offsetHeight, inset = edge === "bottom" ? M + safeBottom() : M;
+    if (edge === "top" || edge === "bottom") return [A.l + M + t * Math.max(0, A.w - w - 2 * M), edge === "top" ? A.t + M : A.t + A.h - hh - inset];
+    return [edge === "left" ? A.l + M : A.l + A.w - w - M, A.t + M + t * Math.max(0, A.h - hh - 2 * M)];
   };
-  const go = (x, y) => { const [w, hh] = room(), c = n => Math.max(0, Math.min(1, n)); at = [c(x / w), c((y - head()) / hh)]; place(); };
-  const keep = () => { try { localStorage.setItem(TB, JSON.stringify(at)); } catch (e) {} };
+  const put = ([x, y]) => Object.assign(bar.style, { left: Math.round(x) + "px", top: Math.round(y) + "px", bottom: "auto", translate: "none" });
+  const side = e => (bar.dataset.edge = e, e === "left" || e === "right" ? bar.setAttribute("aria-orientation", "vertical") : bar.setAttribute("aria-orientation", "horizontal"));
+  const place = (glide = false) => {
+    side(at.edge);
+    const go = () => put(xy(at.edge, at.t));
+    if (!glide || matchMedia("(prefers-reduced-motion: reduce)").matches) { bar.removeAttribute("data-gliding"); return go(); }
+    bar.setAttribute("data-gliding", ""); go();
+    clearTimeout(bar._glide); bar._glide = setTimeout(() => bar.removeAttribute("data-gliding"), 260);
+  };
+  const keep = () => { try { localStorage.setItem(key, JSON.stringify(at)); } catch (e) {} };
+  /** The edge nearest the bar's middle; across a wide page the bar would rather lie flat, so the sides need to be clearly nearer. */
+  const nearest = () => {
+    const A = area(), b = bar.getBoundingClientRect(), p = page.getBoundingClientRect();
+    const cx = b.left - p.left + b.width / 2, cy = b.top - p.top + b.height / 2;
+    const d = { top: cy - A.t, bottom: A.t + A.h - cy, left: (cx - A.l) * 1.4, right: (A.l + A.w - cx) * 1.4 };
+    return { A, cx, cy, edge: EDGES.reduce((a, e) => d[e] < d[a] ? e : a, "bottom") };
+  };
+  /** Settle on the nearest edge, at the share along it where the bar was let go. */
+  const snap = () => {
+    const { A, cx, cy, edge } = nearest();
+    side(edge);   // upright or flat first: its size along the edge depends on it
+    const w = bar.offsetWidth, hh = bar.offsetHeight, cl = n => Math.max(0, Math.min(1, n));
+    const t = edge === "top" || edge === "bottom" ? cl((cx - w / 2 - A.l - M) / Math.max(1, A.w - w - 2 * M)) : cl((cy - hh / 2 - A.t - M) / Math.max(1, A.h - hh - 2 * M));
+    at = { edge, t }; keep(); place(true);
+  };
   bar.addEventListener("pointerdown", e => {
     if (e.target !== bar && e.target !== grip) return;
-    e.preventDefault(); const r = bar.getBoundingClientRect(); from = [e.pointerId, e.clientX - r.left, e.clientY - r.top];
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault(); const r = bar.getBoundingClientRect(); from = [e.pointerId, e.clientX - r.left, e.clientY - r.top, e.clientX, e.clientY, false];
+    bar.removeAttribute("data-gliding");
     bar.setPointerCapture(e.pointerId);
   }, { signal });
-  bar.addEventListener("pointermove", e => { if (from && e.pointerId === from[0]) { const p = page.getBoundingClientRect(); go(e.clientX - p.left - from[1], e.clientY - p.top - from[2]); } }, { signal });
-  for (const t of ["pointerup", "pointercancel"]) bar.addEventListener(t, e => { if (from && e.pointerId === from[0]) { from = null; if (at) keep(); } }, { signal });
-  grip.addEventListener("keydown", e => {
-    const d = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]; if (!d) return;
-    e.preventDefault(); go(bar.offsetLeft - (at ? 0 : bar.offsetWidth / 2) + d[0], bar.offsetTop + d[1]); keep();
+  bar.addEventListener("pointermove", e => {
+    if (!from || e.pointerId !== from[0]) return;
+    if (!from[5] && Math.hypot(e.clientX - from[3], e.clientY - from[4]) < 4) return;
+    if (!from[5]) { from[5] = true; bar.setAttribute("data-dragging", ""); }
+    const p = page.getBoundingClientRect(), w = bar.offsetWidth, hh = bar.offsetHeight, top = headOf();
+    put([Math.max(0, Math.min(page.clientWidth - w, e.clientX - p.left - from[1])), Math.max(top, Math.min(page.clientHeight - hh, e.clientY - p.top - from[2]))]);
+    page.dataset.snapTo = nearest().edge;   // the edge it will settle on lights while it is carried
   }, { signal });
-  addEventListener("resize", place, { signal });
-  place.grip = grip; return place;
+  const end = e => { if (!from || e.pointerId !== from[0]) return; const moved = from[5]; from = null; bar.removeAttribute("data-dragging"); delete page.dataset.snapTo; if (moved) snap(); };
+  bar.addEventListener("pointerup", end, { signal }); bar.addEventListener("pointercancel", end, { signal }); bar.addEventListener("lostpointercapture", end, { signal });
+  grip.addEventListener("keydown", e => {
+    const k = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" }[e.key]; if (!k) return;
+    e.preventDefault();
+    const flat = at.edge === "top" || at.edge === "bottom", along = flat ? k === "left" || k === "right" : k === "top" || k === "bottom";
+    if (along) at = { edge: at.edge, t: Math.max(0, Math.min(1, at.t + (k === "left" || k === "top" ? -.1 : .1))) };
+    else if (k !== at.edge) at = { edge: k, t: .5 };
+    keep(); place(true);
+  }, { signal });
+  addEventListener("resize", () => place(), { signal });
+  place.grip = grip; place.at = () => ({ ...at }); return place;
 }
+let SAB = null;   // the phone's home bar: env() can't be read from script, so a probe that is as tall as it
+const safeBottom = () => {
+  if (!SAB || !SAB.isConnected) { SAB = h("div", { "aria-hidden": "true", style: "position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none" }); document.body.append(SAB); }
+  return SAB.offsetHeight;
+};
 export function closeFocus() {
   if (!FOCUS) return;
   const back = FOCUS.back, FOCUS_TH = FOCUS.sheet.th; FOCUS.sheet.ac.abort(); FOCUS.page.remove(); FOCUS = null;
