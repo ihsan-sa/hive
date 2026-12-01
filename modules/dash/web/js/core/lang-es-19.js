@@ -4,7 +4,6 @@ const SELF = {
   "Ask about it in a side chat beside this one": "Preguntar en un chat lateral junto a este",
   "Black": "Negro",
   "Blue": "Azul",
-  "Green": "Verde",
   "Discard this ink": "Descartar esta tinta",
   "Draw anywhere in the chat · circle something to ask about it": "Dibuja en cualquier parte del chat · rodea algo para preguntar por ello",
   "Eraser": "Borrador",
@@ -36,13 +35,9 @@ const SELF = {
   "What to do with what you circled": "Qué hacer con lo que rodeaste",
   "Whiteboard": "Pizarra",
   "Write": "Escribir",
-  "Write here": "Escribe aquí",
-  "Tap to open, or write with your Pencil": "Toca para abrir o escribe con tu Pencil",
   "Write on": "Escribir en",
-  "Write on this sheet with a finger": "Escribe en esta hoja con un dedo",
   "Writing space": "Espacio de escritura",
   "Your work on": "Tu trabajo en",
-  "drag to draw, click to open": "arrastra para dibujar, haz clic para abrir",
   "to read again": "para volver a leer",
 };
 export default SELF;

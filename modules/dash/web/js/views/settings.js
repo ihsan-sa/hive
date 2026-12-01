@@ -41,7 +41,8 @@ const savedMark = k => F.flash[k] ? h("span", { class: "blk-saved field-ok", rol
 const say = (k, text, tone) => { F.say[k] = text ? { text, tone } : null; };
 // Beside a box that came back with what was typed before the sign-in: it saves when the box is left, as any change does.
 const keptNote = k => F.kept[k] && !F.bad[k] ? h("p", { class: "field-h kept-note", role: "status", "data-key": "kept-" + k }, KEPT_NOTE + " Click in the box, then leave it, to save.") : null;
-const msg = k => F.say[k] ? h("p", { class: "fmsg", "data-tone": F.say[k].tone || null, role: "status" }, F.say[k].text) : null;
+// keyed, so Look A can move a section's message into the fold that holds its controls (a refused logo said why only inside the shut Models fold)
+const msg = k => F.say[k] ? h("p", { class: "fmsg", "data-key": "msg-" + k, "data-tone": F.say[k].tone || null, role: "status" }, F.say[k].text) : null;
 const CAPTEXT = { read: "Read everything", files: "Read files: notes, modules, scripts, projects", post: "Post as you, which starts agents", stop: "Kill agents", tier: "Change work tiers: pause, move, stop points", limits: "Pause logins and change stop lines", logins: "Sign in and add logins", config: "Change settings", modules: "Add and remove modules", plans: "Edit project plans", secrets: "Store secrets" };
 
 async function loadCfg(ctx) {
@@ -1079,7 +1080,7 @@ const SA = [["you", "You"], ["accounts", "Accounts and limits"], ["connectors", 
 // an old link -> [section, the Advanced fold it opens]
 const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], "usage-limit": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
   devices: ["devices"], "this-device": ["devices"], "access-from-outside": ["devices"], advanced: ["advanced"], "set-once": ["advanced", "updates"], "power-and-sandbox": ["advanced", "models"],
-  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"] };
+  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"], "this-hive": ["advanced", "hive"], brand: ["advanced", "hive"] };
 
 // One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
 // A signed-out login gets its Sign in here too: the person looked for it at these meters and found none (112920092b28). The button
@@ -1140,9 +1141,9 @@ function saRender(ctx, slug, row) {
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
   const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
-  const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap")];
+  const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap", "msg-hive")];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
-  const hiveName = take(O, "name", "logo"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
+  const hiveName = take(O, "name", "logo", "msg-brand"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
   // every claim on the shared sources is made above; a section's body is built when it is asked for, and its leftovers (rest) are read then
   const bodies = { you: () => you,
     accounts: once(() => [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))]),

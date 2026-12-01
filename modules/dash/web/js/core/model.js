@@ -4,6 +4,9 @@ import { simpleOn, plainName } from "./simple.js";
 import { LOC, money, now, ago, dur, stamp, median, short, mdPlain, bareLinks, firstSentence, onWords, namesNoWork, MIN, HOUR, DAY } from "./format.js";
 
 export const isAgent = n => S.agents.has(n);
+// An agent code the log hasn't reached yet (the page reads only its last 600 kB, so an older conversation's agent isn't in S.agents) is still an agent:
+// without this a Needs-you card from it lost its Approve/Deny reply and yes/no (the person, 1201005353aa). A word like "abcde" does not count.
+export const agentish = n => !!n && (isAgent(n) || (/^[a-z][0-9a-f]{4}$/.test(n) && /\d/.test(n)));
 /** A warden judges whether work crosses the hard limits. The starter names them w + 4 hex (core/starter.py is_warden); `warden` and `rootwarden` are the fixed names. */
 export const isWarden = n => /^(warden|rootwarden|w[0-9a-f]{4})$/.test(n);
 export const WARDEN_HINT = "A warden: it judges whether work crosses the hard limits, and doesn't take ordinary work.";

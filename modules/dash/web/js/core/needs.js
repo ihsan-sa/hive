@@ -134,7 +134,13 @@ function waitingOnNow() {
     for (const w of (v && v.waiting) || []) { const t = w && w.at ? Date.parse(w.at) : 0; if (w && !w.stale && w.thread && open(w.thread)) rest.push({ th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) }); }
     for (const th of Object.keys(st)) { const s = standLine(st[th].text), t = st[th].at * 1e3; if (s.word === "needs the person" && now() - t < NEEDS_FOR && open(th)) rest.push({ th, text: s.line ? s.line[0].toUpperCase() + s.line.slice(1) : s.line, t, src: "bar" }); }   // a bar's tail is mid-sentence ("Needs the person: ribbon check…"); the row starts a sentence
     rest.sort((a, b) => b.t - a.t);
-    for (const w of rest) if (!answeredSince(w.th, Math.max(w.t, w.seenAt || 0)) && !saidBySummary(w, out)) take(w);   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read
+    for (const w of rest) {
+      if (answeredSince(w.th, Math.max(w.t, w.seenAt || 0))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read
+      const s = saidBySummary(w, out);
+      // the bullet says this row's step: it stands for the row, and takes the row's question post, so its Approve answers that post (root's signed
+      // box shows Yes only on a reply to an agent's post; without it the bullet had Comment alone, the person, 1201005353aa: "approval buttons dont work sometimes")
+      if (s) { if (w.post && !s.post) s.post = w.post; } else take(w);
+    }
   }
   foldSameAct(out, v && v.brief && v.brief.needs);
   return out.filter(w => !w.foldedIn).sort((a, b) => b.t - a.t);
@@ -142,12 +148,12 @@ function waitingOnNow() {
 // The words that carry a row's meaning, as needs_you.py's words(): three letters or more, the glue words out.
 const GLUE = new Set("the and for you your with from that this then than are was were not but has have had will can its our any all into onto out off who what when where which there their them they".split(" "));
 const keyWords = t => new Set((String(t || "").toLowerCase().match(/[a-z][a-z0-9-]{2,}/g) || []).filter(x => !GLUE.has(x)));
-/** A focus summary bullet already on the list says this row's step: it is on the row's thread (its focus's thread or a #thread it names) and shares three or more
+/** The focus summary bullet already on the list that says this row's step, or undefined: it is on the row's thread (its focus's thread or a #thread it names) and shares three or more
  *  words, half or more of the shorter's. The two are keyed apart (a bullet by its focus, a file row by its thread), so without this one step showed twice in two
  *  wordings ("Yes or no to two links on your own site" and "Decide yes or no on adding two small links on your own site", gtm-ladder; a0ad9, 112503360d00). */
 function saidBySummary(w, rows) {
   const a = keyWords(w.text);
-  return rows.some(s => {
+  return rows.find(s => {
     if (s.src !== "summary" || !(s.th === w.th || (String(s.text || "").match(/#[\w-]+/g) || []).some(x => x.slice(1) === w.th))) return false;
     const b = keyWords(s.text); let n = 0; for (const x of a) if (b.has(x)) n++;
     return n >= 3 && n / Math.max(1, Math.min(a.size, b.size)) >= 0.5;

@@ -1153,7 +1153,7 @@ function laRail(c) {
     return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
       h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
       nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: false, faded: false }); } }, icon("arrow-up"))
-        : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: true }); } }, icon("x"))); };
+        : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: true }); } }, icon("close"))); };
   // the open chat shows even when it is past Show more
   const cut = (xs, n) => { const t = xs.slice(0, n); if (c.thread && !t.some(d => d.name === c.thread)) { const d = xs.find(d => d.name === c.thread); if (d) t.push(d); } return t; };
   // Show less sits above Show more (the person, 1130163157cb)
