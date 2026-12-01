@@ -17,6 +17,25 @@ async function ownPage(app) {
   }
   return app.firstWindow();
 }
+// Signed from the start, step 2: the installer pinned, as root, the key the app handed it, under the Hive id the app kept.
+// The app's side: hives.json's localHive and the fingerprint its log wrote when it made the key. Root's side: pins.json,
+// read as root where the Hive runs (this machine, the Windows Linux system "Hive", or the Mac's VM "hive").
+async function pinsCheck(dir) {
+  const { execFileSync } = require('child_process');
+  const hive = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'hives.json'), 'utf8')).localHive || ''; } catch { return ''; } })();
+  const fp = (/device key made, ([0-9a-f]{20})/.exec(fs.readFileSync(path.join(dir, 'app.log'), 'utf8')) || [])[1] || '';
+  const file = '/var/lib/hive-word/hive/pins.json';
+  const cmd = process.platform === 'win32' ? ['wsl.exe', ['-d', 'Hive', '-u', 'root', '--', 'cat', file]]
+    : process.platform === 'darwin' ? [path.join(require('os').homedir(), '.hive/lima-dist/bin/limactl'), ['shell', '--workdir', '/', 'hive', 'sudo', 'cat', file]]
+      : ['sudo', ['cat', file]];
+  let pins = null;
+  try { pins = JSON.parse(execFileSync(cmd[0], cmd[1], { encoding: 'utf8', timeout: 60000 }).replace(/\0/g, '')); } catch (e) { throw new Error(`install pins app key: root's ${file} unreadable: ${e.message}`); }
+  const k = pins.keys && pins.keys[fp];
+  if (!/^[0-9a-f]{32}$/.test(hive) || pins.hive !== hive) throw new Error(`install pins app key: the app kept Hive id "${hive}", root's pins say "${pins.hive}"`);
+  if (!fp || !k || k.revoked || k.device !== 'app' || require('crypto').createHash('sha256').update(Buffer.from(k.key, 'base64url')).digest('hex').slice(0, 20) !== fp)
+    throw new Error(`install pins app key: the app's key ${fp || '(none in its log)'} isn't pinned as the app's: ${JSON.stringify(pins.keys)}`);
+  console.log(`ok install pins app key ${process.platform}: Hive id ${hive} kept by the app and root alike, the app's key ${fp} pinned by root`);
+}
 const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[0] === at);
 (async () => {
   const env = { ...process.env, HIVE_APP_TEST: '1' };
@@ -56,6 +75,7 @@ const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[
   console.log(`ok real ${process.platform}: the window shows ${await where()} (${await hp.title()})`);
   // The installer's own words, so the run shows which path it took (on Windows: "Getting Ubuntu" means it built its own Linux system).
   console.log('the installer said:\n' + logText.split('\n').map(l => l.trim()).filter(l => l && l.length < 160).slice(-40).join('\n'));
+  await pinsCheck(await app.evaluate(({ app: a }) => a.getPath('userData')));
   await quit(app);
   // Second launch: the Hive is installed now, so the app must go straight to it, never showing the install step.
   const app2 = await _electron.launch({ executablePath: bin, args: process.platform === 'linux' ? ['--no-sandbox'] : [], env });

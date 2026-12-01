@@ -592,5 +592,10 @@ t('signed from the start: the device key signs, and a Hive takes only its own fr
   assert.strictEqual(installCommand('win32', {}, false, dev.key).env.HIVE_APP_KEY, dev.key);
   assert.strictEqual(installCommand('linux', {}, false, dev.pkcs8).env.HIVE_APP_KEY, undefined);
   assert.strictEqual(installCommand('linux', {}, false).env.HIVE_APP_KEY, undefined);
+  // The same two vectors core's test_signed.py verifies with signed.py v2: if lib.js's signed bytes move, this fails first.
+  const VEC = { key: 'BFny6ylgqp9JfxfEHJISa3kbWBaocW4slNb6nxMuJLwrR4gWIB0dUrakyOzhtfFJAiQJR15mqcqokWr0Wn81G4E', hive: '0123456789abcdef0123456789abcdef',
+    a: { text: 'Ship the first build.', thread: '', reply_to: '', sig: { v: 2, key: 'BFny6ylgqp9JfxfEHJISa3kbWBaocW4slNb6nxMuJLwrR4gWIB0dUrakyOzhtfFJAiQJR15mqcqokWr0Wn81G4E', at: '2026-11-28T20:00:00.000Z', nonce: 'Qm9vdHN0cmFwTm9uY2UwMQ', hive: '0123456789abcdef0123456789abcdef', thread: '', reply_to: '', n: 21, s: 'OENTrvHhZDr_SCPMwiFTPkw-9v6gsZBJ840rJ0HBl3o44dEQE1__8Ca16ip7LRTRT1Z6FX755JAadhfgV0VBXg' } },
+    b: { text: 'line one\nok \u{1F44D} \u00e9', thread: 't1', reply_to: '', sig: { v: 2, key: 'BFny6ylgqp9JfxfEHJISa3kbWBaocW4slNb6nxMuJLwrR4gWIB0dUrakyOzhtfFJAiQJR15mqcqokWr0Wn81G4E', at: '2026-11-28T20:00:01.000Z', nonce: 'U2Vjb25kTm9uY2UtXzAy', hive: '0123456789abcdef0123456789abcdef', thread: 't1', reply_to: '', n: 19, s: 'BHH0iZeJO_rIQyD9hBSvVVsINcf_jbTOPnsNFXLD8ASkR2H7BRmN9F4TMtUsVGqz_UousHeOigcE3nd5x-ns5w' } } };
+  for (const k of ['a', 'b']) assert.deepStrictEqual(checkPost(VEC[k], { hive: VEC.hive, pinned: [VEC.key], seen: new Set(), now: Date.parse(VEC[k].sig.at) }), { ok: true, fp: keyFingerprint(VEC.key) }, 'core\'s vector ' + k);
   console.log('ok signed post');
 });
