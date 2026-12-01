@@ -781,7 +781,7 @@ function showAside(W, state) {
   if (!alive(W)) return;
   W.aside = true; W.asideState = state;
   display(W);
-  render(W, state, state === 'hives' ? { list: asideList(W), noLocal: !hasLocal() } : {});
+  render(W, state, state === 'hives' ? { list: asideList(W), noLocal: !hasLocal(), ...(loginCan() ? { login: loginOn() } : {}) } : {});
   menu();
 }
 
@@ -1272,6 +1272,7 @@ let shownTotal = -1;
 function inboxShow() {
   for (const W of all()) rail(W);
   const n = hives().reduce((a, h) => a + countOf(h), 0);
+  trayShow();
   if (n === shownTotal) return;
   shownTotal = n;
   if (process.env.HIVE_APP_TEST === '1') globalThis.badge = n;
@@ -1291,6 +1292,97 @@ function overlayDot() {
     if (d <= 7.5) { b[i] = 0x2b; b[i + 1] = 0x2b; b[i + 2] = 0xd9; b[i + 3] = 255; }   // BGRA: a red dot
   }
   return (dot = nativeImage.createFromBitmap(b, { width: z, height: z }));
+}
+
+// App layer, step 2 (goals.md): the tray icon (the Mac's menu bar) lists each Hive with its count. While it can be seen,
+// closing the last window leaves the app running there, so notices keep coming; Quit is in its menu.
+let tray = null, trayWas = '';
+const testing = () => process.env.HIVE_APP_TEST === '1';
+// Linux shows a tray icon only where something hosts them (stock GNOME has nothing that does): the D-Bus name says so.
+function trayHosted() {
+  if (testing() && process.env.HIVE_APP_TRAY) return Promise.resolve(process.env.HIVE_APP_TRAY === '1');
+  if (process.platform !== 'linux') return Promise.resolve(true);
+  const ask = (file, args, yes) => new Promise(done => require('child_process').execFile(file, args, { timeout: 3000 }, (e, out) => done(e ? null : yes.test(out))));
+  const name = 'org.kde.StatusNotifierWatcher';
+  return ask('gdbus', ['call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.NameHasOwner', name], /true/)
+    .then(a => a !== null ? a : ask('dbus-send', ['--session', '--print-reply', '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.NameHasOwner', 'string:' + name], /boolean true/))
+    .then(a => a === true);
+}
+function trayStart() {
+  if (testing() && process.env.HIVE_APP_TRAY === '0') return;
+  try {
+    const { Tray, nativeImage } = require('electron');
+    const z = process.platform === 'darwin' ? 18 : process.platform === 'win32' ? 16 : 22;
+    const full = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
+    const img = full.resize({ width: z, height: z, quality: 'best' });
+    img.addRepresentation({ scaleFactor: 2, width: z * 2, height: z * 2, buffer: full.resize({ width: z * 2, height: z * 2, quality: 'best' }).toPNG() });
+    tray = new Tray(img);
+    if (process.platform !== 'darwin') tray.on('click', () => showApp());   // the Mac's click opens the menu
+    trayShow();
+  } catch (e) { tray = null; log('no tray: ' + e.message); }
+}
+function trayShow() {
+  if (!tray || tray.isDestroyed()) return;
+  const list = hives().map(h => ({ h, n: countOf(h) })), total = list.reduce((a, x) => a + x.n, 0);
+  const said = JSON.stringify(list.map(x => [x.h.id, x.h.name, x.n]));
+  if (said === trayWas) return;
+  trayWas = said;
+  const items = [...list.map(({ h, n }) => ({ id: 'tray-' + h.id, label: lib.trayLabel(h.name, n), click: () => showApp(h) })),
+    { type: 'separator' }, { id: 'tray-open', label: 'Open Hive', click: () => showApp() }, { id: 'tray-quit', label: 'Quit Hive', click: () => app.quit() }];
+  const m = Menu.buildFromTemplate(items), tip = total ? `Hive: ${lib.countText(total)} unread` : 'Hive';
+  tray.setContextMenu(m); tray.setToolTip(tip);
+  if (process.platform === 'darwin') tray.setTitle(lib.countText(total));
+  if (testing()) globalThis.tray = { menu: m, tip, items: items.filter(i => i.id).map(i => [i.id, i.label]) };
+}
+// A window on screen again, from the tray: the one closed last if none is open; on Hive h if one was picked.
+function showApp(h) {
+  if (!started) return;
+  let W = front();
+  if (!W) {
+    if (h) W = create(h);
+    else { for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : home(), s.rect); W = front(); }
+  } else if (h) choose(W, h);
+  if (!W) return;
+  if (W.bw.isMinimized()) W.bw.restore();
+  W.bw.show(); W.bw.focus();
+  if (process.platform === 'darwin') app.focus({ steal: true });
+}
+// The last window has closed. The app stays only where the tray can bring it back; while the first screen is still up, or an
+// installer is running, closing still quits (and stops the installer), as before.
+async function lastClosed() {
+  const stay = !!tray && !child && firstScreen !== 'shown' && await trayHosted();
+  if (all().length) return;
+  if (stay) log('window closed; still running in the tray'); else app.quit();
+}
+
+// Start at login: on from the first start; the switch is on the Hives screen. The system holds the setting (so turning it off
+// there sticks): Mac and Windows login items, Linux ~/.config/autostart. A test or dev run registers nothing with Mac or
+// Windows, which would start it at the person's next login.
+const autostartFile = () => path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart', 'hive-app.desktop');
+const loginCan = () => app.isPackaged || testing();
+const autostartText = () => { try { return fs.readFileSync(autostartFile(), 'utf8'); } catch { return null; } };
+function loginOn() {
+  if (process.platform === 'linux') { const t = autostartText(); return t !== null && !lib.autostartOff(t); }
+  if (testing()) return !!globalThis.loginItem;
+  const s = app.getLoginItemSettings();
+  return !!(process.platform === 'win32' ? s.executableWillLaunchAtLogin ?? s.openAtLogin : s.openAtLogin);
+}
+function setLogin(on) {
+  if (!loginCan()) return;
+  try {
+    if (process.platform === 'linux') {
+      if (on) { fs.mkdirSync(path.dirname(autostartFile()), { recursive: true }); fs.writeFileSync(autostartFile(), lib.autostartEntry(process.env.APPIMAGE || process.execPath)); }
+      else fs.rmSync(autostartFile(), { force: true });
+    }
+    if (testing()) globalThis.loginItem = !!on;
+    else if (process.platform !== 'linux') app.setLoginItemSettings({ openAtLogin: !!on });
+  } catch (e) { log('start at login: ' + e.message); }
+}
+function loginStart() {
+  if (!loginCan()) return;
+  if (!store.extra.autostartSet) { setLogin(true); store.extra.autostartSet = true; saveHives(); return; }
+  // A moved AppImage: the Linux file follows it. Anything the person turned off stays off.
+  if (process.platform === 'linux' && loginOn()) setLogin(true);
 }
 
 // Every session is set up before anything loads in it (DESIGN-many-hives.md R1). sessionFor(hive) gives that Hive its own
@@ -1690,6 +1782,11 @@ ipcMain.on('retry-hive', e => { const W = fromSetup(e); if (W) choose(W, W.chose
 ipcMain.on('sign-in', e => { const W = fromSetup(e); if (W && W.chosen.kind === 'remote' && W.chosen.signin) signIn(W.chosen); });
 ipcMain.on('cancel-sign-in', e => { const W = fromSetup(e); if (W && W.chosen.kind === 'remote') stopSignIn(W.chosen); });
 // Set up a Hive on this computer after all (the Hives screen): the local Hive is back in the list and this window shows its setup.
+ipcMain.on('set-login', (e, on) => {
+  const W = fromSetup(e); if (!W) return;
+  setLogin(!!on); log('start at login ' + (loginOn() ? 'on' : 'off'));
+  sendTo(W, 'login', loginOn());
+});
 ipcMain.on('setup-local', e => {
   const W = fromSetup(e); if (!W) return;
   delete store.extra.noLocal; saveHives();
@@ -1721,10 +1818,7 @@ else {
   app.on('second-instance', (_e, argv) => {
     const link = linkArg(argv);
     if (link) return void openLink(link);
-    const W = front();
-    if (!W) return void create(home());
-    if (W.bw.isMinimized()) W.bw.restore();
-    W.bw.focus();
+    showApp();
   });
   app.whenReady().then(() => {
     loadHives(); loadIcons(); sessionFor(local);
@@ -1732,12 +1826,13 @@ else {
     const lastRemote = remotes.find(h => h.id === store.extra.last);
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
+    trayStart(); loginStart();
     open(); checkNewer(); inboxSoon(true);
     if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
-    app.on('activate', () => { if (!all().length) create(home()); });
+    app.on('activate', () => { if (!all().length) showApp(); });
   });
-  // Closing the last window closes the app. The Hive itself keeps running in the background, as it does without the app.
-  app.on('window-all-closed', () => app.quit());
+  // Closing the last window leaves the app in the tray (lastClosed). The Hive itself runs in the background either way.
+  app.on('window-all-closed', () => { lastClosed(); });
   app.on('before-quit', e => {
     // Closed with the first screen still up: said too, and the quit waits for it (3 s at most).
     firstEnded('closed');

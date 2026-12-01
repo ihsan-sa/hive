@@ -53,6 +53,16 @@ t('inbox: a thread address on the Hive itself; the count text', () => {
   assert.strictEqual(lib.threadUrl('nope', 't'), null);
   assert.deepStrictEqual([0, 1, 99, 100].map(lib.countText), ['', '1', '99', '99+']);
 });
+t('tray: a Hive line with its count; start at login on Linux', () => {
+  assert.strictEqual(lib.trayLabel('Work & co', 0), 'Work && co');
+  assert.strictEqual(lib.trayLabel('Work', 120), 'Work (99+ unread)');
+  const e = lib.autostartEntry('/home/a b/Hive $x 50%.AppImage');
+  assert.ok(e.startsWith('[Desktop Entry]\nType=Application\n'));
+  assert.ok(e.includes('\nTryExec=/home/a b/Hive $x 50%.AppImage\n'), e);
+  assert.ok(e.includes('\nExec="/home/a b/Hive \\\\$x 50%%.AppImage"\n'), e);
+  assert.ok(!lib.autostartEntry('/x\nExec=evil').includes('\nExec=evil'), 'a path cannot add a line');
+  assert.ok(!lib.autostartOff(e) && lib.autostartOff(e + 'Hidden=true\n') && lib.autostartOff('X-GNOME-Autostart-enabled=false\n'));
+});
 t('update notice: only a newer x.y.z from the version file', () => {
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.2.0"}'), '0.2.0');
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.1.10"}'), '0.1.10');

@@ -29,6 +29,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   browserHive: () => ipcRenderer.send('browser-hive'),
   hives: () => ipcRenderer.send('hives'),
   setupLocal: () => ipcRenderer.send('setup-local'),
+  setLogin: on => ipcRenderer.send('set-login', !!on),
   connectScreen: () => ipcRenderer.send('connect-screen'),
   back: () => ipcRenderer.send('back'),
   retryHive: () => ipcRenderer.send('retry-hive'),

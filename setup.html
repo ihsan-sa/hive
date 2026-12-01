@@ -52,8 +52,10 @@
   button.link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; font-size: inherit; }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--spin); border-top-color: #f5b800; border-radius: 50%; animation: s 0.9s linear infinite; vertical-align: -2px; margin-right: 8px; }
   ul.hives { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
-  ul.hives li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--bd); border-radius: 10px; background: var(--row); }
-  ul.hives .who { flex: 1; min-width: 0; } ul.hives .who b { display: block; overflow-wrap: anywhere; } ul.hives .who span { font-size: 14px; color: var(--small); overflow-wrap: anywhere; }
+  ul.hives li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--bd); border-radius: 10px; background: var(--row); }
+  ul.hives .who { flex: 1 1 220px; min-width: 0; } ul.hives .who b { display: block; overflow-wrap: anywhere; } ul.hives .who span { font-size: 14px; color: var(--small); overflow-wrap: anywhere; }
+  label.switch { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  label.switch input { flex: none; min-width: 0; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #f5b800; }
   ul.hives button { padding: 6px 14px; }
   ul.hives li.devs { display: block; margin-left: 24px; } ul.hives li.devs p { margin: 0 0 6px; }
   ul.hives .dev { display: flex; align-items: center; gap: 12px; padding: 4px 0; } ul.hives .dev span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -131,6 +133,7 @@ function choice(p) {
 function hivesBody(p) {
   const d = document.createElement('div');
   d.append(hiveList(p.list || []));
+  if ('login' in p) d.append(loginSwitch(p.login));
   if (p.noLocal) return d;
   const h = document.createElement('h2'); h.className = 'group'; h.textContent = 'On this computer';
   const ul = document.createElement('ul'); ul.className = 'hives'; ul.id = 'local-hives'; ul.setAttribute('aria-live', 'polite');
@@ -250,6 +253,12 @@ function hivesBody(p) {
   });
   fill();
   return d;
+}
+function loginSwitch(on) {
+  const l = document.createElement('label'), c = document.createElement('input');
+  l.className = 'switch'; c.type = 'checkbox'; c.id = 'login'; c.checked = !!on; c.onchange = () => hive.setLogin(c.checked);
+  l.append(c, ' Start Hive when you log in');
+  return l;
 }
 function hiveList(list) {
   const ul = document.createElement('ul'); ul.className = 'hives';
@@ -376,6 +385,7 @@ hive.on('newer', v => {
 hive.askNewer();
 hive.on('connect-error', m => { const err = $('err'), go = $('go'); if (!err) return; err.textContent = m; go.disabled = false; go.textContent = 'Connect'; $('address').focus(); });
 hive.on('log', t => { const l = $('log'); l.textContent += t; l.scrollTop = l.scrollHeight; });
+hive.on('login', on => { const c = $('login'); if (c) c.checked = !!on; });
 hive.on('hive-list', list => { const u = document.querySelector('ul.hives:not(#local-hives)'); if (u) u.replaceWith(hiveList(list)); });
 hive.on('job-log', (_u, t) => { const l = $('job-log'); if (l) { l.textContent += t; l.scrollTop = l.scrollHeight; } });
 show('starting', {});

@@ -280,7 +280,7 @@ const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof que
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -933,6 +933,71 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await setup.waitForSelector('#rail.folded #rail-open');
   await new Promise(r => setTimeout(r, 700));   // the windows' places are saved a moment after a move
   await app.close();
+
+  // App layer, step 2: the tray lists each Hive with its count; closing the last window leaves the app there, still telling
+  // of new posts; it brings a window back and has Quit. (HIVE_APP_TRAY 1: this machine shows tray icons; the rest of this
+  // test runs as one that doesn't, where closing the last window quits.)
+  {
+    // This block leaves the list and the windows as the test after it expects them.
+    const keep = ['hives.json', 'window-state.json'].map(f => path.join(userData, f)).map(f => [f, fs.readFileSync(f)]);
+    rinbox.items = []; rinbox.unread = 2;
+    ({ app, page } = await start({ HIVE_APP_TRAY: '1' }));
+    const until = async (fn, what) => { const end = Date.now() + WAIT; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(what + ': ' + JSON.stringify(await app.evaluate(() => globalThis.tray && globalThis.tray.items))); await new Promise(r => setTimeout(r, 200)); } };
+    const label = id => app.evaluate((_e, id) => (globalThis.tray?.items.find(i => i[0] === id) || [])[1], id);
+    const trayClick = id => app.evaluate((_e, id) => globalThis.tray.menu.getMenuItemById(id).click(), id);
+    const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+    const closeAll = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.close()));
+    const rname = JSON.parse(hivesJson()).hives.find(h => h.id === rid).name;
+    await until(async () => (await label('tray-' + rid)) === `${rname} (2 unread)`, 'the tray counts the other Hive');
+    assert.strictEqual(await label('tray-local'), 'This computer', 'no count on a Hive with nothing unread');
+    assert.strictEqual(await app.evaluate(() => globalThis.tray.tip), 'Hive: 2 unread');
+    console.log('ok tray counts');
+    await until(windows, 'a window');
+    await closeAll();
+    await until(async () => (await windows()) === 0, 'every window closes');
+    await new Promise(r => setTimeout(r, 1500));
+    assert.strictEqual(app.process().exitCode, null, 'the app is still running');
+    rinbox.items.unshift({ id: 'nt2', thread: 'th_8', name: 'While closed', at: '2026-12-01T10:00:00Z', read: false, text: 'Still here.' }); rinbox.unread = 3;
+    await until(() => app.evaluate(() => (globalThis.notices || []).some(n => n.id === 'nt2')), 'a notice with no window open');
+    await until(async () => (await label('tray-' + rid)) === `${rname} (3 unread)`, 'the tray count follows');
+    await trayClick('tray-open');
+    await until(async () => (await windows()) === 1, 'Open Hive brings a window back');
+    await closeAll();
+    await until(async () => (await windows()) === 0, 'closed again');
+    await trayClick('tray-' + rid);
+    await until(async () => { const s = await showing(app); return s.length === 1 && s[0].startsWith(rorigin + '/'); }, 'a Hive picked in the tray opens');
+    await closeAll();
+    await until(async () => (await windows()) === 0, 'and closed');
+    const gone = new Promise(r => app.process().once('exit', r));
+    await trayClick('tray-quit').catch(() => { });   // the app can be gone before the answer is
+    await Promise.race([gone, new Promise((_, rej) => setTimeout(() => rej(new Error('Quit in the tray menu did not quit')), 15000))]);
+    console.log('ok close keeps tray');
+
+    // Start at login: on from the first start, off from the Hives screen and still off after a restart, on again. Linux: the
+    // autostart file in this throwaway home. Mac and Windows: what the app would tell the system (a test registers nothing).
+    const state = JSON.parse(hivesJson()); delete state.autostartSet; fs.writeFileSync(path.join(userData, 'hives.json'), JSON.stringify(state));   // as at a first start
+    const file = path.join(home, '.config', 'autostart', 'hive-app.desktop'); fs.rmSync(file, { force: true });
+    const registered = () => process.platform === 'linux' ? Promise.resolve(fs.existsSync(file)) : app.evaluate(() => !!globalThis.loginItem);
+    const hivesScreen = async () => { await menuClick(app, 'hives-manager'); const p = await until(async () => app.windows().find(p => /setup\.html/.test(p.url()) && !p.isClosed()), 'the app\'s page'); await p.waitForSelector('#login'); return p; };
+    ({ app, page } = await start());
+    await until(registered, 'on at the first start');
+    if (process.platform === 'linux') assert.ok(/^Exec="[^\n]+"$/m.test(fs.readFileSync(file, 'utf8')), 'it starts this app');
+    let p = await hivesScreen();
+    assert.ok(await p.isChecked('#login'), 'the switch shows on');
+    await p.screenshot({ path: path.join(shots, '11d-login-switch.png') });
+    await p.click('#login');
+    await until(async () => !(await registered()), 'off');
+    await app.close();
+    ({ app, page } = await start());
+    p = await hivesScreen();
+    assert.ok(!(await p.isChecked('#login')) && !(await registered()), 'still off after a restart');
+    await p.click('#login');
+    await until(registered, 'on again');
+    console.log('ok login item');
+    await app.close();
+    rinbox.items = []; rinbox.unread = 0;
+    for (const [f, was] of keep) fs.writeFileSync(f, was);
+  }
 
   // Next start: back on the Hive it showed last. Then remove it (Hives > Manage, Remove twice): it and its sign-in go.
   ({ app, page } = await start());
