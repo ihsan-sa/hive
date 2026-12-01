@@ -1,0 +1,1 @@
+three.js r170 (MIT, LICENSE): build/three.module.min.js and examples/jsm GLTFLoader, OrbitControls, TransformControls, BufferGeometryUtils, environments/RoomEnvironment, with their 'three' import pointed at ./three.module.min.js. From npm three@0.170.0.

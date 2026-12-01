@@ -66,13 +66,15 @@ def mac_pin(st):
     """On a Mac Hive (~/.hive-host from the installer, or Lima's guest agent for one from before the marker), the highest release it may take, or None for no ceiling.
     While the newest release went out without passing its macOS test, the release train names the last one that passed and
     the site publishes it as /mac-pin: get-mac.sh installs that tag, and this keeps the timer from climbing past it until the pin goes.
-    A 404 or an answer that isn't a tag means no pin; when the site can't be reached the last pin seen still holds."""
+    A 404 or an answer that isn't a tag means no pin; when the site can't be reached or refuses (403, 5xx) the last pin seen still holds.
+    It sends its own User-Agent: the site's edge answers Python's default one with a 403 (2026-11-28, a Mac Hive's first fetch)."""
     try: host = (HOME / ".hive-host").read_text()[:16].strip()
     except OSError: host = "mac" if any(os.path.exists(p) for p in LIMA) else ""  # a Mac Hive from before the marker, told apart as report.py's host_family does
     if host != "mac": return None
     try:
-        with urllib.request.urlopen(SITE.rstrip("/") + "/mac-pin", timeout=15) as r: t = r.read(64).decode("utf-8", "replace").strip()
-    except urllib.error.HTTPError as e: t = st.get("mac_pin", "") if e.code >= 500 else ""
+        req = urllib.request.Request(SITE.rstrip("/") + "/mac-pin", headers={"User-Agent": "hive-update/1"})
+        with urllib.request.urlopen(req, timeout=15) as r: t = r.read(64).decode("utf-8", "replace").strip()
+    except urllib.error.HTTPError as e: t = "" if e.code == 404 else st.get("mac_pin", "")
     except (OSError, ValueError): t = st.get("mac_pin", "")
     t = t if TAG.match(t) else ""
     if t: st["mac_pin"] = t

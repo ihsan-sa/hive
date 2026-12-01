@@ -16,6 +16,7 @@ const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } c
 export const KINDS = [
   ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
+  ["model3d", /\.(step|stp|iges|igs|stl|wrl|glb|gltf)$/i, "3D"],   // turned, zoomed and panned in preview/model3d.js
   ["svg", /\.svg$/i, "SVG"],
   ["video", /\.(mp4|webm|mov|m4v)$/i, "VIDEO"],
   ["audio", /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba)$/i, "AUDIO"],
@@ -70,8 +71,12 @@ const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB
 const WMIN = 340, KEY = "pv.w", MODE = new Map();   // MODE: file key -> "src" (the source), or for a note "text" or "edit"; none is the usual view
 const maxW = () => Math.max(WMIN, innerWidth - 320);
 const clampW = w => Math.max(WMIN, Math.min(maxW(), Math.round(w)));
-function setW(w, save) { w = clampW(w); document.documentElement.style.setProperty("--pv-w", w + "px"); if (save) try { localStorage.setItem(KEY, String(w)); } catch (e) {} return w; }
-function fitW() { let w = 0; try { w = +localStorage.getItem(KEY); } catch (e) {} setW(w || Math.max(560, innerWidth * 0.45), false); }
+// A side chat opens narrower than a file and keeps a width of its own once you drag it.
+const chatOn = () => !P.list && !!(P.items[P.i] && P.items[P.i].chat);
+const wKey = () => (chatOn() ? KEY + "c" : KEY);
+const wDefault = () => (chatOn() ? Math.min(440, Math.max(WMIN, innerWidth * 0.3)) : Math.max(560, innerWidth * 0.45));
+function setW(w, save) { w = clampW(w); document.documentElement.style.setProperty("--pv-w", w + "px"); if (save) try { localStorage.setItem(wKey(), String(w)); } catch (e) {} return w; }
+function fitW() { let w = 0; try { w = +localStorage.getItem(wKey()); } catch (e) {} setW(w || wDefault(), false); }
 const P = { root: null, head: null, body: null, grip: null, items: [], i: 0, back: null, seq: 0, ctl: null, list: false, auto: false };
 
 export const previewOpen = () => !!P.root;
@@ -86,7 +91,7 @@ function grip() {
   const up = e => { g.classList.remove("on"); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); document.body.removeAttribute("data-pv-drag");
     if (e.type === "pointerup" && Math.abs(e.clientX - x0) < 4) { const w = cur(); setW(w >= maxW() - 4 ? WMIN : w + 160, true); } else setW(cur(), true); };
   g.onpointerdown = e => { e.preventDefault(); x0 = e.clientX; g.classList.add("on"); document.body.setAttribute("data-pv-drag", ""); addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up); };
-  g.ondblclick = () => { try { localStorage.removeItem(KEY); } catch (e) {} setW(Math.max(560, innerWidth * 0.45), false); };
+  g.ondblclick = () => { try { localStorage.removeItem(wKey()); } catch (e) {} setW(wDefault(), false); };
   g.onkeydown = e => { const d = e.key === "ArrowLeft" ? 32 : e.key === "ArrowRight" ? -32 : 0; if (d) { e.preventDefault(); setW(cur() + d, true); } };
   return g;
 }
@@ -110,7 +115,8 @@ export function openPreview(items, i = 0) {
   const was = P.root && !P.list && P.items[P.i];
   if (was && was.onclose && items[i] && keyOf(was) !== keyOf(items[i])) was.onclose();   // another item takes the panel: the one it had is closed
   if (items[i] && items[i].back) P.back = items[i].back;   // the control that opened it, even when the panel was already open for another item
-  P.items = items; P.list = false;
+  P.items = items; P.list = false; P.i = Math.max(0, Math.min(i, items.length - 1));
+  fitW();   // a side chat and a file each open at their own width
   show(i, true);
   P.root.focus({ preventScroll: true });
 }
@@ -120,7 +126,7 @@ export function openFiles(auto) {
   if (!leaveOk()) return;
   if (auto !== true) { try { localStorage.removeItem(AUTO); } catch (e) {} }   // opened by hand: it opens by itself again
   shell();
-  P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark();
+  P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
   P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
   P.auto = auto === true; placeFiles();
   mark();
@@ -211,7 +217,7 @@ export function closePreview() {
 // The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
 const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
   json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", touchstone: "Network data",
-  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design" };
+  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = MODE.get(k) === "src";
@@ -279,7 +285,7 @@ function saveAs(it, r) {
   const item = (label, f) => h("button", { type: "button", class: "pv-mi", role: "button", onclick: go(f) }, label);
   return h("details", { class: "pv-save" },
     h("summary", { class: "btn", "data-size": "s", "data-kind": "quiet", title: "Save this document" }, icon("download"), h("span", null, "Save as")),
-    h("div", { class: "pv-menu pv-sv", role: "group" },
+    h("div", { class: "pv-menu pv-sv", role: "group", "data-keep": "data-flip" },
       item("PDF", m => m.savePdf(it.name, doc())), item("Word (.doc)", m => m.saveWord(it.name, doc())), item("Markdown (.md)", () => import("../preview/docexport.js").then(m => m.saveMarkdown(it.name, textNow(r))))));
 }
 
@@ -398,7 +404,7 @@ async function show(k, sure) {
 // Text a file shows in the panel can be marked up, the notes sent to this conversation (preview/markup.js), and a web page in its
 // frame can be boxed (markup.js asks the page what is under the box). Media and PDFs use a viewport overlay; a
 // library document has its own viewer (showDoc).
-const NOMARK = new Set(["kicad"]);   // the KiCad viewer has its own boxes and Ask
+const NOMARK = new Set(["kicad", "model3d"]);   // model3d: a drag turns the model, so no boxes over it   // the KiCad viewer has its own boxes and Ask
 function marks(it, r) {
   const th = hashThread(), k = keyOf(it);
   if (P.mk && P.mk.k === k && P.mk.th === th) return;
@@ -446,6 +452,7 @@ export function openDoc(id, name, thread = hashThread()) { if (thread) openPrevi
 addEventListener("keydown", e => {
   if (e.key !== "Escape" || !P.root || document.querySelector("dialog[open]") || document.querySelector("aside.panel") || document.querySelector(".rc-fig[data-full]")) return;   // a full-screen figure is on top: its own Escape handler closes it first
   if (document.fullscreenElement) return;
+  if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
   if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first

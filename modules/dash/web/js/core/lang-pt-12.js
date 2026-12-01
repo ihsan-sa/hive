@@ -369,6 +369,7 @@ const SELF = {
   "Auto follows this device's light or dark setting.": "Automático segue a configuração de claro ou escuro deste dispositivo.",
   "Boards": "Placas",
   "Classic look": "Visual clássico",
+  "New look": "Visual novo",
   "Standard": "Padrão",
   "Compact": "Compacto",
   "Mono": "Mono",

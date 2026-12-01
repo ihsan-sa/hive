@@ -18,7 +18,7 @@ import { signInWords } from "../ui/shell.js";
 import { armInterrupt } from "../ui/composer.js";
 import { helperKids, helperChip, looseGroup, orphanGroup, ownerEnded, showHelpers, showSwitch } from "../ui/helpers.js";
 import { lookA } from "../ui/looka.js";
-import { hivePage, closeCard, leaveHive } from "./hive-a.js";
+import { hivePage, closeCard, leaveHive, leaveEmbed, embDeck, hiveTitle } from "./hive-a.js";
 
 const V = {};
 
@@ -99,9 +99,9 @@ function agentRows(run, states, t, waits, hp, update) {   // hp: helpers() below
 function needsYou(run, states, waiting, L) {
   const rows = [];
   for (const a of run) if (states.get(a.name).key === "stuck") rows.push({ sev: 0, tone: "bad", head: a.name, text: states.get(a.name).text, href: agentHref(a.name), act: "Open" });
-  for (const l of (S.usage && S.usage.logins) || []) if (l.paused) rows.push({ sev: 1, tone: "warn", head: (l.name || "A login") + " is paused", text: "new agents won't start on it", href: href("usage"), act: "Open Usage" });
+  for (const l of (S.usage && S.usage.logins) || []) if (l.paused) rows.push({ sev: 1, tone: "warn", head: (l.name || "A login") + " is paused", text: "new agents won't start on it", href: lookA() ? href("now", "usage") : href("usage"), act: "Open Usage" });
   const lim = limitStop();   // one answer for every usage-limit message (core/model.js)
-  if (lim && lim.until) rows.push({ sev: 1, tone: "warn", head: "Starts held for the usage limit", text: "until " + clock(lim.until), href: href("usage"), act: "Open Usage" });
+  if (lim && lim.until) rows.push({ sev: 1, tone: "warn", head: "Starts held for the usage limit", text: "until " + clock(lim.until), href: lookA() ? href("now", "usage") : href("usage"), act: "Open Usage" });
   for (const a of run) { const j = a.jobs || {}; if (j.queued && !j.running && j.waited > 3600) rows.push({ sev: 2, tone: "warn", head: a.name, text: `waiting ${dur(j.waited * 1e3)} for a job slot`, href: agentHref(a.name), act: "Open" }); }
   if (waiting.length) rows.push({ sev: 3, tone: "quiet", head: plural(waiting.length, "post") + " waiting", text: "for an agent to start: " + waiting.slice(0, 4).map(p => p.name).join(", ") + (waiting.length > 4 ? "…" : ""), href: href("comms"), act: "Chat" });
   rows.sort((a, b) => a.sev - b.sev);
@@ -207,7 +207,7 @@ function todayCard(t) {
   return section({ title: "Today", note: "last 24 hours" }, h("div", { class: "card now-today" }, stats([
     { label: "Finished", value: String(done), note: hn ? [plural(adone, "agent"), " ", split(["and ", h("b", null, String(hn)), hn === 1 ? " helper" : " helpers"]), " ended cleanly"] : plural(done, "run") + " ended cleanly" },
     { label: "Hours of work", value: fix((ms / HOUR), 1) + "h", note: hms ? ["agent time, all agents", h("br"), split([h("b", null, fix(hms / HOUR, 1) + "h"), " of it helpers"])] : "agent time, all agents" },
-    { label: "Week left", value: read ? h("a", { href: href("usage") }, left) : left, note: read ? (hd && (hn || hms) ? "of your weekly use, helpers included" : "of your weekly use") : "not read yet" },
+    { label: "Week left", value: read ? h("a", { href: lookA() ? href("now", "usage") : href("usage") }, left) : left, note: read ? (hd && (hn || hms) ? "of your weekly use, helpers included" : "of your weekly use") : "not read yet" },
   ])));
 }
 
@@ -218,8 +218,11 @@ export default {
   id: "now", label: () => (newHive() ? "Hive" : S.app.app ? "Agents" : "Now"), about: "what each agent is doing", tab: true,
   escape() { if (!document.querySelector("dialog[open]")) closeCard(); },   // Escape on the Stop window shuts that window only
   leave() { leaveHive(); },
+  get deck() { return newHive() ? embDeck() : undefined; },   // the Agents tab's Lineage and Timeline keep their deck controls
+  title(arg) { return newHive() ? hiveTitle(arg) : null; },
   render(ctx) {
     if (newHive()) return hivePage(ctx);
+    leaveEmbed();
     const L = S.live, t = now();
     if (!L) return h("div", { class: "page" }, pageNav(), waiting(S.failed, "Reading the board…", "the board"));
 

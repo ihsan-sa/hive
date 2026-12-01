@@ -371,6 +371,7 @@ const SELF = {
   "Auto follows this device's light or dark setting.": "Automatisch folgt der Hell- oder Dunkel-Einstellung dieses Geräts.",
   "Boards": "Platinen",
   "Classic look": "Klassisches Aussehen",
+  "New look": "Neues Aussehen",
   "Standard": "Standard",
   "Compact": "Kompakt",
   "Mono": "Mono",

@@ -1,24 +1,51 @@
-// Look A's Hive page (dash-rethink frames p05a-p05e, thread 11281131e5a7): Working, History, Usage and Machine, each at #now/<tab>.
+// Look A's Hive page (dash-rethink frames p05a-p05e, thread 11281131e5a7): Working, History, Agents, Usage and Machine, each at #now/<tab>.
+// Agents holds three pages drawn inside it: Lineage (the map), Timeline and All agents, at #now/lineage, #now/timeline and #now/all-agents.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
 import { h } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
-import { threadTitle, agentCard, displayText, labelCodes, plainStep, weekNow, sessionNewer, liveHelpersBy, liveHelpers, costsPending, modelName, sEnd } from "../core/model.js";
-import { now, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
+import { threadTitle, agentCard, displayText, labelCodes, agentLabel, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, fileInfo } from "../core/model.js";
+import { helperFold, helperKey, alsoRunning } from "../ui/helpers.js";
+import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { href, agentHref, threadHref } from "../core/router.js";
-import { railSay } from "../core/foci.js";
+import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
 import { button, waiting, figPending } from "../ui/kit.js";
-import { killButton } from "../actions.js";
+import { killButton, askStopLine } from "../actions.js";
+import { loginRow, leftAnswer, providerRow } from "./usage.js";
 import { hiveStopped } from "../ui/shell.js";
 import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "../ui/worktiers.js";
 import { nowSay, askedLine, onWords, forYouRows } from "./now.js";
-import { agentRows } from "./agents.js";
+import agentsView, { agentRows } from "./agents.js";
+import meshView from "./mesh.js";
+import timelineView from "./timeline.js";
 
-const TABS = [["working", "Working"], ["history", "History"], ["usage", "Usage"], ["machine", "Machine"]];
-export const tabOf = arg => (TABS.some(x => x[0] === arg) ? arg : "working");
-const V = { open: null, span: "day", more: 0, ctx: null };   // open: the agent whose card is up
+const TABS = [["working", "Working"], ["history", "History"], ["agents", "Agents"], ["usage", "Usage"], ["machine", "Machine"]];
+// The Agents tab's own pages: [address, name, the view drawn inside the tab].
+const SUBS = [["lineage", "Lineage", meshView], ["timeline", "Timeline", timelineView], ["all-agents", "All agents", agentsView]];
+export const tabOf = arg => (TABS.some(x => x[0] === arg) ? arg : SUBS.some(x => x[0] === arg) ? "agents" : "working");
+const V = { open: null, span: "day", more: 0, ctx: null, sub: "lineage", emb: null };   // open: the agent whose card is up; sub: the Agents page last open; emb: the view drawn inside it now
 
-export function closeCard() { if (!V.open) return false; V.open = null; V.ctx && V.ctx.update(); return true; }
-export function leaveHive() { V.open = null; V.more = 0; M.n = 25; }
+export function closeCard() { if (V.emb && V.emb.escape && V.emb.escape()) return true; if (!V.open) return false; V.open = null; V.ctx && V.ctx.update(); return true; }
+export const leaveEmbed = () => embed(null, null);   // the classic look draws no Agents tab, so a switch of look leaves its page
+export function leaveHive() { V.open = null; V.more = 0; M.n = 25; embed(null, null); }
+/** Enters the view drawn inside the Agents tab and leaves the one before, as the router does for a page of its own (its live feed, its timers). */
+function embed(view, ctx) {
+  if (V.emb === view) return;
+  clearInterval(V.pt); V.pt = 0;
+  if (V.emb && V.emb.leave) V.emb.leave();
+  V.emb = view;
+  if (view && view.enter) view.enter(ctx);
+  if (view && view.poll) { view.poll.run(ctx); V.pt = setInterval(() => { if (!document.hidden) view.poll.run(ctx); }, view.poll.every); }   // its own reads, as the router runs them for a page of its own
+}
+/** The deck controls of the page drawn inside the Agents tab (deck/control.js asks the open view for them). */
+export const embDeck = () => V.emb && V.emb.deck;
+/** The Agents tab's page name, for the window title. */
+export const hiveTitle = arg => { const t = tabOf(arg); return t === "agents" ? (SUBS.find(x => x[0] === (SUBS.some(x => x[0] === arg) ? arg : V.sub)) || [])[1] : (TABS.find(x => x[0] === t) || [])[1]; };
+function agentsTab(ctx) {
+  const [id, , view] = SUBS.find(x => x[0] === V.sub);
+  embed(view, ctx);
+  return [h("nav", { class: "hv-subs", "aria-label": "Agents", "data-key": "subs" }, SUBS.map(([k, label]) => h("a", { href: href("now", k), "data-key": k, "aria-current": k === id ? "page" : null }, label))),
+    h("div", { class: "hv-embed", "data-sub": id, "data-key": "emb:" + id }, view.render(ctx))];
+}
 
 // One read per address: kept for `every` ms, asked again on the next draw after that (the live poll redraws the page).
 const R = {};
@@ -61,8 +88,8 @@ function pauseRow(ctx) {
   return mayTier ? row(null, button("Pause", () => pauseAll(ctx.update), { cls: "hv-btn hv-pauseb", title: PAUSE_SAYS })) : null;
 }
 
-function agentLi(a, { waits, t }, helpers, ctx) {
-  const d = doingOf(a), asks = waits.has(a.thread), model = modelOf(a), n = (helpers.get(a.name) || []).length;
+function agentLi(a, { waits, t }, helpers, ctx, also) {
+  const d = doingOf(a), asks = waits.has(a.thread), model = modelOf(a), kids = runKids(a, helpers);
   const open = () => { V.open = V.open === a.name ? null : a.name; ctx.update(); };
   const tone = !a.alive ? "gone" : t - (a.last || 0) * 1e3 < 3 * MIN ? "working" : "quiet";
   const task = S.byId[a.post], asked = askedLine(task, a.from);
@@ -71,17 +98,25 @@ function agentLi(a, { waits, t }, helpers, ctx) {
     h("span", { class: "hv-mark", "data-tone": tone, role: "img", "aria-label": tone === "gone" ? "Its process is gone" : tone === "quiet" ? "Quiet" : "Working" }),
     h("div", { class: "hv-main" },
       h("button", { type: "button", class: "hv-title", "aria-expanded": String(V.open === a.name),
-        title: [d.say && d.say.own ? "Its own words" : null, asked && d.say ? asked : null, a.doing ? "Last step: " + a.doing : null].filter(Boolean).join("\n") || null, onclick: open },
+        title: [d.say && d.say.own ? `Its own words, said ${ago(d.say.at)}${d.say.before ? ", before this run" : ""}` : null, asked && d.say ? asked : null, a.doing ? "Last step: " + a.doing : null].filter(Boolean).join("\n") || null, onclick: open },
         d.lead ? h("span", { class: "hv-lead" }, d.lead) : null, ...(d.say ? [].concat(railSay(d.text, 200)) : [d.text])),
       h("div", { class: "hv-sub" }, h("span", { class: "hv-who" }, a.name),
         a.thread ? [" · in ", talk(a.thread)] : null,
         model ? h("span", { class: "meta now-model" }, " · " + model) : null,   // the person asked for the model in the list (11062230cb09)
-        n ? " · " + plural(n, "helper") : null,
+        also && also.length ? " · also on " + also.join(", ") : null,
         asks ? h("span", { class: "hv-asks" }, " · waits on you") : null,
         tone === "gone" ? " · process gone" : null)),
     h("span", { class: "hv-up" }, dur(t - a.since * 1e3)),
     h("span", { class: "hv-acts" }, asks ? button("Answer", null, { cls: "hv-btn hv-primary now-answer", href: threadHref(a.thread) }) : null,
-      a.alive ? h("span", { class: "now-stop" }, stopWord(a.name)) : null));
+      a.alive ? h("span", { class: "now-stop" }, stopWord(a.name)) : null),
+    // its helpers under it, one short line (the person, 11301457268e "have helpers appear here", 113017015603 "this looks very bad"): running ones listed, this run's ended ones a click away
+    kids.length ? h("div", { class: "hv-kids" }, helperFold(a.name, kids, { update: ctx.update })) : null);
+}
+/** This run's helpers: the running ones, and those that ended since the agent started (from the full list, loaded once a minute while Working is open). */
+function runKids(a, live) {
+  const out = new Map((live.get(a.name) || []).map(r => [helperKey(r), r])), from = (a.since || 0) * 1e3;
+  for (const r of helpersOf(a.name)) { const k = helperKey(r); if (!out.has(k) && Date.parse(r.start || 0) >= from) out.set(k, r); }
+  return [...out.values()];
 }
 /** The Stop the frames draw, with the word; the same confirm window as everywhere (actions.js killButton). */
 function stopWord(name) {
@@ -91,10 +126,40 @@ function stopWord(name) {
   return b;
 }
 
+// Agents grouped by the work, not by the chat they were started in (the person, 113015135e2a): each under the project, then the track, it has put
+// itself on (focus track F ID --join), else the track or project of its conversation. One on several tracks shows under the first, "also on" the rest.
+function placeOf(a) {
+  const fs = (S.foci && S.foci.agent_tracks && S.foci.agent_tracks[a.name]) || [];
+  const named = fs.map(k => { const [f, id] = k.split("/"), t = ((focusById(f) || {}).tracks || []).find(x => x.id === id); return t ? { key: k, focus: f, name: t.name || id } : null; }).filter(Boolean);
+  if (!named.length && a.thread) { const t = trackOf(a.thread); if (t) named.push(t); }
+  const f = named.length ? named[0].focus : a.thread ? focusOf(a.thread) : null;
+  return { focus: f && focusById(f) ? f : null, track: named[0] || null, also: named.slice(1).map(x => x.name) };
+}
+function groups(L) {
+  const P = new Map();
+  for (const a of L.rows) {
+    const pl = placeOf(a), pk = pl.focus || "", tk = pl.track ? pl.track.key : "";
+    if (!P.has(pk)) P.set(pk, { focus: pl.focus, tracks: new Map(), asks: 0, n: 0 });
+    const g = P.get(pk); g.n++; g.asks += L.waits.has(a.thread);
+    if (!g.tracks.has(tk)) g.tracks.set(tk, { track: pl.track, rows: [], asks: 0 });
+    const tr = g.tracks.get(tk); tr.rows.push({ a, also: pl.also }); tr.asks += L.waits.has(a.thread);
+  }
+  // projects with an agent waiting on the person first, then the busiest; agents on no project last. Inside one, the same for its tracks
+  // (a big quiet track sat above the one waiting on the person: drive_hive_a); the rows in a track keep runList's order, waiting first.
+  return [...P.values()].sort((x, y) => (!x.focus - !y.focus) || (y.asks > 0) - (x.asks > 0) || y.n - x.n)
+    .map(g => ({ ...g, tracks: [...g.tracks.values()].sort((x, y) => (!x.track - !y.track) || (y.asks > 0) - (x.asks > 0) || y.rows.length - x.rows.length) }));
+}
 function working(ctx) {
+  if (Date.now() - M.helpAt > 60000) { M.helpAt = Date.now(); loadHelpers(false); }
   const L = runList(), helpers = liveHelpersBy();
-  return [pauseRow(ctx), totals(ctx), more(ctx), L.rows.length ? h("ul", { class: "hv-agents", "aria-label": "Running agents" }, L.rows.map(a => agentLi(a, L, helpers, ctx)))
-    : h("p", { class: "hv-none" }, "No agents are working right now.")];
+  if (!L.rows.length) return [pauseRow(ctx), totals(ctx), more(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(liveLoose())];
+  const list = rs => h("ul", { class: "hv-agents" }, rs.map(r => agentLi(r.a, L, helpers, ctx, r.also)));
+  return [pauseRow(ctx), totals(ctx), more(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
+    h("section", { class: "hv-proj", "data-key": "p:" + (g.focus || "") },
+      h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent"))),
+      g.tracks.map(t => t.track
+        ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows))
+        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows)))))), alsoRunning(liveLoose())];
 }
 
 // ---- The totals over the list, and Show more under it (the person, 11300902d88f): every agent's numbers and who started whom ----
@@ -172,46 +237,16 @@ function more(ctx) {
           h("td", null, a.when >= dayStart(t) ? clock(a.when) : dayName(a.when)), h("td", null, byWord(a.from)), h("td", null, a.model),
           h("td", { class: "num" }, int(a.runs)), h("td", { class: "num" }, a.ran ? dur(a.ran) : "–"), h("td", { class: "num" }, pend ? "…" : a.tok ? toks(a.tok) : "–"), h("td", { class: "num" }, cost(a))))))),
       h("div", { class: "hv-row" }, list.length > M.n ? button(`Show ${int(Math.min(25, list.length - M.n))} more`, () => { M.n += 25; ctx.update(); }, { cls: "hv-btn" }) : null,
-        h("a", { class: "hv-more", href: href("agents") }, `All ${int(all.length)} on the Agents page`),
-        nHouse ? h("span", { class: "hv-note" }, `${plural(nHouse, "housekeeping run")} left out here`) : null)),
-    lineage(all, t, ctx));
+        h("a", { class: "hv-more", href: href("now", "all-agents") }, `All ${int(all.length)} in All agents`),
+        nHouse ? h("span", { class: "hv-note" }, `${plural(nHouse, "housekeeping run")} left out here`) : null)));
 }
 const byWord = f => (!f || f === "anon" || SYS.has(f) ? "the Hive" : f === "person" ? "you" : f);
 
-/** Who started whom: the agents started in the span, each under the agent that started it, with its helpers counted. */
-function lineage(all, t, ctx) {
-  const from = M.span === "day" ? dayStart(t) : weekStart(t), xs = all.filter(a => a.when >= from).sort((a, b) => a.when - b.when);
-  const here = new Map(xs.map(a => [a.name, a])), kids = new Map(), roots = new Map();
-  for (const a of xs) {
-    const p = a.from && a.from !== a.name && here.has(a.from) ? a.from : null;
-    if (p) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(a); }
-    else { const k = !a.from || a.from === "anon" || a.from === a.name || SYS.has(a.from) ? "" : a.from; if (!roots.has(k)) roots.set(k, []); roots.get(k).push(a); }
-  }
-  // A loop (a started b, b started a) leaves each under the other and neither at the top: lift one of each loop up to the Hive's group.
-  const placed = new Set(), up = n => { const s = new Set(); while (n && !s.has(n)) { if (placed.has(n)) return null; s.add(n); const a = here.get(n); n = a && a.from !== a.name && here.has(a.from) ? a.from : null; } return n; };
-  for (const a of xs) if (up(a.name)) { const top = here.get(up(a.name)); if (!placed.has(top.name)) { placed.add(top.name); const p = top.from; kids.set(p, (kids.get(p) || []).filter(x => x !== top)); if (!roots.has("")) roots.set("", []); roots.get("").push(top); } }
-  const hel = new Map(); for (const r of (S.helpers && S.helpers.rows) || []) if (r.agent && !(r.start && Date.parse(r.start) < from)) hel.set(r.agent, (hel.get(r.agent) || 0) + 1);
-  const CAP = 300; let drawn = 0;
-  const node = (a, seen) => {
-    if (drawn >= CAP || seen.has(a.name)) return null;
-    drawn++; seen.add(a.name);
-    const k = kids.get(a.name) || [], n = hel.get(a.name) || 0;
-    return h("li", { "data-key": "l:" + a.name, "data-name": a.name },
-      h("div", { class: "hv-lnode" }, h("a", { href: agentHref(a.name) }, a.name), a.status === "running" ? h("span", { class: "hv-dot", role: "img", "aria-label": "running", title: "Running" }) : null,
-        h("span", { class: "hv-lmeta" }, [a.model, a.usd ? money(a.usd) : null, k.length ? "started " + plural(k.length, "agent") : null, n ? plural(n, "helper") : null].filter(Boolean).join(" · "))),
-      k.length ? h("ul", null, k.map(c => node(c, seen))) : null);
-  };
-  const order = [...roots].sort((a, b) => (a[0] === "person" ? -1 : b[0] === "person" ? 1 : !a[0] ? 1 : !b[0] ? -1 : b[1].length - a[1].length));
-  const seen = new Set();
-  const groups = order.map(([k, rows]) => drawn >= CAP ? null : h("li", { class: "hv-lroot", "data-key": "r:" + (k || "hive") },
-    h("div", { class: "hv-lnode" }, h("b", null, k === "person" ? "You" : !k ? "The Hive" : OUTSIDE.has(k) ? k : k + (S.agents.has(k) ? " (started earlier)" : "")), h("span", { class: "hv-lmeta" }, "started " + plural(rows.length, "agent"))),
-    h("ul", null, rows.map(a => node(a, seen)))));
-  return h("section", { class: "hv-sec", "data-key": "lineage" },
-    h("div", { class: "hv-sechead" }, h("h3", null, "Who started whom"), h("span", { class: "hv-grow" }),
-      h("div", { class: "hv-span", role: "group", "aria-label": "Started" }, pick("span", "day", "Today", ctx), pick("span", "week", "This week", ctx))),
-    xs.length ? h("ul", { class: "hv-tree" }, groups) : h("p", { class: "hv-none" }, M.span === "day" ? "No agents started today yet." : "No agents started this week yet."),
-    h("div", { class: "hv-row" }, xs.length > drawn ? h("span", { class: "hv-note" }, `${int(xs.length - drawn)} more on the map`) : null, h("a", { class: "hv-more", href: href("mesh") }, "See it as a map")));
-}
+// The app look names an agent by what it is on ("Project 66's agent"), never by its bare code; the code stays in the hover. Elsewhere the code is the name.
+const BUILT = { keeper: "Hive upkeep", watchdog: "Hive watch", improver: "Self-improvement", starter: "The Hive", rootwarden: "The machine's admin" };
+const appOn = () => !!(S.app && S.app.app);
+const who = n => { if (!appOn() || !n) return n; const l = String(BUILT[n] || agentLabel(String(n)) || n); return l[0].toUpperCase() + l.slice(1); };   // n can come back as a number (a pid-named job)
+const byLink = n => h("a", { class: "hv-by", href: agentHref(n), title: appOn() ? n : null }, who(n));
 
 // ---- The agent card ----
 function card(ctx) {
@@ -253,64 +288,204 @@ function history(ctx) {
       return h("li", { "data-key": p.id || p.t + p.from },
         h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
         h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
-        h("a", { class: "hv-by", href: agentHref(p.from) }, p.from));
+        byLink(p.from));
     })))),
     ends.length > PAGE * (V.more + 1) ? h("div", null, button("Show earlier", () => { V.more++; ctx.update(); }, { cls: "hv-btn" })) : null,
     ends.length ? null : h("p", { class: "hv-none" }, "No finished work yet.")];
 }
 
-// ---- Usage: each Claude login's week ----
-const weekday = t => new Date(t).toLocaleDateString(LOC, { weekday: "long" }) + " " + clock(t);
+const size = gib => (gib >= 1024 ? fix(gib / 1024, 1) + " TB" : Math.round(gib) + " GB");
+// ---- Usage: what's left of the week, each account, and what the work cost ----
+const F = { usage: false, machine: false, history: false, helpAt: 0 };   // each tab's own Show more
+const fold = (key, ctx) => toggle(F[key] ? "Show less" : "Show more", F[key], () => { F[key] = !F[key]; ctx.update(); }, "hv-morebtn");
+/** One account's state word, read from the same figures its bar draws (as on the classic Usage page). */
+function acctWord(r) {
+  const w = r.gauges.find(g => g.label === "Weekly"), f = r.gauges.find(g => g.label === "5-hour");
+  const full = g => g && g.pct != null && g.pct >= (g.stop ?? 100);
+  if (r.state.key === "out") return ["bad", "signed out"];
+  if (r.state.key === "paused") return ["quiet", "paused"];
+  if (full(w)) return ["bad", "at the stop line"];
+  if (full(f)) return ["warn", "5-hour full"];
+  if (r.state.key === "atstop") return ["warn", "at its stop line"];
+  return ["good", "in use"];
+}
+const GAUGE = { Weekly: "Week", "5-hour": "5 hours" };
+function loginLi(U, l, t) {
+  const r = loginRow(U, l, t), [tone, word] = acctWord(r), w = r.gauges.find(g => g.label === "Weekly") || {};
+  const pc = w.pct == null ? null : Math.max(0, Math.min(100, w.pct)), stop = w.stop != null && w.stop < 100 ? w.stop : null;
+  const line = (w.lines || []).filter(Boolean);
+  return h("li", { "data-key": "l:" + l.name, "data-dim": r.dim ? "" : null },
+    h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, l.name || "Claude"), r.tag ? h("span", { class: "hv-plan" }, r.tag) : null,
+      h("span", { class: "hv-uword", "data-tone": tone }, word), h("span", { class: "hv-grow" }),
+      h("span", { class: "hv-reset" }, r.gauges.map(g => `${GAUGE[g.label] || g.label} ${g.value}`).join(" · "))),
+    h("div", { class: "hv-bar", role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pc == null ? null : String(Math.round(pc)),
+      title: pc == null ? null : Math.round(pc) + "% of the week used" + (stop != null ? `, new agents stop at ${stop}%` : "") },
+      h("i", { style: `width:${pc || 0}%` }), stop != null ? h("u", { style: `left:${stop}%` }) : null),
+    line.length || (r.actions || []).some(Boolean) ? h("div", { class: "hv-urow" }, h("span", { class: "hv-note" }, line.flatMap((x, i) => (i ? [" · ", x] : [x]))), h("span", { class: "hv-grow" }), ...(r.actions || []).filter(Boolean)) : null);
+}
+/** This week's spend by model, conversation and agent, from the usage files' hourly figures. */
+function weekSpend(U, from) {
+  const by = { m: {}, th: {}, a: {} }, add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  for (const [k, f] of Object.entries(U.files || {})) {
+    let c = 0; for (const x in f.h || {}) if (+x * 1e3 >= from) c += f.h[x];
+    if (!c) continue;
+    const i = fileInfo(k); add(by.a, i.name, c); if (i.thread) add(by.th, i.thread, c);
+    for (const x in f.mh || {}) if (+x * 1e3 >= from) for (const m in f.mh[x]) add(by.m, modelName(m) || m, f.mh[x][m]);
+  }
+  const top = (o, n) => Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
+  return { m: top(by.m, 8), th: top(by.th, 6), a: top(by.a, 6) };
+}
+const bars = (key, rs, name) => { const top = rs.length ? rs[0][1] : 0; return h("ul", { class: "hv-models hv-spend", "data-key": key }, rs.map(([k, v]) => h("li", { "data-key": key + ":" + k },
+  h("span", { class: "hv-mname" }, name ? name(k) : k), h("span", { class: "hv-mbar", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(1, Math.round(100 * v / top))}%` })), h("span", { class: "num" }, money(v))))); };
 function usage(ctx) {
-  if (!S.usage) return waiting(false, "Reading…", "usage");
-  const logins = S.usage.logins || [], t = now();
-  return [logins.length ? h("ul", { class: "hv-logins", "aria-label": "Weekly use by login" }, logins.map(l => {
-    const used = weekNow(l, t), w = l.limits && l.limits.seven_day;
-    const reset = w && sessionNewer(l) && w.r * 1e3 > t ? w.r * 1e3 : l.resets && l.resets.weekly && l.resets.weekly * 1e3 > t ? l.resets.weekly * 1e3 : null;
-    const pc = used == null ? null : Math.round(Math.min(100, Math.max(0, used)));
-    return h("li", { "data-key": "l:" + l.name },
-      h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, l.name || "Claude"), h("span", { class: "hv-plan" }, [l.plan, l.paused ? "paused" : null].filter(Boolean).join(" · ")),
-        h("span", { class: "hv-grow" }), h("span", { class: "hv-reset" }, used == null ? "Not read yet" : reset ? "Resets " + weekday(reset) : "")),
-      h("div", { class: "hv-bar", role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pc == null ? null : String(pc),
-        title: pc == null ? null : pc + "% of the week used" }, h("i", { style: `width:${pc || 0}%` })));
-  })) : h("p", { class: "hv-none" }, "No logins to show."),
-    h("div", null, h("a", { class: "hv-more", href: href("usage") }, "All usage"))];
+  const U = S.usage;
+  if (!U) return waiting(false, "Reading…", "usage");
+  const t = now(), A = leftAnswer(U, t), logins = U.logins || [], day = dayStart(t), wk = weekStart(t);
+  const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
+  const out = [
+    h("p", { class: "hv-answer", "data-key": "u:lead", "data-tone": A.tone || null }, A.lead),
+    A.figures.length ? h("div", { class: "hv-figs", "data-key": "u:figs" }, A.figures.slice(0, 4).map((f, i) => fig("u" + i, f.label, f.value, f.note))) : null,
+    h("section", { class: "hv-sec", "data-key": "u:logins" }, h("h3", null, logins.length > 1 ? "Accounts" : "Account"),
+      logins.length ? h("ul", { class: "hv-logins", "aria-label": "Each account's week" }, logins.map(l => loginLi(U, l, t))) : h("p", { class: "hv-none" }, "No Claude account yet. Sign in under Settings.")),
+    h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, h("p", { class: "hv-note" }, `Work done: ${money(spendSince(day))} today, ${money(spendSince(wk))} this week, at API list prices. The plans cost the same whatever this says.`), fold("usage", ctx))];
+  if (F.usage) {
+    const W = weekSpend(U, wk);
+    out.push(h("div", { class: "hv-more-body", "data-key": "u:more" },
+      W.m.length ? h("section", { class: "hv-sec", "data-key": "u:models" }, h("h3", null, "Cost by model this week"), bars("um", W.m)) : null,
+      W.th.length ? h("section", { class: "hv-sec", "data-key": "u:th" }, h("h3", null, "Costliest conversations this week"), bars("ut", W.th, th => talk(th))) : null,
+      W.a.length ? h("section", { class: "hv-sec", "data-key": "u:a" }, h("h3", null, "Costliest agents this week"), bars("ua", W.a, n => h("a", { href: agentHref(n) }, n))) : null,
+      provs.length ? h("section", { class: "hv-sec", "data-key": "u:prov" }, h("h3", null, "Other providers"), h("ul", { class: "hv-logins" }, provs.map(p => h("li", { "data-key": "p:" + p.name },
+        h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, p.name), p.tag ? h("span", { class: "hv-plan" }, p.tag) : null, h("span", { class: "hv-grow" }),
+          h("span", { class: "hv-reset" }, p.message || (p.gauges || []).map(g => `${g.label} ${g.value}${g.unit ? " " + g.unit : ""}`).join(" · "))),
+        (p.actions || []).length ? h("div", { class: "hv-urow" }, h("span", { class: "hv-grow" }), ...p.actions) : null)))) : null,
+      can("config") ? h("div", { class: "hv-row", "data-key": "u:stop" }, h("span", { class: "hv-note" }, `New agents stop at ${U.stop_pct ?? 100}% of an account's week unless it has its own line.`), button("Change", () => askStopLine(U), { cls: "hv-btn" })) : null));
+  }
+  return out;
 }
 
-// ---- Machine ----
-const size = gib => (gib >= 1024 ? fix(gib / 1024, 1) + " TB" : Math.round(gib) + " GB");
+// ---- Machine: how busy the computer is, the big jobs, and what root was asked ----
+const sizeMb = mb => (mb >= 1024 ? fix(mb / 1024, mb >= 10240 ? 0 : 1) + " GB" : Math.round(mb) + " MB");
+function machineSay(T) {
+  const M = T.mem || {}, b = T.busy || {}, cpu = Math.max(0, Math.round(100 - (b.idle || 0) - (b.iowait || 0)));
+  if (!M.MemTotal) return null;
+  const tight = M.MemAvailable < 2000 || b.iowait >= 30 || T.load >= T.cpus * 1.5, free = sizeMb(M.MemAvailable);
+  return { cpu, tone: tight ? "warn" : null, text: tight ? `The computer is busy: ${cpu}% CPU, ${free} of memory free. Agents may be slow.` : `The computer has room: ${cpu}% CPU in use, ${free} of memory free.` };
+}
+/** A job's command, short: no timeout or memory wrapper, file names without their folders. */
+const shortCmd = c => { if (!c) return ""; let w = String(c).trim().split(/\s+/);
+  // drop the wrappers (heavy/timeout/env…), their flags and VAR=value pairs, so the row starts with the program that actually runs
+  for (let i = 0; i < 8 && w.length > 1; i++) {
+    if (/^(timeout|heavy|nice|ionice|setsid|nohup|env)$/.test(w[0])) w.shift();
+    else if (/^(-\S*|\d+[smh]?)$/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w.shift();
+    else break; }
+  if (w.join(" ").length < 4) w = String(c).trim().split(/\s+/);   // stripping left almost nothing: show it whole rather than a bare letter
+  const s = w.map(x => (x.includes("/") ? x.split("/").filter(Boolean).pop() || x : x)).join(" "); return s.length > 90 ? s.slice(0, 89) + "…" : s; };
+const OUTCOME = { reply: "Replied", no_reply: "No reply", empty_reply: "Empty reply", reply_refused: "Reply refused", reply_withheld_size: "Reply withheld (size)",
+  reply_withheld_credential_shape: "Reply withheld (looked like a credential)", did_not_start: "Did not start" };
+const OUT_TONE = { reply: "good", did_not_start: "bad" };
+const whenAt = ms => (dayKey(ms) === dayKey(now()) ? clock(ms) : dayName(ms));
 function machine(ctx) {
   if (!can("read")) return h("p", { class: "hv-none" }, "This sign-in can't see the machine.");
   const jobs = read("/api/jobs", 10000, ctx), root = read("/api/rootwarden", 15000, ctx);
   if (!jobs.data && !root.data) return waiting(jobs.failed && root.failed, "Reading…", "the machine");
-  const machine = (jobs.data && jobs.data.machine) || {}, mem = machine.mem, disks = machine.disks || [];
+  const J = jobs.data || {}, T = J.machine || {}, mem = T.mem, disks = T.disks || [], say = machineSay(T), ts = now() / 1e3;
   const rows = [];
+  if (say) rows.push(["CPU", `${say.cpu}% in use` + (T.cpus ? ` of ${T.cpus} cores` : "")]);
   if (mem && mem.MemTotal) rows.push(["Memory", `${size((mem.MemTotal - mem.MemAvailable) / 1024)} of ${size(mem.MemTotal / 1024)} in use`]);
-  for (const d of disks) rows.push([disks.length > 1 && d.name !== "home" ? "Disk " + d.name : "Disk", `${size(d.used)} of ${size(d.total)} in use`]);
+  // A disk named by a path (a scratch mount) reads as "Temporary files" in the app, as classic does (jobs.js).
+  const diskName = d => (disks.length < 2 || d.name === "home" ? "Disk" : S.app.app && /^[/~]/.test(d.name) ? "Temporary files" : "Disk " + d.name);
+  for (const d of disks) rows.push([diskName(d), `${size(d.used)} of ${size(d.total)} in use`]);
+  for (const g of T.gpus || []) rows.push([(T.gpus.length > 1 ? "GPU " : "GPU"), `${g.util}% busy, ${sizeMb(g.mem)} of ${sizeMb(g.total)} memory` + (T.gpus.length > 1 && g.name ? ` (${g.name})` : "")]);
+  const run = J.running || [], queued = J.queued || [];
+  // one line a job: a live dot (green, breathing = running; hollow = waiting its turn), who, what, how long
+  const jobLi = (r, wait) => h("li", { "data-key": "j:" + r.agent + r.since + (r.lane || ""), "data-mark": wait ? "waiting" : "running" },
+    h("span", { class: "hv-umark", role: "img", "aria-label": wait ? "Waiting" : "Running" }),
+    byLink(r.agent), h("span", { class: "hv-cmd", title: r.cmd || null }, shortCmd(r.cmd) || "a job"),
+    h("span", { class: "hv-up", title: (wait ? "waiting for " : "running for ") + dur((ts - r.since) * 1e3) }, ts - r.since < 60 ? "<1m" : dur((ts - r.since) * 1e3)));
+  const jobGroup = (key, label, xs, wait) => xs.length ? [h("li", { class: "hv-jgh", "data-key": key, "aria-hidden": "true" }, h("span", null, label), h("span", { class: "hv-jn" }, String(xs.length))),
+    xs.map(r => jobLi(r, wait))] : null;
+  const R = (root.data && root.data.status) || {}, live = R.running || [], done = (R.jobs || []).slice().sort((a, b) => Date.parse(b.end || b.start || "") - Date.parse(a.end || a.start || ""));
+  const reqLi = (j, running) => { const at = Date.parse(j.start || ""), o = OUTCOME[j.outcome] || (j.outcome ? String(j.outcome).replace(/_/g, " ") : "Finished");
+    return h("li", { "data-key": "r:" + (j.job || j.start) },
+      h("time", null, Number.isFinite(at) ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": running ? null : OUT_TONE[j.outcome] || "warn" }, running ? "Working on it" : o),
+      h("span", { class: "hv-line" }, j.thread ? talk(j.thread) : "No conversation")); };
   const units = (root.data && root.data.units) || [];
   const since = s => { const m = /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC/.exec(s || ""); return m ? Date.parse(`${m[1]}T${m[2]}Z`) : null; };
   const mark = u => (u.state === "failed" || (u.result && u.result !== "success") ? "failed" : u.sub === "running" ? "running" : "idle");
-  return [rows.length ? h("dl", { class: "hv-facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : h("p", { class: "hv-none" }, jobs.failed ? "Couldn't read the machine. It keeps trying." : "Reading…"),
-    units.length ? h("section", { class: "hv-root" }, h("h3", null, "Root jobs"), h("ul", null, units.map(u => {
-      const m = mark(u), at = since(u.since);
-      return h("li", { "data-key": u.name, "data-mark": m },
-        h("span", { class: "hv-umark", role: "img", "aria-label": m === "failed" ? "Failed" : m === "running" ? "Running" : "Idle" }),
-        h("span", { class: "hv-unit" }, u.name.replace(/\.service$/, "")),
-        h("span", { class: "hv-ustate" }, m),   // the mark's own word: systemd's "dead" for a job that is only between runs read as broken (live check, 11-29)
-        h("span", { class: "hv-since" }, at ? "since " + (dayKey(at) === dayKey(now()) ? clock(at) : dayName(at)) : ""));
-    }))) : null];
+  const outside = J.outside || [];
+  return [say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.text) : null,
+    rows.length ? h("dl", { class: "hv-facts", "data-key": "m:facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : h("p", { class: "hv-none" }, jobs.failed ? "Couldn't read the machine. It keeps trying." : "Reading…"),
+    jobs.data ? h("section", { class: "hv-sec", "data-key": "m:jobs" }, h("h3", null, "Big jobs"),
+      run.length || queued.length ? h("ul", { class: "hv-jobs hv-bigjobs" }, jobGroup("jg:run", "Running", run, false), jobGroup("jg:wait", "Waiting", queued, true))
+        : h("p", { class: "hv-none" }, "No big jobs are running or waiting.")) : null,
+    root.data ? h("section", { class: "hv-sec", "data-key": "m:root" }, h("h3", null, "What root was asked"),
+      live.length || done.length ? h("ul", { class: "hv-reqs" }, live.map(j => reqLi(j, true)), done.slice(0, 8).map(j => reqLi(j, false)))
+        : h("p", { class: "hv-none" }, "Nobody has asked root for anything yet.")) : null,
+    h("div", { class: "hv-row", "data-key": "m:fold" }, fold("machine", ctx)),
+    F.machine ? h("div", { class: "hv-more-body", "data-key": "m:more" },
+      units.length ? h("section", { class: "hv-root" }, h("h3", null, "Root's services"), h("ul", null, units.map(u => {
+        const m = mark(u), at = since(u.since);
+        return h("li", { "data-key": u.name, "data-mark": m },
+          h("span", { class: "hv-umark", role: "img", "aria-label": m === "failed" ? "Failed" : m === "running" ? "Running" : "Idle" }),
+          h("span", { class: "hv-unit" }, u.name.replace(/\.service$/, "")),
+          h("span", { class: "hv-ustate" }, m),   // the mark's own word: systemd's "dead" for a job that is only between runs read as broken
+          h("span", { class: "hv-since" }, at ? "since " + whenAt(at) : ""));
+      }))) : null,
+      h("section", { class: "hv-sec", "data-key": "m:out" }, h("h3", null, "Other work on the computer"),
+        outside.length ? h("ul", { class: "hv-jobs" }, outside.map(o => h("li", { "data-key": "o:" + o.who + (o.agent || "") },
+          o.agent ? byLink(o.agent) : h("span", { class: "hv-by" }, who(o.who)), h("span", { class: "hv-cmd", title: o.cmd || null }, shortCmd(o.cmd) || plural(o.procs || 0, "process")),
+          h("span", { class: "hv-up" }, `${fix(o.cores || 0, 1)} cores · ${sizeMb(o.mem || 0)}`)))) : h("p", { class: "hv-none" }, "Nothing else is busy."))) : null];
 }
 
-const BODY = { working, history, usage, machine };
+// ---- History: who started whom, what's still owed, how runs ended ----
+const ASK = { open: "nobody on it yet", owned: "in hand", held: "held", person: "waits on you" };
+const GRADE = { delivered: "delivered", partial: "partial", nothing: "nothing", silent: "silent", quiet: "quiet", not_asked: "not asked" };
+const isoAt = s => { const x = Date.parse(s || ""); return Number.isFinite(x) ? x : null; };
+function owed(ctx) {
+  const P = read("/api/progress", 60000, ctx), V = P.data;
+  if (!V) return P.failed ? null : h("p", { class: "hv-none", "data-key": "h:owed" }, "Reading the asks…");
+  const asks = (V.asks || []).filter(a => ASK[a.status]), n = k => asks.filter(a => a.status === k).length;
+  const c = (V.outcomes && V.outcomes.counts) || {}, graded = (c.delivered || 0) + (c.partial || 0) + (c.nothing || 0) + (c.quiet || 0);
+  const list = asks.slice().sort((a, b) => (b.status === "person") - (a.status === "person") || (b.status === "open") - (a.status === "open") || (isoAt(b.when) || 0) - (isoAt(a.when) || 0)).slice(0, 6);
+  return h("section", { class: "hv-sec", "data-key": "h:owed" }, h("h3", null, "What you asked for"),
+    h("div", { class: "hv-figs" }, fig("h1", "Still owed", int(asks.length), `${int(n("owned"))} in hand · ${int(n("held"))} held`),
+      fig("h2", "Wait on you", int(n("person")), "asks back to you"), fig("h3", "Nobody on it", int(n("open")), "not taken yet"),
+      graded ? fig("h4", "Runs that delivered", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${int(graded)} graded`) : null),
+    list.length ? h("ul", { class: "hv-owed" }, list.map(a => h("li", { "data-key": "a:" + a.id },
+      h("span", { class: "hv-line" }, h("span", { class: "hv-askt", title: a.ask || null }, labelCodes(firstSentence(a.ask || "") || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
+      h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null);
+}
+function historyTab(ctx) {
+  fresh();
+  if (Date.now() - F.helpAt > 60000) { F.helpAt = Date.now(); loadHelpers(false); }
+  const out = [owed(ctx),   // who started whom is the Agents tab's Lineage map now (person, 1130162004e1)
+    h("section", { class: "hv-sec", "data-key": "h:ends" }, h("h3", null, "How each run ended"), history(ctx)),
+    h("div", { class: "hv-row", "data-key": "h:fold" }, fold("history", ctx))];
+  if (F.history) {
+    const L = read("/api/ledger?limit=40", 30000, ctx), P = R["/api/progress"] || {}, rec = ((P.data && P.data.outcomes && P.data.outcomes.recent) || []).slice(0, 20);
+    out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
+      rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
+        return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),
+          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name) }, r.name), r.why ? " · " + firstSentence(r.why) : null)); }))) : null,
+      h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),
+        L.data && (L.data.rows || []).length ? h("ul", { class: "hv-reqs" }, L.data.rows.slice().sort((a, b) => b[0] - a[0]).map(([ts, a, th, , , x, d], i) => h("li", { "data-key": "s:" + ts + a + i },
+          h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, labelCodes(plainStep(x || d || "")))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));
+  }
+  return out;
+}
+
+const BODY = { working, history: historyTab, agents: agentsTab, usage, machine };
 export function hivePage(ctx) {
   V.ctx = ctx;
   const tab = tabOf(ctx.arg);
   if (tab !== "working") V.open = null;
+  if (tab !== "agents") embed(null, null);
+  else if (SUBS.some(x => x[0] === ctx.arg)) V.sub = ctx.arg;
   const aside = V.open ? card(ctx) : null;
-  return h("div", { class: "page la-hive", "data-width": "hive", "data-tab": tab, "data-card": aside ? "" : null },
+  return h("div", { class: "page la-hive", "data-width": "hive", "data-tab": tab, "data-sub": tab === "agents" ? V.sub : null, "data-card": aside ? "" : null },
     h("div", { class: "hv-col" },
       h("header", { class: "hv-head" }, h("h1", null, "Hive"),
         h("nav", { "aria-label": "Hive" }, TABS.map(([id, label]) => h("a", { href: href("now", id), "aria-current": id === tab ? "page" : null }, label)))),
-      h("div", { class: "hv-body", "data-key": "body:" + tab }, S.live ? BODY[tab](ctx) : waiting(S.failed, "Reading the board…", "the board"))),
+      h("div", { class: "hv-body", "data-key": "body:" + tab + (tab === "agents" ? ":" + V.sub : "") }, tab !== "working" ? h("h2", { class: "vh" }, TABS.find(x => x[0] === tab)[1] + (tab === "agents" ? ": " + SUBS.find(x => x[0] === V.sub)[1] : "")) : null, S.live ? BODY[tab](ctx) : waiting(S.failed, "Reading the board…", "the board"))),
     aside);
 }

@@ -128,15 +128,15 @@ function page(ctx) {
     ? "What waits on you, newest first: each one opens in its conversation, at that message."
     : "Every exchange you had, newest first: what you said, what was said to you, and each agent's answer. An entry opens in its conversation, at that message.";
   const split = needsSplit();   // the switch below counts the recent ones only: say both halves, so 5 there and 47 here don't look like a mistake
-  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match")} of ${base.length}` : Y.kind ? `${rows.filter(w => !olderWhy(w)).length} recent, ${rows.filter(w => olderWhy(w)).length} older, in ${plural(threads, "conversation")}` : waits ? `${split.recent} recent, ${split.older} older, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
+  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${rows.filter(w => !olderWhy(w)).length} recent, ${rows.filter(w => olderWhy(w)).length} older, in ${plural(threads, "conversation")}` : waits ? `${split.recent} recent, ${split.older} older, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
   // One switch between the two lists (the Nov 8 handoff §4.2); the full Needs you page stays reachable from the home's "All".
   const n = needsN();
-  const kn = Y.kind ? needsKinds() : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
+  const kn = Y.kind ? needsKinds() : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "data-key": "k:" + (to || "all"), "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
   const actions = Y.kind ? h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
     segB(Y.kind === "blocked", "waits", "Blocked", kn.blocked), segB(Y.kind === "thoughts", "thoughts", "Thoughts", kn.thoughts), segB(false, undefined, "Everything"))
     : h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
-    h("button", { type: "button", class: "seg-b", "aria-pressed": String(!waits), onclick: () => go("yours") }, "Everything"),
-    h("button", { type: "button", class: "seg-b", "aria-pressed": String(waits), onclick: () => go("yours", "waits") }, "Waits on you", n ? h("i", { class: "n" }, String(n)) : null));
+    h("button", { type: "button", class: "seg-b", "data-key": "s:all", "aria-pressed": String(!waits), onclick: () => go("yours") }, "Everything"),
+    h("button", { type: "button", class: "seg-b", "data-key": "s:waits", "aria-pressed": String(waits), onclick: () => go("yours", "waits") }, "Waits on you", n ? h("i", { class: "n" }, String(n)) : null));
   const ORDER = [["new", "Newest first"], ["focus", "By focus"]];
   // aria-haspopup lets popup.js put keyboard focus in the menu and back on the button after Escape (drive_app_keys part 3).
   const menuButton = (b, open) => { b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", String(!!open)); return b; };

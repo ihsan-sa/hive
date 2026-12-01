@@ -242,6 +242,40 @@ def split_lead(text):
         else: rest.append(ln)
     return " ".join(" ".join(lead).split()), "\n".join(rest).strip()
 
+TOPIC = re.compile(r"^\s*([^:]{1,80}?)\s*:\s+\S")
+def topic_key(line):
+    """(topic words, #threads in the topic) of a card line "Topic (#thread): text", or None when it opens with no topic."""
+    m = TOPIC.match(re.sub(r"^[-*•]\s+", "", str(line).strip()))
+    if not m: return None
+    t = m.group(1)
+    return norm(re.sub(r"\(?#[\w.-]+\)?", " ", t)), set(re.findall(r"#([\w.-]+)", t))
+
+def card_line(text, line):
+    """The summary `text` with one Now line put in (hive-meta L172c): the Now line whose topic (before the first colon, or the same
+    #thread in it) is the new line's own is replaced, else the line is added at the end of Now. Raises ValueError on a line with no
+    topic, one over MAX_BULLET, two Now lines it could mean, or a card that would pass MAX_SUMMARY. Returns (new text, "replaced"|"added")."""
+    line = " ".join(re.sub(r"^[-*•]\s+", "", str(line).strip()).split())
+    k = topic_key(line)
+    if not k or not k[0] and not k[1]: raise ValueError('the line opens with no topic: write it as "Topic (#thread): what is being done"')
+    if len(line) > MAX_BULLET: raise ValueError(f"the line is {len(line)} characters; a card line keeps under {MAX_BULLET}: one thing, in plain words")
+    rows, cur, at, last_now, hits = (text or "").splitlines(), None, None, None, []
+    for i, ln in enumerate(rows):
+        s = ln.strip()
+        h = heading(s) if s else None
+        if h: cur = h; at = i if h == "now" else at; continue
+        if cur == "now" and s:
+            last_now = i
+            o = topic_key(s)
+            if o and ((o[0] and o[0] == k[0]) or (o[1] & k[1])): hits.append(i)
+    if len(hits) > 1: raise ValueError("two Now lines share that topic: " + " | ".join(rows[i].strip()[:60] for i in hits) + "; set the card whole (hive focus show, then hive focus set)")
+    if hits: rows[hits[0]] = "- " + line; how = "replaced"
+    elif last_now is not None: rows.insert(last_now + 1, "- " + line); how = "added"
+    elif at is not None: rows.insert(at + 1, "- " + line); how = "added"
+    else: rows = ["## Now", "- " + line, ""] + rows; how = "added"
+    out = "\n".join(rows).strip()
+    if len(out) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out)} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
+    return out, how
+
 def lead_state(text):
     """An In short's state and the sentence after it: "At risk: the board is late" gives ("at risk", "The board is late");
     (None, text) when it opens with no state word."""
@@ -1000,6 +1034,7 @@ def nudge(name, thread, since, posts=None, own=None, st=None):
             f"not the thread, so update it now, in plain words: what is being done and what changed, each line opening with its topic and a colon, with @agent and #thread where they help. "
             f"Run hive focus show {f['id']} first and keep the others' lines; anything only the person can do goes under ## Needs you, never inside a Now line:\n"
             f"hive focus set {f['id']} <<'X'\n## Now\n- Topic: …\n## Lately\n- …\nX\n{short}.\n"
+            f"If only your own topic's line changes, hive focus line {f['id']} \"Topic (#{thread}): what changed\" replaces it (on a result post: --card-line {f['id']}:\"…\").\n"
             f"If you read the card and your result changes nothing it says, don't rewrite it: hive focus set {f['id']} --still \"why\".\n" + reader(f, posts))
 
 FILE_ASKED = STATE / "file-asked.jsonl"     # {thread, name, at, file, title}: which agent was asked to file or title which conversation
@@ -1137,6 +1172,7 @@ def main(argv=None):
     p = sp.add_parser("link"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("relate"); p.add_argument("focus"); p.add_argument("what", choices=RELATE); p.add_argument("target"); p.add_argument("--why", default=""); p.add_argument("--off", action="store_true")
     p = sp.add_parser("set"); p.add_argument("focus"); p.add_argument("--still", metavar="WHY", help="the card is still right after your result: stamp it as checked now without rewriting it, and say why (a keeper round that changed nothing on it)")
+    p = sp.add_parser("line", help="put one Now line on the card: it replaces the Now line with the same topic (the words before the first colon, or the same #thread), else adds it"); p.add_argument("focus"); p.add_argument("text", nargs="+"); p.add_argument("--lead", metavar="TEXT", help="also set In short")
     p = sp.add_parser("show"); p.add_argument("focus")
     p = sp.add_parser("reader"); p.add_argument("focus")
     p = sp.add_parser("lead", help="In short: the one or two sentences the person reads first"); p.add_argument("focus"); p.add_argument("text", nargs="*"); p.add_argument("--off", action="store_true")
@@ -1272,7 +1308,7 @@ def main(argv=None):
             print(f"hive focus arc: {len(text)} characters, the arc keeps {ARC_CUT}: the end was CUT OFF. Two to four sentences.", file=sys.stderr); text = text[:ARC_CUT]
         append({"kind": "arc", "focus": f["id"], "text": text})
         print(f"arc set on {f['id']}"); return
-    if a.cmd in ("set", "show", "keeper", "reader", "lead"):
+    if a.cmd in ("set", "show", "keeper", "reader", "lead", "line"):
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus: no focus {a.focus!r} (hive focus list; hive focus new ID \"name\" adds one)")
         cur = f.get("lead")
@@ -1301,6 +1337,18 @@ def main(argv=None):
             flags = [i for i in lint(st, only=f["id"]) if i.get("part") == "lead"]
             print((f"In short on {f['id']} still holds (it has said this for {days(f['lead']['since'])})" if same else f"In short set on {f['id']}" + (f", shown as \"{f['lead']['state']}\"" if f["lead"]["state"] else ""))
                   + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags)}" if flags else ""))
+            return
+        if a.cmd == "line":
+            sm = f.get("summary")
+            try: text, how = card_line(sm["text"] if sm else "", " ".join(a.text))
+            except ValueError as e: sys.exit(f"hive focus line: card not changed: {e}")
+            append({"kind": "summary", "focus": f["id"], "text": text, "line": how})
+            if a.lead:
+                ld = split_lead(a.lead)[0] or " ".join(a.lead.split())
+                append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]})
+            st = state(); f = find(st, f["id"]); flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
+            print(f"{how} a Now line on {f['id']}" + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else ""))
+                  + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
             return
         if a.cmd == "show":
             s = f.get("summary")

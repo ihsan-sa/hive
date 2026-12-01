@@ -18,7 +18,7 @@
 .cm-msgs .msg,
 :root[data-dev] .cm-msgs .msg{max-width:calc(var(--chat-col) + 2 * var(--chat-pad))}
 .cm-msgs .cm-day,.cm-msgs .cm-ev{max-width:var(--chat-col)}
-.cm-msgs .cm-oneline{max-width:var(--chat-col);margin-inline:auto;padding-inline:0}   /* compact lines sit in the message column, not from the pane's edge (R-1111a-c) */
+.cm-msgs .cm-oneline,.cm-msgs .cm-fold,.cm-msgs .cm-less{max-width:var(--chat-col);margin-inline:auto;padding-inline:0}   /* compact lines sit in the message column, not from the pane's edge (R-1111a-c) */
 /* the column is the measure, so prose inside it fills it: no second, shorter line length */
 .cm-msgs .md[data-rich]>p,.cm-msgs .md[data-rich] section>p,.cm-msgs .md[data-rich] li,.cm-msgs .md[data-rich] blockquote{max-width:none}
 /* your own messages: same column, right edge on the reply's text edge */

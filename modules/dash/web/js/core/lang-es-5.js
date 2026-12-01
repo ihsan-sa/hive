@@ -3,7 +3,7 @@
 // Same rules as lang-es.js: exact English keys. Merged in lang.js. The rest of js/core/lang-left.js is a later rung.
 // NAMES are kept as they are on purpose: product and model names, sizes, a command and a path read the same in any language,
 // so they are not "English left" and are not marked lang="en".
-const NAMES = ["Astra", "Fable 5.2", "Alt+Shift+S", "Hive", "Hive", "Claude", "Codex", "Haiku 5.5", "Opus 5.5", "Sonnet 5.5", "Aa", "npm install -g @openai/codex", "~/projects/project/file.txt", "two small gaps the route check passed on rerun"];
+const NAMES = ["Astra", "Fable 5.2", "Ctrl+Alt+S", "Hive", "Hive", "Claude", "Codex", "Haiku 5.5", "Opus 5.5", "Sonnet 5.5", "Aa", "npm install -g @openai/codex", "~/projects/project/file.txt", "two small gaps the route check passed on rerun"];
 // a length from format.js dur(): "21h", "5m" and "2d" read the same; only its words change
 const AGO = a => a === "just now" ? "ahora mismo" : a.replace(/^(\d+(?:,\d)?|\d+\.\d)(s|m|h|d) ago$/, (_, n, u) => `hace ${n.replace(".", ",")} ${{ s: "s", m: "min", h: "h", d: "d" }[u]}`);
 const DUR = d => d === "under a minute" ? "menos de un minuto" : d;
@@ -403,7 +403,6 @@ export default {
   "Call ended": "Llamada terminada",
   "Muted": "Silenciado",
   "Listening…": "Escuchando…",
-  "Thinking…": "Pensando…",
   "Speaking": "Hablando",
   "Go ahead, I'm listening": "Adelante, te escucho",
   "Mute": "Silenciar",

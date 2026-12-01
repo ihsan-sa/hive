@@ -146,7 +146,7 @@ function viewSection(ctx) {
       actions: button(on ? "Show everything" : "Turn on simple view", () => { setSimple(!on); ctx.update(); }, { size: "s" }) }),
     block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself." : "Off: live dots, Map rings and loading shimmer move.",
       actions: button(stillOn() ? "Let things move" : "Stop all motion", () => { setStill(!stillOn()); ctx.update(); }, { size: "s" }) }),
-    lookA() ? themeBlock(ctx) : null, lookA() ? lookBlock(ctx) : null, langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
+    lookA() ? themeBlock(ctx) : null, lookBlock(ctx), langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
 }
 // Voice calls and memos: where they stand on this install (dash.py voice_view, projects/everyday/VOICE.md V1). The build runs in the
 // background after install, so this says Setting up, Didn't finish (with Try again) or Not on this install (with why) instead of a Call
@@ -217,11 +217,13 @@ function themeBlock(ctx) {
 }
 // Look A's sub-looks (ui/looka.js SUBS, css/look-a-sub.css), each saying in its hover what it changes, and the way back to the classic look.
 function lookBlock(ctx) {
-  const q = new URLSearchParams(location.search); q.set("look", "off"); q.delete("sub");
+  const q = new URLSearchParams(location.search); q.set("look", lookA() ? "off" : "a"); q.delete("sub");
+  // the classic look gets the way back too: a person who tried Classic look had no button to return
+  if (!lookA()) return block({ title: "Look", key: "look", sub: "This device keeps whichever look you pick.", actions: button("New look", null, { size: "s", href: "?" + q + "#settings" }) });
   const cur = getSub();
   return block({ title: saOn() ? "Style" : "Look", key: "look", sub: "This device keeps whichever look you pick.",
     actions: [...SUBS.map(([k, name, tip]) => button(name, () => { setSub(k); ctx.update(); }, { size: "s", title: tip, ...(k === cur ? { kind: "primary" } : {}) })),
-      button("Classic look", null, { size: "s", kind: "quiet", href: "?" + q + location.hash })] });
+      button("Classic look", null, { size: "s", kind: "quiet", href: "?" + q + "#settings/this-device" })] });   // lands where the classic look's New look button is
 }
 function langBlock() {
   const cur = getLang();
@@ -602,7 +604,7 @@ function loginsSection(ctx) {
   const other = otherAccounts(ctx) || { rows: [] };
   return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, other.note,
     blocks(block({ title: "Claude", sub: logins.length ? (out ? `${yes} of ${plural(logins.length, "account")}` : plural(logins.length, "account")) : "a subscription runs the agents", state, key: "claude", fold: true, open: F.acctOpen ?? (out > 0 || !logins.length), onToggle: o => { F.acctOpen = o; } },
-      h("p", { class: "field-h" }, "What each has left, pausing it and where it stops are under ", h("a", { href: href("usage") }, "Usage"), "."),
+      h("p", { class: "field-h" }, "What each has left, pausing it and where it stops are under ", h("a", { href: lookA() ? href("now", "usage") : href("usage") }, "Usage"), "."),
       logins.length ? h("ul", { class: "list" }, logins.map(l => h("li", { class: "lr", "data-key": l.name },
         h("div", { class: "lr-in frow fsplit" }, h("b", null, l.name), l.signed_in ? null : statusLabel("out"),
           h("span", { class: "frow-end" }, button(l.signed_in ? "Sign in again" : "Sign in", () => startSignin("login-" + l.name, l.name, false, ctx.update), { size: "s", kind: l.signed_in ? "quiet" : null }))),
@@ -658,7 +660,7 @@ function shopsBlock() {
         h("p", { class: "conn-line" }, x.model),
         h("p", { class: "conn-needs muted" }, h("span", { class: "conn-step" }, "The Hive may:"), " ", x.may),
         h("div", { class: "conn-acts" }, x.local && !here ? h("span", { class: "muted" }, "Opens only on the Hive's own computer for now.")
-          : h("a", { class: "conn-readme", href: x.url, target: "_blank", rel: "noreferrer noopener" }, "Open the app"))));
+          : h("a", { class: "conn-readme", href: x.url, target: "_blank", rel: "noreferrer noopener", "aria-label": `Open the app for ${x.label}` }, "Open the app"))));
   };
   return block({ title: "Shops and suppliers", sub: "Checked while this page is open." },
     R ? h("ul", { class: "list conn-list" }, R.rows.map(row)) : F.shopsErr ? empty(`Couldn't read the shops: ${F.shopsErr}`, { kind: "error" }) : empty("Reading…", { kind: "loading" }));
@@ -1114,8 +1116,12 @@ function saRender(ctx, slug, row) {
   if (F.saSlug !== slug) { F.saSlug = slug; if (linkFold) F.saFold[linkFold] = true; }
   const kbCtx = cur === "advanced" && F.saFold.data ? { ...ctx, arg: "wipe-the-knowledge-base" } : ctx;
   const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
-  const src = { everyday, setOnce, logins: loginsSection(ctx), buying: buyingPart(ctx), use: useSection(), tiers: tiersSection(ctx), setup: setupSections(ctx), secrets: secretsSection(ctx),
-    view: viewSection(ctx), connectors: connectorsSection(ctx), modules: modulesSection(ctx), access: accessSection(ctx), wipe: kbWipeSection(kbCtx) };
+  // Only the open section's own sources are built (adeaf's timings, 2026-11-30: building all of them cost 0.8-1.9 s a click, the work tiers alone 90-160 ms).
+  // The shared ones (everyday, set once, view) are always built, since every section takes its rows from them and the leftovers go where nothing claimed them.
+  const once = f => { let done = false, v; return () => (done ? v : (done = true, v = f())); };
+  const src = { everyday, setOnce, view: viewSection(ctx) };
+  for (const [k, f] of Object.entries({ logins: () => loginsSection(ctx), buying: () => buyingPart(ctx), use: () => useSection(), tiers: () => tiersSection(ctx), setup: () => setupSections(ctx), secrets: () => secretsSection(ctx),
+    connectors: () => connectorsSection(ctx), modules: () => modulesSection(ctx), access: () => accessSection(ctx), wipe: () => kbWipeSection(kbCtx) })) Object.defineProperty(src, k, { get: once(f), enumerable: true });
   const kids = el => {   // a source section's own parts, without its heading
     if (!el) return [];
     const box = el.matches("details.fold-row") ? el.querySelector(":scope>.fold-in") : el;
@@ -1130,27 +1136,35 @@ function saRender(ctx, slug, row) {
     return n.length ? h("details", { class: "sa-fold", "data-key": "f-" + key, open: F.saFold[key] ? "" : null, ontoggle: (e, d) => { if (e.target !== d || !!F.saFold[key] === d.open) return; F.saFold[key] = d.open; if (key === "data") ctx.update(); } },
       h("summary", { onclick: (e, s) => { F.saFold[key] = !s.parentNode.open; if (key === "data") setTimeout(ctx.update, 0); } }, icon("chevron-right"), title), h("div", { class: "sa-fold-in" }, n)) : null;
   };
-  const E = src.everyday, V = src.view, O = src.setOnce, [power, share] = src.setup;
+  const E = src.everyday, V = src.view, O = src.setOnce;
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
   const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap")];
-  const accounts = [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))];
-  const connectors = [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))];
-  const purchases = [group("buying", kids(src.buying))];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
-  const devices = [group("device", rest(V)), part("access", src.access ? "Access from outside" : null, kids(src.access))];
   const hiveName = take(O, "name", "logo"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
-  const advanced = [h("div", { class: "sa-folds", "data-key": "g-folds" },
-    fold("projects", "Projects export and import", projects),
-    fold("notify", "Notifications", notify),
-    fold("models", "Models and power", rest(O), kids(power)),
-    fold("updates", "Updates", versions),
-    fold("hive", "This Hive", hiveName, rest(E)),
-    fold("data", "Data and secrets", kids(share), kids(src.secrets), src.wipe))];
-  const bodies = { you, accounts, connectors, purchases, devices, advanced };
-  const has = k => bodies[k].some(n => n && (!n.classList.contains("sa-folds") || n.children.length));
-  const shown = SA.filter(([k]) => has(k));
+  // every claim on the shared sources is made above; a section's body is built when it is asked for, and its leftovers (rest) are read then
+  const bodies = { you: () => you,
+    accounts: once(() => [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))]),
+    connectors: once(() => [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))]),
+    purchases: once(() => [group("buying", kids(src.buying))]),
+    devices: once(() => [group("device", rest(V)), part("access", src.access ? "Access from outside" : null, kids(src.access))]),
+    advanced: once(() => { const [power, share] = src.setup; return [h("div", { class: "sa-folds", "data-key": "g-folds" },
+      fold("projects", "Projects export and import", projects),
+      fold("notify", "Notifications", notify),
+      fold("models", "Models and power", rest(O), kids(power)),
+      fold("updates", "Updates", versions),
+      fold("hive", "This Hive", hiveName, rest(E)),
+      fold("data", "Data and secrets", kids(share), kids(src.secrets), src.wipe))]; }) };
+  const has = k => bodies[k]().some(n => n && (!n.classList.contains("sa-folds") || n.children.length));
+  // Which sections the list shows comes from a full build at most every 30 s. In between, the open one and the missing ones are checked
+  // on each draw: a missing one may have filled in since (its read came back), and an empty one is cheap to build. A Hive without
+  // Buying no longer builds every section on every click for its missing Purchases. When the open one has gone (a right lost,
+  // connectors removed), the whole list is built again.
+  const full = () => { F.saHas = Object.fromEntries(SA.map(([k]) => [k, has(k)])); F.saHasAt = Date.now(); };
+  if (!F.saHas || Date.now() - F.saHasAt > 30000) full();
+  else { const now = has(cur); if (!now && F.saHas[cur]) full(); else { F.saHas[cur] = now; for (const [k] of SA) if (!F.saHas[k]) F.saHas[k] = has(k); } }
+  const shown = SA.filter(([k]) => F.saHas[k]);
   const header = pageHeader({ title: "Settings" });
   if (!shown.length) return form({ header, sections: [empty("This connection can't change any settings.")] });
   const [key, label] = shown.find(([k]) => k === cur) || shown[0];
@@ -1165,7 +1179,7 @@ function saRender(ctx, slug, row) {
         h("span", null, t), dotFor[k] ? statusDot(dotFor[k][0]) : null, dotFor[k] ? h("span", { class: "vh" }, dotFor[k][1]) : null, icon("chevron-right")))),
       h("div", { class: "set-s" },
         h("a", { class: "sa-back", href: href("settings"), "data-key": "back" }, icon("chevron-left"), h("span", null, label), h("span", { class: "vh" }, "Back to Settings")),
-        h("section", { class: "sec sa-sec", "data-key": "sa-" + key, "data-name": key, "aria-label": label }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, label)), bodies[key]),
+        h("section", { class: "sec sa-sec", "data-key": "sa-" + key, "data-name": key, "aria-label": label }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, label)), bodies[key]()),
         install)));
 }
 

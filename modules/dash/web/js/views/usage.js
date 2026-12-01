@@ -158,7 +158,8 @@ export function leftAnswer(U, t = now()) {
   const act = activeUse(U, t), tot = totalUse(us, t), nowLeft = act ? Math.max(0, 100 - Math.round(act.pct)) : 0;
   const ro = runOut(U, t), out = ro && ro.at != null ? ro.at : null, anyPace = !!ro;
   const figures = [
-    { label: "Left now", value: (act || left == null ? nowLeft : left) + "%", meter: act ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
+    // An account in use but not read yet has no figure ("–", as Now shows) until Claude says, not a made-up 100% (nightly, 11302003b04e)
+    { label: "Left now", value: act && !act.parts.length ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
       note: act ? act.ls.map(x => x.name).join(", ") + (live.length === 1 && room != null ? ` · ${room} points to its line` : "") : "no account in use", tone: !live.length ? "bad" : null },
     { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : ", all of it") : !awake.length ? "every account is paused" : null },
     act && act.five ? { label: "5-hour left", value: Math.max(0, 100 - Math.round(act.five.pct)) + "%", meter: { value: 100 - act.five.pct, tone: tUsed(act.five.pct), label: "5-hour left" }, note: `refills ${clock(act.five.r)}`, tone: act.five.pct >= 90 ? "bad" : null } : null,

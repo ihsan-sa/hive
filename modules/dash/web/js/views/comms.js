@@ -15,7 +15,7 @@ import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
-import { SIDE_THREAD, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
+import { SIDE_THREAD, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -36,7 +36,7 @@ import { TOOL as INK } from "../ink/store.js";
 import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
 import { pickBar, onPick } from "../ui/pick.js";
 import { when } from "../ui/when.js";
-import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip } from "../ui/worktiers.js";
+import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords } from "../ui/worktiers.js";
 import { downloadMarkdown, printScript } from "../ui/export.js";
 import { remember as keepForOffline } from "../core/offline.js";
 import { shareDialog } from "../ui/share.js";
@@ -118,7 +118,7 @@ const errLine = ctx => C.err ? h("p", { class: "fmsg cm-err", "data-tone": "bad"
 const tryMeta = (th, patch, ctx) => setMeta(th, patch).catch(e => { C.err = oops("Couldn't save that:", e); ctx.update(); });   // the error stays until its Close: no clock (WCAG 2.2.1)
 // What the message list holds. matched grows as posts arrive; pend is what sync() still has to append.
 const L = { key: null, src: null, seen: 0, matched: [], pend: [], evs: new Set(), rebuild: true, keep: false, shown: 0, day: "", prev: null, names: new Set(), opts: null,
-  box: null, out: null, jump: null, unseen: 0, outSig: "", ro: null, stuck: true, heads: "", near: new Set(), io: null, tl: null, tlSig: "", tlConv: null, saved: null, ctx: null, jumpTo: null, marked: "", early: [] };
+  box: null, out: null, jump: null, unseen: 0, outSig: "", ro: null, stuck: true, heads: "", near: new Set(), io: null, tl: null, tlSig: "", tlConv: null, saved: null, ctx: null, jumpTo: null, marked: "", early: [], fold: new Set() };
 let qTimer = 0;
 onInbox(() => L.ctx && L.ctx.update());
 onMail(() => L.ctx && L.ctx.update());
@@ -177,12 +177,13 @@ function setShow(mask, ctx) {
 const maskFor = c => (simpleOn() || ((c.thread || c.all) && !words(C.q).length) ? showMask() : SHOW.ALL);
 /** A conversation this person is part of. In simple mode the hive's own (its upkeep, its agents between themselves) stay out of the list. */
 const theirs = d => !simpleOn() || d.posts.some(p => p.from === "person");
-const closing = { n: -1, set: null };
-const endedRuns = () => { let n = 0; for (const s of S.sessions) if (s.end) n++; return n; };
-function closers(n) { const k = n + ":" + S.posts.length; if (closing.n !== k) { closing.n = k; closing.set = closingPosts(); } return closing.set; }   // the run's end and its last post can reach us in either order
+// counted once per board state: a run's end comes in as a log line, which moves S.ver
+const ENDED = { k: null, n: 0 };
+const endedRuns = () => { const k = S.ver + ":" + S.sessions.length; if (ENDED.k !== k) { let n = 0; for (const s of S.sessions) if (s.end) n++; ENDED.k = k; ENDED.n = n; } return ENDED.n; };
 
-function matcher(c, mask, ended) {
-  const q = words(C.q), last = mask & SHOW.you ? closers(ended) : null;
+// a run's closing post: model.js keeps the set per read (a run's end and its last post can reach us in either order); it is shared, so only read it
+function matcher(c, mask) {
+  const q = words(C.q), last = mask & SHOW.you ? closingPosts() : null;
   return p => {
     if (!(postKind(p) & mask) && !(last && last.has(p.id)) && c.thread !== SIDE_THREAD) return false;   // the sidebar agent's posts are in no list, but its own thread opens from Agents
     if (c.agent && p.from !== c.agent && !p.men.includes(c.agent)) return false;
@@ -217,6 +218,12 @@ function threadEventsHere(th) {
     else if (s.retry) out.push({ ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "limited", text: simpleOn() ? "Your Hive took a break" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped (${retryWords(s.retry)})`, sub: "It carries on by itself." });
     else if (s.exit && s.exit !== 143) out.push({ ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "failed", text: simpleOn() ? "Your Hive ran into a problem" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped with an error (exit ${s.exit})`, sub: simpleOn() || !wrote(s) ? "Send a message and it tries again." : "Its last message above is where it got to." });
   }
+  // A new name is one quiet line at its time, "Renamed to “Email”" (the person, 11301557c3fa): the person's own, and an agent's short ones; a long title an agent gave is no name shown
+  const first = posts.length ? posts[0].t : Infinity, rn = (S.threadMeta[th] || {}).renames || [];
+  for (const r of rn) if (r && r.title && r.at > first && (r.by === "person" || shortName(r.title))) out.push({ ev: true, rename: true, key: "rn:" + r.at, t: r.at, text: r.title });
+  // A chat that changed project says so at its time, beside the rename line (add8f, 1130165305d0); an undone move is no line
+  for (const m of (S.foci && S.foci.moves && S.foci.moves.chats && S.foci.moves.chats[th]) || []) if (m && !m.undone && m.to_name && m.at * 1e3 > first)
+    out.push({ ev: true, rename: true, key: "mv:" + m.at + ":" + m.to_name, t: m.at * 1e3, text: m.kind === "merge" ? `Moved to the project ${m.to_name} when ${m.from_name} was merged into it` : m.kind === "split" ? `Moved to the project ${m.to_name} when ${m.from_name} was split` : `Moved to the project ${m.to_name}`, plain: true });
   return sameInARow(out, posts);
 }
 
@@ -237,18 +244,23 @@ function refresh(c) {
   const src = c.thread ? (S.threads.get(c.thread) || { posts: NONE }).posts : c.home || c.focus != null || c.place ? NONE : S.posts;
   // With For you on, a run ending can promote a post already in the list, so the list is redone then. That must not move someone who has scrolled up.
   L.th = c.thread || null; if (c.thread && L.ctx) loadShown(c.thread, L.ctx);
-  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, base = [c.arg, C.q, mask].join("\0"), key = base + "\0" + ended, match = matcher(c, mask, ended);
+  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, base = [c.arg, C.q, mask].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
   const evs = c.thread && !C.q ? threadEvents(c.thread) : [];
+  // In one conversation, what the Show setting hides is kept in its place, to draw as one line per run (foldRow), not left out
+  const fold = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null;
   // One "New" rule above the first For-you message not yet on screen, taken once as the conversation opens (the Nov 8 handoff §8.2)
   // Taken again on every visit (leave() forgets it), and not before the conversation's posts are read; "Got it" on the card clears it too.
   if (c.thread !== L.newTh && (!c.thread || S.threads.has(c.thread))) { L.newTh = c.thread; const o = c.thread ? openFor(c.thread) : null; L.newId = o && doneFor(c.thread) !== o.last ? o.items.reduce((a, p) => (p.t < a.t ? p : a)).id : null; }
   if (key !== L.key || src !== L.src) {
-    const m = src.filter(match);
-    Object.assign(L, { key, base, src, matched: m, seen: src.length, pend: [], evs: new Set(evs.map(e => e.key)), rebuild: true, keep: base === L.base && src === L.src && !L.stuck, unseen: 0, pin: null, mark: null });
-    L.all = evs.length ? [...m, ...evs].sort((a, b) => a.t - b.t) : [...m];
+    const m = [], all = [], fd = new Set();
+    for (const p of src) if (match(p)) { m.push(p); all.push(p); } else if (fold && fold(p)) { fd.add(p.id); all.push(p); }
+    // The same conversation with a new posts list (the whole board landing seconds after a cold open) keeps the reader's place: keeping
+    // only on the same list sent a reader who had scrolled up back to the end (a43dd, 113019313b30)
+    Object.assign(L, { key, base, src, matched: m, fold: fd, seen: src.length, pend: [], evs: new Set(evs.map(e => e.key)), rebuild: true, keep: base === L.base && !L.stuck, unseen: 0, pin: null, mark: null });
+    L.all = evs.length ? [...all, ...evs].sort((a, b) => a.t - b.t) : all;
     return;
   }
-  for (let i = L.seen; i < src.length; i++) if (match(src[i])) { L.matched.push(src[i]); L.pend.push(src[i]); L.all.push(src[i]); }
+  for (let i = L.seen; i < src.length; i++) if (match(src[i])) { L.matched.push(src[i]); L.pend.push(src[i]); L.all.push(src[i]); } else if (fold && fold(src[i])) { L.fold.add(src[i].id); L.pend.push(src[i]); L.all.push(src[i]); }
   for (const e of evs) if (!L.evs.has(e.key)) { L.evs.add(e.key); L.pend.push(e); L.all.push(e); }
   L.seen = src.length;
 }
@@ -263,7 +275,10 @@ function cardSeen(box) {
 const atEnd = b => b.scrollTop + b.clientHeight > b.scrollHeight - NEAR;
 // The message the reader is on (the first one in view) and where it sits, so a list drawn again puts that one back in the same place:
 // keeping the distance from the end moved it by whatever changed below it (a new question, a Retry going away when a run starts).
-const readAt = b => { const top = b.getBoundingClientRect().top; for (const c of b.children) { if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom > top + 1) return [c.dataset.key, r.top]; } return null; };
+// The row held in place is the first that starts in view, not one cut off at the top: when that one changes (a one-line post the new
+// rule shows in full, 48 to 425 px) it grows upward out of sight instead of pushing everything read below it down (a43dd, 113019313b30).
+// A row that fills the view (no row starts in it) is held itself.
+const readAt = b => { const box = b.getBoundingClientRect(); let cut = null; for (const c of b.children) { if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom <= box.top + 1) continue; if (r.top >= box.top - 1 && r.top < box.bottom) return [c.dataset.key, r.top]; if (r.top >= box.bottom) break; cut = cut || [c.dataset.key, r.top]; } return cut; };
 const putBack = (b, at) => { const el = at && b.querySelector(`:scope > [data-key="${CSS.escape(at[0])}"]`); if (!el) return false; b.scrollTop += el.getBoundingClientRect().top - at[1]; return true; };
 const sameTo = (a, b) => a.men.join() === b.men.join();
 // Opening a folded message (a one-line post, the middle of a long one, its steps) holds that message still and lets it grow downward
@@ -276,7 +291,7 @@ function pinFrom(box, e) {
   if (!row || !row.dataset.key) return;
   // Closing (Hide, a fold back, an open section's title) holds the control the reader pressed, not the top of its message: a message whose top is
   // above the view would otherwise end above it, and the reader would land among the messages after it.
-  const closing = b.getAttribute("aria-expanded") === "true" || (b.tagName === "SUMMARY" && b.parentElement && b.parentElement.open) || (b.matches(".msg-relayed-t") && b.textContent.trim() === tr("Hide"));
+  const closing = b.getAttribute("aria-expanded") === "true" || (b.tagName === "SUMMARY" && b.parentElement && b.parentElement.open) || (b.matches(".msg-relayed-t") && b.textContent.trim() === tr("Hide")) || b.matches(".msg-less");
   const sel = closing ? (b.tagName === "SUMMARY" ? "summary" : "." + [...b.classList].find(c => /^(msg-more|msg-relayed-t|ran-all|cm-one-b)$/.test(c))) : null;
   const t = performance.now(), held = closing ? b : row, s = sel && sel !== ".undefined" ? sel : null;
   L.pin = { key: row.dataset.key, ctl: closing ? b : null, sel: s, nth: s ? [...row.querySelectorAll(s)].indexOf(b) : -1, top: held.getBoundingClientRect().top, at: t, until: t + PIN_MS, wasStuck: L.stuck }; L.stuck = false;
@@ -338,7 +353,12 @@ function loadShown(th, ctx) {
   const e = SH.get(th); if (!th || !app() || (e && now() - e.at < 5 * MIN)) return;
   // The first time a conversation opens, its messages wait for the rule (about a second) rather than draw in full and then fold
   // to a fifth of their height under the reader's eyes; past HOLD_MS, or if the rule fails, they draw in full.
-  const first = !(e && e.map), done = v => { const ok = v && v.posts; SH.set(th, { map: ok ? v.posts : e ? e.map : null, at: ok ? now() : now() - 5 * MIN + 15e3 });   /* a failed read (the Hive away) keeps the last rule and tries again in 15 s, not after 5 min */ L.rebuild = true; L.keep = !first; ctx.update(); };
+  const first = !(e && e.map), done = v => { const ok = v && v.posts; const late = first && !(SH.get(th) || {}).wait;
+    // a failed read (the Hive away) keeps the last rule and tries again in 15 s, not after 5 min; a stale one (the server still deciding the newest posts) in 5 s
+    SH.set(th, { map: ok ? v.posts : e ? e.map : null, at: ok && !v.stale ? now() : now() - 5 * MIN + (ok ? 5e3 : 15e3) });
+    // past the hold the chat is already drawn in full: a rule landing then folds the posts above the reader, so it keeps their place
+    // (keep off sent a reader scrolling up back to the end, a43dd 113019313b30); at the end it stays at the end
+    L.rebuild = true; L.keep = !first || (late && L.th === th && !L.stuck); ctx.update(); };
   SH.set(th, { map: e ? e.map : null, at: now(), wait: first });
   if (first) setTimeout(() => { const x = SH.get(th); if (x && x.wait) { x.wait = false; L.rebuild = true; ctx.update(); } }, HOLD_MS);
   jget("/api/thread-shown?thread=" + encodeURIComponent(th)).then(done).catch(() => done(null));
@@ -376,6 +396,7 @@ function notesRow(p, dn) {
       icon("doc"), h("span", { class: "cm-one-t" }, line), h("span", { class: "meta" }, " · " + clock(p.t || Date.parse(p.at)))));
 }
 function evRow(e) {
+  if (e.rename) return h("div", { class: "cm-ev cm-rename", "data-key": e.key, role: "note" }, ...(e.plain ? [h("span", null, e.text)] : [h("span", null, "Renamed to"), h("b", null, "“" + e.text + "”")]), h("span", { class: "meta" }, clock(e.t)));
   return h("div", { class: "cm-ev", "data-key": e.key, "data-tone": status(e.tone).tone, role: "note" }, statusDot(e.tone), h("b", null, e.text), h("span", { class: "meta" }, clock(e.t) + " · " + e.sub));
 }
 const KIND_NAME = { [SHOW.you]: "you", [SHOW.updates]: "updates", [SHOW.comms]: "comms" };
@@ -426,12 +447,21 @@ function pagesOf(all) { if (pagesOn()) chatPages(L.th, all); }
 const pageRows = items => (pagesOn() ? chatView(L.th, () => rows(items)) : rows(items));
 function rows(items) {
   const out = [];
-  for (const p of items) {
+  let openTo = -1, openRun = null;   // the end of a run of hidden messages opened in place: drawn one by one, then a Show less under it
+  for (let i = 0; i <= items.length; i++) {
+    if (openRun && i > openTo) { const r = openRun, k = r[0].id; out.push(lessRow("fold:" + k, "less:fold:" + k, () => { FOLD_OPEN.delete(k); for (const q of r) FOLD_WANT.delete(q.id); })); L.prev = null; openRun = null; }
+    if (i === items.length) break;
+    const p = items[i];
     const d = dayName(p.t);
     if (d !== L.day) { L.day = d; L.prev = null; out.push(h("div", { class: "cm-day", "data-key": "d:" + d }, h("span", null, d))); }
     if (p.ev) { out.push(evRow(p)); L.prev = null; continue; }
     const sh = shownOf(p);
     if (sh && sh.show === "hidden") continue;
+    if (i > openTo && L.fold.has(p.id) && !showAll(L.th)) {
+      const run = foldRun(items, i, d), open = FOLD_OPEN.has(p.id) || run.some(q => FOLD_WANT.has(q.id));
+      out.push(foldRow(run, open)); L.prev = null;
+      if (open) { FOLD_OPEN.add(p.id); openTo = items.indexOf(run.at(-1)); if (run.length > 1 || String(run[0].text || "").length > 600) openRun = run; } else { i = items.indexOf(run.at(-1)); continue; }
+    }
     const dn = !OPENED.has(p.id) && docNotes(p);
     if (dn) { out.push(notesRow(p, dn)); L.prev = null; continue; }
     if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) { out.push(lineRow(p, sh)); L.prev = null; continue; }
@@ -442,8 +472,47 @@ function rows(items) {
     const pm = docNotes(p) ? { ...p, text: p.text.replace(/\n(?=(?:#\d+ |\d+\. ))/g, "\n\n") } : p;   // opened notes: one paragraph per comment, not one run-on block
     const a = message(pm, { ...L.opts, cont, ...verOpts(p) }); a.dataset.show = KIND_NAME[postKind(p)] || ""; if (a.dataset.show === "you" && asksQuestion(p)) a.dataset.ask = "";   // For you, Updates or Agent comms, marked in the list (11040113eacf)
     L.prev = p; a._head = L.heads; L.io.observe(a); out.push(a);
+    if (sh && sh.show === "line" && sh.line && OPENED.has(p.id)) { out.push(lessRow(p.id, "less:" + p.id, () => OPENED.delete(p.id))); L.prev = null; }   // opened from its one line: it folds back
   }
   return out;
+}
+// Show less under what the reader opened (a run of hidden messages, a one-line message), for when its top is far above (the person, 11301616:
+// "it should also be possible to collapse an expanded message"). The line it folds back to takes the place of the button pressed, so the
+// reader stays where they were reading instead of landing among the messages after it.
+function lessRow(to, key, shut) {
+  const go = (e, b) => { shut(); const t = performance.now(); L.pin = { key: to, ctl: null, sel: null, nth: -1, top: b.getBoundingClientRect().top, at: t, until: t + PIN_MS, wasStuck: L.stuck }; L.stuck = false;
+    setTimeout(() => { if (L.box && L.pin && L.pin.at === t) heldOpen(L.box); }, PIN_MS + 10); L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
+  return h("div", { class: "cm-less", "data-key": key }, h("button", { type: "button", class: "btn cm-less-b", "data-kind": "quiet", "data-size": "s", onclick: go }, icon("chevron-up"), h("span", null, "Show less")));
+}
+
+// What the Show setting hides (Behind the scenes, by default) is not dropped from a conversation: each run of it in a row is one line in its place,
+// "3 messages between Agent A and Agent B · 2:10–2:32 pm", that opens there for the visit (the person, 11301444c93e). Search and Show every message draw them all.
+const FOLD_OPEN = new Set(), FOLD_WANT = new Set();
+function foldRun(items, i, d) {
+  const run = [items[i]];
+  for (let j = i + 1; j < items.length; j++) {
+    const q = items[j]; if (q.ev || dayName(q.t) !== d) break;
+    if (L.fold.has(q.id)) run.push(q);
+    else if (shownOf(q)?.show !== "hidden") break;   // a message the one-line rule leaves out is no break in the run
+  }
+  return run;
+}
+function foldWords(run) {
+  const n = run.length, kinds = new Set(run.map(postKind)), who = [];
+  inConversation(L.th, () => { for (const q of run) for (const m of [q.from, ...q.men]) { const w = m !== "person" && capFirst(agentLabel(m)); if (w && !who.includes(w)) who.push(w); } });
+  const names = who.length > 1 ? who.slice(0, -1).join(", ") + " and " + who.at(-1) : who[0] || "";
+  if (kinds.size === 1 && kinds.has(SHOW.updates)) { const s = plural(n, "update"); return names && names.length <= 40 ? s + " from " + names : s; }
+  const s = plural(n, "message");
+  if (kinds.size > 1) return s + " behind the scenes";
+  return who.length > 1 && names.length <= 40 ? s + " between " + names : who.length === 1 ? s + " from " + names : s + " between agents";
+}
+function foldRow(run, open) {
+  const key = run[0].id, t0 = run[0].t || Date.parse(run[0].at), t1 = run.at(-1).t || Date.parse(run.at(-1).at);
+  const when = clock(t0) + (clock(t1) !== clock(t0) ? "\u2013" + clock(t1) : "");
+  const flip = () => { if (open) FOLD_OPEN.delete(key); else FOLD_OPEN.add(key); for (const q of run) FOLD_WANT.delete(q.id); L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
+  return h("div", { class: "cm-fold", "data-key": "fold:" + key, "data-open": open ? "" : null },
+    h("button", { type: "button", class: "cm-one-b cm-fold-b", "aria-expanded": String(open), title: open ? "Fold them back into one line" : "Show them here", onclick: flip },
+      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, "\u00b7 " + when)));   // the time never cut: the words take the "…"
 }
 
 function paint(box, ctx) {
@@ -486,6 +555,7 @@ const jumpTo = id => {
   const el = box.querySelector(`[data-key="${CSS.escape(id)}"]`);
   if (el) return flash(box, el);
   const i = L.all.indexOf(p);
+  if (L.fold.has(id)) FOLD_WANT.add(id);   // folded into a line: its run opens
   if (i < 0) { if (showMask() === SHOW.ALL || !L.src.includes(p)) return; L.jumpTo = id; return setShow(SHOW.ALL, L.ctx); }   // a reply quoting a message this setting hides
   C.limit = L.all.length - i + 20; L.rebuild = true; L.jumpTo = id; L.ctx.update();
 };
@@ -509,6 +579,8 @@ const HOLD = 5000;
 function syncDrafts(c, box) {
   const th = c.thread; if (!th || !L.drafts) return;
   const posted = a => a.draft && (S.threads.get(th)?.posts || []).some(p => p.from === a.name && p.t > now() - 10 * MIN && String(p.text || "").includes(a.draft.text.trim().slice(0, 60)));
+  // a post of its written after the draft last changed, even worded otherwise than the draft (posted needs the draft's opening words)
+  const later = (n, a) => a.draft && a.draft.at && (S.threads.get(th)?.posts || []).some(p => p.from === n && p.t >= a.draft.at * 1000 - 1000);
   const fast = L.fast && L.fast.th === th ? L.fast.ds : [];   // E11b: the 0.3 s read is newer than the 1.5 s one
   // E42b: a fast read also brings the code each run here has run since its last post (steps), with or without a draft
   const ds = [...fast.map(f => ({ ...(S.running?.get(f.name) || {}), name: f.name, draft: f.draft, steps: f.steps || [], more: f.more || 0 })),
@@ -521,9 +593,11 @@ function syncDrafts(c, box) {
   for (const a of ds) if (a.draft) held.set(a.name, { a, gone: 0 });
   for (const [n, x] of held) {
     if (ds.some(a => a.name === n && a.draft) ) continue;
-    if (posted(x.a) || ds.some(a => a.name === n) || (x.gone && now() - x.gone > HOLD)) { held.delete(n); continue; }
+    if (posted(x.a) || (x.gone && now() - x.gone > HOLD) || later(n, x.a)) { held.delete(n); continue; }
     if (!x.gone) { x.gone = now(); poll(); setTimeout(() => L.th === th && syncDrafts({ thread: th }, L.box), HOLD + 50); }
-    ds.push(x.a);
+    // a run that carries on after its post (its next command already shows as a step) still holds its reply: dropping it there blanked
+    // the reply until the post landed (the person, 11281131e5a7: "disappears, appears, flashes")
+    const i = ds.findIndex(a => a.name === n); if (i >= 0) ds[i] = { ...ds[i], draft: x.a.draft }; else ds.push(x.a);   // its new steps show under it
   }
   const sig = ds.map(a => a.name + ":" + (a.draft ? a.draft.text.length : "-") + ":" + (a.steps || []).map(s => (s.running ? "r" : "d") + (s.out || "").length).join("/")).join();
   // E203o: steps with no reply being written sit where they happened: above the first message the person sent after the newest of them started,
@@ -637,7 +711,12 @@ function sync(c, ctx) {
     const wsig = L.th + ":" + workingIn(L.th);   // Retry shows once the run here ends, which brings no post of its own
     if (wsig !== L.workSig) { if (L.workSig && L.workSig.startsWith(L.th + ":") && (V.retry || V.edit)) { L.rebuild = true; L.keep = !L.stuck && !atEnd(box); } L.workSig = wsig; }
     // E12: a new post can move the Edit and Retry buttons or add a version: draw the list again, where the reader is (at the end if there)
-    if (!L.rebuild && L.pend.length && (V.info.size || V.wait || V.edit || V.retry || L.pend.some(p => p.edit_of || p.retry_of))) { L.rebuild = true; L.keep = !L.stuck && !atEnd(box); }
+    // Only when they do: a full redraw on every reply made each message in the chat new again, and the reply flashed as it landed
+    if (!L.rebuild && L.pend.length) {
+      versioned(L.all);   // Edit or Retry on a new post is drawn with it; on one already drawn (a run that ended, say) only a redraw puts it there
+      const moved = [[V.edit, "edit"], [V.retry, "retry"]].some(([id, k]) => id && !L.pend.some(p => p.id === id) && !box.querySelector(`[data-key="${CSS.escape(id)}"] .msg-${k}`));
+      if (moved || V.info.size || V.wait || L.pend.some(p => p.edit_of || p.retry_of || L.fold.has(p.id))) { L.rebuild = true; L.keep = !L.stuck && !atEnd(box); }
+    }
     if (L.rebuild) {
       const fromEnd = L.keep ? box.scrollHeight - box.scrollTop : isNew && L.saved && L.saved.key === L.key ? L.saved.fromEnd : null, at = L.keep ? readAt(box) : null;
       paint(box, ctx);
@@ -650,7 +729,8 @@ function sync(c, ctx) {
         const id = L.jumpTo, sel = `[data-key="${CSS.escape(id)}"]`, p = S.byId[id]; let el = box.querySelector(sel);
         if (!el && p) {   // older than what is drawn, or hidden by the Show setting: draw down to it (one more paint), or show everything
           const i = L.all.indexOf(p);
-          if (i >= 0 && L.all.length - i > C.limit) { C.limit = L.all.length - i + 20; paint(box, ctx); el = box.querySelector(sel); }
+          if (L.fold.has(id) && !FOLD_WANT.has(id)) { FOLD_WANT.add(id); paint(box, ctx); el = box.querySelector(sel); }
+          if (!el && i >= 0 && L.all.length - i > C.limit) { C.limit = L.all.length - i + 20; paint(box, ctx); el = box.querySelector(sel); }
           else if (i < 0 && showMask() !== SHOW.ALL && L.src.includes(p)) { setShow(SHOW.ALL, ctx); return; }
         }
         const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
@@ -955,7 +1035,8 @@ function sections(rs, ctx, opts) {
   const parts = [...(C.view === "recent" ? [SECS[0], SECS[2], SECS[1]] : SECS.slice(0, 3)), ...tops.map(k => [k, label(k)]), SECS[3]].filter(([k]) => by[k].length || (byFocus && k.startsWith("f:") && k !== "f:")), heads = parts.length > 1 || by.pin.length;
   L.foldSecs = heads ? parts.map(([k]) => k).filter(k => k !== "f:") : [];   // Other has no fold
   if (foldFresh && heads) { foldFresh = false; L.foldSecs.forEach(k => k !== L.here && FOLD.add(k)); saveFold(); }   // a focus page open beside it keeps its own section open
-  if (VISIT.conv !== C.conv) { VISIT.conv = C.conv; VISIT.shut.clear(); VISIT.lift = null; }
+  // Look A draws this list beside every page (laFramed): a page that isn't a conversation doesn't start a new visit, or coming back would open a fold the person just shut
+  if (VISIT.conv !== C.conv && !(lookA() && /^(place|focus):/.test(C.conv || ""))) { VISIT.conv = C.conv; VISIT.shut.clear(); VISIT.lift = null; }
   const curAt = heads ? parts.map(([k]) => k).filter(k => by[k].some(r => r.current)) : [];
   if (curAt.length && curAt.every(k => k !== "f:" && FOLD.has(k)) && !curAt.some(k => VISIT.shut.has(k))) VISIT.lift = curAt[0];
   L.lift = VISIT.lift && curAt.includes(VISIT.lift) && FOLD.has(VISIT.lift) && !VISIT.shut.has(VISIT.lift) ? VISIT.lift : null;
@@ -1007,20 +1088,35 @@ const liveSig = () => (S.live ? S.live.agents : []).map(a => a.name + ":" + (a.t
   (S.live ? S.live.pending : []).map(p => p.name + ":" + (p.threads || []).join("+")).sort().join();
 // Look A's sidebar list (the person, 11291212a0cc: "is the web view gonna get this view with the sidebar like this"): Projects, one line each with
 // its state's mark, each a door to the project page; then Recent, one line per conversation with "working" or "needs you" after it, and the pages
-// modules bring. A search, or All conversations, shows the whole grouped list (sections, below) with its View line; Back comes here again.
+// modules bring. A search (or ?lafull=1, for the drives) shows the whole grouped list (sections, below) with its View line; Back comes here again.
+// The All chats link to it was dropped on 2026-11-30 (11301632): Show more reaches every chat, the not-needed ones at the bottom.
 // The person, 11291512d7c1: "show more chats and recent ones … the currently active ones at the top … hide the projects that have been inactive for a
 // while and have a show more show less button". Recent shows 12, those that wait on the person or have an agent at work first, then the newest; Show
 // more adds 12 more and Show less goes back. A project with nothing waiting, nobody on it and nothing from the person in 3 days folds under Show N more; the open one stays.
 const RECENT_N = 12, QUIET_FOR = 3 * 864e5;
+const since = t => { const s = Math.max(0, now() - t) / 1e3; return s < 60 ? Math.max(1, Math.floor(s)) + "s" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d"; };
 const laN = (() => { try { return Math.max(RECENT_N, +localStorage.getItem("la.recent") || RECENT_N); } catch (e) { return RECENT_N; } })();
 const laP = (() => { try { return localStorage.getItem("la.quiet") === "1"; } catch (e) { return false; } })();
+// each section folds by its title, and stays as the person left it (the person, 11301634673c: "make each section collapsible")
+const laFold = (() => { try { return new Set(JSON.parse(localStorage.getItem("la.fold") || "[]")); } catch (e) { return new Set(); } })();
 // ?lafull=1 starts on the whole list: run_all --look a sets it for the drives written for that list (drive_la_rail tests this calm one)
 export const laCalm = () => lookA() && app() && !simpleOn() && !C.full && !C.imp && !C.tq.trim();
 export function laFull(on) { C.full = on; L.ctx && L.ctx.update(); }
+// The chats, what waits on the person in each, where each stands and their order, kept per board state. A click on another chat redraws the rail
+// but changes none of them, and working out every chat's stand again on each draw took 142 ms (a43dd, 1130180202b2).
+const LA = { k: null };
 function laRail(c) {
-  if (C.laN == null) { C.laN = laN; C.laP = laP; }
+  // a put-off or a fade lands before the next read, so what waits on the person is in the key by its contents
+  const lk = [S.ver, liveSig(), tmetaSig(), readSig(S.needsYou), readSig(IB.items), readSig(S.foci), waitingOn().map(w => w.th + "+" + (w.also || []).join("+")).join(), showMask(), simpleOn(), Math.floor(now() / 3e4)].join("|");
+  if (LA.k !== lk) { LA.k = lk; LA.W = new Map(); LA.St = new Map(); LA.ds = null; }
+  // waits on the person, worked out once per thread: each waitsOn call filters the whole waiting list, and a row asked it 3-4 times (a43dd, 113017331c4a)
+  const W = LA.W, wo = n => W.has(n) ? W.get(n) : (W.set(n, waitsOn(n)), W.get(n));
+  const St = LA.St, st = n => St.has(n) ? St.get(n) : (St.set(n, stand(n)), St.get(n));
+  if (C.laN == null) { C.laN = laN; C.laP = laP; C.laPN = RECENT_N; }
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-  const setN = n => { C.laN = n; keep("la.recent", n); L.ctx && L.ctx.update(); }, setP = on => { C.laP = on; keep("la.quiet", on ? "1" : "0"); L.ctx && L.ctx.update(); };
+  const upd = () => L.ctx && L.ctx.update();
+  const setN = n => { C.laN = n; keep("la.recent", n); upd(); }, setP = on => { C.laP = on; keep("la.quiet", on ? "1" : "0"); upd(); };
+  const fold = key => { laFold.has(key) ? laFold.delete(key) : laFold.add(key); keep("la.fold", JSON.stringify([...laFold])); upd(); };
   const all = (S.foci && !S.foci.failed ? fociOrder() : []).filter(f => !f.misc), mask = showMask(), t0 = now();
   // quiet is the person's sense, not the agents': keepers post in every project every few hours, so a post there says nothing; what counts is that
   // nothing waits on them, no agent is at work and they haven't written in it for 3 days (19 of 24 projects showed on a post rule, 11-29)
@@ -1032,36 +1128,59 @@ function laRail(c) {
     return h("li", { "data-key": "p:" + f.id, "data-quiet": ps.get(f.id).quiet ? "" : null }, h("a", { class: "la-li", href: href("focus", f.id), "aria-current": on ? "page" : null,
       title: nd ? `${focusName(f)}: waits on you` : wk ? `${focusName(f)}: agents are on it now` : focusName(f) },
       h("span", { class: "la-li-m" }, statusDot(key, { live: wk > 0 && !nd })), h("span", { class: "la-li-t" }, focusName(f)))); };
-  const more = (key, label, title, on) => h("button", { type: "button", class: "la-li la-more", "data-key": key, title, onclick: on }, h("span", { class: "la-li-t" }, label));
-  // Recent: the person's conversations, those that wait on them first, then those with an agent at work, then the newest; a helper conversation stays
-  // folded under the one it came from, as the full list has it
-  let ds = [...S.threads.values()].filter(d => d.posts.length && !isSystemThread(d) && !btwParent(d.name) && !archived(d.name) && ((threadKinds(d) & mask) && theirs(d)) && !(app() && C.hideFaded && faded(d.name) && !workingIn(d.name)));
-  const names = new Set(ds.map(d => d.name));
-  const rank = new Map(ds.map(d => { const s = stand(d.name); return [d.name, waitsOn(d.name) ? 0 : s && s.running ? 1 : 2]; }));
-  ds = ds.filter(d => !names.has(threadParent(d.name) || "") || d.name === c.thread).sort((a, b) => rank.get(a.name) - rank.get(b.name) || b.last - a.last);
-  const top = ds.slice(0, C.laN); if (c.thread && !top.some(d => d.name === c.thread)) { const d = S.threads.get(c.thread); if (d) top.push(d); }
-  const conv = d => { const s = stand(d.name), nd = waitsOn(d.name), on = c.thread === d.name;
-    const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working") : null;
-    return h("li", { "data-key": "r:" + d.name }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s)].filter(Boolean).join(" · ") },
-      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag)); };
-  const pages = (S.app.pages || []).filter(p => p && p.href && p.label);
-  const sec = (key, title, rows, ...foot) => rows.length ? h("section", { class: "la-sec", "data-key": key, "aria-label": title }, h("h3", { class: "la-sec-h" }, title), h("ul", null, rows), ...foot.filter(Boolean)) : null;
-  const left = ds.length - Math.min(ds.length, C.laN);
+  // Show more and Show less look like what they do (a chevron, the accent's ink, smaller), not like a chat row (the person, 113016123f72)
+  const more = (key, label, title, on, down = true) => h("button", { type: "button", class: "la-li la-more", "data-key": key, title, "aria-expanded": String(!down), onclick: on }, icon(down ? "chevron-down" : "chevron-up"), h("span", { class: "la-li-t" }, label));
+  // A chat shows here when it is the person's: they wrote in it, an agent there named them, or it waits on them; a helper chat agents keep among
+  // themselves stays in the search (the person, 11301625c127: "else ... it's just clutter")
+  // the posts part is kept on the thread by its post count: a scan of all 48k posts on every draw was a good part of each sidebar click (a43dd)
+  const toMe = d => wo(d.name) || (d.meN === d.posts.length && d.meL === d.posts[d.posts.length - 1] ? d.me : (d.meN = d.posts.length, d.meL = d.posts[d.posts.length - 1], d.me = d.posts.some(p => p.from === "person" || (p.men || []).includes("person"))));
+  // Project chats are those filed in a project; Chats is the one-off work (the person, 11301628bda6: "project work and other chats"). A project chat
+  // that waits on the person shows in both lists' order as needs-you first.
+  const pIds = new Set(all.map(f => f.id)), inProj = d => pIds.has(focusOf(d.name));
+  // Not needed (the person's or an agent's fade) sinks a chat to the bottom, muted, with Bring back; it is never hidden (the person, 113016309f53:
+  // "they should always be findable though. Marking not needed just puts it further down")
+  // the person's own Not needed sinks it even while an agent works there; an agent's or the auto fade gives way to work. Only a chat waiting on them stays up.
+  const sunk = d => !wo(d.name) && (archived(d.name) || faded(d.name) && !workingIn(d.name));
+  if (!LA.ds) { LA.ds = [...S.threads.values()].filter(d => d.posts.length && !isSystemThread(d) && !btwParent(d.name) && (threadKinds(d) & mask) && theirs(d) && toMe(d));
+    LA.rank = new Map(LA.ds.map(d => { const s = st(d.name); return [d.name, wo(d.name) ? 0 : sunk(d) ? 3 : s && s.running ? 1 : 2]; })); }
+  const ds = LA.ds, rank = LA.rank;
+  const order = xs => xs.sort((a, b) => rank.get(a.name) - rank.get(b.name) || b.last - a.last);
+  const pds = order(ds.filter(inProj)), ods = order(ds.filter(d => !inProj(d)));
+  const conv = d => { const s = st(d.name), nd = wo(d.name), on = c.thread === d.name, low = rank.get(d.name) === 3;
+    // a quiet chat says how long since its last message, on the right where a busy one says "working" (the person, 113016123f72)
+    const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working")
+      : d.last ? h("span", { class: "la-li-w la-li-ago" }, since(d.last)) : null;
+    return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
+      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
+      nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: false, faded: false }); } }, icon("arrow-up"))
+        : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: true }); } }, icon("x"))); };
+  // the open chat shows even when it is past Show more
+  const cut = (xs, n) => { const t = xs.slice(0, n); if (c.thread && !t.some(d => d.name === c.thread)) { const d = xs.find(d => d.name === c.thread); if (d) t.push(d); } return t; };
+  // Show less sits above Show more (the person, 1130163157cb)
+  const moreLess = (key, xs, n, set) => [n > RECENT_N ? more(key + "-less", "Show less", "Back to the first " + RECENT_N, () => set(RECENT_N), false) : null,
+    xs.length > n ? more(key + "-more", "Show more", `${plural(xs.length - n, "more chat")} after these`, () => set(n + RECENT_N)) : null];
+  // Modules: every module with a dashboard page of its own, as the Modules page lists them under Pages (the person, 11301650a667: "only list the ones
+  // with their own dedicated dashboard page")
+  const pages = [...(S.app.pages || []).filter(p => p && p.href && p.label).map(p => [p.href, p.label]),
+    ...[S.app.app && can("logins") && [href("design"), "Design"], [href("deck"), "Deck"]].filter(Boolean)];
+  const modRow = ([to, label]) => h("li", { "data-key": "m:" + to }, h("a", { class: "la-li", href: to, "aria-current": location.hash.split("/")[0] === to.split("/")[0] ? "page" : null }, h("span", { class: "la-li-t" }, label)));
+  const sec = (key, title, rows, ...foot) => { if (!rows.length && !foot.flat().some(Boolean)) return null; const shut = laFold.has(key);
+    return h("section", { class: "la-sec", "data-key": key, "aria-label": title, "data-shut": shut ? "" : null },
+      h("h3", { class: "la-sec-h" }, h("button", { type: "button", class: "la-sec-b", "aria-expanded": String(!shut), title: shut ? `Show ${title}` : `Fold ${title}`, onclick: () => fold(key) }, h("span", null, title), icon(shut ? "chevron-right" : "chevron-down"))),
+      shut ? null : [h("ul", null, rows), ...foot.flat().filter(Boolean)]); };
   return h("div", { class: "la-rail", "data-key": "la-rail" },
     sec("la-proj", "Projects", fs.map(proj),
-      quiet.length ? more("la-pmore", C.laP ? "Show less" : `Show ${quiet.length} more`, C.laP ? "Fold the projects with nothing going on" : "Projects with nothing waiting on you, no agent at work and nothing from you in 3 days", () => setP(!C.laP)) : null),
-    sec("la-recent", "Recent", top.map(conv),
-      left > 0 ? more("la-rmore", "Show more", `${plural(left, "more conversation")} after these`, () => setN(C.laN + RECENT_N)) : null,
-      C.laN > RECENT_N ? more("la-rless", "Show less", "Back to the first 12", () => setN(RECENT_N)) : null,
-      h("button", { type: "button", class: "la-li la-all", "data-key": "la-all", onclick: () => laFull(true) }, h("span", { class: "la-li-t" }, "All conversations"), icon("chevron-right"))),
-    sec("la-mods", "Modules", pages.map(p => h("li", { "data-key": "m:" + p.href }, h("a", { class: "la-li", href: p.href, "aria-current": location.hash.split("/")[0] === p.href.split("/")[0] ? "page" : null }, h("span", { class: "la-li-t" }, p.label))))),
-    !all.length && !top.length ? h("p", { class: "meta la-none" }, S.threads.size ? "Nothing here for you yet." : "No conversations yet. Start one with New chat.") : null);
+      quiet.length ? more("la-pmore", C.laP ? "Show less" : `Show ${quiet.length} more`, C.laP ? "Fold the projects with nothing going on" : "Projects with nothing waiting on you, no agent at work and nothing from you in 3 days", () => setP(!C.laP), !C.laP) : null),
+    sec("la-pchats", "Project chats", cut(pds, C.laPN).map(conv), moreLess("la-pc", pds, C.laPN, n => { C.laPN = n; upd(); })),
+    sec("la-recent", "Chats", cut(ods, C.laN).map(conv), moreLess("la-r", ods, C.laN, setN)),
+    sec("la-mods", "Modules", pages.map(modRow)),
+    !all.length && !ds.length ? h("p", { class: "meta la-none" }, S.threads.size ? "Nothing here for you yet." : "No conversations yet. Start one with New chat.") : null);
 }
 function syncThreads(c, ctx) {
   const tl = document.querySelector("#main .cm-tl"); if (!tl) return;
   if (!simpleOn()) loadFoci();   // the foci (core/foci.js); a store emit when they change
   const held = byFocusOn() && S.foci === undefined && !C.tq.trim();   // Focus groups its rows by the focuses: grey rows until they're read, not a flat list that re-sorts
-  const sig = [held, laCalm(), C.laN, C.laP, c.focus, S.app.pages && S.app.pages.length, S.ver, C.view, impAll, C.hideFaded, S.foci && S.foci.at, S.foci && (S.foci.foci || []).map(f => f.id).join(), S.foci && (S.foci.retired || []).map(f => f.id).join(), !!C.retOpen, C.scope, C.conv, C.imp, tmetaSig(), [...FOLD].join(), [...VISIT.shut].join(), [...KIDS].join(), C.tq, AI.st + AI.res.length, AI.tag, S.shown && S.shown.length, showMask(), c.arg, Math.floor(now() / 3e4), S.runSig, liveSig(), marksSig().length, readSig(IB.items), readSig(S.needsYou), readSig(S.foci)].join("|");
+  const sig = [held, laCalm(), C.laN, C.laP, C.laPN, [...laFold].join(), c.focus, S.app.pages && S.app.pages.length, S.ver, C.view, impAll, C.hideFaded, S.foci && S.foci.at, S.foci && (S.foci.foci || []).map(f => f.id).join(), S.foci && (S.foci.retired || []).map(f => f.id).join(), !!C.retOpen, C.scope, C.conv, C.imp, tmetaSig(), [...FOLD].join(), [...VISIT.shut].join(), [...KIDS].join(), C.tq, AI.st + AI.res.length, AI.tag, S.shown && S.shown.length, showMask(), c.arg, Math.floor(now() / 3e4), S.runSig, liveSig(), marksSig().length, readSig(IB.items), readSig(S.needsYou), readSig(S.foci)].join("|");
   if (tl === L.tl && sig === L.tlSig) return;
   const fresh = tl !== L.tl || c.arg !== L.tlConv || L.tlHeld;
   L.tl = tl; L.tlSig = sig; L.tlConv = c.arg;
@@ -1109,7 +1228,7 @@ const jobsOpen = new Set();
 // Open as a menu (chat.css .cm-hp), it closes as one: a press outside it or its ⋯, or Escape.
 if (typeof document !== "undefined") {
   const shut = () => { if (jobsOpen.size) { jobsOpen.clear(); if (lookA()) C.more = null; L.ctx && L.ctx.update(); } };
-  document.addEventListener("pointerdown", e => { if (jobsOpen.size && !(e.target.closest && e.target.closest(".cm-hp,.cm-jobs-b"))) shut(); }, true);
+  document.addEventListener("pointerdown", e => { if (jobsOpen.size && !(e.target.closest && e.target.closest(".cm-hp,.cm-jobs-b,.cm-head[data-more] .cm-tools"))) shut(); }, true);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && jobsOpen.size && document.querySelector(".cm-hp")) shut(); });
 }
 // The person, 112915534779: "maybe we can just hide it all behind the ..." and the helpers "one under the other": in the app look the head says only
@@ -1399,7 +1518,7 @@ function retiredFoot(ctx) {
     h("button", { type: "button", class: "tm-sec-h tm-fold", "aria-expanded": String(!!open), onclick: () => { C.retOpen = !open; ctx.update(); } },
       icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "tm-sec-nm" }, `Retired focuses (${rs.length})`)),
     open ? h("ul", { class: "tm-ret-l" }, rs.map(r => h("li", { "data-key": "ret:" + r.id },
-      h("span", { class: "tm-ret-n" }, r.name),
+      h("span", { class: "tm-ret-n" }, r.name), r.merged_into && r.merged_into.name ? h("span", { class: "meta" }, `Merged into ${r.merged_into.name}`) : null,
       h("button", { type: "button", class: "btn", "data-kind": "quiet", "data-size": "s", "data-key": "restore", title: `Bring ${r.name} back with its conversations`,
         onclick: e => { const b = e.currentTarget; b.disabled = true;
           apiPost("/api/focus", { restore: r.id }).then(() => loadFoci(true), e2 => { C.err = oops("Couldn't bring it back:", e2); }).then(() => { FOLD.delete("f:" + r.id); saveFold(); ctx.update(); }); } }, "Bring back")))) : null);
@@ -1514,6 +1633,7 @@ function stMenu(th) {
     s.bare ? null : h("p", { class: "meta", title: stBy(s, th) }, stAge(s)),
     topActs(th, true));
 }
+const checked = (on, b) => { b.setAttribute("role", "menuitemcheckbox"); b.setAttribute("aria-checked", String(on)); return b; };
 function titleMenu(c, n, d, off, ctx) {
   const th = c.thread, full = th && app() && !simpleOn(), mine = can("post");
   const act = (label, ic, fn, title, val) => button(val ? [label, h("small", null, val)] : label, () => { C.menu = null; fn(); ctx.update(); }, { size: "s", kind: "quiet", icon: ic, title });
@@ -1545,7 +1665,10 @@ function titleMenu(c, n, d, off, ctx) {
   const where = part(...more,
     pause,
     prio,
-    off > 0 && !simpleOn() ? act(`Show ${off} hidden`, "filter", () => setShow(SHOW.ALL, ctx), "Turn on For you, Updates and Agent comms") : null,
+    off > 0 && !simpleOn() && (showMask() | SHOW.comms) !== SHOW.ALL ? act(`Show ${off} hidden`, "filter", () => setShow(SHOW.ALL, ctx), "Turn on For you, Updates and Agent comms") : null,
+    // The Show chips' Behind the scenes, here too: the new look keeps no Show menu in sight, and this is where a conversation's hidden lines are set
+    th && app() && !simpleOn() ? (on => checked(on, button(["Behind the scenes", h("small", null, on ? "Shown in full" : "Folded into lines")], () => { C.menu = null; setShow(showMask() ^ SHOW.comms, ctx); },
+      { size: "s", kind: "quiet", icon: "filter", cls: "cm-bts", title: on ? "Fold messages between agents into one line each run" : "Show messages between agents in full" })))(!!(showMask() & SHOW.comms)) : null,
     link("All messages", "chat", href("comms", "~all")),
     full ? link("On the timeline", "clock", href("timeline")) : null);
   const out = full ? part(
@@ -1591,7 +1714,7 @@ const scopeBtns = ctx => [
   h("button", { type: "button", class: "cm-scope-b", title: C.scope === "recent" ? (app() ? "Only the last 7 days are listed. Show every conversation." : "Only the last 24 hours are listed. Show every thread.") : "List only the recent ones",
     onclick: () => { C.scope = C.scope === "recent" ? "all" : "recent"; ctx.update(); } }, C.scope === "recent" ? "All" : "Recent")];
 // What shows: For you, Updates, Agent comms, each on or off: three toggles, in the Show menu since 2026-11-07 (first over the list: the person, 11040113eacf).
-const tmetaSig = () => Object.entries(S.threadMeta || {}).map(([k, v]) => k + (v.important || 0) + (v.pin || 0) + (v.faded || 0)).join();
+const tmetaSig = () => Object.entries(S.threadMeta || {}).map(([k, v]) => k + (v.important || 0) + (v.pin || 0) + (v.faded || 0) + (v.archived ? "a" : "")).join();
 function showChips(ctx) {
   const mask = showMask();
   const group = h("div", { class: "tm-show", role: "group", "aria-label": "Show", title: showSays(mask) },
@@ -1844,7 +1967,8 @@ function homeBlocks(fs) {
   const ps = fs.map(f => { const nd = needsOf(f.id), cs = f.checks || [], lead = leadOf(f);
     return { id: f.id, name: focusName(f), href: href("focus", f.id), arc: arcOf(f), arcAt: f.arc && f.arc.at ? f.arc.at * 1e3 : (lead && lead.at) || null,
       rows: threadsOf(f.id).filter(r => !archived(r.th)), waitTh: new Set(nd.map(w => (w.src !== "summary" ? w.th : liftIn(w.text).th)).filter(Boolean)),
-      nd: nd.length, working: agentsOf(f.id).now.length > 0, t: Math.max(0, ...nd.map(w => w.t || 0)), cs: cs.length, done: cs.filter(checkDone).length, since: cardSince(f) }; });
+      nd: nd.length, working: agentsOf(f.id).now.length > 0, t: Math.max(0, ...nd.map(w => w.t || 0)), cs: cs.length, done: cs.filter(checkDone).length, since: cardSince(f),
+      paused: can("tier") && !simpleOn() ? pausedWords(pauseOf("focus", f.id)) : "" }; });
   return projectBlocks(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, personTimes: personTimes() });
 }
 function homeCatchUp() {
@@ -2311,14 +2435,15 @@ function homePane(ctx) {
     settled ? null : waitsHeld(waitsPx),
     settled && line ? h("p", { class: "cm-hline", "data-key": "line", "data-needs": n ? "" : null }, line) : null,
     settled && n ? homeNeeds(waitingNow()) : null,
+    settled && app() && lookA() ? (b => b && h("div", { class: "only-phone cm-hbrought", "data-key": "hbrought" }, b))(brought()) : null,   // look A's phone hides the side list, the only place it was: Home said nothing waits while an agent had brought something up (2026-11-30)
     settled && sp.older ? homeOlder(waitingOlder()) : null,
     digest && settled ? homeGoals() : null,
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
     digest && settled && !lookA() ? homeFinished() : null,
     digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeCatchUp() : catchUpHeld()] : fociGrid(ctx, settled),
-    digest ? homeMoved() : null,
-    phoneList());
+    digest && settled ? homeMoved() : null,   // with the rest: drawn before them, the catch-up pushed it (and the phone list) down when it landed
+    settled ? phoneList() : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
 }
 /** On a phone the rail is a page of its own; home lists the latest conversations instead (css/phone.css shows it only there). */
 function phoneList() {
@@ -2384,13 +2509,13 @@ export function chatPlace(place, view) {
   return { ...view,
     render: ctx => { const p = render(ctx); if (S.live) return S.app.app ? inChatPlace(ctx, place, p) : p;
       // Before the data lands: S.app.app is already the look this browser last saw (store.js), so draw the frame's empty rail and the page doesn't start in the wide column and slide right when the rail arrives.
-      return S.app.app ? h("div", { class: "cm", "data-key": "comms", "data-in": "", style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place }, p))) : p; },
+      return S.app.app ? h("div", { class: "cm", "data-key": "comms", "data-in": "", "data-side": lookA() && !laPinned() ? "float" : null, style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place }, p))) : p; },
     leave: ctx => { chatLeave(); return leave && leave(ctx); },
     escape: e => { chatEscape(); return escape && escape(e); } };
 }
 /** Look A: any other page in the same frame (app.js), so the sidebar is the same on every page (the person, 11290352d7a2). The pane keeps the page's own width (data-wide). */
 export function laFramed(ctx, place, page) {
-  if (!S.live) return h("div", { class: "cm", "data-key": "comms", "data-in": "", style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place, "data-wide": "" }, page)));
+  if (!S.live) return h("div", { class: "cm", "data-key": "comms", "data-in": "", "data-side": lookA() && !laPinned() ? "float" : null, style: `--cm-w:${sideW}px` }, h("nav", { class: "cm-side", "aria-hidden": "true" }), h("section", { class: "cm-convo", "aria-label": "Conversation" }, h("div", { class: "cm-fpane", "data-key": "place:" + place, "data-wide": "" }, page)));
   const f = inChatPlace(ctx, place, page);
   f.querySelector(".cm-fpane")?.setAttribute("data-wide", "");
   return f;

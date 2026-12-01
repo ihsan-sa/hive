@@ -358,6 +358,7 @@ export default {
   "Auto follows this device's light or dark setting.": "Otomatis mengikuti pengaturan terang atau gelap perangkat ini.",
   "Boards": "Papan",
   "Classic look": "Tampilan klasik",
+  "New look": "Tampilan baru",
   "Standard": "Standar",
   "Compact": "Ringkas",
   "Mono": "Mono",

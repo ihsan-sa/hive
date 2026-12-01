@@ -1237,10 +1237,18 @@ def cmd_stats(a):
     for q in zero[-10:]: print("  nothing for: " + q)
     if kbuse: print("\n".join(kbuse.report()))
 
+def gold_lines(g):
+    """A gold's lines; a "text" pin finds them by content, so a rewrite that moves the line doesn't break the question."""
+    if not g.get("text"): return g.get("lines") or []
+    try: src = open(os.path.join(H, g["path"]), errors="replace").read().splitlines()
+    except OSError: return g.get("lines") or []
+    return [i + 1 for i, t in enumerate(src) if g["text"] in t] or g.get("lines") or []
+
 def gold_match(g, path, line, end, slack=12):
     if not path.endswith(g["path"]) and g["path"] not in path: return None
-    if not g["lines"]: return "line"
-    return "line" if any(line - slack <= x <= end + slack for x in g["lines"]) else "file"
+    lines = gold_lines(g)
+    if not lines: return "line"
+    return "line" if any(line - slack <= x <= end + slack for x in lines) else "file"
 
 def grade(gold, shown):
     """shown: (path, line, end). Returns the best of none/file/line over any cited source."""

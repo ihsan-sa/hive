@@ -18,6 +18,7 @@ import { openShortcuts } from "./switcher.js";
 import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
 import { MN, onMail } from "../core/mailnew.js";
 import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "./worktiers.js";
+import { startCall, phoneReady, inCall } from "./phone.js";
 
 const KEY = "hive.look";
 // Look A's sub-looks (the person, 112814589459: "you can make several sub looks live and i can test them"); css/look-a-sub.css.
@@ -115,19 +116,22 @@ export function sideFoot(ctx) {
   if (mayTier) loadTiers(ctx.update);
   // Pause here is the work-tier pause for everything (core 5d2fd63): agents at work are asked to stop, not left to finish (k3345).
   const held = mayTier && !stop && allPaused();
-  const pill = !S.live ? null : held ? h("div", { class: "la-pill", "data-tone": "bad", "data-key": "la-paused" }, statusDot("limited"), h("span", { title: PAUSE_SAYS }, n ? `Paused · ${n} still running` : "Paused"),
+  const pill = !S.live ? null : held ? h("div", { class: "la-pill", "data-tone": "bad", "data-key": "la-paused" }, statusDot("limited"), h("a", { class: "la-pill-t", href: href("now"), title: PAUSE_SAYS + " Open Agents" }, n ? `Paused · ${n} still running` : "Paused"),
       h("button", { type: "button", class: "la-pill-b", onclick: () => resumeAll(ctx.update) }, "Resume"))
     : stop ? h("div", { class: "la-pill", "data-tone": "bad" }, statusDot("limited"), h("span", null, stop.why === "off" ? "Paused" : "Stopped at a limit"),
-      stop.why === "off" && can("config") ? h("button", { type: "button", class: "la-pill-b", onclick: () => starter("start") }, "Resume") : h("a", { class: "la-pill-b", href: href("usage") }, "Usage"))
-    : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("span", null, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working"),
+      stop.why === "off" && can("config") ? h("button", { type: "button", class: "la-pill-b", onclick: () => starter("start") }, "Resume") : h("a", { class: "la-pill-b", href: href("now", "usage") }, "Usage"))
+    : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("a", { class: "la-pill-t", href: href("now"), title: "Agents: what each is doing" }, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working"),   // a door to Agents (the person, 113014510b3a)
       mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null);
   // What's left on the accounts in use, as the top bar says it (the person, 11281500a4a5: "nice to see the usage pill down here too").
   const u = S.live && !stop ? usageLeft() : null;
   return h("div", { class: "la-foot", "data-key": "la-foot" },
-    u ? h("a", { class: "la-use", href: href("usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
+    u ? h("a", { class: "la-use", href: href("now", "usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,
     h("div", { class: "la-foot-r" },
+      // Voice call with the Hive, as the classic top bar has it (the person, 11301633a75a: "add a call button here too").
+      phoneReady() && can("post") ? h("button", { type: "button", class: "btn la-ic la-callb", "data-kind": "icon", disabled: inCall() || null, title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something.", "aria-label": "Call the Hive",
+        onclick: () => { if (!inCall()) startCall({ to: null }); } }, icon("phone")) : null,
       h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "data-new": mailN() ? "" : null, "aria-expanded": String(open), title: "Settings, every page and help" + (mailN() ? " · new mail" : ""), "aria-label": "Settings, every page and help" + (mailN() ? ", new mail" : ""),
         onclick: () => { M.open = !open; ctx.update(); } }, icon("more"))),
     open ? menu() : null);
@@ -140,13 +144,13 @@ const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX wi
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["made", "Outputs", "file", "Files and links agents made for you"]];
 const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings
-const PAGES = [["now", "Agents"], ["usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
+const PAGES = [["now", "Agents"], ["now/usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
 // Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.
 function menu() {
   const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
     h("span", null, label), kbd ? h("kbd", { class: "la-kbd" }, kbd) : null);
   return h("div", { class: "la-menu", "data-key": "la-menu" },
-    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(p[0]), "data-key": p[0], onclick: () => { M.open = false; } }, h("span", null, p[1]),
+    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(...p[0].split("/")), "data-key": p[0], onclick: () => { M.open = false; } }, h("span", null, p[1]),
       p[0] === "modules" && mailN() ? h("span", { class: "la-n la-mailn", title: "Mail since you last opened it", "aria-label": `${mailN()} new in Mail` }, String(mailN())) : null) : null),
     h("div", { class: "la-sep", "data-key": "sep-help" }),
     h("a", { class: "la-mi", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
@@ -156,7 +160,7 @@ function menu() {
 }
 
 // Which entry a page lights: a tab's own pages and the pages that belong to it (core/nav.js) light that tab.
-const UNDER = { agents: "now", timeline: "now", mesh: "now", ledger: "now", progress: "now", flow: "now", agent: "now", jobs: "usage", rootwarden: "usage", kbtime: "knowledge", secrets: "settings" };
+const UNDER = { agents: "now", timeline: "now", mesh: "now", ledger: "now", progress: "now", flow: "now", agent: "now", jobs: "now", rootwarden: "now", usage: "now", kbtime: "knowledge", secrets: "settings" };
 
 async function starter(what) {
   await post("/api/starter", { do: what });

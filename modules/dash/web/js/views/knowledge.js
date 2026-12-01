@@ -150,7 +150,7 @@ function saveMenu(d) {
   const item = (label, f) => h("button", { type: "button", class: "pv-mi", onclick: go(f) }, label);
   return h("details", { class: "pv-save kb-save", open: SAVE.open ? "" : null, ontoggle: (e, n) => { if (e.target === n) SAVE.open = n.open; } },
     h("summary", { class: "btn", "data-size": "s", "data-kind": "quiet", title: "Save this document" }, icon("download"), h("span", null, "Save as")),
-    h("div", { class: "pv-menu pv-sv", role: "group" },
+    h("div", { class: "pv-menu pv-sv", role: "group", "data-keep": "data-flip" },
       d.type === "md" ? item("PDF", (m, n) => m.savePdf(d.name, n)) : null,
       d.type === "md" ? item("Word (.doc)", (m, n) => m.saveWord(d.name, n)) : null,
       item(d.type === "md" ? "Markdown (.md)" : "Text file", m => d.type === "md" ? m.saveMarkdown(d.name, textNow(d)) : dl(d.name, textNow(d)))));

@@ -153,3 +153,38 @@ export function openHelper(r) {
   dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });   // a click on the backdrop
   document.body.append(dlg); dlg.showModal();
 }
+
+// ---- Look A: an agent's helpers as one short line under it (the person, 113017003c56 and 113017015603: "show the helpers under agents", then "this looks very bad" of five tall rows each) ----
+const FOLD = new Set();   // owners whose helper line is open, so a poll's redraw keeps it open
+const FOLD_MAX = 12;
+const lastAt = r => T(r.end) || T(r.start) || 0;
+/** "↳ 4 helpers · 1 running · $1.70 · last 20h ago", a button that opens small one-line rows. Running helpers always show; the ended ones open on a click. */
+export function helperFold(owner, rows, { update } = {}) {
+  if (!rows || !rows.length) return null;
+  const rs = rows.slice().sort((a, b) => (b.state === "running") - (a.state === "running") || lastAt(b) - lastAt(a));
+  const run = rs.filter(r => r.state === "running"), ended = rs.filter(r => r.state !== "running"), open = FOLD.has(owner) && ended.length > 0;
+  const usd = rs.reduce((a, r) => a + (r.usd || 0), 0), last = ended.length ? Math.max(...ended.map(lastAt)) : 0;
+  const words = [plural(rs.length, "helper"), run.length ? `${run.length} running` : null, usd >= 0.005 ? money(usd) : null, !run.length && last ? "last " + ago(last) : null].filter(Boolean).join(" · ");
+  const shown = open ? rs.slice(0, Math.max(FOLD_MAX, run.length)) : run, more = open ? rs.length - shown.length : 0;
+  const head = ended.length
+    ? h("button", { type: "button", class: "sa-fhead", "aria-expanded": String(open), onclick: e => { e.stopPropagation(); open ? FOLD.delete(owner) : FOLD.add(owner); update && update(); } }, h("span", { class: "sa-farr", "aria-hidden": "true" }, "↳"), words, chev())
+    : h("span", { class: "sa-fhead" }, h("span", { class: "sa-farr", "aria-hidden": "true" }, "↳"), words);
+  return h("div", { class: "sa-fold", "data-open": open ? "" : null, "data-key": "fold:" + owner }, head,
+    shown.length ? h("ul", { class: "sa-frows", "aria-label": `Helpers of ${agentLabel(owner) || owner}` }, shown.map(r => h("li", { class: "sa-frow", "data-key": helperKey(r), "data-s": STATE[r.state] || "done" },
+      h("span", { class: "sa-fst" }, STATE[r.state] || r.state || "done"),
+      h("span", { class: "sa-ftask" }, said(r) ? null : h("span", { class: "sa-type" }, r.type || "helper"), taskLink(r)),
+      h("span", { class: "sa-fage" }, r.state === "running" ? tookText(r) : lastAt(r) ? ago(lastAt(r)) : "–"),
+      h("span", { class: "sa-fusd", title: costTitle(r) }, r.usd != null ? money(r.usd) : null)))) : null,
+    more > 0 ? h("p", { class: "sa-fmore" }, `and ${plural(more, "older helper")}`) : null);
+}
+/** Look A, Working: agentic processes no board agent started (a script's claude -p, the warm agent, a tmux session), one line each:
+ *  what started it, its task, model, how long it has run. groups: liveLoose(). The person, 11301706e536: "these should be shown in the working page also". */
+export function alsoRunning(groups) {
+  const rows = groups.flatMap(g => g.rows); if (!rows.length) return null;
+  return h("section", { class: "sa-also", "aria-label": "Also running" }, h("h2", { class: "sa-also-h" }, "Also running", h("span", { class: "sa-also-n" }, plural(rows.length, "process", "processes"))),
+    h("ul", { class: "sa-frows" }, rows.map(r => h("li", { class: "sa-frow", "data-key": helperKey(r), "data-s": "running" },
+      h("span", { class: "sa-fst" }, agentLabel(r.by) || "outside the board"),
+      h("span", { class: "sa-ftask" }, said(r) ? null : h("span", { class: "sa-type" }, r.type || "process"), taskLink(r)),
+      h("span", { class: "sa-fage" }, [r.model ? hModel(r) : null, tookText(r)].filter(Boolean).join(" · ")),
+      h("span", { class: "sa-fusd" })))));
+}

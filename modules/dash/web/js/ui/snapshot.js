@@ -37,6 +37,9 @@ function urlOf(src, w, hh) {   // a same-origin picture as a data: URL at the si
 /** Show the element's scroll position in a copy that can't scroll. `translate` leaves any transform of its own alone and doesn't change layout. */
 function keepScroll(from, to) {
   const x = from.scrollLeft, y = from.scrollTop; if (!x && !y) return;
+  // The copy sits at its top, so its scrollbar would show the thumb at the top while the page's is wherever the person scrolled to: the frozen screen
+  // looked as if it had jumped. Keep the scrollbar's room, leave the thumb out.
+  if (from.offsetWidth - from.clientWidth > from.clientLeft * 2 || from.offsetHeight - from.clientHeight > from.clientTop * 2) { to.style.setProperty("overflow", "hidden", "important"); to.style.setProperty("scrollbar-gutter", "stable", "important"); }
   if ([...to.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) {   // bare text can't be moved, so it gets a box
     const box = document.createElement("div"); box.append(...to.childNodes); to.append(box);
     box.style.translate = `${-x}px ${-y}px`; return;
@@ -44,19 +47,35 @@ function keepScroll(from, to) {
   // Children out of view are left out, so the picture holds one screen of a long thread, not all of it shifted far off: a far-moved layer is what some
   // browsers (Chrome on Windows) left blank, even with the rest only hidden (the person, 2026-11-07: the chat came out empty). With the ones above
   // gone, those in view sit near the top already and move by at most a screen, by a plain offset where they can, which paints without a layer of its own.
-  const box = from.getBoundingClientRect(), kids = [...from.children], twins = [...to.children];
+  const box = from.getBoundingClientRect();
   const flows = c => c.getClientRects().length && /^(static|relative)$/.test(getComputedStyle(c).position), seen = c => { const r = c.getBoundingClientRect(); return !(r.bottom < box.top || r.top > box.bottom || r.right < box.left || r.left > box.right); };
+  const kids = [...from.children], twins = [...to.children];
   const first = kids.find(flows), firstSeen = kids.find(c => flows(c) && seen(c));
   // With the rows above it dropped, firstSeen takes first's place, less the difference in their top margins. A child with no box (display:none, like the focus
   // pane's hidden Back link) has no place to take: measured, it reads as 0,0 and shifted the whole pane by its distance from the window's top (the person, 11081917052a).
     const mt = c => parseFloat(getComputedStyle(c).marginTop) || 0;
     const gone = first && firstSeen ? firstSeen.getBoundingClientRect().top - first.getBoundingClientRect().top - mt(firstSeen) + mt(first) : 0, yy = y - gone;
+  // A long list one or two boxes down (the side chat's log sits in a wrapper beside its head and foot) would still move as one far-off layer: leave out its
+  // rows above and below the view too, and move what follows by that much less (the person, 11301621583c: the side chat came out blank below one message).
+  const rowsIn = c => { let q = [[c, null]]; for (let d = 0; d < 3 && q.length; d++) { const nq = []; for (const [e, path] of q) { if (e !== c && e.children.length >= 8 && e.getBoundingClientRect().height > box.height * 2) return path; [...e.children].forEach((k, j) => nq.push([k, path ? [...path, j] : [j]])); } q = nq; } return null; };
+  let inner = 0, cutAt = -1;
+  kids.forEach((c, i) => {
+    const t = twins[i]; if (cutAt >= 0 || !t || !seen(c) || !flows(c) || c.scrollTop) return;
+    const path = rowsIn(c); if (!path) return;
+    let L = c, T = t; for (const j of path) { L = L.children[j]; T = T && T.children[j]; }
+    if (!T || T.children.length !== L.children.length) return;
+    const rows = [...L.children], r0 = rows.find(flows), rs = rows.find(r => flows(r) && seen(r));
+    if (!r0 || !rs) return;
+    rows.forEach((r, j) => { if (!seen(r)) T.children[j].style.setProperty("display", "none", "important"); });
+    inner = rs.getBoundingClientRect().top - r0.getBoundingClientRect().top - mt(rs) + mt(r0);
+    cutAt = i;   // the kid whose rows were cut: it and the ones after it move by the cut less
+  });
   kids.forEach((c, i) => {
     const t = twins[i]; if (!t) return;
     if (!seen(c)) { t.style.setProperty("display", "none", "important"); return; }
     if (flows(c)) {
       const cs = getComputedStyle(c), rel = cs.position === "relative", top = parseFloat(cs.top) || 0, left = parseFloat(cs.left) || 0;
-      t.style.position = "relative"; t.style.top = (rel ? top : 0) - yy + "px"; t.style.left = (rel ? left : 0) - x + "px"; t.style.bottom = t.style.right = "auto";
+      t.style.position = "relative"; t.style.top = (rel ? top : 0) - (cutAt >= 0 && i >= cutAt ? yy - inner : yy) + "px"; t.style.left = (rel ? left : 0) - x + "px"; t.style.bottom = t.style.right = "auto";
     } else t.style.translate = `${-x}px ${-y}px`;
   });
 }
@@ -135,13 +154,16 @@ export async function snapshot() {
   const sheets = [...document.styleSheets], fonts = await fontsIn(sheets), css = sheets.map(s => cssOf(s, fonts)).join("\n");
   const body = new XMLSerializer().serializeToString(copyPage(scale));
   // Root rules (:root, its data-theme and so on) land on the svg, which is the root in there, so it gets the page root's attributes and the resolved colour scheme.
+  // The html inside gets them too: rules written html[data-look=a] ... (the new look, css/look-a.css) or html[data-theme] ... match on it, or the picture is drawn in the old look.
   const attrs = [...root.attributes].filter(a => !/^(xmlns|style|lang)/.test(a.name)).map(a => ` ${a.name}="${esc(a.value)}"`).join("");
+  // The page sets some sizes on the root itself as it runs (the bar's height, the side rail's and panel's widths): without them the copy is laid out a little differently.
+  const vars = [...root.style].filter(n => n.startsWith("--")).map(n => `${n}:${esc(root.style.getPropertyValue(n))};`).join("");
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const own = getComputedStyle(root).colorScheme, scheme = /^(light|dark)$/.test(own) ? own : dark ? "dark" : "light";
   const bg = getComputedStyle(document.body).backgroundColor;
   const still = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";   // an image shows an animation's first frame: often invisible
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${attrs} style="color-scheme:${scheme}"><foreignObject x="0" y="0" width="${W}" height="${H}">`
-    + `<html xmlns="http://www.w3.org/1999/xhtml" style="display:block;width:${W}px;height:${H}px;overflow:hidden;background:${bg}"><style>${esc(css + still)}</style>${body}</html></foreignObject></svg>`;
+    + `<html xmlns="http://www.w3.org/1999/xhtml"${attrs} style="${vars}display:block;width:${W}px;height:${H}px;overflow:hidden;background:${bg}"><style>${esc(css + still)}</style>${body}</html></foreignObject></svg>`;
   const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(Error("it took too long")), LIMIT_MS))]);
   const c = document.createElement("canvas"); c.width = Math.round(W * scale); c.height = Math.round(H * scale);

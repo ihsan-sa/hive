@@ -5,14 +5,15 @@
 // words (comms.js rowStand). The lane opens the chat at its latest result.
 // Pure parts first (resultsOf, laneOf) so node can test them.
 import { h } from "../core/dom.js";
-import { S } from "../core/store.js";
-import { threadTitle } from "../core/model.js";
+import { S, can } from "../core/store.js";
+import { threadTitle, threadStand, inConversation } from "../core/model.js";
 import { plural } from "../core/format.js";
-import { threadHref } from "../core/router.js";
+import { threadHref, go } from "../core/router.js";
 import { when, exact } from "./when.js";
 import { jump } from "./message.js";
 import { rowStand, lineText, flat } from "../views/comms.js";
-import { newSince } from "../core/foci.js";
+import { newSince, trackOf } from "../core/foci.js";
+import { draft, focusComposer } from "./composer.js";
 
 export const SPAN = 14 * 864e5;
 const STOP = /^(Done|Waiting|Blocked|Needs the person|Told to stop)\b/i;
@@ -73,11 +74,18 @@ export function tracks(rows, since, now = Date.now()) {
 export const tracksOn = () => { try { return !/[?&]tracks=0(&|$)/.test(location.search) && localStorage.getItem("la-tracks") !== "0"; } catch (e) { return true; } };
 
 /** Groups conversations into tracks: [{th, kids}], th the one no conversation in `ths` started, kids the rest under it (any depth), in `ths` order. */
-export function groupTracks(ths, parentOf) {
+/** ths: a project's conversations, newest first. named(th): the named track a conversation is filed under (foci.js trackOf) or null. A conversation in
+ *  a named track, or under one through its parents in the project, groups there, the newest of them first; the rest group by the top of their parent chain. */
+export function groupTracks(ths, parentOf, named = () => null) {
   const inP = new Set(ths), top = th => { let t = th; const seen = new Set([t]); for (let p = parentOf(t); p && inP.has(p) && !seen.has(p); p = parentOf(t)) { seen.add(p); t = p; } return t; };
-  const m = new Map();
-  for (const th of ths) { const r = top(th); if (!m.has(r)) m.set(r, []); if (r !== th) m.get(r).push(th); }
-  return [...m].map(([th, kids]) => ({ th, kids }));
+  const nOf = th => { const seen = new Set(); for (let t = th; t && inP.has(t) && !seen.has(t); t = parentOf(t)) { seen.add(t); const n = named(t); if (n) return n; } return null; };
+  const m = new Map(), nm = new Map();
+  for (const th of ths) {
+    const n = nOf(th);
+    if (n) { if (!nm.has(n.key)) nm.set(n.key, { n, ths: [] }); nm.get(n.key).ths.push(th); continue; }
+    const r = top(th); if (!m.has(r)) m.set(r, []); if (r !== th) m.get(r).push(th);
+  }
+  return [...[...nm.values()].map(({ n, ths: [th, ...kids] }) => ({ th, kids, named: n })), ...[...m].map(([th, kids]) => ({ th, kids }))];
 }
 
 /** The person's messages a finished track waits for once seen; a finished track nobody has seen folds after DONE_CAP all the same. */
@@ -154,11 +162,13 @@ export function trackState(t, waitTh) {
   const all = [t.th, ...t.kids].map(th => standOf(th, waitTh)), root = all[0];
   // a linked chat shows through when it is more pressing than the track's own conversation: one that needs the person, runs, is blocked or waits.
   // So a track is finished only when its own conversation is and no chat on it is still any of those (a quiet or stopped helper doesn't hold it open).
-  const urgent = all.slice(1).filter(x => RANK[x.state] <= URGENT);
+  // A named track has no conversation of its own: its newest one stands for it, and any of them shows through.
+  const urgent = (t.named ? all : all.slice(1)).filter(x => RANK[x.state] <= URGENT);
   const state = [root, ...urgent].sort((a, b) => RANK[a.state] - RANK[b.state])[0].state;
   const last = Math.max(...all.map(x => x.last || 0));
   const results = all.flatMap(x => x.rs.map(r => ({ ...r, th: x.th }))).sort((a, b) => b.t - a.t);
-  return { ...t, state, last, root, all, results, doneAt: state === "done" ? last : 0 };
+  const key = t.named ? "n:" + t.named.key : t.th, title = t.named ? t.named.name : threadTitle(t.th);
+  return { ...t, key, title, state, last, root, all, results, doneAt: state === "done" ? last : 0 };
 }
 
 const TK = { open: new Set(), old: new Set(), all: new Set() };   // this visit: which blocks Show more opened, which projects show their folded finished tracks, which blocks show every result
@@ -175,44 +185,57 @@ function resList(rs, key, inTh, set, update) {
 }
 /** A chat on a block: its dot, its name, its state word and when it last moved. */
 const chipOf = k => h("a", { class: "trk-chat", href: threadHref(k.th), "data-state": k.state, title: TK_WORD[k.state] + (lineOf(k.s) ? " · " + lineOf(k.s) : "") },
-  h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, threadTitle(k.th)), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
+  h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, k.name || threadTitle(k.th)), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
   k.last ? when(k.last, "trk-chat-time") : null);
 const lineOf = s => (s && (s.text || (s.lines || [])[0])) || "";
 
-function block(x, since, update) {
-  // the summary is the track conversation's status bar (what it is about; where it stands), its other lines under Show more; without one, its latest result
-  const st = S.threadStatus && S.threadStatus[x.th], s = x.root.s;
-  const bar = st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean) : [];
-  const r0 = x.results[0], sum = bar[0] || (r0 ? r0.reason.replace(STOP, "").replace(/^[:\s]+/, "") : ""), at = bar[0] ? (st.at ? st.at * 1e3 : 0) : r0 ? r0.t : 0;
-  const open = TK.open.has(x.th), live = x.all.slice(1).filter(k => k.state === "needs" || k.state === "working");
-  const more = bar.length > 1 || x.results.length > 0 || x.kids.length > 0;
+/** A new chat filed under a named track (ROUTING.md step 3): the composer's new-chat draft gets the track's project and the track, and the server files it. */
+function newInTrack(n) { const d = draft(null); d.focus = n.focus; d.track = n.id; go("comms", "~new"); }
+
+function block(x, since, update, move) {
+  // the summary is the named track's own, else the track conversation's status bar (what it is about; where it stands), its other lines under Show
+  // more; without either, its latest result
+  const st = S.threadStatus && S.threadStatus[x.th], ns = x.named && x.named.summary;
+  const bar = ns && ns.text ? [String(ns.text).trim()] : st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean) : [];
+  const r0 = x.results[0], sum = bar[0] || (r0 ? r0.reason.replace(STOP, "").replace(/^[:\s]+/, "") : "");
+  const at = bar[0] ? ((ns && ns.text ? ns.at : st.at) || 0) * 1e3 : r0 ? r0.t : 0;
+  const chats = x.named ? x.all : x.all.slice(1);
+  const open = TK.open.has(x.key), live = chats.filter(k => k.state === "needs" || k.state === "working");
+  const more = bar.length > 1 || x.results.length > 0 || chats.length > 0 || !!move;
   const nw = newSince(x.last, since);
-  const chip = chipOf, deep = domId("deep:" + x.th);
-  return h("li", { class: "trk", "data-key": "trk:" + x.th, "data-state": x.state, "data-new": nw ? "" : null },
+  const chip = chipOf, deep = domId("deep:" + x.key);
+  return h("li", { class: "trk", "data-key": "trk:" + x.key, "data-state": x.state, "data-new": nw ? "" : null, "data-named": x.named ? "" : null },
     h("div", { class: "trk-hd" },
       h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
-      h("a", { class: "trk-t", href: threadHref(x.th) }, threadTitle(x.th)),
+      h("a", { class: "trk-t", href: threadHref(x.th) }, x.title),
       h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, TK_WORD[x.state]),
-      x.last ? when(x.last, "trk-time") : null),
-    sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(sum)), at ? when(at, "trk-time", "updated") : null) : null,
-    live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.map(chip)) : null,
-    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${threadTitle(x.th)}` : `Show more of ${threadTitle(x.th)}`, onclick: () => { open ? TK.open.delete(x.th) : TK.open.add(x.th); update(); } }, open ? "Show less" : "Show more") : null,
+      x.last ? when(x.last, "trk-time") : null,
+      // A + on every track (the person, 11301636e603): a named track starts a new chat filed under it; a track that is a chat and its helpers opens
+      // that chat with the box ready, so what is written goes to the work on that track.
+      can("post") ? x.named ? h("button", { type: "button", class: "trk-new", "data-key": "new", title: `Start a new chat in ${x.title}; the agent it starts works out the rest`, "aria-label": `New chat in ${x.title}`, onclick: () => newInTrack(x.named) }, "+")
+        : x.th ? h("button", { type: "button", class: "trk-new", "data-key": "new", title: `Write in ${x.title}; the agent on it picks it up`, "aria-label": `Write in ${x.title}`, onclick: () => { go("comms", x.th); focusComposer(); } }, "+") : null : null),
+    // the app look words the stand as every other place does (model.js threadStand: no agent codes or pills); the developer look keeps the raw line
+    sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, (() => { const ws = S.app && S.app.app && !(ns && ns.text) && bar[0] ? inConversation(x.th, () => threadStand(x.th)) : null; return ws && ws.lines && ws.lines[0] ? ws.lines[0] : lineText(sum); })()), at ? when(at, "trk-time", "updated") : null) : null,
+    live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.slice(0, 4).map(chip), live.length > 4 ? h("span", { class: "trk-lbl" }, `and ${live.length - 4} more`) : null) : null,
+    more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.title}` : `Show more of ${x.title}`, onclick: () => { open ? TK.open.delete(x.key) : TK.open.add(x.key); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },
       bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, lineText(l)))) : null,
-      x.results.length ? [h("h3", { class: "trk-h" }, "Results"), resList(x.results, x.th, x.th, TK.all, update)] : null,
-      x.kids.length ? [h("h3", { class: "trk-h" }, "Chats in this track"), h("p", { class: "trk-live" }, x.all.slice(1).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last).map(chip))] : null) : null);
+      x.results.length ? [h("h3", { class: "trk-h" }, "Results"), resList(x.results, x.key, x.named ? null : x.th, TK.all, update)] : null,
+      chats.length ? [h("h3", { class: "trk-h" }, "Chats in this track"), h("p", { class: "trk-live" }, chats.slice().sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last).map(chip))] : null,
+      // a track can move to another project (the project page's Split window, this track ticked); a named track moves whole, a loose one its chats
+      move ? h("button", { type: "button", class: "pj-more-b trk-move", "data-key": "move", onclick: () => move(x.named ? { tracks: [x.named.id] } : { threads: x.all.map(k => k.th) }) }, "Move to another project…") : null) : null);
 }
 
 /** A project's tracks as blocks. rows: the project's conversations (foci.js threadsOf), waitTh: the ones that wait on the person, since: the
  *  person's last look at the page before this visit (ms) or null. Finished tracks the person is done with fold under "Finished earlier". */
-export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "" } = {}) {
-  const ts = groupTracks(rows.map(r => r.th), parentOf).map(t => trackState(t, waitTh));
-  const shows = x => x.state !== "done" || doneShowsFor("t:" + x.th, x.doneAt, since, personTimes);
+export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "", move = null } = {}) {
+  const ts = groupTracks(rows.map(r => r.th), parentOf, trackOf).map(t => trackState(t, waitTh));
+  const shows = x => x.state !== "done" || doneShowsFor("t:" + x.key, x.doneAt, since, personTimes);
   const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
   return h("div", { class: "trk-list" },
-    up.length ? h("ul", { class: "trk-ul" }, up.map(x => block(x, since, update))) : h("p", { class: "pj-none" }, "Nothing running here now."),
+    up.length ? h("ul", { class: "trk-ul" }, up.map(x => block(x, since, update, move))) : h("p", { class: "pj-none" }, "Nothing running here now."),
     old.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(TK.old.has(key)), onclick: () => { TK.old.has(key) ? TK.old.delete(key) : TK.old.add(key); update(); } }, TK.old.has(key) ? "Hide finished" : `Finished earlier (${old.length})`) : null,
-    old.length && TK.old.has(key) ? h("ul", { class: "trk-ul", "data-old": "" }, old.map(x => block(x, since, update))) : null);
+    old.length && TK.old.has(key) ? h("ul", { class: "trk-ul", "data-old": "" }, old.map(x => block(x, since, update, move))) : null);
 }
 
 /** The times (ms) of the person's messages, for doneShows; read again only when the board changes. */
@@ -225,7 +248,7 @@ export const personTimes = () => { const sig = S.posts.length + ":" + (S.posts.a
 /** One project as a block's data. p: {id, name, href, arc, arcAt, rows (its conversations), waitTh, nd (how many wait on the person), working, cs, done,
  *  since (the person's last look at it, ms, or null)}. */
 export function projectState(p, parentOf) {
-  const ts = groupTracks(p.rows.map(r => r.th), parentOf).map(t => trackState(t, p.waitTh)).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last);
+  const ts = groupTracks(p.rows.map(r => r.th), parentOf, trackOf).map(t => trackState(t, p.waitTh)).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last);
   let state = ts.length ? ts[0].state : "quiet";
   if (p.nd) state = "needs"; else if (p.working && RANK[state] > RANK.working) state = "working";
   const last = Math.max(0, p.t || 0, ...ts.map(t => t.last || 0));
@@ -235,13 +258,14 @@ export function projectState(p, parentOf) {
 const PB = { open: new Set(), old: false, all: new Set() };
 function pblock(x, update) {
   const open = PB.open.has(x.id), on = x.ts.filter(t => t.state === "needs" || t.state === "working"), nw = newSince(x.last, x.since);
-  const chip = t => chipOf({ th: t.th, state: t.state, s: t.root.s, last: t.last }), deep = domId("pdeep:" + x.id);
+  const chip = t => chipOf({ th: t.th, name: t.named ? t.title : null, state: t.state, s: t.root.s, last: t.last }), deep = domId("pdeep:" + x.id);
   const more = x.results.length > 0 || x.ts.length > 0 || x.cs > 0;
   return h("li", { class: "trk", "data-kind": "project", "data-key": "pb:" + x.id, "data-state": x.state, "data-new": nw ? "" : null },
     h("div", { class: "trk-hd" },
       h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
       h("a", { class: "trk-t", href: x.href }, x.name),
-      h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, x.nd > 1 ? `${x.nd} need you` : TK_WORD[x.state]),
+      h("span", { class: "trk-w", "data-state": x.paused && !x.nd ? "stopped" : x.state, "data-paused": x.paused && !x.nd ? "" : null }, nw ? h("span", { class: "vh" }, "New: ") : null,
+        x.nd > 1 ? `${x.nd} need you` : x.paused && !x.nd ? x.paused : TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),
     x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
     on.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), on.slice(0, 4).map(chip), on.length > 4 ? h("span", { class: "trk-lbl" }, `and ${on.length - 4} more`) : null) : null,

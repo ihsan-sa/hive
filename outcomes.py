@@ -243,20 +243,32 @@ def limit_cut(run, log, until=None):
     which is graded with this run's posts too (`reap_origin`), so this one is outside the score: graded alone, ad2a5's cut run read as nothing
     ("only posted that it took the job") and its resume 2 s later as delivered (1123104240c2, 2026-11-23); ae214 and a4b0e read partial on
     11-18 with resumes 32 and 13 min later. A lost connection (the starter's `died` event) counts the same: a33b1 and adadc died after a
-    claim post on 2026-11-25 04:55, resumed on the same post 64 s later and delivered, and their cut runs read partial (hive-meta R82). `not_run` covers the limited runs that posted nothing. Returns the resume's start, or None;
+    claim post on 2026-11-25 04:55, resumed on the same post 64 s later and delivered, and their cut runs read partial (hive-meta R82); an expired login the same (11-30 17:30, 9b). `not_run` covers the limited runs that posted nothing. Returns the resume's start, or None;
     with `until`, "" while no run has started since and PARK_WAIT_S hasn't passed (the reset may still bring it back: grade it later)."""
     if run.get("exit") in (0, None): return None
     try: t1 = dt.datetime.fromisoformat(run["ended"])
     except (KeyError, TypeError, ValueError): return None
     end = iso(t1 + dt.timedelta(seconds=LIMIT_S))
     # by name too, as in limit_times: a Codex run's `limited` event carries Codex's own thread id, not the run's session (5 cut runs read nothing on 11-27 21:07)
-    if not any(r.get("event") in ("limited", "died") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
+    # an expired login (`login_rejected`, no session on the event) is the same cut: ad97d lost its login at 11-30 17:30, resumed on the same post
+    # at 17:53 once it was renewed, and its cut run read nothing ("only announced taking the rung"), as did aabe2's (hive-meta moving.md 9b)
+    if not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
     if not nxt and (h := heir_start(run, log)): return h
     if not nxt and until and (dt.datetime.fromisoformat(until) - t1).total_seconds() < PARK_WAIT_S: return ""
-    if not nxt or (nxt.get("woke") or [nxt.get("post")])[0] != run.get("post") or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > PARK_WAIT_S: return None
+    if not nxt or not resume_carries(nxt, run, log) or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > PARK_WAIT_S: return None
     return nxt["at"]
+
+def resume_carries(nxt, run, log):
+    """The session's next start `nxt` carries this run's ask: it was woken by the same post, or it is a plain resume (no post woke it) on the
+    post the cut run itself was started on, so it picks up everything that run held. aabe2 was started on 11292353e9c2 and woken by
+    11300902d88f, lost its login at 11-30 17:30 and was resumed at 17:53 on 11292353e9c2 with no `woke`: matched on the woken post alone, its
+    cut run read nothing ("only announced ... before login expired") while ad97d's identical cut was out of the score."""
+    if (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post"): return True
+    if nxt.get("woke") or not nxt.get("resumed"): return False
+    s = next((x for x in log if x.get("event") == "start" and x.get("session") == run.get("session") and x.get("at") == run.get("started")), None)
+    return bool(s) and s.get("post") == nxt.get("post")
 
 def heir_start(run, log):
     """The start of the agent the starter handed this run's posts to (`heir_of` on its start) within PARK_WAIT_S of the run's end, or None.
@@ -338,9 +350,25 @@ def worked_after(session, t0, t1):
         except OSError: continue
     return False
 
+HIVE_PAUSED = "Paused all work"   # the starter's reply when a person post pauses every agent (continuation.hive_pause)
+
 def person_pauses(posts):
-    """The person's posts asking to pause or stop: only the person's word parks a run, not an agent's."""
-    return [p for p in posts if str(p.get("from", "")).lower() == "person" and PAUSE_ASK.search(str(p.get("text", "")))]
+    """The person's posts asking to pause or stop: only the person's word parks a run, not an agent's. A person post the starter answered
+    with "Paused all work" in its thread within a minute paused every run, whatever thread it ran in, and is marked `all` (113014510b3a
+    paused the hive 11-30 19:51Z; 17 runs parked in their own threads and were graded partial)."""
+    alls = {(p.get("thread"), str(p.get("at", ""))[:16]) for p in posts
+            if p.get("from") == "starter" and str(p.get("text", "")).startswith(HIVE_PAUSED)}
+    def hive(p):
+        if not alls: return False
+        try: t = dt.datetime.fromisoformat(str(p.get("at")))
+        except ValueError: return False
+        return any((p.get("thread"), (t + dt.timedelta(seconds=s)).isoformat()[:16]) in alls for s in (0, 30, 60))
+    out = []
+    for p in posts:
+        if str(p.get("from", "")).lower() != "person": continue
+        if hive(p): out.append({**p, "all": True})
+        elif PAUSE_ASK.search(str(p.get("text", ""))): out.append(p)
+    return out
 
 def person_paused(run, mine, pauses):
     """The person told the run to pause or stop while it worked, and it stopped (ae868 for rsi-lab, 11212112c6ed; hive-meta's 11-21 table:
@@ -353,7 +381,7 @@ def person_paused(run, mine, pauses):
     if not PAUSE_ACK.search(str(last.get("text", ""))): return False
     for q in pauses:
         if not run["started"] < q.get("at", "") < last.get("at", ""): continue
-        if q.get("thread") != run.get("thread") and f"@{run['name']}" not in str(q.get("text", "")): continue
+        if not q.get("all") and q.get("thread") != run.get("thread") and f"@{run['name']}" not in str(q.get("text", "")): continue
         return worked_after(run.get("session"), q["at"], run["ended"]) is False
     return False
 
@@ -436,7 +464,7 @@ def limit_resumed(run, log):
     """The session's next start after this run is on the same post: the starter resumed it, so that run carries this run's ask."""
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
-    return bool(nxt) and (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post") or not nxt and bool(heir_start(run, log))
+    return bool(nxt) and resume_carries(nxt, run, log) or not nxt and bool(heir_start(run, log))
 
 REPLY_BACK_S = 1800   # starter.REPLY_BACK_S: the window in which the starter tells a woken agent it may answer a reply with no post
 

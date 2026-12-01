@@ -19,6 +19,10 @@ export const APP_NAV = {
   more: ["design"],                             // The Work page went (R5): the focus pages carry what it showed, Flow's lanes open its card.
   icons: ["settings"],                           // Main places drawn as an icon at the right of the bar, not as a word tab (redesign 2026-11-04).
 };
+// The new look: the Hive page's tabs (Usage, Machine, History) carry what these pages showed, so they leave the menus there and their addresses open the matching tab (or the Agents tab's page). The classic look keeps them.
+// Agents, Lineage and Timeline are drawn inside the Hive page's Agents tab (person, 1130162004e1).
+export const RETIRED_A = { usage: "usage", jobs: "machine", rootwarden: "machine", ledger: "history", progress: "history", flow: "lineage", timeline: "timeline", mesh: "lineage", agents: "all-agents" };
+export const APP_NAV_A = { ...APP_NAV, main: APP_NAV.main.filter(id => !RETIRED_A[id]), groups: {}, hide: Object.keys(RETIRED_A) };
 // Simple mode: only these. The rest stays reachable by "Show everything" under More.
 export const SIMPLE_NAV = { main: ["comms", "settings"], more: [], icons: ["settings"], only: true };
 
@@ -39,8 +43,9 @@ export function layout(views, nav, on, current) {
   const owned = [...Object.values(groups).flat(), ...Object.keys(nav.belongs || {})];   // pages a tab stands for: in its row, or reached from its pages
   const placed = new Set([...nav.main, ...(nav.more || []), ...owned]);
   const orphans = owned.filter(id => !reachable(id));
+  const hide = new Set(nav.hide || []);   // gone from the menus; the address still opens
   const unnamed = nav.only ? [] : views.map(v => v.id).filter(id => !placed.has(id));
-  const more = [...new Set([...(nav.more || []), ...orphans, ...unnamed])].map(id => by.get(id)).filter(v => v && on(v));
+  const more = [...new Set([...(nav.more || []), ...orphans, ...unnamed])].filter(id => !hide.has(id)).map(id => by.get(id)).filter(v => v && on(v));
   const tab = tabOf(current, nav);
   const active = tab && shown.has(tab) ? tab : null;
   const members = active && groups[active] ? groups[active].map(id => by.get(id)).filter(v => v && on(v)) : [];
@@ -60,7 +65,7 @@ export function rowItems(row, nav, current, label) {
  *  bar: the ids already on the bar, left out. label(v) names a tab for its heading. */
 export const CHAT_PAGES = ["yours", "inbox", "made", "docs", "mail", "outbox"];
 export function moreGroups(views, nav, on, L, bar, label) {
-  const by = new Map(views.map(v => [v.id, v])), shown = new Set([...L.main, ...L.icons].map(v => v.id)), used = new Set(bar);
+  const by = new Map(views.map(v => [v.id, v])), shown = new Set([...L.main, ...L.icons].map(v => v.id)), used = new Set([...bar, ...(nav.hide || [])]);
   const pick = ids => ids.map(id => by.get(id)).filter(v => v && on(v) && !used.has(v.id) && used.add(v.id));
   const out = [];
   if (shown.has("comms")) out.push(["Conversations", pick(CHAT_PAGES.filter(id => (nav.belongs || {})[id] === "comms"))]);

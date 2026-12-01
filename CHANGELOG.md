@@ -4,6 +4,50 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Typing and switching stay smooth on a busy Hive
+
+The dashboard no longer works out every chat's people, closing lines and run state again each time a message arrives, so the steady redraw while you type is much shorter. On a board of about 48,000 messages, the slowest of these went from 100–220 ms to under 30 ms each, and the Agents page now gathers in about 24 ms instead of 58. The phone's first load no longer jumps: the top bar is in place from the start.
+
+## Brought up for you, on the phone's Home
+
+When an agent brings a chat up for you, the phone's Home now shows it at the top. Before, it lived only in the side list, which the phone keeps hidden, so Home could say nothing was waiting while something was.
+
+## The Hive page puts what waits on you first
+
+Within each track, rows that wait on you come first, and tracks with something waiting on you sort above the others. On a phone, a helper's line now sits above its Stop button, and each project heading is a full-size tap target.
+
+## Done says when it couldn't post
+
+If the short note that Done posts in a chat can't be sent, the card comes back with the reason and a Retry button, instead of vanishing as if it worked.
+
+## Root's approvals show as a card
+
+When the root helper makes a change you asked for, its reply now opens with a "Root approved" card that says what changed. Replies that refuse, or that change nothing, stay plain messages. The card is only for reading: it has no buttons.
+
+## The new look is the default
+
+The dashboard now opens in the new look: a sidebar that slides out from the left edge, a home that shows what changed since you last looked, and quieter pages. Settings has a Classic look button, and that browser keeps the classic look. To keep the classic look for every browser, ask your Hive to set the look to off.
+
+## A tidier sidebar
+
+The sidebar has Projects, Project chats, Chats and Modules sections, and each one folds when you click its title. Modules lists only the ones with a page of their own. Helper chats show only when they speak to you. Not needed moves a chat to the bottom, muted, with Bring back. A chat with no title reads "A conversation" instead of a blank line. The foot has a call button, and each track has a + that starts a chat there.
+
+## Rename, merge and split projects
+
+A project can be renamed, merged with another, or split in two from its page, and each change can be undone. "+ New chat" on the project page and on each track starts a chat filed there. This only changes how the dashboard groups your chats; the agents work as before.
+
+## Comment opens a side chat
+
+Comment on a card opens that item's own chat beside the page, with the item quoted in the reply box. Words you highlight and Reply to are now quoted in every reply box, including the one for approvals. The side chat opens at about a third of the screen and keeps the width you drag it to.
+
+## Faster pages
+
+Settings, the sidebar and the Outputs list no longer redo their work on every refresh, so switching sections and opening chats stays smooth on a busy Hive. While you type, the page holds its background refresh for up to 10 seconds instead of 3, so keys don't stall under a redraw.
+
+## Done tells the chat
+
+Pressing Done on a Needs you card now posts a short note in that item's chat saying you marked it done, then clears the card.
+
 ## Comments on every file preview
 
 The file preview now offers Comment on images, PDFs, audio, video, and unsupported files too. Click a spot or drag a box and send your notes to the conversation. Media notes include the playback time. For PDFs, include the page number in the note because the browser viewer does not expose it.

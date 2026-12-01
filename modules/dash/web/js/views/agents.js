@@ -9,7 +9,7 @@ import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav
 import { heldRoom } from "../core/room.js";
 import { lookA } from "../ui/looka.js";
 import { agentAvatar, agentRef, threadRef } from "../ui/refs.js";
-import { costText, helperCount, helperKey, helperState, helperTag, hModel, hx, openHelper, ownerOf, took, tookText } from "../ui/helpers.js";
+import { helperFold, costText, helperCount, helperKey, helperState, helperTag, hModel, hx, openHelper, ownerOf, took, tookText } from "../ui/helpers.js";
 
 const STATUS = [["all", "Any status"], ["running", "Running"], ["queued", "Waiting to start"], ["ended", "Ended"], ["killed", "Killed"], ["limited", "Stopped at a limit"], ["failed", "Failed"]];
 const BY = [["all", "Started by anyone"], ["person", "Started by a person"], ["agent", "Started by an agent"], ["system", "Started by the Hive"]];
@@ -155,6 +155,8 @@ const moreRoom = () => { const w = document.querySelector(".ag-w"), m = w && w.n
 /** Show: Both. An owner's helpers under its row, newest first: five, then "Show N more helpers · $x" (one owner can have hundreds). */
 function kidRows(owner, cols, stack, ctx) {
   const rs = L.hby.get(owner); if (!rs) return [];
+  // Look A: one short line under the agent that opens small one-line rows (the person, 113017015603: five tall rows per agent "looks very bad")
+  if (lookA()) return [h("div", { class: "tr sa-tr sa-foldrow", role: "row", "data-key": "hf:" + owner }, h("span", { role: "cell" }, helperFold(owner, rs, { update: ctx.update })))];
   const open = L.hOpen.has(owner) || rs.length <= 6, shown = open ? rs : rs.slice(0, 5), rest = rs.slice(5), usd = rest.reduce((a, r) => a + (r.usd || 0), 0);
   return [...shown.map(r => h("div", { class: "tr sa-tr", role: "row", "data-key": "h:" + helperKey(r), "data-depth": (r.depth || 1) > 1 ? "2" : null },
       cols.map(c => h("span", { role: "cell", class: [c.num ? "r num" : null, c.cls || null].filter(Boolean).join(" ") || null, "data-label": stack && !PHONE_BARE.has(c.k) && H_IN[c.k] ? (c.k === "thread" ? "Owner agent" : c.label) : null }, H_IN[c.k] ? H_IN[c.k](r, stack) : null)))),
@@ -182,7 +184,7 @@ export default {
   render(ctx) {
     const whole = settled => heldRoom("agents-page", "#main > *", { settled });   // the whole page, for the wait before anything is known
     if (!S.live) return h("div", { class: "page", style: whole(false) ? `min-height:${whole(false)}px` : null }, pageNav(), waiting(S.failed, "Reading…", "the agents"));
-    whole(!!S.history);
+    if (!document.querySelector(".hv-embed")) whole(!!S.history);   // drawn inside the Hive page, #main holds that page: its height isn't this page's
     L.update = ctx.update;
     const all = gather(), s = sort(), set = (k, v) => { L[k] = v; L.limit = PAGE; ctx.update(); };
     const sig = [matchMedia("(max-width: 640px)").matches, matchMedia(stackQ()).matches, [...colsOn()].join(), L.dataKey.split("|")[0], S.agentCosts && S.agentCosts.at, costsPending(), L.q, L.status, L.by, L.since, L.model, L.account, L.limit, L.house, s.k, s.d, showMode(), S.helpers && S.helpers.at, hsort().k, hsort().d, [...L.hOpen].join()].join("|"), changed = sig !== L.sig; L.sig = sig;

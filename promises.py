@@ -145,12 +145,12 @@ GRACE_MIN_S = 10 * 60  # the grace is a quarter of the promised span, between th
 # A promise in a post's text, not only on its stop line (review a0ad9, 11-25: replayed, the stop line alone caught none of the person's 8 chases):
 # a sentence saying something comes back here, and naming a time ahead. Without a time it is not counted (every post says what comes next).
 PROMISE = re.compile(r"\b(?:I'?ll|I will|I'm (?:going to )?(?:post|send)|will (?:post|send|follow|come|land|report|be (?:here|ready|done|back))"
-                     r"|should (?:be (?:ready|done|finished|here|back)|land|finish)|I expect|expect(?:ed)? (?:to (?:finish|post|have|land)|it|the)"
+                     r"|should (?:be (?:ready|done|finished|here|back)|land|finish)|I expect|expect(?:ed)? (?:to (?:finish|post|have|land)|it|the|an?\b|my\b)"
                      r"|(?:ready|done|finish(?:es|ed)?|report back)\s+(?:in|by|around|at|within|about|before)"
                      r"|(?:comes?|coming|follows?|lands?) (?:here|to you|in this thread|on its own|next|in|by|about|around|within|before|after)"
                      r"|(?:post|send|share)(?:s|ing)? (?:it |them |that |this |the \w+ |you \w+ )?(?:here|to you|when|once|as soon)"
                      r"|(?:here|in this thread) (?:by|in|around|at|before|within|about)|back (?:here|with)|from now|ETA"
-                     r"|(?:results?|read|answer|report|update|preview|film|clip|draft|fix)s? (?:comes?|follows?|here|due"
+                     r"|(?:results?|read|answer|report|update|preview|film|clip|draft|fix|confirm(?:ation)?)s? (?:comes?|follows?|here|due"
                      r"|(?:in|by|before|around|about|at|within)\s+(?:about\s+|around\s+|roughly\s+|~\s*)?(?:\d|an?\b|half|one\b|two\b|three\b|a few|the next)))", re.I)
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 FENCE = re.compile(r"```.*?(?:```|$)", re.S)
@@ -161,7 +161,11 @@ BRIEF = re.compile(r"\s*@[\w-]+")
 PAST = re.compile(r"\b(?:ago|took|ran|been running|roll(?:s|ed)? back|heads-up|notice:)", re.I)   # a time that was, or a notice, not a promise
 FOR_SPAN = re.compile(r"\bfor\s+(?:about\s+|around\s+|roughly\s+|~\s*)?(?:[\d.]+\s*|(?:an?|one|two|three|four|five|ten|fifteen|twenty|thirty|half an?|a few|a couple(?: of)?|few)\s+)"
                       r"(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b", re.I)   # how long a thing lasts ("stops for about a minute"), not when it is due
-REVISE = re.compile(r"\b(?:slower|later than|longer than|delayed|pushed|instead|revised|new (?:eta|estimate|time)|now (?:about|around|roughly|due|at|in))\b", re.I)
+REVISE = re.compile(r"\b(?:slower|later than|longer than|delayed|pushed|instead|revised|correct(?:ion|ed)|new (?:eta|estimate|time)|now (?:about|around|roughly|due|at|in))\b"
+                    r"|\btiming\b|\bETA\b|,\s*not (?:about |around |by )?\d", re.I)
+# a sentence that corrects a time the writer gave: "Correction on H4 timing: about 5:30 to 6 pm, not 3:15" (aabe2 11291421d446). Only these lend
+# their time to a timeless promise later in the post; the wider REVISE words ("instead", "longer than", "now in") paired 30 non-promises in a replay
+CORRECTION = re.compile(r"\bcorrect(?:ion|ed)\b|\b(?:new |revised )?(?:timing|ETA)\b\s*:|,\s*not (?:about |around |by )?\d", re.I)
 PROGRESS = re.compile(r"\b(?:still|not (?:yet|done)|in progress|halfway|so far)\b|\d%", re.I)
 QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d")   # inline code and a quote inside a sentence: someone else's words
 NOT_PROMISE = re.compile(r"^\W*(?:if|unless)\b(?!\s+(?:you|they|the person)(?:'d|\s+would)?\s+(?:want|like|prefer|wish|need)\b|[^,]*,[^,]*\banyway\b)"
@@ -195,11 +199,19 @@ def promise_in(text, at, revising=False):
     time ("slower than I said, roughly 02:45 UTC") counts too."""
     if BRIEF.match(str(text or "")): return None
     body = "\n".join(l for l in FENCE.sub(" ", str(text or "")).splitlines() if not l.lstrip().startswith(">") and not STOP_LINE.match(l))
-    best = None
+    best, bare, timing = None, None, []
     for sen in SENTENCE.split(QUOTED.sub(" ", body)):
-        if not sen.strip() or not (PROMISE.search(sen) or revising and REVISE.search(sen)) or PAST.search(sen) or NOT_PROMISE.search(sen) or negated(sen): continue
-        d = named_due(FOR_SPAN.sub(" ", sen), at)
-        if d is not None and d > at and (best is None or d > best[1]): best = (" ".join(sen.split())[:300], d)
+        if not sen.strip() or not (PROMISE.search(sen) or revising and REVISE.search(sen) or CORRECTION.search(sen)) or PAST.search(sen) or NOT_PROMISE.search(sen) or negated(sen): continue
+        d = named_due(FOR_SPAN.sub(" ", sen), at); d = d if d is not None and d > at else None; flat = " ".join(sen.split())
+        if not PROMISE.search(sen) and not (revising and REVISE.search(sen)):
+            if d is not None and not bare: timing.append((flat, d))   # only a promise after the corrected time is paired with it
+            continue
+        if d is not None and (best is None or d > best[1]): best = (flat[:300], d)
+        elif d is None and PROMISE.search(sen) and timing: bare = bare or flat
+    if best is None and bare and timing:   # "Correction on H4 timing: about 5:30 to 6 pm, not 3:15. ... I'll confirm here once H4 has it." (aabe2
+        t = max(timing, key=lambda x: x[1])   # 11291421d446): the time and the promise in two sentences of one post (affef, friction-chase 11301518be88)
+        best = ((t[0] + " " + bare)[:300], t[1])
+    elif best and bare and not PROMISE.search(best[0]): best = ((best[0] + " " + bare)[:300], best[1])   # the revised time and what it is for
     return best
 
 

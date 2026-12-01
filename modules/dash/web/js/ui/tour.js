@@ -231,7 +231,15 @@ function end() {
 // browser and phone, a year in. A Hive is new to its person while they have written fewer than five messages and none of them over a day ago.
 // ?tour=1 offers it whatever the Hive's age (the preview and the tour drives use it). It judges only once the whole board is in (S.history): the first
 // read holds just the newest part, where a busy Hive's person may have written nothing yet that day, and that read as a new Hive (a54ea's review, 2026-11-25).
-const newHive = () => { const mine = S.posts.filter(p => p.from === "person"), day = Date.now() - 864e5; return mine.length < 5 && !mine.some(p => p.t < day); };
+// Once the whole board has judged it not new it stays not new (the person's messages only grow and age), so look() stops filtering all the posts on
+// every call: that was 122 ms a time on a 48k-post board (a43dd's profile, 2026-11-30).
+let oldHive = false;
+const newHive = () => {
+  if (oldHive) return false;
+  const day = Date.now() - 864e5; let n = 0, old = false;
+  for (const p of S.posts) if (p.from === "person") { n++; if (p.t < day) { old = true; break; } }
+  const isNew = n < 5 && !old; if (!isNew && S.history) oldHive = true; return isNew;
+};
 const asked = () => { try { return !!new URLSearchParams(location.search).get("tour"); } catch (e) { return false; } };
 /** Offer it once in this browser, on a Hive new to its person, once someone is signed in and setup is finished: not over the walkthrough. */
 export function offerTour() {

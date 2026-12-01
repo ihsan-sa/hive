@@ -13,7 +13,7 @@ const postOf = el => { const m = el.closest("article.msg"); return m ? S.byId[m.
 export function askQuote(el, text, where, prose = false) {
   const p = postOf(el);
   if (!p || !can("post")) return false;
-  quoteRef(p.th, { who: p.from === "person" ? "you" : p.from, where, text, code: !prose && !text.startsWith("$$") });
+  quoteRef(p.th, { post: p.id, who: p.from === "person" ? "you" : p.from, where, text, code: !prose && !text.startsWith("$$") });
   return true;
 }
 
@@ -43,13 +43,26 @@ export function textOf(n) {
 
 let pop = null, pointerDown = false, timer = 0;
 const selEl = n => (n?.nodeType === 1 ? n : n?.parentElement);
+/** The selection as words of one message's body: {r, m, text}, or null. A drag that overshoots into the space, name or time
+ *  around the body is cut back to the body (the person, 11301438e229: nothing came up). Words from two bodies: null. */
 export function selected() {
   const s = getSelection();
   if (!s || s.isCollapsed || !s.rangeCount) return null;
-  const a = selEl(s.anchorNode), z = selEl(s.focusNode), m = a?.closest("article.msg");
-  if (!m || z?.closest("article.msg") !== m || !a.closest(".md") || !z.closest(".md")) return null;
-  const r = s.getRangeAt(0), text = textOf(r.cloneContents()).replace(/\n{3,}/g, "\n\n").trim();
-  return text ? { r, m, text } : null;
+  const all = s.getRangeAt(0), near = selEl(all.commonAncestorContainer);
+  if (!near) return null;
+  const inside = near.closest(".md");
+  const bodies = inside ? [inside] : [...near.querySelectorAll("article.msg .md")].filter(b => !b.parentElement.closest(".md"));
+  const hits = [];
+  for (const b of bodies) {
+    if (!all.intersectsNode(b)) continue;
+    const r = all.cloneRange(), whole = document.createRange();
+    whole.selectNodeContents(b);
+    if (r.compareBoundaryPoints(Range.START_TO_START, whole) < 0) r.setStart(whole.startContainer, whole.startOffset);
+    if (r.compareBoundaryPoints(Range.END_TO_END, whole) > 0) r.setEnd(whole.endContainer, whole.endOffset);
+    const text = textOf(r.cloneContents()).replace(/\n{3,}/g, "\n\n").trim();
+    if (text) hits.push({ r, m: b.closest("article.msg"), text });
+  }
+  return hits.length === 1 && hits[0].m ? hits[0] : null;
 }
 function place() {
   const sel = pop && selected();

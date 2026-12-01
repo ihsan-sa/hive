@@ -10,7 +10,6 @@ const SELF = {
   "Done": "Hecho",
   "Done.": "Hecho.",
   "Done: tells the conversation you've done it": "Hecho: le dice a la conversación que ya lo hiciste",
-  "Opens the reply in your signed box: say it's done there": "Abre la respuesta en tu cuadro firmado: di ahí que ya está hecho",
   __patterns: [
     [/^(\d+) jobs running$/, "$1 tareas en marcha"],
     [/^1 job running: show them$/, "1 tarea en marcha: mostrarla"],

@@ -8,12 +8,12 @@ import { loadFoci } from "./core/foci.js";
 import { loadNeedsYou } from "./core/needs.js";
 import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
-import { go, parse } from "./core/router.js";
+import { go, parse, href } from "./core/router.js";
 import { topBar } from "./ui/shell.js";
 import { lookA } from "./ui/looka.js";
 import { laFramed, chatLeave, chatEscape } from "./views/comms.js";
 import { mobileNav, setView } from "./ui/mobilenav.js";
-import views, { APP_NAV, SIMPLE_NAV } from "./views/index.js";
+import views, { APP_NAV, APP_NAV_A, RETIRED_A, SIMPLE_NAV } from "./views/index.js";
 import { simpleOn } from "./core/simple.js";
 import "./core/still.js";   // sets html[data-still] before the first paint of a view (Settings > This device > Still screen)
 import { resume, setViews, watch } from "./deck/control.js";
@@ -40,10 +40,10 @@ const ctx = { update: () => schedule(true), get arg() { return arg; } };
 
 function render(force) {
   brandIcon();
-  mount(top, topBar({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
+  mount(top, topBar({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : lookA() && S.app.app ? APP_NAV_A : APP_NAV }));
 
   setView(cur.id, arg);   // body[data-view]: css/phone.css hides the bars in a conversation or a file
-  mount(mnav, mobileNav({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : APP_NAV }));
+  mount(mnav, mobileNav({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : lookA() && S.app.app ? APP_NAV_A : APP_NAV }));
   if (!force && selecting()) return;          // hold still while text is selected
   let page;
   try { page = cur.render(ctx); } catch (e) { console.error("view " + cur.id + " failed:", e); page = crashPage(cur, e); }
@@ -62,7 +62,7 @@ function render(force) {
 // (a chart page, or a phone layout that hides the page head) gets a screen-reader-only one before main, so each screen has exactly one.
 const line = e => (e && (e.innerText || e.textContent) || "").split("\n")[0].replace(/\s+/g, " ").trim();
 const clip = s => (s.length > 60 ? s.slice(0, 59).trimEnd() + "…" : s);
-const shown = e => e.getClientRects().length > 0;
+const shown = e => (e.checkVisibility ? e.checkVisibility() : e.getClientRects().length > 0);   // checkVisibility reads styles only: getClientRects forced a layout on every draw (on Outputs, a big one: 2026-11-30)
 // Skip to content (WCAG 2.4.1): the first Tab stop on every page. It doesn't use href="#main": that would be taken as a route.
 main.tabIndex = -1;
 const skip = h("a", { class: "skip-link", href: "#" }, "Skip to content");   // through h(), so the language setting reaches it
@@ -108,7 +108,8 @@ function crashPage(v, e) {
 }
 // While the person types, a redraw from a poll waits until they pause (TYPE_HOLD), at most TYPE_MAX: a keystroke that landed inside a whole-page
 // redraw waited for it, and typing in a prompt box lagged (the person, 11231146bc6e). Their own actions (ctx.update) still draw at once.
-const TYPE_HOLD = 600, TYPE_MAX = 3000;
+// TYPE_MAX was 3 s: steady typing (a key every 180 ms) then got a forced 200-400 ms redraw under the fingers every 3 s. 10 s keeps the page at most that stale.
+const TYPE_HOLD = 600, TYPE_MAX = 10000;
 let typedAt = 0, heldSince = 0, heldT = 0, penT = 0;
 addEventListener("keydown", e => { if (e.target && e.target.closest && e.target.closest("textarea, input, [contenteditable]")) typedAt = performance.now(); }, { capture: true, passive: true });
 function schedule(force) {
@@ -125,6 +126,7 @@ function schedule(force) {
 function route() {
   if (parse().id === "plans") { location.replace("#knowledge/projects"); return; }   // the old Plans page lives in Knowledge now
   const r = parse();
+  if (lookA() && S.app.app && RETIRED_A[r.id]) { location.replace(href("now", RETIRED_A[r.id])); return; }   // the new look shows these on the Hive page's tabs
   if (booted && r.id && !byId.get(r.id)) { location.replace("#" + home().id); return; }   // a stale or mistyped address lands on the first page and says so in the address bar, so Back and reload agree with what is on screen
   const next = (r.id && byId.get(r.id)) || home();
   if (!entered || next !== cur || r.arg !== arg) {

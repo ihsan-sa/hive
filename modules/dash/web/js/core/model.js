@@ -9,7 +9,7 @@ export const isWarden = n => /^(warden|rootwarden|w[0-9a-f]{4})$/.test(n);
 export const WARDEN_HINT = "A warden: it judges whether work crosses the hard limits, and doesn't take ordinary work.";
 export const isRunning = n => S.running.has(n);
 export const sEnd = s => s.end ?? (isRunning(s.name) ? now() : s.start);
-export function agentThread(n) { for (let i = S.sessions.length - 1; i >= 0; i--) if (S.sessions[i].name === n) return S.sessions[i].thread; return null; }
+export function agentThread(n) { const l = sessionsOf(n); return l.length ? l[l.length - 1].thread : null; }   // its last session: a scan back through every session per label was 43 µs a call, 100 ms a draw (2026-11-30)
 
 /** What the app look calls an agent: its conversation's agent ("Project 66's agent"), or "an agent". Outside a conversation the code stays in the hover title; it is always on the agent page, and the developer look shows it. */
 // Inside a conversation an agent is named by its place in that conversation, not by whatever it last worked on (R-1110e-b..e): one agent is "the agent", several are
@@ -17,12 +17,19 @@ export function agentThread(n) { for (let i = S.sessions.length - 1; i >= 0; i--
 let HERE = null;
 export const inConversation = (th, fn) => { const was = HERE; HERE = th || null; try { return fn(); } finally { HERE = was; } };
 const CODE_NAME = /^a[0-9a-f]{4}$/, CAST = new Map();
-// Sessions by thread, rebuilt when the session list grows: cast runs for every agent named outside its conversation, and a scan of every session each time was slow.
-let BY_TH = { n: -1, m: new Map() };
-function sessionsIn(th) {
-  if (BY_TH.n !== S.sessions.length) { const m = new Map(); for (const s of S.sessions) { let l = m.get(s.thread); if (!l) m.set(s.thread, l = []); l.push(s); } BY_TH = { n: S.sessions.length, m }; }
-  return BY_TH.m.get(th) || [];
+// Sessions by thread and by agent, in log order: cast, agentLabel, threadParent and threadPeople each scanned every session per call (16k sessions on
+// the machine: 100-215 ms a draw each, 2026-11-30). The list only grows (the store pushes) or is replaced whole (resetLog), so the index takes the new ones as
+// they come and starts over on a new list. Callers must not change the lists it hands out.
+const SX = { arr: null, n: 0, th: new Map(), name: new Map() };
+function sx() {
+  if (SX.arr !== S.sessions || SX.n > S.sessions.length) { SX.arr = S.sessions; SX.n = 0; SX.th = new Map(); SX.name = new Map(); }
+  const add = (m, k, s) => { const l = m.get(k); if (l) l.push(s); else m.set(k, [s]); };
+  for (; SX.n < S.sessions.length; SX.n++) { const s = S.sessions[SX.n]; add(SX.th, s.thread, s); add(SX.name, s.name, s); }
+  return SX;
 }
+const NO_SESS = [];
+function sessionsIn(th) { return sx().th.get(th) || NO_SESS; }
+export function sessionsOf(n) { return sx().name.get(n) || NO_SESS; }
 // Who the live poll puts in each thread, as one string per thread, worked out once per poll: S.live is a new object every 1.5 s, and keying the cast on it
 // rebuilt every cast on every poll (the home view drew in 300-600 ms, and typing waited on it). A poll that moves nobody keeps every cast.
 const LIVE_IN = new WeakMap(), NO_LIVE = new Map();
@@ -137,7 +144,7 @@ function apart(base, th) {
   }
   const ths = BASES.get(base); if (!ths || ths.length < 2 || !ths.includes(th)) return "";
   const rest = t => { const x = threadTitle(t) || "", i = x.indexOf(":"); return i > 0 && i < 40 ? titleName(x.slice(i + 1).trim().replace(/^(?:(?:a|an|the|of|in|on|to|for|and|or|with|at|by|from)\s+)+/i, "")) : ""; };
-  const d = t => { const f = S.sessions.find(x => x.thread === t); return f && f.start ? new Date(f.start).toLocaleDateString(LOC, { month: "short", day: "numeric" }) : ""; };
+  const d = t => { const f = sessionsIn(t)[0]; return f && f.start ? new Date(f.start).toLocaleDateString(LOC, { month: "short", day: "numeric" }) : ""; };
   const lab = t => { const m = rest(t); return ths.some(o => o !== t && rest(o) === m) ? [m, d(t)].filter(Boolean).join(", ") : m || d(t); };
   const mine = lab(th), twins = ths.filter(t => lab(t) === mine);   // the same words on the same day: told apart by number
   return twins.length > 1 ? mine + (mine ? ", " : "") + "no. " + (twins.indexOf(th) + 1) : mine;
@@ -277,10 +284,11 @@ export function agentOn(n) {
   const own = s && S.threadStatus[s.thread || (S.byId[s.post] || {}).thread], ownLine = own && own.from === n && own.at * 1e3 >= s.start && own.text && own.text.split("\n").map(x => x.trim()).find(Boolean);
   if (ownLine) return { text: ownLine, at: own.at * 1e3, said: false, before: false, asked: "", bar: true };
   const p = s && S.byId[s.post]; if (!p) return null;
-  const asked = firstSentence(displayText(p));
+  // the brief's first sentence, kept on the post: mdPlain on every agent's brief at every read was 38 ms of the Agents page's 60 (2026-11-30)
+  const dt = displayText(p), asked = p.onFor === dt ? p.onAsked : (p.onFor = dt, p.onAsked = firstSentence(dt));
   // these posts don't say what this one is on, so its thread's status bar does: a reply from another agent or rootwarden on a wake (often a result, "Rung done: ..."), a post meant for the agent an heir took over from, a person's question that names no work.
   // A first run's post is its brief (a status bar there can be another job's: a warden asked for a ruling in someone's thread), a person's instruction stays, and a system post (keeper, post-land check, release train) says what the run is for
-  const notIt = p.from === "person" ? namesNoWork(displayText(p)) : s.heirOf || (s.resumed && (S.agents.has(p.from) || p.from === "rootwarden"));
+  const notIt = p.from === "person" ? namesNoWork(dt) : s.heirOf || (s.resumed && (S.agents.has(p.from) || p.from === "rootwarden"));
   const bar = notIt && S.threadStatus[p.thread], line = bar && bar.text && bar.text.split("\n").map(x => x.trim()).find(Boolean);
   return { text: line || onWords(asked), asked, bar: !!line, at: s.start, said: false, before: false };
 }
@@ -641,30 +649,60 @@ export const btwParent = th => {
 export function threadParent(th) {
   const d = S.threads.get(th); if (!d || !d.posts.length) return null;
   if (d.parentN === d.posts.length && d.parentAt === S.sessions.length) return d.parent;
-  d.parentN = d.posts.length; d.parentAt = S.sessions.length;
+  if (d.parentN === -1 && d.parentV === S.ver && d.parentAt === S.sessions.length) return d.parent;   // an open session ends only in a log read, which moves S.ver: no rescan of every session per call until then (adeaf: ~90 ms opening a project chat)
+  d.parentN = d.posts.length; d.parentAt = S.sessions.length; d.parentV = S.ver;
   const p = d.posts[0]; let par = p.parent || btwParent(th);
   if (!par && isAgent(p.from) && p.from !== "person") {
     let best = null;
-    for (const s of S.sessions) if (s.name === p.from && s.thread && s.thread !== th && s.start <= p.t && p.t <= (s.end == null ? Infinity : s.end + 5000) && (!best || s.start > best.start)) best = s;
+    for (const s of sessionsOf(p.from)) if (s.thread && s.thread !== th && s.start <= p.t && p.t <= (s.end == null ? Infinity : s.end + 5000) && (!best || s.start > best.start)) best = s;
     par = best ? best.thread : null;
     if (best && best.end == null) d.parentN = -1;   // the session is still open: look again once it has ended
   }
   return d.parent = par && par !== th && S.threads.has(par) ? par : null;
 }
 /** Threads started from this one, oldest first. */
-export function threadChildren(th) { const out = []; for (const d of S.threads.values()) if (d.name !== th && threadParent(d.name) === th) out.push(d.name); return out; }
+// The children of every thread are worked out together, once per read (S.ver) and thread count: asked once per row, a scan per call cost a whole list's worth each time.
+let kidsBy = null, kidsAt = "";
+export function threadChildren(th) {
+  const at = S.ver + ":" + S.threads.size + ":" + S.sessions.length;
+  if (!kidsBy || kidsAt !== at) { kidsBy = new Map(); kidsAt = at; for (const d of S.threads.values()) { const p = threadParent(d.name); if (p && p !== d.name) { if (!kidsBy.has(p)) kidsBy.set(p, []); kidsBy.get(p).push(d.name); } } }
+  return [...(kidsBy.get(th) || [])];
+}
 // A slug read as words: first letter up, and the acronyms people write in capitals ("ui-test-loop" is "UI test loop", not "Ui test loop").
 const ACRONYM = /\b(?:ui|ux|ai|rsi|pcb|fpga|adc|pll|gps|sbc|api|cli|llm|gpu|cpu|mcp|pdf|url|usb|kb|h[0-9])\b/gi;
 const slugWords = th => (t => t[0].toUpperCase() + t.slice(1))(th.replace(/[-_]+/g, " ").replace(ACRONYM, m => m.toUpperCase()));
-export function threadTitle(th) {
-  const own = S.threadMeta && S.threadMeta[th] && S.threadMeta[th].title; if (own) return own;   // the person renamed it
+/** A chat's name reads like a sidebar label, one to three words ("Email", "HiFi boards"): a longer title an agent gave stays behind the indexer's short name (the person, 11301557c3fa). */
+export const shortName = t => !!t && t.length <= 28 && t.trim().split(/\s+/).length <= 3;
+function baseTitle(th) {
+  const m = S.threadMeta && S.threadMeta[th], own = m && m.title;
+  if (own && (m.titleBy !== "agent" || shortName(own))) return own;   // the person renamed it, or an agent gave it a short name
   if (btwParent(th)) { const d = S.threads.get(th), p = d && d.posts[0]; return "Aside: " + (p ? short(bareLinks(btwText(mdPlain(displayText(p))).split("\n")[0]), 60) : btwParent(th)); }
+  const idx = S.threadNames[th];
+  if (idx && shortName(idx)) return idx;
+  if (own) return own;
   if (!HEX.test(th || "")) return (simpleOn() || S.app.app) && th ? ({ keeper: "Hive upkeep", watchdog: "Hive watch" }[th] || slugWords(th)) : th;   // "keeper" and "watchdog" are words only the builders use
-  if (S.threadNames[th]) return S.threadNames[th];
+  if (idx) return idx;
   if (!S.app.app) return th;
   const d = S.threads.get(th), p = d && d.posts[0];
-  return p ? short(bareLinks(mdPlain(displayText(p)).split("\n")[0]), 64) : "A conversation";
+  // a first message with no words (a picture only) left the chat with no name in the sidebar (the person, 113016492b23)
+  return (p && short(bareLinks(mdPlain(displayText(p)).split("\n")[0]), 64).trim()) || "A conversation";
 }
+/** Two chats with the same name: the newest keeps it, older ones get " 2", " 3"... Only named chats count (a title cut from a first message isn't a name). Worked out once per change. */
+let numKey = null, numbered = new Map();
+function numberedNames() {
+  const key = [S.ver, S.threadMeta, S.threadNames, S.threads.size, simpleOn(), S.app.app];   // baseTitle reads the last two
+  if (numKey && key.every((k, i) => k === numKey[i])) return numbered;
+  numKey = key; numbered = new Map();
+  const groups = new Map();
+  for (const th of new Set([...Object.keys(S.threadMeta || {}), ...Object.keys(S.threadNames || {})])) {
+    const d = S.threads.get(th); if (!d || !d.posts.length) continue;
+    const t = baseTitle(th), k = t.trim().toLowerCase(); if (!k) continue;
+    (groups.get(k) || groups.set(k, []).get(k)).push([d.posts[0].t || 0, th, t]);
+  }
+  for (const g of groups.values()) if (g.length > 1) { g.sort((a, b) => b[0] - a[0]); g.forEach(([, th, t], i) => { if (i) numbered.set(th, t + " " + (i + 1)); }); }
+  return numbered;
+}
+export function threadTitle(th) { return numberedNames().get(th) || baseTitle(th); }
 /** The agent behind "@question" in the side search works here (dash.py, side_ask): an agent like any other in Agents, but its thread is no conversation, so no chat list holds it. */
 export const SIDE_THREAD = "side";
 /** Only the starter, keeper or box ever posted here, or it's the sidebar agent's. */
@@ -710,7 +748,11 @@ export function postKind(p) {
   // they were typed out as drafts and then vanished (the person, 11261959d0d0). Its rulings and notes to agents stay Behind the scenes.
   if (isWarden(p.from)) return p.lv = answersPerson(p) ? SHOW.you : SHOW.comms;
   if (isScript(p.from)) return FOR_YOU.test(p.text || "") || (p.reply_to && S.byId[p.reply_to]?.from === "person") ? SHOW.you : SHOW.comms;   // not kept in p.lv: a named agent is only known once its first start has loaded
-  return p.lv = answersPerson(p) ? SHOW.you : SHOW.updates;
+  if (answersPerson(p)) return p.lv = SHOW.you;
+  // A run that ended without posting has its last words relayed (via "relay"). When they answer a message behind the scenes (a warden's
+  // reply to the agent), they are behind the scenes too, not an update for the person (the person, 11301615: "should be collapsed by default").
+  if (p.via === "relay" && p.reply_to) { const q = S.byId[p.reply_to]; if (!q) return SHOW.updates; if (q !== p && postKind(q) === SHOW.comms) return p.lv = SHOW.comms; }
+  return p.lv = SHOW.updates;
 }
 /** Every kind of post a thread has: a thread with none of what's on isn't listed. */
 export function threadKinds(d) {
@@ -720,22 +762,35 @@ export function threadKinds(d) {
   return d.lv;
 }
 /** Each finished run's last word in a thread the person is part of. Agents report a result without naming the person, so For you needs these or it never shows the answer. */
+// 16k sessions each walked back through their thread from its newest post cost 125 ms a call, and it ran on every post that arrived (a43dd's profile,
+// 2026-11-30). Now a run's last word is kept on the session once its window has closed (a post after end + 5 s is in), until the agents known or the
+// older board (S.history) change what it reads; the walk starts at the window's end, found by halving (a thread's posts are in board order, which is
+// time order to within a writer's clock: the minute of slack covers that); and the whole set is kept per read. Callers must not change the set.
+let closeSet = null, closeAt = "";
 export function closingPosts() {
-  const out = new Set();
+  const at = S.ver + ":" + S.sessions.length + ":" + S.agents.size + ":" + S.threads.size;
+  if (closeSet && closeAt === at) return closeSet;
+  const out = new Set(), key = (S.history ? "h" : "") + S.agents.size;
   for (const s of S.sessions) {
     const d = s.end && s.thread ? S.threads.get(s.thread) : null;
     if (!d || !(threadKinds(d) & SHOW.you)) continue;
-    for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t >= s.start; i--) {
-      const p = d.posts[i];
-      if (p.from === s.name && p.t <= s.end + 5000) { if (postKind(p) !== SHOW.comms) out.add(p.id); break; }
+    if (s.closeK === key) { if (s.closeId) out.add(s.closeId); continue; }
+    const ps = d.posts, upto = s.end + 5000; let lo = 0, hi = ps.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (ps[mid].t <= upto + 60000) lo = mid + 1; else hi = mid; }
+    let id = null;
+    for (let i = lo - 1; i >= 0 && ps[i].t >= s.start; i--) {
+      const p = ps[i];
+      if (p.from === s.name && p.t <= upto) { if (postKind(p) !== SHOW.comms) id = p.id; break; }
     }
+    if (id) out.add(id);
+    if (ps.length && ps[ps.length - 1].t > upto + 60000) { s.closeK = key; s.closeId = id; }   // its window is closed: nothing later can land in it
   }
-  return out;
+  closeSet = out; closeAt = at; return out;
 }
 /** Everyone who took part in a thread: posted, ran, or is queued for it. Outside names first, then running, queued, the rest. */
 export function threadPeople(th) {
   const d = S.threads.get(th), m = new Set(d ? d.who : []);
-  for (const s of S.sessions) if (s.thread === th) m.add(s.name);
+  for (const s of sessionsIn(th)) m.add(s.name);
   for (const a of (S.live ? S.live.agents : [])) if (a.thread === th && a.name) m.add(a.name);
   for (const p of (S.live ? S.live.pending : [])) if ((p.threads || []).includes(th)) m.add(p.name);
   const rank = n => (OUTSIDE.has(n) ? 0 : isRunning(n) ? 1 : S.pending[n] ? 2 : 3);
