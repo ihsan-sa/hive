@@ -142,8 +142,8 @@ except Exception: foryou, FOR_YOU = None, re.compile(r"^[\s>*_#-]*for you[\s*_]*
 PING_MAX = 700  # chars in a post that pings the person
 
 def agents(c):
-    """Same rule as known_agents in starter.py: new, claude, codex, free, the warden, anyone who has run, except past accidents."""
-    found = {*FRESH, "warden", "all", "here"}
+    """Same rule as known_agents in starter.py: new, claude, codex, free, the reviewer (and @warden, its old name), anyone who has run, except past accidents."""
+    found = {*FRESH, "reviewer", "warden", "all", "here"}
     try:
         for line in (HOME / "log.jsonl").open(errors="replace"):
             if '"start"' in line:
@@ -159,7 +159,8 @@ def receipt(to, ignored, ext, me):
         if n == "all": reach.append("all running agents in the hive")
         elif n == "here": reach.append("all running agents in this thread")
         elif n == "new": start.append("a new agent")
-        elif n == "warden": start.append("a new warden")
+        elif n == "reviewer": start.append("a new reviewer")
+        elif n == "warden": start.append("a new reviewer (@warden is its old name; write @reviewer)")
         elif n == "free": start.append("a new agent on a free OpenRouter model")
         elif n == "claude": start.append("a new agent on Claude")
         elif n == "codex": start.append("a new agent on Codex")
@@ -354,7 +355,7 @@ def remind_own(thread, now=None):
         print("If this post already did what it asks, remove it (hive remind rm ID): else it wakes you to find nothing to do.", flush=True)
     except Exception: pass
 
-NOBODY = {"warden", "all", "here", "person", "phone"}
+NOBODY = {"reviewer", "warden", "all", "here", "person", "phone"}
 
 def places(words, me=""):
     """Which of these words name a focus or a thread (the person, 110717432468: "mention a focus as a whole", "mention a thread"):
@@ -596,8 +597,8 @@ def cmd_post(a):
     # with the focus; a thread gets a copy of the post (relay_post), for the agent last in it. Looked up only for words that are
     # neither agents nor the fixed names, so the usual post reads nothing extra.
     known = agents(c) if any(n not in asked and n not in ext for n in said) else set()
-    where = places([n for n in dict.fromkeys(asked + said) if n not in ext and n not in known and n not in FRESH and n != "warden" and not HASH_NAME.fullmatch(n)])
-    if (bad := [n for n in asked if n not in ext and n not in {*FRESH, "warden"} and not HASH_NAME.fullmatch(n) and n not in known and n not in where]):
+    where = places([n for n in dict.fromkeys(asked + said) if n not in ext and n not in known and n not in FRESH and n not in ("reviewer", "warden") and not HASH_NAME.fullmatch(n)])
+    if (bad := [n for n in asked if n not in ext and n not in {*FRESH, "reviewer", "warden"} and not HASH_NAME.fullmatch(n) and n not in known and n not in where]):
         sys.exit(f"hive post: {', '.join(bad)}: an agent's name is a letter and 4+ hex digits (a9aba), never a word. "
                  "Use new (or claude, codex, free) for a fresh agent; --to takes a name that has run or a code like that, a focus id or a thread.")
     ignored = [n for n in said if n not in asked and n not in ext and n not in known and n not in where]

@@ -2,7 +2,7 @@
 // and images stay links because this page loads nothing from elsewhere. Single line breaks are kept, as the board means them.
 // Emphasis is stricter than GFM on purpose: `*` has to open after a space or bracket, so globs and products stay as written.
 // A plain post costs what it always did: maths, footnotes and fences build only light placeholders; js/rich/ draws them near the screen.
-import { h, morph } from "../core/dom.js";
+import { h, morph, copyText, tr } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { S } from "../core/store.js";
 import { threadHref } from "../core/router.js";
@@ -36,7 +36,31 @@ const INLINE = new RegExp([
 ].join("|"), "g");
 // Knowledge only (opts.anchors): [text](#heading-slug) also makes a link, to a heading of the same file. Chat keeps INLINE as it was.
 const INLINE_A = new RegExp(INLINE.source.replace("\\((https?:\\/\\/[^\\s)]+|", "\\(((?:https?:\\/\\/|#)[^\\s)]+|"), "g");
-let rx = INLINE, anchors = false, slugs = null;
+// A note shown as a file (opts.base, its folder): [text](T1.zip), [text](T1/) or [text](sheets/x.pdf) is an attachment, a chip that
+// opens the file in the preview and downloads it; a folder or a .zip downloads as a zip, its text redacted (dash.py kb_download).
+const INLINE_R = new RegExp(INLINE.source.replace("\\((https?:\\/\\/[^\\s)]+|", "\\(([^\\s)]+|"), "g");
+let rx = INLINE, anchors = false, slugs = null, base = null;
+function under(dir, to) {   // the home-relative path [text](to) names, from a note in dir; null if it leaves the kb roots or isn't a path
+  if (/^[a-z][\w+.-]*:|^[#?]|^\/(?!home\/)/i.test(to)) return null;
+  let t = to.replace(/[?#].*$/, ""); try { t = decodeURIComponent(t); } catch { return null; }
+  const abs = /^(?:~\/|\/home\/[\w.-]+\/)/.exec(t);
+  const parts = abs ? t.slice(abs[0].length).split("/") : [...dir.split("/"), ...t.split("/")], out = [];
+  for (const x of parts) { if (x === "..") { if (!out.length) return null; out.pop(); } else if (x && x !== ".") out.push(x); }
+  return out.length > 1 && /^(projects|kb|modules|core|tools|investigations)$/.test(out[0]) ? out.join("/") : null;
+}
+function attach(path, folder, kids) {
+  const name = path.split("/").pop(), zip = folder || /\.zip$/i.test(name), k = !folder && KBREF.exec(path);
+  const dl = "/api/kb/download?path=" + encodeURIComponent(path), as = zip ? name.replace(/\.zip$/i, "") + ".zip" : name;
+  return h("span", { class: "md-att", "data-kind": folder ? "folder" : zip ? "zip" : "file" },
+    k ? kbRef(path, icon("file"), h("span", null, ...kids)) : h("span", { class: "md-att-n", title: path }, icon(folder ? "folder" : zip ? "archive" : "file"), h("span", null, ...kids)),
+    h("a", { class: "md-att-dl", href: dl, download: as, title: "Download " + as + (zip ? " (text with secrets hidden)" : ""), "aria-label": "Download " + as }, icon("download")));
+}
+// A quote in a note (a prompt to paste, PROMPTS.md): a Copy button copies its text as written, without the "> ".
+function quoteCopy(q) {
+  const raw = q.join("\n");
+  return h("blockquote", { class: "md-q" }, h("button", { class: "md-qcopy", type: "button", title: "Copy this text", "aria-label": "Copy this text",
+    onclick: (e, b) => copyText(raw).then(() => { b.dataset.done = ""; b.title = tr("Copied"); setTimeout(() => { delete b.dataset.done; b.title = tr("Copy this text"); }, 1500); }, () => {}) }, icon("copy")), blocks(q));
+}
 const slugOf = s => s.toLowerCase().replace(/[`*_~]|\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
 const here = (slug, ...kids) => h("a", { href: "#" + slug, onclick: (e, a) => { e.preventDefault(); const t = [...(a.closest(".md") || document).querySelectorAll("[data-anchor]")].find(x => x.dataset.anchor === slug); if (t) t.scrollIntoView({ block: "start", behavior: "smooth" }); } }, ...kids);
 // A post's file, written as ~/files/<post id>/<name>: a link that opens it in the preview panel (preview.js handles the click).
@@ -110,6 +134,7 @@ function run(s, ms) {
     else if (m[3] != null) { let c = raw(m[3], ms); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || h("code", null, c); }
     else if (m[5] != null && m[5].startsWith("#docs/")) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
+    else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }
     else if (m[5] != null) { const was = inLink; inLink = true; node = link(raw(m[5], ms), run(m[4], ms)); inLink = was; }
     else if (m[6] != null || m[7] != null) node = h("strong", null, run(m[6] ?? m[7], ms));
     else if (m[8] != null || m[9] != null) node = h("em", null, run(m[8] ?? m[9], ms));
@@ -248,7 +273,7 @@ function blocks(ls) {
     }
     if ((m = l.match(HEAD))) { const hd = h("h" + Math.min(m[1].length + 1, 6), { class: "md-h" + m[1].length }, inline(m[2])); if (slugs) { const b = slugOf(m[2]), n = slugs.get(b) || 0; slugs.set(b, n + 1); hd.dataset.anchor = n ? b + "-" + n : b; } out.push(hd); i++; continue; }   // one level down: the page or file around it owns the h1 (WCAG 1.3.1); md-hN keeps the look of the level written
     if (HR.test(l)) { out.push(h("hr")); i++; continue; }
-    if (QUOTE.test(l)) { const q = []; for (; i < ls.length && QUOTE.test(ls[i]); i++) q.push(ls[i].replace(QUOTE, "")); out.push(h("blockquote", null, blocks(q))); continue; }
+    if (QUOTE.test(l)) { const q = []; for (; i < ls.length && QUOTE.test(ls[i]); i++) q.push(ls[i].replace(QUOTE, "")); out.push(base ? quoteCopy(q) : h("blockquote", null, blocks(q))); continue; }
     if ((m = l.match(ITEM))) {
       const ord = /\d/.test(m[2]), pad = m[1].length, items = [];
       while (i < ls.length) {
@@ -281,7 +306,8 @@ function blocks(ls) {
  * to read, whose dated UTC times read in the reader's zone (an export renders without it, so it keeps what the file says). */
 export function markdown(text, files, post, opts) {
   known = files || null; says = !!post; postAt = typeof post === "number" ? post : null;   // post: true, or the post's time in ms
-  anchors = !!(opts && opts.anchors); dated = !!(opts && opts.dated); rx = anchors ? INLINE_A : INLINE; slugs = anchors ? new Map() : null;
+  anchors = !!(opts && opts.anchors); dated = !!(opts && opts.dated); base = opts && opts.base ? String(opts.base).replace(/^\/+|\/+$/g, "") : null;
+  rx = base ? INLINE_R : anchors ? INLINE_A : INLINE; slugs = anchors ? new Map() : null;
   const t = String(text ?? "").replace(/\r\n?/g, "\n");
   let ls = t.split("\n");
   notes = t.includes("[^") ? new Map() : null;
@@ -291,7 +317,7 @@ export function markdown(text, files, post, opts) {
   const allSrc = got && got.every(([, n]) => n.src);
   const end = got ? h("div", { class: "rc-fns" + (allSrc ? " rc-srcs" : "") }, allSrc ? h("div", { class: "rc-srcs-h" }, "Sources") : null,
     h("ol", null, got.map(([id, n]) => h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body))))) : null;
-  notes = known = slugs = postAt = null; says = anchors = dated = false; rx = INLINE;
+  notes = known = slugs = postAt = base = null; says = anchors = dated = false; rx = INLINE;
   return h("div", { class: "md", "data-rich": "" }, body, end);
 }
 

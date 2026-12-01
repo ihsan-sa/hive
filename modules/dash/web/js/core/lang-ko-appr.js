@@ -5,6 +5,7 @@ const W = {
   "Approvals here": "여기의 승인",
   "Approvals waiting for you": "승인을 기다리는 항목",
   "Cards in this conversation waiting for your approval, beside it": "이 대화에서 승인을 기다리는 카드, 옆에 표시",
+  "Copy this text": "이 텍스트 복사",
   "Nothing in this conversation is waiting for your approval.": "이 대화에는 승인을 기다리는 항목이 없습니다.",
   "Scroll the conversation to this card's message": "이 카드의 메시지까지 대화를 스크롤합니다",
   "Show in chat": "채팅에서 보기",

@@ -28,6 +28,7 @@ export default {
   "Copy details": "Copiar los detalles",
   "Copy the text": "Copiar el texto",
   "Copy this code": "Copiar este código",
+  "Copy this text": "Copiar este texto",
   "Copy this drawing's source": "Copiar la fuente de este dibujo",
   "Copy this equation's LaTeX": "Copiar el LaTeX de esta ecuación",
   "Couldn't draw this:": "No se pudo dibujar esto:",

@@ -154,6 +154,7 @@ html[data-look=a] .cm-convo{background:var(--bg)}
 html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
 /* k3342: the messages reach the top of the window and scroll under the head, as in the Claude app; the head fades them out (comms.js sets --cm-head-h) */
 html[data-look=a] .cm-convo>.cm-head{position:absolute;top:0;left:0;right:12px;background:linear-gradient(var(--bg) 70%,color-mix(in oklch,var(--bg) 0%,transparent))}
+html[data-look=a] .cm-convo>.cm-head:has(>.cm-status){background:linear-gradient(var(--bg) calc(100% - 8px),color-mix(in oklch,var(--bg) 0%,transparent))}   /* the status row says where it stands (comms.js foldedHead): solid under it, so a scrolled message doesn't show through its words */
 html[data-look=a] .cm-convo>.cm-mw>.cm-msgs{padding-top:calc(var(--cm-head-h,64px) + 4px);scroll-padding-top:var(--cm-head-h,64px)}
 html[data-look=a] .cm-convo>.cm-mw::before{display:none}
 html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
@@ -569,3 +570,25 @@ html[data-look=a] body:has(#main .skel[data-kind=loading]):not(:has(.top :is(.lo
 @keyframes la-top-late{to{visibility:visible}}
 html[data-look=a][data-boot-chat] body:has(#main>.page>.skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{position:fixed;inset:0 0 auto;z-index:20}   /* a chat page (index.html's boot script reads the address) lands with no bar: a hidden bar that kept its 49 px moved the whole page up when the chat drew (2026-11-30, the phone's first-load jump). If it comes back at 8 s it lies over the loading rows' top margin */
 html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(48px,12vh,120px)}   /* same column as the page that lands, so nothing jumps sideways */
+
+/* ---- Touch targets (look A, a coarse pointer): every button, field, tab and stand-alone link is 44 x 44 px or more (Apple's 44 pt, WCAG 2.5.5;
+   projects/dash-rethink/REVIEW-2-deep-opus.md). The phone layer (css/phone.css) sizes controls at 40 px; this floor lifts them, and small
+   inline marks (avatars, crumbs, ticks) get a centred 44 px hit area instead of a bigger drawing. !important because it is a floor under
+   many page rules, as the reduced-motion block is. Checked by test/drive_looka_touch44.mjs. ---- */
+@media (pointer:coarse){
+  html[data-look=a] :is(.btn,.input:not(textarea),select,.dd,.cp-send,.cp-to,.cp-fbtn,.cp-model,.la-li-x,.tm-chip,.copy,.ref,.cm-title-b,.cm-need-pj,
+    .kb-nr,.kb-time,.kbt-back,.kbt-row,.ob-th,.yr-sort,.yr-rule-n,.pj-pause,.pj-ctl-more,.conn-readme,[role=tab],summary,.seg button,
+    .kb-ask-send,.kb-topic-h>a,nav[aria-label=Hive] a,.sa-fhead,.la-more,.la-sec-b,.mod-name>a){min-height:44px!important}
+  html[data-look=a] :is(.btn,.dd,.cp-send,.cp-to,.cp-fbtn,.la-li-x,.copy,.kbt-back,.yr-sort,.yr-rule-n,.pj-pause,.pj-ctl-more,.seg button,
+    [role=tab]){min-width:44px!important}
+  html[data-look=a] :is(.kb-ask-send,nav[aria-label=Hive] a,.mod-name>a){min-width:44px!important;justify-content:center}
+  html[data-look=a] :is(.ref,.kb-time,.conn-readme,.ob-th,.cm-need-pj,.kb-topic-h>a,nav[aria-label=Hive] a,.mod-name>a){display:inline-flex;align-items:center}
+  html[data-look=a] summary{display:flex;align-items:center}
+  /* small marks keep their drawing; the hit area grows round them */
+  html[data-look=a] .set-s .switch{height:44px}   /* phone.css's 44x40 Settings switch: 4 px taller, its track (::before) and knob (::after) moved down 2 px */
+  html[data-look=a] .set-s .switch::before{inset:12px 5px}
+  html[data-look=a] .set-s .switch::after{top:14px}
+  html[data-look=a] :is(a.av,input[type=checkbox]:not(.switch),input[type=radio],.tier-pick,.hv-title,.crumbs a,.kb-crumbs a){position:relative}
+  html[data-look=a] :is(a.av,.hv-title,.crumbs a,.kb-crumbs a)::after,
+  html[data-look=a] :is(input[type=checkbox]:not(.switch),input[type=radio],.tier-pick)::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+}

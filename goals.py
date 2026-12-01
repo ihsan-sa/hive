@@ -618,6 +618,10 @@ def brief(row):
     if more and row.get("rung"):
         rung += (f"\n\n**Also due now on this ladder ({len(more)} more):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:110] + '"' for x in more[:3]) +
                  ". When your rung is done, marked `[!]` or re-dated, take the next due one in this run, or end with `Next:` naming it so the starter carries it on. `Waiting:` is only for when no rung is due.")
+    nre = len(re.findall(r"\bre-?dated\b", row.get("rung") or "", re.I))   # hive-meta Moving, af547 12-01: 7 of 24 nothing runs in 7 d only pushed a date (career Bounce/Reply re-dated 5 times on a send that had not happened)
+    if nre >= 2 and not WHEN.search(row.get("rung") or ""):
+        rung += (f"\n\n**This rung has been re-dated {nre} times.** If it waits on an event (a send, a file row, another agent's post, a job ending) rather than a clock, replace its date with "
+                 "a `` when:`CHECK` `` that exits 0 only once the event has happened, so no round is woken to push the date again.")
     fresh = (f"\n\n**You take this fresh:** `{prev}`'s last {STREAK_NEW} rounds here were graded nothing (they posted a wait instead of doing the rung)."
              " Read the thread for context, then do the rung yourself; do not hand it back.") if prev else (
         f"\n\n**You take this fresh:** `{row['last_worker']}` would have carried {big // 1000}k tokens of context into this round (a context-cap trial, hive-meta L134)."

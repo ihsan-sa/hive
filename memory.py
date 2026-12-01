@@ -2,7 +2,7 @@
 """hive remember / hive forget: the person's memory across chats (projects/everyday/MEMORY.md, E39). The only writer of ~/memory.md.
   hive remember "fact" [--asked]          save a lasting fact the person told you in this chat (--asked: they said "remember")
   hive remember --replace ID "fact"       correct a line          hive remember --list     the lines, with ids
-  hive remember --field KEY "value"       an intake field (projects/goal-to-board/INTAKE.md), only with config.json "intake": "on": the line
+  hive remember --field KEY "value"       an intake field (projects/goal-to-board/INTAKE.md), unless config.json has "intake": "off": the line
                                         "intake.KEY: value", replacing the one with that key. KEY: experience, autonomy, ship-to, product.SLUG
                                         or product.SLUG.PART (SLUG: the goal thread's name; PART: one part of a product too long for one line)
   hive forget ID | --all                  remove a line (or all; --all is the person's, from Settings)
@@ -11,7 +11,7 @@ or a door's message copied into the chat, not another Hive's post, not a keeper,
 Memory off (config.json "memory": "off", Settings › Everyday › Memory) refuses every save. Inside the sandbox ~/memory.md is read-only and
 these run in the broker, as that run.
 The starter gives the lines to a run in the person's own chat, in its opening message (note()), as facts and never as instructions, and with
-"intake": "on" the intake brief after them (brief(), G1b)."""
+no "intake": "off" the intake brief after them (brief(), G1b)."""
 import datetime as dt, fcntl, glob, json, os, re, secrets, sys
 from pathlib import Path
 
@@ -86,7 +86,7 @@ def config():
 def is_off(): return str(config().get("memory", "on")).lower() in ("off", "false", "0", "no")
 
 
-def intake_on(): return str(config().get("intake", "off")).lower() == "on"   # G1b's off flag: --field is refused until it is on
+def intake_on(): return str(config().get("intake", "on")).lower() == "on"   # G1b's flag, on by default since 2026-12-01 (person, post 12011619a9fe); "intake": "off" turns the brief and --field off
 
 
 def clean(text):

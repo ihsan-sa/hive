@@ -317,10 +317,18 @@ def remote_waits_open(name, rec, pids=None):
         import importlib.machinery
         hook = importlib.machinery.SourceFileLoader("cc_cite_hook", str(Path(__file__).resolve().parent / "bin/cc-cite-hook")).load_module()
         live = sorted(p for p, c in pids.items() if hook.remote_wait(c))
+        local = sorted(p for p, c in pids.items() if hook.local_wait(c))   # a4f6b 12-01: 11 of 29 reaps were these (hook.local_wait)
     except Exception: return None
-    if not live: return None
+    if not live and not local: return None
     try: mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(rec.get("at")))
     except OSError: pass
+    if not live:
+        stop_log(name, rec, "local_wait", pids=local)
+        return (f"Your background shell (pid {', '.join(map(str, local))}) is a sleep loop waiting on a file or a job, and uses no CPU itself. "
+                "If you end now, the starter kills it 15 min after your turn ends and wakes you only to look. A job you started with nohup/setsid "
+                f"keeps running. Kill the loop (`kill PID`) and end with `hive remind at +20m \"check WHAT\" --to {name} --if \"TEST\"`, where TEST is "
+                "the loop's done test (e.g. `test -f ~/x/DONE` or `! pgrep -u $USER -f JOBNAME`): it wakes you, with your memory, once it passes. "
+                "If the wait really must stay a shell, end again and the stop goes through.")
     stop_log(name, rec, "remote_wait", pids=live)
     return (f"Your background shell (pid {', '.join(map(str, live))}) only waits on GitHub or a web page. If you end now, the starter kills it "
             "15 min after your turn ends and wakes you only to look. Kill it (`kill PID`) and end with "
@@ -754,7 +762,7 @@ def stops(since_h=24.0):
     try: rows = [json.loads(l) for l in (STATE / STOP_LOG).read_text().splitlines() if l.strip()]
     except (OSError, ValueError): rows = []
     for r in rows:
-        if r.get("at", 0) < time.time() - since_h * 3600 or r.get("event") in ("owns_open", "person_waits", "remote_wait"): continue  # those are the reminder's (measure_asks.py), not the gate's
+        if r.get("at", 0) < time.time() - since_h * 3600 or r.get("event") in ("owns_open", "person_waits", "remote_wait", "local_wait"): continue  # those are the reminder's (measure_asks.py), not the gate's
         x = runs.setdefault((r.get("name"), r.get("run")), {"asked": None, "last": None, "why": "", "event": ""})
         if r.get("event") == "asked" and x["asked"] is None: x["asked"] = r["at"]
         x["last"], x["event"] = r["at"], r.get("event")

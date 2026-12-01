@@ -818,6 +818,19 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 .rc-src-d{font-size:.92em;color:var(--ink-2)}
 .rc-srcs li{margin:2px 0}
 a.rc-cite{text-decoration:none;font-weight:600}
+/* md-att: a file a note links to ([T1 files](T1/), ui/markdown.js attach): its name opens it, the arrow downloads it (a folder or .zip as a zip) */
+.md-att{display:inline-flex;align-items:center;gap:var(--s1);max-width:100%;vertical-align:middle;padding:1px 2px 1px var(--s2);border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--sunken);font-size:.94em;line-height:var(--lh-tight)}
+.md-att>a.ref,.md-att-n{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;color:inherit;text-decoration:none}
+.md-att>a.ref:hover{text-decoration:underline}
+.md-att>a.ref>span,.md-att-n>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md-att svg{flex:none;width:1em;height:1em}
+.md-att-dl{display:inline-grid;place-items:center;flex:none;width:var(--ctl-s);height:calc(var(--ctl-s) - 6px);border-radius:var(--r-pill);color:var(--link,var(--info-ink))}
+.md-att-dl:hover{background:var(--hover)}
+@media (pointer:coarse){.md-att-dl{width:44px}}
+.md-q{position:relative;padding-right:calc(var(--ctl-s) + var(--s2))}
+.md-qcopy{position:absolute;top:var(--s1);right:var(--s1);display:inline-grid;place-items:center;width:var(--ctl-s);height:var(--ctl-s);border:0;border-radius:var(--r-s);background:transparent;color:var(--ink-2);cursor:pointer}
+.md-qcopy:hover{background:var(--hover);color:var(--ink)}
+.md-qcopy[data-done]{color:var(--good-ink)}
 
 
 .rc-more{position:relative}
@@ -3627,6 +3640,10 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .cm-fold-b .ic{width:14px;height:14px;flex:none;opacity:.7}
 .cm-fold-b .cm-one-t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cm-fold-b .cm-fold-at{flex:none;white-space:nowrap}
+.cm-fold-b .cm-fold-g{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;color:var(--ink-3);opacity:.85}
+.cm-fold-b .cm-fold-g:empty{display:none}
+.cm-fold-b .cm-fold-g::before{content:"\2014\00a0"}
+@media (max-width:640px){.cm-fold-b{flex-wrap:wrap;row-gap:0}.cm-fold-b .cm-one-t{flex:1 1 0}.cm-fold-b .cm-fold-g{flex-basis:100%;padding-left:20px}.cm-fold-b .cm-fold-g::before{content:none}}   /* a phone: the gist gets its own line under the names, not "—…" */
 .cm-fold[data-open]{border-top:1px dashed var(--line,rgba(127,127,127,.3))}
 /* "Show less" at the foot of an opened run or an opened one-line message: folds it back in place */
 .cm-less{padding:0 var(--s3) 4px}
@@ -4526,3 +4543,6 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-zoom-n{min-width:52px;height:36px;padding:0 4px;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-variant-numeric:tabular-nums;cursor:pointer}
 .ink-zoom-n:hover{background:var(--hover);color:var(--ink)}
 @media (max-width:420px){.ink-zoom-n{min-width:44px}}
+
+.check input[type=checkbox][data-mixed]:not(.switch){background:var(--ink);border-color:var(--ink)}
+.check input[type=checkbox][data-mixed]:not(.switch)::after{content:"";width:8px;height:0;border-top:1.8px solid var(--on-ink)}

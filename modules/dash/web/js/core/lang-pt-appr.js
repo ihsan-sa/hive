@@ -5,6 +5,7 @@ const W = {
   "Approvals here": "Aprovações aqui",
   "Approvals waiting for you": "Aprovações à tua espera",
   "Cards in this conversation waiting for your approval, beside it": "Cartões desta conversa à espera da tua aprovação, ao lado",
+  "Copy this text": "Copiar este texto",
   "Nothing in this conversation is waiting for your approval.": "Nada nesta conversa aguarda a tua aprovação.",
   "Scroll the conversation to this card's message": "Desloca a conversa até à mensagem deste cartão",
   "Show in chat": "Mostrar no chat",

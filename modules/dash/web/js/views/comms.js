@@ -507,13 +507,30 @@ function foldWords(run) {
   if (kinds.size > 1) return s + " behind the scenes";
   return who.length > 1 && names.length <= 40 ? s + " between " + names : who.length === 1 ? s + " from " + names : s + " between agents";
 }
+// What the run came to, so a closed fold says more than a count: the closing Done:/Waiting:/Blocked: line of its last message that has one, else
+// the last message's first sentence (the person, 1201162503bd: "I cannot follow what is getting done in a thread"). Cut to one line by the CSS.
+// In the person's words: no leading @names, post ids or agent codes (labelCodes names them as the chat does), no markdown marks; _ kept for file names.
+function foldGist(run) {
+  const clean = q => inConversation(L.th, () => labelCodes(scrub(displayText(q).replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[`*]+/g, "").replace(/^[ \t]*(?:#+|>)[ \t]*/gm, "").replace(/(^|[\s(])@[\w.-]+[,:]?[ \t]*/g, "$1")))).trim();
+  const STATE = /^(Done|Waiting|Blocked|Needs the person|Told to stop|Next):/;   // `hive post` moves the closing line into p.reason
+  for (let i = run.length - 1; i >= 0; i--) {
+    const r = run[i].reason && clean({ text: String(run[i].reason) }).split("\n").map(x => x.trim()).find(x => STATE.test(x));
+    if (r) return r;
+    const lines = clean(run[i]).split("\n").map(x => x.trim()).filter(Boolean);
+    const end = [...lines].reverse().find(x => STATE.test(x));
+    if (end) return end;
+  }
+  const first = clean(run.at(-1)).split("\n").map(x => x.trim()).find(Boolean) || "";
+  return (first.match(/^.*?[.!?](\s|$)/) || [first])[0].trim();
+}
 function foldRow(run, open) {
   const key = run[0].id, t0 = run[0].t || Date.parse(run[0].at), t1 = run.at(-1).t || Date.parse(run.at(-1).at);
   const when = clock(t0) + (clock(t1) !== clock(t0) ? "\u2013" + clock(t1) : "");
   const flip = () => { if (open) FOLD_OPEN.delete(key); else FOLD_OPEN.add(key); for (const q of run) FOLD_WANT.delete(q.id); L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
   return h("div", { class: "cm-fold", "data-key": "fold:" + key, "data-open": open ? "" : null },
     h("button", { type: "button", class: "cm-one-b cm-fold-b", "aria-expanded": String(open), title: open ? "Fold them back into one line" : "Show them here", onclick: flip },
-      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, "\u00b7 " + when)));   // the time never cut: the words take the "…"
+      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, "\u00b7 " + when), open ? null : h("span", { class: "cm-fold-g" }, foldGist(run))));   // the time never cut: the words take the "…"
 }
 
 function paint(box, ctx) {
@@ -1325,13 +1342,15 @@ function statusBar(th) {
     jobsToggle(th));
 }
 
-// The folded head (jobsFold): the state's dot and word, who is on it, the tier chip and Later when they apply, the age, and the ⋯. One line.
+// The folded head (jobsFold): the state's dot and word, who is on it, where it stands (its summary's line, cut to the row; the person, 1201162503bd:
+// a head that said only "Done" left them unable to follow), the tier chip and Later when they apply, the age, and the ⋯. One line.
 function foldedHead(th, s) {
   const runs = liveOn(th), tierChip = can("tier") ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) || threadTierChip(th, focusOf(th)) : null;
   if (can("tier")) loadTiers(L.ctx && L.ctx.update);
   const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : null]) : null;
   return h("div", { class: "cm-status cm-strip", "data-key": "status", "data-fold": "", "data-state": s.key, "data-tone": status(s.key).tone, role: "note", "aria-label": "Where it stands" },
-    h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main" }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null)),
+    h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main", title: s.text || null }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null,
+      s.text ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null)),
     tierChip, topActs(th),
     s.bare ? null : h("span", { class: "meta cm-st-age", title: stBy(s, th) }, stAge(s)),
     jobsToggle(th));

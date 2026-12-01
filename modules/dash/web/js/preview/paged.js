@@ -131,11 +131,11 @@ function fit(root, wrap, u0) {
 }
 
 // md: the document already rendered (Knowledge passes its own, whose note links open within the page); else markdown(text).
-export function paged(text, { cut, md: given, zoom } = {}) {   // zoom: the reader's zoom to start at (edit.js keeps it across redraws)
+export function paged(text, { cut, md: given, zoom, base } = {}) {   // zoom: the reader's zoom to start at (edit.js keeps it across redraws)
   const wrap = h("div", { class: "pg-sheets" });
   const root = h("div", { class: "pv-pg", "data-paging": "" }, wrap,
     cut ? h("p", { class: "pv-cut meta" }, "Cut here: the file is longer. Download it for the rest.") : null);
-  const md = given || markdown(text, null, null, { dated: true });
+  const md = given || markdown(text, null, null, { dated: true, base });
   let ro = null, tries = 0;
   const lay = () => {
     if (!root.isConnected) { if (++tries < 600) requestAnimationFrame(lay); return; }   // measured only once it is on screen (given up after ~10 s off it)
