@@ -334,17 +334,19 @@ async function standInAdmin() {
   fs.writeFileSync(path.join(home, 'other-url'), `Starting hive-work\nhttp://localhost:${wport}/login#WORKKEY\n`);
   fs.writeFileSync(path.join(home, 'admin.json'), JSON.stringify({ v: 1, system: { total: 2062999552, available: 1233559552 }, hives: [
     { user: 'hive', home: '/home/hive', port, version: 'v2.5.1', state: 'running', mem: 512000000, update: { tag: 'v2.5.1' } },
-    { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', mem: 327155712, update: { tag: 'v2.5.0' } }] }) + '\n');
+    { user: 'hive-work', home: '/home/hive-work', port: deadPort, version: 'v2.5.0', state: 'stopped', mem: 327155712, update: { tag: 'v2.5.0' } },
+    { user: 'hive_x', home: '/home/hive_x', port: 8151, version: 'v2.5.0', state: 'stopped', update: { tag: 'v2.5.0' } }] }) + '\n');
   // Step 8.5, Linux: hive-work's user slice in a stand-in cgroup tree (uid 1002, as the passwd stand-in says).
   fs.mkdirSync(path.join(home, 'cgroup', 'user.slice', 'user-1002.slice'), { recursive: true });
   fs.writeFileSync(path.join(home, 'cgroup', 'user.slice', 'user-1002.slice', 'memory.current'), '327155712\n');
-  fs.writeFileSync(path.join(home, 'passwd'), 'root:x:0:0:root:/root:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\n');
-  fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\n`);
+  fs.writeFileSync(path.join(home, 'passwd'), 'root:x:0:0:root:/root:/bin/bash\nhive-work:x:1002:1002::/home/hive-work:/bin/bash\nhive_x:x:1003:1003::/home/hive_x:/bin/bash\n');
+  fs.writeFileSync(path.join(home, 'ports'), `hive-work ${deadPort}\nghost 8150\nhive_x 8151\n`);
   fs.writeFileSync(path.join(home, 'rmstub.js'), `const fs = require('fs'), path = require('path'), [home, u, fail] = process.argv.slice(2), e = process.env;
 if (e.HIVE_USER !== u || e.HIVE_CONFIRM !== u || e.HIVE_KEEP !== 'projects,notes,board') { console.log('hive: not confirmed for ' + u); process.exit(2); }
 console.log('Keeping the projects, notes and board of ' + u);
 if (fail === '1') { console.log("hive: couldn't copy " + u + "'s projects (stand-in failure), so nothing was removed"); process.exit(1); }
-const k = path.join(home, 'hive-kept-' + u); fs.cpSync(path.join(home, 'homes', u), k, { recursive: true }); fs.rmSync(path.join(home, 'homes', u), { recursive: true });
+const k = path.join(home, 'hive-kept-20261130'); console.log('Kept in ' + path.join(home, 'homes') + ': projects.');   // review row 49: a line the Hive's own files printed comes first; the uninstaller's own is last
+ fs.cpSync(path.join(home, 'homes', u), k, { recursive: true }); fs.rmSync(path.join(home, 'homes', u), { recursive: true });
 const a = path.join(home, 'admin.json'), j = JSON.parse(fs.readFileSync(a, 'utf8')); j.hives = j.hives.filter(h => h.user !== u); fs.writeFileSync(a, JSON.stringify(j) + '\\n');
 for (const f of ['ports', 'passwd']) { const p = path.join(home, f); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').split('\\n').filter(l => !l.startsWith(u + ' ') && !l.startsWith(u + ':')).join('\\n')); }
 fs.appendFileSync(path.join(home, 'removed'), u + '\\n');
@@ -922,6 +924,10 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     assert.ok(work.includes('Stopped') && work.includes('port ' + deadPort), 'a second Hive, stopped, with its port: ' + work);
     if (win || mac) assert.ok(mine.includes('v2.5.1') && work.includes('v2.5.0'), 'each with its version');
     assert.strictEqual(await page.locator('#local-ghost').count(), 0, 'a listed user with no account is left out');
+    // Review row 52: a Hive made outside the app, with a user name its installers don't take, is listed but not repaired or removed here.
+    await page.waitForSelector('#unmanaged-hive_x', { timeout: WAIT });
+    assert.strictEqual(await page.locator('#repair-hive_x, #remove-local-hive_x').count(), 0, 'no Repair or Remove for hive_x');
+    assert.ok(await page.locator('#repair-hive-work').count() === 1, 'hive-work keeps its Repair');
     await page.screenshot({ path: path.join(shots, '12-local-hives.png') });
     console.log('ok manager lists');
     const want = win ? '\\\\wsl.localhost\\Hive\\home\\hive-work' : mac ? null : '/home/hive-work';
@@ -1047,6 +1053,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     console.log('ok stop start');
     // Step 8.4: Remove one Hive, keeping its projects: the person types its name; the uninstaller gets HIVE_USER, HIVE_KEEP and
     // HIVE_CONFIRM (as root through pkexec on Linux). When it can't keep them, nothing is removed and the reason shows.
+    const KEPT = 'hive-kept-20261130';
     const removed = () => { try { return fs.readFileSync(path.join(home, 'removed'), 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
     assert.strictEqual(await page.locator('#remove-local-' + me).count(), 0, "the Hive this app opens isn't removed from here");
     failRemove = true;
@@ -1056,17 +1063,17 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     await page.fill('#remove-name-hive-work', 'hive-work'); await page.click('#remove-go-hive-work');
     await page.waitForFunction(() => /nothing was removed/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
     assert.ok((await rowText('hive-work')).includes('hive-work'), 'its row stays');
-    assert.ok(fs.existsSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden', 'goals.md')) && !fs.existsSync(path.join(home, 'hive-kept-hive-work')), 'its files stay where they were');
+    assert.ok(fs.existsSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden', 'goals.md')) && !fs.existsSync(path.join(home, KEPT)), 'its files stay where they were');
     assert.deepStrictEqual(removed(), [], 'nothing removed');
     console.log('ok remove fails safe');
     failRemove = false;
     await page.click('#remove-go-hive-work');
     await page.waitForFunction(() => /hive-work is removed/.test(document.getElementById('job-status').textContent), null, { timeout: WAIT });
     await page.waitForSelector('#local-hive-work', { state: 'detached', timeout: WAIT });
-    assert.strictEqual(fs.readFileSync(path.join(home, 'hive-kept-hive-work', 'projects', 'garden', 'goals.md'), 'utf8'), '# Garden\n', 'its projects are kept');
-    assert.ok((await status()).includes(path.join(home, 'hive-kept-hive-work')), 'it says where: ' + await status());
+    assert.strictEqual(fs.readFileSync(path.join(home, KEPT, 'projects', 'garden', 'goals.md'), 'utf8'), '# Garden\n', 'its projects are kept');
+    assert.ok((await status()).includes(path.join(home, KEPT)), 'it says where: ' + await status());
     await page.click('#open-kept');
-    for (let i = 0; !/open kept hive-kept-hive-work/.test(fs.readFileSync(path.join(userData, 'app.log'), 'utf8')); i++) { assert.ok(i < 50, 'Open folder opens it'); await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; !/open kept hive-kept-20261130/.test(fs.readFileSync(path.join(userData, 'app.log'), 'utf8')); i++) { assert.ok(i < 50, 'Open folder opens it'); await new Promise(r => setTimeout(r, 100)); }
     if (!win && !mac) {
       const l = pk().at(-1);
       assert.ok(l.startsWith('pkexec /usr/bin/env ') && l.includes('HIVE_USER=hive-work') && l.includes('HIVE_CONFIRM=hive-work') && l.includes('HIVE_KEEP=projects,notes,board') && l.includes('uninstall.sh'), 'as root through pkexec: ' + l);

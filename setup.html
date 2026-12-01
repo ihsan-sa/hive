@@ -196,9 +196,14 @@ function hivesBody(p) {
         };
         li.append(op);
       }
-      const rp = document.createElement('button'); rp.id = 'repair-' + x.user; rp.textContent = 'Repair'; rp.setAttribute('aria-label', 'Repair ' + x.user + ' (run its installer again)');
-      rp.onclick = () => job('repair', x.user);
-      li.append(rp);
+      // Review row 52: a Hive made outside the app with a user name the installers don't take is opened here, not repaired or removed.
+      if (x.here || x.manage) {
+        const rp = document.createElement('button'); rp.id = 'repair-' + x.user; rp.textContent = 'Repair'; rp.setAttribute('aria-label', 'Repair ' + x.user + ' (run its installer again)');
+        rp.onclick = () => job('repair', x.user);
+        li.append(rp);
+      } else {
+        const nm = document.createElement('span'); nm.id = 'unmanaged-' + x.user; nm.textContent = 'Made outside the app: repair or remove it with the terminal line.'; who.append(nm);
+      }
       // Step 8.3: Stop a running Hive, Start a stopped one (root's tool; the admin prompt on Linux).
       if (x.power && (x.state === 'running' || x.state === 'stopped')) {
         const verb = x.state === 'running' ? 'stop' : 'start', pw = document.createElement('button');
@@ -212,7 +217,7 @@ function hivesBody(p) {
         li.append(pw);
       }
       // Step 8.4: Remove one Hive (not this app's own): the person types its name; its projects, notes and board are kept.
-      if (!x.here && x.state !== 'installing') {
+      if (!x.here && x.manage && x.state !== 'installing') {
         const rm = document.createElement('button'); rm.id = 'remove-local-' + x.user; rm.textContent = 'Remove…'; rm.setAttribute('aria-label', 'Remove ' + x.user + ' from this computer');
         rm.onclick = () => {
           if (document.getElementById('remove-form-' + x.user)) return;

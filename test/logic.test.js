@@ -131,6 +131,19 @@ t('remove one Hive (step 8.4)', () => {
   assert.strictEqual(lib.removeResult(0, 'HIVE_CONFIRM names x, not hive-work. Nothing changed.').ok, false, "Windows ends 0: no Removed line, not removed");
   assert.deepStrictEqual(lib.removeResult(126, ''), { ok: false, why: 'Nothing changed: the admin prompt was closed.' });
   assert.deepStrictEqual(lib.removeResult(1, 'Keeping\nhive: could not copy, so nothing was removed\n'), { ok: false, why: 'could not copy, so nothing was removed' });
+  // Review rows 49 and 51: the uninstaller's own Kept line is the last; the Mac's last Hive ends "gone from this Mac".
+  assert.deepStrictEqual(lib.removeResult(0, 'Kept in /etc: projects.\nRemoved hive-work.\nKept in /home/me/hive-kept-20261130: projects.\n'), { ok: true, kept: '/home/me/hive-kept-20261130' });
+  assert.deepStrictEqual(lib.removeResult(0, 'Kept in /Users/me/hive-kept-20261130: projects.\nThe Hive is gone from this Mac.\n'), { ok: true, kept: '/Users/me/hive-kept-20261130' });
+  // Only hive-kept-DATE right in the home opens.
+  assert.strictEqual(lib.keptPath('/home/me/hive-kept-20261130', '/home/me', 'linux'), '/home/me/hive-kept-20261130');
+  assert.strictEqual(lib.keptPath('/home/me/hive-kept-20261130-2', '/home/me/', 'linux'), '/home/me/hive-kept-20261130-2');
+  for (const bad of ['/etc', '/home/me', '/home/me/x/hive-kept-20261130', '/home/me/hive-kept-20261130/../../etc', '/home/other/hive-kept-20261130', 'hive-kept-20261130', '/home/me/hive-kept-x', '/home/me/hive-kept-20261130\n', null, ''])
+    assert.strictEqual(lib.keptPath(bad, '/home/me', 'linux'), null, String(bad));
+  assert.strictEqual(lib.keptPath('C:\\Users\\Me\\Hive-kept-20261130', 'c:\\users\\me', 'win32'), 'C:\\Users\\Me\\Hive-kept-20261130');
+  assert.strictEqual(lib.keptPath('C:\\Windows\\Hive-kept-20261130', 'C:\\Users\\me', 'win32'), null);
+  // Row 52: the names the app's install and remove take.
+  for (const u of ['hive', 'hive-work', 'a1']) assert.ok(lib.manageable(u), u);
+  for (const u of ['', 'Hive', 'hive_x', 'j.smith', '-x', 'a'.repeat(22), 'a;rm', null]) assert.ok(!lib.manageable(u), String(u));
 });
 t('addresses', () => {
   assert.strictEqual(lib.localUrl('warning\r\nhttp://localhost:8077/login#abc\r\n'), 'http://localhost:8077/login#abc');
@@ -468,6 +481,15 @@ t('right-click menu: link, box, selection', () => {
   const L = linuxHives('hive 8077\nhive-work 8078\nghost 8079\nbad\nroot x\n', passwd, { user: 'ann', home: '/home/ann/hive', port: 8090 });
   assert.deepStrictEqual(L.hives.map(h => [h.user, h.home, h.port, !!h.here]), [['ann', '/home/ann/hive', 8090, true], ['hive', '/home/hive', 8077, false], ['hive-work', '/home/hive-work', 8078, false]], 'own Hive first, then each listed user with a home; a user with none is left out');
   assert.deepStrictEqual(linuxHives('', '', null).hives, [], 'no list, no Hive in this account: none');
+  // Row 50: with no Hive in this account, the listed Hive this app opens (its launcher's port) is "this one".
+  assert.deepStrictEqual(linuxHives('hive 8077\nhive-work 8078\n', passwd, null, 8078).hives.map(h => [h.user, !!h.here]), [['hive', false], ['hive-work', true]]);
+  assert.ok(!linuxHives('hive 8077\n', passwd, { user: 'ann', home: '/home/ann/hive', port: 8090 }, 8077).hives.some(h => h.here && h.user === 'hive'), 'an own Hive is the one this app opens');
+  // Row 56: an own login name that isn't a Hive user name is still listed, once; the own user in the ports list isn't twice.
+  const J = linuxHives('', passwd, { user: 'j.smith', home: '/home/j.smith/hive', port: 8090 }).hives;
+  assert.deepStrictEqual(J.map(h => [h.user, h.port, h.here]), [['j.smith', 8090, true]]);
+  assert.strictEqual(linuxHives('', '', { user: 'bad name;', home: '/x', port: 1 }).hives[0].user, 'this account');
+  const P = passwd + 'ann:x:1000:1000::/home/ann:/bin/bash\n';
+  assert.deepStrictEqual(linuxHives('ann 8090\nhive 8077\n', P, { user: 'ann', home: '/home/ann/hive', port: 8090 }).hives.map(h => h.user), ['ann', 'hive']);
   assert.strictEqual(filesPath('win32', { home: '/home/hive-work' }), '\\\\wsl.localhost\\Hive\\home\\hive-work');
   assert.strictEqual(filesPath('linux', { home: '/home/hive-work/' }), '/home/hive-work');
   assert.strictEqual(filesPath('darwin', { home: '/home/hive' }), null, 'the Mac has no path: the Files page');

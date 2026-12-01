@@ -124,12 +124,28 @@ function removeCommand(platform, env, user) {
 // Windows' uninstaller ends with code 0 whatever happened, so its words decide; "Removed" is printed only once the Hive went.
 function removeResult(code, text) {
   const t = plain(String(text || ''));
-  const kept = (t.match(/^Kept in (.+): [a-z ,]+\.\s*$/m) || [])[1] || null;
-  if (code === 0 && /^Removed\b/m.test(t)) return { ok: true, kept };
+  // The last such line: the uninstaller prints its own at the end, after anything the Hive's own files could have printed.
+  const kept = ([...t.matchAll(/^Kept in (.+): [a-z ,]+\.\s*$/gm)].pop() || [])[1] || null;
+  // "Removed" when other Hives stay; on the Mac, removing the last one takes the VM too and ends "gone from this Mac".
+  if (code === 0 && /^(Removed\b|The Hive is gone from this Mac\.)/m.test(t)) return { ok: true, kept };
   if (code === 126 || code === 127) return { ok: false, why: 'Nothing changed: the admin prompt was closed.' };
   const last = t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop() || '';
   return { ok: false, why: (last.replace(/^hive: /, '') || "The uninstaller stopped") + (kept ? ' Kept in ' + kept + '.' : '') };
 }
+
+// Review row 49: the only folder Open folder may open after a removal is one the uninstallers make: hive-kept-DATE (Hive-kept-DATE
+// on Windows) right in the person's home. Anything else the output named is ignored (main also checks it is a real folder).
+function keptPath(p, home, platform) {
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  if (typeof p !== 'string' || !p || !home || !P.isAbsolute(p) || /[\u0000-\u001f]/.test(p)) return null;
+  const n = P.normalize(p);
+  const same = (a, b) => platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (!same(P.dirname(n), P.normalize(home).replace(/[\\/]+$/, '')) || !/^[Hh]ive-kept-[0-9]{8}(-[0-9]{1,4})?$/.test(P.basename(n))) return null;
+  return n;
+}
+// Review row 52: the user names the app's install and remove take (hiveUserName's shape). A Hive made outside the app can
+// have another (with _, or longer); it is listed and opens, but its Repair and Remove are the terminal's.
+const manageable = u => /^[a-z][a-z0-9-]{0,20}$/.test(String(u || ''));
 
 // The first http address in what `hive open --print` said, and only a local one: the window must never be sent elsewhere.
 // A Mac's VM can show Running while its ssh refuses every connection (Intel CI, runs 46252262867 and 46253581330, after the
@@ -424,16 +440,25 @@ function powerWhy(verb, user, code, text) {
 // Linux, with no prompt: the port list (root writes it, anyone may read it) names each Hive with a user of its own and its
 // port, the passwd file gives its home, and own is the Hive installed in this account (~/hive), when there is one. In the
 // shape `h2-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
-function linuxHives(ports, passwd, own) {
+function linuxHives(ports, passwd, own, herePort) {
   const homes = new Map(), uids = new Map();
   for (const l of String(passwd || '').split('\n')) { const w = l.split(':'); if (w.length >= 6) { homes.set(w[0], w[5]); if (/^\d+$/.test(w[2])) uids.set(w[0], Number(w[2])); } }
-  const list = own ? [{ user: own.user, home: own.home, port: own.port, state: 'unknown', here: true }] : [];
+  const list = [];
   for (const l of String(ports || '').split('\n')) {
     const w = l.trim().split(/\s+/);
-    if (w.length === 2 && /^[0-9]{1,5}$/.test(w[1]) && homes.has(w[0])) list.push({ user: w[0], home: homes.get(w[0]), port: Number(w[1]), state: 'unknown', ...(uids.has(w[0]) ? { uid: uids.get(w[0]) } : {}) });
+    if (w.length === 2 && /^[0-9]{1,5}$/.test(w[1]) && homes.has(w[0]) && !(own && w[0] === own.user)) list.push({ user: w[0], home: homes.get(w[0]), port: Number(w[1]), state: 'unknown', ...(uids.has(w[0]) ? { uid: uids.get(w[0]) } : {}) });
   }
   const r = parseAdminList(JSON.stringify({ v: 1, hives: list }));
-  if (own && r.hives[0] && r.hives[0].user === own.user) r.hives[0].here = true;
+  // Review row 50: a Hive with a user of its own that this app opens (its launcher's address, herePort) is this app's Hive too.
+  if (!own && Number.isInteger(herePort)) for (const h of r.hives) if (h.port === herePort) { h.here = true; break; }
+  // The Hive in this account is listed whatever the login name looks like (review row 56: j.smith is a login name but not a
+  // Hive user name); a name the list can't show plainly reads "this account".
+  if (own) {
+    const name = String(own.user || '');
+    r.hives.unshift({ user: /^[A-Za-z0-9._][A-Za-z0-9._-]{0,31}$/.test(name) ? name : 'this account', home: String(own.home || ''),
+      port: Number.isInteger(own.port) && own.port > 0 && own.port < 65536 ? own.port : null, version: null, state: 'unknown', mem: null, here: true,
+      update: { tag: null, newest: null, failed: [], error: null, checked: null } });
+  }
   return r;
 }
 // Where a local Hive's files are, as the person's own computer names them (DESIGN-many-hives.md, "Where a Hive's
@@ -644,4 +669,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

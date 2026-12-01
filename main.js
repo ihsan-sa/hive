@@ -37,7 +37,7 @@ const log = t => lib.appendLog(logFile(), t);
 const setupFile = path.join(__dirname, 'setup.html');
 
 // Runs a command with no terminal of its own (so an installer that would ask on one says so instead of hanging), calling out(text) as it prints.
-function run(cmd, out, timeoutMs) {
+function run(cmd, out, timeoutMs, track = true) {
   return new Promise(resolve => {
     let all = '', t = null, p;
     try {
@@ -51,7 +51,7 @@ function run(cmd, out, timeoutMs) {
     if (timeoutMs) t = setTimeout(() => { try { p.kill(); } catch { } }, timeoutMs);
     p.on('error', e => { clearTimeout(t); resolve({ code: -1, text: all + String(e.message || e) }); });
     p.on('close', code => { clearTimeout(t); resolve({ code: code === null ? -1 : code, text: all }); });
-    if (out) child = p;
+    if (out && track) child = p;
   });
 }
 
@@ -444,7 +444,11 @@ function watch() {
 // What the installer says goes to the windows on the local Hive.
 const sendLocal = (name, ...a) => { for (const W of all()) if (W.chosen === local && !W.aside) sendTo(W, name, ...a); };
 async function install(accept) {
-  if (child) return;
+  if (child || busy) return;
+  busy = { kind: 'install', user: null };   // review row 51: taken before the first await, so a second press can't start another
+  try { await installRun(accept); } finally { busy = null; }
+}
+async function installRun(accept) {
   await showSetup('installing');
   // Redact whole lines: a key split across two chunks would slip past the pattern.
   let pend = '';
@@ -1325,7 +1329,10 @@ async function localHives() {
       if (!port) try { port = Number(JSON.parse(read(path.join(dir, '.h2', 'web.json'))).port) || null; } catch { }
       own = { user: require('os').userInfo().username, home: dir, port };
     }
-    r = lib.linuxHives(read(process.env.HIVE_APP_PORTS || '/var/lib/hive/ports'), read(process.env.HIVE_APP_PASSWD || '/etc/passwd'), own);
+    // A Hive installed earlier with a user of its own, which this app opens through its launcher's address (review row 50).
+    let herePort = null;
+    if (!own) { const oc = lib.openCommand(plat, process.env); try { herePort = oc && oc.url ? Number(new URL(oc.url).port) || null : null; } catch { } }
+    r = lib.linuxHives(read(process.env.HIVE_APP_PORTS || '/var/lib/hive/ports'), read(process.env.HIVE_APP_PASSWD || '/etc/passwd'), own, herePort);
     await Promise.all(r.hives.map(async h => { h.state = h.port ? (await portOpen(h.port) ? 'running' : 'stopped') : 'unknown'; }));
     for (const h of r.hives) if (!h.here) h.mem = lib.cgroupMem(process.env.HIVE_APP_CGROUP || '/sys/fs/cgroup', h.uid, read);   // step 8.5
   } else {
@@ -1338,7 +1345,7 @@ async function localHives() {
   const mine = h => plat === 'linux' ? !!h.here : h.user === 'hive';
   // Step 8.5: each Hive's memory use, and on the Mac and Windows the Hive system's own (a VM or WSL the Hives share).
   const sys = r.system && plat !== 'linux' ? { used: lib.memText(r.system.total - r.system.available), total: lib.memText(r.system.total) } : null;
-  return { ok: true, mac: plat === 'darwin', system: sys, hives: r.hives.map(h => ({ user: h.user, home: h.home, state: h.user === jobUser ? 'installing' : h.state, version: h.version, port: h.port, mem: lib.memText(h.mem), files: lib.filesPath(plat, h), here: mine(h), power: !(plat === 'linux' && mine(h)) && h.user !== jobUser && h.state !== 'installing' })) };
+  return { ok: true, mac: plat === 'darwin', system: sys, hives: r.hives.map(h => ({ user: h.user, home: h.home, state: busy && busy.kind === 'install' && h.user === busy.user ? 'installing' : h.state, version: h.version, port: h.port, mem: lib.memText(h.mem), files: lib.filesPath(plat, h), here: mine(h), manage: lib.manageable(h.user), power: !(plat === 'linux' && mine(h)) && !(busy && busy.kind === 'install' && h.user === busy.user) && h.state !== 'installing' })) };
 }
 // Step 8.5: Open folder on one Hive's row (DESIGN-many-hives.md, "Open folder"). Linux: its home, in the file manager, when
 // this account may read it (repair makes other Hives' homes private, and then it says so and points to the Files page).
@@ -1421,51 +1428,62 @@ let folderUser = null;
 // Step 8.2: New Hive (a user of its own, checked here) and Repair one, which run the installer with that Hive's user, one
 // install at a time (DESIGN-many-hives.md, "One install at a time"). What it prints goes to the asking window's
 // manager as it comes; the answer says how it ended: done, accept (it showed its warning and wants a yes) or failed.
-let jobUser = null;
+// Review row 51: one manager job at a time (an install, a stop or start, a removal), taken before the first await.
+let busy = null, quitAnyway = false;   // { kind: 'install' | 'power' | 'remove', user }
+const busyWhy = () => !busy ? null : busy.kind === 'install' ? 'Wait for ' + (busy.user || 'the Hive') + ' to finish installing, then press it again.'
+  : busy.kind === 'remove' ? 'Wait for ' + busy.user + ' to be removed first.' : 'Wait for ' + busy.user + ' first.';
+// Review row 52: a Hive made outside the app whose user name the installers don't take: listed and opened, not managed here.
+const notManaged = user => user + ' was made outside the app with a name it can\'t manage. Repair or remove it with the terminal line on ' + lib.SITE.replace(/^https:\/\//, '') + '.';
 ipcMain.handle('local-job', async (e, kind, user, accept) => {
   const W = fromSetup(e);
   if (!W || !['new', 'repair'].includes(kind)) return { ok: false, why: '' };
   user = String(user || '').trim();
-  if (removeUser) return { ok: false, why: 'Wait for ' + removeUser + ' to be removed first.' };
-  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
-  const r = await localHives();
-  if (!r.ok) return r;
-  const have = r.hives.find(h => h.user === user);
-  if (kind === 'new') {
-    const taken = r.hives.map(h => h.user);
-    if (process.platform === 'linux') try { for (const l of fs.readFileSync(process.env.HIVE_APP_PASSWD || '/etc/passwd', 'utf8').split('\n')) taken.push(l.split(':')[0]); } catch { }
-    const bad = lib.hiveUserName(user, taken);
-    if (bad) return { ok: false, why: bad };
-  } else if (!have) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
-  if (have && have.here) { install(!!accept); return { ok: true, moved: true }; }   // the Hive this app opens: its own screen
-  jobUser = user;
-  let pend = '';
-  const say = t => sendTo(W, 'job-log', user, lib.redact(lib.plain(t)));
-  const x = await run(lib.installCommand(process.platform, process.env, !!accept, null, user), t => {
-    pend += t; const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
-    if (i >= 0) { say(pend.slice(0, i + 1)); pend = pend.slice(i + 1); }
-  });
-  if (pend) say(pend);
-  child = null; jobUser = null;
-  const what = lib.installResult(x.code, x.text, process.platform);
-  log('install ' + kind + ' ' + user + ' exit ' + x.code + ' -> ' + what + ': ' + lib.plain(x.text).slice(-800));
-  return { ok: true, result: what };
+  if (busy || child) return { ok: false, why: busyWhy() || 'Wait for the Hive to finish installing, then press it again.' };
+  busy = { kind: 'install', user: null };
+  let moved = false;
+  try {
+    const r = await localHives();
+    if (!r.ok) return r;
+    const have = r.hives.find(h => h.user === user);
+    if (kind === 'new') {
+      const taken = r.hives.map(h => h.user);
+      if (process.platform === 'linux') try { for (const l of fs.readFileSync(process.env.HIVE_APP_PASSWD || '/etc/passwd', 'utf8').split('\n')) taken.push(l.split(':')[0]); } catch { }
+      const bad = lib.hiveUserName(user, taken);
+      if (bad) return { ok: false, why: bad };
+    } else if (!have) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+    if (have && have.here) { moved = true; return { ok: true, moved: true }; }   // the Hive this app opens: its own screen
+    if (!lib.manageable(user)) return { ok: false, why: notManaged(user) };
+    busy.user = user;
+    let pend = '', x;
+    const say = t => sendTo(W, 'job-log', user, lib.redact(lib.plain(t)));
+    try {
+      x = await run(lib.installCommand(process.platform, process.env, !!accept, null, user), t => {
+        pend += t; const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
+        if (i >= 0) { say(pend.slice(0, i + 1)); pend = pend.slice(i + 1); }
+      });
+    } finally { child = null; }
+    if (pend) say(pend);
+    const what = lib.installResult(x.code, x.text, process.platform);
+    log('install ' + kind + ' ' + user + ' exit ' + x.code + ' -> ' + what + ': ' + lib.plain(x.text).slice(-800));
+    return { ok: true, result: what };
+  } finally {
+    busy = null;
+    if (moved) install(!!accept);   // after the lock is let go: install() takes its own
+  }
 });
 // Step 8.3: Stop and Start one Hive with root's tool (h2-admin stop|start USER: its systemd user manager and linger), on
 // Linux through the admin prompt. Not while an install runs, and not the Hive in this account on Linux (root doesn't run
 // it). The list says running once its web app answers, so this waits up to half a minute for the state to change.
-let powerUser = null;
 ipcMain.handle('local-power', async (e, verb, user) => {
   if (!fromSetup(e) || !['stop', 'start'].includes(verb)) return { ok: false, why: '' };
   user = String(user || '').trim();
-  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
-  if (powerUser || removeUser) return { ok: false, why: 'Wait for ' + (powerUser || removeUser) + ' first.' };
-  const r = await localHives();
-  if (!r.ok) return r;
-  const h = r.hives.find(x => x.user === user);
-  if (!h || !h.power) return { ok: false, why: 'There is no Hive called ' + user + ' that this can stop or start.' };
-  powerUser = user;
+  if (busy || child) return { ok: false, why: busyWhy() || 'Wait for the Hive to finish installing, then press it again.' };
+  busy = { kind: 'power', user };
   try {
+    const r = await localHives();
+    if (!r.ok) return r;
+    const h = r.hives.find(x => x.user === user);
+    if (!h || !h.power) return { ok: false, why: 'There is no Hive called ' + user + ' that this can stop or start.' };
     const x = await run(lib.adminCommand(process.platform, process.env, [verb, user]), null, 60000);
     log('h2-admin ' + verb + ' ' + user + ': ' + x.code + ' ' + lib.redact(lib.plain(x.text)).slice(-300));
     if (x.code !== 0) return { ok: false, why: lib.powerWhy(verb, user, x.code, x.text) };
@@ -1476,43 +1494,52 @@ ipcMain.handle('local-power', async (e, verb, user) => {
       await new Promise(res => setTimeout(res, 2000));
     }
     return { ok: true, state: 'slow' };
-  } finally { powerUser = null; }
+  } finally { busy = null; }
 });
 // Step 8.4: Remove one Hive, keeping its projects, notes and board in hive-kept-DATE in the person's home (DESIGN-many-hives.md,
 // "Removing a Hive keeps what you pick"). The person types the Hive's name; that name goes to the uninstaller as HIVE_CONFIRM,
 // which changes nothing unless it is this Hive's. Not while an install, a stop or start or another removal runs, and not the Hive
 // this app opens (its own uninstall line takes that one, with the app). The answer names the kept folder.
-let removeUser = null;
 let lastKept = null;   // the folder the last removal kept things in: the only one Open folder opens
+// Review row 49: only a real folder named like the uninstallers' own, right in the home, whatever the output said.
+function keptFolder(p) {
+  // The home the uninstallers name: $HOME (on Windows PowerShell's, the profile folder; HOME there only when set, as the tests do).
+  const k = [process.env.HOME, require('os').homedir()].filter(Boolean).map(h => lib.keptPath(p, h, process.platform)).find(Boolean);
+  if (!k) return null;
+  try { const st = fs.lstatSync(k); return st.isDirectory() && !st.isSymbolicLink() ? k : null; } catch { return null; }
+}
 ipcMain.on('open-kept', e => {
   if (!fromSetup(e) || !lastKept) return;
-  if (process.env.HIVE_APP_TEST === '1') return log('open kept ' + path.basename(lastKept));
-  shell.openPath(lastKept);
+  const k = keptFolder(lastKept);
+  if (!k) return log('open kept: ' + path.basename(String(lastKept)) + ' is not a kept folder');
+  if (process.env.HIVE_APP_TEST === '1') return log('open kept ' + path.basename(k));
+  shell.openPath(k);
 });
 ipcMain.handle('local-remove', async (e, user, typed) => {
   const W = fromSetup(e);
   if (!W) return { ok: false, why: '' };
   user = String(user || '').trim();
   if (String(typed || '').trim() !== user) return { ok: false, why: 'Type ' + user + ' to remove it.' };
-  if (child) return { ok: false, why: 'Wait for ' + (jobUser || 'the Hive') + ' to finish installing, then press it again.' };
-  if (powerUser || removeUser) return { ok: false, why: 'Wait for ' + (powerUser || removeUser) + ' first.' };
-  const r = await localHives();
-  if (!r.ok) return r;
-  const h = r.hives.find(x => x.user === user);
-  if (!h) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
-  if (h.here) return { ok: false, why: user + ' is the Hive this app opens; its uninstall takes the app too, so it is not removed from here.' };
-  removeUser = user;
+  if (busy || child) return { ok: false, why: busyWhy() || 'Wait for the Hive to finish installing, then press it again.' };
+  busy = { kind: 'remove', user };
   try {
+    const r = await localHives();
+    if (!r.ok) return r;
+    const h = r.hives.find(x => x.user === user);
+    if (!h) return { ok: false, why: 'There is no Hive called ' + user + ' on this computer.' };
+    if (h.here) return { ok: false, why: user + ' is the Hive this app opens; its uninstall takes the app too, so it is not removed from here.' };
+    if (!lib.manageable(user)) return { ok: false, why: notManaged(user) };
+    // Review row 53: on Windows and the Mac the Hives share one Linux system, and removing the last one removes it all.
+    if (process.platform !== 'linux' && r.hives.length === 1) return { ok: false, why: user + " is the only Hive in the Hive system, so removing it would remove the whole system. Use the uninstall line on " + lib.SITE.replace(/^https:\/\//, '') + ' for that.' };
     const say = t => sendTo(W, 'job-log', user, lib.redact(lib.plain(t)));
-    const x = await run(lib.removeCommand(process.platform, process.env, user), say, 600000);
-    child = null;
+    const x = await run(lib.removeCommand(process.platform, process.env, user), say, 600000, false);   // not `child`: quit asks first (row 54)
     const res = lib.removeResult(x.code, x.text);
-    if (res.ok && res.kept) lastKept = res.kept;
+    if (res.ok && res.kept) { lastKept = keptFolder(res.kept); if (!lastKept) { log('remove ' + user + ': ignored a kept folder that is not one: ' + lib.redact(res.kept).slice(0, 200)); res.kept = null; } else res.kept = lastKept; }
     const o = res.ok && others.find(x => x.user === user);   // it is gone from this computer: off the rail too
     if (o) removeHive(o.id, true);
     log('remove ' + user + ' exit ' + x.code + ': ' + lib.redact(lib.plain(x.text)).slice(-600));
     return res;
-  } finally { removeUser = null; }
+  } finally { busy = null; }
 });
 // Whether something takes connections on this computer's port p.
 function portOpen(p) {
@@ -1591,6 +1618,16 @@ else {
     // Closed with the first screen still up: said too, and the quit waits for it (3 s at most).
     firstEnded('closed');
     if (firstSent) { e.preventDefault(); firstSent.then(() => app.quit()); return; }
+    // Review row 54: a removal stopped partway can leave a Hive half gone, so quitting then asks first (once).
+    if (busy && busy.kind === 'remove' && !quitAnyway) {
+      e.preventDefault();
+      const u = busy.user;
+      log('quit asked while ' + u + ' is being removed');
+      if (process.env.HIVE_APP_TEST === '1') return;
+      dialog.showMessageBox({ type: 'warning', buttons: ['Wait', 'Quit anyway'], defaultId: 0, cancelId: 0, message: u + ' is still being removed.', detail: 'Quitting now stops the removal partway. Wait for it to finish, then quit.' })
+        .then(({ response }) => { if (response === 1) { quitAnyway = true; app.quit(); } });
+      return;
+    }
     quitting = true; saveAll();
     if (child) { try { process.platform === 'win32' ? child.kill() : process.kill(-child.pid); } catch { } }
   });
