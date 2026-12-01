@@ -130,8 +130,8 @@ export async function openFeedback() {
     if (boxed) slot.replaceChildren(...[drafted, rootBox({ thread: "feedback", place: "fb", cb: boxCb })].filter(Boolean)); else slot.replaceChildren();
     slot.hidden = !boxed; text.hidden = boxed; send.hidden = boxed;
     card.lastChild.textContent = toMakers() ? card.lastChild.textContent : boxed
-      ? "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive."
-      : "This goes to your own Hive, in the conversation called feedback, where an agent reads it. It isn't sent to the makers of Hive.";
+      ? tr("This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.")
+      : tr("This goes to your own Hive, in the conversation called feedback, where an agent reads it. It isn't sent to the makers of Hive.");
   }
   text.before(slot); layout();
 

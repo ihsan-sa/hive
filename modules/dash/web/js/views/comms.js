@@ -46,6 +46,7 @@ import { brought } from "../ui/brought.js";
 import { firstJobs, closeLine } from "../ui/firstjobs.js";
 import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
+import { pendingCards, openApprovals } from "../ui/approvals.js";   // Approvals here (120114136f34)
 import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
 const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
@@ -1658,7 +1659,8 @@ function titleMenu(c, n, d, off, ctx) {
       h("option", { value: "", selected: !cur ? "" : null }, "No focus"), fs.map(f => h("option", { value: f.id, selected: f.id === cur ? "" : null }, focusName(f))), h("option", { value: "+new" }, "New focus…"))) : null;
   const lead = part(...own,
     focusRow,
-    full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); } }) : null);
+    full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); },
+      approvals: can("post") ? { n: pendingCards(th).length, open: () => openApprovals(th) } : null }) : null);
   // Pause / Resume (ad748): through the work tiers, which the starter obeys; the dialog says what it does.
   const pz = full && can("tier") ? pauseOf("thread", th, focusOf(th)) : null;
   const pause = pz ? act(pz.held ? "Resume" : "Pause…", pz.held ? "play" : "pause", () => askPause("thread", th, focusOf(th), ctx.update), pz.held ? "Let agents start on it again" : "Nothing new starts on it until you resume it; an agent at work is asked to save and stop") : null;

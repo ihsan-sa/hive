@@ -161,6 +161,11 @@ BRIEF = re.compile(r"\s*@[\w-]+")
 PAST = re.compile(r"\b(?:ago|took|ran|been running|roll(?:s|ed)? back|heads-up|notice:)", re.I)   # a time that was, or a notice, not a promise
 FOR_SPAN = re.compile(r"\bfor\s+(?:about\s+|around\s+|roughly\s+|~\s*)?(?:[\d.]+\s*|(?:an?|one|two|three|four|five|ten|fifteen|twenty|thirty|half an?|a few|a couple(?: of)?|few)\s+)"
                       r"(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b", re.I)   # how long a thing lasts ("stops for about a minute"), not when it is due
+# how long a finished thing took: "it finished in about 2 minutes", "the run was done in 3 min" (adfbe's 120111571873, a result, was woken as a
+# wait due 2 min later). Not "be finished in" or "have finished in"; and past_span keeps the sentence whole when the rest still looks ahead
+# ("I'll have it finished in 2 h", "We should have it finished in 2 h")
+DONE_SPAN = re.compile(r"(?:(?<!\bbe )(?<!\bhave )\bfinished|\b(?:was|were|been)\s+(?:done|ready|finished))\s+(?:in|within)\s+" + FOR_SPAN.pattern[len(r"\bfor\s+"):], re.I)
+LOOKS_AHEAD = re.compile(r"'ll\b|\b(?:will|shall|should|would|going to|gonna|expect\w*|hop(?:e|es|ing) to|plan(?:s|ning)? to)\b", re.I)
 REVISE = re.compile(r"\b(?:slower|later than|longer than|delayed|pushed|instead|revised|correct(?:ion|ed)|new (?:eta|estimate|time)|now (?:about|around|roughly|due|at|in))\b"
                     r"|\btiming\b|\bETA\b|,\s*not (?:about |around |by )?\d", re.I)
 # a sentence that corrects a time the writer gave: "Correction on H4 timing: about 5:30 to 6 pm, not 3:15" (aabe2 11291421d446). Only these lend
@@ -191,6 +196,12 @@ def grace(at, d):
     return min(GRACE_S, max(GRACE_MIN_S, (d - at) / 4))
 
 
+def past_span(sen):
+    """`sen` without the time a finished thing took (DONE_SPAN), unless what is left still looks ahead: then whole, as before."""
+    rest = DONE_SPAN.sub(" ", sen)
+    return sen if rest == sen or FUTURE.search(rest) or LOOKS_AHEAD.search(rest) else rest
+
+
 def promise_in(text, at, revising=False):
     """(sentence, due) for the latest time ahead a promise sentence in `text` (posted at unix `at`) names, else None. Only a sentence that
     promises counts: "it rolls back in a minute", "running for about 12 min" or "(about 5 minutes)" for the person's clicks name no result
@@ -201,6 +212,7 @@ def promise_in(text, at, revising=False):
     body = "\n".join(l for l in FENCE.sub(" ", str(text or "")).splitlines() if not l.lstrip().startswith(">") and not STOP_LINE.match(l))
     best, bare, timing = None, None, []
     for sen in SENTENCE.split(QUOTED.sub(" ", body)):
+        sen = past_span(sen)
         if not sen.strip() or not (PROMISE.search(sen) or revising and REVISE.search(sen) or CORRECTION.search(sen)) or PAST.search(sen) or NOT_PROMISE.search(sen) or negated(sen): continue
         d = named_due(FOR_SPAN.sub(" ", sen), at); d = d if d is not None and d > at else None; flat = " ".join(sen.split())
         if not PROMISE.search(sen) and not (revising and REVISE.search(sen)):

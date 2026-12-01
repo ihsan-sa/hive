@@ -100,6 +100,8 @@ function loadFiles(d) {
     keepFiles(d); refresh();
   }).catch(() => {});
 }
+/** Run one request on the file store (IndexedDB); resolves to its result, or null when the browser has no store or refuses. */
+const fdo = (mode, f) => fopen().then(db => db && new Promise(ok => { const t = db.transaction(FST, mode), r = f(t.objectStore(FST)); t.oncomplete = () => ok(r.result === undefined ? true : r.result); t.onerror = t.onabort = () => ok(null); })).catch(() => null);
 const field = th => document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || "(new)"))}"] .cp-t`);
 // Two tabs, one draft: another tab typed, picked or sent in a thread this tab has open, so this tab's copy follows it. Without this a
 // stale copy here wrote over the other tab's text on its next keystroke, and a Send there left the sent text in this box to go twice.
@@ -278,7 +280,8 @@ const SIDE = new Map();   // a new side chat's key -> what goes after its questi
 export const OUT = [];
 let lid = 0;
 // A message that wasn't sent (no network, the Hive down) stays through a reload (WCAG 2.2.5): its words, who it's to and what it answers are
-// kept in this browser until it is sent or discarded. A file not uploaded yet can't be kept, so it says to attach that again.
+// kept in this browser until it is sent or discarded. Its files (a voice memo) are kept too, in IndexedDB under "out:<uid>", from the moment
+// Send is pressed (the person, 12011330060f; 11281812dde9: no recording may be lost); if the browser couldn't keep one, it says to attach it again.
 const UNSENT = "hive.cp.unsent";
 // Two tabs share it (the Hive open twice): each item has its own uid, a save merges with what the other tabs keep instead of overwriting it,
 // a tab hears the others' changes (the storage event) so a message sent or discarded there leaves here too, and Try again claims the item
@@ -289,17 +292,29 @@ const readUnsent = () => { try { const v = JSON.parse(localStorage.getItem(UNSEN
 const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); } catch (e) {} };
 const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Date.now() - (x.at || 0) < CLAIM_MS;
 const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x.wire, reply: x.reply ? { id: x.reply.id, from: x.reply.from, text: x.reply.text, th: x.reply.th } : null,
-  quote: x.quote, about: x.about || null, to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
+  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
   const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
+  for (const uid of gone) fdo("readwrite", s => s.delete("out:" + uid));
   writeUnsent(readUnsent().filter(x => x.uid && !here.has(x.uid) && !gone.includes(x.uid)).concat(mine.map(pack)));
 }
-const restore = x => ({ ...x, lid: ++lid, files: [], interrupt: false, uploading: false, state: "failed", tried: true, by: undefined, at: undefined,
-  err: String(x.err || "it didn't reach the Hive").replace(/\.+$/, "").replace(/\. Attach .* again$/, "") + (x.lost && x.lost.length ? `. Attach ${x.lost.join(", ")} again` : "") });
+const restore = x => {
+  const why = String(x.err || "it didn't reach the Hive").replace(/\.+$/, "").replace(/\. Attach .* again$/, "");
+  const it = { ...x, lid: ++lid, files: [], interrupt: false, uploading: false, state: "failed", tried: true, by: undefined, at: undefined,
+    err: why + (x.lost && x.lost.length ? `. Attach ${x.lost.join(", ")} again` : "") };
+  if (it.lost && it.lost.length) fdo("readonly", s => s.get("out:" + it.uid)).then(v => {
+    if (!Array.isArray(v) || it.files.length || !it.lost.every(n => v.some(f => f.name === n))) return;
+    it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
+    it.lost = []; it.err = why; it.lid = ++lid; refresh();
+  });
+  return it;
+};
 { const v = readUnsent(); let fixed = false;
   for (const x of v) { if (!x.uid) { x.uid = TAB + "-" + (lid + 1); fixed = true; } OUT.push(restore(x)); }   // a list saved before uids: number it once
   if (fixed) writeUnsent(v); }
+// A reload or a closed tab ends this tab's sends: give up their claim on the way out, so Try again works at once on the next load.
+window.addEventListener("pagehide", () => { const v = readUnsent(), my = v.filter(x => x.by === TAB); if (my.length) { for (const x of my) { delete x.by; delete x.at; } writeUnsent(v); } });
 // Another tab changed the list: drop what it sent, discarded or is sending now; show what failed there.
 window.addEventListener("storage", e => {
   if (e.key !== UNSENT && e.key !== null) return;
@@ -340,6 +355,9 @@ export const outSig = th => outFor(th).map(x => x.lid + x.state + (x.uploading ?
 
 async function deliver(it) {
   it.state = "sending"; it.err = ""; refresh();
+  // A long upload renews this tab's claim, so another tab doesn't offer to send it a second time.
+  const claim = it.files.length ? setInterval(() => saveUnsent(), CLAIM_MS / 3) : 0;
+  if (it.tried) saveUnsent();
   try {
     if (!it.refs) { it.uploading = it.files.length > 0; refresh(); const refs = []; for (const f of it.files) refs.push(await uploadFile(f.file)); it.refs = refs; it.uploading = false; }
     const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
@@ -349,12 +367,15 @@ async function deliver(it) {
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
     poll();
   } catch (e) { it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
+  clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));
   saveUnsent(); refresh();
 }
 function queue(th, d, r, interrupt = false) {
   const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, state: "sending", err: "", t: now() };
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
+  // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
+  if (it.files.length) { it.tried = true; fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
   OUT.push(it); deliver(it);
   return it;
 }
@@ -580,7 +601,35 @@ export const actions = {
 // Dictation (VOICE.md V3, everyday E18i): with the phone service ready the same mic is in "text" mode: the recording goes to
 // the phone's Whisper on the machine (/api/phone/transcribe, 16 kHz mono PCM) and its words land in the box to edit before Send.
 const REC = { gen: 0, state: null, rec: null, stream: null, chunks: [], t0: 0, th: undefined, sendOnStop: true, down: 0, ctx: null, mode: "memo", busy: null };
-const micMode = () => phoneReady() ? "text" : "memo";
+// The mic records a voice memo: any length, in the browser, uploaded when it is sent (the person, 12011330060f). Dictation takes at most
+// about 10 minutes (the machine's limit), so the mic does it only where there is no voice service; it stays in the + menu.
+const micMode = () => !(S.app && S.app.voice) && phoneReady() ? "text" : "memo";
+// While recording, each few seconds of sound also goes to the file store ("rec:<id>"), so a crash or a reload doesn't lose it: the next
+// load attaches it to the box. A lock held while recording tells another tab that this one isn't cut off.
+function recKeep(th) {
+  const id = "rec:" + TAB + "-" + Date.now().toString(36); let n = 0, release = () => {}, wake = null;
+  if (navigator.locks) navigator.locks.request(id, () => new Promise(ok => { release = ok; })).catch(() => {});
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").then(w => { wake = w; }).catch(() => {});   // a phone that sleeps stops recording
+  return {
+    add: (blob, name) => { const k = `${id}:${String(n++).padStart(7, "0")}`; fdo("readwrite", s => { s.put({ th, name, type: blob.type }, id); return s.put(blob, k); }); },
+    drop: () => { if (wake) wake.release().catch(() => {}); fdo("readwrite", s => s.delete(IDBKeyRange.bound(id, id + ":\uffff"))).then(release); },
+    stopped: () => { if (wake) wake.release().catch(() => {}); },
+  };
+}
+function recRecover() {
+  if (!navigator.locks) return;
+  fdo("readonly", s => s.getAllKeys(IDBKeyRange.bound("rec:", "rec:\uffff"))).then(keys => {
+    for (const id of Array.isArray(keys) ? keys.filter(k => k.split(":").length === 2) : []) navigator.locks.request(id, { ifAvailable: true }, async lock => {
+      if (!lock) return;
+      const meta = await fdo("readonly", s => s.get(id)), parts = await fdo("readonly", s => s.getAll(IDBKeyRange.bound(id + ":", id + ":\uffff")));
+      if (!meta || !meta.name || !Array.isArray(parts) || !parts.length) return;
+      const th = meta.th; addFiles(th, [new File(parts, meta.name, { type: meta.type })]);
+      draft(th).err = `A recording that was cut off is attached (${meta.name}). Send it, or remove it.`;
+      await fdo("readwrite", s => s.delete(IDBKeyRange.bound(id, id + ":\uffff"))); refresh();
+    }).catch(() => {});
+  });
+}
+setTimeout(recRecover, 0);
 function recStart(th, mode = micMode()) {
   if (REC.state || REC.busy) return;
   const d = draft(th);
@@ -591,20 +640,23 @@ function recStart(th, mode = micMode()) {
   refresh(); startWave();
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
     if (REC.state !== "starting") { stream.getTracks().forEach(t => t.stop()); return; }   // stopped before the mic opened
-    const rec = new MediaRecorder(stream);
+    const rec = new MediaRecorder(stream, { audioBitsPerSecond: 48000 });   // clear speech at about 22 MB an hour
+    const kept = recKeep(th), t = new Date(), p = n => String(n).padStart(2, "0");
+    const fname = type => `voice-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${/mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm"}`;
     Object.assign(REC, { rec, stream });
-    rec.ondataavailable = e => { if (e.data.size) REC.chunks.push(e.data); };
+    rec.ondataavailable = e => { if (!e.data.size) return; REC.chunks.push(e.data); const type = rec.mimeType || e.data.type || "audio/webm"; kept.add(e.data, fname(type)); };
     rec.onstop = () => {
       stream.getTracks().forEach(t => t.stop());
-      const type = rec.mimeType || "audio/webm", ext = /mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm", t = new Date(), p = n => String(n).padStart(2, "0");
-      const f = new File(REC.chunks, `voice-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${ext}`, { type });
+      const type = rec.mimeType || "audio/webm";
+      const f = new File(REC.chunks, fname(type), { type });
       const th = REC.th, go = REC.sendOnStop && f.size > 0, text = REC.mode === "text";
       recReset();
-      if (go && text) dictate(th, f);
-      else if (go) { addFiles(th, [f]); if (draft(th).files.some(x => x.file === f)) send(th); } else refresh();
+      kept.stopped();
+      if (go && text) dictate(th, f).finally(kept.drop);
+      else if (go) { addFiles(th, [f]); if (draft(th).files.some(x => x.file === f)) send(th); kept.drop(); } else { kept.drop(); refresh(); }
     };
     if (REC.ctx) { try { REC.ctx.createMediaStreamSource(stream).connect(REC.an); } catch (e) {} }
-    rec.start(); REC.t0 = Date.now(); REC.state = "rec"; refresh();
+    rec.start(5000); REC.t0 = Date.now(); REC.state = "rec"; refresh();
   }).catch(() => { recReset(); d.err = "The microphone isn't available: allow it for this page and try again."; refresh(); });
 }
 function recStop(sendIt) {

@@ -136,13 +136,15 @@ def decidable():
 
 
 STOP = set("a an and are as at be but by can do for from has have i if in is it its it's me my no not of on or our so than that the their them then there this to up us was we what when which will with would you your yours yes say said just one".split())
+STOP |= set("they out come all first".split())  # a3973, 12-01: filler that kept the 12-01 pool sign-in For you under 60% against ask k3122
 ROUTE = set("warden slack sudo word send sent line box post thread reply type paste message board".split())  # how to send, not what: 3 of 11 replay hits matched only on these (aa008, 2026-11-25)
 WINDOW = 14 * 86400
 
 def words(line):
     """The content words of a For you line: lower case, 3 letters or more, common words and route words left out, code spans removed."""
     line = foryou.SPAN.sub(" ", str(line))   # a command or a quoted word is the route, not the thing asked
-    ws = {w for w in (x.strip(".,;:!?()[]{}'\"`*_") for x in line.lower().split()) if len(w) >= 3 and w not in STOP and w not in ROUTE}
+    ws = {re.sub(r"'s$", "", w) for w in (x.strip(".,;:!?()[]{}'\"`*_") for x in line.lower().split())}
+    ws = {w for w in ws if len(w) >= 3 and w not in STOP and w not in ROUTE}
     return {SAME.get(w, w) for w in ws}
 
 # one word for each spelling of a sign-in: the two missed login repeats (11291910ef21, 12010006f4d7 after 112421136b6e) shared only 3 words with it (a3973, 2026-12-01)
@@ -155,13 +157,13 @@ def answers(p, post_id, author):
     to = p.get("to") if isinstance(p.get("to"), list) else [p.get("to") or ""]
     return str(p.get("reply_to") or "") == post_id or bool(re.search(rf"@{re.escape(author)}\b", str(p.get("text") or "").lower())) or author in {str(x).lower().lstrip("@") for x in to}
 
-def alike(a, b):
+def alike(a, b, topics=True):
     """Two For you lines ask the same thing: both name a whole TOPICS entry, or at least 4 content words shared, and 60% of the shorter line's. Replaying 14 days of the board, this caught the sign-in and H4-yes repeats."""
     common = a & b
-    if any(t <= common for t in TOPICS): return True
+    if topics and any(t <= common for t in TOPICS): return True
     return len(common) >= 4 and len(common) >= 0.6 * min(len(a), len(b))
 
-def repeats(text, thread, pid, posts, open_ids, now=None):
+def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
     """For you lines in a new post that restate one from the last 14 days which is still open in another thread, or which the person has answered since (as away.for_yous: a reply to it, or a post in its thread naming its author; another person post there isn't an answer). [(kind, earlier post, its thread, the person's post or None)], one per earlier post. The same thread's open line is same_wait's."""
     now = now or time.time()
     new = [words(l) for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
@@ -181,18 +183,22 @@ def repeats(text, thread, pid, posts, open_ids, now=None):
             if t != thread: out.append(("open", i, t, None))
         elif after := [x for x in said.get(t, []) if x[0] > at and answers(x[2], i, str(p.get("from", "")).lower())]:
             out.append(("answered", i, t, after[0][1]))
+    for a in open_asks:   # a3973, 12-01: boxwatch's For you 12010006f4d7 restated ask k3122 (the same four pool sign-ins), open since 11-26 in another thread; asks live in asks.jsonl, not in For you lines, so nothing compared them. Words only: an ask is a long title, and the Claude + sign-in topic matched two demo-hive asks (k3749, k3754) that only mention a login
+        if a.get("thread") != thread and any(alike(n, words(a.get("ask", "")), topics=False) for n in new): out.append(("ask", str(a.get("id")), a.get("thread"), None))
     return out
 
 def on_repeat(text, thread, pid):
     """After `hive post` with a For you line: a line asked before and still open elsewhere, or already answered."""
     if not foryou.FOR_YOU.search(str(text or "")): return None
     posts = list(away.lines(away.HOME / "board.jsonl"))
-    open_ids = {str(r["post"]) for r in away.open_on_person(posts=posts)["for_yous"]}
-    found = repeats(text, thread, pid, posts, open_ids)
+    on = away.open_on_person(posts=posts)
+    open_ids = {str(r["post"]) for r in on["for_yous"]}
+    found = repeats(text, thread, pid, posts, open_ids, open_asks=on.get("asks", []))
     if not found or not once("repeat"): return None
     said = []
     for kind, i, t, heard in found[:MAX_ROWS]:
-        if kind == "open": said.append(f"For you {i} in thread {t} already asks this and is still open.")
+        if kind == "ask": said.append(f"Ask {i} in thread {t} already asks the person this and is still open (`hive asks list`).")
+        elif kind == "open": said.append(f"For you {i} in thread {t} already asks this and is still open.")
         else: said.append(f"For you {i} in thread {t} asked this before, and the person wrote there after it ({heard}).")
     return ("Your For you line repeats an earlier one:\n" + "\n".join(said) +
             f"\nIf it is the same wait, close yours (`hive foryou close {pid} --why \"same wait as POST\"`) or point to the open one. If they answered, act on their answer; ask again only if something changed, and say what.")
