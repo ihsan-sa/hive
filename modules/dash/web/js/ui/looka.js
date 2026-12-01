@@ -12,7 +12,8 @@ import { needsKinds, needsKnown } from "../core/needs.js";
 import { href } from "../core/router.js";
 import { icon, statusDot } from "./kit.js";
 import { brandMark } from "../core/brand.js";
-import { hiveStopped, usageLeft, usageRing } from "./shell.js";
+import { hiveStopped, usageLeft, usageRing, modeBadge } from "./shell.js";
+import { simpleOn } from "../core/simple.js";
 import { HELP, startTour } from "./tour.js";
 import { openShortcuts } from "./switcher.js";
 import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
@@ -116,15 +117,23 @@ export function sideFoot(ctx) {
   if (mayTier) loadTiers(ctx.update);
   // Pause here is the work-tier pause for everything (core 5d2fd63): agents at work are asked to stop, not left to finish (k3345).
   const held = mayTier && !stop && allPaused();
-  const pill = !S.live ? null : held ? h("div", { class: "la-pill", "data-tone": "bad", "data-key": "la-paused" }, statusDot("limited"), h("a", { class: "la-pill-t", href: href("now"), title: PAUSE_SAYS + " Open Agents" }, n ? `Paused · ${n} still running` : "Paused"),
+  // Simple view never talks of agents (a1ffc, 120109303a8d): the pill says what the classic simple bar says, "Working on it", or is left out.
+  const simple = simpleOn();
+  const pill = !S.live ? null : held ? h("div", { class: "la-pill", "data-tone": "bad", "data-key": "la-paused" }, statusDot("limited"), h("a", { class: "la-pill-t", href: href("now"), title: simple ? PAUSE_SAYS : PAUSE_SAYS + " Open Agents" }, n && !simple ? `Paused · ${n} still running` : "Paused"),
       h("button", { type: "button", class: "la-pill-b", onclick: () => resumeAll(ctx.update) }, "Resume"))
     : stop ? h("div", { class: "la-pill", "data-tone": "bad" }, statusDot("limited"), h("span", null, stop.why === "off" ? "Paused" : "Stopped at a limit"),
       stop.why === "off" && can("config") ? h("button", { type: "button", class: "la-pill-b", onclick: () => starter("start") }, "Resume") : h("a", { class: "la-pill-b", href: href("now", "usage") }, "Usage"))
+    : simple && !n ? null
+    : simple ? h("div", { class: "la-pill" }, statusDot("working", { live: true }), h("span", { class: "la-pill-t" }, "Working on it"),
+      mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null)
     : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("a", { class: "la-pill-t", href: href("now"), title: "Agents: what each is doing" }, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working"),   // a door to Agents (the person, 113014510b3a)
       mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null);
   // What's left on the accounts in use, as the top bar says it (the person, 11281500a4a5: "nice to see the usage pill down here too").
   const u = S.live && !stop ? usageLeft() : null;
+  // Signed in from outside: full or limited, as the classic top bar says it. Look A has no top bar, so without this a full mode that ran out left no way back to it (a1ffc, 12010656f217).
+  const route = S.app.route === "outside" ? h("div", { class: "la-route", "data-key": "la-route" }, modeBadge(S.app.mode)) : null;
   return h("div", { class: "la-foot", "data-key": "la-foot" },
+    route,
     u ? h("a", { class: "la-use", href: href("now", "usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
       h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
     pill,

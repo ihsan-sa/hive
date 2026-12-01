@@ -1,5 +1,8 @@
 // ko: look A's sidebar words (lang-es-rail.js) and the rest Spanish had that ko lacked after lang-ko-b1; product-test ask k3709, 2026-11-30.
 const SELF = {
+  "the new tier didn't show up": "새 티어가 나타나지 않았습니다",
+  "Widen to the chat": "채팅 너비로 넓히기",
+  "Back to the message's width": "메시지 너비로 되돌리기",
   "Project chats": "프로젝트 채팅",
   "Chats": "채팅",
   "Modules": "모듈",
@@ -30,6 +33,15 @@ const SELF = {
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "전체 표시",
   "Folded into lines": "줄로 접어 표시",
+  // the project page's own limits (Spanish: lang-es-pjctl.js); product-test, 2026-12-01.
+  "Weekly limit": "주간 한도",
+  "Weekly limit for this project": "이 프로젝트의 주간 한도",
+  "All limits": "모든 한도",
+  "Every tier, pause and limit": "모든 티어, 일시 중지, 한도",
+  "Run, pause and limit": "실행, 일시 중지, 한도",
+  "None of its own": "자체 설정 없음",
+  "Stops at": "중지 지점",
+  "Past this share of the week's usage, nothing new in this project starts.": "주간 사용량 중 이 비율을 넘으면 이 프로젝트에서 새 작업이 시작되지 않습니다.",
   __patterns: [
     [/^(\d+) more chats? after these$/, "이 뒤로 채팅 $1개 더"],
     [/^Bring back: (.+)$/, "되돌리기: $1"],

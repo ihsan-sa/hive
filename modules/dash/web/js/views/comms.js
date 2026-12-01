@@ -1289,7 +1289,7 @@ function topActs(th, menu) {
   const wo = topWait(th); if (!wo) return null;
   const done = () => { if (menu) C.menu = null; L.ctx && L.ctx.update(); };
   const bs = wo.where === "now" || wo.where === "older" ? laterButtons(wo.w)
-    : [button("Bring back", e => { if (e) e.stopPropagation(); setLater(wo.w, "back"); }, { size: "s", kind: "quiet", cls: "nd-back" })];
+    : [button("Bring back", e => { if (e) e.stopPropagation(); setLater(wo.w, "back").catch(() => {}); }, { size: "s", kind: "quiet", cls: "nd-back" })];
   for (const b of bs) { const go = b._on && b._on.click; (b._on ||= {}).click = e => { go && go(e); done(); }; }
   return h("span", { class: "cm-st-acts", role: "group", "aria-label": "Later or not needed" }, bs);
 }

@@ -216,6 +216,7 @@
   body[data-view=thread]:not([data-kb=open]):has(.top .lost) .cm{height:calc(100dvh - var(--bar-h))}
   body:not([data-view=thread],[data-kb=open]):not(:has(.top .lost)) #main .cm[data-top=hidden][data-in]{height:calc(100dvh - var(--nav-h))}   /* top area put away: the bottom bar stays */
   body[data-kb=open] .cm,body[data-kb=open] .kb{height:var(--vvh,100dvh)}
+  body[data-kb=open][data-pan] #main :is(.cm,.kb):not(:is(.cm,.kb) *){translate:0 var(--vvt,0px)}   /* iOS's pan with the keyboard up (mobilenav.js kb) */
   body[data-kb=open] #main{min-height:0}
 }
 

@@ -292,6 +292,8 @@ html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
   html[data-look=a] .la-hive .hv-head nav{gap:12px;justify-content:space-between;overflow-x:auto;scrollbar-width:none}
   html[data-look=a] .la-hive .hv-head nav a{flex:none}
 }
+/* aabe2: at 360 the five names took 298 px of 285 and Machine hid half under the edge; a smaller gap fits them (look A nightly 12-01) */
+@media (max-width:380px){html[data-look=a] .la-hive .hv-head nav{gap:8px}}
 /* a1831: Lineage on a phone runs edge to edge, so its cards are wide enough to tell the agents apart (a0f4b, 1130192084d5) */
 @media (max-width:480px){
   html[data-look=a] .la-hive .hv-embed>.map{margin:0 -16px;border-width:1px 0;border-radius:0}
@@ -303,4 +305,4 @@ html[data-look=a] .pj-limit{display:inline-flex;align-items:center;gap:6px;font-
 html[data-look=a] .pj-limit select.input{width:auto;min-height:32px;padding-block:4px;font-size:13px}
 html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-ctl-say{flex-basis:100%;margin:0;font-size:13px}
-@media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:24px}}
+@media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:40px}}   /* a1831: the focus page's 40 px tap minimum (drive_focus) */

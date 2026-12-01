@@ -128,7 +128,7 @@ function laterSec(id, ctx) {
   return section({ title: `Later · ${ls.length}`, key: "fp-later:" + (id || "misc"), fold: true },
     h("ul", { class: "fp-later" }, ls.map(w => h("li", { class: "fp-later-i", "data-key": "l:" + (w.key || w.th + (w.post || "")) },
       h("span", { class: "fp-ask-x" }, flat(lineText(w.text))), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
-      can("post") ? button("Bring back", () => { setLater(w, "back"); ctx.update(); }, { size: "s", kind: "quiet" }) : null))));
+      can("post") ? button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx.update(); }, { size: "s", kind: "quiet" }) : null))));
 }
 
 /** Yours here (the person, 11081533a572): the Yours page cut to this focus, what was said to the person in its conversations (and,

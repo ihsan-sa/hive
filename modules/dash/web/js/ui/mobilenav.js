@@ -100,8 +100,14 @@ if (typeof document !== "undefined") {
     const vh = vv ? vv.height : innerHeight;
     if (!typing()) tall = Math.max(innerHeight, vh);
     const open = typing() && matchMedia("(pointer:coarse), (max-width:699px)").matches && vh < tall - 120;
-    if (open) { root.style.setProperty("--vvh", Math.round(vh) + "px"); if (root.dataset.kb !== "open") root.dataset.kb = "open"; if (vv && vv.offsetTop) scrollTo(0, 0); }
-    else if (root.dataset.kb) { delete root.dataset.kb; root.style.removeProperty("--vvh"); }
+    if (open) { root.style.setProperty("--vvh", Math.round(vh) + "px"); if (root.dataset.kb !== "open") root.dataset.kb = "open"; if (vv && vv.offsetTop) scrollTo(0, 0);
+      // iOS pans the visible part down to the field instead of shrinking the page, and scrollTo can't undo that pan on a page that doesn't
+      // scroll: the conversation, cut to the keyboard's room at the page's top, sat above what showed, so the box was hidden until typing
+      // scrolled to it (the person, via 120108384204). --vvt moves it down to where the visible part is (phone.css).
+      // Only while panned: a translate makes the conversation the frame for its fixed menus, which elsewhere must stay as they were.
+      const pan = vv ? Math.max(0, Math.round(vv.pageTop)) : 0;
+      if (pan) { root.style.setProperty("--vvt", pan + "px"); root.dataset.pan = ""; } else if ("pan" in root.dataset) { delete root.dataset.pan; root.style.removeProperty("--vvt"); } }
+    else if (root.dataset.kb) { delete root.dataset.kb; delete root.dataset.pan; root.style.removeProperty("--vvh"); root.style.removeProperty("--vvt"); }
     // the keyboard gone, a page that doesn't scroll itself comes back to its top: the phone can leave it pushed up after typing in a frame
     if (!open && scrollY > 0 && document.scrollingElement.scrollHeight <= innerHeight + 1) scrollTo(0, 0);
   };

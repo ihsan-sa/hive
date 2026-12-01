@@ -1,5 +1,8 @@
 // ja: look A's sidebar words (lang-es-rail.js) and the rest Spanish had that ja lacked after lang-ja-b1; product-test ask k3709, 2026-11-30.
 const SELF = {
+  "the new tier didn't show up": "新しいティアが表示されませんでした",
+  "Widen to the chat": "チャットの幅に広げる",
+  "Back to the message's width": "メッセージの幅に戻す",
   "Project chats": "プロジェクトのチャット",
   "Chats": "チャット",
   "Modules": "モジュール",
@@ -30,6 +33,15 @@ const SELF = {
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "すべて表示",
   "Folded into lines": "行にまとめて表示",
+  // the project page's own limits (Spanish: lang-es-pjctl.js); product-test, 2026-12-01.
+  "Weekly limit": "週の上限",
+  "Weekly limit for this project": "このプロジェクトの週の上限",
+  "All limits": "すべての上限",
+  "Every tier, pause and limit": "各ティア・一時停止・上限",
+  "Run, pause and limit": "実行・一時停止・上限",
+  "None of its own": "独自の設定なし",
+  "Stops at": "停止する割合",
+  "Past this share of the week's usage, nothing new in this project starts.": "週の使用量のこの割合を超えると、このプロジェクトでは新しい作業は始まりません。",
   __patterns: [
     [/^(\d+) more chats? after these$/, "ほかに $1 件のチャット"],
     [/^Bring back: (.+)$/, "戻す: $1"],

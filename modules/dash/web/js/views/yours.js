@@ -75,7 +75,7 @@ function waitList(rows, key = "waits", ctx) {
         h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t)].filter(Boolean).join(" \u00b7 "))),
         h("div", { class: "lr-x clamp-2" }, w.text ? railSay(w.text, 400) : "Waits on you")),
       post ? h("div", { class: "yr-wb" },
-        key === "later" || key === "moot" ? button("Bring back", () => { setLater(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
+        key === "later" || key === "moot" ? button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
           : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null);
   }));
   return left > 0 ? h("div", { class: "yr-capped", "data-key": key + "-c" }, ul, h("div", { class: "lr-more", "data-key": key + "-more" }, button(`Show ${Math.min(left, 20)} more`, () => { Y.cap[key] = cap + 20; ctx && ctx.update(); }, { kind: "quiet", size: "s" }))) : ul;
@@ -96,7 +96,7 @@ function rowA(w, key, ctx, post) {
     h("p", { class: "cm-need-q" }, w.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
     h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: threadHref(lf.th || w.th), onclick: jumpTo, title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
       why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
-    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button("Bring back", () => { setLater(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })) : null)
+    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx && ctx.update(); }, { size: "s", kind: "quiet" })) : null)
       : open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) : null);
 }
 

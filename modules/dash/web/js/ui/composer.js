@@ -321,7 +321,7 @@ const CLAIMED = new Set();
 const boxLanded = it => { const ps = (S.threads.get(it.th) || {}).posts || [];
   for (let i = ps.length - 1; i >= 0 && ps[i].t >= it.t - 2000; i--) {
     const p = ps[i]; if (p.from !== "person" || CLAIMED.has(p.id) || String(p.text || "").trim() !== it.text.trim()) continue;
-    CLAIMED.add(p.id); return true;
+    CLAIMED.add(p.id); it.id = p.id; return true;   // the id: rootbox.js reap attaches a Needs-you quote to it when the box's "posted" comes late
   }
   return false; };
 export function boxSending(th, text) {
