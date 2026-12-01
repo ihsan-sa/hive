@@ -494,6 +494,7 @@ html[data-read="1.3"]{--read-scale:1.3}
 @media (min-width:700px){
   .cm-head:has(>.cm-status){flex-wrap:wrap;align-content:flex-start;row-gap:0;padding-top:6px}
   .cm-head>.cm-status.cm-strip,.cm-head>.cm-status.cm-strip:not([data-open]){flex:0 0 100%;display:flex;flex-wrap:nowrap;align-items:flex-start;gap:0 8px;box-sizing:border-box;min-width:0;min-height:0;width:auto;max-width:none;margin:0;padding:0 0 6px;border:0;border-radius:0;background:none;font-size:var(--fs-small);line-height:20px;color:var(--ink-2)}
+  .cm-head>.cm-status.cm-strip,.cm-head>.cm-status.cm-strip:not([data-open]){margin-top:4px}   /* a name link in the line (an agent) stays 12 px clear of the title button above it: the 24 px tap rule (WCAG 2.5.8; nightly 12011431ed02) */
   /* line a wraps inside a box one line high: the second fact needs 16ch beside the first, or it goes to a second line nobody sees */
   .cm-head>.cm-status.cm-strip>.cm-strip-a{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;column-gap:8px;height:20px;overflow:hidden;font-weight:400;color:var(--ink-2);border-radius:var(--r-s)}
   .cm-head>.cm-status .cm-st-main{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:5px}

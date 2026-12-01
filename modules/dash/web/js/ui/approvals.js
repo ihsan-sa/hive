@@ -1,0 +1,85 @@
+// "Approvals here" (the person, 120114112db8; ab5b1's brief, 120114136f34): beside the chat, as Files here is, every card in this conversation still
+// waiting for the person, with the same Approve (or Approve goal) button its post has. A card is an agent's post with a `yes: …` line (wordAsked).
+// It leaves the list once it's answered: the person's post with the same line (what root's card posts on Confirm), root listing it as a goal in force,
+// or a rootwarden reply that names a word file and quotes the card's words. Only the newest copy of a card counts: a later "Card N" from the same agent,
+// or the same line posted again, replaces it; a later post of the agent's that withdraws it (says withdraw and names the card) hides it.
+import { h } from "../core/dom.js";
+import { S } from "../core/store.js";
+import { clock, short } from "../core/format.js";
+import { parse, threadHref } from "../core/router.js";
+import { button } from "./kit.js";
+import { wordAsked, wordButton, goalInForce, THREAD_ID } from "./rootword.js";
+import { kindOf } from "./wordkind.js";
+
+const same = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+const CARD_N = /^[\s*_#>]*card\s+(\d{1,3})\b/i;                       // "Card 4 of 6, …" at the start of the post
+const WORD_FILE = /\d{8}T\d{6}Z-[A-Za-z0-9-]{1,60}\.txt/;              // root's writer.py names each filed word so
+const WITHDRAW = /\bwithdr[ae]w(?:n|s|ing)?\b/i;
+const QUOTED = /`[^`\n]*`/g;
+/** The card's own words, after yes:, yes, standing: or withdraw standing:, as same() compares them. */
+const action = line => same(String(line).slice(kindOf(line)[1].length));
+/** Does this later post answer or withdraw the card c? */
+function ends(c, q) {
+  if (q.from === "person") return same(q.text) === same(c.line);
+  const t = String(q.text || "");
+  if (q.from === "rootwarden" && WORD_FILE.test(t)) { const a = action(c.line), s = same(t); return s.includes(a) || s.includes(a.slice(0, 80)) || t.includes(c.p.id); }
+  if (q.from !== c.p.from) return false;
+  const plain = t.replace(QUOTED, " ");   // a `withdraw standing: …` line is a card of its own, not a withdrawal of this one
+  if (!WITHDRAW.test(plain)) return false;
+  return (c.n != null && new RegExp(`\\bcard\\s+${c.n}\\b`, "i").test(plain)) || t.includes(c.p.id) || same(t).includes(same(c.line));
+}
+
+/** The cards in thread th still waiting for the person, oldest first: [{p, line, n}]. posts: the board in time order (S.posts). */
+export function pendingCards(th, posts = S.posts) {
+  if (!th || !THREAD_ID.test(th)) return [];
+  let open = [];
+  for (const q of posts) {
+    if (q.th !== th) continue;
+    if (open.length) open = open.filter(c => !ends(c, q));
+    const line = wordAsked(q);
+    if (!line) continue;
+    const m = CARD_N.exec(String(q.text || "")), n = m ? +m[1] : null;
+    open = open.filter(c => !(c.p.from === q.from && n != null && c.n === n) && same(c.line) !== same(line));   // the newest copy only
+    open.push({ p: q, line, n });
+  }
+  return open.filter(c => !(kindOf(c.line)[0] === "standing" && goalInForce(c.line)));
+}
+export const pendingCount = th => pendingCards(th).length;
+
+// The thread the panel shows: the conversation it was opened from. It belongs to that conversation: leaving it closes the panel.
+let opened = null;
+const shown = () => opened;
+const NAME = "approvals";
+
+function row(c) {
+  const t = String(c.p.text || ""), at = t.indexOf("`" + c.line.slice(0, 20));
+  const lead = short(t.slice(0, at > 0 ? at : 0).replace(/[*_]+/g, "").replace(/[\s:,–—-]+$/, "").trim(), 160);
+  const go = () => {
+    import("./message.js").then(m => m.jump(c.p.id));
+    if (innerWidth < 900) import("./panel.js").then(m => m.closePanel());   // a phone: the panel covers the chat it jumps in
+  };
+  return h("li", { class: "ap-card", "data-card": c.p.id },
+    h("p", { class: "ap-h" }, h("b", null, c.p.from), h("span", { class: "meta" }, ` · ${clock(c.p.t)}`)),
+    lead ? h("p", { class: "ap-lead" }, lead) : null,
+    h("p", { class: "ap-w" }, c.line),
+    h("div", { class: "ap-a" }, wordButton(c.p),
+      button("Show in chat", go, { size: "s", kind: "quiet", icon: "chat", cls: "ap-jump", title: "Scroll the conversation to this card's message" })));
+}
+function draw() {
+  const th = shown(), cs = pendingCards(th).reverse();   // newest first, as the person last saw them
+  return h("section", { class: "ap", "data-thread": th || "" },
+    h("h2", { class: "ap-t" }, "Approvals here", cs.length ? h("span", { class: "ap-n" }, String(cs.length)) : null),
+    cs.length ? h("ul", { class: "ap-list", "aria-label": "Approvals waiting for you" }, cs.map(row))
+      : h("p", { class: "ap-none" }, "Nothing in this conversation is waiting for your approval."),
+    h("p", { class: "meta ap-why" }, "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown."));
+}
+/** Open the panel for thread th (the title menu's Approvals here). */
+export function openApprovals(th) {
+  opened = th;
+  return import("./panel.js").then(m => m.openSheet(NAME, "Approvals here", draw, threadHref(th)));
+}
+// Another conversation (or another page) on screen: the panel closes, as the board sheet does.
+addEventListener("hashchange", () => {
+  const r = parse(); if (r.id === "comms" && r.arg === opened) return;
+  import("./panel.js").then(m => { if (m.sheetOpen(NAME)) m.closePanel(); });
+});

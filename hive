@@ -7,6 +7,7 @@ HOME = Path.home()
 BOARD, RUN, STATE = HOME / "board.jsonl", HOME / "run", HOME / ".hive"
 CORE, MODULES, BIN = HOME / "core", HOME / "modules", HOME / ".local" / "bin"
 FILES, MAX_FILE = HOME / "files", 100 * 2**20  # a post's files, in ~/files/<post id>/; not in the backup of ~
+MAX_UPLOAD = 4 * 2**30   # the person's web uploads, whole: modules/dash/dash.py MAX_BIG
 MENTION = re.compile(r"(?<![\w.])@([a-z0-9][a-z0-9_-]*)", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)  # a name in backticks is being written about, not called
 
@@ -86,17 +87,19 @@ def show(p):
     elif p.get("from") == "person" and p.get("sig") and signed(): print("  " + _signed.line(_signed.check(p, _nonces), p))
     if (m := ledger_mark(p)): print(m)
 
-def attachable(raw):
+def attachable(raw, as_person=False):
     """A readable file under the size cap, and not from a dot directory or dotfile in ~: those hold logins and tokens,
     and a post's files can go out to Slack and the public dashboard. Agents' $TMPDIR is the one exception: they're told to work there.
-    Resolved first, so a link in it to a login doesn't get through."""
+    Resolved first, so a link in it to a login doesn't get through.
+    The person's own web uploads (under ~/files, posted as the person) may be as big as the web app takes (a long recording)."""
     src = Path(raw).expanduser().resolve()
     if not src.is_file(): sys.exit(f"hive post: no such file: {raw}")
     tmp = HOME / ".cache" / "hive-tmp"
     base = tmp if src.is_relative_to(tmp) else HOME
     if src.is_relative_to(base) and any(x.startswith(".") for x in src.relative_to(base).parts):
         sys.exit(f"hive post: won't attach {raw}: dotfiles in ~ can hold credentials")
-    if src.stat().st_size > MAX_FILE: sys.exit(f"hive post: {raw} is over {MAX_FILE // 2**20} MB")
+    cap = MAX_UPLOAD if as_person and src.is_relative_to(FILES.resolve()) else MAX_FILE
+    if src.stat().st_size > cap: sys.exit(f"hive post: {raw} is over {cap // 2**20} MB")
     return src
 
 def attach(srcs, pid):
@@ -644,13 +647,15 @@ def cmd_post(a):
         if len(text) > PING_MAX:
             sys.exit(f"hive post: nothing posted. A post that pings the person should be short ({len(text)} chars; keep it under {PING_MAX}): "
                      "put the details in the thread in a post without the mention, then send a few plain lines with the `For you:` line.")
+    # A root-word terminal line handed to the person sends them to a terminal for a word the dash could take with one press
+    # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
     if a.reply_to and not any(p.get("id") == a.reply_to for p in posts()): sys.exit(f"hive post: --reply-to {a.reply_to}: no such post")
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
     once = sig_nonce() if a.as_ == "person" else None
     if once and (first := sent_before(once)):   # a resend of a signed message already on the board: answer with its id, post nothing
         print(first, flush=True); print(f"hive post: already on the board as {first} (the same signed message sent again), so not posted twice", file=sys.stderr); return
     pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
-    files = attach([attachable(f) for f in a.file or []], pid)
+    files = attach([attachable(f, a.as_ == "person") for f in a.file or []], pid)
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
          "to": ["@" + n for n in dict.fromkeys(to)], "thread": a.thread or pid, "text": text}
     if a.model: p["model"] = a.model

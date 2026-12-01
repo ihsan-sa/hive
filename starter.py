@@ -177,10 +177,10 @@ CODEX_AGENT = re.compile(r"c[0-9a-f]{4}")
 STOP = re.compile(r"(all |everyone )?stop( it| now| all( of)?( this| that)?| everything| everyone)?")
 
 # What the web app writes before the person's words (dash.py person_post): "@name ", "reply to message ID: ", then its head, "(from SIGNER, web app)" or
-# "(web app)", either with the simple-mode note. The same two patterns as memory.py PREFIX and WEB (test_mention holds them equal). Until 2026-11-17 the
-# head's words counted as the person's, so a stop typed in the web app was no stop: the carry-on chain went on and a later check even cleared a hold.
+# "(web app)", either with the simple-mode note, the ink note or both. The same two patterns as memory.py PREFIX and WEB (test_mention holds them equal). Until
+# 2026-11-17 the head's words counted as the person's, so a stop typed in the web app was no stop: the carry-on chain went on and a later check even cleared a hold.
 WEB_PREFIX = re.compile(r"^(?:@[\w-]+\s+)*(?:reply to message [0-9a-f]+:\s*)?")
-WEB_HEAD = re.compile(r"\((?:from [^,()]+, )?web app(?:, simple mode: [^()]*? whether it can be undone)?\)")
+WEB_HEAD = re.compile(r'\((?:from [^,()"]+, )?web app(?:, simple mode: [^()"]*? whether it can be undone)?(?:, ink: [^()"]*? plain words work too)?\)')
 
 def is_stop(p):
     """The person telling a thread to stop ("@all stop", "stop all this"): mentions and punctuation aside, nothing else. What the web app put before
@@ -1002,6 +1002,8 @@ def waiting_posts(st, r):
     try: seen = set((STATE / "delivered" / r["name"]).read_text().split())
     except OSError: seen = set()
     ps = [p for p in ps if p["id"] not in seen]
+    if walled(ps, r, {"id": r.get("post"), "thread": r.get("thread"), "from": r.get("from")}):
+        ps = [p for p in ps if not from_outside(p)]   # G1c: it holds the person's facts; an outside post goes to an heir when it ends
     if any(p.get("supersede") for p in ps): return ps   # the person edited the message it is answering, or asked for another answer: stop that reply now (everyday E12d)
     c = cfg()
     grace = (c.get("wake_phone_s", 10) if any(p.get("from") == "phone" or p.get("interrupt") for p in ps)  # the person is on hold for it (modules/phone: phone answer)
@@ -2153,13 +2155,15 @@ def wake(c, st, n, posts, to, room):
     why, forced = dead_why(c, n, run), any(p.get("no_revive") for p in posts)
     named = not forced and any((p.get("from") in ("person", "phone") and not p.get("routed")) or str(p.get("from", "")).lower() == n for p in posts)  # phone: the person called it
     sid = session_in(run.get("out")) or run.get("session")
-    if not forced and (not why or named):
+    wall = walled(posts, run)  # G1c: that session holds the person's saved facts and a post here comes from outside: an heir answers
+    if not forced and not wall and (not why or named):
         if (home := wake_home(c, n, run, sid, posts, to, room, st.get("limits"))):
             (STATE / "done" / n).unlink(missing_ok=True); st.get("heirs", {}).pop(n, None)
             log(event="wake_resumed", name=n, session=sid, was_dead=why, slept_from=run.get("ended"))
             start(c, n, posts, home, resume=sid, slept=run)
             return n
         why = why or "its session can't be resumed on this login or model"
+    if wall: why = "its session holds the person's saved facts and this post comes from outside the person and this hive (a limited user, a door or another Hive)"
     if (heir := st.get("heirs", {}).get(n)):  # it has one already, maybe still reading the thread
         st["pending"].setdefault(heir, []).extend(posts)
         log(event="to_heir", name=n, heir=heir, posts=[p["id"] for p in posts]); return None
@@ -2170,7 +2174,7 @@ def wake(c, st, n, posts, to, room):
     if n in effort_picks[0]: effort_picks[0][new] = {k: v for k, v in effort_picks[0][n].items() if k != "asked"}  # the heir has not been asked
     elif efforts[0].get(n) in HIGH_EFFORTS: effort_picks[0][new] = old_pick(n, efforts[0][n])  # the heir's own log holds no earlier start
     log(event="heir", name=n, heir=new, why=why)
-    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": run.get("out")})
+    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if wall else run.get("out")})
     return new
 
 RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
@@ -2558,6 +2562,8 @@ def group_left_note(first):
     return (f"\n\nThis chat is no longer in the person's group \"{f['name']}\": that group's instructions and files no longer apply here. "
             "Answer as you would in any chat (if earlier replies here followed the group's instructions, for example in another language, stop doing so).")
 
+FACTS_HEAD = "# Facts the person has told you"   # memory.note()'s and memory.profile()'s heading: an opening message with it gave the run the person's facts
+
 def memory_note(first, prov=None):
     """The person's memory (~/memory.md, core/memory.py, E39) for a run woken by their own web-chat message in a chat they started there; "" for
     every other run (a door, a keeper, a tidy run, another agent's post). In the opening message, not the system prompt: which run qualifies is only
@@ -2566,8 +2572,40 @@ def memory_note(first, prov=None):
     person-wide intake lines and that product's. Only on Claude or a Codex login, never another provider (warden w7fc9: these carry private context)."""
     try:
         import memory
-        return memory.note(first) or ("" if prov and family(prov[0], prov[1]) != "codex" else memory.profile(first))
+        return memory.note(first) or ("" if prov and prov[1].get("harness") != "codex" else memory.profile(first))
     except Exception: return ""
+
+def from_outside(p, queued=True):
+    """A queued post from outside the person and this hive (memory.outside(): a limited user's, a door's, another Hive's, or a copy of one),
+    judged when it was queued ("outside") or else now. A continuation is the starter's own. queued=False: a board post, judged on what it
+    says, never on those two keys (they are the starter's, and a post could carry them). If memory.py won't load, none is, as in the
+    inbox hook (the tests that run a copy of the starter alone have no memory.py)."""
+    if queued and p.get("continue"): return False
+    if queued and "outside" in p: return bool(p["outside"])
+    try: import memory
+    except Exception: return False   # memory.py won't load: memory_note gives no run the facts then, so none is walled (as the inbox hook)
+    return memory.outside(p)   # never raises
+
+def holds_facts(rec):
+    """Whether a run's session may hold the person's saved facts (memory.holds()). On an error, yes."""
+    try:
+        import memory
+        return memory.holds(rec)
+    except Exception: return True
+
+def memory_batches(ps):
+    """G1c: a run's first post decides whether it gets the person's facts, and every post in its batch reaches it. So an outside post
+    (from_outside: a limited user's, a door's, another Hive's) and the person's or the hive's never share a start: (the leading group,
+    the rest), the rest [] when they are all one kind."""
+    kinds = [from_outside(p) for p in ps]
+    k = next((i for i, x in enumerate(kinds) if x != kinds[0]), len(ps))
+    return ps[:k], ps[k:]
+
+def walled(posts, rec, first=None):
+    """An outside post (from_outside) for a run whose session holds the person's facts, or gets them on this start (first: the post a resume
+    opens on, whose memory_note start() adds again): that session must not answer it (G1c). Read only when an outside post is there."""
+    return any(from_outside(p) for p in posts) and (holds_facts(rec) or (first is not None and not is_warden(str(rec.get("name", "")))
+                                                                         and FACTS_HEAD in memory_note(first)))
 
 def page_edit_note(name, first, tail=1048576):
     """everyday E43b: the person's hand edits of a page in this thread (web app Edit, tag page:edit) made after this agent's last post there, so a
@@ -2805,7 +2843,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if not resume: prompt += side_note(posts)
     if heir_of:
         prompt += (f" You are a new agent taking over from @{heir_of['name']}, which isn't being brought back because {heir_of['why']}. You have none of its memory. "
-                   f"Its stream log, if a detail isn't in the thread or on disk, is {heir_of['out']}: search it, don't read it whole.")
+                   + (f"Its stream log, if a detail isn't in the thread or on disk, is {heir_of['out']}: search it, don't read it whole." if heir_of.get("out") else
+                      "Its session holds the person's private facts, so don't read its logs or its session: work from the thread and the files on disk."))
     asked = resume and slept and any(str(p.get("from", "")).lower() == name and p.get("model") in MODELS for p in posts)
     if asked:
         prompt = (f"You are still @{name}: this is your own session, resumed on {model} because you asked for it with `hive model`. "
@@ -2856,7 +2895,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if kind != "warden" and not asked and not resume:
         prompt += ahead["recall"].result() + ahead["neighbours"].result()
     if kind != "warden": prompt += group_note(first, fresh=not resume)
-    if kind != "warden": prompt += memory_note(first, prov)
+    mem = memory_note(first, prov) if kind != "warden" else ""
+    prompt += mem
+    held = FACTS_HEAD in mem or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
     if kind != "warden": prompt += page_edit_note(name, first)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
         prompt += (f" An earlier run of @{name} on {left['model']} stopped at that model's usage limit with this work under way, and you have none of its memory. "
@@ -2875,7 +2916,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     def record():
         rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], "login": login,
                "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
-               "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": env["CLAUDE_EFFORT"]} if env.get("CLAUDE_EFFORT") else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {})}
+               "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": env["CLAUDE_EFFORT"]} if env.get("CLAUDE_EFFORT") else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), "memory": held}
         tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
         with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
         os.replace(tmp, RUN / f"{name}.json")
@@ -3021,7 +3062,13 @@ def release_held(c, st, t=None):
         if ps and tier_held(c, th, t=t): continue
         st["held"].pop(n)
         if ps: st["pending"][n] = ps + st["pending"].get(n, [])
-        if th in st.get("held_noted", []) and not any((q or [{}])[0].get("thread") == th for q in st["held"].values()): st["held_noted"].remove(th)
+        if th in st.get("held_noted", []) and not any((q or [{}])[0].get("thread") == th for q in st["held"].values()):
+            st["held_noted"].remove(th)
+            # the Held line's pair: a resume from the dash leaves no post, and a12a5 (2026-11-30 19:55Z) woke, read Held and the
+            # pause notice as the latest word, and said the pause still held when the person had lifted it
+            if (rl := getattr(worktiers, "RELEASED_LINE", None)):
+                with BOARD.open("a") as f:
+                    f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": rl}) + "\n")
         log(event="tier_released", name=n, thread=th, posts=[p.get("id") for p in ps])
 
 def floor_off(c, t):
@@ -3836,6 +3883,7 @@ def main():
                     except Exception as e: log(event="unknown_note_error", post=p.get("id"), err=f"{type(e).__name__}: {e}"[:200])
                 for n in unknown:
                     log(event="unknown_mention", name=n, post=p.get("id"), src=p.get("from"), **({"copy": True} if copy else {}))
+                far = from_outside(p, queued=False) if called else False  # judged on the whole post: the queued stub below has no text, via or relay_of
                 for n in called:
                     if n in c["external"]: continue
                     # a self-mention wakes its author only when the author isn't running: a waiter's
@@ -3843,6 +3891,7 @@ def main():
                     # ...unless it asks for a stronger model (`hive model`) or an effort: queued, it resumes on it when this run ends
                     if n == str(p.get("from", "")).lower() and runs_now(n) and not (called == [n] and (p.get("model") in MODELS or p.get("effort") in EFFORTS) and not src_free): continue
                     q = {k: p.get(k) for k in ("id", "thread", "from")}
+                    q["outside"] = far  # a limited user's, a door's or another Hive's: never answered by a session holding the person's facts (wake)
                     if p.get("effort") and not src_free: q["effort"] = p["effort"]  # hive post --effort
                     if p.get("routed"): q["routed"] = True  # a door picked this name; nobody typed it
                     q["model"] = asked_model(p, c)
@@ -3975,6 +4024,12 @@ def main():
             # alone as "nothing" (ad5b1 2026-11-25 00:12 and 03:52, on the person's posts it had answered 30 min before; 9 such
             # resumes 11-18..11-25, hive-meta R78)
             if "shells" in r or r.get("reaped"): waiting = not_handed(n, waiting)
+            if waiting and walled(waiting, r, {"id": r["post"], "thread": r.get("thread"), "from": r.get("from")}):
+                # G1c: this session holds the person's facts (or gets them now): an outside post waits for its own start (an heir)
+                far = [p for p in waiting if from_outside(p)]
+                waiting = [p for p in waiting if not from_outside(p)]
+                st["pending"][n] = far + st["pending"].get(n, [])
+                log(event="memory_held_back", name=n, posts=[p["id"] for p in far])
             # a queued post that asked for a model holds here too: a parked agent woken for it comes back on that model
             model = r.get("model") if pv else next((p["model"] for p in waiting if p.get("model") in MODELS), r.get("model"))
             burst_started(c, st, [r])
@@ -4012,7 +4067,10 @@ def main():
                 if not to and not any(p.get("claude") for p in st["pending"][n]) and fallback(c, st, n, st["pending"][n], False, pcache):
                     to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread")) else "provider"
             if to and len(alive) < (c.get("max_sessions") or float("inf")) and not paced(c, st, n, st["pending"][n]) and not burst_held(c, st, n, st["pending"][n]):
-                ps = st["pending"].pop(n)
+                ps, rest = memory_batches(st["pending"].pop(n))
+                if rest:  # G1c: the rest go on the next pass (to this session or, when it holds the facts, to an heir: wake)
+                    st["pending"][n] = rest + st["pending"].get(n, [])
+                    log(event="memory_split", name=n, now=[p["id"] for p in ps], later=[p["id"] for p in rest])
                 if any(p.get("continue") for p in ps):
                     ps = guarded("before_launch", n, ps, st, c, alive) or [p for p in ps if not p.get("continue")]  # on an error, a continuation is what goes
                     if not ps: continue

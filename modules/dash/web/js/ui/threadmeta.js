@@ -165,14 +165,16 @@ export function threadCrumb(th) {
     h("a", { href: href("focus", f || "misc"), title: f ? "Open the focus this conversation is filed under" : "Not filed under a focus" }, f ? focusName(f) : "Other"),
     icon("chevron-right"));
 }
-/** Title menu rows: Files here, Your messages in Yours, Copy link, and Stop the agents here (designed, not built yet). close() shuts the menu. */
-export function titleExtras(th, { files, close }) {
+/** Title menu rows: Files here, Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, Copy link, and Stop the agents here (designed, not built yet). close() shuts the menu. */
+export function titleExtras(th, { files, close, approvals }) {
   const row = (label, ic, fn, title, cls) => button(label, fn, { size: "s", kind: "quiet", icon: ic, title, cls });
   const link = `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(th)}`;
   const stop = button(["Stop the agents here…", h("span", { class: "nb" }, "not built yet")], null, { size: "s", kind: "quiet", icon: "stop", cls: "cm-stopall", title: "Designed, not built yet: the server needs a way to stop every agent in one conversation" });
   stop.disabled = true;
   return [
     row("Files here", "folder", () => { close(); files(); }, "This conversation's files, beside it", "cm-m-files"),
+    approvals ? row(approvals.n ? ["Approvals here", h("small", { class: "cm-m-n" }, String(approvals.n))] : "Approvals here", "shield", () => { close(); approvals.open(); },
+      approvals.n ? `${approvals.n} card${approvals.n === 1 ? "" : "s"} in this conversation waiting for your approval, beside it` : "Cards in this conversation waiting for your approval, beside it", "cm-m-appr") : null,
     row("Your messages in Yours", "chat", () => { close(); location.hash = "#yours"; }, "Every exchange you had, newest first", "cm-m-yours"),
     row("Copy link", "link", (e, b) => { copyPress(b, link); }, "A link that opens this conversation", "cm-m-link"),
     stop];

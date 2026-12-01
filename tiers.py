@@ -139,6 +139,7 @@ def when(u):
 UNITS = Path.home() / ".config/systemd/user"
 DROPIN = "tier-gate.conf"
 HELD_LINE = "Held: this thread's tier isn't starting new work now; it starts by itself when it does."
+RELEASED_LINE = "Released: this thread's tier runs again, so the held work starts now. A pause or Held line above no longer holds."
 
 
 def foci():

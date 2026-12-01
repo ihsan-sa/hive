@@ -6,15 +6,15 @@
 // es-5: screen words; es-6: a conversation's head; es-7: the wall display; es-8 to -13: the rest, view by view; es-15: helpers; -kbwipe, es-16:
 // Wipe the knowledge base, documents; -proj (every language): Settings › Projects, export and bring in; es-17: Buying, Orders, the shop sign-in; -mcp: Add a connector by address; -qr: Open on your phone; es-19: ink (pen toolbar, writing sheets) and where ink shows; es-20: joined ink words, Link's approve line; -outbox: the Outbox page and the outward email card; -copy: the sign-in copy buttons' titles; -write (every language): the writer, Documents' Writing list and fenceWords' words; -story (every language): a project page's How the work moved (js/ui/pjstory.js); -waits (every language): Blocked on you and Your thoughts wanted, Moved here. fr, de, it, pt, ja, ko, hi, id follow the same way.
 const FILES = {
-  es: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-13", "-14", "-15", "-kbwipe", "-16", "-17", "-mcp", "-qr", "-18", "-19", "-20", "-21", "-outbox", "-copy", "-proj", "-write", "-waits", "-sa", "-dec", "-cad", "-outyes", "-rootok", "-hive", "-board", "-rail", "-story", "-pjctl"],
-  fr: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-13", "-14", "-mcp", "-qr", "-15", "-16", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  de: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  it: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  pt: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  ja: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  ko: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  hi: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
-  id: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story"],
+  es: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-13", "-14", "-15", "-kbwipe", "-16", "-17", "-mcp", "-qr", "-18", "-19", "-20", "-21", "-outbox", "-copy", "-proj", "-write", "-waits", "-sa", "-dec", "-cad", "-outyes", "-rootok", "-hive", "-board", "-rail", "-story", "-pjctl", "-box", "-appr"],
+  fr: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-13", "-14", "-mcp", "-qr", "-15", "-16", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  de: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  it: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  pt: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  ja: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  ko: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  hi: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
+  id: ["", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11", "-12", "-mcp", "-qr", "-copy", "-proj", "-write", "-waits", "-sa", "-b1", "-b2", "-story", "-box", "-appr"],
 };
 
 function chosen() {

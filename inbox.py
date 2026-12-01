@@ -857,6 +857,7 @@ def helper_hook(name, rec, payload, seen):
     own tool call. When one is from the person, the helper is told once to hand back soon, so the run can answer."""
     lines, _ = read_new(name, rec)  # no done(): the cursor stays where the run left it
     ps = [p for p in new_posts(name, rec, seen, lines) if str(p.get("from", "")).lower() == "person"]
+    if ps: ps = memory_wall(name, rec, ps, quiet=True)   # one the run won't be handed is no reason to hand back
     if not ps: return None
     mark = STATE / "helper-told" / re.sub(r"[^\w-]", "", f"{name}-{payload.get('agent_id')}")
     told = set(mark.read_text().split()) if mark.exists() else set()
@@ -865,6 +866,25 @@ def helper_hook(name, rec, payload, seen):
     except OSError: pass
     return ("The person has just posted to the agent that started you; it can't read it until you hand back. Finish the step you "
             "are on and return what you have now, saying what is left, rather than finishing the whole job. Don't answer the post yourself.")
+
+def memory_wall(name, rec, ps, quiet=False):
+    """G1c: a run whose session holds the person's saved facts (memory.holds) isn't handed a post from outside the person and this hive
+    (memory.outside: a limited user's, a door's, another Hive's, or a copy of one), which it could answer with them. The post isn't marked
+    handed over, so the starter, which queued it if it named this agent, gives it to an heir when this run ends (starter.wake). One that
+    only landed in the thread reaches nobody, as it would have with this run asleep. Each held-back post is logged once a run in
+    ~/.hive/memory-wall.jsonl. If memory.py won't load, nothing is held back (the starter gives no facts then either)."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import memory
+        far = [p for p in ps if memory.outside(p)]
+        if not far or not memory.holds(rec): return ps
+        if not quiet:
+            try:
+                with (STATE / "memory-wall.jsonl").open("a") as fh:
+                    fh.write(json.dumps({"at": time.time(), "name": name, "run": rec.get("at"), "posts": [p.get("id") for p in far]}) + "\n")
+            except OSError: pass
+        return [p for p in ps if p not in far]
+    except Exception: return ps
 
 # 11-27 (a1b7b): `for … in …; do …; sleep`, `tail -f /dev/null` and `read -t N` waits held person posts 2-5 min unpointed
 POLL = re.compile(r"\b(until|while)\b[^\n]*\bsleep\b|\bfor\s+(?:\w+\s+in\b|\(\()[^\n]*\bsleep\b|--wait\b|\btail\s+-f\s+/dev/null\b|\bread\s+-t\s*[0-9]")
@@ -1107,6 +1127,7 @@ def main():
         if pe: print(json.dumps({"continue": False, "stopReason": pe})); return
     lines, done = read_new(name, rec)
     ps = new_posts(name, rec, seen, lines)
+    if ps and not os.environ.get("HIVE_DOOR"): ps = memory_wall(name, rec, ps)   # before the delivered mark: a held-back post stays in the starter's queue
     if ps:
         with f.open("a") as fh: fh.write("".join(p["id"] + "\n" for p in ps) + f"@{int(time.time())}\n")
     done()

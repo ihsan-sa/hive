@@ -75,3 +75,19 @@
 .rw-line,.rw-sudo{flex:1;min-width:0;overflow-wrap:anywhere}
 .rw .field{margin-top:var(--s3)}
 .msg-word{margin-top:var(--s1)}
+
+/* Approvals here (120114136f34): the side panel of cards in this conversation still waiting for the person; each is a quiet card like .appr */
+.ap{display:grid;gap:var(--s3)}
+.ap-t{display:flex;align-items:center;gap:8px;margin:0;font-size:var(--fs-body);font-weight:var(--w-bold)}
+.ap-n{min-width:1.6em;padding:0 6px;border-radius:var(--r-pill);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-meta);font-weight:var(--w-med);text-align:center;font-variant-numeric:tabular-nums}
+.ap-list{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none}
+.ap-card{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r-l);background:var(--surface)}
+.ap-card p{margin:0}
+.ap-h{font-size:var(--fs-small)}
+.ap-lead{font-size:var(--fs-small);color:var(--ink-2);overflow-wrap:anywhere}
+.ap-w{font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-small);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.ap-a{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:2px}
+.ap-a .msg-word{margin-top:0}
+.ap-none{margin:0;color:var(--ink-3)}
+.ap-why{margin:0;font-size:var(--fs-micro)}
+@media (pointer:coarse),(max-width:640px){.ap-a .btn{min-height:44px}}
