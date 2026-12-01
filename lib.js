@@ -561,6 +561,34 @@ const HIVE_ID = /^[a-f0-9]{32}$/;
 // The token the app adds to the local Hive view's user agent when its signed bar sits under the page (the dash hides its own composer).
 const BAR_UA = 'HiveBar/1';
 const barAgent = ua => (String(ua || '').split(/\s+/).includes(BAR_UA) ? String(ua) : `${String(ua || '').trim()} ${BAR_UA}`.trim());
+// App layer, step 1: every Hive view says HiveApp/1, so the dash (html.in-app) drops its own notices and Web Push offer: the app gives them.
+const APP_UA = 'HiveApp/1';
+const appAgent = ua => (String(ua || '').split(/\s+/).includes(APP_UA) ? String(ua) : `${String(ua || '').trim()} ${APP_UA}`.trim());
+// A Hive's /api/inbox?limit=5&brief=1 answer, checked: {unread, items: [{id, thread, name, text, read}]}, or null for anything else
+// (a sign-in page, an older dash's error). Text from the Hive is cut short and stripped of control characters; it is only ever shown as text.
+const flat = (x, n) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+function inboxRead(j) {
+  if (!j || typeof j !== 'object' || !Number.isInteger(j.unread) || j.unread < 0 || !Array.isArray(j.items)) return null;
+  const items = j.items.slice(0, 50).filter(p => p && typeof p === 'object' && typeof p.id === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(p.id))
+    .map(p => ({ id: p.id, thread: typeof p.thread === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(p.thread) ? p.thread : '', name: flat(p.name, 80), text: flat(p.text, 120), read: p.read === true }));
+  return { unread: Math.min(j.unread, 99999), items };
+}
+// The posts in an answer that earn a notice: unread and not in seen (the ids the app has met on that Hive). seen null is the
+// first answer since the app started: what was already there gets a count, not a notice. Returns { fresh, seen } (seen updated, kept small).
+function inboxNews(seen, got) {
+  const ids = got.items.map(p => p.id);
+  if (!seen) return { fresh: [], seen: new Set(ids) };
+  const fresh = got.items.filter(p => !p.read && !seen.has(p.id));
+  const next = new Set([...seen, ...ids]);
+  return { fresh, seen: next.size > 500 ? new Set([...next].slice(-250)) : next };
+}
+// The Hive page's address for a thread (the dash opens #comms/<thread>), from the Hive's own address.
+function threadUrl(base, thread) {
+  let o; try { o = new URL(base).origin; } catch { return null; }
+  return o + '/' + (thread ? '#comms/' + encodeURIComponent(thread) : '');
+}
+// The app's count on the dock, taskbar or launcher: the unread posts across Hives, '99+' past that.
+const countText = n => (n > 99 ? '99+' : n > 0 ? String(n) : '');
 const b64u = b => Buffer.from(b).toString('base64url');
 function signedBytes(f, words, tag = SIG_TAG) { return Buffer.from([tag, f.at, f.nonce, f.hive, f.thread, f.reply_to, words].join('\n')); }
 // A new device key, as {pkcs8 (base64), key (the raw public key, base64url)}.
@@ -672,4 +700,4 @@ const HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
 const hiddenChars = text => HIDDEN.test(String(text));
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g');
 
-module.exports = { DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

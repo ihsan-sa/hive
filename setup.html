@@ -4,7 +4,7 @@
 <title>Hive</title>
 <style>
   :root { color-scheme: dark light;
-    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --onmain:#111; }
+    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --onmain:#111; --count:#d92b2b; --countink:#ffffff; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; }
   #page { flex: 1; min-width: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
@@ -21,6 +21,9 @@
   nav#rail .tile.on .ring { display: block; }
   nav#rail .tile { isolation: isolate; }
   nav#rail .badge { position: absolute; right: 4px; bottom: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--rail); display: flex; align-items: center; justify-content: center; }
+  nav#rail .count { position: absolute; right: 3px; top: 3px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--count); color: var(--countink); font: 600 11px/18px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px var(--rail); pointer-events: none; }
+  nav#rail .strip { flex-direction: column; }
+  nav#rail .strip .count { position: static; display: block; min-width: 0; width: 8px; height: 8px; padding: 0; margin-top: 6px; font-size: 0; }
   nav#rail .badge svg { width: 12px; height: 12px; stroke: var(--fg); fill: none; stroke-width: 2; }
   nav#rail .down .hex { filter: grayscale(1); }
   nav#rail .add { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 2px dashed var(--bd); background: none; color: var(--p); font-size: 24px; line-height: 1; padding: 0; }
@@ -70,7 +73,7 @@
   .row .foot { font-size: 14px; color: var(--small); align-self: center; }
   @keyframes s { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --onmain:#111; } }
+  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --onmain:#111; --count:#c62020; --countink:#ffffff; } }
 </style></head>
 <body><nav id="rail" hidden aria-label="Your Hives"></nav><div id="page"><main>
   <img src="build/icon.png" alt="">
@@ -331,7 +334,9 @@ hive.on('rail', r => {
   if (!r.show) return nav.replaceChildren();
   if (r.folded) {   // the strip: one click opens the rail again
     const s = document.createElement('button'); s.className = 'strip'; s.id = 'rail-open'; s.innerHTML = UNFOLD;
-    s.setAttribute('aria-label', 'Show your Hives'); s.title = 'Show your Hives'; s.onclick = () => hive.railFold(false);
+    const all = r.list.reduce((a, h) => a + (Number(h.count) || 0), 0), said = all > 99 ? '99+' : String(all);
+    s.setAttribute('aria-label', 'Show your Hives' + (all ? ', ' + said + ' unread' : '')); s.title = s.getAttribute('aria-label'); s.onclick = () => hive.railFold(false);
+    if (all) s.append(Object.assign(document.createElement('span'), { className: 'count', textContent: said }));
     return nav.replaceChildren(s);
   }
   const menu = document.createElement('button'); menu.className = 'menu'; menu.id = 'rail-menu'; menu.innerHTML = BARS;
@@ -341,7 +346,8 @@ hive.on('rail', r => {
   const tiles = r.list.map(h => {
     const b = document.createElement('button'); b.className = 'tile' + (h.current ? ' on' : '') + (/not answering|not running/.test(h.where) ? ' down' : '');
     b.id = 'tile-' + h.id;
-    const label = h.name + (h.where ? ', ' + h.where : '') + (h.key ? ' (' + h.key + ')' : '');
+    const n = Number(h.count) || 0, shown = n > 99 ? '99+' : String(n);
+    const label = h.name + (n ? ', ' + shown + ' unread' : '') + (h.where ? ', ' + h.where : '') + (h.key ? ' (' + h.key + ')' : '');
     b.setAttribute('aria-label', label); b.title = label;
     if (h.current) b.setAttribute('aria-current', 'page');
     const ring = document.createElement('span'); ring.className = 'ring';
@@ -349,6 +355,7 @@ hive.on('rail', r => {
     if (h.icon) { const i = document.createElement('img'); i.src = h.icon; i.alt = ''; i.onerror = () => i.replaceWith(h.ini); hex.append(i); } else hex.textContent = h.ini;
     b.append(ring, hex);
     if (h.local) { const g = document.createElement('span'); g.className = 'badge'; g.innerHTML = MONITOR; b.append(g); }
+    if (n) b.append(Object.assign(document.createElement('span'), { className: 'count', textContent: shown }));   // the unread posts for the person on that Hive (App layer)
     b.onclick = () => hive.railPick(h.id);
     b.oncontextmenu = e => { e.preventDefault(); hive.tileMenu(h.id); };
     return b;

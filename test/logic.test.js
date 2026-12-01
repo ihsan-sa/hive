@@ -21,6 +21,38 @@ t('bar agent: HiveBar/1 added once', () => {
   assert.strictEqual(lib.barAgent('Mozilla/5.0 HiveBar/1'), 'Mozilla/5.0 HiveBar/1');
   assert.strictEqual(lib.barAgent(''), 'HiveBar/1');
 });
+t('app agent: HiveApp/1 added once, beside HiveBar/1', () => {
+  assert.strictEqual(lib.appAgent('Mozilla/5.0 Chrome/1'), 'Mozilla/5.0 Chrome/1 HiveApp/1');
+  assert.strictEqual(lib.appAgent('Mozilla/5.0 HiveApp/1'), 'Mozilla/5.0 HiveApp/1');
+  assert.strictEqual(lib.appAgent(''), 'HiveApp/1');
+  assert.strictEqual(lib.barAgent(lib.appAgent('M/5')), 'M/5 HiveApp/1 HiveBar/1');
+});
+t('inbox: only a well-formed answer, its words flattened and cut', () => {
+  for (const bad of [null, 'x', [], {}, { unread: -1, items: [] }, { unread: 1.5, items: [] }, { unread: 1, items: {} }, { unread: '2', items: [] }]) assert.strictEqual(lib.inboxRead(bad), null, JSON.stringify(bad));
+  const got = lib.inboxRead({ unread: 2, items: [
+    { id: 'a1', thread: 't1', name: 'Build‮', at: 'x', read: false, text: 'line\none ' + 'x'.repeat(300) },
+    { id: 'bad id', thread: 't', text: '' }, { id: 'b2', thread: '../x', read: 1, text: 7 }, 'junk'] });
+  assert.strictEqual(got.unread, 2);
+  assert.deepStrictEqual(got.items.map(p => p.id), ['a1', 'b2']);
+  assert.strictEqual(got.items[0].name, 'Build'); assert.ok(!/\n/.test(got.items[0].text)); assert.strictEqual(got.items[0].text.length, 120);
+  assert.strictEqual(got.items[1].thread, ''); assert.strictEqual(got.items[1].read, false); assert.strictEqual(got.items[1].text, '7');
+});
+t('inbox: the first answer is the baseline, then one notice per new unread post', () => {
+  const a = { unread: 1, items: [{ id: 'p1', read: false }] };
+  let r = lib.inboxNews(null, a);
+  assert.deepStrictEqual(r.fresh, []); assert.ok(r.seen.has('p1'));
+  r = lib.inboxNews(r.seen, { unread: 3, items: [{ id: 'p3', read: false }, { id: 'p2', read: true }, { id: 'p1', read: false }] });
+  assert.deepStrictEqual(r.fresh.map(p => p.id), ['p3']);
+  assert.deepStrictEqual(lib.inboxNews(r.seen, { unread: 2, items: [{ id: 'p3', read: false }] }).fresh, [], 'a post is said once');
+  let seen = new Set(); for (let i = 0; i < 600; i++) seen = lib.inboxNews(seen, { unread: 0, items: [{ id: 'q' + i, read: true }] }).seen;
+  assert.ok(seen.size <= 500 && seen.has('q599'), 'seen stays small and keeps the newest');
+});
+t('inbox: a thread address on the Hive itself; the count text', () => {
+  assert.strictEqual(lib.threadUrl('http://127.0.0.1:5000/login#KEY', 'ab_1'), 'http://127.0.0.1:5000/#comms/ab_1');
+  assert.strictEqual(lib.threadUrl('https://h.example/x', ''), 'https://h.example/');
+  assert.strictEqual(lib.threadUrl('nope', 't'), null);
+  assert.deepStrictEqual([0, 1, 99, 100].map(lib.countText), ['', '1', '99', '99+']);
+});
 t('update notice: only a newer x.y.z from the version file', () => {
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.2.0"}'), '0.2.0');
   assert.strictEqual(lib.newerApp('0.1.0', '{"version":"0.1.10"}'), '0.1.10');

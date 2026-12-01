@@ -155,6 +155,7 @@ exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
 // A second Hive somewhere else (here another port of this computer), for a window with more than one (DESIGN-many-hives.md, step 3).
 // Its key is OTHERKEY. /login signs in with a cookie of its own; its pages show only to that cookie.
 let rport = 0; const rseen = [];
+const rinbox = { unread: 0, items: [] };   // the other Hive's /api/inbox (App layer): the test posts to the person there
 // Its root pinner (SIGNED-FROM-START.md, step 3), as core dist/hive_pin.py answers through /api/pin: 'root' checks the MAC and
 // proves the pin under the token; 'fake' says ok with no proof (a page pretending); 'off' is a Hive with no pinner.
 const PIN = 'P'.repeat(43), PIN_HIVE = 'f'.repeat(32), pinAsked = []; let rpin = 'off';
@@ -250,6 +251,11 @@ const remote = http.createServer((req, res) => {
   if (req.url.startsWith('/api/proof?n=')) return res.end(require('crypto').createHmac('sha256', 'OTHERKEY').update(`proof:${rport}:${req.url.split('n=')[1]}`).digest('hex'));
   // Its logo (step 8b) is a picture only its signed-in pages can fetch, as a Hive's /api/brand/logo is.
   if (req.url === '/logo.png' && /(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.setHeader('content-type', 'image/png'); return res.end(Buffer.from(LOGO, 'base64')); }
+  // Its inbox for the person, as the dash's /api/inbox?limit=5&brief=1 gives it, to its signed-in session only.
+  if (req.url === '/api/inbox?limit=5&brief=1') {
+    if (!/(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.statusCode = 401; return res.end('{"error":"sign in"}'); }
+    res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(rinbox));
+  }
   const page = `<title>Other Hive</title><link rel="icon" href="/logo.png"><h1 id="app">The other Hive</h1><p id="remote">remote</p><button id="pop" onclick="window.open('/', 'signin', 'popup,width=500,height=600')">pop</button>`
     + `<a id="same" href="/" target="_blank">same</a><a id="other" href="http://127.0.0.1:${port}/thread">other</a><a id="far" href="https://example.com/">far</a>`
     // The dash's own link shapes (k3280): a thread link is a #thread/ hash; a post's links and a file's "Open in new tab" are
@@ -274,7 +280,7 @@ const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof que
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -797,6 +803,39 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   console.log('ok rail letter');
   const ids0 = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => w.id));
   const until = async (fn, what) => { const end = Date.now() + WAIT; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(what + ': ' + JSON.stringify(await showing(app))); await new Promise(r => setTimeout(r, 200)); } };
+  // App layer, step 1: notices and counts from every Hive on the rail. The window shows this computer's Hive; a post for the person
+  // lands on the other one: one system notice, whose click shows that thread in that Hive; its tile and the app's badge count it.
+  const inboxLog = () => fs.readFileSync(path.join(userData, 'app.log'), 'utf8');
+  await until(() => inboxLog().includes(`inbox 127.0.0.1:${rport} answers`), 'the other Hive\'s inbox answers');
+  assert.ok(/HiveApp\/1/.test(await rp.evaluate(() => navigator.userAgent)), 'the Hive view says HiveApp/1');
+  await setup.click('#tile-local');
+  await setup.waitForSelector('#tile-local.on');
+  await new Promise(r => setTimeout(r, 2000));   // a poll with nothing new: no notice
+  const notices = () => app.evaluate(() => (globalThis.notices || []).map(n => ({ hive: n.hive, id: n.id, title: n.title, body: n.body })));
+  assert.deepStrictEqual(await notices(), [], 'what was there before gives no notice');
+  rinbox.items.unshift({ id: 'nt1', thread: 'th_9', name: 'Ship it', at: '2026-12-01T09:00:00Z', read: false, text: 'The build is green.' }); rinbox.unread = 1;
+  const got = await until(async () => { const n = await notices(); return n.length ? n : null; }, 'a notice for the post on the other Hive');
+  assert.deepStrictEqual(got, [{ hive: rid, id: 'nt1', title: JSON.parse(hivesJson()).hives.find(h => h.id === rid).name + ': Ship it', body: 'The build is green.' }], 'one notice, named by Hive and thread: ' + JSON.stringify(got));
+  await setup.waitForSelector(`#tile-${rid} .count`, { timeout: WAIT });
+  assert.strictEqual(await setup.locator(`#tile-${rid} .count`).textContent(), '1', 'the tile counts it');
+  assert.ok((await setup.getAttribute(`#tile-${rid}`, 'aria-label')).includes('1 unread'), 'and says so to a screen reader');
+  assert.strictEqual(await setup.locator('#tile-local .count').count(), 0, 'a Hive with nothing unread has no count');
+  assert.strictEqual(await app.evaluate(() => globalThis.badge), 1, 'the app\'s badge counts it');
+  await setup.screenshot({ path: path.join(shots, '11c-rail-count.png') });
+  await app.evaluate(() => globalThis.notices[0].click());
+  await setup.waitForSelector(`#tile-${rid}.on`);
+  await until(async () => (await showing(app))[0] === rorigin + '/#comms/th_9', 'the notice\'s click shows that thread');
+  console.log('ok notice other hive');
+  rinbox.items[0].read = true; rinbox.unread = 0;   // read there
+  await setup.waitForFunction(id => !document.querySelector(`#tile-${id} .count`), rid, { timeout: WAIT });
+  await until(() => app.evaluate(() => globalThis.badge === 0), 'the badge empties once it is read');
+  console.log('ok rail counts');
+  // No double notices: the page is told it is in the app (HiveApp/1, so the dash drops its own and its Web Push), and an older
+  // page that would still ask may not show notices of its own; a post is said once, however often the app asks.
+  assert.strictEqual(await rp.evaluate(() => Notification.requestPermission()), 'denied', 'the other Hive\'s page shows no notices of its own');
+  await new Promise(r => setTimeout(r, 3500));
+  assert.strictEqual((await notices()).length, 1, 'the post was said once');
+  console.log('ok no double push');
   // Step 8c: a labelled Menu button on the rail opens the Hives menu (each Hive, Connect, Manage, the sidebar's fold).
   const viewX = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.at(-1).getBounds().x);
   assert.strictEqual((await setup.locator('#rail-menu').textContent()).trim(), 'Menu', 'the button says Menu');

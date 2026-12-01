@@ -260,7 +260,7 @@ function where(h) {
 function rail(W) {
   const mac = process.platform === 'darwin';
   sendTo(W, 'rail', { show: many(), folded: folded(), list: hives().map((h, i) => ({ id: h.id, name: h.name, ini: ([...String(h.name).trim()][0] || '?').toUpperCase(), local: h === local,
-    where: where(h), current: h === W.chosen, icon: icons[h.id] || null, key: i < 9 ? (mac ? '⌘' : 'Ctrl+') + (i + 1) : '',
+    where: where(h), current: h === W.chosen, icon: icons[h.id] || null, count: countOf(h), key: i < 9 ? (mac ? '⌘' : 'Ctrl+') + (i + 1) : '',
     color: h === local ? '#f5b800' : COLORS[hives().filter(x => x !== local).indexOf(h) % COLORS.length], ink: h === local ? '#1a1a1a' : '#ffffff' })) });
 }
 // Each Hive's icon (step 8b), kept in icons.json beside hives.json as {id: data: address}: the picture its page names as its icon,
@@ -398,7 +398,7 @@ async function open(installed = false) {
   if (!await proves(url)) return showSetup('nostart', "What answers on the Hive's address didn't show that it is the Hive, so the app didn't sign in to it. If the Hive on this computer is an older one, Repair brings it up to date. If not, another program may be using the Hive's port.");
   hiveUrl = url;
   log('opened the Hive');
-  watch();
+  watch(); inboxSoon();
   for (const W of all()) { closeView(W, local.id); if (W.chosen === local) openLocal(W); else rail(W); }
 }
 // The local Hive in this window: its sign-in address, or a page of it a link asked for.
@@ -521,7 +521,7 @@ function create(h, rect, at) {
   bw.on('resize', later); bw.on('move', later);
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) bw.on(ev, () => layout(W));
   bw.on('page-title-updated', e => e.preventDefault());   // the title is the Hive's (display sets it)
-  bw.on('focus', () => { last = W; menu(); devSoon(); });
+  bw.on('focus', () => { last = W; menu(); devSoon(); inboxSoon(); });
   bw.on('close', () => { clearTimeout(W.tick); if (!quitting) saveAll(all().length > 1 ? W : null); });
   bw.on('closed', () => {
     for (const id of [...W.views.keys()]) closeView(W, id);
@@ -553,8 +553,12 @@ function viewFor(W, h) {
   guard(wc, h, W); keys(wc, W); menuFor(wc, h, W);
   // The Hive's page hides its own composer when the app's bar is under it: the app says so in the user agent (HiveBar/1), which the
   // dash's boot turns into html.app-bar (contract with the dash's looks, board 1128143557af). Set before the first load.
+  // Every Hive view says HiveApp/1: the dash then shows no notices of its own and offers no Web Push, since the app gives them (App layer).
+  wc.setUserAgent(lib.appAgent(wc.getUserAgent()));
   if (barMeant(h)) wc.setUserAgent(lib.barAgent(wc.getUserAgent()));
   wc.on('page-favicon-updated', (_e, urls) => takeIcon(h, wc, urls));
+  // A Hive that had no inbox to give (not signed in yet, not open yet) is asked again once its page has loaded.
+  wc.on('did-finish-load', () => { const st = inbox.get(h.id); if (!st || !st.ok) inboxSoon(true); });
   for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, () => { if (W.views.get(h.id) === v && W.chosen === h) barThread(W); });
   wc.on('page-title-updated', (_e, t) => { if (alive(W) && W.chosen === h && !W.aside && W.views.get(h.id) === v) W.bw.setTitle(t || h.name); });
   wc.on('did-fail-load', (_e, code, desc, url, main) => {
@@ -1184,6 +1188,111 @@ function mainMenu(W, x, y) {
   m.popup({ window: W.bw, x: Math.round(x * z), y: Math.round(y * z) });
 }
 
+// App layer, step 1 (goals.md): notices and counts from every Hive on the rail, not just the one in view. Each Hive with an address
+// is asked for its inbox in its own session (so with its own sign-in), every 60 s and when a window comes to the front. The page never
+// calls the app. A new unread post gives one system notice (none while a focused window shows that Hive); its click opens that thread
+// in that Hive. The counts go on the rail's tiles and the dock, taskbar or launcher. State lives only while the app runs.
+const inbox = new Map();   // hive id -> { seen: Set | null, unread, ok: bool | null, at }
+let inboxTimer = null, inboxBusy = false, inboxLast = 0;
+const INBOX_MS = () => Number(process.env.HIVE_APP_INBOX_MS) || 60000;   // the tests shorten it
+const inboxNotices = new Set();   // kept so a click still arrives (as shown, above)
+function inboxBase(h) {
+  if (h === local) return hiveUrl;
+  if (h.kind === 'remote') return h.signin ? null : h.saved.url;
+  return h.at;   // another Hive on this computer: once a window has opened it
+}
+function inboxSoon(force) {
+  if (!inboxTimer) inboxTimer = setInterval(() => inboxTick(), INBOX_MS());
+  if (force || Date.now() - inboxLast > 15000) setImmediate(() => inboxTick());
+}
+let inboxAgain = false;
+async function inboxTick() {
+  if (inboxBusy) { inboxAgain = true; return; }
+  inboxBusy = true; inboxLast = Date.now();
+  try { await Promise.all(hives().map(h => inboxOne(h).catch(e => log('inbox ' + h.id.slice(0, 8) + ': ' + e.message)))); }
+  finally { inboxBusy = false; inboxShow(); if (inboxAgain) { inboxAgain = false; setImmediate(() => inboxTick()); } }
+}
+async function inboxOne(h) {
+  const base = inboxBase(h);
+  const st = inbox.get(h.id) || { seen: null, unread: 0, ok: null, at: 0 };
+  inbox.set(h.id, st);
+  if (!base) { st.unread = 0; return; }
+  let o; try { o = new URL(base).origin; } catch { return; }
+  let got = null, why = '';
+  try {
+    const r = await sessionFor(h).fetch(o + '/api/inbox?limit=5&brief=1', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    const len = Number(r.headers.get('content-length') || 0);
+    if (r.status !== 200) why = 'answered ' + r.status;
+    else if (len > 64000) why = 'answer too long';
+    else { const b = await r.text(); if (b.length <= 64000) { try { got = lib.inboxRead(JSON.parse(b)); } catch { } } if (!got) why = 'answer not an inbox'; }
+  } catch (e) { why = String(e.message || e).slice(0, 120); }
+  if (!hives().includes(h)) return void inbox.delete(h.id);
+  const was = st.ok;
+  st.ok = !!got; st.at = Date.now();
+  // Said in the log only when it changes, so a Hive that is down for a day doesn't fill it.
+  if (was !== st.ok) log('inbox ' + (h === local ? "this computer's Hive" : h.kind === 'other' ? h.user + "'s Hive" : hostOf(h.saved.url)) + (got ? ' answers' : ': ' + why));
+  if (!got) { st.unread = 0; return; }
+  st.unread = got.unread;
+  const { fresh, seen } = lib.inboxNews(st.seen, got);
+  st.seen = seen;
+  const looking = all().some(W => W.chosen === h && !W.aside && W.bw.isFocused() && !W.bw.isMinimized());
+  if (!looking) for (const p of fresh) notice(h, o, p);
+}
+function notice(h, origin, p) {
+  const title = (many() ? h.name + ': ' : '') + (p.name || 'A new post');
+  const url = lib.threadUrl(origin, p.thread);
+  const click = () => openThread(h, url);
+  if (process.env.HIVE_APP_TEST === '1') { (globalThis.notices = globalThis.notices || []).push({ hive: h.id, id: p.id, title, body: p.text, click }); log('notice ' + h.id.slice(0, 8) + ' ' + p.id); return; }
+  const { Notification } = require('electron');
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body: p.text || '' });
+  inboxNotices.add(n);
+  n.on('click', () => { inboxNotices.delete(n); click(); });
+  n.on('close', () => inboxNotices.delete(n));
+  n.on('failed', (_e, err) => { inboxNotices.delete(n); log('notice failed: ' + String(err).slice(0, 200)); });
+  n.show();
+}
+// A notice's click: the thread in that Hive, in a window showing it, else the front window switches to it (or a new one opens).
+function openThread(h, url) {
+  if (!hives().includes(h) || !url) return;
+  const W = all().find(x => x.chosen === h && !x.aside) || front();
+  if (!W) return void create(h, null, url);
+  if (W.chosen !== h || W.aside) { W.chosen = h; W.aside = false; }
+  const v = W.views.get(h.id);
+  if (v) v.webContents.loadURL(url).catch(() => { }); else openHive(W, h, url);
+  W.recent = [h.id, ...W.recent.filter(x => x !== h.id)]; trim(W);
+  display(W); menu(); saveAll();
+  if (W.bw.isMinimized()) W.bw.restore();
+  W.bw.show(); W.bw.focus(); app.focus({ steal: true });
+  setTimeout(() => inboxSoon(true), 3000);   // the post read there comes off the count
+}
+// The counts: each tile's (rail) and the app's in all (the dock or launcher; on Windows a dot over the taskbar button).
+const countOf = h => { const s = inbox.get(h.id); return s && s.ok ? s.unread : 0; };
+let shownTotal = -1;
+function inboxShow() {
+  for (const W of all()) rail(W);
+  const n = hives().reduce((a, h) => a + countOf(h), 0);
+  if (n === shownTotal) return;
+  shownTotal = n;
+  if (process.env.HIVE_APP_TEST === '1') globalThis.badge = n;
+  if (process.platform === 'win32') {
+    for (const W of all()) try { W.bw.setOverlayIcon(n ? overlayDot() : null, n ? lib.countText(n) + ' unread' : ''); } catch { }
+  } else {
+    try { app.setBadgeCount(n); } catch { }   // the Mac dock; on Linux, a launcher that reads Unity's count
+  }
+}
+let dot = null;
+function overlayDot() {
+  if (dot) return dot;
+  const { nativeImage } = require('electron');
+  const z = 16, b = Buffer.alloc(z * z * 4);
+  for (let y = 0; y < z; y++) for (let x = 0; x < z; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5), i = (y * z + x) * 4;
+    if (d <= 7.5) { b[i] = 0x2b; b[i + 1] = 0x2b; b[i + 2] = 0xd9; b[i + 3] = 255; }   // BGRA: a red dot
+  }
+  return (dot = nativeImage.createFromBitmap(b, { width: z, height: z }));
+}
+
 // Every session is set up before anything loads in it (DESIGN-many-hives.md R1). sessionFor(hive) gives that Hive its own
 // rules: the microphone (calls), notifications and the clipboard for its own pages only, and its files saved to Downloads.
 // Any session it didn't set up (one Electron or a page makes on its own) refuses every permission and every download.
@@ -1200,6 +1309,8 @@ function sessionFor(hive) {
   if (setUp.has(s)) return s;
   const ok = (wc, perm, origin) => {
     const at = hive.url(), u = origin || (wc && wc.getURL()) || '';
+    // Once the app gives this Hive's notices (its inbox answers), its page may not show its own: an older dash doesn't know HiveApp/1.
+    if (perm === 'notifications' && (inbox.get(hive.id) || {}).ok) return false;
     return !!at && hive.same(u) && PERMS.includes(perm);
   };
   s.setPermissionRequestHandler((wc, perm, cb, d) => {
@@ -1621,7 +1732,7 @@ else {
     const lastRemote = remotes.find(h => h.id === store.extra.last);
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
-    open(); checkNewer();
+    open(); checkNewer(); inboxSoon(true);
     if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
     app.on('activate', () => { if (!all().length) create(home()); });
   });
