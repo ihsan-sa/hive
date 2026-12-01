@@ -32,7 +32,10 @@ async function pinsCheck(dir) {
     : process.platform === 'darwin' ? [path.join(require('os').homedir(), '.hive/lima-dist/bin/limactl'), ['shell', '--workdir', '/', 'hive', 'sudo', 'cat', file]]
       : ['sudo', ['cat', file]];
   let pins = null;
-  try { pins = JSON.parse(execFileSync(cmd[0], cmd[1], { encoding: 'utf8', timeout: 60000 }).replace(/\0/g, '')); } catch (e) { throw new Error(`install pins app key: root's ${file} unreadable: ${e.message}`); }
+  // The Mac's VM lives in the app's own LIMA_HOME (lib.adminCommand); without it limactl looks in ~/.lima and finds no "hive"
+  // (Intel runner, run 46567851827).
+  const env = { ...process.env, ...(process.platform === 'darwin' ? { LIMA_HOME: path.join(require('os').homedir(), '.hive/lima') } : {}) };
+  try { pins = JSON.parse(execFileSync(cmd[0], cmd[1], { encoding: 'utf8', timeout: 60000, env }).replace(/\0/g, '')); } catch (e) { throw new Error(`install pins app key: root's ${file} unreadable: ${e.message}`); }
   const k = pins.keys && pins.keys[fp];
   if (!/^[0-9a-f]{32}$/.test(hive) || pins.hive !== hive) throw new Error(`install pins app key: the app kept Hive id "${hive}", root's pins say "${pins.hive}"`);
   if (!fp || !k || k.revoked || k.device !== 'app' || require('crypto').createHash('sha256').update(Buffer.from(k.key, 'base64url')).digest('hex').slice(0, 20) !== fp)
