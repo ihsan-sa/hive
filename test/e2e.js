@@ -1041,7 +1041,9 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     await q.waitForFunction(() => /Esc again/.test(document.querySelector('#note').textContent));
     await q.press('#t', 'Escape').catch(() => { });
     await until(async () => q.isClosed(), 'dropped');
-    await until(async () => JSON.stringify(keptNow()?.data) === '[]', 'nothing left');
+    // Where the keychain locks the device key (Windows) the list is locked too: the app unlocks it for the test.
+    const keptList = async () => { const j = keptNow(); return j && (j.enc ? JSON.parse(await app.evaluate(({ safeStorage }, d) => safeStorage.decryptString(Buffer.from(d, 'base64')), j.data)) : j.data); };
+    await until(async () => JSON.stringify(await keptList()) === '[]', 'nothing left');
     rstate = '';
     console.log('ok draft kept offline');
     await until(windows, 'a window');
