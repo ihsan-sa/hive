@@ -526,6 +526,7 @@ function create(h, rect, at) {
   });
   const W = { bw, chosen: h, aside: false, asideState: null, views: new Map(), recent: [], rect: null, tick: null };
   wins.add(W); last = W;
+  shownTotal = -1; shownRail = '';   // its rail and (Windows) its taskbar dot are drawn on the next count
   if (rect && rect.maximized) bw.maximize();
   const later = () => { clearTimeout(W.tick); W.tick = setTimeout(saveAll, 500); };
   bw.on('resize', later); bw.on('move', later);
@@ -1172,7 +1173,8 @@ function hivesItems(f) {
   const item = (h, i) => ({ id: 'hive-' + h.id, label: h.name.replace(/&/g, '&&'), type: 'radio', checked: !!f && h === f.chosen && !f.aside,
     ...(i < 9 ? { accelerator: 'CmdOrCtrl+' + (i + 1), registerAccelerator: mac } : {}), click: act(W => choose(W, h)) });
   return [...hives().map(item), { type: 'separator' },
-    { id: 'hives-post', label: 'New Post…', ...(quickKey ? { accelerator: QUICK_KEY, registerAccelerator: false } : {}), click: () => quickOpen() },
+    { id: 'hives-post', label: 'New Post…', ...(quickKey ? { accelerator: QUICK_KEY, registerAccelerator: false } : {}), click: () => quickOpen(alive(f) ? f : null) },
+    { id: 'hives-post-key', label: `${mac ? 'Cmd' : 'Ctrl'}+Shift+Space Opens a New Post Anywhere`, type: 'checkbox', checked: !store.extra.quickKeyOff, click: m => quickKeySet(m.checked) },
     { id: 'hives-new-window', label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', registerAccelerator: mac, click: () => create((alive(f) ? f : front())?.chosen || local) },
     { type: 'separator' },
     { id: 'hives-connect', label: 'Connect to a Hive…', click: act(W => showAside(W, 'connect')) },
@@ -1238,7 +1240,7 @@ async function inboxOne(h) {
   inbox.set(h.id, st);
   if (!base) { st.unread = 0; st.reach = null; return; }
   let o; try { o = new URL(base).origin; } catch { return; }
-  let got = null, why = '', reach = 'down';
+  let got = null, why = '', reach = 'down', silent = false;
   try {
     const r = await sessionFor(h).fetch(o + '/api/inbox?limit=5&brief=1', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const len = Number(r.headers.get('content-length') || 0);
@@ -1248,22 +1250,26 @@ async function inboxOne(h) {
     else if (len > 64000) why = 'answer too long';
     else { const b = await r.text(); if (b.length <= 64000) { try { got = lib.inboxRead(JSON.parse(b)); } catch { } } if (!got) why = 'answer not an inbox'; }
   } catch (e) {
-    why = String(e.message || e).slice(0, 120);
+    why = String(e.message || e).slice(0, 120); silent = true;
     if (h.kind === 'remote' && h.saved.gate && !(await gateCookie(h))) reach = 'signin';   // the gate sends an unsigned ask away
   }
   if (!hives().includes(h)) return void inbox.delete(h.id);
-  st.reach = reach;
+  st.reach = reach; st.silent = reach === 'down' && silent;
   const was = st.ok;
   st.ok = !!got; st.at = Date.now();
   // Said in the log only when it changes, so a Hive that is down for a day doesn't fill it.
   if (was !== st.ok) log('inbox ' + (h === local ? "this computer's Hive" : h.kind === 'other' ? h.user + "'s Hive" : hostOf(h.saved.url)) + (got ? ' answers' : ': ' + why));
-  if (reach === 'ok') keptFlush(h).catch(e => log('kept post: ' + e.message));
+  if (got) keptFlush(h).catch(e => log('kept post: ' + e.message));
   if (!got) { st.unread = 0; return; }
   st.unread = got.unread;
   const { fresh, seen } = lib.inboxNews(st.seen, got);
   st.seen = seen;
   const looking = all().some(W => W.chosen === h && !W.aside && W.bw.isFocused() && !W.bw.isMinimized());
   if (!looking) for (const p of fresh) notice(h, o, p);
+}
+function noticeKeep(n) {
+  inboxNotices.add(n);
+  for (const o of inboxNotices) { if (inboxNotices.size <= 50) break; inboxNotices.delete(o); }   // a toast that timed out says nothing
 }
 function notice(h, origin, p) {
   const title = (many() ? h.name + ': ' : '') + (p.name || 'A new post');
@@ -1273,7 +1279,7 @@ function notice(h, origin, p) {
   const { Notification } = require('electron');
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body: p.text || '' });
-  inboxNotices.add(n);
+  noticeKeep(n);
   n.on('click', () => { inboxNotices.delete(n); click(); });
   n.on('close', () => inboxNotices.delete(n));
   n.on('failed', (_e, err) => { inboxNotices.delete(n); log('notice failed: ' + String(err).slice(0, 200)); });
@@ -1295,9 +1301,10 @@ function openThread(h, url) {
 }
 // The counts: each tile's (rail) and the app's in all (the dock or launcher; on Windows a dot over the taskbar button).
 const countOf = h => { const s = inbox.get(h.id); return s && s.ok ? s.unread : 0; };
-let shownTotal = -1;
+let shownTotal = -1, shownRail = '';
 function inboxShow() {
-  for (const W of all()) rail(W);
+  const sig = JSON.stringify(hives().map(h => [h.id, countOf(h), health(h)]));
+  if (sig !== shownRail) { shownRail = sig; for (const W of all()) rail(W); }
   const n = hives().reduce((a, h) => a + countOf(h), 0);
   trayShow();
   if (n === shownTotal) return;
@@ -1529,7 +1536,11 @@ function loadKept() {
     const j = JSON.parse(raw);
     if (j.enc) outbox = lib.keptRead(JSON.parse(safeStorage.decryptString(Buffer.from(j.data, 'base64'))));
     else if (!sealed()) outbox = lib.keptRead(j.data);
-    else log('kept posts: an unlocked file was not taken');
+    else {
+      const aside = keptFile().replace(/\.json$/, '.unlocked-' + Date.now() + '.json');
+      try { fs.renameSync(keptFile(), aside); log('kept posts: an unlocked file was not taken; moved to ' + path.basename(aside)); }
+      catch (e) { keptShut = true; log('kept posts: an unlocked file was not taken nor moved: ' + e.message); }
+    }
   } catch (e) { keptShut = true; log('kept posts not read (left as they are): ' + e.message); }   // a keychain not open yet
 }
 // False when the list couldn't be written: then nothing changes.
@@ -1548,12 +1559,15 @@ function keptSave(list) {
 }
 const keptDrop = id => { if (outbox.some(k => k.id === id)) keptSave(outbox.filter(k => k.id !== id)); };
 const away = h => ['down', 'signin'].includes(health(h));
+// Not tried: a Hive whose inbox got no answer at all (a 5xx or a sign-in page there says nothing about /api/post).
+const silent = h => health(h) === 'down' && (h === local && !hiveUrl || !!(inbox.get(h.id) || {}).silent);
 async function sendOrKeep(h, text, thread) {
   if (away(h)) { await inboxAsk(h); inboxShow(); }   // it may be back
   let r = null;
-  if (!away(h)) {
+  if (!silent(h)) {
     r = await signAndPost(h, text, thread);
-    if (r.ok || !r.unsent) return r;
+    if (r.ok) { keptFlush(h).catch(e => log('kept post: ' + e.message)); return r; }
+    if (!r.unsent) return r;
     inboxSoon(true);
   }
   if (keptShut) loadKept();
@@ -1577,8 +1591,11 @@ async function keptFlush(h) {
       if (!outbox.some(x => x.id === k.id)) continue;
       // A thread's post that failed has no composer to come back to, so it comes back as a new post that names its thread.
       const why = r.ok ? '' : (r.unsure ? r.why.replace(' Try again.', '') + ' It may have arrived: look before you send it again.' : String(r.why)).slice(0, 300);
-      const held = r.ok ? null : { ...k, thread: '', text: k.thread ? `(for thread ${k.thread}) ${k.text}`.slice(0, lib.WORDS_MAX) : k.text, held: why };
-      if (!keptSave(held ? outbox.map(x => (x.id === k.id ? held : x)) : outbox.filter(x => x.id !== k.id))) return;
+      const held = r.ok ? null : { ...k, thread: '', text: k.thread ? `(for thread ${k.thread}) ${k.text}` : k.text, held: why };
+      if (!keptSave(held ? outbox.map(x => (x.id === k.id ? held : x)) : outbox.filter(x => x.id !== k.id))) {
+        if (r.ok) outbox = outbox.filter(x => x.id !== k.id);   // sent: never signed and sent again, even if the file still lists it
+        return;
+      }
       if (held) say(`A kept post to ${h.name} wasn't sent`, 'Click to see it. ' + held.held, () => quickOpen());
       else say(`Sent to ${h.name}`, 'The post kept on this computer: ' + lib.plain(k.text).replace(/\s+/g, ' ').slice(0, 100), () => openThread(h, k.thread ? lib.threadUrl(new URL(inboxBase(h)).origin, k.thread) : inboxBase(h)));
     }
@@ -1590,7 +1607,7 @@ function say(title, body, click) {
   const { Notification } = require('electron');
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body });
-  inboxNotices.add(n);
+  noticeKeep(n);
   n.on('click', () => { inboxNotices.delete(n); click(); });
   n.on('close', () => inboxNotices.delete(n));
   n.show();
@@ -1598,7 +1615,7 @@ function say(title, body, click) {
 // App layer, step 3 (goals.md): a system-wide shortcut (and the tray and Hives menus) opens a small composer of its own,
 // composer.html?quick, for a new thread in a Hive picked there. Signed as it is sent, like the bar's.
 const QUICK_KEY = 'CommandOrControl+Shift+Space';
-let quick = null, quickKey = false;
+let quick = null, quickKey = false, quickFrom = '';
 // App layer, step 5 (goals.md): files dropped on a Hive's rail icon are uploaded to that Hive through the dashboard's own
 // upload, and the quick composer opens with them attached, for the words they are posted (and signed) with. The drop is the
 // person's explicit choice (DESIGN-many-hives.md rule 6). An upload that is never posted is deleted by the Hive after a day.
@@ -1626,6 +1643,11 @@ async function uploadFile(h, file) {
 }
 async function dropFiles(h, paths) {
   if (!quickHives().includes(h)) return say(`Files weren't sent to ${h.name}`, 'Open that Hive in the app first, then drop them again.', () => { });
+  if (dropped && dropped.to !== h.id && (dropped.busy || dropped.files.length)) {
+    const o = hiveById(dropped.to);
+    quickOpen();
+    return say(`Files weren't sent to ${h.name}`, `The new post already has files for ${o ? o.name : 'another Hive'}. Send or close it first, then drop these again.`, () => quickOpen());
+  }
   if (!dropped || dropped.to !== h.id) dropped = { to: h.id, files: [], busy: 0, why: '' };
   const d = dropped;
   d.why = ''; d.busy++; quickOpen();
@@ -1644,16 +1666,18 @@ const quickHives = () => hives().filter(h => lib.HIVE_ID.test(hiveOf(h)) && !h.p
 function quickState() {
   const list = quickHives(), f = front();
   if (dropped && !list.some(h => h.id === dropped.to)) dropped = null;
-  const pick = [dropped && hiveById(dropped.to), hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
+  const pick = [dropped && hiveById(dropped.to), hiveById(quickFrom), hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
   const files = dropped && { to: dropped.to, names: dropped.files.map(x => x.name), busy: dropped.busy > 0, why: dropped.why };
   const back = !dropped && outbox.find(k => k.held && !k.thread && list.some(h => h.id === k.to));   // a kept post that wasn't sent comes back here
   return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '', files, back: back ? { id: back.id, to: back.to, text: back.text, why: back.held } : null };
 }
 function quickPush() { if (alive({ bw: quick })) quick.webContents.send('quick', quickState()); }
-function quickOpen() {
+// from: the Hive window the person was in when they pressed the shortcut (or used its Hives menu); a tray click has none.
+function quickOpen(from) {
   if (!started) return;
   if (alive({ bw: quick })) { quickPush(); quick.show(); quick.focus(); }
   else {
+    quickFrom = from && alive(from) && !from.aside && from.chosen ? from.chosen.id : '';
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, width = Math.min(600, area.width), height = 190;
     const bw = quick = new BrowserWindow({
       width, height, x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 4),
@@ -1668,16 +1692,28 @@ function quickOpen() {
     wc.on('will-navigate', own); wc.on('will-redirect', own);
     menuFor(wc, null, null);
     bw.on('page-title-updated', e => e.preventDefault());
-    bw.on('closed', () => { if (quick === bw) { quick = null; dropped = null; } });
+    bw.on('closed', () => { if (quick === bw) { quick = null; dropped = null; quickFrom = ''; } });
     bw.loadFile(composerFile, { query: { quick: '1' } }).then(() => { quickPush(); wc.focus(); }, () => { });
   }
   if (process.platform === 'darwin') app.focus({ steal: true });
 }
 // The system may refuse the shortcut (another app holds it, or a Wayland desktop gives apps none): the menus still open it.
-function quickStart() {
-  try { quickKey = globalShortcut.register(QUICK_KEY, quickOpen); } catch (e) { log('shortcut: ' + e.message); }
+// It is held from every other app, so the person can turn it off (the Hives menu); the New Post items stay.
+function quickKeyOn() {
+  quickKey = false;
+  if (store.extra.quickKeyOff) return;
+  try { quickKey = globalShortcut.register(QUICK_KEY, () => quickOpen(all().find(W => alive(W) && W.bw.isFocused()))); } catch (e) { log('shortcut: ' + e.message); }
   if (!quickKey) log('the shortcut for a new post could not be registered');
-  if (testing()) globalThis.quickPost = { key: QUICK_KEY, open: quickOpen };
+}
+function quickKeySet(on) {
+  store.extra.quickKeyOff = !on; saveHives();
+  try { globalShortcut.unregister(QUICK_KEY); } catch { }
+  quickKeyOn(); trayWas = ''; trayShow(); menu();
+  log('shortcut for a new post ' + (quickKey ? 'on' : 'off'));
+}
+function quickStart() {
+  quickKeyOn();
+  if (testing()) globalThis.quickPost = { key: QUICK_KEY, open: quickOpen, set: quickKeySet };
   menu();
 }
 const quickSender = e => !!(e.senderFrame && isComposer(e.senderFrame.url) && alive({ bw: quick }) && e.sender === quick.webContents);

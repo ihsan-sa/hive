@@ -976,6 +976,14 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     const held = await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered(globalThis.quickPost.key));
     if (process.platform === 'linux') assert.ok(held, 'the shortcut is registered');
     else if (!held) console.log('note: the system refused the shortcut here');
+    if (held) {   // the Hives menu's switch lets the key go back to other apps, and takes it again
+      const isOn = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered(globalThis.quickPost.key));
+      await app.evaluate(() => globalThis.quickPost.set(false));
+      assert.ok(!(await isOn()), 'the shortcut is let go when turned off');
+      await app.evaluate(() => globalThis.quickPost.set(true));
+      assert.ok(await isOn(), 'the shortcut is held again when turned on');
+      console.log('ok shortcut switch');
+    }
     const composer = async open => {
       await open();
       const q = await until(async () => app.windows().find(p => /composer\.html\?quick/.test(p.url()) && !p.isClosed()), 'the composer opens');
