@@ -7,7 +7,9 @@
 import { h, mount } from "../core/dom.js";
 import { jget, post } from "../core/store.js";
 import { ago, plural } from "../core/format.js";
-import { href, threadHref } from "../core/router.js";
+import { href, threadHref, go } from "../core/router.js";
+import { boxOrigin, boxTakes } from "./rootbox.js";
+import { aimReply } from "./composer.js";
 import { button, seg } from "./kit.js";
 import { mdStream } from "./markdown.js";
 
@@ -289,6 +291,13 @@ export function lineDiff(a, b) {
 
 function askForm(w) {
   const th = w.d.thread;
+  // With root's signed box on, the ask is written there, in the file's conversation, so it counts as the person's word; the dash attaches
+  // the file's path under it once it posts (aff3f 1201122454c8: "a path is context, not an instruction"; dash.py focus attach, kind "file").
+  if (boxOrigin() && boxTakes(th)) return h("div", { class: "wr-askf" },
+    h("span", { class: "wr-ask-l" }, "Ask the Hive"),
+    h("div", { class: "wr-ask-row" }, button(w.sending ? "Saving…" : "Ask in your message box", () => askBox(w), { kind: "primary", size: "s", busy: w.sending, cls: "wr-ask-box" })),
+    w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
+    h("p", { class: "meta wr-ask-h" }, "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions."));
   return h("form", { class: "wr-askf", onsubmit: e => { e.preventDefault(); ask(w); } },
     h("label", { class: "wr-ask-l", for: "wr-ask-in" }, "Ask the Hive"),
     h("div", { class: "wr-ask-row" },
@@ -298,6 +307,15 @@ function askForm(w) {
     w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
     h("p", { class: "meta wr-ask-h" }, w.asked ? "Sent. An agent edits this file and its change shows up here. " : "An agent edits this file in place; every change is kept under Versions. ",
       h("a", { href: threadHref(th) }, "Open the conversation")));
+}
+async function askBox(w) {
+  if (w.sending) return;
+  w.sending = true; w.askErr = null; paint(w);
+  try { await save(w); } catch (e) { w.askErr = "Couldn't save: " + e.message; w.sending = false; paint(w); return; }
+  w.sending = false;
+  const f = "~/" + w.path;
+  aimReply(w.d.thread, null, { who: "File editor", where: f, text: f, kind: "file" }, true);
+  go("comms", w.d.thread);
 }
 async function ask(w) {
   const q = w.ask.trim(); if (!q || w.sending) return;

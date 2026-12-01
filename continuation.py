@@ -477,14 +477,15 @@ NEXT_AFTER = re.compile(r"\b(?:after:?|on or after|not before|on)\s*(\d{4}-\d{2}
 DEFER_MAX_D = 14   # a Next dated further out than this is held only this long: superseded() drops it sooner if anyone moves the thread
 def not_before(line, t=None):
     """When a Next line says its step can run, as seconds, if that is later than t (default now); else None. Read the way the keeper reads a rung's
-    after: (goals.AFTER, CHECK_ON): a day means 00:00 UTC, and only the step's own words count, not dates in its check. 45 of 654 hops on 11-14..11-21
+    after: (goals.AFTER, CHECK_ON): a day means 00:00 Toronto (the machine's clock; a time is UTC), and only the step's own words count, not dates in its check. 45 of 654 hops on 11-14..11-21
     launched on a Next that named a later after-date; graded, 5 of 8 delivered (93% for the rest), with 15 more graded not asked and 3 quiet (aceaa, R58).
     "on DATE" counts too: "Next: on 2026-11-24 run ..." launched meta-person 3 times a day on 11-19..22 to find it not due (ac89a)."""
     t = t or now().timestamp()
     step = re.split(r"check:", line, maxsplit=1, flags=re.I)[0]
     m = NEXT_AFTER.search(step) or G.CHECK_ON.search(line)
     if not m: return short_date(step, t) or time_only(step, t)
-    try: when = dt.datetime.fromisoformat(f"{m.group(1)}T{(m.group(2) if m.re is NEXT_AFTER and m.group(2) else '00:00')}+00:00").timestamp()
+    timed = m.re is NEXT_AFTER and m.group(2)   # a day alone is midnight on this machine's clock (Toronto), as goals.section reads a rung's after: (affe1)
+    try: when = dt.datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}+00:00" if timed else f"{m.group(1)}T00:00").timestamp()
     except ValueError: return None
     return min(when, t + DEFER_MAX_D * 86400) if when > t else None
 
@@ -529,7 +530,7 @@ def rung_gate(thread, line, t=None):
                 share = len(a & rung_tokens(r["text"])) / len(a)
                 if share > best: best, gate = share, r["after"]
     if best < RUNG_MATCH or not gate: return None
-    try: when = dt.datetime.fromisoformat(f"{gate}+00:00" if "T" in gate else f"{gate}T00:00+00:00").timestamp()
+    try: when = dt.datetime.fromisoformat(f"{gate}+00:00" if "T" in gate else f"{gate}T00:00").timestamp()   # a day alone: Toronto midnight, as goals reads it
     except ValueError: return None
     return min(when, t + DEFER_MAX_D * 86400) if when > t else None
 
@@ -616,12 +617,12 @@ def short_date(step, t):
     a12a7 "on 11-24", a51fe "after 11-21" and "after 11-27", a5fef "after Nov 28" (ad388, time-invariance.md 2026-11-22 table)."""
     for m in SHORT_DATE.finditer(step):
         try:
-            if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + "T00:00+00:00")
+            if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + "T00:00").astimezone()
             else:
                 mo, d = (int(m.group(2)), int(m.group(3))) if m.group(2) else (MONTHS.get(m.group(4).lower()), int(m.group(5))) if m.group(4) else (MONTHS.get(m.group(7).lower()), int(m.group(6)))
                 if not mo: continue
                 y = dt.datetime.fromtimestamp(t, dt.timezone.utc).year
-                near = [w for w in (dt.datetime(y + k, mo, d, tzinfo=dt.timezone.utc) for k in (-1, 0, 1)) if t - 30 * 86400 < w.timestamp() < t + 60 * 86400]
+                near = [w for w in (dt.datetime(y + k, mo, d).astimezone() for k in (-1, 0, 1)) if t - 30 * 86400 < w.timestamp() < t + 60 * 86400]
                 if not near: continue   # "after 3-5 rungs" is not a March date: a yearless date counts only within 30 days back to 60 ahead
                 when = near[0]
         except ValueError: continue

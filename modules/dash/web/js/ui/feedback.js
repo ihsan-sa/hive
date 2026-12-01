@@ -3,12 +3,15 @@
 // the browser's own capture is one button away (it asks first); where that can't either (a plain http address, most phones, or a No) the person can paste or choose an image, or send the comment alone.
 // In a consumer Hive (one with settings.json) it goes to the makers, through /api/feedback and the report module; nothing lands on the board and no agent starts.
 // In a Hive that is its makers' own, it goes on the board in the thread "feedback", like any message. The overlay says which, and what's in it.
-import { h, tr } from "../core/dom.js";
+// There, with root's box on (rootbox.js boxOrigin), the comment is written in root's box inside the overlay, so it is signed as the person (aff3f,
+// 12011209a82e: the person's sends go through root's box); the page and the screenshot go under it as the dash's line (dash.py focus attach).
+import { h, tr, copyText } from "../core/dom.js";
 import { S, can, post, setupDone } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { button } from "./kit.js";
 import { snapshot } from "./snapshot.js";
 import { uploadFile } from "../core/upload.js";
+import { boxOrigin, rootBox } from "./rootbox.js";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 export const FEEDBACK_KEY = MAC ? "⌃⌥S" : "Ctrl+Alt+S";   // Alt+Shift+S works too, as it always has
@@ -110,6 +113,27 @@ export async function openFeedback() {
       ? "This goes to the makers of Hive: your comment, the picture, the page you're on, this Hive's version and a random install id. The picture holds whatever is on the screen, so box only the part that matters or leave it out. A copy stays on this machine, in reports/sent."
       : "This goes to your own Hive, in the conversation called feedback, where an agent reads it. It isn't sent to the makers of Hive."));
   const dlg = h("dialog", { class: "fb", "aria-label": "Send feedback" }, stage, hint, card, pick);
+
+  // Root's box in place of the comment and Send. The screenshot is uploaded as the box sends; the dash attaches it under the signed message.
+  let boxed = !toMakers() && !!boxOrigin();
+  const page = () => location.hash.slice(1).split(/[/?]/)[0] || "home";
+  const slot = h("div", { class: "fb-box" });
+  const drafted = FB.comment.trim() ? h("div", { class: "fb-draft meta" }, h("span", null, "Drafted for you: copy it into the box and change what you like."),
+    h("blockquote", null, FB.comment.slice(0, 600)), button("Copy", () => copyText(FB.comment).catch(() => {}), { size: "s", kind: "quiet" })) : null;
+  const boxCb = {
+    quote: () => ({ who: "Feedback form", where: page(), text: page(), kind: "feedback", files: pic ? picture().then(f => uploadFile(f)).then(r => [r]) : [] }),
+    sent: () => { FB.comment = ""; if (FB.draftId) { post("/api/feedback-draft-done", { id: FB.draftId }).catch(() => {}); FB.draftId = null; } if (dlg.open) dlg.close(); sentNote(); },
+    refresh: () => { boxed = false; layout(); text.focus({ preventScroll: true }); },   // root's box didn't load and the person chose this page's own
+    dropReply: () => {}, dropQuote: () => {},
+  };
+  function layout() {
+    if (boxed) slot.replaceChildren(...[drafted, rootBox({ thread: "feedback", place: "fb", cb: boxCb })].filter(Boolean)); else slot.replaceChildren();
+    slot.hidden = !boxed; text.hidden = boxed; send.hidden = boxed;
+    card.lastChild.textContent = toMakers() ? card.lastChild.textContent : boxed
+      ? "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive."
+      : "This goes to your own Hive, in the conversation called feedback, where an agent reads it. It isn't sent to the makers of Hive.";
+  }
+  text.before(slot); layout();
 
   function drawBoxes(ctx, list, dx = 0, dy = 0) {
     ctx.strokeStyle = BOX; ctx.lineWidth = Math.max(2, pic.width / 500);

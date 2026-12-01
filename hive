@@ -1319,6 +1319,9 @@ def open_in(t, ps, asks, ext, last_post=None, known=None, seen=None):
     if frm in ("person", "hives"): return f"{frm} spoke last"
     if frm in ext: return None
     plain = CODE.sub(" ", text)
+    # A For you line on the person is not a thread the hive dropped: the ball is theirs, `hive foryou list` holds it until they answer or it is
+    # closed, and an open person ask is left out above for the same reason (R101d, 2026-12-01: applications-session, a732a's pick a or b, was the 0 to 1)
+    if re.search(r"(?<![\w.`])@person\b", plain) and re.search(r"^\s*\**For you:", plain, re.M): return None
     if re.search(r"(?<![\w.`])@(person|hives)\b", plain) and ("?" in plain or re.search(r"^\s*For you:", plain, re.M)):  # a result that only pings them is resting: 22 of 23 such threads on 2026-11-04
         return "asked the person" if "@person" in plain else "asked the hives"
     named = [n for n in dict.fromkeys(NAMED.findall(plain)) if n != frm and (known is None or n in known or n in (last_post or {})) and (last_post or {}).get(n, "") <= str(last.get("at", "")) and last.get("id") not in (seen or {}).get(n, ())]

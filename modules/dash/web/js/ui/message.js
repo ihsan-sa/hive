@@ -15,6 +15,7 @@ import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
 import { replyTo, quoteRef } from "./composer.js";
+import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
 import { wordButton, approvalLine, cardSig, rootApproval } from "./rootword.js";
@@ -662,6 +663,10 @@ function versionBar(p, opts, copyOf = p) {
 }
 function editButton(p, opts, kind = "quiet") {
   if (!opts.canEdit || !can("post") || EDIT.id === p.id) return null;
+  // Root's box on: a new version must be signed too, and the box can't hold an edit (aff3f 12011209a82e). Edit copies the words and opens
+  // the box replying to this message: paste, change, send. The chat shows it as a reply, not as a version behind the arrows.
+  if (boxOrigin()) return button("Edit", () => { copyText(typedText(p).replace(/^@new\s+/, "")).catch(() => {}); replyTo(p); },
+    { size: "s", kind, icon: "edit", cls: "msg-vact msg-edit", title: "Copies your words and opens your signed box replying to this message: paste them, change them and send" });
   return button("Edit", () => { Object.assign(EDIT, { id: p.id, text: typedText(p).replace(/^@new\s+/, ""), err: "", busy: false, focused: false }); opts.redraw && opts.redraw(); }, { size: "s", kind, icon: "edit", cls: "msg-vact msg-edit", title: "Change this message and get a new answer; the old one stays behind the arrows" });
 }
 async function retry(p, root, e) {

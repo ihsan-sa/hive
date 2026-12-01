@@ -6,10 +6,12 @@
 // One live element per document, kept across the app's redraws: views/docs.js returns a bare stand-in (data-own) carrying _real.
 // sideViewer(base, thread): the same viewer in the chat's side panel (ui/preview.js), its notes and replies sent to that conversation
 // and its agent rather than doc-<id> (the person, 112122559e33).
-import { h, mount, selecting, tr } from "../core/dom.js";
-import { S, jget, post } from "../core/store.js";
+import { h, mount, selecting, tr, copyText } from "../core/dom.js";
+import { S, jget, post, subscribe } from "../core/store.js";
 import { ago } from "../core/format.js";
-import { threadHref } from "../core/router.js";
+import { threadHref, go } from "../core/router.js";
+import { boxOrigin, boxTakes } from "./rootbox.js";
+import { aimReply, replyTo } from "./composer.js";
 import { partner, isAgent } from "../core/model.js";
 import { icon } from "./icons.js";
 import { docMetaRefresh } from "./docmeta.js";
@@ -37,6 +39,22 @@ export function viewer(base, ctx) {
 export function poll() { if (quiet(V)) load(V); }
 const quiet = v => v && v.el.isConnected && !v.compose && !v.open && !v.sending && !v.loading && !inCard() && !selecting();
 const inCard = () => { const a = document.activeElement; return !!(a && a.closest && a.closest(".dv-card")); };
+// With root's signed box on, notes are the person's instructions, so their words go in the person's own signed message (aff3f 1201122454c8):
+// Send copies them and opens the box in the conversation, the person pastes and sends, and once a post of theirs there carries this bundle's
+// line ("(id, revision n)"), the notes are marked sent with its id. Until then they stay drafts, so nothing is lost if it never goes.
+const PEND = new Map();   // doc id -> { th, ids, mark }
+subscribe(w => {
+  if (!w || !w.posts || !PEND.size) return;
+  for (const [base, p] of PEND) {
+    const hit = w.posts.find(x => x.from === "person" && x.thread === p.th && String(x.text || "").includes(p.mark));
+    if (!hit) continue;
+    PEND.delete(base);
+    post("/api/docs/notes", { id: base, do: "sent", note_ids: p.ids, post: hit.id }).then(r => {
+      for (const v of [V, SV]) if (v && v.base === base && v.d) { v.d.notes = r.notes; v.banner = null; v.paint(); }
+      docMetaRefresh();
+    }, () => {});
+  }
+});
 export function leave() { if (V) { V.ac.abort(); V = null; } }
 
 /** The live viewer for document `base` in the side panel, its notes going to `thread`. It polls by itself while open. */
@@ -405,6 +423,7 @@ function make(base, side = null) {
     const line = n => `#${n.n} ${n.p == null ? "whole document" : n.box ? `p.${n.p}, box at ${n.rects[0].map(Math.round).join(",")} pt` : `p.${n.p}, on "${clip(n.quote || "", 300)}"`}` + (n.rev !== d.rev ? ` (made on revision ${n.rev})` : "") + ` · ${KINDWORD[n.kind]}: ${n.text}`;
     const text = to() + `Notes on "${d.title}" (${d.id}, revision ${d.rev}), from ${v.side ? "the side panel in this conversation" : "the Documents page"}.\n\n` + ns.map(line).join("\n\n") +
       `\n\nHow to work these: projects/doc-review-view/AGENT.md. Every note, with where it sits: \`python3 ~/modules/dash/docs.py show ${d.id}\`.`;
+    if (boxOrigin() && boxTakes(dest())) return viaBox(text, ns.map(n => n.id), `(${d.id}, revision ${d.rev})`);
     v.sending = true; v.paint();
     // Marked sent before the post goes, so an agent that answers at once never finds them still drafts; put back if the post fails.
     const ids2 = ns.map(n => n.id);
@@ -417,6 +436,14 @@ function make(base, side = null) {
       v.err = "Couldn't send: " + e.message;
     }
     finally { v.sending = false; v.paint(); }
+  }
+  function viaBox(text, ids, mark) {
+    const th = dest();
+    PEND.set(v.base, { th, ids, mark });
+    copyText(text).then(() => { v.banner = "Notes copied. Paste them into your message box and send: they show as sent once your message posts."; v.err = null; v.paint(); },
+      () => { v.err = "Couldn't copy the notes. Select them in the list and copy them by hand."; v.paint(); });
+    aimReply(th, null, null, true);
+    if (!v.side) go("comms", th);
   }
   // Beside a conversation, notes go to it and name the agent there: a plain post wakes only an agent waiting on the person.
   const dest = () => (v.side ? v.side.thread : v.d.thread);
@@ -499,7 +526,8 @@ function make(base, side = null) {
       h("div", { class: "dv-sec-h" }, h("h2", null, "Conversation"), h("a", { href: threadHref(d.thread), class: "dv-link" }, posts.length ? "Open" : "")),
       posts.length ? h("ul", { class: "dv-posts" }, ...posts.map(p => h("li", { "data-key": p.id }, h("b", null, p.from === "person" ? "You" : p.from), h("span", { class: "meta" }, " · " + ago(p.t * 1000 > 1e12 ? p.t * 1000 : Date.parse(p.t))), h("div", null, clip(p.text, 220)))))
         : h("p", { class: "meta" }, "When you send notes, an agent picks them up here, edits the file and files the new revision in the library. It shows up on this page by itself."),
-      posts.length ? h("textarea", { class: "dv-gfield", "data-key": "reply", rows: "2", placeholder: "Reply to the agent", "aria-label": "Reply to the agent",
+      posts.length && boxOrigin() && boxTakes(d.thread) ? h("button", { type: "button", class: "dv-link", "data-key": "reply", onclick: () => { const a = posts.slice().reverse().find(p => isAgent(p.from)); if (a) replyTo(a); else { aimReply(d.thread, null, null, true); go("comms", d.thread); } } }, "Reply in your message box")
+      : posts.length ? h("textarea", { class: "dv-gfield", "data-key": "reply", rows: "2", placeholder: "Reply to the agent", "aria-label": "Reply to the agent",
         onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); const t = e.target.value.trim(); if (t) reply(t, e.target); } } }) : null);
     return h("div", { class: "dv-pn" },
       side ? null : h("div", { class: "dv-head", "data-key": "head" }, h("h1", { class: "dv-title" }, d.title),

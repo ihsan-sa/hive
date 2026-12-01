@@ -58,7 +58,7 @@ ASK_EVERY_H = 24   # one ask a day for a ladder: a round that weighed it and fou
 def now(): return dt.datetime.now(dt.timezone.utc)
 
 def ladder(txt, t=None):
-    """The `## Ladder` section of a goals.md, or None. Rungs are `- [ ] what. check: how to tell`; `[x]` done, `[!]` blocked, `after:YYYY-MM-DD` not before that day (`after:YYYY-MM-DDTHH:MMZ`, not before that UTC minute); `on-post:THREAD` not before the person posts in THREAD after the last brief that handed it (watch_fresh); `` when:`CHECK` `` not before CHECK exits 0 (when_ok)."""
+    """The `## Ladder` section of a goals.md, or None. Rungs are `- [ ] what. check: how to tell`; `[x]` done, `[!]` blocked, `after:YYYY-MM-DD` not before that day on the machine's clock, Toronto (`after:YYYY-MM-DDTHH:MMZ`, not before that UTC minute); `on-post:THREAD` not before the person posts in THREAD after the last brief that handed it (watch_fresh); `` when:`CHECK` `` not before CHECK exits 0 (when_ok)."""
     m = LADDER.search(txt)
     return section(txt, m, m.group(1), t) if m else None
 
@@ -78,6 +78,7 @@ def section(txt, m, heading, t=None):
     body = txt[m.end():]; end = re.search(r"^#{1,2}\s", body, re.M); body = body[:end.start()] if end else body
     th = re.search(r"`([^`]+)`", heading) or THREAD.search(heading) or re.search(r"(?<![\w-])([a-z][a-z0-9]*-[a-z0-9-]+)(?![\w-])", heading)
     rungs = []; today = t.date().isoformat()
+    day = t.astimezone().date().isoformat()   # a date-only after: is a day on this machine's clock (Toronto, the person's), not UTC: after:2026-12-01 opened at 19:00 Toronto on 11-30 and woke career-plan's send-day reading four evenings running to re-date it (a9e49, 11-24..12-01; affe1)
     for state, text in RUNG.findall(body):
         a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
         rungs.append({"state": state, "text": text.strip(), "after": a.group(1) if a else None, "checked": "check:" in text})
@@ -88,9 +89,9 @@ def section(txt, m, heading, t=None):
         if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
                 and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
-        if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (today if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
+        if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
             if not when_ok(c.group(1)): r["watch"] = "when"; r["waiting"] = True
-    due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (today if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
+    due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
     nxt = due[0] if due else None
     # every park line counts, not just the first: a lapsed line above a fresh one left fellows-prep unparked and woke a1f59 three times in 90 min on 11-22 (ad388)
     live = [p for p in PARKED.finditer(body) if today < p.group(1) <= (t.date() + dt.timedelta(days=PARK_MAX_D)).isoformat()]
@@ -635,7 +636,7 @@ Rules for the round:
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set`.
-- A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed.
+- A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed.
 - You landed a fix but its check needs time to show (a later count, a second daily reading): add the fix as its own `- [x]` rung with your post id, and turn the open rung into the reading with an `after:` tag. Left open with "waiting", it wakes a round every hour that can only re-read the same number.
 - When what is left waits on the person or a date, ask whether the goal or its Measure is still right; then either write a step that moves the Measure, with a `check:`, or end with the wait.
 - Park only when the measure is at target, or every way left to move it needs the person (name which): add a line `Parked until YYYY-MM-DD: why` to the section (at most 3 days out, later dates are ignored) and say so. The keeper skips it until then. Waiting on a date or a later reading is no reason to park: write a rung that moves the measure today, or if the measure has stopped saying anything, rewrite it and keep the old one and the reason beside it.
