@@ -229,25 +229,26 @@ function deviceKey() {
 const publicKey = () => { try { return deviceKey().key; } catch (e) { log('device key: ' + e.message); return null; } };
 // The signed post, to the Hive's own address, in its session (so its sign-in cookie goes with it).
 function postSigned(h, url, body, header) {
+  const raw = Buffer.isBuffer(body);   // a file's bytes (step 5), or the signed post
   return new Promise(done => {
     let q, out = '', end = false;
     const fin = r => { if (!end) { end = true; clearTimeout(tm); done(r); } };
-    const tm = setTimeout(() => { try { q.abort(); } catch { } fin({ ok: false, unsure: true, why: "The Hive didn't answer. Try again." }); }, 15000);
+    const tm = setTimeout(() => { try { q.abort(); } catch { } fin({ ok: false, unsure: true, why: "The Hive didn't answer. Try again." }); }, raw ? 300000 : 15000);
     try { q = net.request({ url, method: 'POST', session: sessionFor(h), useSessionCookies: true, redirect: 'error' }); }
     catch (e) { return fin({ ok: false, why: "Couldn't reach the Hive." }); }
-    q.setHeader('content-type', 'application/json');
+    q.setHeader('content-type', raw ? 'application/octet-stream' : 'application/json');
     q.setHeader(header, '1');
     q.on('response', r => {
       r.on('data', d => { if (out.length < 4096) out += d; });
       r.on('end', () => {
         let j = {}; try { j = JSON.parse(out); } catch { }
-        if (r.statusCode >= 200 && r.statusCode < 300) return fin({ ok: true, id: typeof j.id === 'string' ? j.id.slice(0, 40) : '' });
+        if (r.statusCode >= 200 && r.statusCode < 300) return fin({ ok: true, id: typeof j.id === 'string' ? j.id.slice(0, 40) : '', ref: typeof j.ref === 'string' ? j.ref.slice(0, 400) : '' });
         fin({ ok: false, status: r.statusCode, unsent: r.statusCode === 401, unsure: r.statusCode >= 500, said: typeof j.error === 'string', why: 'The Hive said: ' + (typeof j.error === 'string' ? lib.plain(j.error).replace(/\s+/g, ' ') : 'no (' + r.statusCode + ')').slice(0, 160) });   // its words, marked as its
       });
       r.on('error', () => fin({ ok: false, unsure: true, why: "The Hive's answer broke off." }));
     });
     q.on('error', e => fin({ ok: false, unsent: lib.notSent(e && e.message), unsure: !lib.notSent(e && e.message), why: "Couldn't reach the Hive." }));
-    q.end(JSON.stringify(body));
+    q.end(raw ? body : JSON.stringify(body));
   });
 }
 // The rail: one tile per Hive (the one this window shows marked), and + for Connect. Names are sent as text, drawn as text.
@@ -1493,7 +1494,7 @@ function badWords(text) {
   return '';
 }
 // The owner's words, signed with this device's key as it is sent, into one Hive's thread ('' a new one).
-async function signAndPost(h, text, now) {
+async function signAndPost(h, text, now, files) {
   let body;
   let key = null; try { key = deviceKey(); } catch (err) { log('bar key: ' + err.message); }
   if (!key) return { ok: false, later: true, why: devWhy === 'locked' ? 'Your keychain is locked. Unlock it and send again.' : "Couldn't sign it." };
@@ -1504,6 +1505,7 @@ async function signAndPost(h, text, now) {
   for (const d of lib.DIALECTS) {
     try { body = lib.signPost(key, { hive: hiveOf(h), thread: now, words: text.trim(), tag: d.tag }); }
     catch (err) { log('bar sign: ' + err.message); return { ok: false, why: "Couldn't sign it." }; }
+    if (files) body.files = files;   // what was uploaded (step 5); the signature is over the words, as the dash's own composer's is
     const got = await postSigned(h, url, body, d.header);
     if (!r || got.said || got.status !== 403) r = got;   // the other dashboard's bare 403 doesn't hide the first one's reason
     if (got.status !== 403) break;
@@ -1597,12 +1599,55 @@ function say(title, body, click) {
 // composer.html?quick, for a new thread in a Hive picked there. Signed as it is sent, like the bar's.
 const QUICK_KEY = 'CommandOrControl+Shift+Space';
 let quick = null, quickKey = false;
+// App layer, step 5 (goals.md): files dropped on a Hive's rail icon are uploaded to that Hive through the dashboard's own
+// upload, and the quick composer opens with them attached, for the words they are posted (and signed) with. The drop is the
+// person's explicit choice (DESIGN-many-hives.md rule 6). An upload that is never posted is deleted by the Hive after a day.
+let dropped = null;   // { to: the Hive's id, files: [{name, ref}], busy, why }
+const DROP_FILES = 10, DROP_BYTES = 32 * 2 ** 20;   // a larger file goes through the Hive's page, which sends it in pieces
+async function uploadFile(h, file) {
+  const name = path.basename(file), no = why => ({ ok: false, name, why: `${name}: ${why}` });
+  let bytes;
+  try {
+    const st = await fs.promises.stat(file);
+    if (!st.isFile()) return no('only files can be dropped, not folders.');
+    if (!st.size) return no('the file is empty.');
+    if (st.size > DROP_BYTES) return no("over 32 MB. Add it from the Hive's own page.");
+    bytes = await fs.promises.readFile(file);
+  } catch { return no("couldn't be read."); }
+  let url; try { url = new URL(h === local ? hiveUrl : h.saved.url).origin + '/api/upload?name=' + encodeURIComponent(name.toWellFormed()); } catch { return no("couldn't reach the Hive."); }
+  let r;
+  for (const d of lib.DIALECTS) {
+    const got = await postSigned(h, url, bytes, d.header);
+    if (!r || got.said || got.status !== 403) r = got;
+    if (got.status !== 403) break;
+  }
+  if (r.status === 401) inboxSoon(true);
+  return r.ok && r.ref ? { ok: true, name, ref: r.ref } : no(r.ok ? "the Hive didn't take it." : r.why);
+}
+async function dropFiles(h, paths) {
+  if (!quickHives().includes(h)) return say(`Files weren't sent to ${h.name}`, 'Open that Hive in the app first, then drop them again.', () => { });
+  if (!dropped || dropped.to !== h.id) dropped = { to: h.id, files: [], busy: 0, why: '' };
+  const d = dropped;
+  d.why = ''; d.busy++; quickOpen();
+  for (const file of paths) {
+    if (dropped !== d) return;
+    if (d.files.length >= DROP_FILES) { d.why = `Only ${DROP_FILES} files go with one post.`; break; }
+    const r = await uploadFile(h, file);
+    log('drop ' + (r.ok ? 'uploaded a file' : 'failed'));
+    if (r.ok) d.files.push({ name: r.name, ref: r.ref }); else d.why = r.why;
+    if (dropped === d) quickPush();
+  }
+  d.busy--;
+  if (dropped === d) quickPush();
+}
 const quickHives = () => hives().filter(h => lib.HIVE_ID.test(hiveOf(h)) && !h.pending);   // one that is away too: its post is kept
 function quickState() {
   const list = quickHives(), f = front();
-  const pick = [hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
-  const back = outbox.find(k => k.held && !k.thread && list.some(h => h.id === k.to));   // a kept post that wasn't sent comes back here
-  return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '', back: back ? { id: back.id, to: back.to, text: back.text, why: back.held } : null };
+  if (dropped && !list.some(h => h.id === dropped.to)) dropped = null;
+  const pick = [dropped && hiveById(dropped.to), hiveById(store.extra.quickHive), f && f.chosen].find(h => h && list.includes(h)) || list[0];
+  const files = dropped && { to: dropped.to, names: dropped.files.map(x => x.name), busy: dropped.busy > 0, why: dropped.why };
+  const back = !dropped && outbox.find(k => k.held && !k.thread && list.some(h => h.id === k.to));   // a kept post that wasn't sent comes back here
+  return { hives: list.map(h => ({ id: h.id, name: h.name })), pick: pick ? pick.id : '', files, back: back ? { id: back.id, to: back.to, text: back.text, why: back.held } : null };
 }
 function quickPush() { if (alive({ bw: quick })) quick.webContents.send('quick', quickState()); }
 function quickOpen() {
@@ -1623,7 +1668,7 @@ function quickOpen() {
     wc.on('will-navigate', own); wc.on('will-redirect', own);
     menuFor(wc, null, null);
     bw.on('page-title-updated', e => e.preventDefault());
-    bw.on('closed', () => { if (quick === bw) quick = null; });
+    bw.on('closed', () => { if (quick === bw) { quick = null; dropped = null; } });
     bw.loadFile(composerFile, { query: { quick: '1' } }).then(() => { quickPush(); wc.focus(); }, () => { });
   }
   if (process.platform === 'darwin') app.focus({ steal: true });
@@ -1642,8 +1687,13 @@ ipcMain.handle('quick-send', async (e, text, id, back) => {
   if (bad) return { ok: false, why: bad };
   const h = quickHives().find(x => x.id === String(id));
   if (!h) { quickPush(); return { ok: false, why: "That Hive isn't there to post to. Check the one picked and send again." }; }
-  const r = await sendOrKeep(h, text, '');
+  const d = dropped;
+  if (d && d.busy) return { ok: false, why: 'Still uploading the files.' };
+  if (d && d.to !== h.id) return { ok: false, why: 'The files were dropped on another Hive.' };
+  // A post with files is sent now or not at all: it isn't kept, since the Hive drops an upload after a day.
+  const r = d && d.files.length ? await signAndPost(h, text, '', d.files.map(x => x.ref)) : await sendOrKeep(h, text, '');
   if (r.ok || r.kept) {
+    if (dropped === d) dropped = null;
     if (back) keptDrop(String(back));
     if (store.extra.quickHive !== h.id) { store.extra.quickHive = h.id; saveHives(); }
   }
@@ -1686,6 +1736,10 @@ const hiveById = id => hives().find(h => h.id === String(id));
 ipcMain.on('connect', (e, text) => { const W = fromSetup(e); if (W) connect(W, text); });
 ipcMain.on('open-hive', (e, id) => { const W = fromSetup(e), h = W && hiveById(id); if (h) choose(W, h); });
 ipcMain.on('rail-pick', (e, id) => { const W = fromSetup(e), h = W && hiveById(id); if (h) choose(W, h); });
+ipcMain.on('rail-drop', (e, id, paths) => {
+  const W = fromSetup(e), h = W && hiveById(id);
+  if (h && Array.isArray(paths)) dropFiles(h, paths.filter(p => typeof p === 'string' && path.isAbsolute(p)).slice(0, DROP_FILES + 1)).catch(err => log('drop: ' + err.message));
+});
 ipcMain.on('tile-menu', (e, id) => { const W = fromSetup(e); if (W) tileMenu(W, String(id)); });
 ipcMain.on('main-menu', (e, x, y) => { const W = fromSetup(e); if (W) mainMenu(W, Math.max(0, Number(x) || 0), Math.max(0, Number(y) || 0)); });
 ipcMain.on('rail-fold', (e, on) => { if (fromSetup(e)) fold(!!on); });

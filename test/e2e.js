@@ -245,6 +245,7 @@ function simDevice() {
 // A one-page PDF with nothing on it, for the PDF viewer.
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
 const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const uploads = [];   // the files the other Hive was sent
 let rstate = '';   // the other Hive: '' fine, 'down' (answers nothing), 'signin' (turns the session away), 'refuse' (takes no post)
 const remote = http.createServer((req, res) => {
   if (rstate === 'down') return req.socket.destroy();
@@ -252,6 +253,17 @@ const remote = http.createServer((req, res) => {
   if (rstate === 'refuse' && req.method === 'POST') { res.statusCode = 403; return res.end('{"error":"not that one"}'); }
   if (req.method === 'POST' && req.url === '/api/post') return remotePosts(req, res);
   if (req.method === 'POST' && req.url === '/api/pin') return remotePin(req, res);
+  if (req.method === 'POST' && req.url.startsWith('/api/upload?name=')) {   // the dash's upload: its header and the session, then {ref}
+    const parts = []; req.on('data', d => parts.push(d));
+    return req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.headers['x-hive-dash'] !== '1') { res.statusCode = 403; return res.end('{}'); }
+      if (!/(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.statusCode = 401; return res.end('{"error":"sign in"}'); }
+      const name = new URL(req.url, 'http://x').searchParams.get('name'), ref = String(uploads.length + 1).padStart(16, '0') + '/' + name.replace(/[^A-Za-z0-9_.-]+/g, '_');
+      uploads.push({ name, ref, bytes: Buffer.concat(parts) });
+      res.end(JSON.stringify({ ref, name }));
+    });
+  }
   if (req.url.startsWith('/api/proof?n=')) return res.end(require('crypto').createHmac('sha256', 'OTHERKEY').update(`proof:${rport}:${req.url.split('n=')[1]}`).digest('hex'));
   // Its logo (step 8b) is a picture only its signed-in pages can fetch, as a Hive's /api/brand/logo is.
   if (req.url === '/logo.png' && /(^|;\s*)hive=remote/.test(req.headers.cookie || '')) { res.setHeader('content-type', 'image/png'); return res.end(Buffer.from(LOGO, 'base64')); }
@@ -1002,6 +1014,45 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     rstate = 'signin'; await rail(rid, 'signin');
     rstate = ''; await rail(rid, 'ok');
     console.log('ok rail health');
+    // Step 5: files dropped on a Hive's rail icon are uploaded to that Hive and go out with the signed post. The drop is a real
+    // one (the browser's own drag input), so the app reads the paths as it does for a person's.
+    {
+      const nav = app.windows().find(p => /setup\.html/.test(p.url()) && !p.isClosed());
+      const dir = fs.mkdtempSync(path.join(home, 'drop-')), one = path.join(dir, 'note one.txt'), two = path.join(dir, 'two.bin');
+      fs.writeFileSync(one, 'first file'); fs.writeFileSync(two, Buffer.from([0, 1, 2, 255]));
+      const cdp = await nav.context().newCDPSession(nav);
+      const drop = async (id, files) => {
+        const b = await nav.locator('#tile-' + id).boundingBox(), at = { x: b.x + b.width / 2, y: b.y + b.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
+        for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...at });
+      };
+      const had = posts.length;
+      const q = await composer(() => drop(rid, [one, two]));
+      await q.waitForFunction(() => document.querySelector('#files').textContent === 'Attached: note one.txt, two.bin');
+      assert.deepStrictEqual(uploads.map(u => [u.name, [...u.bytes]]), [['note one.txt', [...Buffer.from('first file')]], ['two.bin', [0, 1, 2, 255]]], 'uploaded whole');
+      assert.strictEqual(await q.inputValue('#pick'), rid, 'to the Hive dropped on');
+      assert.ok(await q.locator('#pick').isDisabled(), 'and no other');
+      assert.strictEqual(posts.length, had, 'nothing posted by the drop itself');
+      await q.fill('#t', 'Read these.');
+      await q.screenshot({ path: path.join(shots, '11g-drop-on-rail.png') });
+      await q.press('#t', 'Enter');
+      await until(async () => posts.length > had, 'the post arrives');
+      const p = posts.at(-1);
+      assert.ok(p.at === 'remote' && p.r.ok, 'signed: ' + JSON.stringify(p.r));
+      assert.deepStrictEqual(JSON.parse(p.raw).files, uploads.map(u => u.ref), 'with the files');
+      await until(async () => q.isClosed(), 'the composer closes');
+      const again = await composer(() => app.evaluate(() => globalThis.quickPost.open()));
+      assert.strictEqual(await again.locator('#files').textContent(), '', 'the next post has no files');
+      assert.ok(await again.locator('#pick').isEnabled());
+      await again.press('#t', 'Escape').catch(() => { });
+      await until(async () => again.isClosed(), 'closed');
+      const bad = await composer(() => drop(rid, [dir]));
+      await bad.waitForFunction(() => /not folders/.test(document.querySelector('#note').textContent));
+      assert.strictEqual(uploads.length, 2, 'a folder is not sent');
+      await bad.press('#t', 'Escape').catch(() => { });
+      await until(async () => bad.isClosed(), 'closed');
+      await cdp.detach();
+      console.log('ok drop on rail');
+    }
     const keptFile = path.join(userData, 'kept-posts.json'), keptNow = () => { try { return JSON.parse(fs.readFileSync(keptFile, 'utf8')); } catch { return null; } };
     const typeAway = async text => {
       const q = await composer(() => app.evaluate(() => globalThis.quickPost.open()));

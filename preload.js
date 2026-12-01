@@ -1,5 +1,5 @@
 // Only the setup screen gets this bridge: the web app's pages get nothing, and main.js checks the sender again before acting.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   install: accept => ipcRenderer.send('install', !!accept),
   retry: () => ipcRenderer.send('retry'),
@@ -45,3 +45,22 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   railFold: on => ipcRenderer.send('rail-fold', !!on),
   on: (name, fn) => ipcRenderer.on(name, (_e, ...a) => fn(...a)),
 });
+// App layer, step 5: files dropped on a Hive's rail icon go to that Hive. The paths are read here, from a real drop only
+// (a File a page script made has none), so the page never handles them; main.js checks the sender and the Hive.
+if (location.protocol === 'file:') {
+  const tile = e => (e.target instanceof Element ? e.target.closest('nav#rail .tile') : null);
+  const files = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files'));
+  const mark = t => { for (const m of document.querySelectorAll('nav#rail .tile.drop')) if (m !== t) m.classList.remove('drop'); if (t) t.classList.add('drop'); };
+  const over = e => { if (!files(e)) return; e.preventDefault(); const t = tile(e); e.dataTransfer.dropEffect = t ? 'copy' : 'none'; mark(t); };
+  addEventListener('dragenter', over, true);
+  addEventListener('dragover', over, true);
+  addEventListener('dragleave', e => { if (!e.relatedTarget) mark(null); }, true);
+  addEventListener('drop', e => {
+    if (!files(e)) return;
+    e.preventDefault(); mark(null);
+    const t = tile(e);
+    if (!t || !e.isTrusted) return;
+    const paths = Array.from(e.dataTransfer.files, f => webUtils.getPathForFile(f)).filter(Boolean);
+    if (paths.length) ipcRenderer.send('rail-drop', t.id.replace(/^tile-/, ''), paths);
+  }, true);
+}

@@ -28,9 +28,10 @@
   body.quick #head { align-items: center; flex-wrap: wrap; row-gap: 4px; white-space: normal; overflow: visible; }
   body.quick #pick { display: inline-block; } body.quick #to { margin-right: auto; }
   body.quick #note { order: 3; margin: 0; flex-basis: 100%; min-height: 1.4em; }
+  #files { display: none; } body.quick #files.on { display: block; order: 2; flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 </style></head>
 <body>
-<div id="head"><select id="pick" aria-label="Hive to post to"></select><span id="to">To a new thread</span><span id="signed">Signed by this app</span><span id="note" role="status"></span></div>
+<div id="head"><select id="pick" aria-label="Hive to post to"></select><span id="to">To a new thread</span><span id="signed">Signed by this app</span><span id="files"></span><span id="note" role="status"></span></div>
 <div id="card" role="region" aria-live="polite"><span id="cardText"></span><button id="yes" type="button"></button><button id="no" class="quiet" type="button"></button></div>
 <form id="f"><textarea id="t" rows="1" aria-label="Message to your Hive" placeholder="Message your Hive"></textarea><button id="go" type="submit">Send</button></form>
 <script>
@@ -54,7 +55,7 @@
   });
   // The quick composer: opened by the system-wide shortcut, it posts a new thread to the Hive picked here, then closes.
   const quick = new URLSearchParams(location.search).has('quick');
-  let leaving = false, back = '';   // back: the kept post shown here again
+  let leaving = false, back = '', uploading = false;   // back: the kept post shown here again
   if (quick) {
     document.body.className = 'quick'; $('to').textContent = 'New thread'; $('t').placeholder = 'Message the Hive';
     const none = on => { $('t').disabled = $('go').disabled = on; if (on) note('Open a Hive in the app first.', 'err'); };
@@ -63,6 +64,15 @@
       $('pick').replaceChildren(...list.map(h => new Option(String(h.name), String(h.id))));
       $('pick').value = list.some(h => h.id === was) && $('t').value ? was : String(s.pick || '');
       if (!list.length) none(true); else if ($('t').disabled) { none(false); note(''); }
+      // Files dropped on a Hive's icon (step 5): shown by name, and the post goes to that Hive.
+      const f = s.files && typeof s.files === 'object' ? s.files : null, names = f && Array.isArray(f.names) ? f.names.map(String) : [];
+      uploading = !!(f && f.busy);
+      if (f) $('pick').value = String(f.to);
+      $('pick').disabled = !!f;
+      $('files').textContent = f ? (uploading ? 'Attaching\u2026 ' : '') + (names.length ? 'Attached: ' + names.join(', ') : '') : '';
+      $('files').title = names.join('\n'); $('files').className = $('files').textContent ? 'on' : '';
+      $('t').placeholder = names.length ? 'Say what to do with ' + (names.length > 1 ? 'these files' : 'this file') : 'Message the Hive';
+      if (f && f.why) note(String(f.why), 'err'); else if (f && !uploading && $('note').textContent === 'Still uploading the files.') note('');
       if (s.back && !$('t').value) { back = String(s.back.id); $('t').value = String(s.back.text); $('pick').value = String(s.back.to); note('Not sent: ' + String(s.back.why), 'err'); }
       if (!$('t').disabled) $('t').focus();
     });
@@ -79,6 +89,7 @@
     if (busy || !text.trim() || !window.bar || $('go').disabled) return;
     if (check === 'thread') { check = ''; $('to').className = ''; note('The thread changed: ' + label(thread).toLowerCase() + ' now. Send again to post there.', 'err'); return; }
     if (hidden() && check !== 'long') { check = 'long'; note('It is ' + lines() + ' lines, more than the box shows. Read it all, then Send again.', 'err'); return; }
+    if (uploading) { note('Still uploading the files.'); return; }
     check = ''; busy = true; $('go').disabled = true; note('Sending…');
     let r; try { r = await (quick ? window.bar.quickSend(text, $('pick').value, back) : window.bar.send(text, thread)); } catch { r = { ok: false, why: "Couldn't send it." }; }
     busy = false; $('go').disabled = false;

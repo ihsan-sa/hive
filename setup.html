@@ -27,6 +27,7 @@
   nav#rail .badge svg { width: 12px; height: 12px; stroke: var(--fg); fill: none; stroke-width: 2; }
   nav#rail .down .hex { filter: grayscale(1); }
   /* Whether the Hive can be reached (App layer, step 4): a green dot, ! for sign in, x for can't reach. */
+  nav#rail .tile.drop .hex { opacity: 1; transform: scale(1.16); } nav#rail .tile.drop { outline: 2px dashed var(--focus); outline-offset: -1px; border-radius: 10px; }
   nav#rail .health { position: absolute; left: 6px; bottom: 3px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--rail); font: 700 11px/14px system-ui, sans-serif; text-align: center; pointer-events: none; }
   nav#rail .health.ok { background: var(--ok); }
   nav#rail .health.signin, nav#rail .health.down { left: 4px; bottom: 2px; width: 14px; height: 14px; }
