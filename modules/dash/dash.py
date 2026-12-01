@@ -7179,9 +7179,22 @@ def login_ok(path):
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError): return False
 
 
+def login_rejected(path, told):
+    """Has the starter seen Claude reject this login, with the same credentials file still in place? `claude auth status` reads only
+    local files (it answers with the network down), so an old .credentials.json reads as signed in though every agent is refused:
+    an outside Hive installed on an account with a stale login never had a working agent and its walkthrough called it signed in (Nov 2026).
+    The starter's auth_told (auth_watch) holds the creds file's mtime when it saw the rejection; a new sign-in changes it."""
+    a = told.get(str(Path(path).expanduser()))
+    if not isinstance(a, dict): return False
+    try: now = (Path(path).expanduser() / ".credentials.json").stat().st_mtime
+    except OSError: now = None
+    return now == a.get("creds")
+
+
 def setup_state():
     """What the first-run page and the header need: are the logins signed in, is there anything on the board, is the starter up."""
-    ls = [{"name": l["name"], "signed_in": login_ok(l["path"])} for l in logins()]
+    told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
+    ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told)} for l in logins()]
     return {"logins": ls, "signed_in": any(l["signed_in"] for l in ls), "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "has_posts": BOARD.exists() and BOARD.stat().st_size > 0, "starter": starter_up(),
             "claude": bool(shutil.which("claude")), "other": other_account(),
@@ -8369,7 +8382,8 @@ def sync_accounts():
 def accounts_view():
     shown = {n for n, _ in codex_homes()} | {k["name"] for k in key_list()}
     by_hand = [{"name": n, "paused": bool(v.get("paused"))} for n, v in config_providers().items() if n not in shown and hand_made(n, v)]
-    return {"claude": [{"name": l["name"], "signed_in": login_ok(l["path"])} for l in logins()], "codex": CODEX.view(), "keys": key_list(),
+    told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}   # as setup_state: a login Claude rejected isn't signed in (login_rejected)
+    return {"claude": [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told)} for l in logins()], "codex": CODEX.view(), "keys": key_list(),
             "kinds": [{"kind": k, "label": v["label"], "own_url": bool(v.get("own_url"))} for k, v in ACCOUNT_KINDS.items()],
             "by_hand": by_hand, "root": ROOT.get(), "settings_file": SETTINGS.is_file()}
 

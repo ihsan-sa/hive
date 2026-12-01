@@ -263,7 +263,22 @@ Agents run in a sandbox around the Hive's folder, so **they can't see your files
 - **In:** Attach or paste, or drag onto an open conversation, up to 100 MB per file. For more, give it a link, a Git repo or a folder it can reach.
 - **Out:** ask the agent to attach the result. It appears in the message, and a click opens it in a preview beside the conversation: documents, PDFs, pictures, audio and video (a voice memo or audio file plays right in the message, with a waveform you can click to jump around), code, tables (CSV and spreadsheets), JSON, notebooks, LaTeX files (shown as a formatted document with equations, plus any figures attached to the same message), Word files with their pictures, PowerPoint files, and web pages (shown in a locked-down frame, never run as the dashboard). Each file shows as a card with an **Open** button. Click the file name at the top of the preview to switch to another file from the conversation, **Expand** to fill the window, and the link button to copy a link to the file. Drag the panel's edge to resize it, and press Esc or × to close it. **Download** saves the file, and on a phone the preview opens as a sheet. When a message names a project file (for example `projects/hive-gtm/plan.md`, or just `plan.md` if that conversation has already given its folder or attached it), clicking it opens that file in the same panel and keeps it live: when an agent edits the file the newest version appears on its own, with a note of when it last changed. On a document, **Save as** offers PDF (through the browser's print dialog), Word and Markdown. To comment on any file preview, press **Comment** under it, then click a spot or drag a box, type the note and press Enter; it stays in comment mode for the next one until you press Esc (on a document you can also select words). **Send** posts the notes together to the conversation's agent. Images, PDFs, audio and video support this too. Audio and video pause and include the playback time. For a PDF, include the page number in your note: the browser’s PDF viewer does not expose it. Use the Comment button if Ctrl+Shift+X is captured by an embedded viewer. On a web page, the round arrow beside "changed … ago" starts the page again, and **Open in new tab** opens it on a page of its own where comments still go to this conversation.
 - **The Files button** at the top of a conversation lists every file in it (Outputs, what agents made, then Sources, what you sent), and below that the project folders to browse. Any of them opens in the same preview, and **All files** in the preview takes you back to the list.
-- **Looking around yourself:** on Windows, open `\\wsl$\Hive` in Explorer. On Linux, `sudo -iu hive` and then `~/projects`, or `~/hive/projects` in your own account.
+- **A copy of a whole project:** **Settings › Projects**, pick it and press **Export**. A zip with its git history lands in your device's Downloads. This works on every system.
+
+### A terminal in your Hive, and your files
+
+| Your computer | Terminal in the Hive | Where its projects are |
+|---|---|---|
+| **Windows** | `hive shell` in PowerShell or Command Prompt | `\\wsl.localhost\Hive\home\hive\projects` in Explorer. Copy files out as from any folder. |
+| **Mac** | `hive shell` in Terminal | `~/projects` inside the Hive's own Linux machine. Finder can't see it, so take files out in the app (**Download** or **Export**). |
+| **Linux** | `sudo -iu hive` | `~hive/projects`. In the terminal above it is `~/projects`. |
+| **Linux, own account** | none needed | `~/hive/projects` |
+
+Type `exit` to leave the Hive's terminal. A Hive installed under another name has its own user, so put that name where these say `hive`, as in `sudo -iu hive-work` or `hive shell hive-work`.
+
+On Linux, to export a project from a terminal, run `sudo -iu hive hive export NAME`. It prints the zip's full path; `sudo install -o "$USER" -m 600 THAT-PATH ~/` puts a copy in your home that belongs to you.
+
+**There is no default password.** The installer sets none for the Hive's user or its Linux system. On Linux, `sudo` asks for your own password. On Windows and a Mac, `hive shell` asks for none, so whoever can use your account on the computer can open the Hive too.
 
 ## Passwords and accounts
 

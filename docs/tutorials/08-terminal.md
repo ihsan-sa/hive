@@ -5,7 +5,9 @@ You never have to, but it's there if you prefer it.
 ## Get to the Hive's account
 
 - **Linux:** `sudo -iu hive`. Installed in your own account, you're already there: `hive` works from your own shell.
-- **Windows:** in PowerShell, `hive` commands already go to the right place, and `wsl -d Hive -u hive --cd ~` opens a shell inside. For messages with spaces or quotes, use that shell.
+- **Windows and Mac:** in PowerShell or Terminal, `hive` commands already go to the right place, and `hive shell` opens a terminal inside. For messages with spaces or quotes, use that terminal.
+
+Where your files are, how to copy them out and which passwords exist: [the guide](../guide.md#a-terminal-in-your-hive-and-your-files).
 
 ## Talk to it in Claude Code
 
