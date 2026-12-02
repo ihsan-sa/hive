@@ -47,7 +47,7 @@ import { firstJobs, closeLine } from "../ui/firstjobs.js";
 import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
 import { pendingCards, openApprovals } from "../ui/approvals.js";   // Approvals here (120114136f34)
-import { runMeta, runBits } from "../ui/runmeta.js";
+import { runMeta } from "../ui/runmeta.js";
 import { currentPlan, planAt } from "../rich/plan_parse.js";
 import { stageWords } from "../rich/plan.js";
 import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
@@ -470,7 +470,7 @@ function rows(items) {
     if (dn) { out.push(notesRow(p, dn)); L.prev = null; continue; }
     if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) { out.push(lineRow(p, sh)); L.prev = null; continue; }
     L.names.add(p.from); for (const m of p.men) L.names.add(m);
-    if (!L.opts.showThread && L.helpers) { const hs = helperFolds(p.th, p.t, L.helpers, L.opts); if (hs.length) { out.push(...hs); L.prev = null; } }   // helper conversations fold where they began (R7)
+    if (!L.opts.showThread && L.helpers) { const hs = helperFolds(p.th, p.t, L.helpers, L.opts); if (hs.length) { out.push(...hs); L.prev = null; } }   // side conversations fold where they began (R7)
     if (!L.opts.showThread && L.helperRes) { const rs = helperResults(p.th, p.t, L.helperRes); if (rs.length) { out.push(...rs); L.prev = null; } }   // HA-28w: a helper's result at its own time
     if (p.id === L.newId) { out.push(h("p", { class: "msg-new", role: "separator", "aria-label": "New messages", "data-key": "new:" + p.id }, "New")); L.prev = null; }
     const q = L.prev, cont = !!q && q.from === p.from && q.th === p.th && !p.reply_to && p.t - q.t < GROUP && sameTo(q, p) && sameSource(q, p);
@@ -931,7 +931,7 @@ function threadRows(c, ctx) {
     const s = stand(d.name), par = flat && threadParent(d.name), sLine = standLine(s);
     const say = inConversation(d.name, () => railSay(mdPlain(inkSaid(lp) ?? chatText(lp)))), fd = inConversation(d.name, () => fadeTag(d.name));
     const tag = standWord(s, sLine);
-    const from = par ? [h("span", { class: "tm-from", title: "A helper conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
+    const from = par ? [h("span", { class: "tm-from", title: "A side conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
     return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: railAge(d),
       lead: [tierLead(d.name), standMark(s)],
       text: [from, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
@@ -950,7 +950,7 @@ function threadRows(c, ctx) {
   const kidRows = (d, sec) => {
     const kids = kidsOf.get(d.name) || []; if (!kids.length) return [];
     const open = KIDS.has(d.name) || kids.some(k => k.name === c.thread), { parts } = kidCount(kids.map(k => k.name));   // counted as their rows say it
-    return [{ key: d.name + "~kids", sec, href: null, depth: 1, whole: true, expanded: open, title: plural(kids.length, "helper conversation"), meta: parts.length > 1 ? h("span", { title: parts.join(" · ") }, parts[0]) : parts[0] || null,   // first part only, the rest in the tooltip
+    return [{ key: d.name + "~kids", sec, href: null, depth: 1, whole: true, expanded: open, title: plural(kids.length, "side conversation"), meta: parts.length > 1 ? h("span", { title: parts.join(" · ") }, parts[0]) : parts[0] || null,   // first part only, the rest in the tooltip
       lead: h("span", { class: "cm-stand-ch", "data-open": open ? "" : null }, icon("chevron-down")),
       onClick: e => holdScroll(e.currentTarget, () => { KIDS.has(d.name) ? KIDS.delete(d.name) : KIDS.add(d.name); ctx.update(); }) },
       ...(open ? kids.sort((a, b) => b.last - a.last).map(k => dress({ ...mk(k), key: d.name + "/" + k.name, sec, depth: 2 }, k.name)) : [])];
@@ -1351,10 +1351,11 @@ function statusBar(th) {
 function foldedHead(th, s) {
   const runs = liveOn(th), tierChip = can("tier") ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) || threadTierChip(th, focusOf(th)) : null;
   if (can("tier")) loadTiers(L.ctx && L.ctx.update);
-  const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : runMeta(runs[0], (liveHelpersBy().get(runs[0].name) || []).length)]) : null;
+  const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : runMeta(runs[0], s.key === "working" && / helpers? working/.test(s.text || "") ? 0 : (liveHelpersBy().get(runs[0].name) || []).length)]) : null;   // the state line already counts its helpers (model.js agentState)
   return h("div", { class: "cm-status cm-strip", "data-key": "status", "data-fold": "", "data-state": s.key, "data-tone": status(s.key).tone, role: "note", "aria-label": "Where it stands" },
     h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main", title: s.text || null }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null, planHead(th),
-      s.text ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null),
+      // a bare "started 56m ago" after the run's own "56m" said the same time twice (review-1204's shot of the head)
+      s.text && !(s.bare && on && runs.length === 1 && /^started /.test(s.text)) ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null),
       // HA-28v (a5515): the second fact (the summary's newest finished result) shows here as in statusBar. Without it a queued run's head read
       // "Waiting to start · <its Waiting line>" and the Done line saying the Project page was built sat behind ⋯ (case 4 of reading 20261202-0434).
       s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null),
@@ -1376,7 +1377,7 @@ function headPanel(th) {
     s.bare ? null : h("p", { class: "meta cm-hp-m", title: stBy(s, th) }, stAge(s),
       post && r ? h("button", { type: "button", class: "cm-status-r", title: "Reply about this summary", onclick: () => quoteRef(th, { who: inConversation(th, () => capFirst(agentLabel(r.from))), where: "summary", text: r.text }) }, "Reply") : null)]) : null;
   const shown = kids.slice(0, 10);
-  const helpers = kids.length ? sec("kids", plural(kids.length, "helper conversation"), [
+  const helpers = kids.length ? sec("kids", plural(kids.length, "side conversation"), [
     h("ul", { class: "cm-hp-kids" }, shown.map(k => { const ks = stand(k); return h("li", { class: "cm-hp-kid", "data-key": "kid:" + k }, standMark(ks), h("a", { href: threadHref(k), title: standLine(ks) }, threadTitle(k)), standWord(ks)); })),
     kids.length > shown.length || post ? h("div", { class: "cm-hp-foot" }, kids.length > shown.length ? h("span", { class: "meta" }, `and ${kids.length - shown.length} more`) : null,
       post ? button(KIDS.has(th) ? "Hide in list" : "Show in list", () => { KIDS.has(th) ? KIDS.delete(th) : KIDS.add(th); L.ctx && L.ctx.update(); }, { size: "s", kind: "quiet" }) : null) : null]) : null;
@@ -1434,7 +1435,9 @@ function runLines(th, st, post, open = true) {
     // the step is the agent's own words (data-content, as in actions.js), and " · " is its own text node so the state after it translates whole
     const doing = step && !(app() && ownStep(a.doing)) ? h("span", { "data-content": "" }, step.charAt(0).toUpperCase() + step.slice(1)) : AGENT_WORDS[s.key] || s.text;   // E10: its own board commands are not a step to read
     const kids = (helpersByOwner || new Map()).get(a.name) || [];
-    out.push(line(s.key, [who(a.name), " ", doing, runMeta(a, open ? 0 : kids.length), h("span", { class: "meta cm-line-m" }, " · ", s.key === "working" ? ago(a.last * 1e3) : s.text, runModel(a))],
+    // the step is the part that gives way: in the head's ⋯ it is cut with … (its hover keeps it whole) so the row stays one line with its age, model and effort
+    const stepTitle = step && typeof doing !== "string" ? step : null;
+    out.push(line(s.key, [who(a.name), " ", h("span", { class: "cm-line-do", title: stepTitle }, doing), runMeta(a, open ? 0 : kids.length), h("span", { class: "meta cm-line-m" }, " · ", s.key === "working" && s.text === "working" ? ago(a.last * 1e3) : s.text, runModel(a))],
       a.name === boxed ? null : [post && th ? interruptButton(th, a.name) : null, can("stop") ? stripStop(a.name) : null], { key: "run:" + a.name, live: true }));
     if (open) out.push(...helperLines(kids));
   }
@@ -1486,7 +1489,7 @@ function stripLines(th) {
     // the fold said "2 needs you" where this line said "1 waiting on you", and a helper waiting to start was working in one and not in the other.
     const ks = [...kids].sort((a, b) => S.threads.get(b).last - S.threads.get(a).last), { run: on, need: ask, parts } = kidCount(ks);
     const links = ks.slice(0, 5).flatMap((k, i) => [i ? ", " : "", h("a", { href: threadHref(k), title: standLine(stand(k)) }, short(threadTitle(k), 40))]);
-    out.push(line(on ? "working" : ask ? "asks" : "ended", [plural(kids.length, "helper conversation"), parts.length ? [" (", parts.flatMap((p, i) => (i ? [", ", p] : [p])), ")"] : "", ": ", ...links, ks.length > 5 ? ` and ${ks.length - 5} more` : ""],
+    out.push(line(on ? "working" : ask ? "asks" : "ended", [plural(kids.length, "side conversation"), parts.length ? [" (", parts.flatMap((p, i) => (i ? [", ", p] : [p])), ")"] : "", ": ", ...links, ks.length > 5 ? ` and ${ks.length - 5} more` : ""],
       post ? button(KIDS.has(th) ? "Hide in list" : "Show in list", () => { KIDS.has(th) ? KIDS.delete(th) : KIDS.add(th); L.ctx && L.ctx.update(); }, { size: "s" }) : null, { key: "kids", live: !!on }));
   }
   // A second helper when the agent you wrote to is busy (not built): see PART1.md.
@@ -1668,8 +1671,11 @@ function openRowMenu(b, th, ctx) {
 function stMenu(th) {
   const s = th && stand(th); if (!s) return null;
   // folded on a phone (jobsFold), the head's ⋯ is hidden with the status line: its panel (summary, who is on it with Interrupt and Stop, jobs, helpers) is here
+  // The panel is folded under Details (review-1204 item 4: open, it ran 1448px in a 633px sheet and Rename, Pin and Focus sat below a scroll):
+  // the state word and any Later / Not needed stay in sight, the summary, who is on it, jobs and helpers open with a tap.
   if (jobsFold(th) && wideMq && !wideMq.matches) return h("div", { class: "cm-menu-st cm-menu-hp", role: "note", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
-    h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word)), headPanel(th), topActs(th, true));
+    h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word)),
+    h("details", { class: "cm-menu-det", "data-key": "st-det", open: L.stDet || null, ontoggle: (e, n) => { if (e.target === n) L.stDet = n.open; } }, h("summary", null, "Details"), headPanel(th)), topActs(th, true));
   return h("div", { class: "cm-menu-st", role: "note", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
     h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word), s.text ? " · " : null, s.text || null),
     s.also && !s.dup ? h("p", { class: "cm-menu-st-also" }, s.also) : null,   // the second fact, unless the summary's lines below say it
@@ -1777,8 +1783,8 @@ const importantStar = ctx => h("button", { type: "button", class: "tm-chip tm-ch
 function viewBar(ctx) {
   const nFaded = [...S.threads.keys()].filter(th => faded(th) && !archived(th) && !workingIn(th)).length;
   return h("div", { class: "cm-views", "data-key": "views" },
-    seg([["focus", "Focus", "Each conversation under its focus, in the order of the home cards, the rest under Other last; helper conversations folded under the one they came from"],
-      ["recent", "Recent", "Every conversation in one list, newest activity first, helper conversations included, each naming the one it came from"]], C.view,
+    seg([["focus", "Focus", "Each conversation under its focus, in the order of the home cards, the rest under Other last; side conversations folded under the one they came from"],
+      ["recent", "Recent", "Every conversation in one list, newest activity first, side conversations included, each naming the one it came from"]], C.view,
       v => { C.view = v; store(VIEW_KEY, v); ctx.update(); }, { label: "How the list is arranged" }),
     h("button", { type: "button", class: "tm-chip cm-hidefaded", "aria-pressed": String(C.hideFaded),
       title: C.hideFaded ? `Show the ${nFaded} marked Likely not needed again` : `Hide the ${nFaded} conversations marked Likely not needed`,
@@ -1795,9 +1801,9 @@ function planHead(th) {
   const a = m.a; if (!a || a.finished) return null;
   return h("span", { class: "cm-st-t cm-st-plan", "data-key": "plan", title: a.stage ? a.stage.name : null }, " · ", h("span", { class: "num" }, stageWords(a)), a.stage ? " · " + a.stage.name : null, a.stage && a.stage.state === "stuck" ? h("b", { class: "cm-st-stuck" }, " · " + tr("stuck")) : null);
 }
-// On a phone the head's meta is hidden, so the title's line carries the run's steps and helpers (post 120201188aec, the ideas list item 6).
-const titleRun = th => { const runs = liveOn(th); if (runs.length !== 1) return null; const b = runBits({ steps: runs[0].steps }, (liveHelpersBy().get(runs[0].name) || []).length); return b.length ? h("span", { class: "num", "data-key": "runmeta" }, " · " + b.join(" · ")) : null; };
-const titleSub = th => { const s = th && stand(th); return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), s.running ? titleRun(th) : null, standTail(s)) : null; };
+// On a phone the title's line is the state word and where it stands; the run's steps and helpers are in the title's menu (review-1204 item 9:
+// "Waiting its turn · 98 steps · 7 he…" was cut on a 390 px screen). They rode here first for the ideas list item 6 (post 120201188aec).
+const titleSub = th => { const s = th && stand(th); return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), standTail(s)) : null; };
 function head(c, ctx) {
   if (c.thread && app()) import("../ui/preview.js").then(m => m.autoFiles(c.thread));
   const d = c.thread && S.threads.get(c.thread), n = L.matched.length, off = maskFor(c) !== SHOW.ALL && !C.q.trim() ? L.src.length - n : 0;

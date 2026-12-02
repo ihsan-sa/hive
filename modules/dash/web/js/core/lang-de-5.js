@@ -80,11 +80,11 @@ export default {
   "You marked this as not needed. Write in it, or choose Needed again under More, and it comes back.": "Du hast das als nicht nötig markiert. Schreibe hinein oder wähle unter Mehr wieder Nötig, dann kommt es zurück.",
   "Likely not needed": "Wahrscheinlich nicht nötig",
   "an agent is on this thread now": "gerade ist ein Agent in dieser Unterhaltung",
-  "A helper conversation, started from": "Eine Helfer-Unterhaltung, gestartet von",
+  "A side conversation, started from": "Eine Helfer-Unterhaltung, gestartet von",
   "You left unsent text in this conversation": "Du hast in dieser Unterhaltung ungesendeten Text gelassen",
   "Important": "Wichtig",
   "Pinned to the top": "Oben angepinnt",
-  "helper conversation": "Helfer-Unterhaltung",
+  "side conversation": "Helfer-Unterhaltung",
   "the rest": "der Rest",
   "Couldn't move the focus:": "Konnte den Fokus nicht verschieben:",
   "Pinned": "Angepinnt",
@@ -458,6 +458,9 @@ export default {
 // an agent's state line (core/model.js agentState)
 [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
   (j ? `${j} Jobs laufen` : "Job läuft") + (q ? `, ${q} weitere in der Warteschlange` : "") + (n ? `, ${n} ${String(n) === "1" ? "neuer Beitrag" : "neue Beiträge"} bei der Rückkehr` : "")],
+// a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+[/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+  `${h} Helfer ${h === "1" ? "arbeitet" : "arbeiten"}` + (q ? `, ${j ? j + " Jobs" : "ein Job"} in der Warteschlange` : "") + (n ? `, ${n} ${String(n) === "1" ? "neuer Beitrag" : "neue Beiträge"} bei der Rückkehr` : "")],
 [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
   (j ? `${j} Jobs in der Warteschlange` : "Job in der Warteschlange") + ` ${d}` + (n ? `, ${n} ${String(n) === "1" ? "neuer Beitrag" : "neue Beiträge"} bei der Rückkehr` : "")],
 // the timeline's running note (views/timeline.js runningNote)

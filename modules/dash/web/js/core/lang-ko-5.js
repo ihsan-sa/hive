@@ -114,11 +114,11 @@ export default {
     "이 항목을 불필요로 표시했습니다. 여기에 글을 쓰거나 「더보기」의 「다시 필요」를 선택하면 돌아옵니다.",
   "Likely not needed": "불필요할 가능성이 높음",
   "an agent is on this thread now": "지금 이 스레드에 에이전트가 있습니다",
-  "A helper conversation, started from": "도우미 대화입니다. 시작한 곳:",
+  "A side conversation, started from": "도우미 대화입니다. 시작한 곳:",
   "You left unsent text in this conversation": "이 대화에 보내지 않은 텍스트가 있습니다",
   "Important": "중요",
   "Pinned to the top": "맨 위에 고정됨",
-  "helper conversation": "도우미 대화",
+  "side conversation": "도우미 대화",
   "the rest": "나머지",
   "Couldn't move the focus:": "포커스를 이동하지 못했습니다:",
   "Pinned": "고정됨",
@@ -500,6 +500,9 @@ export default {
     // an agent's state line
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `작업 ${j}건 실행 중` : "작업 실행 중") + (q ? `, ${q}건 더 대기 중` : "") + (n ? `, 복귀 시 새 게시물 ${n}건` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `도우미 ${h}개 작업 중` + (q ? `, 대기열에 작업 ${j || 1}건` : "") + (n ? `, 복귀 시 새 게시물 ${n}건` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `대기열에 작업 ${j}건` : "대기열에 작업 있음") + ` ${d}` + (n ? `, 복귀 시 새 게시물 ${n}건` : "")],
     // the timeline's running note

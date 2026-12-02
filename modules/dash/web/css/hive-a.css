@@ -306,3 +306,7 @@ html[data-look=a] .pj-limit select.input{width:auto;min-height:32px;padding-bloc
 html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-ctl-say{flex-basis:100%;margin:0;font-size:13px}
 @media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:40px}}   /* a1831: the focus page's 40 px tap minimum (drive_focus) */
+/* on a phone the controls take two rows, not three (review 12-04 item 8: Waiting on you started half a screen down): Pause… and All limits on
+   the first, the limit on the second with its label on one line beside the select */
+@media (max-width:600px){html[data-look=a] .pj-limit{order:3;flex:1 1 100%;min-width:0}html[data-look=a] .pj-limit-l{white-space:nowrap}
+  html[data-look=a] .pj-limit select.input{flex:1 1 auto;min-width:0;width:100%;text-overflow:ellipsis}html[data-look=a] .pj-ctl-say{order:4}}

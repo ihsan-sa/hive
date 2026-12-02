@@ -287,6 +287,8 @@ export default {
     // from lang-es-14.js
 [/^started just now$/, "démarré à l'instant"],
 [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, "démarré il y a $1"],
+[/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, "ce passage a démarré il y a $1"],
+[/^this run started just now$/, "ce passage vient de démarrer"],   // comms stand, review-1204 item 4
 [/^and (\d+) more$/, "et $1 de plus"],
 [/^(.+)'s job$/, "tâche de $1"],
 [/^A job in (.+)$/, "Une tâche dans $1"],

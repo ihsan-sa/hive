@@ -1667,6 +1667,12 @@ def label_names(org, reg):
         return False
     return go(0, 0, 0)
 
+def site_spells(org, reg):
+    """Whether a domain's first label is the organisation's name: label_names, or its one distinctive word or all of them run together ("triton" for Triton College)."""
+    label = re.sub(r"[^a-z0-9]", "", reg.split(".")[0].lower())
+    toks = [t for t in re.findall(r"[a-z0-9]+", fold(org).lower()) if t not in people.ORG_NOISE]
+    return label_names(org, reg) or (len(label) >= 4 and bool(toks) and (label == "".join(toks) or (len(toks) == 1 and label == toks[0])))
+
 def own_site(org, host):
     """The organisation's own site from a host of it: the registrable part, or the college's own subdomain where a state system's domain holds many colleges. Gateway's page on gateway.kctcs.edu made all of kctcs.edu Gateway's, so Bluegrass's vice chancellor and Ashland's and Somerset's heads were filed under Gateway and Bluegrass kept none (fnwords128)."""
     host = (host or "").lower()
@@ -2079,8 +2085,17 @@ class Hunt:
             except ValueError: pass
         return why
 
+    OFF_GROUP = "its organisation is a university, and the goal asks for community colleges"
+    def off_group_why(self, r):
+        """A row at a university is a near miss when the spec's goal asks for community or technical colleges: deans3's spec names five four-year universities among its 91 orgs, and 1qp listed Paula Sorrell at George Mason University on a university research page, the one WRONG of its review (6z12zzzzzs). A university its own pages call a community college, or one whose name says it, stays."""
+        cc, uni = ORG_GROUPS[0][2], ORG_GROUPS[1][2]
+        org = str(r.get("organisation") or "")
+        if not cc.search(str(self.s.get("goal") or "")) or not uni.search(org) or cc.search(org) or called_in_group(r, cc, self.case): return ""
+        return self.OFF_GROUP
+
     def thin_why(self, r):
-        """thin_signal_why on the row's signal page (its own page when the signal is from there)."""
+        """thin_signal_why on the row's signal page (its own page when the signal is from there), or off_group_why."""
+        if (og := self.off_group_why(r)): return og
         if not self.case or not r.get("signal") or str(r["signal"]).startswith("("): return ""
         pg = self.case.page_at(stored_signal_url(r) or r.get("signal_url") or r.get("source_url") or "") or {}
         return thin_signal_why(r, pg.get("text") or "", pg.get("title") or "", self.must)
@@ -2555,6 +2570,10 @@ class Hunt:
         if status != "verified": return None
         at = [(-self.PLACE_ORDER.index(r.get("check_status")) if r.get("check_status") in self.PLACE_ORDER else 0, self.post_rank(r.get("title", "")), k) for k, r in self.leads.items() if r.get("check_status") != "verified"]
         return max(at)[2] if at else None
+
+    def room_for_verified(self):
+        """The list can still take a verified head: it is short of its target, or one of its rows isn't verified and would give its place (place_to_give)."""
+        return len(self.leads) < self.target or self.place_to_give("verified") is not None
 
     def give_place(self, name):
         """Make one place on a full list for the verified head `name`: its least wanted unverified lead becomes a near miss, 'the list reached its target first'. A slot make_room already freed needs none."""
@@ -3876,13 +3895,18 @@ class Hunt:
         if not self.must or self.s.get("unit_signal") is False: return 0
         first = getattr(self, "first", {})
         rows = sorted((r for r in self.near.values() if self.link_held(r)), key=lambda r: (first.get(fold(r.get("organisation", "")), len(first)), self.role_rank(r.get("title", ""))))  # heads at orgs_from's colleges first: the end-of-run floor (unit_floor) covers about 35 searches of 68, and Masten's (South Texas College) waited for pass 2 (6z12zzf)
-        n, t0 = 0, time.monotonic()
-        for r in rows:
-            if time.monotonic() >= self.deadline: break
-            if not self.link_held(r): continue  # an earlier search of the same unit gave it its page
-            got = (self.unit_held(r) and self.unit_signal(r)) or (self.link_held(r) and self.unit_link(r))
-            if got:
-                with self.save_lock: n += self.give_unit_signal(r["organisation"], *got)
+        n, t0 = [0], time.monotonic()
+        by_org = {}
+        for r in rows: by_org.setdefault(r["organisation"], []).append(r)
+        def one_org(heads):   # an organisation's heads one after another, so a page one took serves the next (link_held turns false); organisations side by side: one at a time, deans3-1qp's 53 heads got 22 searched before the deadline, and Bell (CCM) and Estes (VPCC), 34th and 35th, none (rung 6z12zzzzzu)
+            for r in heads:
+                if time.monotonic() >= self.deadline: return
+                if not self.link_held(r): continue  # an earlier search of the same unit gave it its page
+                got = (self.unit_held(r) and self.unit_signal(r)) or (self.link_held(r) and self.unit_link(r))
+                if got:
+                    with self.save_lock: n[0] += self.give_unit_signal(r["organisation"], *got)
+        with cf.ThreadPoolExecutor(max_workers=max(1, self.workers)) as ex: list(ex.map(one_org, by_org.values()))
+        n = n[0]
         if rows: self.log(f"unit signal: searched the sites of {len(rows)} held heads for their unit's page with the signal word, {n} rows took one ({time.monotonic() - t0:.0f}s)")
         if n: self._save()
         return n
@@ -4796,7 +4820,43 @@ class Hunt:
                 if fold(o) in known or not_an_org(o): continue
                 known.add(fold(o))
                 names.append((o, self.abroad(o)))
+        for o in self.site_named(hits, known): names.append((o, self.abroad(o)))
         return hits, errs, names
+
+    DISCOVER_SITE_READS = 10   # .edu hits a discovery search opens, each on a site no college it knows is on, to name the college from its own page
+    def site_named(self, hits, known):
+        """Colleges a discovery hit is on whose title and snippet give only an acronym: the hit's .edu page is opened and the college taken from its title (else its first lines), a name the site's domain spells (label_names). St. Petersburg College's $2.9M AI career-readiness grant was Bing's first answer in deans3-1qm, but its snippet says "SPC", so the run never had the college and lost Berry; County College of Morris came only as "At CCM" in 1qn and Bell went with it (6z12zzzzzq). Adds the new names to `known`."""
+        if not self.case: return []
+        have = [o for o in [*self.orgs, *self.left_out] if o]
+        sites, out = {}, []
+        mine = {registrable(str(d)) for d in [*(self.domains or {}).values(), *(getattr(self, "guessed", {}) or {}).values()] if d}
+        for h in hits:
+            u = h.get("url") or ""
+            reg = registrable(domain_of(u))
+            if not u.startswith("http") or not reg.endswith(".edu") or reg in sites or len(sites) >= self.DISCOVER_SITE_READS: continue
+            if u.lower().endswith(".pdf") or skipped_host(u, self.skip_hosts): continue
+            if reg in mine or any(site_spells(o, reg) for o in have) or any(site_spells(o, reg) for o in list(known)): continue
+            sites[reg] = u
+        def name(item):
+            reg, u = item
+            try: p = fetcher.fetch(u, self.case, allow_browser=False)
+            except Exception: return ""
+            if (p or {}).get("status") != "ok": return ""
+            for text in (p.get("title") or "", (p.get("text") or "")[:4000]):
+                got = collections.Counter()
+                for m in self.pattern.finditer(text):
+                    o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
+                    if site_spells(o, reg) and not not_an_org(o): got[o] += 1
+                if got: return got.most_common(1)[0][0]
+            return ""
+        if not sites: return []
+        with cf.ThreadPoolExecutor(max_workers=min(4, len(sites))) as ex:
+            for o in ex.map(name, sites.items()):
+                if o and fold(o) not in known:
+                    known.add(fold(o))
+                    out.append(o)
+        if out: self.log(f"discover: {len(out)} colleges named from their own pages ({', '.join(out[:6])})")
+        return out
 
     def discover_add(self, q, got):
         """discover_find's answer into the case: its new colleges join self.orgs, those abroad go to left_out."""
@@ -5075,12 +5135,12 @@ class Hunt:
         self.log(self.time_spent(engine_secs0, rows0, side0))
         t_loop = time.monotonic()
         self.log(phase_line(t_carry - t_start, t_disc - t_carry, t_loop - t_disc, busy[0], workers, rounds))
-        if len(self.leads) < self.target:   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
+        if self.room_for_verified():   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
             self.deadline = max(end - unit_floor, time.monotonic() + min(reserve, 120.0))   # the unit search's share stays its own
             self.held_signals()
             self.deadline = end
         self.case_rechecks()
-        self.finish_menu_rows(unit_floor if len(self.leads) < self.target else 0.0)
+        self.finish_menu_rows(unit_floor if self.room_for_verified() else 0.0)   # a full list with a row that isn't verified still has room: a verified find takes its place (give_place). deans3-1qp's list filled with 15, 7 not verified, just before this, so the unit search got no floor and stopped at the deadline after 22 of its 53 heads (rung 6z12zzzzzu)
         if self.stored_signal_edits(): self._save()
         self.stored_fresher_signals()   # rows this run found: a one-pass case gets the search too
         self.contact_heads()   # rows this run listed, and the pages their fresher signals took

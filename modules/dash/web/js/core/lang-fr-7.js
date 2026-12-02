@@ -80,11 +80,11 @@ export default {
   "You marked this as not needed. Write in it, or choose Needed again under More, and it comes back.": "Tu as marqué ceci comme non nécessaire. Écris dedans, ou choisis Nécessaire de nouveau sous Plus, et elle revient.",
   "Likely not needed": "Probablement pas nécessaire",
   "an agent is on this thread now": "un agent est sur ce fil en ce moment",
-  "A helper conversation, started from": "Une conversation d'aide, lancée depuis",
+  "A side conversation, started from": "Une conversation d'aide, lancée depuis",
   "You left unsent text in this conversation": "Tu as laissé du texte non envoyé dans cette conversation",
   "Important": "Important",
   "Pinned to the top": "Épinglée en haut",
-  "helper conversation": "conversation d'aide",
+  "side conversation": "conversation d'aide",
   "the rest": "le reste",
   "Couldn't move the focus:": "Impossible de déplacer la priorité :",
   "Pinned": "Épinglées",
@@ -461,6 +461,9 @@ export default {
 // an agent's state line (core/model.js agentState), alone or after its name in a timeline bar's title
 [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
   (j ? `${j} tâches en cours` : "tâche en cours") + (q ? `, ${q} de plus en file` : "") + (n ? `, ${n} ${String(n) === "1" ? "nouveau message" : "nouveaux messages"} au retour` : "")],
+// a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+[/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+  `${h} ${h === "1" ? "aide au travail" : "aides au travail"}` + (q ? `, ${j ? j + " tâches" : "une tâche"} dans la file` : "") + (n ? `, ${n} ${String(n) === "1" ? "nouveau message" : "nouveaux messages"} au retour` : "")],
 [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
   (j ? `${j} tâches dans la file` : "tâche dans la file") + ` ${d}` + (n ? `, ${n} ${String(n) === "1" ? "nouveau message" : "nouveaux messages"} au retour` : "")],
 // the timeline's running note (views/timeline.js runningNote)

@@ -301,6 +301,8 @@ export default {
   __patterns: [
     [/^started just now$/, "अभी शुरू हुआ"],
     [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, "$1 पहले शुरू हुआ"],
+    [/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, "यह दौर $1 पहले शुरू हुआ"],
+    [/^this run started just now$/, "यह दौर अभी शुरू हुआ"],   // comms stand, review-1204 item 4
     [/^and (\d+) more$/, "और $1 अन्य"],
     [/^(.+)'s job$/, "$1 का कार्य"],
     [/^A job in (.+)$/, "$1 में एक कार्य"],

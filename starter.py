@@ -1010,16 +1010,22 @@ def waiting_posts(st, r):
              else c.get("wake_person_s", 60) if any(p.get("from") in ("person", "hives", r["name"]) for p in ps) else c.get("wake_agent_s", 600))  # its own post: `hive model`; hives: another Hive waiting on a reply, paced like the person (line 644)
     return ps if ps and finished_but_alive(r, grace) else []
 
-def not_handed(name, ps, left=False):
+def not_handed(name, ps, left=False, ended=False):
     """The posts in `ps` the inbox hook has not already handed `name`'s run mid-run (~/.hive/delivered/<name>); a continuation stays,
     since its id is the post it follows, not a post for this agent (and with `left`, a post its stopped run is to go on with).
-    A handed post that asked `name` something it never answered in that thread stays too, once (unanswered_asks)."""
+    With `ended` (its run is over), a handed post that asked `name` something it never answered in that thread stays too, once
+    (unanswered_asks). Not mid-run: stop_wait_loops calls this every tick for live runs, and there it flagged ab5b1's ask to adfbe
+    (120206246a7e) 20 s after the hook handed it, before the run could answer (friction-chase 12-02)."""
     try: got = set((STATE / "delivered" / name).read_text().split())
     except OSError: got = set()
-    again = unanswered_asks(name, [p for p in ps if p["id"] in got and not p.get("continue")])
-    for p in ps:
-        if p["id"] in again: p["rewake"] = True
-    if again: log(event="rewake_unanswered", name=name, posts=sorted(again))
+    if ended:
+        handed = [p for p in ps if p["id"] in got and not p.get("continue")]
+        again = unanswered_asks(name, handed)
+        new = sorted(p["id"] for p in handed if p["id"] in again and not p.get("rewake"))
+        for p in handed:
+            if p["id"] in again: p["rewake"] = True
+            else: p.pop("rewake", None)   # answered since it was flagged: dropped like any handed post
+        if new: log(event="rewake_unanswered", name=name, posts=new)
     return [p for p in ps if p["id"] not in got or p.get("continue") or (left and p.get("left")) or p.get("rewake")]
 
 ASK_WORDS = re.compile(r"\b(please|can you|could you|would you|will you|let me know)\b", re.I)
@@ -1036,8 +1042,9 @@ def unanswered_asks(name, ps):
     """Ids of the posts in `ps` (handed to `name`'s run mid-run) that asked it something and got no post from it in their thread
     since. They wake it once more: the hook handed a340f's ask (11301657d9cf) to aabe2's live run, the run ended without a word on
     it, and the drop of handed posts left it unanswered 23 h until the person chased (chase-misses.md, abb6d 12-02).
-    Off unless config.json has rewake_unanswered; a post already re-woken once doesn't count again."""
-    want = {p["id"] for p in ps if not p.get("rewake")}
+    Off unless config.json has rewake_unanswered. Once: the start it wakes takes the post off pending, and a post flagged earlier is
+    checked again, so one answered while its start was held is dropped."""
+    want = {p["id"] for p in ps}
     if not want: return set()
     try:
         if not cfg().get("rewake_unanswered"): return set()
@@ -1048,6 +1055,21 @@ def unanswered_asks(name, ps):
         elif str(q.get("from", "")).lower() == me:
             answered |= {i for i, a in seen.items() if a.get("thread") == q.get("thread")}
     return {i for i, a in seen.items() if i not in answered and len(a.get("to") or []) <= 3 and asks_of(a.get("text"), name)}
+
+def answered_since(name, ps):
+    """The posts in `ps` that `name` has not posted in the thread of since they were posted; a continuation, a re-wake for an
+    unanswered ask and a left post stay. For a reap or move resume: there the session goes on with its own memory, and a post it
+    already answered only made the resume look like a fresh ask (hive-meta R78b)."""
+    keep = lambda p: p.get("continue") or p.get("rewake") or p.get("left")
+    want = {p["id"]: p for p in ps if not keep(p)}
+    if not want: return ps
+    seen, answered, me = set(), set(), name.lower()
+    for q in recent_posts(4000):
+        if q.get("id") in want: seen.add(q["id"])
+        elif str(q.get("from", "")).lower() == me:
+            answered |= {i for i in seen if want[i].get("thread") == q.get("thread")}
+    if answered: log(event="resume_dropped_answered", name=name, posts=sorted(answered))
+    return [p for p in ps if p["id"] not in answered]
 
 def release_shells(pid):
     """End the agent's parked claude but leave its background shells running, with their place in the heavy queue. Only SIGKILL
@@ -4078,7 +4100,11 @@ def main():
             # a post the hook handed over during the reaped run was answered there, yet woke the resume, which the grader then read
             # alone as "nothing" (ad5b1 2026-11-25 00:12 and 03:52, on the person's posts it had answered 30 min before; 9 such
             # resumes 11-18..11-25, hive-meta R78)
-            if "shells" in r or r.get("reaped"): waiting = not_handed(n, waiting)
+            if "shells" in r or r.get("reaped"): waiting = not_handed(n, waiting, ended=True)
+            # nor by one it answered in its thread though the hook never handed it: a held post the tier released into pending while
+            # the run was live, which the run read in the thread and answered (a12a5 moved 2026-11-28 19:02, woken by two reminders it
+            # had answered at 18:54; hive-meta R78b)
+            if r.get("reaped"): waiting = answered_since(n, waiting)
             if waiting and walled(waiting, r, {"id": r["post"], "thread": r.get("thread"), "from": r.get("from")}):
                 # G1c: this session holds the person's facts (or gets them now): an outside post waits for its own start (an heir)
                 far = [p for p in waiting if from_outside(p)]
@@ -4101,7 +4127,7 @@ def main():
             if got.exists():
                 # Read it, don't remove it: the dash's read marks come from this file, and with it gone a post the agent had used
                 # showed "hasn't seen this" until its next start (the person asked, 110515296d61). A fresh start empties it.
-                st["pending"][n] = not_handed(n, st["pending"][n], left=True)  # a continuation's id is the post it follows, not a post for this agent
+                st["pending"][n] = not_handed(n, st["pending"][n], left=True, ended=True)  # a continuation's id is the post it follows, not a post for this agent
                 if not st["pending"][n]:
                     st["pending"].pop(n); log(event="delivered", name=n); continue
             if any(p.get("free") for p in st["pending"][n]) and not any(p.get("fallback") for p in st["pending"][n]):

@@ -301,6 +301,8 @@ export default {
   __patterns: [
     [/^started just now$/, "baru saja dimulai"],
     [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, "dimulai $1 lalu"],
+    [/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, "putaran ini dimulai $1 lalu"],
+    [/^this run started just now$/, "putaran ini baru dimulai"],   // comms stand, review-1204 item 4
     [/^and (\d+) more$/, "dan $1 lagi"],
     [/^(.+)'s job$/, "pekerjaan $1"],
     [/^A job in (.+)$/, "Sebuah pekerjaan di $1"],

@@ -266,6 +266,12 @@ def resume_carries(nxt, run, log):
     11300902d88f, lost its login at 11-30 17:30 and was resumed at 17:53 on 11292353e9c2 with no `woke`: matched on the woken post alone, its
     cut run read nothing ("only announced ... before login expired") while ad97d's identical cut was out of the score."""
     if (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post"): return True
+    # the starter moved the cut session to another login (`moved`) and resumed it: that restart is the cut run going on, whatever posts queued
+    # meanwhile are in `woke`. a12a5 was cut at 12-02 02:33, moved and resumed at 04:35 on the same post, woken by its own heavy job's notice:
+    # the cut run read partial ("hit usage limit")
+    if nxt.get("resumed") and any(r.get("event") == "moved" and r.get("session") == run.get("session") and run["ended"] <= r.get("at", "") <= nxt["at"] for r in log):
+        s = next((x for x in log if x.get("event") == "start" and x.get("session") == run.get("session") and x.get("at") == run.get("started")), None)
+        if s and s.get("post") == nxt.get("post"): return True
     if nxt.get("woke") or not nxt.get("resumed"): return False
     s = next((x for x in log if x.get("event") == "start" and x.get("session") == run.get("session") and x.get("at") == run.get("started")), None)
     return bool(s) and s.get("post") == nxt.get("post")

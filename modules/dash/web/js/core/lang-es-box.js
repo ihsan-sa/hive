@@ -15,12 +15,13 @@ const W = {
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Esto va a tu propio Hive, a la conversación llamada feedback, firmado por ti mediante el cuadro de root. La imagen y la página van debajo. No se envía a los creadores de Hive.",
   // the file preview's notes through the box (preview/markup.js, ab923 1201): js/preview isn't in lang_left's scan, so these are by hand
   "Send note…": "Enviar nota…",
+  "Copy note": "Copiar nota",
   "Your note is in your message box. Press Send there.": "Tu nota está en tu cuadro de mensaje. Pulsa Enviar allí.",
   "Your notes are in your message box. Press Send there.": "Tus notas están en tu cuadro de mensaje. Pulsa Enviar allí.",
   "Go to Send": "Ir a Enviar",
   "Closes the file so your message box and its Send show": "Cierra el archivo para que se vean tu cuadro de mensaje y su Enviar",
-  "Your message box has words of your own, so the notes aren't in it. Send copies them for you to paste.": "Tu cuadro de mensaje tiene palabras tuyas, así que las notas no están en él. Enviar las copia para que las pegues.",
-  "The notes couldn't go in your message box. Send copies them for you to paste.": "Las notas no pudieron ir a tu cuadro de mensaje. Enviar las copia para que las pegues.",
+  "Your message box has words of your own, so the notes aren't in it. Copy them, then paste them into your message.": "Tu cuadro de mensaje tiene palabras tuyas, así que las notas no están en él. Cópialas y pégalas en tu mensaje.",
+  "The notes couldn't go in your message box. Copy them, then paste them into your message.": "Las notas no pudieron ir a tu cuadro de mensaje. Cópialas y pégalas en tu mensaje.",
   "Preparing…": "Preparando…",
   "Copied. Nothing is sent yet: paste into your message box below (Ctrl+V or ⌘V) and press its Send. The notes stay here until that message posts.": "Copiado. Aún no se ha enviado nada: pégalo en tu cuadro de mensaje de abajo (Ctrl+V o ⌘V) y pulsa su Enviar. Las notas siguen aquí hasta que ese mensaje se publique.",
   "Copies the notes for your message box; they go out when you press Send there": "Copia las notas para tu cuadro de mensaje; salen cuando pulsas Enviar allí",
@@ -30,6 +31,6 @@ const W = {
   "Couldn't make the pictures": "No se pudieron hacer las imágenes",
   "Open in the browser's PDF viewer": "Abrir en el visor de PDF del navegador",
   "File preview": "Vista previa del archivo",
-  __patterns: [[/^Send (\d+) notes…$/, "Enviar $1 notas…"]],
+  __patterns: [[/^Send (\d+) notes…$/, "Enviar $1 notas…"], [/^Copy (\d+) notes$/, "Copiar $1 notas"]],
 };
 export default W;

@@ -202,7 +202,7 @@ def warning(text):
 def refusal(text):
     """What `hive post` says in place of posting, when a For you line has a flag; None when none has. Shown after the post had landed, the warning was
     answered with a second post: 5 of 9 For you re-asks within 2 min followed it (p-foryou-week.md, 2026-12-02). `--as-written` posts the line unchanged."""
-    if not any(flags(l) for l in lines(text)): return None
+    if not any(flags(l) or PR_STEP.search(l) for l in lines(text)): return None   # a PR step too: shown after landing, a9c44 found the token 2 min later but the person had already asked how (12011330060f, 2026-12-01)
     return (warning(text).replace("hive post: posted. ", "hive post: nothing posted. ", 1).replace("it goes on the person's card as written", "it would go on the person's card as written", 1)
             + " Rewrite the line and post again, or add --as-written to post it unchanged.")
 

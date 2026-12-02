@@ -12,6 +12,8 @@ html[data-look=a] .mr-bx[aria-current=true]{background:var(--sunken);color:var(-
 html[data-look=a] .mr-bx-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .mr-bx-n{font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums}
 html[data-look=a] .mr-up{display:none}
+html[data-look=a] .mr-howto{margin:0 0 var(--s2);color:var(--ink-3);font-size:var(--fs-small)}   /* review-1204 item 10: how an email goes out, as there is no compose */
+html[data-look=a] .mr-howto>a{color:inherit}
 html[data-look=a] .mr-list{grid-column:2;margin-right:var(--s5)}
 html[data-look=a] .mr-read{grid-column:3}
 html[data-look=a] .mr-list{min-width:0;position:sticky;top:var(--s3);max-height:calc(100dvh - 2 * var(--s3));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -44,7 +46,7 @@ html[data-look=a] .mr-kb{color:var(--ink-3)}
 /* Under 960 px of pane the column folds behind "Mailboxes" above the list; #mail/~boxes shows it in the list's place */
 @container (max-width:960px){
   html[data-look=a] .mr-boxes{display:none}
-  html[data-look=a] .mr-up{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s2) -4px;min-height:40px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
+  html[data-look=a] .mr-up{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s2) -4px;min-height:44px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
   html[data-look=a] .mr-up .ic{width:18px;height:18px}
   html[data-look=a] .page.mr[data-boxes]>.mr-boxes{display:block;grid-column:2;width:auto;margin-right:var(--s5)}
   html[data-look=a] .page.mr[data-boxes]>.mr-list{display:none}
@@ -58,7 +60,7 @@ html[data-look=a] .mr-kb{color:var(--ink-3)}
   html[data-look=a] .page.mr:not([data-open])>.mr-read{display:none}
   html[data-look=a] .page.mr[data-open]>.mr-list{display:none}
   html[data-look=a] .mr-list{position:static;max-height:none;overflow:visible}
-  html[data-look=a] .mr-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s3) -4px;min-height:40px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
+  html[data-look=a] .mr-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s3) -4px;min-height:44px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
   html[data-look=a] .mr-back .ic{width:18px;height:18px}
   html[data-look=a] .mr-msg{padding:var(--s3) var(--s4)}
 }

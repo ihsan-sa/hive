@@ -8,8 +8,9 @@ import { LOC } from "../core/format.js";
 import { threadTitle, stRead } from "../core/model.js";
 import { threadHref } from "../core/router.js";
 import { moveLine } from "./pjmoves.js";
+import { lineText } from "../views/comms.js";
 
-const DAY = 864e5, WINDOW = 7 * DAY, DAYS_SHOWN = 5, NAMED = 3, TAIL = 90;
+const DAY = 864e5, WINDOW = 7 * DAY, DAYS_SHOWN = 5, NAMED = 3, TAIL = 90, NOTES = 2;
 // the summary states that count as something happening; Done is a finish, the rest say where a chat was left that day
 const SAID = { done: 1, stuck: 1, asks: 1, ended: 1 };
 
@@ -30,9 +31,18 @@ function dayName(t, now) {
   return (wd ||= new Intl.DateTimeFormat(LOC, { weekday: "long" })).format(new Date(t));
 }
 
-/** The events of the last WINDOW for a project: [{at, th?, kind, text}]. rows: the project's chats ({th}); id: the project's id. */
-export function storyEvents(id, rows, now = Date.now()) {
-  const from = now - WINDOW, out = [];
+/** The events of the last WINDOW for a project: [{at, th?, kind, text}]. rows: the project's chats ({th}); id: the project's id.
+ *  more: what the page already holds, so the story tells what the person most wants to see (review 12-04 item 5): waits, the page's
+ *  Waiting-on-you items ({t, th?, text}: one in a chat joins that day's "asked you", one for the whole project is its own line), and
+ *  done, the summary's Lately lines ({at, text}: what the project finished, in the lead's words). */
+export function storyEvents(id, rows, now = Date.now(), more = {}) {
+  const from = now - WINDOW, out = [], mine = new Set(rows.map(r => r.th));
+  for (const w of more.waits || []) {
+    if (!w.t || w.t < from) continue;
+    if (w.th && mine.has(w.th)) out.push({ at: w.t, th: w.th, kind: "asks", text: short(w.text) });
+    else out.push({ at: w.t, kind: "wait", text: w.text });
+  }
+  for (const l of more.done || []) if (l.at && l.at >= from) out.push({ at: l.at, kind: "note", text: l.text });
   for (const r of rows) {
     const d = S.threads.get(r.th);
     // a start only once the whole board is in (S.history): before that, a chat's first message held may not be its first
@@ -44,9 +54,9 @@ export function storyEvents(id, rows, now = Date.now()) {
   }
   const moves = (S.foci && S.foci.moves && S.foci.moves.history && S.foci.moves.history[id]) || [];
   for (const x of moves) if (x.at && x.at * 1e3 >= from && !x.undone && x.kind !== "made") out.push({ at: x.at * 1e3, kind: "move", text: moveLine(x, id) });
-  // a chat that started and finished the same day says both, started first
+  // once per chat, kind and day: a chat that asked on Monday and again today says so on both days (review 12-04 item 5), not once for the week
   const seen = new Set();
-  return out.sort((a, b) => b.at - a.at).filter(e => { const k = e.kind + ":" + (e.th || e.text); if (seen.has(k)) return false; seen.add(k); return true; });
+  return out.sort((a, b) => b.at - a.at).filter(e => { const k = e.kind + ":" + (e.th || e.text) + ":" + dayStart(e.at); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 /** "A", "A and B", "A, B and C": a list of nodes or words joined as a sentence would. */
@@ -64,7 +74,11 @@ export function storyDays(events, now = Date.now()) {
   for (const e of events) { const k = dayStart(e.at); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
   return [...by.entries()].sort((a, b) => b[0] - a[0]).slice(0, DAYS_SHOWN).map(([k, es]) => {
     // one sentence per kind, in this order: what finished, what asks the person, what got stuck or stopped, what started, then the project's moves
-    const groups = [], said = new Set(es.filter(e => SAID[e.kind]).map(e => e.th));
+    // first what waits on the person, then what the project finished in the lead's own words, then the chats' own moves
+    const groups = [], waits = es.filter(e => e.kind === "wait").sort((a, b) => a.at - b.at).map(e => e.text), notes = es.filter(e => e.kind === "note").sort((a, b) => b.at - a.at).map(e => e.text);
+    if (waits.length) groups.push({ kind: "wait", texts: waits });
+    if (notes.length) groups.push({ kind: "note", texts: notes.slice(0, NOTES), n: notes.length });
+    const said = new Set(es.filter(e => SAID[e.kind]).map(e => e.th));
     const began = new Set(es.filter(e => e.kind === "started").map(e => e.th));
     for (const kind of ["done", "asks", "stuck", "ended", "started"]) {
       // a chat that started and finished (or asked, or stopped) the same day is said once: "Quiz started and finished"
@@ -87,8 +101,12 @@ const ONE = { done: "finished", asks: "asked you", stuck: "got stuck", ended: "w
 const MANY = { done: "finished", asks: "asked you", stuck: "got stuck", ended: "were stopped", started: "started" };
 
 /** One kind's sentence as words and links. The state line's words ride in each link's tooltip. */
+const stop = t => (/[.!?…]$/.test(t) ? t : t + ".");
 function sentence(g) {
   if (g.kind === "move") return [g.texts.join(". ") + ". "];
+  // the waits and the lead's lines keep their own words (a #thread or an agent in them drawn as on the rest of the page)
+  if (g.kind === "wait") return g.texts.flatMap(t => [h("span", { class: "pj-story-w" }, "Waiting on you"), ": ", ...lineText(stop(t), { topic: false }), " "]);
+  if (g.kind === "note") return g.texts.flatMap(t => [...lineText(stop(t), { topic: false }), " "]);
   const links = g.ths.map(th => { const t = threadTitle(th), tip = g.tail.get(th); return h("a", { href: threadHref(th), class: "pj-story-th", title: tip ? t + ": " + tip : t }, t); });
   const both = g.fresh && g.kind !== "started" ? "started and " : "";
   if (g.n === 1) return [links[0], " ", both + ONE[g.kind] + ".", " "];
@@ -96,10 +114,13 @@ function sentence(g) {
   return [lead, " ", ...andList(links), ". "];
 }
 
-/** The section: null when nothing moved in the last week. sec: the page's own section maker (focus.js pjSec). */
-export function storySec(id, rows, sec) {
-  const days = storyDays(storyEvents(id, rows));
+/** The section: null when nothing moved in the last week. sec: the page's own section maker (focus.js pjSec). at: where the page puts it,
+ *  "side" (the right column, wide screens) or "main" (high in the one column, narrow screens); the CSS shows the one that fits the width. */
+export function storySec(id, rows, sec, at = "main", more = {}) {
+  const days = storyDays(storyEvents(id, rows, Date.now(), more));
   if (!days.length) return null;
-  return sec("story", "How the work moved", null, h("ul", { class: "pj-story" }, days.map(d => h("li", { "data-key": "d:" + d.day },
+  const s = sec(at === "side" ? "story" : "story-n", "How the work moved", null, h("ul", { class: "pj-story" }, days.map(d => h("li", { "data-key": "d:" + d.day },
     h("b", { class: "pj-story-d" }, d.day, ":"), " ", ...d.groups.flatMap(sentence)))));
+  s.classList.add("pj-story-at", "pj-story-" + at);
+  return s;
 }

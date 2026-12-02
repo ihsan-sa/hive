@@ -588,7 +588,9 @@ html[data-read="1.3"]{--read-scale:1.3}
 .cm-head>.cm-status.cm-strip>.cm-st-acts{margin:-4px 0;order:0}
 .cm-head>.cm-status.cm-strip>.cm-st-acts .btn[data-size=s]{height:26px;padding:0 8px}
 .cm-menu-st .cm-st-acts{flex-wrap:wrap;gap:6px;margin-top:4px}
-@media (max-width:699px){.cm-menu-hp{max-width:none;max-height:none;overflow:visible;min-width:0}.cm-menu-hp>.cm-hp{min-width:0;overflow:hidden}.cm-menu-hp .cm-line{display:flex;width:100%;min-width:0}.cm-menu-hp .cm-line-x{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}   /* the phone title menu holds the summary and the jobs: the sheet scrolls, the lines are cut with …, nothing scrolls sideways */
+@media (max-width:699px){.cm-menu-hp{max-width:none;max-height:none;overflow:visible;min-width:0}.cm-menu-hp .cm-hp,.cm-menu-det{min-width:0;overflow:hidden}.cm-menu-hp .cm-line{display:flex;width:100%;min-width:0}.cm-menu-hp .cm-line-x{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}   /* the phone title menu holds the summary and the jobs: the sheet scrolls, the lines are cut with …, nothing scrolls sideways */
+.cm-menu-det>summary{display:list-item;padding:6px 0;cursor:pointer;color:var(--ink-2);font-size:var(--fs-small)}   /* review-1204 item 4: the panel folded under Details, so the actions are in sight */
+.cm-menu-det[open]>summary{margin-bottom:4px}
 /* HA-24: under the bar, each job running for the conversation with its newest line (comms.js jobRows): one line a row at every width, the command and
    the line cut, the age kept */
 .cm-head:has(>.cm-jobs){flex-wrap:wrap}

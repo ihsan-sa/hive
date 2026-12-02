@@ -114,11 +114,11 @@ export default {
     "आपने इसे ज़रूरी नहीं के रूप में चिह्नित किया था। इसमें लिखें, या “और” के अंतर्गत “फिर से ज़रूरी” चुनें, और यह वापस आ जाएगा।",
   "Likely not needed": "शायद ज़रूरी नहीं",
   "an agent is on this thread now": "अभी इस थ्रेड पर एक एजेंट है",
-  "A helper conversation, started from": "सहायक की बातचीत, जिसे यहाँ से शुरू किया गया:",
+  "A side conversation, started from": "सहायक की बातचीत, जिसे यहाँ से शुरू किया गया:",
   "You left unsent text in this conversation": "आपने इस बातचीत में बिना भेजा टेक्स्ट छोड़ा है",
   "Important": "महत्वपूर्ण",
   "Pinned to the top": "सबसे ऊपर पिन किया गया",
-  "helper conversation": "सहायक की बातचीत",
+  "side conversation": "सहायक की बातचीत",
   "the rest": "बाकी",
   "Couldn't move the focus:": "फ़ोकस को खिसकाया नहीं जा सका:",
   "Pinned": "पिन किए गए",
@@ -500,6 +500,9 @@ export default {
     // an agent's state line
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `${j} कार्य चल रहे हैं` : "कार्य चल रहा है") + (q ? `, ${q} और कतार में` : "") + (n ? `, लौटने पर ${n} नई पोस्ट` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `${h} सहायक काम कर ${h === "1" ? "रहा है" : "रहे हैं"}` + (q ? `, कतार में ${j || 1} कार्य` : "") + (n ? `, लौटने पर ${n} नई पोस्트` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `कतार में ${j} कार्य` : "कतार में कार्य") + ` ${d}` + (n ? `, लौटने पर ${n} नई पोस्ट` : "")],
     // the timeline's running note

@@ -115,11 +115,11 @@ export default {
     "Hai segnato questo come non necessario. Scrivici dentro o scegli Necessario di nuovo in Altro, e torna.",
   "Likely not needed": "Probabilmente non serve",
   "an agent is on this thread now": "ora c'è un agente su questo thread",
-  "A helper conversation, started from": "Una conversazione di aiuto, avviata da",
+  "A side conversation, started from": "Una conversazione di aiuto, avviata da",
   "You left unsent text in this conversation": "Hai lasciato del testo non inviato in questa conversazione",
   "Important": "Importante",
   "Pinned to the top": "Fissata in alto",
-  "helper conversation": "conversazione di aiuto",
+  "side conversation": "conversazione di aiuto",
   "the rest": "il resto",
   "Couldn't move the focus:": "Impossibile spostare il focus:",
   "Pinned": "Fissate",
@@ -499,6 +499,9 @@ export default {
     [/^Size (\d+)% · Ctrl 0 resets$/, "Dimensione $1% · Ctrl 0 la reimposta"],
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `${j} attività in corso` : "attività in corso") + (q ? `, ${q} in più in coda` : "") + (n ? `, ${n} ${pl(n, "nuovo messaggio", "nuovi messaggi")} al ritorno` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `${h} ${pl(h, "aiutante al lavoro", "aiutanti al lavoro")}` + (q ? `, ${j ? j + " attività" : "un'attività"} in coda` : "") + (n ? `, ${n} ${pl(n, "nuovo messaggio", "nuovi messaggi")} al ritorno` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `${j} attività in coda` : "attività in coda") + ` ${d}` + (n ? `, ${n} ${pl(n, "nuovo messaggio", "nuovi messaggi")} al ritorno` : "")],
     [/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} in corso · ${b} in più sotto` + (d ? ` · ${d} di ${a} terminati` : "")],

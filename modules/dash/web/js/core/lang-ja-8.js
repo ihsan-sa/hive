@@ -301,6 +301,8 @@ export default {
   __patterns: [
     [/^started just now$/, "たった今開始しました"],
     [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, (_, t) => "開始: " + t.replace(/[smhd]$/, (u) => ({ s: "秒", m: "分", h: "時間", d: "日" })[u]) + "前"],
+    [/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, (_, t) => "この実行の開始: " + t.replace(/[smhd]$/, (u) => ({ s: "秒", m: "分", h: "時間", d: "日" })[u]) + "前"],
+    [/^this run started just now$/, "この実行は今始まったところ"],   // comms stand, review-1204 item 4
     [/^and (\d+) more$/, "ほか$1件"],
     [/^(.+)'s job$/, "$1のジョブ"],
     [/^A job in (.+)$/, "$1のジョブ"],

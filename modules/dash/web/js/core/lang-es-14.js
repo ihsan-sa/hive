@@ -110,6 +110,8 @@ export default {
   __patterns: [
     [/^started just now$/, "empezó ahora mismo"],
     [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, "empezó hace $1"],
+    [/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, "esta tanda empezó hace $1"],
+    [/^this run started just now$/, "esta tanda acaba de empezar"],   // comms stand, review-1204 item 4
     [/^and (\d+) more$/, "y $1 más"],
     [/^(.+)'s job$/, "trabajo de $1"],
     [/^A job in (.+)$/, "Un trabajo en $1"],

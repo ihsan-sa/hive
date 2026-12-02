@@ -4587,11 +4587,19 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .cm-line-sub .cm-line-x{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-line-sub .cm-line-x b{font-weight:500;font-family:inherit}
 .cm-line-run{white-space:nowrap}
-/* In the head's panel the run line wraps, so its model and effort stay readable (the panel has the room; the strip keeps one line). */
-.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x,.cm-hp-s .cm-line-sub .cm-line-x{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* In the head's panel each agent keeps one row (the person, 112915534779; test/drive_strip.mjs). What it is doing is what the row is for, so the
+   rest gives way first: the state, model and effort (.cm-line-m) go, then its time and steps (.cm-line-run), and only then is the step cut
+   with … (the outside review, review-1204 item 2). A helper's line still wraps. */
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x{display:flex;align-items:baseline;white-space:nowrap;overflow:hidden}
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x>*{flex:none}
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x>*+*{margin-left:.3em}   /* a flex row drops the spaces between its parts */
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x>.cm-line-do{flex:none;max-width:calc(100% - 8em);overflow:hidden;text-overflow:ellipsis}   /* room left for who and the age */
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x>.cm-line-run{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x>.cm-line-m{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cm-hp-s .cm-line-sub .cm-line-x{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 /* A plan fence (rich/plan.js): the stages of a long job, one row each, the row on now in full ink. An older plan folds to its top line. */
 .rc-pl{max-width:34rem}
-.rc-pl[data-old]{opacity:.7;padding-block:var(--s2)}
+.rc-pl[data-old]{padding-block:var(--s2)}
 .rc-pl-l{list-style:none;margin:var(--s3) 0 0;padding:0;display:grid;gap:6px}
 .rc-pl-l li{display:flex;align-items:flex-start;gap:var(--s3);color:var(--ink-2);font-size:var(--fs-small);line-height:1.45}
 .rc-pl-l li[data-state=now],.rc-pl-l li[data-state=stuck]{color:var(--ink);font-weight:600}
