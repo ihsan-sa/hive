@@ -27,7 +27,7 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, delivery, onJump, helperFolds, chatPages, pageEdit, cutRan } from "../ui/message.js";
+import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, delivery, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan } from "../ui/message.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
 import { sync as inkSync } from "../ink/over.js";
@@ -471,6 +471,7 @@ function rows(items) {
     if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) { out.push(lineRow(p, sh)); L.prev = null; continue; }
     L.names.add(p.from); for (const m of p.men) L.names.add(m);
     if (!L.opts.showThread && L.helpers) { const hs = helperFolds(p.th, p.t, L.helpers, L.opts); if (hs.length) { out.push(...hs); L.prev = null; } }   // helper conversations fold where they began (R7)
+    if (!L.opts.showThread && L.helperRes) { const rs = helperResults(p.th, p.t, L.helperRes); if (rs.length) { out.push(...rs); L.prev = null; } }   // HA-28w: a helper's result at its own time
     if (p.id === L.newId) { out.push(h("p", { class: "msg-new", role: "separator", "aria-label": "New messages", "data-key": "new:" + p.id }, "New")); L.prev = null; }
     const q = L.prev, cont = !!q && q.from === p.from && q.th === p.th && !p.reply_to && p.t - q.t < GROUP && sameTo(q, p) && sameSource(q, p);
     const pm = docNotes(p) ? { ...p, text: p.text.replace(/\n(?=(?:#\d+ |\d+\. ))/g, "\n\n") } : p;   // opened notes: one paragraph per comment, not one run-on block
@@ -539,8 +540,8 @@ function foldRow(run, open) {
 function paint(box, ctx) {
   const all = versioned(L.all), shown = all.slice(-C.limit), older = all.length - shown.length;
   pagesOf(all);
-  L.day = ""; L.prev = null; L.names = new Set(); L.shown = shown.length; L.helpers = new Set();
-  if (older && shown.length && !L.opts.showThread) helperFolds(shown[0].th, shown[0].t - 1, L.helpers);   // the ones begun before what is drawn stay with it
+  L.day = ""; L.prev = null; L.names = new Set(); L.shown = shown.length; L.helpers = new Set(); L.helperRes = new Set();
+  if (older && shown.length && !L.opts.showThread) { helperFolds(shown[0].th, shown[0].t - 1, L.helpers); helperResults(shown[0].th, shown[0].t - 1, L.helperRes); }   // the ones begun before what is drawn stay with it
   L.io.disconnect(); L.outSig = "";   // a fresh .cm-out: syncOut must fill it again
   L.out = h("div", { class: "cm-out", "data-key": "out" });
   L.jump = h("button", { type: "button", class: "cm-jump", hidden: true, onclick: () => { unpin(); box.scrollTop = box.scrollHeight; } });
@@ -550,7 +551,7 @@ function paint(box, ctx) {
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
     ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
-      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts))] : [empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
+      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
     L.out, L.drafts = h("div", { class: "cm-drafts", "data-key": "drafts", "aria-live": "polite" }), L.jump);
   L.draftSig = ""; L.early = [];
 }
@@ -1353,7 +1354,10 @@ function foldedHead(th, s) {
   const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : runMeta(runs[0], (liveHelpersBy().get(runs[0].name) || []).length)]) : null;
   return h("div", { class: "cm-status cm-strip", "data-key": "status", "data-fold": "", "data-state": s.key, "data-tone": status(s.key).tone, role: "note", "aria-label": "Where it stands" },
     h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main", title: s.text || null }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null, planHead(th),
-      s.text ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null)),
+      s.text ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null),
+      // HA-28v (a5515): the second fact (the summary's newest finished result) shows here as in statusBar. Without it a queued run's head read
+      // "Waiting to start · <its Waiting line>" and the Done line saying the Project page was built sat behind ⋯ (case 4 of reading 20261202-0434).
+      s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null),
     tierChip, topActs(th),
     s.bare ? null : h("span", { class: "meta cm-st-age", title: stBy(s, th) }, stAge(s)),
     jobsToggle(th));
