@@ -1,0 +1,23 @@
+name: board
+# Weekly, from the tower's h2-board-weekly timer: the released Hive on a clean Ubuntu VM carries a tiny board from
+# `hive module add pcb-flow` to gerbers and a DFM check (inside-board.sh). Throwaway, no logins, public log.
+on: {push: {branches: [board-weekly]}, workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - name: Give this user KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+        sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+    - name: Install QEMU
+      run: sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
+    - name: A tiny board on the released Hive
+      env:
+        IMAGE_URL: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+        INSIDE: inside-board.sh
+      run: bash run-vm.sh
