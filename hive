@@ -2139,7 +2139,7 @@ p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
 p = sp.add_parser("feedback-draft", help="hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the makers; the dashboard opens the Send feedback window prefilled and the person presses Send. Not for board posts")
 p.add_argument("text", nargs="?"); p.set_defaults(f=cmd_feedback_draft)
-p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no warden can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)")
+p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)")
 p.add_argument("do", choices=["ask", "status"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true"); p.set_defaults(f=cmd_approve)
 p = sp.add_parser("sandbox", help="hive sandbox check [--json]: does the sandbox work on this machine, by trying it")
 p.add_argument("do", choices=["check"]); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_sandbox)

@@ -1010,12 +1010,44 @@ def waiting_posts(st, r):
              else c.get("wake_person_s", 60) if any(p.get("from") in ("person", "hives", r["name"]) for p in ps) else c.get("wake_agent_s", 600))  # its own post: `hive model`; hives: another Hive waiting on a reply, paced like the person (line 644)
     return ps if ps and finished_but_alive(r, grace) else []
 
-def not_handed(name, ps):
+def not_handed(name, ps, left=False):
     """The posts in `ps` the inbox hook has not already handed `name`'s run mid-run (~/.hive/delivered/<name>); a continuation stays,
-    since its id is the post it follows, not a post for this agent."""
+    since its id is the post it follows, not a post for this agent (and with `left`, a post its stopped run is to go on with).
+    A handed post that asked `name` something it never answered in that thread stays too, once (unanswered_asks)."""
     try: got = set((STATE / "delivered" / name).read_text().split())
     except OSError: got = set()
-    return [p for p in ps if p["id"] not in got or p.get("continue")]
+    again = unanswered_asks(name, [p for p in ps if p["id"] in got and not p.get("continue")])
+    for p in ps:
+        if p["id"] in again: p["rewake"] = True
+    if again: log(event="rewake_unanswered", name=name, posts=sorted(again))
+    return [p for p in ps if p["id"] not in got or p.get("continue") or (left and p.get("left")) or p.get("rewake")]
+
+ASK_WORDS = re.compile(r"\b(please|can you|could you|would you|will you|let me know)\b", re.I)
+def asks_of(text, name):
+    """The sentence of `text` that asks `name` something, or None: a please/can-you sentence, or a question to "you", that names
+    no other agent. A result, a thanks or a rule sent to many isn't one. Of 104 posts handed mid-run and never answered in their
+    thread (11-25..12-02), it picks 9, each a real ask (a pause, a fix, "please give them Spanish")."""
+    for sent in re.split(r"(?<=[.!?:])\s+|\n", text or ""):
+        if {m.lower() for m in re.findall(r"@([\w-]+)", sent)} - {name.lower()}: continue
+        if ASK_WORDS.search(sent) or (sent.rstrip().endswith("?") and re.search(r"\byou", sent, re.I)): return sent
+    return None
+
+def unanswered_asks(name, ps):
+    """Ids of the posts in `ps` (handed to `name`'s run mid-run) that asked it something and got no post from it in their thread
+    since. They wake it once more: the hook handed a340f's ask (11301657d9cf) to aabe2's live run, the run ended without a word on
+    it, and the drop of handed posts left it unanswered 23 h until the person chased (chase-misses.md, abb6d 12-02).
+    Off unless config.json has rewake_unanswered; a post already re-woken once doesn't count again."""
+    want = {p["id"] for p in ps if not p.get("rewake")}
+    if not want: return set()
+    try:
+        if not cfg().get("rewake_unanswered"): return set()
+    except Exception: return set()
+    seen, answered, me = {}, set(), name.lower()
+    for q in recent_posts(4000):
+        if q.get("id") in want: seen[q["id"]] = q
+        elif str(q.get("from", "")).lower() == me:
+            answered |= {i for i, a in seen.items() if a.get("thread") == q.get("thread")}
+    return {i for i, a in seen.items() if i not in answered and len(a.get("to") or []) <= 3 and asks_of(a.get("text"), name)}
 
 def release_shells(pid):
     """End the agent's parked claude but leave its background shells running, with their place in the heavy queue. Only SIGKILL
@@ -2309,11 +2341,12 @@ def bash_cap_trial(name, sid="", model=None, path=None, quiet=False):
     that share of agents by a stable hash of their name run with BASH_MAX_OUTPUT_LENGTH=chars (over it, Claude Code saves the output to a file and
     shows about 2 k of it) on a model in `models` (default ["sonnet"]; null there is the login's default model). Returns chars for the trial
     arm, 0 for the other, None with no trial or a model outside it; every run start under a live trial adds a line to bash_cap.log with its arm
-    and model. Never fails a start."""
+    and model. The file may hold a list of such trials (hive-meta L196: one per model); the first live one whose models hold this model applies.
+    Never fails a start."""
     try:
-        p = Path(path or STATE / "bash_cap.json"); t = json.loads(p.read_text())
-        if t.get("until") and now() > t["until"]: return None
-        if model not in t.get("models", ["sonnet"]) or (n := int(t["chars"])) <= 0: return None
+        p = Path(path or STATE / "bash_cap.json"); ts = json.loads(p.read_text()); ts = ts if isinstance(ts, list) else [ts]
+        t = next((t for t in ts if not (t.get("until") and now() > t["until"]) and model in t.get("models", ["sonnet"])), None)
+        if not t or (n := int(t["chars"])) <= 0: return None
         on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
         if not quiet:
             with p.with_name("bash_cap.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
@@ -2523,8 +2556,8 @@ def short_ask_note(posts):
             except ValueError: continue
             if q.get("id") in ids: said.append(str(q.get("text", "")))
     if not any(SHORT_ASK.search(t) for t in said): return ""
-    return (" The person asked for a short answer: reply in 3 to 6 short lines of plain sentences, no headings, no bold labels, "
-            "no bullet per detail, and no closing question; keep only what answers the ask.")
+    return (" The person asked for a short answer: keep it to about 80 words at most, 3 to 6 short lines (a bullet or bold label "
+            "per line is fine), no headings and no closing question; keep only what answers the ask, nothing past it.")
 
 def start_model(c, posts):
     """The model a start runs on: a provider wins (main loop picked it), then a model a post asked for, then the default."""
@@ -3202,8 +3235,10 @@ def floor(c, st, alive, login):
     def keep(r, k, ok):
         if not ok: why[k] = why.get(k, 0) + 1
         return ok
+    # a ladder whose only open rungs are shut watches (on-post:, when:) has nothing to hand out: goals.with_ladder marks it `watching`, and the floor used to start
+    # a "write the next rungs" round there anyway (fellows-study 12-02 11:26, a28c3: a rested ladder that waits only on the person's next post)
     rows = [r for r in rows_all if keep(r, "running", not r["running"]) and keep(r, "parked", not r.get("parked"))
-            and keep(r, "gated", not gated_now(r, t)) and keep(r, "busy", r["thread"] not in busy) and keep(r, "not_only", not only or r["thread"] in only) and keep(r, "not_due", due(r))]
+            and keep(r, "gated", not gated_now(r, t)) and keep(r, "watching", not r.get("watching")) and keep(r, "busy", r["thread"] not in busy) and keep(r, "not_only", not only or r["thread"] in only) and keep(r, "not_due", due(r))]
     if not rows:
         if below: floor_idle(st, running, why)
         return
@@ -4066,8 +4101,7 @@ def main():
             if got.exists():
                 # Read it, don't remove it: the dash's read marks come from this file, and with it gone a post the agent had used
                 # showed "hasn't seen this" until its next start (the person asked, 110515296d61). A fresh start empties it.
-                seen = set(got.read_text().split())
-                st["pending"][n] = [p for p in st["pending"][n] if p["id"] not in seen or p.get("continue") or p.get("left")]  # a continuation's id is the post it follows, not a post for this agent
+                st["pending"][n] = not_handed(n, st["pending"][n], left=True)  # a continuation's id is the post it follows, not a post for this agent
                 if not st["pending"][n]:
                     st["pending"].pop(n); log(event="delivered", name=n); continue
             if any(p.get("free") for p in st["pending"][n]) and not any(p.get("fallback") for p in st["pending"][n]):

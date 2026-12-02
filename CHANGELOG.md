@@ -4,6 +4,12 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Board checks with no root command
+
+The pcb-flow module now fetches uv and a private Xvfb into your Hive when you run pcb-flow tools, so pcb-flow check passes on a machine with no X server and no root command typed. Before, a fresh account stopped at "needs uv", and the tools step could only suggest installing xvfb with sudo. The Xvfb comes from Debian 12 packages, each checked against a pinned checksum, and needs Ubuntu 22.04 or newer (glibc 2.35); an older system is told so. On a machine with no Java 25, pcb-flow tools now fetches a pinned Java 25; before, it fetched Java 21, which the router refuses, so check failed. A TeX install is still needed for the PDF design report.
+
+Setting up the board tools also holds much less memory most of the time: unpacking KiCad used to hold 1.6 to 1.8 GB for most of the unpack and now usually holds 0.2 to 0.3 GB. On a busy machine it can still jump past 1.5 GB (2.8 GB at most so far), so setup in a job capped at 1.5 GB can still fail there.
+
 ## Smaller fixes, 2026-12-01
 
 - A project whose plan names no thread no longer counts another project's work as its own, so its next round is no longer held back by it.

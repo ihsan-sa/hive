@@ -1005,6 +1005,27 @@ export function helperFolds(th, t, done, opts = {}) {
   if (!S.app.app) return [];
   return helpersOf(th).filter(k => k.t <= t && !done.has(k.name)).map(k => { done.add(k.name); return inConversation(th, () => helperFold(k, opts)); });
 }
+/** HA-28w: a helper's newest result, one line at the time it was posted, so the conversation's newest messages carry what the helper finished. */
+const NOT_RESULT = new Set(["person", "starter", "keeper"]);
+function helperResult(k) {
+  const asker = k.posts[0].from;   // the agent that started the helper: its own later lines (a thanks, a follow-up) are not the helper's result
+  for (let i = k.posts.length - 1; i >= 0; i--) { const p = k.posts[i]; if (p.from !== asker && !NOT_RESULT.has(p.from) && !String(p.text || "").startsWith("@new")) return p; }
+  return null;
+}
+/** The result lines for th's helpers whose newest result was posted at or before t and not yet in done. */
+export function helperResults(th, t, done) {
+  if (!S.app.app) return [];
+  return helpersOf(th).map(k => ({ k, r: helperResult(k) })).filter(x => x.r && x.r.t <= t && !done.has(x.k.name)).sort((a, b) => a.r.t - b.r.t)
+    .map(({ k, r }) => { done.add(k.name); return inConversation(th, () => helperResultRow(k, r)); });
+}
+function helperResultRow(k, r) {
+  const task = capFirst(String(threadTitle(k.name) || k.name));
+  const line = mdPlain(displayText(r)).replace(/^(?:\s*@[\w.-]+[,:]?\s+)+/, "").split(/\n/).map(x => x.trim()).find(Boolean) || "";
+  return h("p", { class: "cm-helper-res", "data-key": "helper-res:" + k.name + ":" + r.id, "data-th": k.name, role: "note" },
+    icon("check"),
+    h("span", { class: "cm-helper-res-t" }, h("b", null, (task.length > 50 ? short(task, 50) : task) + " (helper):"), " ", short(line.replace(/\s+/g, " "), 140)),
+    h("span", { class: "meta num" }, clock(r.t)));
+}
 function helperFold(k, opts) {
   const first = k.posts[0], lastP = k.posts[k.posts.length - 1];
   const asker = first.from, helper = first.men.find(m => m !== asker && m !== "new" && m !== "person") || (S.woke[first.id] || [])[0]?.name || k.posts.find(p => p.from !== asker)?.from;
