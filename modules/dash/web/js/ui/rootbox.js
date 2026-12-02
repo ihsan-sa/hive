@@ -1,1 +1,1 @@
-export const boxOrigin = () => "", rootBox = () => null, boxTakes = () => false, boxSides = () => false, focusBox = () => {};   // root's own box in place of the composer is this machine's, like rootword.js
+export const boxOrigin = () => "", rootBox = () => null, boxTakes = () => false, boxSides = () => false, focusBox = () => {}, boxDrafts = () => [], boxDraft = () => {};   // root's own box in place of the composer is this machine's, like rootword.js

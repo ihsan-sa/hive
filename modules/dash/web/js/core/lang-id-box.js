@@ -11,5 +11,7 @@ const W = {
   "Reply in your message box": "Balas di kotak pesan Anda",
   "Send again": "Kirim lagi",
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Ini dikirim ke Hive Anda sendiri, di percakapan bernama feedback, ditandatangani atas nama Anda lewat kotak root. Gambar dan halamannya ada di bawahnya. Tidak dikirim ke pembuat Hive.",
+  "The pictures of your boxes didn't attach": "Gambar kotak-kotakmu tidak terlampir",
+  "the dash didn't take it": "dasbor tidak menerimanya",
 };
 export default W;

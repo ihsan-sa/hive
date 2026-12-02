@@ -8,7 +8,8 @@ into the first login's skills folder as learned-NAME, which every later login sh
 Skills in the description list alone almost never load (about 36 `Skill` loads in about 11,700 transcripts over 7 days, 2026-11-18,
 none of them learned), so each skill names a `trigger:` regex over a Bash command, and core/inbox.py points the run at the skill
 the first time in a run a command matches. That pointer is behind config.json "skill_pointer" (off until the stop judge
-has had a week of live days, so the two effects are not measured in the same week).
+has had a week of live days, so the two effects are not measured in the same week). The ask pointer (ask_pointer) does the same for
+the app skills from the person's words in `hive read` output, behind config.json "skill_ask_pointer".
 
   hive skill file NAME   SKILL.md on stdin: frontmatter description and trigger, then the steps and a check. Replaces an older version.
   hive skill list        the learned skills, each with its trigger and whether it is linked
@@ -123,6 +124,59 @@ def pointer(payload, seen_file):
         with open(seen_file, "a") as fh: fh.write("".join(n + "\n" for n in new))
     except OSError: pass
     return "\n".join(f"A learned skill covers this step: load it with the Skill tool ({PREFIX}{n}) before you try again." for n in new)
+
+# The app skills (shortlist, jobs, outreach, docdesk, complaints, forms) are linked to every login but almost never load on the
+# person's own asks: 0 of 13 matching asks loaded one, 11-25 to 12-02 (projects/hive-applications/MAP.md). Their runs never run a
+# command a `trigger:` could match; they read the ask with `hive read`. So the ask pointer matches the person's words in what
+# `hive read` printed, and names the app skill once a run. Behind config.json "skill_ask_pointer" (off by default).
+# Patterns tuned on the person's 823 posts 11-25 to 12-02: 10 hit, all real buying or outreach asks.
+ASK = {
+    "shortlist": r"\b(good deal|worth (it )?(to )?buy(ing)?|should i (buy|get|order)|(buy|buying|purchase) (a|an|this|that|the|one)\b|kijiji|facebook marketplace|in (my|the) cart|for sale)",
+    "outreach": r"\b(reach(ing)? out\b|outreach (plan|note|message|email)|should i (message|email|dm|text|contact|write to)|cold (email|note|message|dm)|follow[- ]?up (email|note|message|dm)|follow[- ]?up (with|to) (?-i:[A-Z])|(message|email|dm|note) to (?-i:[A-Z][a-z]+)|what (do|should) i (send|write|say) (to|for|in|back)|(what|how) (do|should) i (write|word|phrase) (the|my|this) (last |first )?(para|paragraph|reply|note|email|message|dm)|(reply|respond) to (him|her|them|(?-i:[A-Z][a-z]+)))",
+    "jobs": r"(/careers?/|/jobs/|greenhouse\.io|lever\.co|ashbyhq\.com)|\b(cover (letter|note|paragraph)|(job|internship|role) application|application (answer|question|form)s?|(apply|applying) (to|for|at) (a |the |this )?(job|role|position|internship|program|fellowship|speedrun|(?-i:[A-Z]))|why do you want to work)\b",
+    "docdesk": r"\b(what does (this|the) (letter|email|pdf|notice|document|bill|statement) (say|mean|want)|(this|the|attached) (letter|notice|pdf|document) (from|says|asks)|read (this|the) (letter|pdf|document|notice))\b",
+    "complaints": r"\b(refund (was )?(refused|denied)|claim (was )?(denied|refused|rejected)|denied my|dispute (the|a|this)|complain(t)? (to|about)|ombudsman|appeal (the|a|this) (decision|denial)|overcharged)\b",
+    "forms": r"\b(fill (in|out) (this|the|a) (form|pdf)|fillable|(this|the) form (asks|wants)|tribunal form)\b",
+}
+ASK_HEAD = re.compile(r"^(@\S+ )?(reply to message \w+: )?\([^)]*\) ?")
+POST_HEAD = re.compile(r"^\[\w+\] \S+ (\S+)")
+
+def ask_pointer_on(): return config().get("skill_ask_pointer") is True
+
+def ask_match(text):
+    """The app skills whose ask pattern matches the person's words (the web app's '@x (from ...)' prefix stripped first)."""
+    t = ASK_HEAD.sub("", text or "")
+    return [n for n, r in ASK.items() if re.search(r, t, re.I)]
+
+def person_words(out):
+    """The bodies of the person's own posts in `hive read` output (header '[id] time person ...', body lines indented)."""
+    words, mine = [], False
+    for line in (out or "").splitlines():
+        if (m := POST_HEAD.match(line)): mine = m.group(1) == "person"; continue
+        if mine: words.append(line.strip())
+    return "\n".join(w for w in words if w and not w.startswith("✓ posted"))
+
+def ask_pointer(payload, seen_file):
+    """The line core/inbox.py adds after an `hive read` whose output holds a post of the person's that reads like an app
+    skill's job: once per skill per run (seen_file, shared with pointer). Empty while config.json "skill_ask_pointer" is not true."""
+    if not ask_pointer_on() or payload.get("tool_name") != "Bash": return ""
+    cmd = (payload.get("tool_input") or {}).get("command", "")
+    if not re.search(r"\bh2 read\b", cmd): return ""
+    resp = payload.get("tool_response") or {}
+    out = resp.get("stdout", "") if isinstance(resp, dict) else str(resp)
+    hits = ask_match(person_words(out))
+    if not hits: return ""
+    Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
+    try: seen = set(Path(seen_file).read_text().split())
+    except OSError: seen = set()
+    new = [n for n in hits if "ask:" + n not in seen]
+    if not new: return ""
+    try:
+        with open(seen_file, "a") as fh: fh.write("".join("ask:" + n + "\n" for n in new))
+    except OSError: pass
+    names = " and ".join(new) if len(new) < 3 else ", ".join(new[:-1]) + " and " + new[-1]
+    return (f"The person's ask reads like a job for the {names} skill{'s' if len(new) > 1 else ''}: load "
+            f"{'them' if len(new) > 1 else 'it'} with the Skill tool before you answer, unless the ask plainly isn't that.")
 
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"): print(__doc__.strip()); return 0

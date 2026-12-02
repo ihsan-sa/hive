@@ -199,6 +199,13 @@ def warning(text):
             f"Commonest here ({main}): {EXAMPLE[main]} "
             "What fits: a decision, money, an account or an action only they can take. If you can settle it yourself, do, and say so in a `Decided:` line.")
 
+def refusal(text):
+    """What `hive post` says in place of posting, when a For you line has a flag; None when none has. Shown after the post had landed, the warning was
+    answered with a second post: 5 of 9 For you re-asks within 2 min followed it (p-foryou-week.md, 2026-12-02). `--as-written` posts the line unchanged."""
+    if not any(flags(l) for l in lines(text)): return None
+    return (warning(text).replace("hive post: posted. ", "hive post: nothing posted. ", 1).replace("it goes on the person's card as written", "it would go on the person's card as written", 1)
+            + " Rewrite the line and post again, or add --as-written to post it unchanged.")
+
 def tally(posts, t0, t1):
     """(For you lines from agents in the window, of those how many have a flag). The hive's own threads and lines saying nothing is needed don't count, as in away.py."""
     n = flagged = 0

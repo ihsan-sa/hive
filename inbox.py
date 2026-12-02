@@ -1159,7 +1159,8 @@ def main():
         try:
             import skills
             run = re.sub(r"\W", "", str(rec.get("at", "")))
-            sk = skills.pointer(payload, STATE / "skills-pointed" / f"{name}-{run}")
+            seen = STATE / "skills-pointed" / f"{name}-{run}"
+            sk = "\n".join(x for x in (skills.pointer(payload, seen), skills.ask_pointer(payload, seen)) if x)
         except Exception: pass
     if not ps:
         if event == "PostToolUse" and not first and not check and (end := end_post(name, rec, payload)):

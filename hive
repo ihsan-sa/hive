@@ -319,14 +319,22 @@ def pasteback_say(p):
         return pasteback.on_post(p)
     except Exception: return None
 
-def remind_asks(pid, thread):
+ASK_STOP = set("that this with from what when where which while about after before into than then them they their there these those have been were will would could should make makes made show shows shown more most some such only also just like even each every other person person's agent agents hive does done doing need needs want wants give gives sure work works working thing things that's it's isn't dont don't really".split())
+
+def remind_asks(pid, thread, text=""):
     """The asks this agent owns in the thread it just posted in, up to 3, at the moment it can act on them (hive-meta P1: the Stop block comes after it has delivered). Runs after --done, so an ask just closed is gone. Never holds up a post."""
     me = os.environ.get("HIVE_NAME", "")
     if os.environ.get("HIVE_DOOR") or not HASH_NAME.fullmatch(me) or me.startswith("f"): return  # free agents are kept light
     try:
         sys.path.insert(0, str(CORE)); import asks as A
         live = [e for e in A.ledger().values() if e.get("thread") == thread and e.get("status") not in A.CLOSED + A.WAITING]
-        mine = [e for e in live if e.get("owner") == me][:3]
+        owned = [e for e in live if e.get("owner") == me]
+        # Oldest-first showed aabe2 the same 3 broad asks after every post while 60 specific ones it delivered stayed owned
+        # (thread 11281131e5a7, 2026-12-02): show first the asks whose words this post shares, then the oldest.
+        words = lambda t: set(re.findall(r"[a-z]{4,}", str(t).lower())) - ASK_STOP
+        said = words(text)
+        hit = lambda e: len(said & words(e.get("ask")))
+        mine = sorted(owned, key=lambda e: -hit(e) if hit(e) >= 2 else 0)[:3]
         # Nobody owns an ask the extractor filed from a post that woke this agent, so it never showed here and stayed open (bench k1-close-ask: 0 of 6 closed)
         woke = {p.get("id") for p in posts() if p.get("thread") == thread and re.search(rf"@{me}\b", p.get("text") or "")} if not mine else set()
         mine += [e for e in live if not e.get("owner") and e.get("post") in woke][:3 - len(mine)]
@@ -650,8 +658,12 @@ def cmd_post(a):
                      "put the details in the thread in a post without the mention, then send a few plain lines with the `For you:` line.")
     # A root-word terminal line handed to the person sends them to a terminal for a word the dash could take with one press
     # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
+    # A For you line that reads as more than a plain ask, refused before it lands: warned after, the agent's fix was a second post (5 of 9 re-asks within 2 min, meta-person 12-02).
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not a.as_written and (w := foryou.refusal(text)): sys.exit(w)
     if a.reply_to and not any(p.get("id") == a.reply_to for p in posts()): sys.exit(f"hive post: --reply-to {a.reply_to}: no such post")
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
+    if a.as_ and a.as_.lower() in ("person", "phone") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
+        sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
     once = sig_nonce() if a.as_ == "person" else None
     if once and (first := sent_before(once)):   # a resend of a signed message already on the board: answer with its id, post nothing
         print(first, flush=True); print(f"hive post: already on the board as {first} (the same signed message sent again), so not posted twice", file=sys.stderr); return
@@ -714,7 +726,7 @@ def cmd_post(a):
     for n, v in where.items():
         if v["kind"] == "focus": print(f"hive post: for focus {n}" + (f", kept by {v['to']}" if v["to"] else ", which nobody keeps yet"), file=sys.stderr)
     # Agents only, and only a warning: the post is on the board already (hive-meta P3).
-    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and (w := foryou.warning(text)): print(w, file=sys.stderr, flush=True)
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and (w := foryou.warning(text)) and not (a.as_written and foryou.refusal(text)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_for_you", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_repeat", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
@@ -726,7 +738,7 @@ def cmd_post(a):
     if getattr(a, "done", None):  # a closed ask's durable part goes in the kb, linked back to this post, so the focus page can list it
         print(f"Filed? Put what should outlast this thread in the kb, linked back: kb file \"TITLE\" --from {pid} <<'X' ... X", flush=True)
     upkeep_bad = post_upkeep(a, p, pid) if upkeep_given(a) else 0
-    if not a.as_: remind_asks(pid, p["thread"])
+    if not a.as_: remind_asks(pid, p["thread"], text)
     if not a.as_: remind_own(p["thread"])
     if not a.as_ and HASH_NAME.fullmatch(str(p["from"]).lower()) and re.match(r"\s*Waiting:", str(p.get("reason") or (text.strip().splitlines() or [""])[-1])):
         try:  # L182: a Waiting: stop while the agent's own heavy job runs: point to heavy --notify (read-only; any error says nothing)
@@ -1083,7 +1095,7 @@ def catalog_skills(e):
 
 def catalog():
     """What can be added: core's modules.json (name -> repo, about, needs, recommended), what ships in core/modules (default: put in place at install), then the public
-    marketplace, which only adds names: what this release lists stays as it shipped.
+    marketplace, which only adds names: what this release lists stays as it shipped, and a name it marks formerly (a renamed module) isn't listed a second time.
     A source tree has neither at its top, only dist/, whose bundled folders hold manifests without the code: those count only if already installed."""
     released = (CORE / "modules.json").exists() or (CORE / "modules").is_dir()
     pub = CORE if released else CORE / "dist"
@@ -1092,7 +1104,9 @@ def catalog():
     for d in sorted((pub / "modules").glob("*/")):
         if released or (MODULES / d.name).is_dir():
             m = manifest(d); c.setdefault(d.name, {"about": m.get("description", ""), "bundled": True, "default": bool(m.get("default")), "recommended": bool(m.get("recommended"))})
-    for n, e in marketplace(c).items(): c.setdefault(n, e)
+    gone = {e["formerly"] for e in c.values() if isinstance(e, dict) and e.get("formerly")}  # the index may still have the old name: hwde for pcb-flow (goal-to-board G2)
+    for n, e in marketplace(c).items():
+        if n not in gone: c.setdefault(n, e)
     return c
 
 def module_dir(n, c):
@@ -1102,16 +1116,45 @@ def module_dir(n, c):
     return old if old and not d.exists() and old.is_dir() else d
 
 def module_dirs(cat):
-    """The installed module folders, each once: not a link left for an old name, and not an old folder that stands for a renamed catalog entry."""
+    """The installed module folders, each once: not a link left for an old name, and not an old folder that stands for a renamed catalog entry.
+    A link into the shared store counts: on a demo Hive that is how a module is installed (projects/demo-hives/SHARED-MODULES.md)."""
     old = {c["formerly"] for n, c in cat.items() if c.get("formerly") and not (MODULES / n).exists()}
-    return [d for d in sorted(MODULES.glob("*/")) if (d / "module.json").exists() and not d.is_symlink() and d.name not in old]
+    return [d for d in sorted(MODULES.glob("*/")) if (d / "module.json").exists() and (not d.is_symlink() or store_link(d)) and d.name not in old]
+
+def module_store():
+    """The shared module store this Hive links its modules from (settings.json module_store, which root's demo-root writes on a demo
+    Hive), or None. Its NAME/current names the release root pinned; root fetched and checked it, so a link needs no clone or signature check here."""
+    try: v = json.loads((HOME / "settings.json").read_text())
+    except (OSError, ValueError): return None
+    s = v.get("module_store") if isinstance(v, dict) else None
+    return Path(s) if isinstance(s, str) and s.startswith("/") and ".." not in Path(s).parts else None
+
+def store_link(d):
+    """~/modules/NAME is a link into the shared store: a module this Hive uses from the one shared copy, not its own folder."""
+    s = module_store()
+    try: return bool(s) and d.is_symlink() and d.resolve().is_relative_to(s.resolve())
+    except OSError: return False
+
+def store_note(d):
+    """' (shared, v1.2.0)' for a store link, from the .hive-release root wrote beside the export; '' otherwise."""
+    if not store_link(d): return ""
+    try: r = json.loads((d / ".hive-release").read_text())
+    except (OSError, ValueError): r = {}
+    r = r if isinstance(r, dict) else {}
+    v = str(r.get("tag") or str(r.get("commit") or "")[:12])
+    return " (shared" + (f", {v}" if v else "") + (", unsigned" if r.get("signed") is False else "") + ")"
+
+def module_drop(d):
+    """Take a module's folder away: a link (a store module) is only unlinked, never followed into the store."""
+    if d.is_symlink(): d.unlink(missing_ok=True)
+    else: shutil.rmtree(d, ignore_errors=True)
 
 def module_rows():
     """Every module the app shows. source: included (ships with the release), public (in its catalog), own (anything else here: made on this Hive, or added by URL)."""
     cat, rows = catalog(), []
     for n, c in cat.items():
         d = module_dir(n, c)
-        rows.append({"name": n, "state": "installed" if d.is_dir() else "available", "source": "included" if c.get("bundled") else "public", "about": module_blurb(manifest(d).get("description") or c.get("about")), "needs": c.get("needs"), "default": bool(c.get("default")), "recommended": bool(c.get("recommended")), "skills": catalog_skills(c)})
+        rows.append({"name": n, "state": "installed" if d.is_dir() else "available", "source": "included" if c.get("bundled") else "public", "about": module_blurb(manifest(d).get("description") or c.get("about")), "needs": c.get("needs"), "default": bool(c.get("default")), "recommended": bool(c.get("recommended")), "skills": catalog_skills(c), **({"shared": True} if store_link(d) else {})})
     for d in module_dirs(cat):
         if d.name not in cat:
             rows.append({"name": d.name, "state": "installed", "source": "own", "about": module_blurb(manifest(d).get("description")), "needs": None, "default": False, "recommended": False})
@@ -1148,10 +1191,11 @@ def module_stop_units(d):
 
 def cmd_module(a):
     """Modules are optional folders in ~/modules with a module.json: commands, skills, docs. The core never uses them."""
+    if a.do == "caps": print("store-links"); return  # what this core's hive module can do, one word a line: demo-root asks before it links a Hive to the shared store
     cat = catalog()
     if a.do == "list" and a.json: print(json.dumps(module_rows())); return
     if a.do == "list":
-        for d in module_dirs(cat): print(f"{d.name:<14} installed  {module_blurb(manifest(d).get('description'))}")
+        for d in module_dirs(cat): print(f"{d.name:<14} installed  {module_blurb(manifest(d).get('description'))}{store_note(d)}")
         for n, c in cat.items():
             d = module_dir(n, c)
             if d.is_dir() and d.name != n: print(f"{n:<14} installed  {module_blurb(manifest(d).get('description'))} [in the folder {d.name}]")
@@ -1163,6 +1207,9 @@ def cmd_module(a):
     for n, given in zip(names, a.name):
         if not MODULE_NAME.fullmatch(n): sys.exit(f"hive module {a.do}: {given} isn't a module's name or a git URL")
     a.name, name = a.name[0], names[0]
+    if a.do == "add" and a.name == name and name not in cat:  # an old name from a note or an older page adds the module under its new one
+        new = next((n for n, c in cat.items() if c.get("formerly") == name), None)
+        if new: print(f"{name} is now called {new}: adding {new}", flush=True); a.name = name = new
     if os.environ.get("HIVE_BROKER"):  # ~/modules is read-only in the sandbox: the broker adds it, from the catalog only
         if a.do == "remove": sys.exit("hive module remove: only the person removes modules, in the app (Settings, Modules)")
         forward({"verb": "module", "name": a.name})
@@ -1170,20 +1217,28 @@ def cmd_module(a):
     if a.do == "remove":
         for n in names:  # all or none: a problem with the second doesn't leave the first half done
             if not (MODULES / n).is_dir(): sys.exit(f"{n} isn't installed")
-            if (MODULES / n / ".git").exists() and subprocess.run(["git", "-C", str(MODULES / n), "status", "--porcelain"], capture_output=True, text=True).stdout.strip():
+            if not (MODULES / n).is_symlink() and (MODULES / n / ".git").exists() and subprocess.run(["git", "-C", str(MODULES / n), "status", "--porcelain"], capture_output=True, text=True).stdout.strip():
                 sys.exit(f"{MODULES / n} has uncommitted changes; commit or discard them first")
             users = [o.name for o in module_dirs(cat) if o.name not in names and n in module_requires(manifest(o))]
             if users: sys.exit(f"{n} is needed by {', '.join(users)} (its module.json requires it); remove that first, or both together")
         for n in names:
             d = MODULES / n; module_stop_units(d)
             for link, _ in module_links(d): link.unlink(missing_ok=True)
-            shutil.rmtree(d); (STATE / "module-updates" / f"{n}.json").unlink(missing_ok=True); print(f"removed {n}")
+            if d.is_symlink(): d.unlink()  # a store module: only the link goes, the shared copy stays
+            else: shutil.rmtree(d)
+            (STATE / "module-updates" / f"{n}.json").unlink(missing_ok=True); print(f"removed {n}")
         return
     fresh = not d.exists()
     if fresh:
         MODULES.mkdir(exist_ok=True)
-        c = cat.get(a.name, {})
+        c, store = cat.get(a.name, {}), module_store()
         if c.get("bundled"): shutil.copytree(CORE / "modules" / a.name, d)
+        elif store and "/" not in a.name:  # a demo Hive: link the release root pinned in the shared store, and never clone one of its own
+            cur = store / name / "current"
+            try: rel = cur.resolve(strict=True)
+            except (OSError, RuntimeError): sys.exit(f"the shared store doesn't carry {name}, so it wasn't added (the store's owner adds it there)")
+            if rel.parent != (store / name).resolve() or not (rel / "module.json").exists(): sys.exit(f"the shared store's {name} isn't a module release, so it wasn't added")
+            d.symlink_to(store / name / rel.name)  # the pinned commit, not current: moving current later changes nothing under a running Hive
         else:
             url = c.get("repo") or (a.name if "/" in a.name else None)
             if not url: sys.exit(f"no module {a.name}; see hive module list, or give a git URL")
@@ -1205,7 +1260,7 @@ def cmd_module(a):
             if r not in cat: sys.exit(f"{name} requires {r}, which isn't installed or in the catalog; add {r} first, so {name} wasn't added")
             print(f"{name} requires {r}: adding it"); cmd_module(argparse.Namespace(do="add", name=[r], json=False, adding={*getattr(a, "adding", ()), name}))
         except SystemExit:
-            if fresh: shutil.rmtree(d, ignore_errors=True)
+            if fresh: module_drop(d)
             raise
     try: off = set(json.loads((STATE / "skills-off.json").read_text()))  # skills the person turned off in Settings stay off through an add or an update
     except (OSError, ValueError, TypeError): off = set()
@@ -2013,6 +2068,7 @@ p.add_argument("--side-of", dest="side_of", metavar="THREAD", help="for the word
 p.add_argument("--highlight", metavar="TEXT", help="for the word outbox: the words the person marked in the post they reply to")
 p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edit of an earlier message of theirs (ID: the first version) in this thread: the chat shows it as that message's newer version (everyday E12)")
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
+p.add_argument("--as-written", dest="as_written", action="store_true", help="post a For you line that reads as more than a plain ask unchanged; without it, hive post refuses such a line and says why")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
 p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")
@@ -2062,8 +2118,8 @@ p = sp.add_parser("who", help="who's running"); p.add_argument("--usage", action
 p = sp.add_parser("wait", help="hive wait [--to X] [--thread T] [--timeout 3600]: block until a new post for X or in T arrives. hive wait --until 'CMD' [--every 5] --timeout 590: wait in the foreground for CMD to succeed (exit 0), but return at once (exit 2) when a post for you or in your thread arrives, so it can reach you; use it instead of an until/while-sleep loop")
 p.add_argument("--to"); p.add_argument("--thread"); p.add_argument("--timeout", type=int, default=3600)
 p.add_argument("--until", help="shell condition to wait for"); p.add_argument("--every", type=float, default=5); p.set_defaults(f=cmd_wait)
-p = sp.add_parser("module", help="hive module list [--json] | add NAME|GIT-URL | remove NAME...: what is installed and what the marketplace offers")
-p.add_argument("do", nargs="?", default="list", choices=["list", "add", "remove"]); p.add_argument("name", nargs="*"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_module)  # bare `hive module` lists (af3f2 2026-11-20)
+p = sp.add_parser("module", help="hive module list [--json] | add NAME|GIT-URL | remove NAME... | caps: what is installed and what the marketplace offers; caps prints what this core can do with modules (store-links)")
+p.add_argument("do", nargs="?", default="list", choices=["list", "add", "remove", "caps"]); p.add_argument("name", nargs="*"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_module)  # bare `hive module` lists (af3f2 2026-11-20)
 p = sp.add_parser("update", help="hive update [--check]: an installed Hive goes to the newest release, and back if that fails")
 p.add_argument("--check", action="store_true"); p.add_argument("--auto", action="store_true"); p.set_defaults(f=cmd_update)
 p = sp.add_parser("share", help="hive share CONVERSATION [-o FILE] [--show] [--remove ID,ID] [--no-files]: write one conversation as a single page you can post (the ask, the agents at work, the result). Private details are taken out; nothing is uploaded. --show prints the text to read first")

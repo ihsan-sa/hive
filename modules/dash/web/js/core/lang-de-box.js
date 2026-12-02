@@ -11,5 +11,7 @@ const W = {
   "Reply in your message box": "Im Nachrichtenfeld antworten",
   "Send again": "Erneut senden",
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Das geht an deinen eigenen Hive, in die Unterhaltung namens feedback, von dir signiert über das Feld von root. Das Bild und die Seite kommen darunter. Es wird nicht an die Macher von Hive gesendet.",
+  "The pictures of your boxes didn't attach": "Die Bilder deiner Rahmen wurden nicht angehängt",
+  "the dash didn't take it": "das Dash hat es nicht angenommen",
 };
 export default W;

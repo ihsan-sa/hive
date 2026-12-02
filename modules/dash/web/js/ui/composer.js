@@ -142,7 +142,7 @@ export const focusComposer = () => { CP.focus = true; refresh(); };
  *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
 export function aimReply(th, p, q, focus = true, to = null) {
   const d = draft(th), was = { reply: d.reply, replyId: d.replyId, quote: d.quote, to: d.to };
-  if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false, ...(q.kind ? { kind: q.kind } : {}) }; }
+  if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false, ...(q.kind ? { kind: q.kind } : {}), ...(Array.isArray(q.files) && q.files.length ? { files: q.files.filter(x => typeof x === "string").slice(0, 20), at: +q.at || Date.now() } : {}) }; }
   d.to = to || null; keep(d); if (focus) CP.focus = th; refresh();
   const set = { reply: d.reply, quote: d.quote, to: d.to };
   // Undo, for a panel closed with nothing written: the box goes back to the reply, quote and recipient it had, so a look at a waiting item leaves no aim behind
@@ -324,7 +324,23 @@ window.addEventListener("storage", e => {
   for (const x of v) if (x.uid && !have.has(x.uid) && !claimedElsewhere(x)) { OUT.push(restore(x)); changed = true; }
   if (changed) refresh();
 });
+// The pictures of the file preview's boxes (markup.js viaBox) ride over the box as a "notes" quote, attached by rootbox.js once the box says
+// "posted" or the bubble lands. On the person's phone neither came through and the picture was lost (12011941519c): so a notes quote is also
+// attached here, whenever the person's post in that thread naming its first picture shows on the board, and the dash takes one attach per post.
+const LANDED = new Set();
+function landNotes() {
+  for (const d of D.values()) {
+    const q = d.quote; if (!d.th || !q || q.post || q.kind !== "notes" || !Array.isArray(q.files) || !q.files.length || !q.at) continue;
+    const name = String(q.files[0]).split("/").pop(), ps = (S.threads.get(d.th) || {}).posts || [];
+    const p = ps.find(p => p.from === "person" && p.t >= q.at - 2000 && !LANDED.has(p.id) && String(p.text || "").includes(`[picture: ${name}]`)); if (!p) continue;
+    LANDED.add(p.id);
+    post("/api/focus", { attach: { th: d.th, post: p.id, who: q.who || "", where: q.where || "", text: q.text || "", kind: "notes", files: q.files } })
+      .then(r => { if (!r || !r.ok) throw new Error(r && r.error || "the dash didn't take it"); if (d.quote === q) { d.quote = null; keep(d); } d.err = ""; refresh(); },
+        e => { d.err = tr("The pictures of your boxes didn't attach") + ": " + (e && e.message || e); refresh(); });
+  }
+}
 function prune() {
+  landNotes();
   for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || Date.now() - OUT[i].t > 120e3)) { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
 }
 // Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
@@ -1319,7 +1335,7 @@ function replyChip(d) {
 function quoteChip(d) {
   const q = d.quote, first = q.text.split("\n").find(l => l.trim()) || "";
   return h("div", { class: "cp-reply cp-quote", "data-key": "quote" }, icon("reply"),
-    h("span", null, h("b", null, "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, firstWords(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
+    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, firstWords(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
     h("button", { type: "button", class: "cp-x", title: "Remove the quote (Esc)", "aria-label": "Remove the quote", onclick: () => { d.quote = null; keep(d); refresh(); } }, "×"));
 }
 function filesRow(th, d) {
@@ -1369,8 +1385,8 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // once the person's signed message posts, the dash attaches the words to it as a reply (rootbox.js posted, dash.py focus_do attach).
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
-    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && agentish(rp.from)), hints: shellHints(th), top: loose ? [top || null, quoteChip(d)] : top, place,
-      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}) } : null; },
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && agentish(rp.from)), hints: shellHints(th), top: loose || d.err ? [top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null] : top, place,
+      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
   }

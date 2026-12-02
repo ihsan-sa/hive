@@ -32,7 +32,11 @@ STATE = HOME / ".hive"
 LOG = STATE / "touches.jsonl"
 LEADS = STATE / "leads.json"
 CROWD_AGENTS, CROWD_THREADS, CROWD_HOT, HOT_S, LEAD_H = 8, 6, 3, 3 * 3600, 48
-COORD = ("WORKLIST.md", "goals.md")   # lists many agents are meant to write (claims, ticked rungs): not a crowd
+CROWD_SHARED = 3   # some one file in the area changed by this many agents: 8 agents each on files of their own is parallel work
+# (projects/hive-meta 12-02: 8 agents, 7 ladders, no file past 2; the dash 11-30: dash.py 13), not a crowd
+COORD = ("WORKLIST.md", "goals.md", "person.md")   # lists many agents are meant to write (claims, ticked rungs, one section each):
+# not a crowd, and no co-edit note (45% of the note's fires 11-28..12-01 were on these, 19 of 515 followed: person.md, 12-01)
+def shared(paths): return [p for p in paths if os.path.basename(str(p)) not in COORD]
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)
 SCOPE = ("core/", "modules/", "projects/", "kb/", "dist/", "bin/", ".claude/")   # a scratch file or the board is nobody's work
 SKIP = re.compile(r"(^|/)(__pycache__|node_modules|\.git)/|\.pyc$|^board\.jsonl$|^log\.jsonl$")
@@ -169,15 +173,17 @@ def area(path):
 def crowds(t=None, log=None):
     """[(area, agents, threads, hot agents)] for areas past the crowd line, biggest first."""
     t = time.time() if t is None else t
-    A, T, H = {}, {}, {}
+    A, T, H, F = {}, {}, {}, {}
     for e in (recent(t) if log is None else log):
         if not (t - WINDOW_H * 3600 <= e.get("t", 0) <= t + 1) or not e.get("agent") or e.get("agent") == "nightly": continue
         if os.path.basename(e.get("path", "")) in COORD: continue
         a = area(e.get("path", ""))
         A.setdefault(a, set()).add(e["agent"]); T.setdefault(a, set()).add(e.get("thread"))
+        F.setdefault(a, {}).setdefault(e.get("path"), set()).add(e["agent"])
         if e["t"] >= t - HOT_S: H.setdefault(a, set()).add(e["agent"])
     out = [(a, sorted(A[a]), sorted(x for x in T[a] if x), sorted(H.get(a, ()))) for a in A
-           if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT]
+           if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT
+           and max(map(len, F[a].values())) >= CROWD_SHARED]
     return sorted(out, key=lambda x: -len(x[1]))
 
 def leads(t=None):
@@ -221,7 +227,7 @@ def note(name, rec, payload, seen_file, t=None):
     if not paths: return ""
     t = time.time() if t is None else t
     thread = thread_of(rec)
-    hits = others(name, thread, paths, t)   # read before this call's edits are logged
+    hits = others(name, thread, shared(paths), t) if shared(paths) else {}   # read before this call's edits are logged
     record(name, thread, paths, t)
     if not note_on(): return ""
     led = lead_note(name, thread, paths, seen_file, t)
@@ -235,11 +241,12 @@ def note(name, rec, payload, seen_file, t=None):
     with open(seen_file, "a") as f: f.write("".join(a + "\n" for a in new))
     lines = []
     for a, e in sorted(new.items(), key=lambda x: -x[1]["t"]):
-        st = status_of(a)
-        lines.append(f"- {a} edited {e['path']} {ago(t - e['t'])} ago, in thread {e.get('thread') or '?'}" + (f" (it says it is on: {st})" if st else ""))
-    return ("Another agent is changing the same files as you:\n" + "\n".join(lines) +
-            f"\nRead its thread (hive read --thread {e.get('thread') if len(new) == 1 and e.get('thread') else 'T'} --since 24h). If your changes meet, post there what you are changing and end with its "
-            "@name, so neither of you undoes the other's work.")
+        st, th = status_of(a), e.get("thread") or "?"
+        lines.append(f"- {a} edited {e['path']} {ago(t - e['t'])} ago, in thread {th}" + (f" (it says it is on: {st})" if st else "")
+                     + f".\n  Before your next edit to {e['path']}: post one line in thread {th} saying what you are changing in it, ending with @{a}"
+                     + f" (read it first: hive read --thread {th} --since 24h).")
+    # One action per agent, file and thread named (the old "If your changes meet, post there..." was followed by a post 9% of the time: person.md, 12-01)
+    return "Another agent changed the same file as you in the last day:\n" + "\n".join(lines)
 
 def near(name, thread, since=None, t=None, log=None, most=3):
     """For a resumed wake: other agents, in other threads, that in the last day edited files this agent edited in the last day; one
@@ -249,6 +256,7 @@ def near(name, thread, since=None, t=None, log=None, most=3):
     t = time.time() if t is None else t
     log = recent(t) if log is None else log
     mine = {e.get("path") for e in log if e.get("agent") == name}
+    mine = set(shared(mine))
     hits = others(name, thread, mine, t, log) if mine else {}
     if not hits: return ""
     lines = []

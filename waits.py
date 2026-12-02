@@ -34,9 +34,9 @@ def short(s, n=100): return " ".join(str(s or "").split())[:n]
 
 def rows(o):
     """One dict per open item in an open_on_person answer. A For you tied to an open ask is that ask's line, so the ask alone stands for both."""
-    out = [{"id": e["id"], "kind": "ask", "thread": e.get("thread") or e.get("post") or "asks", "at": away.stamp(e.get("at")), "text": e.get("ask")} for e in o["asks"]]
+    out = [{"id": e["id"], "kind": "ask", "thread": e.get("thread") or e.get("post") or "asks", "at": away.stamp(e.get("at")), "text": e.get("ask"), "from": str(e.get("by") or "")} for e in o["asks"]]
     ids = {r["id"] for r in out}
-    return out + [{"id": str(r["post"]), "kind": "for_you", "thread": r["thread"], "at": r["at"], "text": r["text"]} for r in o["for_yous"] if not ids & set(r.get("asks") or [])]
+    return out + [{"id": str(r["post"]), "kind": "for_you", "thread": r["thread"], "at": r["at"], "text": r["text"], "from": str(r.get("from") or "")} for r in o["for_yous"] if not ids & set(r.get("asks") or [])]
 
 def label(r): return r["id"] if r["kind"] == "ask" else f"For you {r['id']}"
 
@@ -49,8 +49,12 @@ def in_thread(thread, skip_post=None, skip_ask=None):
 def same_wait(thread, undo, skip_post=None, skip_ask=None):
     open_here = in_thread(thread, skip_post, skip_ask)
     if not open_here or not once("same-wait"): return None
-    said = "\n".join(f"{label(r)}: {short(r['text'])}" for r in open_here[:MAX_ROWS])
-    return f"This thread already has open on the person:\n{said}\nIs yours the same wait? Then point to that one instead of opening another: {undo}"
+    me = agent()
+    theirs = [r for r in open_here if r.get("from") and r["from"] != me]   # another agent's first: in the relays (hive-mail-outbound 11-27) the poster closed its own older line and left the other agent's duplicate open
+    open_here = theirs + [r for r in open_here if r not in theirs]
+    said = "\n".join(f"{label(r)}" + (f" ({r['from']})" if r in theirs else "") + f": {short(r['text'])}" for r in open_here[:MAX_ROWS])
+    other = f"\n{theirs[0]['from']} already waits on the person here ({label(theirs[0])}): if it is the same thing, close yours and add to theirs, not the other way round." if theirs else ""
+    return f"This thread already has open on the person:\n{said}{other}\nIs yours the same wait? Then point to that one instead of opening another: {undo}"
 
 def on_for_you(text, thread, pid):
     """After `hive post` with a For you line, in a thread that already has one open."""

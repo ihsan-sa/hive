@@ -1230,6 +1230,16 @@ def ai_list_item(sentence, must):
     t = "(?:" + "|".join(people.term_regex(m).pattern for m in must) + ")"
     return bool(re.search(LIST_LEAD + r"(?:[^.;:!?]{0,60}?)" + t + r"\s*(?:,|\band\b|\bor\b|&)\s*(?!the\b|that\b|which\b|it\b|we\b|they\b)[a-z0-9]", f)
                 or re.search(LIST_LEAD + r"[^.;:!?]{0,60}?(?:,|\band\b|\bor\b|&)\s*(?:the\s+)?" + t, f))
+def listed_item(text, start, end, term):
+    """Whether the word at text[start:end] is one item of a list in its sentence: a list lead ("like", "such as", ai_list_item), or a comma before it within three words, or a comma, "and" or "or" right after it (past a bracketed short form), in a sentence with two or more commas. "Fall programs focus on subjects in computer applications, information technology (IT), generative artificial intelligence (AI), business, management, and personal enrichment" (Middlesex, 2026-08-04)."""
+    a = max(text.rfind(c, 0, start) for c in ".!?\n") + 1
+    b = min([i for i in (text.find(c, end) for c in ".!?\n") if i >= 0] or [len(text)])
+    sent = text[a:b]
+    if ai_list_item(sent, [term]): return True
+    if sent.count(",") < 2: return False
+    return bool(re.search(r",\s*(?:[\w'-]+\s+){0,3}\(?$", text[a:start]) or re.match(r"\)?\s*(?:\([^)]{1,12}\)\s*)?(?:,|\band\b|\bor\b|&)", text[end:b]))
+
+
 DEICTIC_START = re.compile(r"^\W*(?:this|that|it|these|those|which|here)\b", re.I)
 THIN_SIGNAL = "a thin signal: "
 def thin_signal_why(r, page_text="", page_title="", must=()):
@@ -1576,6 +1586,12 @@ def full_name_in(acr, titles):
     pat = re.compile(r"\b" + join.join(re.escape(c) + r"[a-z][\w.'\u2019&-]*" for c in acr.upper()) + r"\b")
     got = collections.Counter(" ".join(m.group(0).split()) for t in titles for m in pat.finditer(t or "") if people._SCHOOL.search(m.group(0).lower()))
     return got.most_common(1)[0][0] if got else ""
+
+def system_name_in(org, titles):
+    """org + " System" when most of the titles that name `org` whole (not inside a longer name, as "Central Alabama Community College") go on with "System": discovery cut "Alabama Community College System" at "College", and leads.csv filed accs.edu's Phillips under "Alabama Community College", which both deans3 reviews (1qi, 1qj) corrected (6z12zzzzzh). "" otherwise."""
+    pat = re.compile(r"(?<![A-Za-z][\w.'-] )(?<![\w-])" + re.escape(org) + r"(?![\w-])(\s+System\b)?")
+    got = collections.Counter(bool(m.group(1)) for t in titles for m in pat.finditer(t or ""))
+    return f"{org} System" if got[True] > got[False] else ""
 
 def acronym_org(name):
     """A college by its acronym alone ("UNLV"), the shape person_org reads from "director of Career Services at UNLV"."""
@@ -1981,7 +1997,27 @@ class Hunt:
                 del self.leads[k]
                 self.moved.append(r["name"])
             elif not self.s.get("allow_org_signal") and r.get("signal_near_person") != "yes": self.shape_noted(r)  # a stored row listed on its unit's page takes the unit's sentence too
+            else: self.listed_repick(r)
         self.recheck_case_heads()
+
+    def listed_repick(self, row):
+        """A stored organisation signal whose every must word is one item of a list (listed_item) takes the page's excerpt again, which now prefers a sentence about the word (signal_excerpt): 1qj kept Middlesex's subject list "computer applications, information technology (IT), generative artificial intelligence (AI), business, ..." for Nahabedian, and a reviewer read it as AI being one subject of many, while the release says "In Generative AI, students discover how AI tools can enhance their professional and personal work" (6z12zzzzzg). Returns True when the row changed."""
+        m = re.match(r"\(the organisation's, from (\S+)\) (.*)", str(row.get("signal") or ""), re.S)
+        if not m: return False
+        url, ex = m.groups()
+        terms = self.must or ["artificial intelligence", "AI"]
+        fe = fold(ex)
+        hits = [(x, t) for t in terms for x in re.finditer(people.term_regex(t), fe)]
+        if not hits or not all(listed_item(fe, x.start(), x.end(), t) for x, t in hits): return False
+        page = self.case.page_at(url) or {}
+        text = page.get("text", "")
+        if not text: return False
+        new = self.signal_excerpt(page, text, fold(text), terms[0], terms)
+        if not new or new.strip() == ex.strip(): return False
+        fn = fold(new)
+        if not any(not listed_item(fn, x.start(), x.end(), t) for t in terms for x in re.finditer(people.term_regex(t), fn)): return False
+        row["signal"] = f"(the organisation's, from {url}) {new}"
+        return True
 
     HEAD_GONE = "the head the case listed above them no longer counts"  # stored_readmits judges them again on their stored page
 
@@ -2394,7 +2430,8 @@ class Hunt:
         back, full, self.dir_entry = 0, 0, False
         for k, r in sorted(cand, key=lambda kr: self.role_rank(kr[1].get("title", ""))):
             org = r["organisation"]
-            if len(self.leads) >= self.target: break
+            over = len(self.leads) >= self.target
+            if over and not (self.place_to_give(r.get("check_status")) and str(r["note"])[12:].startswith(self.LIST_FULL)): continue   # on a full list only a verified head held for the list's size alone is weighed, for an unverified lead's place
             if any(x["organisation"] == org and people.same_person(r["name"], x["name"]) for x in self.leads.values()): continue
             no_room = not self.room_for(org, r.get("title", ""))
             page = self.case.page(r["source_url"])
@@ -2409,6 +2446,7 @@ class Hunt:
             why = self.held_back(res, row, org, False, ptext, page.get("links")) or self.stored_why(row)
             if why and why == self.org_signal_only(row) and self.fresher_org_due(row) and self.fresher_org_signal(row): why = self.held_back(res, row, org, False, ptext, page.get("links")) or self.stored_why(row)   # held on an organisation signal over a year old: the search for their unit's newer news runs here too, not only once a row is listed (Estes, VPCC: held on a 2024 symposium story, while that search found the 2026 seminar of his Workforce Development Center; fnwords157 org review)
             if not why and row.get("signal_near_person") != "yes" and str(row.get("signal", "")).startswith("(the organisation's") and not self.s.get("allow_org_signal"): why = self.org_signal_only(row) or self.shape_noted(row) and ""
+            if not why and over and (not self.place_to_give(res["status"]) or self.old_page(res["page_date"])): why = self.LIST_FULL   # not verified on its page today, or a page old enough to need a departure search: the unverified lead keeps its place, and no search runs for a list already full
             if not why and no_room:
                 why, full = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)", full + 1  # the spec passes them; only the cap holds them, and a freed slot brings them back
             if not why and (res["status"] == "secondary" or self.old_page(res["page_date"])): why, row["departure_read"] = self.left_elsewhere(r["name"], org), dt.date.today().isoformat()
@@ -2416,6 +2454,7 @@ class Hunt:
                 self.near[k] = dict(row, note="; ".join(x for x in (f"not listed: {why}", row["note"]) if x))  # the reason as the spec now stands, not the one an older spec gave
                 continue
             self.make_room(org, row.get("title", ""))
+            self.give_place(r["name"])
             self.leads[k] = row
             del self.near[k]
             back += 1
@@ -2508,6 +2547,24 @@ class Hunt:
         self.near[w] = dict(r, note="; ".join(x for x in (f"not listed: {self.FULL_NOTE} ({self.per_org} rows, the per_org cap); a higher post took the slot: {title}", r.get("note")) if x))
         if r["name"] in self.readmitted: self.readmitted.remove(r["name"])
         self.log(f"  - {r['name']} — {str(r.get('title', ''))[:70]} ({org}) gives the slot to a higher post: {title[:70]}")
+
+    PLACE_ORDER = ("not-a-person", "not-found", "blocked", "refused", "no-source", "partial", "secondary")   # most willingly given up first
+
+    def place_to_give(self, status):
+        """On a full list, the key of the least wanted lead that isn't verified, whose place a verified head takes, or None: in deans3-1qk Phillips (ACCS) was verified on his own quote after the list held 15 rows, 7 of them partial, and was held as 'the list reached its target first' while the partial rows stayed (6z12zzzzk). Least wanted is the weakest check, then the lowest post."""
+        if status != "verified": return None
+        at = [(-self.PLACE_ORDER.index(r.get("check_status")) if r.get("check_status") in self.PLACE_ORDER else 0, self.post_rank(r.get("title", "")), k) for k, r in self.leads.items() if r.get("check_status") != "verified"]
+        return max(at)[2] if at else None
+
+    def give_place(self, name):
+        """Make one place on a full list for the verified head `name`: its least wanted unverified lead becomes a near miss, 'the list reached its target first'. A slot make_room already freed needs none."""
+        if len(self.leads) < self.target: return
+        w = self.place_to_give("verified")
+        if w is None: return
+        r = self.leads.pop(w)
+        self.near[w] = dict(r, note="; ".join(x for x in (f"not listed: {self.LIST_FULL}; a verified lead took its place: {name}", r.get("note")) if x))
+        if r["name"] in self.readmitted: self.readmitted.remove(r["name"])
+        self.log(f"  - {r['name']} — {str(r.get('title', ''))[:70]} ({r['organisation']}) [{r.get('check_status')}] gives its place to a verified lead: {name}")
 
     def wants_more(self, org):
         """An organisation is searched while it has a free slot, or while one of its leads holds a post under a unit head: a head found later takes that slot (Meares, fnwords44)."""
@@ -3602,12 +3659,13 @@ class Hunt:
             res = people.check(page, row["name"], row["title"], org, self.domains) if page.get("status") == "ok" else None
             if res: org, res, ptext = self.member_view(row["name"], row["title"], org, page, res); row["organisation"] = org
             why = (self.held_back(res, row, org, False, ptext, page.get("links")) if res else "its page can't be read again") or self.stored_why(row)
-            if not why and len(self.leads) >= self.target: why = self.LIST_FULL
+            if not why and len(self.leads) >= self.target and not self.place_to_give(res["status"] if res else row.get("check_status")): why = self.LIST_FULL
             if not why and not self.room_for(org, row.get("title", "")): why = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)"
             if why:
                 self.near[k] = dict(row, note="; ".join(x for x in (f"not listed: {why}", row["note"]) if x))
                 continue
             self.make_room(org, row.get("title", ""))
+            self.give_place(r["name"])
             self.leads[k] = row
             del self.near[k]
             back += 1
@@ -3698,18 +3756,20 @@ class Hunt:
     def signal_excerpt(page, clean, low, term, terms=()):
         """The text around the first `term` that sits beside a careers or workforce word, or ''. The page's prose lines are tried first: a breadcrumb, the headline, a Tags: line and the menu and footer items around them are not the page's statement (Stevens: ACC's AI-initiative story gave its breadcrumb, and before that "Tags: AI, Artificial Intelligence ... Back to Top Menu Home", fnwords93)."""
         body = prose_lines(clean, page.get("title"))
-        for t in dict.fromkeys([term, *terms]):  # each signal word in prose before any word in a menu: "artificial intelligence" may sit only in the lede while "AI" sits beside the workforce
-            if body.strip() and (ex := Hunt._excerpt_in(page, body, fold(body), t)): return ex
+        for listed in (False, True):   # a sentence about the AI word before one that only lists it: Middlesex's fall-courses release (2026-08-04) lists "generative artificial intelligence (AI), business, management" before its paragraph "In Generative AI, students discover how AI tools ...", and a reviewer read the list as AI being one subject of many (deans3-1qj review, Nahabedian WEAK; 6z12zzzzzg)
+            for t in dict.fromkeys([term, *terms]):  # each signal word in prose before any word in a menu: "artificial intelligence" may sit only in the lede while "AI" sits beside the workforce
+                if body.strip() and (ex := Hunt._excerpt_in(page, body, fold(body), t, listed=listed)): return ex
         bare = "\n".join(ln for ln in clean.split("\n") if not TAG_LINE.match(ln))  # a tag list is never a statement, even on a page with no prose
         return Hunt._excerpt_in(page, bare, fold(bare), term)
 
     @staticmethod
-    def _excerpt_in(page, clean, low, term):
+    def _excerpt_in(page, clean, low, term, listed=True):
+        """With listed False, a match that is one item of a list in its sentence (listed_item) is passed over."""
         tc = title_core(page.get("title"))
         body = low.replace(tc, " " * len(tc)) if tc else low  # the headline is also in the body: its careers word says nothing about the sentences around the AI word (blanked to its own length, so offsets still line up)
         flat = " ".join(clean.split())  # fold() collapses whitespace: cut the excerpt from text with the same spacing, or it comes from the wrong place
         if len(flat) != len(low): flat = low
-        m = next((x for x in people.term_regex(term).finditer(body) if CAREER_NEAR.search(body[max(0, x.start() - 300):x.end() + 300]) and not earlier_job_at(body, x.start(), x.end())), None)  # the word beside a careers or workforce word: AI research news (UT) is not a careers signal; nor a leader bio on an AI degree at an earlier employer (SLCC president, fnwords23)
+        m = next((x for x in people.term_regex(term).finditer(body) if CAREER_NEAR.search(body[max(0, x.start() - 300):x.end() + 300]) and not earlier_job_at(body, x.start(), x.end()) and (listed or not listed_item(body, x.start(), x.end(), term))), None)  # the word beside a careers or workforce word: AI research news (UT) is not a careers signal; nor a leader bio on an AI degree at an earlier employer (SLCC president, fnwords23)
         if not m: return ""
         a, b = max(0, m.start() - 80), min(len(flat), m.end() + 120)
         if a and flat[a - 1] != " " and 0 <= (sp := flat.find(" ", a, m.start())): a = sp + 1  # whole words: "ating our faculty" began Springfield's excerpt (fnwords120)
@@ -4093,7 +4153,7 @@ class Hunt:
             if not why: why = self.roster_why(row)
             if not why and (res["status"] == "secondary" or self.old_page(res["page_date"])): why, row["departure_read"] = self.left_elsewhere(per["name"], org), dt.date.today().isoformat()
             beside = angle.startswith("(contact block)")  # the head of a lead's own unit, named on that lead's signal page, is listed beside the lead: past per_org, and nobody gives up a slot (De La Rosa beside Masten, fnwords158 review)
-            if why or (len(self.leads) >= self.target and self.org_count(org) < self.per_org) or not (beside or self.room_for(org, row["title"])):
+            if why or (len(self.leads) >= self.target and self.org_count(org) < self.per_org and not self.place_to_give(row["check_status"])) or not (beside or self.room_for(org, row["title"])):   # on a full list a verified head takes the least wanted unverified lead's place, as held_signals does (k3854)
                 if not why and not (beside or self.room_for(org, row["title"])):   # held at a full organisation with no reason of its own: say so, as the held-signal path does, so the note isn't empty and stored_readmits can bring them back once a slot frees (Snider behind Bochenek at UToledo, per_org 1: an empty note in out12, out23 and out26; Replay 13)
                     w = self.worst_lead(org); why = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)" + (f"; the slot is held by: {self.leads[w].get('title', '')}" if w else "")
                 elif not why: why = self.LIST_FULL
@@ -4102,6 +4162,7 @@ class Hunt:
                 continue
             self.near.pop(k, None)
             if not beside: self.make_room(org, row["title"])
+            self.give_place(per["name"])
             if row["check_status"] != "verified": self.official_recheck(row, org)
             if row["signal_near_person"] != "yes": self.person_signal(row, org)
             self.leads[k] = row
@@ -4731,6 +4792,7 @@ class Hunt:
             self.orgs = [o for o in self.orgs if o not in self.left_out or o in self.s.get("orgs", [])]
         for o in {*self.discovered, *with_rows}:
             if acronym_org(o or "") and o not in self.full_names and (full := self.full_name(o)): self.full_names[o] = full
+            elif o and not acronym_org(o) and not o.endswith("System") and o not in self.full_names and (full := self.system_name(o)): self.full_names[o] = full   # "Alabama Community College" is the Alabama Community College System (6z12zzzzzh)
         self.merge_same_site()
 
     def merge_same_site(self):
@@ -4756,6 +4818,15 @@ class Hunt:
             self.log(f"  = {o}: merged into the spec's {into}, the same site ({site})")
         if merged: self._save()
         return merged
+
+    def site_titles(self, org):
+        site = registrable(self.org_domain(org) or "")
+        if not site or not self.case: return []
+        with self.case.lock: return [t for (t,) in self.case.db.execute("select title from pages where status='ok' and (url like ? or url like ?)", (f"%//{site}/%", f"%.{site}/%"))]
+
+    def system_name(self, org):
+        """The system's whole name, when the organisation's own site's page titles give it as org + " System" (system_name_in)."""
+        return system_name_in(org, self.site_titles(org))
 
     def full_name(self, acr):
         """The name a college's own site gives the acronym it was filed under: the run of capitalised words in its saved pages' titles whose initials spell it ("GCU Career Services | Grand Canyon University"; "LibGuides at University of Nevada, Las Vegas"); "" if none."""

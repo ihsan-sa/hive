@@ -202,6 +202,7 @@ export default {
   "Replying to": "Respondiendo a",
   "Cancel the reply": "Cancelar la respuesta",
   "Quoting": "Citando",
+  "Attaching": "Adjuntando",
   "a message": "un mensaje",
   "Remove the quote": "Quitar la cita",
   "Type each value again, then Save.": "Escribe cada valor otra vez y luego Guarda.",

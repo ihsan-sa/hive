@@ -13,14 +13,17 @@
 // at a point, or draw a box"): Comment stays on until Esc or the button; a click is a spot (a numbered pin, the frame asked about a
 // 1×1 region), a drag is a box, and nothing tints the page while it is on. The first Esc in the card closes the card, the next ends
 // the mode. A wheel over the layer lets the frame scroll for a moment.
+// A PDF shows as page pictures (render.js pdfPages), so its boxes are page boxes too: the post names the page and the box's place on it,
+// and Send crops each box (or the ground around a spot) out of its page into a picture that goes with the notes (the person, 12011833fefc).
 // markup(it, thread, { root, body, key, where }) → { bar, stop, refresh }: bar goes under the body; stop() ends the listeners;
 // refresh() redraws the boxes after the body was drawn again.
 import { h, tr, copyText } from "../core/dom.js";
 import { S, post, subscribe } from "../core/store.js";
-import { boxOrigin, boxTakes } from "../ui/rootbox.js";
+import { boxOrigin, boxTakes, boxDrafts, boxDraft, focusBox } from "../ui/rootbox.js";
 import { aimReply } from "../ui/composer.js";
 import { partner, isAgent } from "../core/model.js";
 import { button, icon } from "../ui/kit.js";
+import { uploadFile } from "../core/upload.js";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const BOXKEY = isMac ? "⌘⇧X" : "Ctrl+Shift+X";
@@ -167,7 +170,7 @@ export function markup(it, thread, { root, body, key, where }) {
     if (pend) pend.el.remove();
     const media = fr.querySelector?.("video, audio");
     if (media) media.pause();
-    const context = fr.hasAttribute("data-pdf") ? "PDF viewport (include the page number in your note)" : media ? `Media at ${media.currentTime.toFixed(2)} seconds` : fr.matches(".pv-img") ? "Image viewport" : "";
+    const context = fr.hasAttribute("data-pdf") ? "the browser's PDF viewer, page not known" : media ? `Media at ${media.currentTime.toFixed(2)} seconds` : fr.matches(".pv-img") ? "Image viewport" : "";
     const me = pend = { el, f: 1, pt: spot, r, q: "", path: context }, px = v => Math.round(v);
     const got = await ask(fr, spot ? { x: px(r[0] * O.width), y: px(r[1] * O.height), w: 1, h: 1 } : { x: px(r[0] * O.width), y: px(r[1] * O.height), w: px(r[2] * O.width), h: px(r[3] * O.height) });
     if (pend !== me) return;   // cancelled or redrawn while the page was asked
@@ -228,17 +231,47 @@ export function markup(it, thread, { root, body, key, where }) {
   function where1(n) {
     const b = n.box, [x, y, w, hh] = b.r, f = !!b.f, q = f ? defuse(n.q || "") : n.q;
     const at = f ? `In the page${b.path ? `, at ${defuse(b.path)}` : ""}` : `On page ${b.p}`;
-    if (b.pt) return at + ", a point" + (q ? ` on "${q}"` : ` (${pct(x)} across, ${pct(y)} down)`);
-    return at + ", a box" + (q ? ` around "${q}"` : f ? ` (from ${pct(x)} across, ${pct(y)} down, ${pct(w)} wide, ${pct(hh)} high)` : ` (from ${pct(x)} across, ${pct(y)} down)`);
+    if (b.pt) return at + ", a point" + (q ? ` on "${q}"` : ` (${pct(x)} across, ${pct(y)} down${f ? "" : " the page"})`);
+    return at + ", a box" + (q ? ` around "${q}"` : ` (from ${pct(x)} across, ${pct(y)} down, ${pct(w)} wide, ${pct(hh)} high${f ? "" : " of the page"})`);
+  }
+  // A picture of note n's box (i: its place in the list), cut from its page picture with a little ground around it and the box drawn
+  // in; a spot gets the area around it. null for a note not on a page picture (a note's own pages quote their words instead).
+  const fileBase = String(it.name || "file").replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^[^A-Za-z0-9_]+/, "").slice(0, 40) || "file";
+  const picName = (n, i) => `${fileBase}-note${i + 1}-page${n.box.p}.png`;
+  const pictured = n => !!(n.box && !n.box.f && (sheets()[n.box.p - 1] || { matches: () => false }).matches(".pdf-pg"));
+  async function crop(n, i) {
+    const sh = sheets()[n.box.p - 1], src = sh && sh.querySelector("img") && sh.querySelector("img").src; if (!src) return null;
+    const im = new Image(); im.src = src; await im.decode();
+    const W = im.naturalWidth, H = im.naturalHeight, [x, y, w, hh] = n.box.r, c01 = v => Math.max(0, Math.min(1, v));
+    const pad = 0.015, [x0, y0, x1, y1] = n.box.pt ? [x - 0.18, y - 0.1, x + 0.18, y + 0.1].map(c01) : [x - pad, y - pad, x + w + pad, y + hh + pad].map(c01);
+    const sx = x0 * W, sy = y0 * H, sw = Math.max(1, (x1 - x0) * W), sH = Math.max(1, (y1 - y0) * H), k = Math.min(1, 1600 / Math.max(sw, sH));
+    const cv = document.createElement("canvas"); cv.width = Math.round(sw * k); cv.height = Math.round(sH * k);
+    const g = cv.getContext("2d"); g.drawImage(im, sx, sy, sw, sH, 0, 0, cv.width, cv.height);
+    g.strokeStyle = "#C2552C"; g.fillStyle = "#C2552C"; g.lineWidth = Math.max(2, Math.round(3 * k));
+    if (n.box.pt) { g.beginPath(); g.arc((x * W - sx) * k, (y * H - sy) * k, 7 * k + 2, 0, 7); g.fill(); }
+    else g.strokeRect((x * W - sx) * k, (y * H - sy) * k, w * W * k, hh * H * k);
+    const blob = await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error("no picture")), "image/png"));
+    return new File([blob], picName(n, i), { type: "image/png" });
+  }
+  // Upload the pictures of the notes on page pictures; refs in the notes' order. A picture that can't be made is left out, not a failure.
+  async function pictures(ns) {
+    const out = [];
+    for (const [i, n] of ns.entries()) { if (!pictured(n)) continue; try { const f = await crop(n, i); if (f) out.push(await uploadFile(f)); } catch (e) {} }
+    return out.filter(Boolean);
+  }
+  function textOf(ns, who) {
+    const pics = ns.filter(pictured).length;
+    return (who ? "@" + who + " " : "") + `Notes on ${it.name} (${where}), from the file preview in this conversation.\n\n` +
+      ns.map((n, i) => `${i + 1}. ` + (n.box ? where1(n) : `On "${n.q}"`) + (pictured(n) ? ` [picture: ${picName(n, i)}]` : "") + `: ${n.t}`).join("\n\n") +
+      (pics ? `\n\nPlaces are in percent of the page. A picture of each ${pics === 1 ? "box" : "boxed area"} is attached.` : "");
   }
   async function send() {
     if (!notes.length || sending) return;
-    const who = agentOf(thread), ns = notes.slice();
-    const text = (who ? "@" + who + " " : "") + `Notes on ${it.name} (${where}), from the file preview in this conversation.\n\n` +
-      ns.map((n, i) => `${i + 1}. ` + (n.box ? where1(n) : `On "${n.q}"`) + `: ${n.t}`).join("\n\n");
+    const who = agentOf(thread), ns = notes.slice(), text = textOf(ns, who);
+    if (drafting() && !said) { import("../ui/preview.js").then(m => { m.closePreview(); focusBox("main"); }); return; }   // the notes are in the box already: on a phone the preview covers it, so this uncovers it and its Send sends them
     if (boxOrigin() && boxTakes(thread)) return viaBox(text, ns);
     sending = true; err = null; paint();
-    try { await post("/api/post", { text, thread }); notes = notes.filter(n => !ns.includes(n)); save(K, notes); open = false; boxes(); }
+    try { const files = await pictures(ns); await post("/api/post", { text, thread, ...(files.length ? { files } : {}) }); notes = notes.filter(n => !ns.includes(n)); save(K, notes); open = false; boxes(); }
     catch (e) { err = tr("Couldn't send") + ": " + e.message; }
     sending = false; paint();
   }
@@ -246,16 +279,48 @@ export function markup(it, thread, { root, body, key, where }) {
   // With root's signed box on, the notes' words go in the person's own signed message (aff3f 1201122454c8: notes are instructions): Send
   // copies them and puts the cursor in this conversation's box; once a post of the person's here carries their first line, they leave the bar.
   let boxed = null;
+  // Their pictures can't go in that message, so they are uploaded now and ride over the box as an attachment the dash puts under the
+  // message once it posts (rootbox.js attach, dash.py focus_do attach kind "notes").
   function viaBox(text, ns) {
+    const at = Date.now();   // the press: the notes' post may land before their pictures are up (composer.js landNotes looks from here)
     boxed = { ns, mark: text.split("\n")[0].replace(/^@\S+ /, "") };
-    copyText(text).then(() => { hint = tr("Notes copied. Paste them into your message box and send: they leave this list once your message posts."); err = null; paint(); },
+    copyText(text).then(() => { hint = tr("Copied. Nothing is sent yet: paste into your message box below (Ctrl+V or ⌘V) and press its Send. The notes stay here until that message posts."); err = null; paint(); },
       () => { err = tr("Couldn't copy the notes."); paint(); });
+    const n = ns.filter(pictured).length;
     aimReply(thread, null, null, true);
+    if (n) { sending = true; paint(); pictures(ns).then(files => { if (files.length) aimReply(thread, null, { who: "File preview", where: it.name, text: `${files.length === 1 ? "1 picture" : files.length + " pictures"} of your boxes on ${it.name}, under your message`, kind: "notes", files, at }, true); },
+      e => { err = tr("Couldn't make the pictures") + ": " + e.message; }).finally(() => { sending = false; paint(); }); }
   }
+  // A box that takes drafts (root's box kind "draft"): the notes go into it as they are written, and its Send is the only one (the person,
+  // 12011815280f: "why cant the send button just send the comments"). The box takes them only while it is empty or still holds the last
+  // draft, so the person's own words are never overwritten; it says no with a "boxdrafted" event, and then the bar's Send copies them as before.
+  // The pictures are made a moment after the last change and ride over the box, attached under the message once it posts (composer.js landNotes).
+  let pushed = null, pushT = 0, picT = 0, picKey = "", drew = 0, said = null;
+  const drafting = () => !!(boxOrigin() && boxTakes(thread) && boxDrafts(thread));
+  function pushSoon() {
+    if (!drafting()) return;
+    const ns = notes.slice(), text = ns.length ? textOf(ns, agentOf(thread)) : "";
+    if (text === pushed) return;
+    clearTimeout(pushT); pushT = setTimeout(() => {
+      if (!drafting() || !boxDraft(thread, text)) return;
+      pushed = text; if (ns.length && !drew) drew = Date.now();
+      boxed = ns.length ? { ns, mark: text.split("\n")[0].replace(/^@\S+ /, "") } : null;
+      if (!ns.length) { drew = 0; picKey = ""; clearTimeout(picT); return; }
+      const key = ns.map((n, i) => pictured(n) ? picName(n, i) + JSON.stringify(n.box) : "").join("|").replace(/^\|+$/, "");
+      if (!key || key === picKey) return;
+      clearTimeout(picT); picT = setTimeout(() => {
+        const at = drew; picKey = key;
+        pictures(ns).then(files => { if (files.length && notes.length) aimReply(thread, null, { who: "File preview", where: it.name, text: `${files.length === 1 ? "1 picture" : files.length + " pictures"} of your boxes on ${it.name}, under your message`, kind: "notes", files, at }, false); },
+          e => { picKey = ""; err = tr("Couldn't make the pictures") + ": " + e.message; paint(); });
+      }, 1200);
+    }, 250);
+  }
+  addEventListener("boxdrafted", e => { const w = e.detail && !e.detail.ok ? e.detail.why || "no" : null; if (w === "thread") return; if (w !== said) { said = w; if (w) pushed = null; paint(); } }, { signal: ac.signal });
+  ac.signal.addEventListener("abort", () => { clearTimeout(pushT); clearTimeout(picT); });
   const unsub = subscribe(w => {
     if (!boxed || !w || !w.posts) return;
     if (!w.posts.some(x => x.from === "person" && x.thread === thread && String(x.text || "").includes(boxed.mark))) return;
-    notes = notes.filter(n => !boxed.ns.includes(n)); boxed = null; hint = null; save(K, notes); open = false; boxes(); paint();
+    notes = notes.filter(n => !boxed.ns.includes(n)); boxed = null; hint = null; pushed = notes.length ? pushed : ""; drew = 0; picKey = ""; save(K, notes); open = false; boxes(); paint();
   });
   ac.signal.addEventListener("abort", unsub);
   let hint = null;
@@ -264,13 +329,16 @@ export function markup(it, thread, { root, body, key, where }) {
     const pages = canBox(), web = !sheets().length && pages;
     bar.hidden = !notes.length && !err && !pages;
     if (bar.hidden) return bar.replaceChildren();
-    const n = notes.length, who = agentOf(thread);
+    const n = notes.length, who = agentOf(thread), viaRoot = !!(boxOrigin() && boxTakes(thread)), inBox = n && drafting() && !said;
     bar.replaceChildren(...[
       open ? h("ol", { class: "pv-mk-list" }, notes.map((x, i) => h("li", null,
         h("div", { class: "pv-mk-q" }, x.box && x.box.f ? tr(x.box.pt ? "Spot on the page" : "Box on the page") + (x.box.path ? " · " + x.box.path : "") + (x.q ? ": “" + clip(x.q, 120) + "”" : "") : x.box ? tr((x.box.pt ? "Spot on page " : "Box on page ") + x.box.p) + (x.q ? ": “" + clip(x.q, 120) + "”" : "") : "“" + clip(x.q, 140) + "”"), h("div", { class: "pv-mk-t" }, x.t),
         button("Remove note", () => { notes.splice(i, 1); save(K, notes); paint(); boxes(); }, { kind: "icon", icon: "close", size: "s", cls: "pv-mk-x" })))) : null,
       err ? h("div", { class: "pv-mk-err", role: "alert" }, err) : null,
-      hint && n ? h("div", { class: "meta pv-mk-hint", role: "status" }, hint) : null,
+      inBox ? h("div", { class: "meta pv-mk-hint", role: "status" }, tr(n === 1 ? "Your note is in your message box. Press Send there." : "Your notes are in your message box. Press Send there."))
+      : n && said && drafting() ? h("div", { class: "meta pv-mk-hint", role: "status" }, tr(said === "typed" ? "Your message box has words of your own, so the notes aren't in it. Send copies them for you to paste." : "The notes couldn't go in your message box. Send copies them for you to paste."))
+      : hint && n ? h("div", { class: "meta pv-mk-hint", role: "status" }, hint)
+        : n && !open ? h("div", { class: "meta pv-mk-hint" }, tr(n === 1 ? "A draft: it goes to the chat only when you press Send." : "Drafts: they go to the chat only when you press Send.")) : null,
       h("div", { class: "pv-mk-row" },
         pages ? h("button", { type: "button", class: "pv-mk-box btn", "data-size": "s", "data-kind": "quiet", "aria-pressed": String(boxing), title: tr("Comment mode: click a spot or drag a box") + " (" + BOXKEY + ")", onclick: () => setBox(!boxing) },
           icon("chat"), h("span", null, tr(boxing ? "Commenting · Esc" : "Comment"))) : null,
@@ -278,8 +346,11 @@ export function markup(it, thread, { root, body, key, where }) {
           tr(n === 1 ? "1 note" : n + " notes"), h("span", { class: "meta" }, " · " + tr(open ? "hide" : "show")))
           : h("span", { class: "meta pv-mk-hint" }, tr(boxing ? "Click a spot or drag a box" : web ? "Press Comment, then click a spot or drag a box" : "Select words to add a note, or press Comment")),
         h("span", { class: "pv-sp" }),
-        n ? button(sending ? "Sending…" : boxOrigin() && boxTakes(thread) ? "Copy to your message box" : who ? "Send to " + who : "Send to this chat", send, { size: "s", kind: "primary", cls: "pv-mk-send" }) : null)].filter(Boolean));
+        inBox && matchMedia("(max-width: 760px)").matches ? button("Go to Send", send, { size: "s", kind: "primary", cls: "pv-mk-go", title: tr("Closes the file so your message box and its Send show") }) : null,
+        n && !inBox ? button(sending ? (viaRoot ? "Preparing…" : "Sending…") : viaRoot ? (n === 1 ? "Send note…" : "Send " + n + " notes…") : who ? "Send to " + who : "Send to this chat", send,
+          { size: "s", kind: "primary", cls: "pv-mk-send", title: viaRoot ? tr("Copies the notes for your message box; they go out when you press Send there") : null }) : null)].filter(Boolean));
     const sb = bar.querySelector(".pv-mk-send"); if (sb) sb.disabled = sending || !n;
+    pushSoon();
   }
   paint();
   return { bar, refresh: () => { if (boxing && !canBox()) setBox(false); else if (ov && !ov.isConnected) { dropOv(); if (boxing) setBox(true); } boxes(); paint(); },

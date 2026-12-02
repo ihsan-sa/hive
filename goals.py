@@ -132,6 +132,8 @@ def watch_fresh(watched, rung_text, board=None):
     if not last:   # never handed out: a rung that names the post it waits after ("the first note after 11260043152e") counts from that post, not from the thread's first person post (a9323, 11260322f386: a new watch woke a round on a person post from before the rung)
         cited = set(re.findall(r"\b[0-9a-f]{12}\b", rung_text.split("check:")[0]))
         last = max((p.get("at", "") for p in board if p.get("id") in cited), default="") if cited else ""
+        if not cited:   # cites none: count from the newest keeper brief in the watched thread, since a round after it wrote the rung (a5fef, 12-02: a fresh watch in fellows-study woke a round on the person's posts from 11-17)
+            last = max((p.get("at", "") for p in board if p.get("thread") == watched and BRIEF.search(p.get("text") or "")), default="")
     return any(p.get("thread") == watched and str(p.get("from", "")).lower() == "person" and p.get("at", "") > last for p in board)
 
 def rounds(board, threads, since):
