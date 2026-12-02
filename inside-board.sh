@@ -12,7 +12,9 @@ as() { su - hive -c "$1"; }
 if curl -fsSL "$SITE/install.sh" > /tmp/get.sh && HIVE_ACCEPT=1 sh < /tmp/get.sh > /tmp/install.out 2>&1; then ok "install from the site"; else bad "install from the site"; fi
 tail -n 8 /tmp/install.out | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/'
 id hive >/dev/null 2>&1 || { echo "FAIL no hive user"; echo FAILED; exit 1; }
-note "Hive $(grep -o 'v2\.[0-9]*\.[0-9]*' /tmp/install.out | tail -n 1 || true)$(curl -fsS https://api.github.com/repos/ihsan-sa/hive/releases/latest 2>/dev/null | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\(v[^"]*\)"/ (latest release \1)/')"
+# The release the install runs: its update.json once it has checked, else its core checkout's tag.
+v=$(as 'python3 -c "import json,os; print(json.load(open(os.path.expanduser(\"~/.h2/update.json\"))).get(\"tag\") or \"\")" 2>/dev/null; git -C ~/core describe --tags --always 2>/dev/null' | grep -m1 .)
+note "Hive ${v:-unknown}$(curl -fsS https://api.github.com/repos/ihsan-sa/hive/releases/latest 2>/dev/null | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\(v[^"]*\)"/ (latest release \1)/')"
 
 PF='$HOME/modules/pcb-flow/bin/pcb-flow'
 as 'hive module add pcb-flow' > /tmp/add.out 2>&1 && ok "hive module add pcb-flow" || { bad "hive module add pcb-flow"; tail -n 20 /tmp/add.out; echo FAILED; exit 1; }
