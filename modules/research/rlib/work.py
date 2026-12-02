@@ -939,6 +939,31 @@ def academic_unit_page(url, title, org=""):
     return name, key
 
 
+
+STORY_UNIT = re.compile(rf"(?:{_CAP} (?:(?:and|&|of|for|in) )?){{1,6}}(?:Program|Programme|Department|Institute|Center|Centre|Academy|Lab|Laboratory)\b|\b(?:Center|Centre|Institute|Department|Lab) (?:of|for) {_CAP}(?: (?:(?:and|&|of|for|in|the) )?{_CAP}){{0,6}}")
+STORY_UNIT_OWN = re.compile(r"\b(?:career|workforce|continuing|extended|professional|community|corporate|employ|apprentic|training|economic|business and industry)")
+ACADEMIC_REMIT = re.compile(r"\b(?:provost|academic|instruction)")
+
+
+def unit_story(url, page, org=""):
+    """The academic unit a story of the organisation's site is about, from its headline or address, or '': a degree programme, department, centre, institute or lab its headline names ("Moraine Valley's Automation and Engineering Technology Program provides training for AI-durable careers"), a centre's initials in the headline that its text spells out ("Florida Atlantic's CA-AI Receives $3M", "Center for Connected Autonomy and Artificial Intelligence (CA-AI)"), or a school's section of the site (fau.edu/engineering/news/...). A careers, workforce, training or economic-development unit is not academic, nor is the organisation itself. 6z12zzzzz: Britton (FAU, government relations and economic development) was WRONG on two such stories and Pappageorge (Moraine Valley, workforce VP) WEAK on one, in the deans3-1qc and 1qd reviews."""
+    u = urllib.parse.urlsplit(url or "")
+    host, segs = (u.hostname or "").lower().split("."), [x for x in (u.path or "").lower().split("/") if x]
+    if segs and segs[0] in SCHOOL_HOST: return f"school of {segs[0]}"
+    if len(host) > 2 and (set(host[:-2]) & SCHOOL_HOST): return f"school of {sorted(set(host[:-2]) & SCHOOL_HOST)[0]}"
+    head = re.split(r" \| | [-\u2013\u2014] ", unicodedata.normalize("NFKC", (page or {}).get("title", "")))[0]
+    text = unicodedata.normalize("NFKC", (page or {}).get("text", ""))
+    orgf = fold(org)
+    for m in STORY_UNIT.finditer(head):
+        name = m.group(0).strip()
+        if STORY_UNIT_OWN.search(fold(name)) or (orgf and (fold(name) in orgf or orgf in fold(name))): continue
+        return name
+    init = "".join(w[0] for w in re.findall(r"[A-Za-z]+", org or "") if w[0].isupper())
+    for a in re.findall(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\b[A-Z]{3,6}\b", head):
+        if a == init: continue
+        if (m := re.search(r"((?:Center|Centre|Institute|Lab|Laboratory) (?:of|for) [^()]{3,120}?)\s*\(" + re.escape(a) + r"\)", text)) and not STORY_UNIT_OWN.search(fold(m.group(1))): return f"{m.group(1)} ({a})"
+    return ""
+
 SEARCH_PATH = re.compile(r"/(?:search|results|site-?search|searchresults?)(?:\.\w+)?/?$", re.I)
 SEARCH_QUERY = re.compile(r"(?:^|&)(?:q|query|s|search|keys|keywords|term|searchtext|k)=", re.I)
 
@@ -2280,6 +2305,7 @@ class Hunt:
         return set(v)
 
     OTHER_UNIT = "the organisation's signal is another unit's"
+    UNIT_STORY = "the organisation's signal is a story of one academic unit that names neither this person nor a unit of theirs"
     GOV_TEACH = "the organisation's signal is a governance or teaching page"
     HOWTO = "the organisation's signal is a generic AI how-to page"
 
@@ -2307,6 +2333,8 @@ class Hunt:
             return f"{self.HOWTO} ({h}; {url})"
         if self.earlier_job_excerpt(sp.get("text", ""), excerpt): return f"{self.EARLIER} ({url})"
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
+        if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
+            return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
         if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, row)):
@@ -2815,8 +2843,13 @@ class Hunt:
         return urls
 
     def own_on_other_org_page(self, row, skip):
-        """A row on the organisation's signal takes as its own another page stored as that organisation's signal when the page names them beside the word, is live and is dated within max_age_years. Which page a row stored is the luck of the run: STC's AI-course news quoting Petrosian was her signal in fnwords115 (CONFIRMED) and a colleague's in fnwords116, where she was held."""
-        for u in self.org_signal_pages(row["organisation"]):
+        """A row on the organisation's signal takes as its own another page stored as that organisation's signal when the page names them beside the word, is live and is dated within max_age_years. Which page a row stored is the luck of the run: STC's AI-course news quoting Petrosian was her signal in fnwords115 (CONFIRMED) and a colleague's in fnwords116, where she was held. A colleague's own signal page counts too, after those: in 1qi STC's AI-course news was De La Rosa's own signal, so no organisation signal, and Petrosian kept STC's "National interest growing" story, which never names her (WEAK in 3 of 4 reviews; 6z12zzzzzf). The same window rule holds: once that page is older than max_age_years, the row keeps the organisation's."""
+        org = row["organisation"]
+        pages = self.org_signal_pages(org)
+        mates = [stored_signal_url(x) or x.get("signal_url") or x.get("source_url") for x in list(self.leads.values()) + list(self.near.values())   # a stored row keeps its signal's page in its note or source_url: signal_url is written out only with leads.csv
+                 if x is not row and x.get("organisation") == org and x.get("signal_near_person") == "yes" and not str(x.get("signal") or "").startswith("(") and not people.same_person(x["name"], row["name"])]
+        mates = [u for u in mates if u]
+        for u in pages + [u for u in dict.fromkeys(mates) if u not in pages]:
             if u == skip: continue
             pg = self.case.page(u) or {}
             ex = self.own_sentence(pg.get("text", ""), row["name"], row["organisation"], self.must)
@@ -3494,7 +3527,7 @@ class Hunt:
     UNREAD_UPTO, UNREAD_PER_ORG, UNREAD_SECONDS = 10, 6, 45
     NEWSY_URL = re.compile(r"news|stor(?:y|ies)|press|article|blog|/20\d\d/", re.I)   # a page where someone speaks: Berry's was spc-newsroom/..., Phillips's a govtech.com story
     def held_unread(self, todo):
-        """Opens, for the organisations of these held heads, the hits their own searches returned down to #UNREAD_UPTO that nothing read: a hit on the organisation's own site, or one of a search that names the organisation (quoted, or by site:), those whose title or snippet says a must word or whose address reads as news first, then official ones, then by rank, UNREAD_PER_ORG an organisation taken in turns, on a clock of its own (UNREAD_SECONDS). The pages go into the case, so held_saved weighs each head on them. Berry's quote page was hit #8 of `site:spcollege.edu "artificial intelligence" workforce development`, past the 3 that search read, and Phillips's govtech story hit #7 of `"Alabama Community College" dean ...`; neither snippet names them, and their name searches never returned either page (1po and 1pp, rung 6z12zzzzn). Returns how many pages it opened."""
+        """Opens, for the organisations of these held heads, the hits their own searches returned down to #UNREAD_UPTO that nothing read: a hit on the organisation's own site, or one of a search that names the organisation (quoted, or by site:), those whose title or snippet says a must word first, then those whose address reads as news, then official ones, then by rank, UNREAD_PER_ORG an organisation taken in turns, on a clock of its own (UNREAD_SECONDS). The pages go into the case, so held_saved weighs each head on them. Berry's quote page was hit #8 of `site:spcollege.edu "artificial intelligence" workforce development`, past the 3 that search read, and Phillips's govtech story hit #7 of `"Alabama Community College" dean ...`; neither snippet names them, and their name searches never returned either page (1po and 1pp, rung 6z12zzzzn). Returns how many pages it opened."""
         if not self.case or not todo or not self.returned: return 0
         with self.tally_lock: returned = list(self.returned.items())
         lists = []
@@ -3512,7 +3545,7 @@ class Hunt:
                     off = people.official(org, u, self.domains)
                     if not (off or named) or skipped_host(u, self.skip_hosts) or JOB_POSTING.search(urllib.parse.urlsplit(u).path or "") or search_results_url(u) or weak_signal_url(u) or u.lower().endswith(".pdf"): continue
                     said = fold(f"{h.get('title', '')} {h.get('snippet', '')}")
-                    talk = 0 if (any(people.term_regex(w).search(said) for w in self.must) or self.NEWSY_URL.search(u)) else 1
+                    talk = 0 if any(people.term_regex(w).search(said) for w in self.must) else 1 if self.NEWSY_URL.search(u) else 2   # a hit that says the must word before one whose address only reads as news: in deans3-1qg the Alabama Community College turn went to a news.google.com redirect about another college, tied with GovTech's "...Launch New AI Training Partnership" (the page quoting Phillips), and the clock ran out before the second turn (6z12zzzzzd)
                     got[u] = min(got.get(u, (9, 9, 99)), (talk, 0 if off else 1, i))
             fresh = [u for u, _ in sorted(got.items(), key=lambda x: x[1]) if self.case.page(u) is None and self.case.page_at(u) is None]
             lists.append(fresh[:self.UNREAD_PER_ORG])
@@ -4903,8 +4936,7 @@ class Hunt:
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
             todo.sort(key=lambda o: (self.first.get(fold(o), len(self.first)), turn.get(o, len(turn))))  # orgs_from's colleges first, verified rows' first, then this pass's discovered colleges and the spec's in turn (6z12zzzzh, 6z12zzzzi); later discoveries after them
             if todo:
-                with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-                    list(ex.map(lambda o: timed(o, upto), todo)); rounds += 1  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
+                self.round_ahead(todo, upto, timed, workers, ahead=not discover and upto <= len(self.angles), order=lambda o: (self.first.get(fold(o), len(self.first)), turn.get(o, len(turn)))); rounds += 1  # the whole round, so a free worker takes the next org: in batches of `workers`, each batch waited on its slowest org, and fnwords52 kept its 8 workers busy less than half its pass
             elif discover: self.discover(discover.pop(0))  # its new orgs get their first round before anyone's later angles
             elif upto <= len(self.angles): upto += 1   # one round past the last angle, for the head searches round 1 left (6z12zzzzl)
             else: break
@@ -4934,6 +4966,26 @@ class Hunt:
         self.save_reads()
         self._save()
         return self.report()
+
+    def round_ahead(self, todo, upto, timed, workers, ahead=False, order=None):
+        """One round: every org in `todo` at angle depth `upto`, a free worker taking the next. Once the round's last org has started, a worker that frees up starts the next round's work on an org not still running, rather than waiting on the round's slowest: in deans3-1qa and -1qb one org (Washington State) held round 1 about 2 minutes with 7 of 8 workers idle and no search sent, and round 2 then reached 56 and 49 orgs against 1pz's 98, Seminole (Kostenbauder) not among them (6z12zzzzw). `ahead` is off while discovery searches remain, so their colleges still get round 1 before anyone's later angles."""
+        queue, active, lock, nxt = list(todo), set(), threading.Lock(), [None]
+        def work():
+            while True:
+                with lock:
+                    if queue: o, u = queue.pop(0), upto
+                    else:
+                        if not ahead or len(self.leads) >= self.target or time.monotonic() >= self.deadline: return
+                        if nxt[0] is None: nxt[0] = sorted((o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto + 1)), key=order or (lambda o: 0))
+                        o = next((x for x in nxt[0] if x not in active), None)
+                        if o is None: return
+                        nxt[0].remove(o); u = upto + 1
+                    active.add(o)
+                try: timed(o, u)
+                finally:
+                    with lock: active.discard(o)
+        with cf.ThreadPoolExecutor(max_workers=workers) as ex:
+            for f in [ex.submit(work) for _ in range(workers if ahead else max(1, min(workers, len(todo))))]: f.result()
 
     def cache_note(self):
         """", which ran from the case's cache" when the latest pass sent no search to a source: "none of them on the latest run" alone read as a fault (fnwords146 review)."""

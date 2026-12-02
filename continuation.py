@@ -574,6 +574,10 @@ CI_RUN = re.compile(r"(?:actions/runs/|\brun (?:view |watch )?(?:id )?#?)(\d{10,
 CI_REPO = re.compile(r"(?:github\.com/|(?:-R|--repo) )([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?=/|[\s`)\"'.,;]|$)")
 CI_TAIL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/actions/runs/|gh run \w+ \d+ (?:-R|--repo) ([\w.-]+/[\w.-]+)")
 CI_CAP = 6 * 3600   # a run that never ends (or a status we cannot read) holds the step this long after the post, then it launches anyway
+WHEN_CAP = 3 * 86400   # a Next line's own `when:`CHECK`` holds the step until CHECK exits 0, this long at most (af547 12-01: adfef 120103177cca was launched 4 s after a Next gated on `systemctl cat h2out-send.timer` and could only re-gate it, graded nothing)
+def when_gate(line):
+    """The CHECK of a `when:` gate in the step's own words, or None. Run as goals.when_ok runs a rung's."""
+    m = G.WHEN.search(line or ""); return m.group(1) if m else None
 CI_EVERY = 600      # read a run's status at most this often (the gh API limit is shared by the whole box)
 def ci_run(line):
     """The GitHub Actions run a Next waits on, as {"id", "repos"}, or None. Read from the whole line, check included: a884d's 1130193821de ended
@@ -700,13 +704,14 @@ def _on_run_end(r, c, st, alive):
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
     if (wf := job_marker(got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
+    if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
     if not why and any(not q.get("continue") for q in (st.get("pending") or {}).get(r.get("name"), [])): why = "agent_queued"  # it wakes anyway
     if why:
         claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
     DIR.mkdir(parents=True, exist_ok=True)
     tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
-    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci") if k in intent})
+    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci", "wait_when") if k in intent})
     return intent
 
 def enqueue(st, c, alive, stays_on):
@@ -722,6 +727,7 @@ def enqueue(st, c, alive, stays_on):
         if (k.get("not_before") or 0) > now().timestamp(): continue
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
         if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
+        if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
         if k.get("judge") and not judge_acts():
             claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
         if (why := check(k, st, c, alive)):
@@ -775,7 +781,7 @@ def wake_note(k, thread, heir):
             # improve-survey 11-30: 2 of 11-29's 4 bare reaps were hops that parked on a background shell under a Next: or Done: line
             "If you end the turn on a background shell instead, that last line is `Waiting:` naming the job and about when, not `Next:` or `Done:`. "
             # improve-survey 11-30: abea9's hop at 11-30 01:12 and we406's at 11-29 10:07 were woken on Next steps that could not run yet (a window not closed, one rung a day), both graded nothing
-            "A Next step that cannot run before a date or time (a window that closes later, a once-a-day limit) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its words, so the next hop waits for it instead of waking now.\n"
+            "A Next step that cannot run before a date or time (a window that closes later, a once-a-day limit) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its words, so the next hop waits for it instead of waking now. A step that waits on an event (a tag cut, a release, a timer, another agent's post) carries `when:`CHECK`` with a shell check that passes once the event happened.\n"
             f"Before you write that line, re-read the ladder in {ladder_path(thread)} against what you just learned: tick what is done, and add, split or strike rungs if the goal "
             "has moved (the person, 2026-10-14 and k0492: goals get re-evaluated as work gets done, by the agent that did it, not by a round that comes later). "
             "Say in the post which rungs changed, on a line starting `Rungs:` (`Rungs: none changed, because ...` when none did). "

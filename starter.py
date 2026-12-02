@@ -76,9 +76,9 @@ MODEL_WORDS = {**{m: m for m in CLAUDE_MODELS}, "astra": CODEX_DEFAULT}  # @opus
 SPAWN = {"new": "a", "claude": "a", "codex": "c", "free": "f", **{w: "c" if m.startswith("codex:") else "a" for w, m in MODEL_WORDS.items()}}
 
 def known_agents(c):
-    """Names a word in a post's text may call: new, the warden, anyone who has run, except past accidents.
+    """Names a word in a post's text may call: new, the reviewer (and @warden, its old name), anyone who has run, except past accidents.
     `hive post` keeps the same rule; it puts only these in `to`, so anything else in `to` was asked for by --to."""
-    names = set(SPAWN) | {"warden"}
+    names = set(SPAWN) | {"reviewer", "warden"}
     try:
         for line in LOG.open(errors="replace"):
             if '"start"' in line:
@@ -90,8 +90,8 @@ def known_agents(c):
 WARDEN = re.compile(r"w[0-9a-f]{4}")
 
 def is_warden(name):
-    """`@warden` starts w + 4 hex (as `@new` starts a + 4 hex); waking that code again gets the warden prompt too."""
-    return name == "warden" or bool(WARDEN.fullmatch(name))
+    """`@reviewer` (or `@warden`, its old name) starts w + 4 hex (as `@new` starts a + 4 hex); waking that code again gets the reviewer brief too."""
+    return name in ("reviewer", "warden") or bool(WARDEN.fullmatch(name))
 
 NOT_CALLS = {"import", "media", "keyframes", "font-face", "charset", "supports", "layer", "property", "container", "page"}
 SERVICE_WORDS = {f.stem[3:].lower() for f in CORE.glob("hive-*.*") if f.suffix in (".service", ".timer", ".path")}
@@ -2522,7 +2522,7 @@ def system_for(name, kind, modules):
     orient, trial = trial_orientation(name, (CORE / "orientation.md").read_text()) if kind != "warden" else ((CORE / "orientation.md").read_text(), None)
     orient, cut = cut_orientation(name, orient) if kind != "warden" else (orient, None)
     if cut == "holdout": trial = None  # a holdout agent is in no trial
-    system = orient + ("\n\n" + (CORE / "warden.md").read_text() if kind == "warden" else "")
+    system = orient + ("\n\n" + (CORE / "reviewer.md").read_text() if kind == "warden" else "")
     try: mine = (HOME / "user-instructions.md").read_text(errors="replace").strip()  # the person's own CLAUDE.md, copied at setup on their tick
     except OSError: mine = ""
     if mine and kind != "warden": system += "\n\n# The person's own instructions (from their CLAUDE.md)\n" + mine
@@ -3896,8 +3896,8 @@ def main():
                     if p.get("routed"): q["routed"] = True  # a door picked this name; nobody typed it
                     q["model"] = asked_model(p, c)
                     if src_free and tier_of(q["model"]) == "paid, real money": q["model"] = None  # a free agent's post doesn't spend money
-                    fresh = n == "warden" or n in SPAWN
-                    if n == "warden": n = fresh_name(st, "w")  # each warden run gets its own code too
+                    fresh = n in ("reviewer", "warden") or n in SPAWN
+                    if n in ("reviewer", "warden"): n = fresh_name(st, "w")  # each reviewer run gets its own code too
                     elif n in SPAWN:
                         word, n = n, fresh_name(st, SPAWN[n])
                         q["spawn"] = word
@@ -3912,9 +3912,11 @@ def main():
                         elif word in MODEL_WORDS: q["model"] = q.get("model") or MODEL_WORDS[word]
                         if word in ("new", "claude") and not q.get("model"): q["model"] = spawn_model(c)  # Sonnet by the person's choice, 2026-11-04
                         if word in ("new", "claude") and not c.get("only_model") and (wn := warm_name(st, q)): n = wn  # the warm agent, if it fits this post as queued (E11d)
-                    if is_warden(n):  # the warden rules on the hard limits and may come to hold root: Claude only, like @claude
+                    if is_warden(n):  # the reviewer rules on the Red list: Claude only, like @claude
                         q["claude"] = True
                         if provider_of(c, q.get("model")): q["model"] = None
+                        # ...on Opus or stronger, as the Red list's "Unsure?" line says (a run with no model would get the default, Sonnet)
+                        if "opus" in CLAUDE_MODELS and q.get("model") not in CLAUDE_MODELS[CLAUDE_MODELS.index("opus"):]: q["model"] = "opus"
                     if q.get("effort") in EFFORTS: hold_effort(st, n, q["effort"], post=p.get("id"), by=str(p.get("from", "")).lower())  # a run's effort is fixed when it starts: this holds from the next one on
                     if not fresh: stays_on(st, c, n, q)
                     elif (keep := {k: q[k] for k in ("model", "free", "claude") if q.get(k) and (k != "model" or model_ok(c, q[k]))}):

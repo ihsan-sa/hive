@@ -5,6 +5,7 @@ const W = {
   "Approvals here": "Persetujuan di sini",
   "Approvals waiting for you": "Persetujuan yang menunggumu",
   "Cards in this conversation waiting for your approval, beside it": "Kartu di percakapan ini yang menunggu persetujuanmu, di samping",
+  "Copy this text": "Salin teks ini",
   "Nothing in this conversation is waiting for your approval.": "Tidak ada di percakapan ini yang menunggu persetujuanmu.",
   "Scroll the conversation to this card's message": "Menggulir percakapan ke pesan kartu ini",
   "Show in chat": "Tampilkan di chat",

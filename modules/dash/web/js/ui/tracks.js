@@ -183,6 +183,11 @@ function resList(rs, key, inTh, set, update) {
       r.th !== inTh ? h("span", { class: "trk-in" }, "in " + threadTitle(r.th)) : null))),
     rs.length > RES_SHOWN ? h("button", { type: "button", class: "pj-more-b trk-all-b", "aria-expanded": String(all), onclick: () => { all ? set.delete(key) : set.add(key); update(); } }, all ? "Show the latest only" : `Show all ${rs.length} results`) : null];
 }
+/** What got done last (the person, 1201162503bd: "I cannot follow what is getting done"): the newest result's own line, with its time, under the
+ *  block's summary; a click opens the chat at it. inTh: the block's own conversation (its result doesn't say "in"). */
+const lastLine = (r, inTh) => r ? h("p", { class: "trk-last", "data-kind": r.kind }, h("span", { class: "trk-lbl" }, "Latest"),
+  h("a", { class: "trk-last-t", href: threadHref(r.th), onclick: jumpTo(r.id) }, flat(inConversation(r.th, () => lineText(r.reason)))),
+  r.th && r.th !== inTh ? h("span", { class: "trk-in" }, "in " + threadTitle(r.th)) : null, when(r.t, "trk-time")) : null;
 /** A chat on a block: its dot, its name, its state word and when it last moved. */
 const chipOf = k => h("a", { class: "trk-chat", href: threadHref(k.th), "data-state": k.state, title: TK_WORD[k.state] + (lineOf(k.s) ? " · " + lineOf(k.s) : "") },
   h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, k.name || threadTitle(k.th)), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
@@ -216,6 +221,7 @@ function block(x, since, update, move) {
         : x.th ? h("button", { type: "button", class: "trk-new", "data-key": "new", title: `Write in ${x.title}; the agent on it picks it up`, "aria-label": `Write in ${x.title}`, onclick: () => { go("comms", x.th); focusComposer(); } }, "+") : null : null),
     // the app look words the stand as every other place does (model.js threadStand: no agent codes or pills); the developer look keeps the raw line
     sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, (() => { const ws = S.app && S.app.app && !(ns && ns.text) && bar[0] ? inConversation(x.th, () => threadStand(x.th)) : null; return ws && ws.lines && ws.lines[0] ? lineText(ws.lines[0]) : lineText(sum); /* the stand's line too goes through lineText, or a rung word and post ids show raw (look A nightly 12-01) */ })()), at ? when(at, "trk-time", "updated") : null) : null,
+    bar[0] && r0 ? lastLine(r0, x.named ? null : x.th) : null,
     live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.slice(0, 4).map(chip), live.length > 4 ? h("span", { class: "trk-lbl" }, `and ${live.length - 4} more`) : null) : null,
     more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.title}` : `Show more of ${x.title}`, onclick: () => { open ? TK.open.delete(x.key) : TK.open.add(x.key); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },
@@ -268,6 +274,7 @@ function pblock(x, update) {
         x.nd > 1 ? `${x.nd} need you` : x.paused && !x.nd ? x.paused : TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),
     x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
+    lastLine(x.results[0], null),
     on.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), on.slice(0, 4).map(chip), on.length > 4 ? h("span", { class: "trk-lbl" }, `and ${on.length - 4} more`) : null) : null,
     more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.name}` : `Show more of ${x.name}`, onclick: () => { open ? PB.open.delete(x.id) : PB.open.add(x.id); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },

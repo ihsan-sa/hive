@@ -924,7 +924,8 @@ def focus_do(d, full=True, driven=False):
             rp, to = str(x.get("reply") or ""), str(x.get("to") or "")
             cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th] + (["--reply-to", rp] if re.fullmatch(r"[0-9a-f]{12}", rp) else []) + (["--to", to] if NAME_RE.fullmatch(to) and to not in ("person", "dash") else [])
             line = "✓ Done. The person pressed Done on this item's Needs you card (a button on the dash, not a signed message)."
-            p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)
+            # A limited sign-in's press goes out marked limited, as its words do (person_post, side_ask): memory.outside() counts it outside (G1d).
+            p = subprocess.run(cmd, input=line, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
             if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
             return {"ok": True, "later": what, "key": key, "said": p.stdout.strip()}
         return {"ok": True, "later": what, "key": key}
@@ -970,8 +971,11 @@ def focus_do(d, full=True, driven=False):
                     "\n\n(Attached by the dash: the person asked from the file editor. Not a signed message.)")
         to = next((str(t).lstrip("@") for t in (mine.get("to") or []) if NAME_RE.fullmatch(str(t).lstrip("@")) and str(t).lstrip("@") not in ("person", "dash")), "")
         cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th, "--reply-to", pid] + [a for f in files for a in ("--file", str(f))] + (["--to", to] if to else [])   # to the agent the message went to, as the Done line does
-        p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)
-        if p.returncode and to: p = subprocess.run(cmd[:-2], input=line, text=True, capture_output=True, env=child_env(), cwd=str(HOME), timeout=60)   # a name hive won't take: the thread still gets it
+        # The line quotes words a limited sign-in may have typed: it goes out marked limited when the sign-in or the message it attaches to is,
+        # so memory.outside() counts it outside (G1d) and a dash post can't carry a limited user's words in as inside ones.
+        env = {**child_env(), **({"HIVE_POST_VIA": "limited"} if not full or mine.get("via") == "limited" else {})}
+        p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)
+        if p.returncode and to: p = subprocess.run(cmd[:-2], input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)   # a name hive won't take: the thread still gets it
         if p.returncode: raise ValueError(short(p.stderr, 200) or "the line didn't post")
         return {"ok": True, "attached": pid, "said": p.stdout.strip()}
     if "new" in d:   # {new: {name, thread?}}: a focus made from a move list, and the chat moved into it (E201c, GAPS row 28: a newcomer has none to move into)
@@ -3576,7 +3580,7 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
@@ -4917,6 +4921,62 @@ def kb_open(rel):
         if st.st_size <= KB_TEXT_MAX and kb_editable(rel, p, head): res["editable"] = True
     return res
 
+
+
+KB_ZIP_MAX, KB_ZIP_FILES = 100 * 1024 * 1024, 2000
+
+
+def kb_zip_add(z, arc, data):
+    """One file into a download: text with redact() run over it, an image or PDF as it is, other binaries left out (redact can't see into them)."""
+    suf = Path(arc).suffix.lower()
+    if suf in KB_IMAGE or suf == ".pdf": z.writestr(arc, data); return True
+    if b"\0" in data[:8192]: return False
+    try: t = data.decode("utf-8")
+    except UnicodeDecodeError: return False
+    z.writestr(arc, redact(t)); return True
+
+
+def kb_download(rel):
+    """A file a Markdown page links to (an attachment), ready to download, or None: (bytes, file name, content type).
+    A folder or a .zip comes as a zip whose text files are redacted, as every text the dash shows; names that kb_name_ok hides
+    and binaries other than images and PDFs are left out and listed in LEFT_OUT.txt. A text file comes redacted, an image or PDF as it is."""
+    import io, zipfile
+    rel = str(rel or "").strip("/"); p = kb_path(rel)
+    if not p: return None
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", p.name) or "download"
+    if p.is_file() and p.suffix.lower() != ".zip":
+        if p.stat().st_size > KB_ZIP_MAX: return None
+        data = p.read_bytes(); suf = p.suffix.lower()
+        if suf in KB_IMAGE or suf == ".pdf": return data, name, KB_IMAGE.get(suf) or "application/pdf"
+        if b"\0" in data[:8192]: return None
+        return redact(data.decode(errors="replace")).encode(), name, "text/plain; charset=utf-8"
+    buf, left, total = io.BytesIO(), [], 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        if p.is_dir():
+            n = 0
+            for d, dirs, files in os.walk(p):
+                dirs[:] = sorted(x for x in dirs if kb_name_ok(x) and x not in KB_SKIP and not os.path.islink(os.path.join(d, x)))
+                for f in sorted(files):
+                    full = Path(d) / f; arc = full.relative_to(p).as_posix()
+                    if not kb_name_ok(f) or full.is_symlink() or not full.is_file(): left.append(arc); continue
+                    n += 1; total += full.stat().st_size
+                    if n > KB_ZIP_FILES or total > KB_ZIP_MAX: return None
+                    if not kb_zip_add(z, arc, full.read_bytes()): left.append(arc)
+        elif p.is_file():
+            name = name[:-4]
+            if p.stat().st_size > KB_ZIP_MAX: return None
+            try:
+                with zipfile.ZipFile(p) as src:
+                    for i in src.infolist()[:KB_ZIP_FILES + 1]:
+                        if i.is_dir(): continue
+                        parts = i.filename.split("/")
+                        total += i.file_size
+                        if total > KB_ZIP_MAX: return None
+                        if ".." in parts or any(not kb_name_ok(x) for x in parts if x) or not kb_zip_add(z, i.filename, src.read(i)): left.append(i.filename)
+            except (zipfile.BadZipFile, OSError, RuntimeError): return None
+        else: return None
+        if left: z.writestr("LEFT_OUT.txt", "Left out of this download (binary, or named like a key):\n" + "\n".join(left) + "\n")
+    return buf.getvalue(), name + ".zip", "application/zip"
 
 KB_EDIT_ROOTS, KB_EDIT_EXT = ("kb", "projects", "investigations", "modules"), (".md", ".markdown", ".txt")
 
@@ -8873,7 +8933,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -8896,6 +8956,15 @@ def serve(port):
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/kb/raw":
                 self.send_kb_raw(q.get("path", [""])[0], q.get("view") == ["1"])
+            elif u.path == "/api/kb/download":   # an attachment a Markdown page links to (ui/markdown.js attach): redacted text, or a zip of a folder
+                got = kb_download(q.get("path", [""])[0])
+                if not got: return self.send_error(404)
+                body, name, ct = got
+                self.send_response(200)
+                self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'"); self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
             elif u.path == "/api/mail":
                 self.send(json.dumps(mail_view()).encode(), J)
             elif u.path in ("/api/outbox", "/api/outbox/file"):   # the Outbox page (outbox.py); never on the open dash

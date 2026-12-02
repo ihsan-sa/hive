@@ -102,6 +102,17 @@ def remote_wait(cmd):
     return bool(WATCH.search(cmd) or (LOOP.search(cmd) and REMOTE.search(cmd)))
 
 
+TAILPID = re.compile(r"\btail\s+--pid[= ]")
+
+
+def local_wait(cmd):
+    """True for a sleep loop (or `tail --pid`) that waits on a local file or a detached job and starts no work of its own:
+    it idles too, so the starter reaps it like a remote wait. 11 of the 29 reaps 11-28T21..12-01T21 were one (ae232 4 times on
+    an everyday run's done file, a0f4b, ade46, ae868, abea9 on pgrep of a job); `hive remind --if` waits on the same test."""
+    if LOCAL_WORK.search(cmd) or remote_wait(cmd): return False
+    return bool(LOOP.search(cmd) or TAILPID.search(cmd))
+
+
 def lines_back(path, size=1 << 20):
     """The file's lines, last first, holding one chunk and the line across its edge: a transcript can be over 1 GB."""
     with open(path, "rb") as f:

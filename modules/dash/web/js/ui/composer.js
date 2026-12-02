@@ -22,7 +22,7 @@ import { startCall, phoneReady, inCall } from "./phone.js";
 import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
-import { rootBox, boxOrigin, boxTakes, boxSides } from "./rootbox.js";
+import { rootBox, boxOrigin, boxTakes, boxSides, focusBox } from "./rootbox.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle } from "../ink/sheet.js";
@@ -1349,6 +1349,8 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   // list side leaves that one question to the page's box, which sends it as a /btw with the quote under it.
   const origin = boxOrigin(), fresh0 = side ? sideMain(th) : null;
   if (origin && (fresh0 ? boxSides(origin) && boxTakes(fresh0) : boxTakes(th))) {
+    // the same focus asks the page's own box takes below (a Reply, a chat opened, a quote): root's box gets the cursor instead
+    if ((CP.focus === true && !side) || CP.focus === th && th || autofocus === true) { CP.focus = false; queueMicrotask(() => focusBox(place)); }
     if (fresh0) {
       const about = (SIDE.get(th) || {}).about || null, key = JSON.stringify(about);
       const post = about && about.post && !NOREPLY.has(key) ? about.post : null;

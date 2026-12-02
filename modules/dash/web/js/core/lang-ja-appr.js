@@ -5,6 +5,7 @@ const W = {
   "Approvals here": "ここの承認",
   "Approvals waiting for you": "あなたを待っている承認",
   "Cards in this conversation waiting for your approval, beside it": "この会話であなたの承認を待っているカード（横に表示）",
+  "Copy this text": "このテキストをコピー",
   "Nothing in this conversation is waiting for your approval.": "この会話にはあなたの承認を待っているものはありません。",
   "Scroll the conversation to this card's message": "この会話をこのカードのメッセージまでスクロールします",
   "Show in chat": "チャットで表示",

@@ -66,6 +66,7 @@ THEIRS = re.compile(r"\$|\b(?:pay|buy|purchase|order|checkout|check out|invoice|
                     r"|root|rootwarden|sudo|warden|at the machine|yes: line|press (?:approve|confirm)\w*|(?:link|page)\b.{0,40}\bapprov\w*|approv\w*\b.{0,40}\b(?:link|page)"  # root (the machine's root word and the app's Approve card: 2026-11-25 pm; a one-press yes on a web page: 2026-11-27)
                     r"|(?:un)?install(?:s|ed|ing)?|setup\.exe|(?:should|to|can) resume|unpause"  # their machine and their pause (2026-11-27 a1b7b: with that one-press yes and their prof meeting, the 5 false decidables of 11-26..27)
                     r"|sign\b[^.!?\n]{1,60}?\bin again|prs?|pull requests?|live (?:on|at) [\w-]+\.(?:ca|cc|com|org|io|net|dev|app)|go(?:es)? live"  # 3 false decidables of 11-29 (meta-person): sign named logins in again; a PR, which the hive's token can't open (403, k2658); a public site going live, which the person reviews first (1129002915dd)
+                    r"|press\b[^.!?\n]{0,30}?\bapprov\w*|\bpost\s+[\"“']|resume all|(?:notes?|drafts?) (?:go|goes)|reply [a-c] or [a-c]"  # 4 false decidables of 11-30..12-01, the only open ones after PR_HOW: each card's Approve, a quoted pause word, outreach notes under their name (replay in projects/rsi-lab/REPORT.md, 12-01)
                     r"|hard limits?|delete|history|to the outside|outside world|public)\b", re.I)  # a hard limit (opening the machine to the outside: 2026-11-23; your site, in your name, submit, public: the 5 false decidables of 11-24, thread improve-survey)
 DECIDE = ("Test before a For you line: is it money, an account, their voice, a device, root or a hard limit? "
           "This one names none of them, so decide it yourself, write `Decided: <what>` and carry on; keep the For you line only if it really is one of the six.")
@@ -158,8 +159,30 @@ def decidable_lines(text):
         at = text.find(l)
         if at >= 0: block += "\n" + text[at + len(l):].split("\n\n", 1)[0]
         if re.search(r"\b(?:that|this|the) (?:line|word|command|block)\b", l, re.I): block += "\n" + "\n".join(m.group(0) for m in FENCE.finditer(text))
+        # "do the three steps in the post above": the steps are in the prose before the line (a34aa 113015303a2e, 2026-11-30: a key, a terminal on the machine)
+        if at >= 0 and re.search(r"\b(?:steps?|post|ones?) (?:just )?above\b|\bin (?:the|my) (?:post|message) above\b", l, re.I): block += "\n" + text[:at]
         out.append(decidable(l) and not THEIRS.search(block))
     return out
+
+# The dashboard's Approve button reads only this shape (modules/dash/web/js/ui/rootword.js ASKED): one backticked line, up to 300 characters.
+ASKED = re.compile(r"`((?:yes, standing:|withdraw standing:|yes:)\s*[^`\n]{3,300})`", re.I)
+# A word written out some other way: in quotes, a code block, bare on its line, or too long for the button.
+WORD_OUT = re.compile(r"(?:^|[\s\"“'(])(?:yes, standing:|withdraw standing:|yes:)[ \t]*(?!line|word|lines|words)[A-Za-z][^\s`]*[ \t]+[A-Za-z]", re.I | re.M)
+WORD_FOR_YOU = re.compile(r"\b(?:th(?:at|is|e) (?:standing )?word|(?:standing|machine|root'?s?) word|yes: line)\b", re.I)
+WORD_HOW = ("The word in this post has no Approve button: the dashboard shows one only under a single backticked line that starts `yes:`, "
+            "`yes, standing:` (a standing goal, not \"yes: standing:\") or `withdraw standing:`, of 300 characters or fewer. Repost the word that way, so the person presses Approve instead of copying it. Keep a sudo line only where the card itself is being set up.")
+
+def word_gap(text):
+    """WORD_HOW when a post with a For you line carries or asks for a root word that the dashboard's Approve button can't read; else None."""
+    text = str(text or "")
+    ls = lines(text)
+    if not ls or re.search(r'"words":\s*"(?:yes|withdraw)', text): return None   # an Outbox item: its own card has Approve (rich/outward.js)
+    good = [m.group(1) for m in ASKED.finditer(text) if not re.match(r"yes:\s*standing:", m.group(1), re.I)]
+    if good: return None
+    bad = [m.group(1) for m in ASKED.finditer(text)]   # only malformed backticked ones
+    bad += re.findall(r"`(?:yes, standing:|withdraw standing:|yes:)\s*[^`\n]{301,}`", text, re.I)   # too long for the button
+    asks = bad or WORD_OUT.search(re.sub(r"`[^`\n]*`", " ", text)) or any(WORD_FOR_YOU.search(l) for l in ls)
+    return WORD_HOW if asks else None
 
 def why(kinds):
     """One plain sentence per flag kind."""
@@ -169,6 +192,7 @@ def warning(text):
     """What `hive post` says on stderr after a post whose For you line reads as more than a plain ask; None when none does. The post has landed either way."""
     kinds = list(dict.fromkeys(k for l in lines(text) for k in flags(l)))
     decide = f"{PR_HOW} " if any(PR_STEP.search(l) for l in lines(text)) else f"{DECIDE} " if any(decidable_lines(text)) else ""
+    if (gap := word_gap(text)): decide += f"{gap} "
     if not kinds: return f"hive post: posted. {decide}".rstrip() if decide else None
     main = next(k for k in ORDER if k in kinds)
     return (f"hive post: posted. {decide}The For you line reads as {', '.join(kinds)}: it goes on the person's card as written, and a plain one-sentence ask under 30 words lands better. {why(kinds)} "
