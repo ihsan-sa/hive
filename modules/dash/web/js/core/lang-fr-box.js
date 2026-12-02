@@ -13,5 +13,11 @@ const W = {
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Ceci va dans ton propre Hive, dans la conversation appelée feedback, signé par toi via la zone de root. L'image et la page vont en dessous. Ce n'est pas envoyé aux créateurs de Hive.",
   "The pictures of your boxes didn't attach": "Les images de tes encadrés ne se sont pas jointes",
   "the dash didn't take it": "le tableau de bord ne l'a pas accepté",
+  // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
+  "Mailboxes": "Boîtes aux lettres",
+  "All mail": "Tout le courrier",
+  "Not sent": "Non envoyé",
+  "Addresses": "Adresses",
+  "Recent documents": "Documents récents",
 };
 export default W;

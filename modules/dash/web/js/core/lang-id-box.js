@@ -13,5 +13,11 @@ const W = {
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Ini dikirim ke Hive Anda sendiri, di percakapan bernama feedback, ditandatangani atas nama Anda lewat kotak root. Gambar dan halamannya ada di bawahnya. Tidak dikirim ke pembuat Hive.",
   "The pictures of your boxes didn't attach": "Gambar kotak-kotakmu tidak terlampir",
   "the dash didn't take it": "dasbor tidak menerimanya",
+  // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
+  "Mailboxes": "Kotak surat",
+  "All mail": "Semua email",
+  "Not sent": "Belum terkirim",
+  "Addresses": "Alamat",
+  "Recent documents": "Dokumen terbaru",
 };
 export default W;

@@ -16,11 +16,13 @@ export function reportLoad() {
       sessionStorage.setItem("loadtime.sent", "1");
       // R-1128-a: a load opened on a page with no prompt box (#agents, #settings) gave up after 100 ticks and sent that ~12 s as "chat",
       // which read as a slow visible load. It now sends no chat time, nobox: true, and the page's first hash segment (never a thread name).
-      const chat = document.querySelector(".cm-home .cp-box, .cm-conv .cp-box") ? performance.now() : null;
+      // R-1202-n: the box in a thread sits under .cm-convo; this read .cm-conv, a class nothing has, so every load opened on a thread went nobox
+      // (all 16 outside loads 12-01 to 12-02). Any drawn prompt box counts now (not the root-word shell's placeholder); a page with none still sends nobox.
+      const chat = document.querySelector(".cp:not(.cp-shell) .cp-box") ? performance.now() : null;
       const body = { ttfb: nav.responseStart, dom: nav.domContentLoadedEventEnd, load: nav.loadEventEnd || performance.now(), boot: t0, ...(chat === null ? { nobox: true } : { chat }), page: (location.hash.match(/^#[a-z~_-]{1,20}/i) || ["#"])[0], files: res.length, bytes: res.reduce((a, r) => a + (r.transferSize || 0), 0), width: innerWidth, cold: res.length > 20 && res.every(r => r.transferSize > 0), hidden: hid || window.h2LoadHidden === true || document.visibilityState === "hidden" };
       post("/api/loadtime", body).catch(() => {});
     };
-    let n = 0; const tick = () => { if (document.querySelector(".cp-box") || ++n > 100) send(); else setTimeout(tick, 100); };
+    let n = 0; const tick = () => { if (document.querySelector(".cp:not(.cp-shell) .cp-box") || ++n > 100) send(); else setTimeout(tick, 100); };
     tick();
   } catch (e) {}
 }

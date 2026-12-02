@@ -155,7 +155,7 @@ def summarize(text, thread=None):
     prompt = SUMMARY_PROMPT.replace("TRANSCRIPT:\n", "") + GLOSSARY + (CONTEXT + ctx + "\n</thread>\n\n" if ctx else "") + "TRANSCRIPT:\n" + text
     for attempt in range(3):
         try:
-            r = subprocess.run(["claude", "-p", "--model", SUMMARY_MODEL, "--output-format", "text"],
+            r = subprocess.run(["claude", "-p", "--model", SUMMARY_MODEL, "--output-format", "text", "--tools", ""],   # no tools: a summary needs none, and the words may be a limited user's
                                input=prompt, capture_output=True, text=True, timeout=180, cwd=tempfile.gettempdir())
             out = r.stdout.strip()
             if r.returncode == 0 and out: return out
@@ -185,23 +185,41 @@ def save_done(s):
     STATE.write_text(json.dumps(sorted(s)[-2000:]))
 
 
-def h2_post(thread, body, files=()):
+def h2_post(thread, body, files=(), limited=False):
+    """The reply, under the name voice (inside: the person's memos, core/memory.py INSIDE), marked via limited when a limited sign-in's
+    memo it answers was, so the memory wall counts it outside as it does that memo (G1d)."""
     cmd = ["hive", "post", "--thread", thread]
     for f in files: cmd += ["--file", str(f)]
-    subprocess.run(cmd, input=body, text=True, check=False)
+    env = {**os.environ, "HIVE_NAME": "voice", **({"HIVE_POST_VIA": "limited"} if limited else {})}
+    subprocess.run(cmd, input=body, text=True, check=False, env=env)
+
+
+def outside(post):
+    """Whether the memo's post is from outside the person (a limited sign-in's, a door's): the memory wall's own test, core/memory.py
+    outside(), which imports only the standard library. True when it can't be asked, so a reply is marked limited rather than not."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("h2_memory_wall", HOME / "core" / "memory.py")
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        return bool(m.outside(post))
+    except Exception as e:
+        print(f"voice: memory wall unread ({e}): reply marked limited", file=sys.stderr)
+        return True
 
 
 def handle(post, done):
+    limited = None
     for f in post.get("files") or []:
         p = Path(f.get("path", ""))
         key = f"{post['id']}:{p.name}"
         if p.suffix.lower() not in AUDIO or key in done: continue
         if not p.is_file(): continue
         t0 = time.time()
+        if limited is None: limited = outside(post)
         try:
             text, info, summ = memo(p, post.get("thread"))
         except Exception as e:
-            h2_post(post["thread"], f"Voice memo `{p.name}`: transcription failed: {e}")
+            h2_post(post["thread"], f"Voice memo `{p.name}`: transcription failed: {e}", limited=limited)
             done.add(key); continue
         outdir = Path(os.environ.get("TMPDIR", tempfile.gettempdir())) / "voice"
         outdir.mkdir(exist_ok=True)
@@ -209,7 +227,7 @@ def handle(post, done):
         tf.write_text(text + "\n\n---\n" + "\n".join(f"[{stamp(a)}] {t}" for a, b, t in info["segments"]) + "\n")
         body = (f"**Voice memo** `{p.name}` ({info['duration']}s, {info['language']}, {info['device']} {time.time() - t0:.1f}s)\n\n{summ}\n\n"
                 "Full transcript attached.\n")
-        h2_post(post["thread"], body, [tf])
+        h2_post(post["thread"], body, [tf], limited=limited)
         done.add(key)
         # an agent isn't woken by this reply; the memo's own post already is whatever the person addressed it to
 

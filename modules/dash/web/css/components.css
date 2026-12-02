@@ -3787,6 +3787,10 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .dv-back{display:inline-block;margin:0 0 var(--s2) -2px;color:var(--ink-3);font-size:var(--fs-small);text-decoration:none}
 .dv-back:hover{color:var(--ink)}
 .dv-find{width:100%;margin:var(--s3) 0 0}
+/* #modules/tools (views/modules.js): room between the groups, the state never wraps */
+.tools .sec{margin-top:var(--s5,24px)}
+.tools .tl-meta{white-space:nowrap}
+.tools .lr-x{color:var(--ink-2)}
 .dv{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:var(--s5);align-items:start}
 .dv-pages{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
 .dv-page{position:relative;width:100%;container-type:inline-size;background:#fff;box-shadow:0 0 0 1px var(--line),0 2px 10px oklch(0% 0 0 / .08);border-radius:2px;color-scheme:light}
@@ -4163,6 +4167,33 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 .rc-out .rc-buy-act{justify-content:space-between}
 button.rc-buy-no{padding:6px 14px;border-radius:var(--r-m);border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
+/* Question card (rich/choose.js, a choose fence): one question at a time, lettered options as full-width rows, Recommended tag, "you decide" and Other */
+.rc-ch{max-width:34rem}
+.rc-ch-q{margin:var(--s2) 0 var(--s1);font-size:1.1em;font-weight:650;line-height:1.35}
+.rc-ch-note{margin-bottom:var(--s2);color:var(--ink-2);font-size:var(--fs-meta)}
+.rc-ch-os{display:flex;flex-direction:column;gap:6px;margin-top:var(--s2)}
+button.rc-ch-o{display:flex;align-items:flex-start;gap:var(--s3);width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+button.rc-ch-o:hover{border-color:var(--ink-3);background:color-mix(in oklch,var(--ink) 4%,transparent)}
+button.rc-ch-o:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+button.rc-ch-o.on{border-color:var(--accent);background:var(--accent-bg)}
+.rc-ch-k{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);font-size:var(--fs-meta);font-weight:700;color:var(--ink-2)}
+.rc-ch-o.on .rc-ch-k{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.rc-ch-l{display:flex;flex-direction:column;gap:2px;min-width:0;padding-top:2px}
+.rc-ch-lab{font-weight:600;overflow-wrap:anywhere}
+.rc-ch-then{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.4}
+.rc-ch-rec{margin-left:8px;padding:0 7px;border-radius:999px;font-size:var(--fs-meta);font-weight:600;white-space:nowrap;background:color-mix(in oklch,var(--good) 14%,transparent);color:var(--good-ink)}
+.rc-ch-other{display:flex;gap:var(--s2)}
+.rc-ch-other .input{flex:1;min-width:0;min-height:44px}
+.rc-ch-nav{justify-content:flex-start}
+.rc-ch-gap{flex:1}
+button.rc-ch-arrow{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--r-m);background:transparent;color:inherit;font:inherit;font-size:1.2em;cursor:pointer}
+button.rc-ch-arrow:disabled{opacity:.4;cursor:default}
+.rc-ch-count{color:var(--ink-2);font-size:var(--fs-meta)}
+.rc-ch-sum{margin:0;padding-left:1.3em}
+.rc-ch-sum>li{display:flex;flex-direction:column;gap:2px;padding:6px 0}
+.rc-ch-sum>li+li{border-top:1px solid var(--line)}
+.rc-ch-sq{color:var(--ink-2);font-size:var(--fs-meta)}
+button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--fs-meta);color:var(--ink-2);text-align:left;text-decoration:underline;text-decoration-color:var(--line);cursor:pointer}
 .dec-out{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}   /* Needs you row: Yes and No for the email it points at (ui/outyes.js) */
 .dec-out-l{max-width:min(18rem,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dec-out-n{flex-basis:100%}
@@ -4551,3 +4582,24 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 
 .check input[type=checkbox][data-mixed]:not(.switch){background:var(--ink);border-color:var(--ink)}
 .check input[type=checkbox][data-mixed]:not(.switch)::after{content:"";width:8px;height:0;border-top:1.8px solid var(--on-ink)}
+/* A running agent's helpers, one line each under its run line (comms.js helperLines; post 120201188aec, the ideas list item 6) */
+.cm-line-sub{padding-left:20px;min-height:24px}
+.cm-line-sub .cm-line-x{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm-line-sub .cm-line-x b{font-weight:500;font-family:inherit}
+.cm-line-run{white-space:nowrap}
+/* In the head's panel the run line wraps, so its model and effort stay readable (the panel has the room; the strip keeps one line). */
+.cm-hp-s .cm-line[data-key^="run:"] .cm-line-x,.cm-hp-s .cm-line-sub .cm-line-x{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* A plan fence (rich/plan.js): the stages of a long job, one row each, the row on now in full ink. An older plan folds to its top line. */
+.rc-pl{max-width:34rem}
+.rc-pl[data-old]{opacity:.7;padding-block:var(--s2)}
+.rc-pl-l{list-style:none;margin:var(--s3) 0 0;padding:0;display:grid;gap:6px}
+.rc-pl-l li{display:flex;align-items:flex-start;gap:var(--s3);color:var(--ink-2);font-size:var(--fs-small);line-height:1.45}
+.rc-pl-l li[data-state=now],.rc-pl-l li[data-state=stuck]{color:var(--ink);font-weight:600}
+.rc-pl-l li[data-state=done] .rc-pl-n{color:var(--ink-3)}
+.rc-pl-m{flex:none;display:inline-grid;place-items:center;width:18px;height:20px}
+.rc-pl-m svg{width:16px;height:16px;color:var(--good)}
+.rc-pl-o{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink-3)}
+.rc-pl-x{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--bad);color:var(--surface);font-size:11px;font-weight:700}
+.cm-st-stuck{color:var(--bad);font-weight:600}
+.rc-pl-n{min-width:0;overflow-wrap:anywhere}
+.rc-pl-note{display:block;font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}

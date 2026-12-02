@@ -29,6 +29,7 @@ import { kbWipeSection } from "../ui/kbwipe.js";
 import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
 import { tryBlock, loadTry, forgetTry } from "../ui/mcptry.js";
+import { CONN_STATE, CONN_HINT, SHOP_STATE } from "../ui/toolwords.js";
 
 // Everything the person is typing lives here, so a poll never loses it.
 // T: words typed here and not saved yet (the style, the Hive name). enter() clears F; T lasts the session, so coming back to Settings shows them
@@ -634,8 +635,6 @@ function setupSections(ctx) {
 const secretsSection = ctx => can("secrets") || secretsLost() ? section({ title: "Secrets", level: 1, note: "send a token to the Hive; it's never shown back" }, h("div", { class: "stack secrets" }, secretParts(ctx))) : null;
 
 // Shops and suppliers (shops.py, GET /api/shops): a signed-in state that was checked in the last 10 minutes, else "Checking…". Read-only.
-const SHOP_STATE = { in: ["working", "Signed in"], out: ["failed", "Signed out"], down: ["failed", "Not running"], unknown: ["stuck", "Couldn't check"],
-  checking: ["queued", "Checking…"], absent: ["off", "Not set up"] };
 let shopTimer = null;
 async function loadShops(ctx) {
   clearTimeout(shopTimer); shopTimer = null;
@@ -744,14 +743,6 @@ function mcpUrlBlock(ctx) {
         button("Add", null, { type: "submit", size: "s", kind: "primary", busy: F.busy["mcpurl-add"] }))) : h("p", { class: "muted" }, `${M.max} is the most. Remove one to add another.`),
     msg("mcpurl"))];
 }
-const CONN_STATE = { on: ["working", "Running"], ready: ["queued", "Ready to turn on"], usable: ["working", "Ready to use"], nothing: ["off", "Nothing to turn on"],
-  off: ["off", "Not set up"], two_way: ["off", "Needs a separate account first"], cant_load: ["failed", "Can't load"], token_missing: ["stuck", "Token missing"],
-  restarting: ["stuck", "Keeps restarting"] };
-const CONN_HINT = { on: "Its service is running.", ready: "It has what it needs from you. An agent or a terminal turns it on.", off: "It isn't set up yet. Its row says what it needs.",
-  usable: "Nothing to turn on: the agent can use it now.", nothing: "It has no service to turn on. An agent sets it up when you ask.",
-  restarting: "Its service keeps starting over, so it may be failing. Ask an agent to look.",
-  two_way: "It would let messages from outside reach the Hive, so it stays off until it can run under a separate account on this computer.",
-  cant_load: "Its code is missing or its service failed. Remove the connectors and add them again, or ask an agent.", token_missing: "It was on, and its saved token is gone. Paste it again." };
 function connectorsSection(ctx) {
   if (!can("modules")) return null;
   const C = F.conns, F2 = F.connIn ||= {};

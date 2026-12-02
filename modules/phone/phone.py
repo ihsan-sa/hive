@@ -70,6 +70,12 @@ You are Hive itself answering the phone: the front desk of the Hive. You can ans
 through to whoever is working on something. Start by greeting them in a few words, e.g. "Hey, it's the Hive. What's up?"
 """
 
+# G1d: added to a brain's prompt, and printed by `phone answer`, on a limited sign-in's call. It may be someone the person lets use
+# Hive or the person on a sign-in that has lapsed to limited; either way the call gets what a limited sign-in gets.
+LIMITED_CALL = """This caller is on a limited sign-in: someone the person lets use the Hive, or the person on a sign-in that has lapsed.
+Where these rules say the person, read the caller. Tell them nothing the person keeps private (their saved facts, mail, money,
+contacts), and don't change settings, spend, or sign in to anything for them."""
+
 # --------------------------------------------------------------------------------------------------- speech models
 
 _stt = _tts = _hint = None
@@ -492,11 +498,13 @@ class Brain:
         self.register, self.reg, self._rlock = register, None, threading.Lock()
         login = login or best_login()
         self.login = login
+        if getattr(call, "limited", False): prompt += "\n" + LIMITED_CALL
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--model", BRAIN_MODEL, "--dangerously-skip-permissions", "--append-system-prompt", prompt]
         if resume: argv += ["--resume", resume, "--fork-session"]
         env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "HIVE_NAME": name,
-               "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp"))}
+               "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
+               **({"HIVE_POST_VIA": "limited"} if getattr(call, "limited", False) else {})}   # G1d: a limited sign-in's call; kb then leaves the facts out too
         self.p = subprocess.Popen(argv, cwd=str(HOME), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1)
         self.out = None
@@ -560,6 +568,7 @@ class Brain:
             rec = {"name": self.name, "pid": self.p.pid, "session": session, "post": self.register.get("post") or f"phone call {self.call.id}",
                    "login": self.login, "thread": self.register.get("thread"), "from": "phone", "out": str(self.out), "proc": proc(), "boot": boot,
                    "model": BRAIN_MODEL, "by": "phone"}
+            if getattr(self.call, "limited", False): rec["outside"] = True   # G1d: core/memory.py _Runs.add walls this agent from then on
             import datetime as dt
             rec["at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             try:
@@ -650,6 +659,7 @@ class Call:
         self.voice_at = 0.0      # the last moment the person's voice came in
         self.stt_busy = 0        # their turns still being transcribed: words on the way
         self.say_until = 0.0     # when what we've sent should have finished playing
+        self.limited = False     # a limited sign-in's call (the dash's X-Hive-Via header): its posts go out via limited and its brains go without the person's facts (G1d)
 
     # events --------------------------------------------------------------
     def emit(self, kind, **kw):
@@ -706,6 +716,11 @@ class Call:
         if brain is self.brain and not self.ended and not self.pending and self.state != "hold":
             self.note("brain exited"); self.emit("error", text="The line dropped on our side.")
 
+    def post_env(self):
+        """The env for this call's own `hive post --as phone`: a limited sign-in's call posts via limited, so the memory wall counts it outside
+        (core/memory.py outside(); phone is INSIDE as the person's own) and the agent it wakes starts without their saved facts."""
+        return {**os.environ, **({"HIVE_POST_VIA": "limited"} if self.limited else {})}
+
     # transfer ------------------------------------------------------------
     def transfer(self, to, why):
         """Asked from inside the brain's own Bash call: go on hold now, swap brains when its turn ends."""
@@ -735,10 +750,10 @@ class Call:
         self.emit("hold", agent=name if name != "new" else "a new agent", why=why)
         self.lines.append(("system", f"calling {name if name != 'new' else 'a new agent on this thread'}: {why}"))
         # Short on purpose: it lands in the board and the agent's context on every call. How to talk and the call so far come from `phone answer`.
-        text = f"The person is calling you on the phone ({why}). They're waiting, pick up now: phone answer {self.id}"
+        text = f"{'Someone on a limited sign-in' if self.limited else 'The person'} is calling you on the phone ({why}). They're waiting, pick up now: phone answer {self.id}"
         argv = ["hive", "post", "--as", "phone", "--to", name] + (["--model", BRAIN_MODEL] if name == "new" else []) + (["--thread", "phone-test" if self.quiet else self.thread] if self.thread or self.quiet else [])
         try:
-            r = subprocess.run(argv, input=text.replace("@", "＠"), text=True, timeout=30, capture_output=True)
+            r = subprocess.run(argv, input=text.replace("@", "＠"), text=True, timeout=30, capture_output=True, env=self.post_env())
             if r.returncode: self.note(f"summon post: {r.stderr.strip()[:300]}")
             elif not self.thread and not self.quiet and re.fullmatch(r"[0-9a-f]{12}", r.stdout.strip().split("\n")[0]):
                 self.thread = r.stdout.strip().split("\n")[0]  # a post with no thread starts one under its own id: the call's thread
@@ -777,7 +792,7 @@ class Call:
         self.hold_say(f"{name} hasn't picked up. I've left them a note on the board that you called, and they'll get back to you. You can hang up now.")
         argv = ["hive", "post", "--as", "phone", "--to", name] + (["--thread", self.thread] if self.thread and not self.quiet else [])
         try:
-            subprocess.run(argv, input=f"The person called you and waited {SUMMON_LONG_S // 60} min; you didn't pick up. Reach them again with `hive post` or `phone ring` when you can.", text=True, timeout=30, capture_output=True)
+            subprocess.run(argv, input=(f"Someone on a limited sign-in called you and waited {SUMMON_LONG_S // 60} min; you didn't pick up. Answer in this thread when you can." if self.limited else f"The person called you and waited {SUMMON_LONG_S // 60} min; you didn't pick up. Reach them again with `hive post` or `phone ring` when you can."), text=True, timeout=30, capture_output=True, env=self.post_env())
         except (OSError, subprocess.SubprocessError) as e: self.note(f"left-message post: {e}")
         self.lines.append(("system", f"{name} never picked up; message left on the board"))
         self.end(f"{name} never picked up")
@@ -843,12 +858,12 @@ class Call:
         spoken = [(s, t) for s, t in self.lines if s != "system" or True]
         if not any(s == "person" for s, _ in spoken): return
         mins = max(1, round((time.time() - self.started) / 60))
-        body = f"Phone call, about {mins} min" + (f", answered from {self.ring['from']}'s ring" if self.ring else "") + ". Transcript:\n\n"
+        body = f"Phone call, about {mins} min" + (f", answered from {self.ring['from']}'s ring" if self.ring else "") + (", from a limited sign-in" if self.limited else "") + ". Transcript:\n\n"
         body += "\n".join(f"{'person' if s == 'person' else s}: {t}" if s != "system" else f"({t})" for s, t in spoken)
         agents = [a for a in dict.fromkeys(s for s, _ in spoken if s not in ("person", "system", "Hive"))]
         thread = self.thread or (self.ring or {}).get("thread") or (thread_of(agents[-1]) if agents else None)
         argv = ["hive", "post", "--as", "phone"] + (["--thread", thread] if thread else [])
-        try: subprocess.run(argv, input=body.replace("@", "＠"), text=True, timeout=60, capture_output=True)
+        try: subprocess.run(argv, input=body.replace("@", "＠"), text=True, timeout=60, capture_output=True, env=self.post_env())
         except (OSError, subprocess.SubprocessError) as e: self.note(f"post: {e}")
 
     def view(self):
@@ -860,7 +875,7 @@ def brain_for(call, name, first):
     """A brain speaking as NAME: a fork of that agent's own session if it has one, else a stand-in that reads its thread."""
     if name.lower() in RECEPTION_NAMES:
         return Brain(call, "phone", RECEPTION, first=first)
-    st = last_start(name)
+    st = None if getattr(call, "limited", False) else last_start(name)   # G1d: a limited sign-in's call gets no copy of a session that may hold the person's facts
     prompt = SPEAK_RULES + f"\nYou are agent {name}, on the phone with the person. This is a copy of your session; the original you keeps running. Things you agree to do, do now during the call or post to your thread before it ends."
     if st and st.get("harness", "claude-code") == "claude-code":
         login = str(Path(st.get("login") or best_login()).expanduser())
@@ -871,10 +886,11 @@ def brain_for(call, name, first):
     return Brain(call, name, prompt + f"\nAgent {name} has no session to copy, so you stand in for it: `hive read` its thread first (one quick look) to know what it was doing.", first=first)
 
 
-def start_call(ring_id=None, to=None, quiet=False, thread=None):
-    """A call to Hive (the receptionist), to agent TO itself, to a new agent on THREAD, or answering a ring (that agent itself)."""
+def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False):
+    """A call to Hive (the receptionist), to agent TO itself, to a new agent on THREAD, or answering a ring (that agent itself).
+    limited: a limited sign-in's call (G1d), set before the first summon so that post goes out via limited."""
     ring = RINGS.pop(ring_id, None) if ring_id else None
-    c = Call(ring=ring); c.quiet = bool(quiet)
+    c = Call(ring=ring); c.quiet = bool(quiet); c.limited = bool(limited)
     with _glock: CALLS[c.id] = c
     if to and to.lower() in RECEPTION_NAMES: to = None
     c.state = "talking"
@@ -948,10 +964,11 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path); p = u.path.rstrip("/")
+        lim = self.headers.get("X-Hive-Via") == "limited"   # G1d: the dash sends it for a limited sign-in; it can raise a call's limited flag, never lower it
         if p == "/call":
             b = self.jbody()
             th = str(b.get("thread") or "").strip() or None
-            c = start_call(b.get("ring"), (b.get("to") or "").strip() or None, b.get("quiet"), th)
+            c = start_call(b.get("ring"), (b.get("to") or "").strip() or None, b.get("quiet"), th, limited=lim)
             return self.out({"id": c.id, "agent": c.agent})
         if p == "/settings":
             try: return self.out({"speed": set_speed(self.jbody()["speed"])})
@@ -986,6 +1003,7 @@ class H(BaseHTTPRequestHandler):
         if not m: return self.out({"error": "not found"}, 404)
         c = self.call(m[1])
         if not c: return
+        if lim: c.limited = True   # sticky: once a limited sign-in has spoken on a call, the rest of it is theirs too
         if c.ended: return self.out({"error": "call ended"}, 410)
         if m[2] == "turn":
             pcm = self.body()
@@ -1027,7 +1045,7 @@ class H(BaseHTTPRequestHandler):
             b = self.jbody(); name = str(b.get("name") or "").strip()
             if m[2] == "answer":
                 r = c.answer(name)
-                return self.out({"result": r, "agent": c.agent, "lines": c.lines[-30:]})
+                return self.out({"result": r, "agent": c.agent, "lines": c.lines[-30:], "limited": c.limited})
             line = c.brain if isinstance(c.brain, AgentLine) and c.brain.name == name else None
             if not line: return self.out({"error": "you aren't on this call (run phone answer first, or it moved on)"}, 409)
             if m[2] == "hangup" and (talking := c.person_talking(line)): return self.out(talking)
@@ -1144,7 +1162,7 @@ def main(argv):
         if r.get("result") == "ok":
             so_far = "\n".join(f"  {s}: {t}" for s, t in r.get("lines", []) if s != "system")
             print("You're on the line; the person hears hold music until you speak." + (f" The call so far:\n{so_far}" if so_far else "")
-                  + f"\n\n{ON_THE_LINE.format(id=a.call)}"
+                  + f"\n\n{ON_THE_LINE.format(id=a.call)}" + (f"\n\n{LIMITED_CALL}" if r.get("limited") else "")
                   + f'\n\nNow say hi: phone talk {a.call} "..."')
         elif r.get("result") == "taken" or r.get("result") == "ended" or r.get("error"):
             print(f"Too late: {'the call ended' if r.get('result') == 'ended' or r.get('error') else 'someone else has the line (a copy of you, if you took too long)'}. "

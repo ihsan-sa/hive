@@ -691,7 +691,10 @@ def cmd_grade(a):
         if (ro := reap_origin(r, log)):   # resumed after a reap: the reaped run's posts are this run's too, the ask counted once
             r = {**r, "reap_of": ro}; post, mine, after = posts_of({**r, "started": ro}, posts, by_id)
         elif post and (so := switch_origin(r, post, log)):   # resumed on its own switch post: the switching run's posts are this run's too
-            r = {**r, "switch_of": so}; post, mine, after = posts_of({**r, "started": so}, posts, by_id)
+            src = next((e for e in log if e.get("event") == "start" and e.get("name") == r["name"] and e.get("at") == so), {})
+            # the switching run is outside the score, so a person's ask lives on in this run: graded as person-woken, never sampled out (af5d4 11-27, R77b)
+            r = {**r, "switch_of": so, **({"from": "person", "woke_from": r.get("from")} if str(src.get("from", "")).lower() == "person" else {})}
+            post, mine, after = posts_of({**r, "started": so}, posts, by_id)
         sw = switch_only(r, mine, log) or switch_carried(r, mine, log); sup = not sw and superseded(r, log, by_id); pz = not (sw or sup) and person_paused(r, mine, pauses)
         rp = not (sw or sup or pz) and bool(reap_resumed(r, log)); pk = not (sw or sup or pz or rp) and bool(r.get("killed"))   # the person stopped it from the dashboard: its ask is theirs to drop
         lc = None if sw or sup or pz or rp or pk or not mine else limit_cut(r, log, until)
@@ -903,6 +906,13 @@ def closes(m, r, c, posted):
     return any(iso(s0) <= iso(x) <= iso(s1) for x in posted.get((m.get("name"), m.get("thread")), ()))
 
 
+def woke_from(m, r, e0):
+    """Earliest start a closing run r may have for miss m. A run the miss's own run woke (the builder its hand-off post started) counts from
+    the miss's start: the post wakes the builder before the sender's run ends (friction chase-misses 12-02: aa7cf's post woke aabe2 at
+    21:28, 2 min before aa7cf ended, and aabe2 delivered at 22:24; with the end as the floor the hand-off read as never closed)."""
+    if r.get("from") == m.get("name") and m.get("started"): return dt.datetime.fromisoformat(m["started"].replace("Z", "+00:00"))
+    return e0
+
 HANDEE = re.compile(r"\b(a[0-9a-f]{4})\b")
 
 def handee_closed(m, done, e0, lim):
@@ -927,7 +937,7 @@ def followups(rows, t0, t1, hours=FOLLOW_H, t=None, board=None):
         c = miss_cause(m)
         if c not in FOLLOW or m.get("closer") or not (t0 <= (m.get("started") or "") < t1): continue   # a closer that misses again is the same open work, and the draw never chose it: it closes, it isn't a new miss
         e0 = ts(m.get("ended") or m["started"]); lim = e0 + dt.timedelta(hours=hours)
-        hit = any(e0 <= ts(r["started"]) <= lim and r is not m and closes(m, r, c, posted) for r in done) or (c == "handed-on" and handee_closed(m, done, e0, lim))
+        hit = any(woke_from(m, r, e0) <= ts(r["started"]) <= lim and r is not m and closes(m, r, c, posted) for r in done) or (c == "handed-on" and handee_closed(m, done, e0, lim))
         if hit: closed += 1; judged += 1
         elif t >= lim: judged += 1
     return {"followup_misses": judged, "followup_closed_pct": round(100.0 * closed / judged, 1) if judged else None}
@@ -944,7 +954,7 @@ def could_close(rows, cands, posted, hours=FOLLOW_H):
     out = []
     for x in cands:
         r = run(x); s = ts(r["started"])
-        if any(r.get("key") != m.get("key") and ts(m.get("ended") or m["started"]) <= s <= ts(m.get("ended") or m["started"]) + dt.timedelta(hours=hours)
+        if any(r.get("key") != m.get("key") and woke_from(m, r, ts(m.get("ended") or m["started"])) <= s <= ts(m.get("ended") or m["started"]) + dt.timedelta(hours=hours)
                and closes(m, r, c, posted) for m, c in misses): out.append(x)
     return out
 

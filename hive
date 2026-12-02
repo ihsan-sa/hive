@@ -662,8 +662,8 @@ def cmd_post(a):
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not a.as_written and (w := foryou.refusal(text)): sys.exit(w)
     if a.reply_to and not any(p.get("id") == a.reply_to for p in posts()): sys.exit(f"hive post: --reply-to {a.reply_to}: no such post")
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
-    if a.as_ and a.as_.lower() in ("person", "phone") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
-        sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
+    if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
+        sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone, voice memos or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
     once = sig_nonce() if a.as_ == "person" else None
     if once and (first := sent_before(once)):   # a resend of a signed message already on the board: answer with its id, post nothing
         print(first, flush=True); print(f"hive post: already on the board as {first} (the same signed message sent again), so not posted twice", file=sys.stderr); return

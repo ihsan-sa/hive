@@ -15,7 +15,7 @@ import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
-import { SIDE_THREAD, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
+import { SIDE_THREAD, SPAWN_WORDS, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -47,6 +47,9 @@ import { firstJobs, closeLine } from "../ui/firstjobs.js";
 import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
 import { pendingCards, openApprovals } from "../ui/approvals.js";   // Approvals here (120114136f34)
+import { runMeta, runBits } from "../ui/runmeta.js";
+import { currentPlan, planAt } from "../rich/plan_parse.js";
+import { stageWords } from "../rich/plan.js";
 import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
 const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
@@ -500,7 +503,7 @@ function foldRun(items, i, d) {
 }
 function foldWords(run) {
   const n = run.length, kinds = new Set(run.map(postKind)), who = [];
-  inConversation(L.th, () => { for (const q of run) for (const m of [q.from, ...q.men]) { const w = m !== "person" && capFirst(agentLabel(m)); if (w && !who.includes(w)) who.push(w); } });
+  inConversation(L.th, () => { for (const q of run) for (const m of [q.from, ...q.men.filter(m => !SPAWN_WORDS.has(m))]) { const w = m !== "person" && capFirst(agentLabel(m)); if (w && !who.includes(w)) who.push(w); } });
   const names = who.length > 1 ? who.slice(0, -1).join(", ") + " and " + who.at(-1) : who[0] || "";
   if (kinds.size === 1 && kinds.has(SHOW.updates)) { const s = plural(n, "update"); return names && names.length <= 40 ? s + " from " + names : s; }
   const s = plural(n, "message");
@@ -1347,9 +1350,9 @@ function statusBar(th) {
 function foldedHead(th, s) {
   const runs = liveOn(th), tierChip = can("tier") ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) || threadTierChip(th, focusOf(th)) : null;
   if (can("tier")) loadTiers(L.ctx && L.ctx.update);
-  const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : null]) : null;
+  const on = runs.length ? inConversation(th, () => [" · ", who(runs[0].name), runs.length > 1 ? ` and ${runs.length - 1} more` : runMeta(runs[0], (liveHelpersBy().get(runs[0].name) || []).length)]) : null;
   return h("div", { class: "cm-status cm-strip", "data-key": "status", "data-fold": "", "data-state": s.key, "data-tone": status(s.key).tone, role: "note", "aria-label": "Where it stands" },
-    h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main", title: s.text || null }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null,
+    h("b", { class: "cm-strip-a" }, h("span", { class: "cm-st-main", title: s.text || null }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), on ? h("span", { class: "cm-st-t" }, on) : null, planHead(th),
       s.text ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null)),
     tierChip, topActs(th),
     s.bare ? null : h("span", { class: "meta cm-st-age", title: stBy(s, th) }, stAge(s)),
@@ -1414,8 +1417,8 @@ function jobList(th) {
 // E203e: in the app look it stops at once (stopNow); the expert look keeps the window.
 const stripStop = n => button("Stop", () => app() ? stopNow(n) : askStop(n, agentLabel(n)), { size: "s", icon: "stop", cls: "btn-stop", title: `Stop ${agentLabel(n)} now` });
 // Each agent on the conversation now: its step, how long ago, Interrupt and Stop (not for the agent the box writes to: the composer stops that one).
-function runLines(th, st, post) {
-  const out = [], run = liveOn(th);
+function runLines(th, st, post, open = true) {
+  const out = [], run = liveOn(th), helpersByOwner = simpleOn() ? null : liveHelpersBy();
   const boxed = th ? boxAgent(th) : null;   // E203i/E203k: one place to stop the agent you're writing to: the composer (Send as Stop, or Stop and send once there are words), so its line here carries no buttons
   for (const a of run) {
     if (st.key === "asks" && a.name === st.who) continue;
@@ -1426,9 +1429,26 @@ function runLines(th, st, post) {
     const step = ended ? "" : a.doing && app() ? plainStep(a.doing) : a.doing;   // a bare command reads as plain words in the app look (a0ad9's re-check)
     // the step is the agent's own words (data-content, as in actions.js), and " · " is its own text node so the state after it translates whole
     const doing = step && !(app() && ownStep(a.doing)) ? h("span", { "data-content": "" }, step.charAt(0).toUpperCase() + step.slice(1)) : AGENT_WORDS[s.key] || s.text;   // E10: its own board commands are not a step to read
-    out.push(line(s.key, [who(a.name), " ", doing, h("span", { class: "meta cm-line-m" }, " · ", s.key === "working" ? ago(a.last * 1e3) : s.text)],
+    const kids = (helpersByOwner || new Map()).get(a.name) || [];
+    out.push(line(s.key, [who(a.name), " ", doing, runMeta(a, open ? 0 : kids.length), h("span", { class: "meta cm-line-m" }, " · ", s.key === "working" ? ago(a.last * 1e3) : s.text, runModel(a))],
       a.name === boxed ? null : [post && th ? interruptButton(th, a.name) : null, can("stop") ? stripStop(a.name) : null], { key: "run:" + a.name, live: true }));
+    if (open) out.push(...helperLines(kids));
   }
+  return out;
+}
+// The model and effort it runs on, once the line is open: "· Opus 5.5 · high".
+const runModel = a => [a.model ? " · " + modelName(a.model) : "", a.effort ? " · " + a.effort : ""].join("") || null;
+// An agent's running helpers (subagents), each on its own line under the agent's: its kind, its task, its tool calls and how long it has run
+// (post 120201188aec, the ideas list item 6). Their words are the agent's own, so they are data-content; four at most and a count.
+function helperLines(rows) {
+  if (!rows.length) return [];
+  const out = rows.slice(0, 4).map(r => {
+    const t0 = Date.parse(r.start || ""), kind = r.type && !/^general/i.test(r.type) ? capFirst(String(r.type).replace(/-/g, " ")) : "Helper";
+    return h("div", { class: "cm-line cm-line-sub", "data-key": "sub:" + r.id, "data-tone": status("working").tone }, statusDot("working", { live: true }),
+      h("span", { class: "cm-line-x" }, h("b", null, kind), " ", h("span", { "data-content": "" }, r.desc || ""),
+        h("span", { class: "meta num cm-line-run" }, [" · " + plural(r.calls || 0, "tool call"), Number.isFinite(t0) ? " · " + dur(now() - t0) : ""].join(""))));
+  });
+  if (rows.length > 4) out.push(h("div", { class: "cm-line cm-line-sub", "data-key": "sub:more" }, h("span", { class: "meta" }, `and ${rows.length - 4} more`)));
   return out;
 }
 const strip = th => inConversation(th, () => stripLines(th));
@@ -1452,7 +1472,7 @@ function stripLines(th) {
   }
   if (st.key === "failed") out.push(line("failed", [who(st.who), simpleOn() ? " ran into a problem. Send a message and it tries again." : ` stopped with an error ${ago(st.t)}. A message wakes it to try again.`], null, { key: "failed" }));
   const folded = jobsFold(th);   // the head's ⋯ has who is on it, where it came from and its helpers (headPanel)
-  if (!folded) out.push(...runLines(th, st, post));
+  if (!folded) out.push(...runLines(th, st, post, !!C.strip));
   // after the working agents (11081336a82e: folded, the strip shows who works and its Interrupt, not where the conversation sits)
   // Where it sits (the person, 110601450d55): a helper's conversation names the one it came from, and that one lists its helpers.
   const par = app() && !folded && threadParent(th), kids = app() && !folded ? threadChildren(th) : [];
@@ -1761,7 +1781,19 @@ function viewBar(ctx) {
       onclick: () => { C.hideFaded = !C.hideFaded; store(HIDE_KEY, C.hideFaded ? "1" : "0"); ctx.update(); } }, h("i", { "aria-hidden": "true" }), "Hide not needed"));
 }
 // The phone's line under the title: the state, why the count doesn't have it when it is on the list but out of it ("You put this off": the bar says that as its second fact, and this line has no room for one), then the one line.
-const titleSub = th => { const s = th && stand(th); return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), standTail(s)) : null; };
+// The newest plan fence in the conversation with stages left (the newest version of each titled plan) (rich/plan.js; post 120201188aec, the ideas list item 2): the head
+// reads "Stage 2 of 4 · Schematic + ERC". Kept by the conversation's last post, so a poll that brings nothing new doesn't scan it again.
+const planMemo = new Map();
+function planHead(th) {
+  const t = S.threads.get(th), last = t && t.posts.length ? t.posts[t.posts.length - 1].id : "";
+  let m = planMemo.get(th);
+  if (!m || m.last !== last) { const L = t ? currentPlan(t.posts.map(p => p.text)) : null; m = { last, a: L ? planAt(L.d) : null }; planMemo.set(th, m); }
+  const a = m.a; if (!a || a.finished) return null;
+  return h("span", { class: "cm-st-t cm-st-plan", "data-key": "plan", title: a.stage ? a.stage.name : null }, " · ", h("span", { class: "num" }, stageWords(a)), a.stage ? " · " + a.stage.name : null, a.stage && a.stage.state === "stuck" ? h("b", { class: "cm-st-stuck" }, " · " + tr("stuck")) : null);
+}
+// On a phone the head's meta is hidden, so the title's line carries the run's steps and helpers (post 120201188aec, the ideas list item 6).
+const titleRun = th => { const runs = liveOn(th); if (runs.length !== 1) return null; const b = runBits({ steps: runs[0].steps }, (liveHelpersBy().get(runs[0].name) || []).length); return b.length ? h("span", { class: "num", "data-key": "runmeta" }, " · " + b.join(" · ")) : null; };
+const titleSub = th => { const s = th && stand(th); return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), s.running ? titleRun(th) : null, standTail(s)) : null; };
 function head(c, ctx) {
   if (c.thread && app()) import("../ui/preview.js").then(m => m.autoFiles(c.thread));
   const d = c.thread && S.threads.get(c.thread), n = L.matched.length, off = maskFor(c) !== SHOW.ALL && !C.q.trim() ? L.src.length - n : 0;

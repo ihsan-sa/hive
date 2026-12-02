@@ -7,9 +7,9 @@ import { icon } from "../ui/icons.js";
 import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
 import { lookA } from "../ui/looka.js";
-import { go } from "../core/router.js";
+import { go, href } from "../core/router.js";
 
-const M = { data: null, open: null };
+const M = { data: null, open: null, box: "" };
 const kb = n => n == null ? "" : n < 1024 ? n + " B" : Math.round(n / 1024) + " KB";
 
 const load = async ctx => { try { M.data = await jget("/api/mail"); markMailSeen(M.data.items); } catch (e) { M.data = { items: [], ...M.data, error: true }; } ctx.update(); };   // a failed refresh keeps what was already read
@@ -64,10 +64,27 @@ const full = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleStri
 const msgsOf = m => m.msgs || [{ dir: "in", from: m.with, to: m.box, at: m.received_at || m.at, text: m.text, attachments: m.attachments }];
 const status = x => x.dir === "in" ? "Received" : x.state ? x.state : "Sent";
 const unsent = x => x.dir === "out" && /^Not sent/.test(x.state || "");
+// Mailboxes (the person, 11281433b5ef: "it should show all the addresses etc and be a mailbox i can see and access and navigate"): a column
+// as in a mail app, All mail, then Inbox, Sent and Not sent, then each of the Hive's addresses, each with its count. #mail/~box/KEY picks one
+// (#mail is All mail); an email opened from it keeps it. Under 960 px of pane the column folds behind a "Mailboxes" link (#mail/~boxes).
+// No sending from here: an outward email goes through Outbox, where each one is approved.
+const FOLDERS = [["in", "Inbox", ms => ms.some(x => x.dir === "in")], ["sent", "Sent", ms => ms.some(x => x.dir === "out" && !unsent(x))], ["unsent", "Not sent", ms => ms.some(unsent)]];
+export function mailboxes(items) {
+  const n = new Map(), boxes = [];
+  for (const m of items) if (m.box) n.set(m.box, (n.get(m.box) || 0) + 1);
+  const all = { key: "", name: "All mail", n: items.length, test: () => true };
+  const fold = FOLDERS.map(([key, name, f]) => ({ key, name, n: items.filter(m => f(msgsOf(m))).length, test: m => f(msgsOf(m)) })).filter(b => b.n);
+  for (const [a, c] of [...n].sort((x, y) => x[0].localeCompare(y[0]))) boxes.push({ key: "a:" + a, name: a, n: c, test: m => m.box === a });
+  return { all, fold, boxes, find: k => [all, ...fold, ...boxes].find(b => b.key === k) || all };
+}
+const boxHref = k => k ? href("mail", `~box/${k}`) : "#mail";
 function reader(ctx, d) {
-  const all = d.items || [], items = all.filter(m => !m.held), held = all.length - items.length;
-  const want = ctx.arg ? decodeURIComponent(ctx.arg) : null;
-  const open = items.find(m => m.id === want) || null, shown = open || items[0] || null;
+  const all = d.items || [], every = all.filter(m => !m.held), held = all.length - every.length;
+  const want = ctx.arg || null, pick = want === "~boxes";
+  if (!want) M.box = "";
+  else if (/^~box\//.test(want)) M.box = want.slice(5);
+  const MB = mailboxes(every), cur = MB.find(M.box || ""), items = every.filter(cur.test);
+  const open = want && want[0] !== "~" ? every.find(m => m.id === want) || null : null, shown = open || items[0] || null;
   const row = m => {
     const ms = msgsOf(m), last = ms[ms.length - 1] || {}, out = ms[0].dir === "out", wait = ms.some(unsent);
     return h("li", null, h("a", { class: "mr-row", href: "#mail/" + encodeURIComponent(m.id), "aria-current": shown && shown.id === m.id ? "true" : null, "data-wait": wait ? "" : null },
@@ -86,17 +103,23 @@ function reader(ctx, d) {
     h("pre", { class: "mail-body mr-body" }, x.text || ""),
     (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null);
   const readPane = shown ? h("section", { class: "mr-read", "aria-label": "Email", "data-key": "mr:" + shown.id },
-    h("a", { class: "mr-back", href: "#mail" }, icon("chevron-left"), "Mail"),
+    h("a", { class: "mr-back", href: boxHref(cur.key) }, icon("chevron-left"), cur.key ? cur.name : "Mail"),
     h("h2", { class: "mr-subj" }, shown.subject || "(no subject)"),
     h("p", { class: "mr-box" }, shown.box || ""),
     msgsOf(shown).map(x => mail(x, shown)),
     shown.truncated ? h("p", { class: "meta" }, "The rest of this email was cut off.") : null) : null;
   const about = "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.";
+  const boxLi = b => h("li", null, h("a", { class: "mr-bx", href: boxHref(b.key), "aria-current": b === cur ? "true" : null, title: b.name }, h("span", { class: "mr-bx-t" }, b.name), h("span", { class: "mr-bx-n" }, b.n)));
+  const boxPane = h("nav", { class: "mr-boxes", "aria-label": "Mailboxes" },
+    h("h2", { class: "mr-boxes-h" }, "Mailboxes"),
+    h("ul", null, [MB.all, ...MB.fold].map(boxLi)),
+    MB.boxes.length ? [h("h3", { class: "mr-boxes-h" }, MB.boxes.length > 1 ? "Addresses" : "Address"), h("ul", null, MB.boxes.map(boxLi))] : null);
   const listPane = h("section", { class: "mr-list", "aria-label": "Emails" },
-    pageHeader({ title: "Mail", hint: about }),
+    h("a", { class: "mr-up", href: href("mail", "~boxes") }, icon("chevron-left"), "Mailboxes"),
+    pageHeader({ title: cur.key ? cur.name : "Mail", hint: about }),
     d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
-    items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : "No mail yet."),
+    items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : cur.key ? "Nothing here." : "No mail yet."),
     held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);
-  if (want && !open && items.length) setTimeout(() => go("mail"), 0);   // an email that's gone: back to the list
-  return h("div", { class: "page mr", "data-key": "mail", "data-open": open ? "" : null }, listPane, readPane);
+  if (want && want[0] !== "~" && !open && every.length) setTimeout(() => go("mail"), 0);   // an email that's gone: back to the list
+  return h("div", { class: "page mr", "data-key": "mail", "data-open": open ? "" : null, "data-boxes": pick ? "" : null }, boxPane, listPane, readPane);
 }

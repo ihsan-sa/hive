@@ -81,9 +81,14 @@ function lineageLayout(data, opt) {
     for (const [id, p] of slots) (cols.get(p.x) || cols.set(p.x, []).get(p.x)).push(p);
     for (const l of cols.values()) { l.sort((p, q) => p.y - q.y); for (let i = 1; i < l.length; i++) if (l[i].y - l[i - 1].y < gap) l[i].y = l[i - 1].y + gap; } }
   const rOf = a => (a.running ? D.r : D.r - 2);
+  // a label in a column with another generation to its right ends short of that column, leaving room for the hand-off arrow: a 204 px label in a
+  // 189 px column ran under the next agent's dot, and the arrow, drawn from the dot, struck through the name (1440 wide, look A, 120202137162).
+  // The full name is on hover and in the side panel.
+  const lastG = new Map(); for (const a of data.agents) { const b = blockOf.get(a.main); if (b !== undefined) lastG.set(b, Math.max(lastG.get(b) ?? 0, G.get(a.id))); }
+  const lwOf = (g, bi, lx) => (tile || g >= (lastG.get(bi) ?? 0) ? labelW : Math.max(56, Math.min(labelW, Math.floor(colX(g + 1, bi) - D.r - 7 - 22 - 4 - lx))));
   for (const t of shown) for (const a of mine.get(t.id)) {
-    const s = slots.get(a.id), p = pin && pin.get(a.id), r = rOf(a), px = p ? p.x : s.x, py = p ? p.y : s.y;
-    const node = { id: a.id, agent: a, thread: t.id, ghost: false, x: Math.round(px), y: Math.round(py), r, labelX: Math.round(px) + r + 8, labelW, posts: a.threads[t.id] || 0 };
+    const s = slots.get(a.id), p = pin && pin.get(a.id), r = rOf(a), px = p ? p.x : s.x, py = p ? p.y : s.y, lx = Math.round(px) + r + 8;
+    const node = { id: a.id, agent: a, thread: t.id, ghost: false, x: Math.round(px), y: Math.round(py), r, labelX: lx, labelW: p ? labelW : lwOf(G.get(a.id), blockOf.get(t.id), lx), posts: a.threads[t.id] || 0 };
     nodes.push(node); byAgent.set(a.id, node); byThread.get(t.id).nodeIds.push(a.id); pos.set(a.id, { x: px, y: py });
   }
   // the same horizontal S-curve in either direction: leaves x1 heading toward x2 and arrives level (a right-to-left run bends the mirror way)
@@ -94,7 +99,7 @@ function lineageLayout(data, opt) {
     if (!par || !a.running || !par.agent.running) continue;
     const chain = par.agent.main === a.main; if (chain) chained.add(a.id);
     // leave from the end of the parent's label, so the arrows don't run through its name (from the dot only when the columns are too close)
-    const x2 = n.x - n.r - 7, past = par.labelX + par.labelW + 4, x1 = !tile && x2 - past >= 24 ? past : par.x + par.r + 3;
+    const x2 = n.x - n.r - 7, past = par.labelX + par.labelW + 4, x1 = !tile && x2 - past >= 20 ? past : par.x + par.r + 3;
     handoffs.push({ from: par.id, to: a.id, chain, d: bez(x1, par.y, x2, n.y) });
   }
   for (const n of nodes) for (const [tid, c] of Object.entries(n.agent.threads || {})) {

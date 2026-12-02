@@ -170,6 +170,16 @@ def open_rung(thread):
         if row.get("thread") == thread and row.get("rung") and not row.get("parked"): return row["rung"]
     return None
 
+RUNG_CUT = 400
+def rung_line(rung):
+    """The `Next:` line for a carried-on rung: its first RUNG_CUT characters, plus its `when:` gate and its `check:` when the cut drops them, so the hold
+    still reads the gate and the woken run still gets the check (a0a5b 12-02: on 3 of 38 open when: rungs the gate fell past `rung[:400]`)."""
+    line = rung[:RUNG_CUT]
+    if len(rung) <= RUNG_CUT: return f"Next: {line}"
+    if (g := when_gate(rung)) and not when_gate(line): line += f" … when:`{g}`"
+    if "check:" in rung and "check:" not in rung[:RUNG_CUT]: line += " … " + rung[rung.rindex("check:"):][:RUNG_CUT]
+    return f"Next: {line}"
+
 def carry_on(r):
     """A run that ended `Done:` or on no line at all, with a rung still open on its ladder: the next rung is the step, so the agent finishing it keeps the thread going rather than
     leaving it for a floor start (the person, 2026-11-07, k1303). `Blocked:`, `Needs the person:`, `Waiting:` and `Told to stop:` stay stops; a run that posted nothing isn't carried on."""
@@ -181,8 +191,8 @@ def carry_on(r):
         break
     rung = open_rung(r.get("thread")) if posts else None
     if rung and (who := others_rung(rung, posts[-1].get("text") or "", r.get("name"))):
-        drop({"thread": r.get("thread"), "post": posts[-1]["id"], "name": r.get("name"), "line": f"Next: {rung[:400]}"}, f"others_rung:{who}"); return None
-    return {"line": f"Next: {rung[:400]}", "post": posts[-1]["id"], "since": epoch(posts[-1].get("at")) or 0} if rung else None
+        drop({"thread": r.get("thread"), "post": posts[-1]["id"], "name": r.get("name"), "line": rung_line(rung)}, f"others_rung:{who}"); return None
+    return {"line": rung_line(rung), "post": posts[-1]["id"], "since": epoch(posts[-1].get("at")) or 0} if rung else None
 
 OWNED_BY = re.compile(r"`?\b([a-z][0-9a-f]{4})\b`?['’]s\b")
 def others_rung(rung, text, name):

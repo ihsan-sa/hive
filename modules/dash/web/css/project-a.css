@@ -86,7 +86,7 @@ html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radi
   html[data-look=a] .pj .fp-todo li{min-height:44px;align-items:center}
   html[data-look=a] .pj .pj-wait{min-height:44px}
   /* the latest line of a track: one or two lines of text, so the box is 44 px and the text centred in it (box-pack, as the clamp is a -webkit-box) */
-  html[data-look=a] .pj .trk-last-t{min-height:44px;box-sizing:border-box;-webkit-box-pack:center}
+  html[data-look=a] .trk-last-t{min-height:44px;box-sizing:border-box;-webkit-box-pack:center}
   /* For you: the title sits low in its target and "in <conversation>" high in the next one, so both are 44 px, they don't overlap and still read as a pair */
   html[data-look=a] .pj .pj-yr .pj-wait{align-content:end;padding-bottom:2px}
   html[data-look=a] .pj .pj-yr-in a{display:inline-block;box-sizing:border-box;min-height:44px;padding-top:2px}

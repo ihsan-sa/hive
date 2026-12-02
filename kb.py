@@ -737,8 +737,11 @@ def facts_hidden(who=None, posts=()):
     any error. Tainted reaches one step: a run that a post from a tainted agent woke goes without too. The person (HIVE_NAME person, or
     none: their shell) keeps them; an INSIDE script keeps them when it has no runs, and nightly, which is a run, is judged by its starts;
     any other name goes without. A run on a provider other than Claude or a Codex login goes without too (the starter's memory_note;
-    warden w7fc9). Called only when a memory.md passage is about to be shown, so a search that finds none pays nothing."""
+    warden w7fc9). A process marked HIVE_POST_VIA=limited (the phone's front desk and brains on a limited sign-in's call, voice on its
+    memo) goes without, whatever its name: phone and voice are INSIDE, as the person's own. Called only when a memory.md passage is about
+    to be shown, so a search that finds none pays nothing."""
     try:
+        if os.environ.get("HIVE_POST_VIA") == "limited": return True
         import memory
         if any(memory.outside(p) for p in posts) or foreign_model(): return True
         w = str(who if who is not None else os.environ.get("HIVE_NAME", "")).strip().lower()

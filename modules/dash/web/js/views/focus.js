@@ -14,6 +14,7 @@ import { button, empty, statusWord, section, waiting } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { agentRef } from "../ui/refs.js";
 import { openPreview, fileHref } from "../ui/preview.js";
+import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
 import { waitingLater } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
@@ -331,7 +332,8 @@ function projectPage(ctx, f, x) {
   const all = [...live, ...rows.filter(r => archived(r.th))], shown = FP.more ? all : live.slice(0, PJ_CONVS);
   const openC = checks.filter(c => !finished(c)), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
   const todos = PJ.todos ? [...openC, ...fin] : openC;
-  const made = (f.files || []).filter(m => !/^kb\//.test(m.path)).sort((a, b) => b.at - a.at), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
+  // recent documents: the project folder's files and the files given in its chats (ui/docs.js), so none needs a scroll up a chat to find
+  const made = docsOf(rows.map(r => r.th), (f.files || []).filter(m => !/^kb\//.test(m.path))), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
   const arc = arcOf(f), aim = f.aim || "", tkOn = tracksOn();
   const brief = FP.brief && FP.brief.f === id ? briefSec(f, ctx) : PJ.brief ? briefSec(f, ctx) : null;
   const sent = FP.sent.some(m => m.f === id);
@@ -380,9 +382,7 @@ function projectPage(ctx, f, x) {
             icon(todoOpen ? "chevron-down" : "chevron-right"), h("span", null, "To-dos"), h("span", { class: "pj-todo-n" }, openC.length ? `${openC.length} open` : "all done")),
           todoOpen ? [todos.length ? todoList(todos, id, ctx) : null,
             fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, PJ.todos, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
-        made.length ? pjSec("made", "Outputs", null, h("ul", { class: "pj-made" }, madeShown.map(m => { const nm = fileName(m.path), item = x => ({ kb: x.path, name: fileName(x.path), t: x.at * 1e3 });
-          return h("li", { "data-key": "m:" + m.path }, h("a", { href: "#knowledge/" + encodeURIComponent(m.path), title: m.path,
-            onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openPreview(made.map(item), made.indexOf(m)); } }, icon("file"), h("span", { class: "pj-made-t" }, nm), when(m.at * 1e3, "pj-time"))); })),
+        made.length ? pjSec("made", "Recent documents", null, h("ul", { class: "pj-made" }, madeShown.map(m => h("li", { "data-key": "m:" + m.key }, docLink(m, made)))),
           made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, PJ.made, () => { PJ.made = !PJ.made; redraw(); }) : null) : null) : null));
 }
 
