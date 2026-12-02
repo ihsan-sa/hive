@@ -952,6 +952,10 @@ def focus_do(d, full=True, driven=False):
         try: age = time.time() - datetime.fromisoformat(str(mine.get("at")).replace("Z", "+00:00")).timestamp()
         except ValueError: age = 1e9
         if age > 900: raise ValueError("that message is too old to attach to")
+        if x.get("kind") == "notes" and "[picture: " not in str(mine.get("text") or ""): raise ValueError("that message doesn't carry the notes")   # never under the next one (12011956c6d9)
+        # One attach per message: the box's "posted", its bubble landing and the board (composer.js landNotes) can each send it
+        if pid in ATTACHED or any(f'"reply_to": "{pid}"' in ln and '"from": "dash"' in ln and "(Attached by the dash" in ln for ln in tail):
+            return {"ok": True, "attached": pid, "already": True}
         where = ", ".join(w for w in (" ".join(str(x.get("who") or "").split())[:80], " ".join(str(x.get("where") or "").split())[:40]) if w)
         quoted = "\n".join("> " + l for l in text.splitlines()[:12])
         line = f"The person's message above answers this item{(' (' + where + ')') if where else ''}:\n{quoted}\n\n(Attached by the dash: the person pressed Comment on the item's Needs you card. Not a signed message.)"
@@ -964,6 +968,14 @@ def focus_do(d, full=True, driven=False):
             page = " ".join(str(x.get("where") or "").split())[:40]
             line = (f"Feedback on the app, from the {page or 'home'} page: the person's message above." + (" Their screenshot is attached." if files else "")
                     + "\n\n(Attached by the dash: the person sent it from the feedback form. Not a signed message.)")
+        elif x.get("kind") == "notes":   # the file preview's boxes, sent through root's box (markup.js viaBox): the notes are in the signed message, their pictures come here
+            refs = [UPLOAD_REF.fullmatch(str(u)) for u in (x.get("files") or [])[:20]] if isinstance(x.get("files"), list) else []
+            if not refs or not all(refs): raise ValueError("an attachment wasn't recognised")
+            files = [INCOMING / m[1] / m[2] for m in refs]
+            if not all(f.is_file() and not f.is_symlink() for f in files): raise ValueError("an attachment is gone")
+            name = " ".join(str(x.get("where") or "").split())[:40]
+            line = (f"Pictures of the boxes in the person's notes above{(' on ' + name) if name else ''}: one per box, named by note number and page."
+                    "\n\n(Attached by the dash: the person drew the boxes in the file preview. Not a signed message.)")
         elif x.get("kind") == "file":   # the file editor's Ask, written in root's box (aff3f 1201122454c8): a path is context, not an instruction
             path = text.splitlines()[0].strip()
             if not re.fullmatch(r"~/[\w./ +@-]{1,300}", path) or ".." in path.split("/"): raise ValueError("bad file path")
@@ -974,8 +986,12 @@ def focus_do(d, full=True, driven=False):
         # The line quotes words a limited sign-in may have typed: it goes out marked limited when the sign-in or the message it attaches to is,
         # so memory.outside() counts it outside (G1d) and a dash post can't carry a limited user's words in as inside ones.
         env = {**child_env(), **({"HIVE_POST_VIA": "limited"} if not full or mine.get("via") == "limited" else {})}
-        p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)
-        if p.returncode and to: p = subprocess.run(cmd[:-2], input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)   # a name hive won't take: the thread still gets it
+        with ATTACH_LOCK:
+            if pid in ATTACHED: return {"ok": True, "attached": pid, "already": True}
+            p = subprocess.run(cmd, input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)
+            if p.returncode and to: p = subprocess.run(cmd[:-2], input=line, text=True, capture_output=True, env=env, cwd=str(HOME), timeout=60)   # a name hive won't take: the thread still gets it
+            if not p.returncode: ATTACHED.add(pid)
+        print(f"attach {x.get('kind') or 'quote'} to {pid}: {'failed: ' + short(p.stderr, 200) if p.returncode else 'posted'} ({len(files)} files)", file=sys.stderr, flush=True)
         if p.returncode: raise ValueError(short(p.stderr, 200) or "the line didn't post")
         return {"ok": True, "attached": pid, "said": p.stdout.strip()}
     if "new" in d:   # {new: {name, thread?}}: a focus made from a move list, and the chat moved into it (E201c, GAPS row 28: a newcomer has none to move into)
@@ -4087,6 +4103,7 @@ MAX_FILE = 100 * 2**20  # one request: Cloudflare in front of the dash refuses a
 MAX_CHUNK = 64 * 2**20  # one piece of a big file (under the cap, with room for headers)
 MAX_BIG = 4 * 2**30     # a whole file sent in pieces
 INCOMING = HOME_FILES / "incoming"
+ATTACH_LOCK, ATTACHED = threading.Lock(), set()   # focus_do attach: the messages the dash has put an attach under, one each
 THREAD_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}")
 UPLOAD_REF = re.compile(r"([0-9a-f]{16})/([A-Za-z0-9_][A-Za-z0-9_.-]*)")
 MENTION = re.compile(r"(?<![\w.])@([a-z0-9][a-z0-9_-]*)", re.I)
@@ -4802,6 +4819,34 @@ KB_CODE = {".py", ".go", ".js", ".mjs", ".ts", ".tsx", ".css", ".md", ".html", "
 KB_BLOB = re.compile(r"[A-Za-z0-9+/=_-]{40,}")  # a search shows one line, so a key's middle line has none of the marks redact() looks for
 KB_IMAGE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 KB_RAW_MAX = 200 * 1024 * 1024
+# A PDF in the file preview is drawn as page pictures, not in the browser's own viewer (the person, 12011833fefc: a box drawn in the
+# viewer had no page and no picture, and lost its outline on a scroll). ?pdf=info gives its pages' sizes, ?pdf=N one page as a PNG.
+PDF_PAGES_DIR = HOME / ".cache" / "hive-dash" / "pdf-pages"
+PDF_MAX_PAGES = 500
+def _pdf_key(f):
+    st = f.stat(); return hashlib.sha1(f"{f.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+def pdf_info(f):
+    """{"pages": [[w, h] in points, ...]} for a PDF, the first PDF_MAX_PAGES pages."""
+    r = subprocess.run(["pdfinfo", "-f", "1", "-l", str(PDF_MAX_PAGES), str(f)], capture_output=True, text=True, timeout=30)
+    sizes = [[float(m[1]), float(m[2])] for m in re.finditer(r"^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+)", r.stdout, re.M)]
+    if not sizes:
+        m = re.search(r"^Pages:\s+(\d+)", r.stdout, re.M)
+        if not m: raise ValueError("not a PDF that could be read")
+        sizes = [[612.0, 792.0]] * min(int(m[1]), PDF_MAX_PAGES)
+    return {"pages": sizes, "v": _pdf_key(f)}   # v: the version, which the preview puts in each page's URL so a cached page of an older copy isn't shown
+def pdf_page_png(f, p):
+    """Page p of a PDF as PNG bytes at 144 dpi, cached by the file's path, size and time."""
+    p = int(p)
+    if p < 1 or p > PDF_MAX_PAGES: raise ValueError("bad page")
+    PDF_PAGES_DIR.mkdir(parents=True, exist_ok=True)
+    out = PDF_PAGES_DIR / f"{_pdf_key(f)}-{p}.png"
+    if not out.exists():
+        olds = sorted(PDF_PAGES_DIR.glob("*.png"), key=lambda x: x.stat().st_mtime)
+        for x in olds[:max(0, len(olds) - 400)]: x.unlink(missing_ok=True)
+        tmp = PDF_PAGES_DIR / f".{os.getpid()}-{threading.get_ident()}-{out.stem}"
+        subprocess.run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile", str(f), str(tmp)], capture_output=True, timeout=60, check=True)
+        os.replace(str(tmp) + ".png", out)
+    return out.read_bytes()
 KB_TEXT_MAX, KB_LIST_MAX, KB_INDEX_MAX, KB_HITS_MAX = 512 * 1024, 2000, 40000, 200
 KB_SEARCH = threading.Semaphore(2)
 kb_index_memo = {"t": 0, "items": [], "more": False}
@@ -8623,7 +8668,14 @@ def serve(port):
             for b in (body if stream else (body,)):
                 if b: self.wfile.write(b)
 
-        def send_file(self, path, view=False):
+        def send_pdf_part(self, f, which):
+            """?pdf=info or ?pdf=N for a PDF the caller already found and may show."""
+            try:
+                if which == "info": return self.send(json.dumps(pdf_info(f)).encode(), "application/json")
+                return self.send(pdf_page_png(f, which), "image/png", cache="private, max-age=600")
+            except (ValueError, subprocess.SubprocessError, OSError) as e: return self.deny(404, "that page couldn't be drawn: " + str(e)[:200])
+
+        def send_file(self, path, view=False, pdfp=None):
             """A post's file. Agents and Slack write these, so nothing here runs in the page's origin:
             sandboxed, no sniffing, and only plain images open in the tab.
             view=True opens an .html file as a page, which is how someone sees a draft website. Its scripts run in a sandbox with
@@ -8631,6 +8683,7 @@ def serve(port):
             m = re.fullmatch(r"/files/([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", path)   # groups/<focus>/: a group's own files (E37b)
             f = HOME_FILES / m[1] / m[2] if m else None
             if not f or f.is_symlink() or f.parent.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.send_error(404)
+            if pdfp and f.suffix.lower() == ".pdf": return self.send_pdf_part(f, pdfp)
             ct = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}.get(f.suffix.lower())
             if view and f.suffix.lower() == ".svg": ct = "image/svg+xml"   # only ?view=1, for the preview's <img>; the sandbox CSP below stops its scripts if opened in a tab
             page = view and f.suffix.lower() in (".html", ".htm")
@@ -8692,11 +8745,12 @@ def serve(port):
             self.end_headers()
             self.wfile.write(body)
 
-        def send_kb_raw(self, rel, view=False):
+        def send_kb_raw(self, rel, view=False, pdfp=None):
             """An image or PDF for the Knowledge page. Text never comes this way, so it can't skip the redaction; nothing here runs in the page's origin."""
             f = kb_path(rel); ct = KB_IMAGE.get(f.suffix.lower()) if f else None
             if view and f and f.is_file() and f.suffix.lower() in (".html", ".htm"): return self.send_kb_page(f)
             if not f or not f.is_file() or not (ct or f.suffix.lower() == ".pdf") or f.stat().st_size > KB_RAW_MAX: return self.send_error(404)
+            if pdfp and not ct: return self.send_pdf_part(f, pdfp)
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", f.name)
             self.send_response(200)
             pdf_view = view and not ct   # a PDF shown in the preview panel (?view=1): inline, frameable by this site only
@@ -8955,7 +9009,7 @@ def serve(port):
                 if v is None: return self.deny(404, "that isn't here, or isn't shown")
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/kb/raw":
-                self.send_kb_raw(q.get("path", [""])[0], q.get("view") == ["1"])
+                self.send_kb_raw(q.get("path", [""])[0], q.get("view") == ["1"], q.get("pdf", [None])[0])
             elif u.path == "/api/kb/download":   # an attachment a Markdown page links to (ui/markdown.js attach): redacted text, or a zip of a folder
                 got = kb_download(q.get("path", [""])[0])
                 if not got: return self.send_error(404)
@@ -9208,7 +9262,7 @@ def serve(port):
             elif u.path == "/json":
                 self.send(json.dumps(agents_for(snapshot(), self.route != "outside" or self.mode == "full"), default=str).encode(), J)
             elif u.path.startswith("/files/"):
-                self.send_file(u.path, view=parse_qs(u.query).get("view") == ["1"])
+                self.send_file(u.path, view=parse_qs(u.query).get("view") == ["1"], pdfp=parse_qs(u.query).get("pdf", [None])[0])
             else:
                 self.send_error(404)
 

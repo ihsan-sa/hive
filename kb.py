@@ -728,6 +728,38 @@ def rerank_order(c, q, live, hits, dense, n, sock, deadline):
     RERANK["cut"] = cut
     return [cand[a] for a in order[:n]]
 
+FACTS = "memory.md"   # the person's saved facts (core/memory.py), indexed at the home's top as a kb note (files() above)
+
+def facts_hidden(who=None, posts=()):
+    """G1d, the memory wall: whether ~/memory.md is left out of what kb prints. The person's saved facts are in the KB for their chats
+    (thread 11250922a4e4), but a run that an outside post reached doesn't get them (core/memory.py tainted(); the starter's wall): an
+    agent's `kb find`, `kb open` and recall leave them out when its run is tainted, when a post recall answers is from outside, and on
+    any error. Tainted reaches one step: a run that a post from a tainted agent woke goes without too. The person (HIVE_NAME person, or
+    none: their shell) keeps them; an INSIDE script keeps them when it has no runs, and nightly, which is a run, is judged by its starts;
+    any other name goes without. A run on a provider other than Claude or a Codex login goes without too (the starter's memory_note;
+    warden w7fc9). Called only when a memory.md passage is about to be shown, so a search that finds none pays nothing."""
+    try:
+        import memory
+        if any(memory.outside(p) for p in posts) or foreign_model(): return True
+        w = str(who if who is not None else os.environ.get("HIVE_NAME", "")).strip().lower()
+        if w in ("", "person"): return False
+        a = memory.authors({"from": w})
+        return True if not a else memory.tainted([(a[0], None)], step=True)   # the starter, a door, a script nobody listed: without
+    except Exception: return True
+
+def foreign_model(env=None):
+    """Whether this process runs under a model the facts don't go to: Kimi's harness, or Claude Code pointed at another API (the providers
+    module's env(): OpenRouter). A Codex login, Claude itself and a demo Hive's holder are fine."""
+    e = os.environ if env is None else env
+    if e.get("KIMI_CODE_HOME"): return True
+    u = str(e.get("ANTHROPIC_BASE_URL") or "").strip().rstrip("/")
+    return bool(u) and u not in ("http://claude.holder", "https://api.anthropic.com")
+
+def without_facts(hits, who=None, posts=()):
+    """The hits less memory.md's passages when facts_hidden() says so (asked only if one is there)."""
+    if not any(h.get("path") == FACTS for h in hits) or not facts_hidden(who, posts): return hits
+    return [h for h in hits if h.get("path") != FACTS]
+
 def render(c, q, n=12, frm=None, to=None, src=None):
     """What an agent sees: a count per source, then one line per passage, then where to go next. Returns text, shown hits."""
     from collections import Counter
@@ -747,6 +779,8 @@ def render(c, q, n=12, frm=None, to=None, src=None):
             except Exception: r = None   # whatever goes wrong in there, the find prints the live order
             if r: top = r; RERANK["used"] = True
             RERANK["ms"] = int((time.time() - t1) * 1000)
+    if any(h.get("path") == FACTS for h in hits + top) and facts_hidden():   # G1d: a tainted run's find shows no saved fact
+        k = len(hits); hits = [h for h in hits if h["path"] != FACTS]; top = [h for h in top if h["path"] != FACTS]; total -= k - len(hits)
     top = fold_copies(top, diversify(hits, len(top) + 40), c)
     top = add_newer(c, top, n)
     by, files = Counter(), Counter()
@@ -857,6 +891,10 @@ def cmd_open(a):
     path = path.replace("A/", H + "/archive/knowledge/", 1) if path.startswith("A/") else path
     path = path.replace("H4/", H4_COPY, 1) if path.startswith("H4/") else path
     full = path if path.startswith("/") else os.path.join(H, path)
+    try: facts = os.path.realpath(os.path.expanduser(full)) == os.path.realpath(os.path.join(H, FACTS))
+    except (OSError, ValueError): facts = True
+    if facts and facts_hidden():   # G1d: the wall's reason is said, so the run doesn't go looking for another way in
+        sys.exit("kb open: memory.md holds the person's saved facts, and this run doesn't get them: a post from outside the person and this Hive reached it (core/memory.py, the memory wall).")
     try: ls = open(os.path.expanduser(full), errors="replace").read().split("\n")
     except OSError as e: sys.exit(f"kb open: {e}")
     # the section around LINE: back to its heading, forward to the next, at most a.lines
@@ -1063,6 +1101,7 @@ def cmd_recall(a):
     c = connect(); t0 = time.time()
     hits = recall(c, text, a.n + 4, ctx, thread=thread) if kbuse else recall(c, text, a.n, ctx, thread=thread)
     hits = recall_wall(c, hits, mine[0] if mine else None)
+    hits = without_facts(hits, a.who if a.who else None, mine)   # G1d; text on stdin is the caller's own: judged as a find is
     bad = set()
     sender = str(mine[0].get("from") or "").lower() if mine else ""
     if kbuse:  # what is injected leaves out the notes recall shows again and again and nobody opens (kbuse.duds), and those this sender's runs never open (kbuse.stale); the ranking itself is untouched

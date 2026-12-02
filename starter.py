@@ -2133,12 +2133,24 @@ def wake_home(c, n, run, sid, posts, to, room, limits):
     own = run.get("login") or "/nonexistent"
     if prov:
         if not prov[1].get("config_dir"): return None
+        if facts_barred(c, posts) and holds_facts(run): return None   # G1d: its transcript holds the person's facts, which go to Claude or Codex only (memory_note): an heir
         where = str(Path(prov[1]["config_dir"]).expanduser())
     else:
         if own in room and pick_login(c, {own: room[own]}, limits, model=run_model(posts)): to = own  # the only login where the cache can still be warm
         where = to
     if own != where: return to if move_session(sid, own, where) else None
     return to if list(Path(own).glob(f"projects/*/{sid}.jsonl")) else None
+
+def facts_barred(c, posts):
+    """G1d: the provider these posts start on (start_model: a provider wins) when the person's saved facts may not go to it, else None.
+    They go to Claude and to a Codex login only (memory_note; warden w7fc9), so a session that holds them isn't resumed on another provider,
+    and the heir that takes its posts isn't pointed at its log. If memory.py won't load, None, as from_outside: no run gets the facts then
+    (holds_facts says yes on any error, and test_fallback.sh's free agent, woken again, went to an heir off its model)."""
+    prov = next((pv for p in posts if (pv := provider_of(c, p.get("model")))), None)
+    if not prov or prov[1].get("harness") == "codex": return None
+    try: import memory
+    except Exception: return None
+    return prov
 
 def fresh_name(st, prefix):
     """A code nobody has used: a code with a past run would resume that agent's session, not start a new one (@new drew a5d1f, 2026-11-03)."""
@@ -2156,13 +2168,16 @@ def wake(c, st, n, posts, to, room):
     named = not forced and any((p.get("from") in ("person", "phone") and not p.get("routed")) or str(p.get("from", "")).lower() == n for p in posts)  # phone: the person called it
     sid = session_in(run.get("out")) or run.get("session")
     wall = walled(posts, run)  # G1c: that session holds the person's saved facts and a post here comes from outside: an heir answers
+    bar = None if wall else facts_barred(c, posts)
+    barred = wall or (bar is not None and holds_facts(run))  # G1d: nor are they sent to a provider they don't go to: wake_home won't resume it there, and its heir isn't pointed at its log
     if not forced and not wall and (not why or named):
         if (home := wake_home(c, n, run, sid, posts, to, room, st.get("limits"))):
             (STATE / "done" / n).unlink(missing_ok=True); st.get("heirs", {}).pop(n, None)
             log(event="wake_resumed", name=n, session=sid, was_dead=why, slept_from=run.get("ended"))
             start(c, n, posts, home, resume=sid, slept=run)
             return n
-        why = why or "its session can't be resumed on this login or model"
+        why = why or (f"its session holds the person's saved facts, which don't go to {bar[0]}, the provider this post runs on" if barred
+                      else "its session can't be resumed on this login or model")
     if wall: why = "its session holds the person's saved facts and this post comes from outside the person and this hive (a limited user, a door or another Hive)"
     if (heir := st.get("heirs", {}).get(n)):  # it has one already, maybe still reading the thread
         st["pending"].setdefault(heir, []).extend(posts)
@@ -2174,7 +2189,7 @@ def wake(c, st, n, posts, to, room):
     if n in effort_picks[0]: effort_picks[0][new] = {k: v for k, v in effort_picks[0][n].items() if k != "asked"}  # the heir has not been asked
     elif efforts[0].get(n) in HIGH_EFFORTS: effort_picks[0][new] = old_pick(n, efforts[0][n])  # the heir's own log holds no earlier start
     log(event="heir", name=n, heir=new, why=why)
-    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if wall else run.get("out")})
+    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out")})
     return new
 
 RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
@@ -2564,15 +2579,18 @@ def group_left_note(first):
 
 FACTS_HEAD = "# Facts the person has told you"   # memory.note()'s and memory.profile()'s heading: an opening message with it gave the run the person's facts
 
-def memory_note(first, prov=None):
+def memory_note(first, prov=None, name=None):
     """The person's memory (~/memory.md, core/memory.py, E39) for a run woken by their own web-chat message in a chat they started there; "" for
     every other run (a door, a keeper, a tidy run, another agent's post). In the opening message, not the system prompt: which run qualifies is only
     known at hand-off, and a save or delete then reaches the very next start, warm agent included. Never stops a start.
     With "intake": "on" any other run on a product job, a product run's helper above all, gets the profile instead (memory.profile(), G1c): the
-    person-wide intake lines and that product's. Only on Claude or a Codex login, never another provider (warden w7fc9: these carry private context)."""
+    person-wide intake lines and that product's, unless an outside post reached the agents that led to it or this run (name; G1d).
+    Neither goes to a provider other than Claude or a Codex login (warden w7fc9: these carry private context; G1d: the facts too, not
+    only the profile)."""
+    if prov and prov[1].get("harness") != "codex": return ""
     try:
         import memory
-        return memory.note(first) or ("" if prov and prov[1].get("harness") != "codex" else memory.profile(first))
+        return memory.note(first) or memory.profile(first, None, name)
     except Exception: return ""
 
 def from_outside(p, queued=True):
@@ -2605,7 +2623,7 @@ def walled(posts, rec, first=None):
     """An outside post (from_outside) for a run whose session holds the person's facts, or gets them on this start (first: the post a resume
     opens on, whose memory_note start() adds again): that session must not answer it (G1c). Read only when an outside post is there."""
     return any(from_outside(p) for p in posts) and (holds_facts(rec) or (first is not None and not is_warden(str(rec.get("name", "")))
-                                                                         and FACTS_HEAD in memory_note(first)))
+                                                                         and FACTS_HEAD in memory_note(first, None, rec.get("name"))))
 
 def page_edit_note(name, first, tail=1048576):
     """everyday E43b: the person's hand edits of a page in this thread (web app Edit, tag page:edit) made after this agent's last post there, so a
@@ -2895,7 +2913,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if kind != "warden" and not asked and not resume:
         prompt += ahead["recall"].result() + ahead["neighbours"].result()
     if kind != "warden": prompt += group_note(first, fresh=not resume)
-    mem = memory_note(first, prov) if kind != "warden" else ""
+    mem = memory_note(first, prov, name) if kind != "warden" else ""
     prompt += mem
     held = FACTS_HEAD in mem or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
     if kind != "warden": prompt += page_edit_note(name, first)

@@ -11,5 +11,7 @@ const W = {
   "Reply in your message box": "메시지 상자에서 답하기",
   "Send again": "다시 보내기",
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "이 내용은 root의 상자를 통해 본인 서명으로 본인의 Hive 안에 있는 feedback 대화로 전달됩니다. 그림과 페이지는 그 아래에 붙습니다. Hive 제작자에게는 전송되지 않습니다.",
+  "The pictures of your boxes didn't attach": "상자 그림을 첨부하지 못했습니다",
+  "the dash didn't take it": "대시보드가 받지 않았습니다",
 };
 export default W;

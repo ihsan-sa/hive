@@ -11,5 +11,7 @@ const W = {
   "Reply in your message box": "Responda na sua caixa de mensagem",
   "Send again": "Enviar de novo",
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Isto vai para o seu próprio Hive, na conversa chamada feedback, assinado por você pela caixa do root. A imagem e a página vão abaixo. Não é enviado aos criadores do Hive.",
+  "The pictures of your boxes didn't attach": "As imagens das tuas caixas não foram anexadas",
+  "the dash didn't take it": "o painel não aceitou",
 };
 export default W;

@@ -27,6 +27,29 @@ async function fetchOk(it, signal) {
   if (n > TEXT_MAX) { r.body && r.body.cancel(); throw new Error(`it's ${Math.round(n / 1048576)} MB, too big to show here; download it instead`); }
   return r;
 }
+// A PDF as its pages, drawn by the server (dash.py ?pdf=info, ?pdf=N), so a box drawn on one (markup.js) knows its page, stays on
+// it while the panel scrolls and can be cropped into a picture (the person, 12011833fefc). The browser's own viewer is a link away;
+// if the pages can't be drawn the panel falls back to it.
+function pdfPages(it, signal) {
+  const src = viewHref(it), q = src.includes("?") ? "&" : "?";
+  const native = () => h("iframe", { class: "pv-frame", "data-pdf": "", src, title: it.name });
+  const wrap = h("div", { class: "pg-sheets pdf-sheets" });
+  const root = h("div", { class: "pv-pg pv-pdf", "data-paging": "" },
+    h("p", { class: "pv-cut meta pdf-native" }, h("a", { href: src, target: "_blank", rel: "noopener" }, "Open in the browser's PDF viewer")), wrap);
+  // Tried three times before the fallback: a PDF being written again (an agent updating it) can't be read for a moment (12011955).
+  const info = (n = 0) => fetch(src + q + "pdf=info", { cache: "no-store", signal }).then(r => r.ok ? r.json() : Promise.reject(new Error(said(r.status))))
+    .catch(e => e && e.name === "AbortError" || n >= 2 ? Promise.reject(e) : new Promise(ok => setTimeout(ok, 1500 * (n + 1))).then(() => info(n + 1)));
+  info().then(d => {
+    const ps = (d && d.pages || []).filter(p => p[0] > 0 && p[1] > 0), v = d && typeof d.v === "string" ? "&v=" + encodeURIComponent(d.v) : "";
+    if (!ps.length) throw new Error("no pages");
+    // v, the file's version, in each page's URL: the browser keeps a page 10 minutes, and must not show page 2 of an older copy (12011956c6d9)
+    wrap.replaceChildren(...ps.map(([w, hh], i) => h("div", { class: "pg-sheet pdf-pg", "data-p": String(i + 1), style: `aspect-ratio:${w}/${hh}` },
+      h("img", { src: src + q + "pdf=" + (i + 1) + v, alt: "Page " + (i + 1), loading: i < 2 ? "eager" : "lazy", decoding: "async", draggable: "false" }))));
+    delete root.dataset.paging;
+    root.dispatchEvent(new CustomEvent("pg-laid", { bubbles: true }));
+  }).catch(e => { if (e && e.name === "AbortError") return; const p = root.parentElement; if (p) { root.replaceWith(native()); p.dispatchEvent(new CustomEvent("pg-laid", { bubbles: true })); } else root.replaceChildren(native()); });
+  return root;
+}
 async function textOf(it, signal) {
   if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server
     const r = await fetch("/api/kb/open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
@@ -200,7 +223,7 @@ export async function render(it, { source, mode, signal } = {}) {
   if (k === "image") return { node: image(it, fileHref(it)) };
   if (k === "video") return { node: h("div", { class: "pv-av" }, h("video", { src: viewHref(it), controls: true, playsinline: true, preload: "metadata", title: it.name })) };
   if (k === "audio") return { node: h("div", { class: "pv-av", "data-a": "" }, h("audio", { src: viewHref(it), controls: true, preload: "metadata", title: it.name })) };
-  if (k === "pdf") return { node: h("iframe", { class: "pv-frame", "data-pdf": "", src: viewHref(it), title: it.name }) };
+  if (k === "pdf") return { node: pdfPages(it, signal) };
   if (k === "xlsx" || k === "docx" || k === "pptx") {
     const office = await import("./office.js");
     const buf = await (await fetchOk(it, signal)).arrayBuffer();

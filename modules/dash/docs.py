@@ -494,7 +494,11 @@ def cli_check():
 
 SRC_EXT = (".tex", ".md", ".html", ".typ", ".rst", ".txt")
 SRC_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", "replay", "runs", "fixtures", "home",   # home: fixture homes
-            "data"}   # data: corpora, not sources (projects/epstein-files/data holds 877k PDFs: the walk went from 1.6 s to 17 s, 2026-11-29)
+            "data",   # data: corpora, not sources (projects/epstein-files/data holds 877k PDFs: the walk went from 1.6 s to 17 s, 2026-11-29)
+            # board libraries, generated and image folders: 435k of the 874k entries under projects/ and 0-1% of its sources; a cold
+            # walk under disk load took 16-30 s (2026-12-01). Same 144 sources found for the 40 documents with them skipped.
+            "lib", "kicad", "easyeda", "lcsc", "gerbers", "mutants", "mutations", "gen", "derived", "images", "thumbs", "shots",
+            "records", "esp-idf", "CMakeFiles", "build-qemu"}
 
 _SRC_WALK = {}   # root -> (time, [(dir, [source and pdf files])]): one walk of projects/ serves every lookup for a minute
 SRC_WALK_CAP = 100000   # files and folders walked per project before it is left out: a corpus under a new name can't slow the page

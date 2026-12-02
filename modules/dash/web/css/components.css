@@ -4091,6 +4091,11 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .pg-c th{border-bottom:1.5px solid #999;font-weight:700}
 .pg-c img{max-width:100%}
 .pg-c :is(button,.rc-copy){display:none}
+/* a PDF as its pages (render.js pdfPages): page pictures the panel's width, boxes drawn on them as on a note's pages */
+.pdf-sheets{width:100%;max-width:980px;padding:0 10px;box-sizing:border-box}
+.pg-sheet.pdf-pg{width:100%;height:auto;min-height:0;padding:0;background:#fff}
+.pdf-pg>img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.pv-pdf>.pdf-native{margin:0 0 8px;font-size:12px}
 /* boxes drawn on a page (markup.js) */
 .pv-s[data-boxing] .pg-sheet{cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
 .pv-s[data-boxing] .pg-box,.pv-s[data-boxing] .pg-pin{pointer-events:none}
