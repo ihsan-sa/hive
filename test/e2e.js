@@ -439,7 +439,7 @@ async function hive(app, origin = `http://127.0.0.1:${port}`, timeout = WAIT) {
   }
 }
 // What each window shows: its top view's address (a Hive), else its own page's (the app's page).
-const showing = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => (w.contentView.children.at(-1)?.webContents ?? w.webContents).getURL()));
+const showing = app => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => !w.isDestroyed()).map(w => { const wc = w.contentView.children.at(-1)?.webContents ?? w.webContents; return wc.isDestroyed() ? '' : wc.getURL(); }));   // a window closing meanwhile is skipped
 const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.getApplicationMenu().getMenuItemById(id); if (!m) throw new Error('no menu item ' + id); m.click(); }, id);
 
 (async () => {
@@ -1797,7 +1797,8 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   await page.getByRole('button', { name: 'Sign in again in your browser' }).waitFor({ timeout: 30000 });
   assert.ok(Date.now() - ranAt > 5000, 'asked again only once it ran out');
   gf.ttl = 3600;
-  await page.getByRole('button', { name: 'Sign in again in your browser' }).click();
+  // A slow runner may not paint the page while it waits (the button is there but never "stable"): the click is sent to it.
+  await page.getByRole('button', { name: 'Sign in again in your browser' }).dispatchEvent('click');
   await signInBrowser();
   await hive(app, gf.origin);
   // A gated address that, once signed in, sends the app on to another one (as h2.ihsan.cc does to dash.ihsan.cc): the
