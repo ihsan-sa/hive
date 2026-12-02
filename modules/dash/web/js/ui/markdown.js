@@ -131,7 +131,7 @@ function run(s, ms) {
     if (m.index < at) continue;
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
-    else if (m[3] != null) { let c = raw(m[3], ms); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || h("code", null, c); }
+    else if (m[3] != null) { let c = raw(m[3], ms); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || HEXID.test(c) && idRef(c, "", h("code", null, c)) || h("code", null, c); }
     else if (m[5] != null && m[5].startsWith("#docs/")) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
     else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }

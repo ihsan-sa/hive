@@ -12,6 +12,8 @@ import { spiceFigure } from "./spice.js";
 import { artifactFigure } from "./artifact.js";
 import { buyCard } from "./buy.js";
 import { outwardCard } from "./outward.js";
+import { chooseCard } from "./choose.js";
+import { planCard } from "./plan.js";
 import { inkFigure } from "../ink/sheet.js";
 
 const KINDS = {
@@ -28,6 +30,8 @@ const KINDS = {
   touchstone: touchstoneFigure,
   buy: buyCard,
   outward: outwardCard,   // one email for the person's signed approval (modules/outward, h2-out draft)
+  choose: chooseCard,   // questions for the person as a card: lettered options, Recommended, "you decide" and Other; the answers post as a reply
+  plan: planCard,   // a long job's stages as a checklist: done, on now, not started, stuck; the newest one in a conversation is the one the head reads
   ink: inkFigure,   // a writing space, or an agent's marks on one (grammar: ~/designs/ink-chat/INK-FENCE.md)
   s1p: touchstoneFigure, s2p: touchstoneFigure, s3p: touchstoneFigure, s4p: touchstoneFigure,
 };

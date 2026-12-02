@@ -14,6 +14,9 @@ import { jump } from "./message.js";
 import { rowStand, lineText, flat } from "../views/comms.js";
 import { newSince, trackOf } from "../core/foci.js";
 import { draft, focusComposer } from "./composer.js";
+import { docsOf, docLink } from "./docs.js";
+
+const TRK_DOCS = 5;   // a track shows its five newest documents; the preview steps through the rest
 
 export const SPAN = 14 * 864e5;
 const STOP = /^(Done|Waiting|Blocked|Needs the person|Told to stop)\b/i;
@@ -206,7 +209,8 @@ function block(x, since, update, move) {
   const at = bar[0] ? ((ns && ns.text ? ns.at : st.at) || 0) * 1e3 : r0 ? r0.t : 0;
   const chats = x.named ? x.all : x.all.slice(1);
   const open = TK.open.has(x.key), live = chats.filter(k => k.state === "needs" || k.state === "working");
-  const more = bar.length > 1 || x.results.length > 0 || chats.length > 0 || !!move;
+  const docs = docsOf(x.all.map(k => k.th));   // the files given in this track's chats, newest first (ui/docs.js), under Show more
+  const more = bar.length > 1 || x.results.length > 0 || chats.length > 0 || docs.length > 0 || !!move;
   const nw = newSince(x.last, since);
   const chip = chipOf, deep = domId("deep:" + x.key);
   return h("li", { class: "trk", "data-key": "trk:" + x.key, "data-state": x.state, "data-new": nw ? "" : null, "data-named": x.named ? "" : null },
@@ -227,6 +231,7 @@ function block(x, since, update, move) {
     open ? h("div", { class: "trk-deep", id: deep },
       bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, lineText(l)))) : null,
       x.results.length ? [h("h3", { class: "trk-h" }, "Results"), resList(x.results, x.key, x.named ? null : x.th, TK.all, update)] : null,
+      docs.length ? [h("h3", { class: "trk-h" }, "Recent documents"), h("ul", { class: "pj-made trk-docs" }, docs.slice(0, TRK_DOCS).map(d => h("li", { "data-key": "d:" + d.key }, docLink(d, docs))))] : null,
       chats.length ? [h("h3", { class: "trk-h" }, "Chats in this track"), h("p", { class: "trk-live" }, chats.slice().sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last).map(chip))] : null,
       // a track can move to another project (the project page's Split window, this track ticked); a named track moves whole, a loose one its chats
       move ? h("button", { type: "button", class: "pj-more-b trk-move", "data-key": "move", onclick: () => move(x.named ? { tracks: [x.named.id] } : { threads: x.all.map(k => k.th) }) }, "Move to another project…") : null) : null);

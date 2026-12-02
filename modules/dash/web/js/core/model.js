@@ -944,7 +944,7 @@ const OFF_COUNT = { later: ["Later", "You put this off", "Later"], older: ["Aske
 const OFF_FORYOU = ["For you", "In Stuff to address", "Earlier"];
 const sameWords = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();
 // What the starter starts a fresh agent for (starter.py SPAWN): "@new", a harness or a model's name.
-const SPAWN_WORDS = new Set(["new", "claude", "codex", "free", "opus", "sonnet", "haiku", "fable", "astra"]);
+export const SPAWN_WORDS = new Set(["new", "claude", "codex", "free", "opus", "sonnet", "haiku", "fable", "astra"]);
 // A message that is only "stop" (starter.py is_stop: what the web app put before the person's words left out, unless it came through a door (`via`);
 // then the names and the punctuation taken out, and the whole of it): the starter ends the conversation's runs for it, and what it starts after is
 // no pick-up of this message, so "Not picked up" would be a false alarm.

@@ -23,6 +23,7 @@ import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
 import { rootBox, boxOrigin, boxTakes, boxSides, focusBox } from "./rootbox.js";
+import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle } from "../ink/sheet.js";
@@ -1310,7 +1311,7 @@ function liveLine(th, who, phase, armed) {
   if (!phase && !armed && !(S.app && S.app.app)) { arm = button("Interrupt", () => armInterrupt(th, who), { kind: "quiet", size: "s", icon: "pause", cls: "cp-arm", title: `Reach ${said(th, who)} now, without waiting for its step to end` }); arm.setAttribute("aria-describedby", "cp-arm-d"); }
   return h("div", { class: "cp-live", "data-key": "live", "data-phase": phase || null },
     statusDot(agentStatus(who).key, { live: !phase || phase === "stopping" }),
-    h("span", { class: "grow" }, h("b", null, Said(th, who)), " " + txt),
+    h("span", { class: "grow" }, h("b", null, Said(th, who)), " " + txt, phase ? null : runMeta(S.running.get(who) || {})),
     arm, arm ? h("span", { class: "vh", id: "cp-arm-d", "data-key": "armd" }, "Opens interrupt mode. Nothing is sent until you press Interrupt again.") : null);
 }
 /** The Interrupt button for a running agent, for the conversation's status strip (the person, 11081336a82e: one line per agent,

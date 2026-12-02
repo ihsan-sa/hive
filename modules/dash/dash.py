@@ -302,6 +302,41 @@ def post_draft(cmd):
     return body.rstrip("\n"), th.group(1) if th else None
 
 
+_steps = {}  # out path -> [bytes read, tool calls so far, mid-line]: a run's step count, read on from where it stopped (a long run's log is many MB)
+_steps_lock = threading.Lock()   # live() runs on more than one request thread at once
+_STEP = re.compile(rb'"type"\s*:\s*"tool_use"')
+_SUB = re.compile(rb'"parent_tool_use_id"\s*:\s*"')   # a helper's (subagent's) line: its calls are the helper's, shown under it
+STEP_READ = 4 << 20   # bytes read per poll at most, so a run first seen with a long log doesn't hold the poll
+
+
+def run_steps(out):
+    """How many tool calls (steps) a run has made so far, from its whole stream-json output (the step count beside its run time in a
+    conversation, post 120201188aec). Only whole assistant lines of the run itself count: a streamed call's content_block_start is
+    the same call again, and a helper's calls belong to the helper."""
+    p = str(out or "")
+    try: n = os.path.getsize(p)
+    except OSError: return None
+    with _steps_lock:
+        at, k, mid = _steps.get(p) or [0, 0, False]
+        if n < at: at, k, mid = 0, 0, False   # a new file under the same name
+        if n > at:
+            try:
+                with open(p, "rb") as f:
+                    f.seek(at); data = f.read(min(n - at, STEP_READ))
+            except OSError: return k
+            end = data.rfind(b"\n") + 1   # a line still being written is read next time
+            if not end and len(data) == STEP_READ: at += len(data); mid = True   # one line longer than a read: pass over it
+            else:
+                lines = data[:end].split(b"\n")
+                if mid and lines: lines = lines[1:]; mid = False   # the tail of a line passed over
+                for line in lines:
+                    if (line.startswith(b'{"type":"assistant"') or line.startswith(b'{"type": "assistant"')) and not _SUB.search(line):
+                        k += len(_STEP.findall(line))
+                at += end
+        _steps[p] = [at, k, mid]
+        return k
+
+
 def activity(out):
     """Last thing the session did, from the tail of its stream-json output."""
     p = Path(out or "")
@@ -2000,16 +2035,19 @@ def live():
     for f in sorted(RUN.glob("*.json")):
         r = jload(f, {}) or {}; runs.append({**r, "name": r.get("name", f.stem)})
         if person_stopped(r, f.stem): continue   # E203g: stopped by the person and gone; until the starter reaps its record it read "Stuck, process gone" with a Stop that did nothing
-        a = activity(r.get("out"))
+        a, up = activity(r.get("out")), alive(r.get("pid"))
         agents.append({
-            "name": r.get("name", f.stem), "pid": r.get("pid"), "alive": alive(r.get("pid")),
+            "name": r.get("name", f.stem), "pid": r.get("pid"), "alive": up,
             "since": ts(r.get("at")), "thread": r.get("thread"), "from": r.get("from"), "post": r.get("post"),
             "last": a["last"], "doing": a["doing"], "said": a["said"], "out": r.get("out"),
-            "draft": a["draft"], "effort": run_effort(r.get("pid")),
+            "draft": a["draft"], "effort": run_effort(r.get("pid")), "model": r.get("model") if isinstance(r.get("model"), str) else None,
+            "steps": run_steps(r.get("out")) if up else None,
             "jobs": jobs.get(r.get("name", f.stem)), "shells": bg_shells(r.get("pid")),
         })
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
+    with _steps_lock:
+        for k in [k for k in _steps if k not in keep]: del _steps[k]
     st = jload(STATE / "starter.json", {}) or {}
     pending = [{"name": n, "posts": len(v), "threads": sorted({x.get("thread") or "" for x in v}), "ids": [x.get("id") for x in v][-50:]}
                for n, v in (st.get("pending") or {}).items()]
@@ -4321,15 +4359,16 @@ def phone_ready():
 
 
 PHONE_SOCK = STATE / "phone.sock"
-def phone_http(method, path, body=None, ctype="application/json", timeout=60):
+def phone_http(method, path, body=None, ctype="application/json", timeout=60, extra=None):
     """One request to the phone module's call service. It listens on a Unix socket in this account's state dir, not on
-    loopback, so no other account on the machine can reach it. Returns (status, body)."""
+    loopback, so no other account on the machine can reach it. Returns (status, body). extra: more headers (only the
+    dash's own: X-Hive-Via for a limited sign-in, G1d; a browser's headers are never passed through)."""
     import http.client, socket
     c = http.client.HTTPConnection("localhost", timeout=timeout)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(timeout)
     try:
         s.connect(str(PHONE_SOCK)); c.sock = s
-        c.request(method, path, body=body, headers={"Content-Type": ctype})
+        c.request(method, path, body=body, headers={"Content-Type": ctype, **(extra or {})})
         r = c.getresponse(); return r.status, r.read()
     finally: c.close()
 
@@ -8827,7 +8866,8 @@ def serve(port):
             if (m := re.fullmatch(r"/api/phone/transcribe/([0-9a-z-]{10,40})", u.path)) and n is None:
                 return self.send(json.dumps(dictation_wait(m[1], 25)).encode(), "application/json")
             wait = 60
-            try: st, b = phone_http("POST" if n is not None else "GET", path, body if n is not None else None, self.headers.get("Content-Type") or "application/octet-stream", timeout=wait)
+            lim = {"X-Hive-Via": "limited"} if "config" not in self.can else None   # G1d: as person_post's limited; the phone marks that call's posts via limited and walls its brains
+            try: st, b = phone_http("POST" if n is not None else "GET", path, body if n is not None else None, self.headers.get("Content-Type") or "application/octet-stream", timeout=wait, extra=lim)
             except TimeoutError: return self.deny(504, f"the phone service took over {wait} s to answer")
             except OSError: return self.deny(503, "the phone service isn't running (systemctl --user start hive-phone)")
             return self.send(b, "audio/wav" if b[:4] == b"RIFF" else "application/json", status=st)   # /say answers with wav (Read aloud)

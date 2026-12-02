@@ -253,28 +253,30 @@ def trusted(p, board=None, depth=0):
 # whatever INSIDE says. hive-x, the X-draft script, is walled too: harmless.
 DOORS = re.compile(r"hives|hive-[\w.-]+|box|support|conn(?:-[\w.-]+)?")
 # Scripts on this machine that post the Hive's own words under a name of their own (hive post --as NAME): inside. Every other name that isn't an
-# agent's code, the starter or hive remind is outside (G1d), so a new door or script is walled before anyone names it here: a limited sign-in's
-# phone (phone), the scripts that post a page's or a stranger's text (watch, feedback-watch, morning, x-comment-finder, report-triage,
-# h4-feedback, boxwatch), a student's box result (pytutor), anon (hive post with no HIVE_NAME). Taken from the board's authors 11-15 to 12-01 and
-# each one's posts. The dash posts a limited user's actions with via limited, and any via limited is outside.
+# agent's code, the starter or hive remind is outside (G1d), so a new door or script is walled before anyone names it here: the scripts that
+# post a page's or a stranger's text (watch, feedback-watch, morning, x-comment-finder, report-triage, h4-feedback, boxwatch), a student's
+# box result (pytutor), anon (hive post with no HIVE_NAME). Taken from the board's authors 11-15 to 12-01 and each one's posts. The dash posts a
+# limited user's actions with via limited, and any via limited is outside. The phone and voice memos (modules/phone, modules/voice) are the
+# person's calls and memos, so inside; a limited sign-in's call or memo goes out marked via limited (the dash tells the phone with the
+# header X-Hive-Via, and voice reads the memo's own post), and a phone brain it reached is started marked outside (_Runs.add).
 INSIDE = frozenset({"serial", "status-timer", "nightly", "release-train", "module-train", "watchdog", "memguard", "progress", "improve-judge",
                     "postland", "modules-pull", "outcomes", "close-audit", "kb-pass", "toolver", "cf-guard", "h2cf-watch", "ship-pack",
-                    "weekly-fresh", "hive-fund", "rootwarden", "dash", "asks", "buy", "library"})
+                    "weekly-fresh", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice"})
 # Another Hive's words under an agent's own name: the link's heads, pasted or forwarded by hand (modules/link, modules/hive-link).
 FOREIGN = re.compile(r"\[(?:answer )?from Hive |UNTRUSTED brief from Hive ")
 
 
 def _named_outside(p):
-    """A post that can't be read whole: outside if it is from the person (a limited user posts as person), a door, or any name that isn't
-    an agent's, the starter's, hive remind's or an INSIDE script's."""
+    """A post that can't be read whole: outside if it is from the person, the phone or a voice memo (a limited sign-in posts under each,
+    marked by a via that a stub doesn't carry), a door, or any name that isn't an agent's, the starter's, hive remind's or an INSIDE script's."""
     if not isinstance(p, dict): return False
     w = str(p.get("from", "")).lower()
-    return w == "person" or bool(DOORS.fullmatch(w)) or not (LOCAL.fullmatch(w) or w in INSIDE)
+    return w in ("person", "phone", "voice") or bool(DOORS.fullmatch(w)) or not (LOCAL.fullmatch(w) or w in INSIDE)
 
 
 def outside(p, board=None, depth=0):
     """Whether a post comes from outside the person and this hive: a limited user's, a door's (Slack, mail, a webhook, the box, the
-    support inbox), another Hive's, a name that isn't this Hive's (the phone, a script that posts a page's text, a new door), or a copy of
+    support inbox), another Hive's, a name that isn't this Hive's (a script that posts a page's text, a new door), or a copy of
     one (a copy of a copy is judged outside). A session that holds the person's saved facts must not answer one: the starter gives such a
     post to an heir rather than resume that session, and the inbox hook doesn't hand it over mid-run. The person's own words (from_person:
     the web app, the word shell, a /btw) and the dash's notices to them are inside; so are agents (unless the post opens with another Hive's
@@ -290,7 +292,7 @@ def outside(p, board=None, depth=0):
         who = str(q.get("from", "")).lower()
         if DOORS.fullmatch(who) or q.get("via") == "limited": return True   # a limited user posts as person today; under any name it stays outside
         if who != "person":
-            if not (LOCAL.fullmatch(who) or who in INSIDE): return True   # a name nobody listed as this Hive's: the phone, a watch, a new door
+            if not (LOCAL.fullmatch(who) or who in INSIDE): return True   # a name nobody listed as this Hive's: a watch, a new door
             return bool(FOREIGN.match(PREFIX.sub("", str(q.get("text", "")).lstrip(), count=1)))
         return not (from_person(q) or q.get("via") in ("web-notice", "web-pair"))   # the dash sets both only for the person, never a limited user
     except Exception:
@@ -349,7 +351,8 @@ class _Runs:
 
     def add(self, e):
         """One record. The offset is already past it, so nothing here may raise: a start it can't read whole (no time, a slept or woke that
-        isn't a list) walls its agent from then on, and an heir with no time carries all its predecessor's taint."""
+        isn't a list) walls its agent from then on, and an heir with no time carries all its predecessor's taint. A start marked outside
+        (the phone's brain on a limited sign-in's call, which no post id names) walls its agent from then on too."""
         t = _t(e.get("at"))
         if e.get("event") == "heir":
             if isinstance(e.get("heir"), str): self.heirs[e["heir"].lower()] = (str(e.get("name") or "").lower(), float("inf") if t is None else t)
@@ -359,7 +362,7 @@ class _Runs:
                 if t is None or not isinstance(slept, list) or not isinstance(woke, list): raise ValueError("a start record not read whole")
                 slept = [s for s in slept if isinstance(s, dict)]
                 ids = [str(e.get("post") or "")] + [str(s.get("id") or "") for s in slept] + [w for w in woke if isinstance(w, str)]
-                rec = (t, [i for i in ids if POST_ID.fullmatch(i)], any(s.get("outside") for s in slept))
+                rec = (t, [i for i in ids if POST_ID.fullmatch(i)], any(s.get("outside") for s in slept) or bool(e.get("outside")))
             except Exception: rec = (0.0 if t is None else t, [], True)
             self.starts.setdefault(e["name"].lower(), []).append(rec)
 

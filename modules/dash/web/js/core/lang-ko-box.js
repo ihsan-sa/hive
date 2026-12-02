@@ -13,5 +13,11 @@ const W = {
   "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "이 내용은 root의 상자를 통해 본인 서명으로 본인의 Hive 안에 있는 feedback 대화로 전달됩니다. 그림과 페이지는 그 아래에 붙습니다. Hive 제작자에게는 전송되지 않습니다.",
   "The pictures of your boxes didn't attach": "상자 그림을 첨부하지 못했습니다",
   "the dash didn't take it": "대시보드가 받지 않았습니다",
+  // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
+  "Mailboxes": "메일함",
+  "All mail": "모든 메일",
+  "Not sent": "보내지 않음",
+  "Addresses": "주소",
+  "Recent documents": "최근 문서",
 };
 export default W;

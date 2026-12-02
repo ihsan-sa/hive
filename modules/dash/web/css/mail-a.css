@@ -1,6 +1,19 @@
 /* mail-a: look A's Mail reader (views/mail.js reader()), html[data-look=a] scope.
-   Wide: list | email. Under 640 px of pane: the list, or the email with a back link (data-open). */
-html[data-look=a] .page.mr{max-width:1240px;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:var(--s5);align-items:start;container-type:inline-size}
+   Wide: mailboxes | list | email (under 960 px the mailboxes fold behind a link). Under 640 px of pane: the list, or the email with a back link (data-open). */
+html[data-look=a] .page.mr{max-width:1400px;display:grid;grid-template-columns:auto minmax(260px,340px) minmax(0,1fr);gap:0;align-items:start;container-type:inline-size}
+/* Mailboxes: a column left of the list (gap is margins, so a hidden column leaves no gap) */
+html[data-look=a] .mr-boxes{grid-column:1;width:184px;margin-right:var(--s4);padding-top:var(--s2);position:sticky;top:var(--s3);max-height:calc(100dvh - 2 * var(--s3));overflow-y:auto;scrollbar-width:thin}
+html[data-look=a] .mr-boxes ul{list-style:none;margin:0 0 var(--s4);padding:0;display:grid;gap:1px}
+html[data-look=a] .mr-boxes-h{margin:0 0 var(--s2);padding:0 var(--s3);font-size:var(--fs-meta);font-weight:600;color:var(--ink-3)}
+html[data-look=a] h2.mr-boxes-h{font-size:var(--fs-body);color:var(--ink-2)}
+html[data-look=a] .mr-bx{display:flex;align-items:center;gap:var(--s2);min-height:34px;padding:0 var(--s3);border-radius:var(--r-l);color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
+html[data-look=a] .mr-bx:hover{background:var(--tint)}
+html[data-look=a] .mr-bx[aria-current=true]{background:var(--sunken);color:var(--ink);font-weight:600}
+html[data-look=a] .mr-bx-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-bx-n{font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums}
+html[data-look=a] .mr-up{display:none}
+html[data-look=a] .mr-list{grid-column:2;margin-right:var(--s5)}
+html[data-look=a] .mr-read{grid-column:3}
 html[data-look=a] .mr-list{min-width:0;position:sticky;top:var(--s3);max-height:calc(100dvh - 2 * var(--s3));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 html[data-look=a] .mr-list .ph{margin-bottom:var(--s3)}
 html[data-look=a] .mr-rows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
@@ -28,7 +41,19 @@ html[data-look=a] .mr-att li{display:flex;align-items:center;gap:var(--s2);min-w
 html[data-look=a] .mr-att li>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .mr-att .ic{width:16px;height:16px;color:var(--ink-3);flex:none}
 html[data-look=a] .mr-kb{color:var(--ink-3)}
+/* Under 960 px of pane the column folds behind "Mailboxes" above the list; #mail/~boxes shows it in the list's place */
+@container (max-width:960px){
+  html[data-look=a] .mr-boxes{display:none}
+  html[data-look=a] .mr-up{display:inline-flex;align-items:center;gap:4px;margin:0 0 var(--s2) -4px;min-height:40px;color:var(--ink-2);text-decoration:none;font-size:var(--fs-body)}
+  html[data-look=a] .mr-up .ic{width:18px;height:18px}
+  html[data-look=a] .page.mr[data-boxes]>.mr-boxes{display:block;grid-column:2;width:auto;margin-right:var(--s5)}
+  html[data-look=a] .page.mr[data-boxes]>.mr-list{display:none}
+  html[data-look=a] .mr-bx{min-height:44px}
+}
 @container (max-width:640px){
+  html[data-look=a] .page.mr[data-boxes]>.mr-read{display:none}
+  html[data-look=a] .page.mr[data-boxes]>.mr-boxes{grid-column:1/-1;margin-right:0;position:static;max-height:none}
+  html[data-look=a] .mr-list{margin-right:0}
   html[data-look=a] .page.mr>*{grid-column:1/-1}
   html[data-look=a] .page.mr:not([data-open])>.mr-read{display:none}
   html[data-look=a] .page.mr[data-open]>.mr-list{display:none}

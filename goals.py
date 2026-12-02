@@ -104,11 +104,12 @@ _WATCH_BOARD = {}
 _WHEN = {}   # CHECK -> (time.monotonic() when run, passed)
 WHEN_TTL_S = 300   # the starter imports this module once and lives for hours, so no answer here is kept for the life of a process
 def when_ok(cmd):
-    """A `when:` gate: CHECK run at most once per WHEN_TTL_S with sh from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut."""
+    """A `when:` gate: CHECK run at most once per WHEN_TTL_S with bash from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut."""
     if cmd not in _WHEN or time.monotonic() - _WHEN[cmd][0] >= WHEN_TTL_S:
         p = None
         try:
-            p = subprocess.Popen(["sh", "-c", cmd], cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            p = subprocess.Popen(["bash", "-c", cmd],   # bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
+                                 cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             ok = p.wait(timeout=WHEN_S) == 0
         except Exception:
             ok = False

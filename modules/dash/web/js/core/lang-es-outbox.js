@@ -1,8 +1,14 @@
-// es: the Outbox page (views/outbox.js), the outward email card (rich/outward.js, rich/outward_parse.js) and the Outbox line in Chat (comms.js).
+// es: the Outbox page (views/outbox.js), Mail's mailboxes (views/mail.js), the outward email card (rich/outward.js, rich/outward_parse.js) and the Outbox line in Chat (comms.js).
 // Exact English keys. "root" stays root, as in the approval words; the addresses and subjects agents wrote are left alone.
 const AGO = s => s === "just now" ? "ahora mismo" : s.replace(/^(\d+(?:[.,]\d)?[smhd]) ago$/, "hace $1");
 const AUTO = { quotes: "los presupuestos", "follow-ups": "los seguimientos" };
 const SELF = {
+  // Mail's mailboxes (views/mail.js): All mail, the folders and the addresses
+  "Mailboxes": "Buzones",
+  "All mail": "Todo el correo",
+  "Not sent": "Sin enviar",
+  "Addresses": "Direcciones",
+  "Recent documents": "Documentos recientes",
   "Outbox": "Bandeja de salida",
   "Every email agents asked to send outside, and what became of it": "Cada correo que los agentes pidieron enviar fuera, y qué fue de él",
   "Every email is in the Outbox.": "Todos los correos están en la Bandeja de salida.",
