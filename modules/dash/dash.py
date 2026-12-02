@@ -35,6 +35,11 @@ THREAD_HOURS = 12
 
 
 _VISIT = [0.0]
+def is_visit(path, display, mode):
+    """The person opening the app: not the sign-in page, a wall display, or a read-only guest (who must change nothing)."""
+    return not display and path not in ("/login", MCP_OAUTH_PATH) and mode != "view"
+
+
 def note_visit(now=None):
     """Remember when a page was last opened: one timestamp in STATE/last-visit, written at most once a minute. The away line
     reads it (away-from); the check-in sender, once it ships, is to read one yes/no (`visited`). The time never leaves the machine."""
@@ -3617,10 +3622,14 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20):
 # a signed Cloudflare Access token and gets only outside.can, read-only by default. A forwarding header can only ever lower
 # what a request may do, and nobody gets the local route without the secret, so spoofing headers gains nothing.
 CAPS = ("read", "post", "stop", "tier", "limits", "logins", "config", "modules", "plans", "secrets", "files")
-# outside.people {email: "limited" or "full"} in web.json: what each signed-in person may do from outside. Not listed: refused.
+# outside.people {email: "view", "limited" or "full"} in web.json: what each signed-in person may do from outside. Not listed: refused.
+# "view" (read-only, thread 11281131e5a7): sees what limited sees and gets the prompt box, but every POST and every route that needs
+# post or stop is refused with "read-only, not sent" (admit, below), so nothing they type or press reaches an agent.
 # outside.sites {host: {access, people, names}}: a name with its own Access team, aud and list. A token counts only for its own
 # host's team and aud, so one Cloudflare account's sign-in can't be used on another's name. Anything malformed refuses everyone.
 LIMITED_CAN = ("read", "post", "stop")
+LEVELS = ("view", "limited", "full")
+VIEW_REFUSED = "read-only, not sent"
 LIMITED_FILES = STATE / "limited-files"  # this file present: limited sign-ins here may also read the Knowledge page. Off unless a Hive has decided to, since limited people differ per install.
 FULL_FOR_S = 3600  # full rights need an Access token issued this recently; after that the same session is limited until they sign in again,
 FULL_IDLE_S = 30 * 86400  # unless it stays in use: a full session that sees the person's own input (X-Hive-Active, or a POST) at least this often stays full. 30 days, so in practice the Access session decides (the person asked to stay signed in for good, thread 11281131e5a7)
@@ -4058,6 +4067,7 @@ def person_can(claims, out, now=None, active=False, keep=FULL_ACTIVE):
     people = out["people"] if isinstance(out["people"], dict) else {}
     email = str(claims.get("email") or "").strip().lower()
     mode = {str(k).strip().lower(): v for k, v in people.items()}.get(email) if email else None
+    if mode == "view": return tuple(c for c in limited_can() if c in ("read", "files")), "view", 0
     if mode == "limited": return limited_can(), "limited", 0
     if mode != "full": return None
     iat, now = claims.get("iat"), now or time.time()
@@ -4080,7 +4090,7 @@ def site_profile(v):
         if not isinstance(v["names"], dict) or not all(isinstance(k, str) and isinstance(x, str) for k, x in v["names"].items()): return None
         one["names"] = v["names"]
     p = v.get("people")
-    if not isinstance(p, dict) or not p or any(not isinstance(k, str) or "@" not in k or x not in ("limited", "full") for k, x in p.items()): return None
+    if not isinstance(p, dict) or not p or any(not isinstance(k, str) or "@" not in k or x not in LEVELS for k, x in p.items()): return None
     one["people"] = {k.strip().lower(): x for k, x in p.items()}
     a = v.get("access")
     if not isinstance(a, dict) or any(not isinstance(a.get(k), str) for k in ("team", "aud")): return None
@@ -4107,7 +4117,7 @@ def set_access(d):
         if not isinstance(d["names"], dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in d["names"].items()): return False
         out["names"] = d["names"]
     if "people" in d:
-        if not isinstance(d["people"], dict) or any(not isinstance(k, str) or "@" not in k or v not in ("limited", "full") for k, v in d["people"].items()): return False
+        if not isinstance(d["people"], dict) or any(not isinstance(k, str) or "@" not in k or v not in LEVELS for k, v in d["people"].items()): return False
         out["people"] = {k.strip().lower(): v for k, v in d["people"].items()}
     if "sites" in d:
         if not isinstance(d["sites"], dict): return False
@@ -8839,6 +8849,12 @@ def serve(port):
                 # web.json "add_logins": sign-ins that may also sign the Hive in to its accounts, for someone who owns the account but shouldn't have full. Only ever adds that one cap; a bad value means no.
                 names = web.get("add_logins")
                 if isinstance(names, list) and "logins" not in self.can and str(claims.get("email") or "").strip().lower() in {str(n).lower() for n in names}: self.can = (*self.can, "logins")
+                if self.mode == "view":   # read-only: nothing they send is taken. Every POST (a prompt, an upload, stop, kill, an approval, any switch) and
+                    # every GET that needs post or stop (the call chat, the phone, the box) is refused here, before any route runs; no list to keep in step
+                    self.can = tuple(c for c in self.can if c in ("read", "files"))
+                    need = GET_CAP.get(path) or ("post" if path.startswith("/api/phone/") else None)
+                    if self.command not in ("GET", "HEAD") or need in ("post", "stop") or path.startswith("/api/phone"):
+                        self.deny(403, VIEW_REFUSED); return False
             elif route == "tailnet":   # tailscale serve on :8446: one of the person's pinned devices (tailnet_person); no cookie is set or read here
                 login = tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] in ("127.0.0.1",) else None, web)
                 if not login: self.deny(403, "this device isn't one of this app's tailnet devices"); return False
@@ -8973,7 +8989,7 @@ def serve(port):
             display = bool(shown) and shown[1] in DISPLAY_PAGES
             page = u.path in ("/", "/index.html", "/login", "/old", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
             if not self.admit(u.path, page=page): return
-            if page and not display and u.path not in ("/login", MCP_OAUTH_PATH): note_visit()   # the person opening the app; not the sign-in page or a wall display
+            if page and is_visit(u.path, display, getattr(self, "mode", None)): note_visit()
             if u.path == "/api/proof":   # before sign-in on purpose: the asker has not sent the key yet, and learns nothing it could use as one
                 n, w = (q.get("n") or [""])[0], web_cfg()
                 if self.route != "local" or not w or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", n): return self.send_error(404)

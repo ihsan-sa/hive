@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "Disusun untuk Anda: salin ke kotak dan ubah sesuka Anda.",
   "Feedback form": "Formulir masukan",
   "File editor": "Editor file",
+  "Make public": "Jadikan publik",
+  "Make public…": "Jadikan publik…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "Catatan disalin. Tempel ke kotak pesan Anda dan kirim: catatan tampil sebagai terkirim setelah pesan Anda terposting.",
   "Reply in your message box": "Balas di kotak pesan Anda",
   "Send again": "Kirim lagi",
@@ -19,5 +21,14 @@ const W = {
   "Not sent": "Belum terkirim",
   "Addresses": "Alamat",
   "Recent documents": "Dokumen terbaru",
+  "Pause…": "Jeda…",
+  "Pause": "Jeda",
+  "Pause all…": "Jeda semua…",
+  "Pause all": "Jeda semua",
+  "Pause every demo Hive?": "Jeda semua Hive demo?",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "Panggilan agennya ke Claude ditolak dengan \"paused by the owner\" sampai kamu melanjutkannya. Hive, filenya, dan tamunya tetap ada.",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "Panggilan agen mereka ke Claude ditolak dengan \"paused by the owner\" sampai kamu melanjutkannya. Hive, filenya, dan tamunya tetap ada.",
+  "% of this account's week (100 = no cap)": "% dari minggu akun ini (100 = tanpa batas)",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Hive demo bersama-sama berhenti memakai akun ini setelah memakai sebanyak ini dari minggunya; panggilan pergi ke akun lain.",
 };
 export default W;

@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "下書きを用意しました。ボックスにコピーして、自由に直してください。",
   "Feedback form": "フィードバックフォーム",
   "File editor": "ファイルエディター",
+  "Make public": "公開する",
+  "Make public…": "公開する…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "メモをコピーしました。メッセージボックスに貼り付けて送信してください。メッセージが投稿されると送信済みになります。",
   "Reply in your message box": "メッセージボックスで返信する",
   "Send again": "もう一度送る",
@@ -19,5 +21,14 @@ const W = {
   "Not sent": "未送信",
   "Addresses": "アドレス",
   "Recent documents": "最近のドキュメント",
+  "Pause…": "一時停止…",
+  "Pause": "一時停止",
+  "Pause all…": "すべて一時停止…",
+  "Pause all": "すべて一時停止",
+  "Pause every demo Hive?": "すべてのデモHiveを一時停止しますか？",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "再開するまで、エージェントからClaudeへの呼び出しは\"paused by the owner\"で拒否されます。Hive、ファイル、ゲストはそのままです。",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "再開するまで、エージェントからClaudeへの呼び出しは\"paused by the owner\"で拒否されます。Hive、ファイル、ゲストはそのままです。",
+  "% of this account's week (100 = no cap)": "このアカウントの1週間のうちの%（100 = 上限なし）",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "デモHive全体でこのアカウントの1週間のこの割合を使うと、このアカウントの利用を止め、呼び出しはほかのアカウントに回ります。",
 };
 export default W;

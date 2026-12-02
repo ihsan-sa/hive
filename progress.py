@@ -576,8 +576,15 @@ def cmd_log(a):
                  " To judge it apart, give it a number of its own (an A/B arm, a sub-number) in the measure."))
     if (ov or also or same) and not a.split:  # rsi-lab "Shared-number landings": 9 of 12 shared inconclusives since 11-11 were linked here and logged with no own number
         n, m = linked_record(items)
-        print(f"ask: {rec['id']} is linked, so its verdict will read inconclusive unless its check counts only its own cases." + (f" Of {n} linked landings judged since 11-11, {m} ended inconclusive." if n else "")
-              + " Next time, log a check that counts only this change's cases (its rows, its runs, its path) with --split 'HOW'; a scorer can't be chosen after landing.")
+        rec_ = f" Of {n} linked landings judged since 11-11, {m} ended inconclusive." if n else ""
+        if not a.check and a.expect:  # review a1920: a gain read by eye is not told to force a number
+            print(f"ask: {rec['id']} is linked and read by eye, so its verdict will read inconclusive unless the hand reading finds a window apart (hive improve judge --apart FROM..TO)." + rec_)
+        elif not a.check:  # rsi-lab rung "Ask at log time": 3 of 9 unsplit linked landings 11-25..12-02 had no --check, and --split refuses a row without one
+            print(f"ask: {rec['id']} is linked and has no --check, so its verdict will read inconclusive unless a hand reading finds a window apart (hive improve judge --apart): --split needs a --check that counts only this change's own cases (its rows, its runs, its path)." + rec_
+                  + " This row can't take one now: a check attached later (hive improve attach) is late, never counts as held, and can't be --split. So before you log the next linked change, find a command that counts its cases and log --check 'CMD' --want up|down --split 'HOW'.")
+        else:
+            print(f"ask: {rec['id']} is linked, so its verdict will read inconclusive unless its check counts only its own cases." + rec_
+                  + " Next time, log a check that counts only this change's cases (its rows, its runs, its path) with --split 'HOW'; a scorer can't be chosen after landing.")
 
 def run_name(me):
     """{"run": name} when the agent run this judge is under was started as another name: HIVE_NAME is the caller's to set, the run's

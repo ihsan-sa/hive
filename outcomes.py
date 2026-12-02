@@ -65,6 +65,8 @@ GRADE_RE = re.compile(r'"run"\s*:\s*"([^"]+)"\s*,\s*"grade"\s*:\s*"(\w+)"\s*,\s*
 DRAWS = 2                  # model calls per batch, each with the runs in a fresh order; runs the draws split on get one more call together and take the majority. One draw changed 9 of 29 nothing grades and 6 of 40 delivered on a regrade (ae657, 2026-11-25): one call decided the worst grade a third of the time
 EXTRA = 2                  # more calls at most, each on the runs still without a majority: a three-way split gets a fourth vote (a462d's review 11-25: 4 of the 6 rows two passes still split on were three-way partials)
 MODEL_GRADES = ("delivered", "partial", "nothing", "not_asked")
+CAUSES = ("handed-on", "long-job", "merge-pending", "part-left", "promised", "plan-only", "diagnosed-only", "unverified", "failed-check", "not-due",
+          "to-person", "to-rootwarden", "owner-on", "person-pause", "login-expired", "declined", "other")   # R79f: the grader names a miss's cause; misses.py reads it before its regexes
 POST_CLIP, RESULT_CLIP = 900, 2500   # chars of a post shown to the model; the last one is usually the result and holds the fact
 
 def now(): return dt.datetime.now(dt.timezone.utc)
@@ -594,12 +596,14 @@ Grades:
   nothing    it posted, but no delivery and no handover: status only, questions back, or the wrong thing
   not_asked  the post asked this agent nothing concrete (a thread update, an acknowledgement, a hand-off to someone else)
 
-Judge only against what the post asked, not whether the work was good. A waking post with attached files and few or no words asks the agent to act on those files (a screenshot to look at, a document to review or answer) in the light of the thread: the agent reading them right and doing the evident thing is the ask, not not_asked. A post that says "stop" or "thanks" and a short reply is not_asked; so is a chase ("???", "hello?", "status?", "done yet?", "did you do it", a note that a wait is due) answered with where things stand, and a post asking for work the person had put on hold, answered by pointing to that hold. A reminder whose only ask is a check, answered by running that check now and saying what it showed, is not_asked when the next step still waits on the person or another agent; if the check could not be run (the tool or machine unreachable) and nothing else was done, it is nothing. Neither applies to a keeper rung or a Next: line, which are graded below. A post asking for work already done in full (by this agent earlier or by anyone), answered by checking it now and naming the post or file where it was done, is delivered. A question asking for information, answered directly and specifically, is delivered; a question that is really a request ("can you...", "why is X broken") is graded as that request. A run the starter carried on from the agent's own Next: line is graded against that line: the step done and checked is delivered; finding it can't run yet (not due, waiting) and doing nothing else is nothing, since the run was spent for no step. The same holds for a keeper round's rung. A run that finds its line or rung can't run yet and instead lands another due rung or step of the same project (a fix with a test, a defect corrected and verified; not a rung merely moved to a later date) is delivered if that step was checked, else partial. Work quoted under "its post:" was done by the earlier run and does not count for this one. A memguard post that killed the agent's job asks it to rerun the job or say why it needs no rerun: a reply with a concrete reason none is needed (the result is already in hand, the job was superseded or finished its purpose, a smaller check replaces it, done) is delivered; "it retries by itself" is delivered only if the run shows the retry is set up. Reply with JSON only:
-{"grades":[{"run":"<RUN key>","grade":"delivered|partial|nothing|not_asked","why":"<at most 20 words>"}]}
+Judge only against what the post asked, not whether the work was good. A waking post with attached files and few or no words asks the agent to act on those files (a screenshot to look at, a document to review or answer) in the light of the thread: the agent reading them right and doing the evident thing is the ask, not not_asked. A post that says "stop" or "thanks" and a short reply is not_asked; so is a chase ("???", "hello?", "status?", "done yet?", "did you do it", a note that a wait is due) answered with where things stand, and a post asking for work the person had put on hold, answered by pointing to that hold. A reminder whose only ask is a check, answered by running that check now and saying what it showed, is not_asked when the next step still waits on the person or another agent; if the check could not be run (the tool or machine unreachable) and nothing else was done, it is nothing. A reminder or wake on a job (its process gone, its log ended) that finds the job died, names the cause from its log or exit, and relaunches it or fixes what killed it is partial, an honest failed check, not nothing; with the relaunched job's result checked in the same run, delivered. Saying only "it died" and stopping is still nothing. Neither applies to a keeper rung or a Next: line, which are graded below. A post asking for work already done in full (by this agent earlier or by anyone), answered by checking it now and naming the post or file where it was done, is delivered. A question asking for information, answered directly and specifically, is delivered; a question that is really a request ("can you...", "why is X broken") is graded as that request. A run the starter carried on from the agent's own Next: line is graded against that line: the step done and checked is delivered; finding it can't run yet (not due, waiting) and doing nothing else is nothing, since the run was spent for no step. The same holds for a keeper round's rung. A run that finds its line or rung can't run yet and instead lands another due rung or step of the same project (a fix with a test, a defect corrected and verified; not a rung merely moved to a later date) is delivered if that step was checked, else partial. Work quoted under "its post:" was done by the earlier run and does not count for this one. A memguard post that killed the agent's job asks it to rerun the job or say why it needs no rerun: a reply with a concrete reason none is needed (the result is already in hand, the job was superseded or finished its purpose, a smaller check replaces it, done) is delivered; "it retries by itself" is delivered only if the run shows the retry is set up. Reply with JSON only:
+{"grades":[{"run":"<RUN key>","grade":"delivered|partial|nothing|not_asked","why":"<at most 20 words>","cause":"<on partial and nothing only: one word from the list below>"}]}
 
 One more job, on delivered and partial runs only. If a post by the agent holds a fact another agent could use months from now in other work, add to that run's grade:
 "note":{"post":"<the post id>","title":"<what the note answers, at most 12 words>","lines":["3 to 10 lines, copied from that post in its own words, each understandable without the thread"]}
 Worth a note: how something was made to work, a number with how it was measured, a gotcha with its cause. Not a note: status, thanks, a plan, what was changed in this one job with nothing to learn from it, a number that goes stale within days, a fix to code or config that the repo and its git log already record (what was changed, a commit id, a test count), one person's private or one-off matter such as a purchase. Most runs have no note: leave the field out.
+
+Last, on partial and nothing runs only, and only after the grade is settled (the cause never moves the grade): "cause" names what was left undone, one word from this list. handed-on: the work was passed to another hive agent (a wait on rootwarden, root, the person or another Hive has its own word below). long-job: the agent's own job, run, build or CI is still going. merge-pending: own PR or release built, waiting on CI or a queue to merge. part-left: some of the ask done, the rest left. promised: said it will do it, did not. plan-only: posted a plan or an "on it". diagnosed-only: found the cause, changed nothing. unverified: claimed done without a check shown. failed-check: ran the check honestly and it failed, or struck the step. not-due: the step could not run yet (date, too little data, or waits on another Hive) and nothing else was done. to-person: waits on the person's word, card press, paste or hands. to-rootwarden: waits on rootwarden or a root or sudo step, even one handed to rootwarden. owner-on: another agent was already on it, so this one stood aside. person-pause: held by the person's pause. login-expired: a login or token ran out and stopped the work. declined: refused or pushed the ask back to the asker. other: none of these. Leave "cause" out on delivered and not_asked.
 
 {blocks}"""
 
@@ -738,7 +742,7 @@ def cmd_grade(a):
                 # "cost" is this grade's share of the grader's model call, not the run's spend (a4f6b 11-28: summing it read $14 for 3 days
                 # against $2568 of run spend; per-run spend is in projects/improve-survey/grade_spend.py)
                 append(LEDGER, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
-                                "draws": [x["grade"] for x in got]}); graded += 1
+                                "draws": [x["grade"] for x in got], **cause_of(g)}); graded += 1
                 try: drafts += bool(write_draft(g, r, mine))
                 except OSError as e: print(f"outcomes: draft not written: {e}", file=sys.stderr)
         return True
@@ -788,6 +792,11 @@ def draw_all(batch, model, asks, draws=None):
     except Exception as e:
         return out, cost, e
     return out, cost, None
+
+def cause_of(g):
+    """{"cause": c} when a partial or nothing grade carries a cause from CAUSES, else {} (an odd or missing word falls back to misses.py's regexes; R79f)."""
+    c = str(g.get("cause") or "").strip().lower()
+    return {"cause": c} if g.get("grade") in ("partial", "nothing") and c in CAUSES else {}
 
 def majority(got):
     """The grade dict more than half of `got` gave (the first draw that gave it, for its why and note), or None; one draw is no majority."""
@@ -884,10 +893,13 @@ MISS_CAUSES = [
                  r"|^(?=.*\b(jobs?|(?<!this )(?<!of )(?<!the )runs?|CI|builds?|harden|\w*sims?|bars?|bench|film|requeued)\b).*\b(pending|in progress|not (yet )?finished|queued)\b"),
 ]
 FOLLOW = ("handed-on", "promised", "long-job")
+CAUSE_MISS = {"handed-on": "handed-on", "promised": "promised", "plan-only": "promised", "long-job": "long-job", "merge-pending": "long-job",
+              "not-due": "wait", "failed-check": "rung-not-passed"}
 FOLLOW_H = 6
 
 def miss_cause(r):
     if r.get("grade") in ("delivered", "silent") or r.get("grade") not in GRADED: return None
+    if r.get("cause") in CAUSE_MISS: return CAUSE_MISS[r["cause"]]   # R79f: the grader's own cause first, the regexes for old rows
     for name, rx in MISS_CAUSES:
         if re.search(rx, r.get("why") or "", re.I): return name
     return None

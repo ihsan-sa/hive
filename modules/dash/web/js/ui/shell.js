@@ -201,6 +201,7 @@ export function modeBadge(mode) {
   }
   if (mode === "expired") return h("a", { class: "top-route", "data-mode": "limited", href: "/cdn-cgi/access/logout", onclick: signInAgain,
     title: `Limited: full mode ended with your sign-in, so commands, settings and logins are hidden. Click to sign in with Google and get full back. ${caps}` }, "Limited · sign in for full");
+  if (mode === "view") return h("span", { class: "top-route", "data-mode": "limited", title: "Read-only: you can see everything here and type in the box, but nothing you send reaches an agent." }, "Read-only");
   if (mode) return h("span", { class: "top-route", "data-mode": "limited", title: `Your sign-in is limited: you can read, post and stop agents. ${caps}` }, "Limited");
   return h("span", { class: "top-route", title: caps }, can("post") ? "outside access" : "read-only");
 }

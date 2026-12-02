@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "Für dich entworfen: kopiere es ins Feld und ändere, was du willst.",
   "Feedback form": "Feedback-Formular",
   "File editor": "Datei-Editor",
+  "Make public": "Öffentlich machen",
+  "Make public…": "Öffentlich machen…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "Notizen kopiert. Füge sie in dein Nachrichtenfeld ein und sende: Sie gelten als gesendet, sobald deine Nachricht erscheint.",
   "Reply in your message box": "Im Nachrichtenfeld antworten",
   "Send again": "Erneut senden",
@@ -19,5 +21,14 @@ const W = {
   "Not sent": "Nicht gesendet",
   "Addresses": "Adressen",
   "Recent documents": "Neueste Dokumente",
+  "Pause…": "Pausieren…",
+  "Pause": "Pausieren",
+  "Pause all…": "Alle pausieren…",
+  "Pause all": "Alle pausieren",
+  "Pause every demo Hive?": "Alle Demo-Hives pausieren?",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "Die Aufrufe seiner Agenten an Claude werden mit \"paused by the owner\" abgelehnt, bis du ihn fortsetzt. Der Hive, seine Dateien und seine Gäste bleiben.",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "Die Aufrufe ihrer Agenten an Claude werden mit \"paused by the owner\" abgelehnt, bis du sie fortsetzt. Die Hives, ihre Dateien und ihre Gäste bleiben.",
+  "% of this account's week (100 = no cap)": "% der Woche dieses Kontos (100 = keine Grenze)",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Die Demo-Hives hören zusammen auf, dieses Konto zu nutzen, sobald sie so viel seiner Woche verbraucht haben; Aufrufe gehen dann an die anderen Konten.",
 };
 export default W;

@@ -78,12 +78,12 @@ def clean_title(t):
     return t
 
 
-# The title sits in a lookahead: a match takes only the name, so the 90-character tail can't swallow the next "Sam Roe, director ..." in the same paragraph (fnwords41).
+# The title sits in a lookahead: a match takes only the name, so the 150-character tail can't swallow the next "Sam Roe, director ..." in the same paragraph (fnwords41). 150, not 90: at 90 "Keith Phillips, ACCS deputy chancellor of workforce and economic development and executive director of the Alabama Training Network, said" was cut at "Netw", check() couldn't seat it, and deans3-1qq dropped him from the story that held his AI quote (rung 6z12zzzzzw); clean_title still ends the post at ", said" and at 160.
 _PATS = [
     # An org named between the name and a lowercase post is dropped: "Kimberly Lea, Palm Beach State College dean of workforce education and development," (a PBSC news story, fnwords155 6z12r).
-    re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX}\s*(?:,|\s[–—|-]\s)\s*(?:the\s+|an?\s+|[A-Z][\w&.-]*['’]s\s+|(?:[A-Z][\w&.'’-]*\s+){{0,5}}(?:College|University|Institute)\s+(?=[a-z]))?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,90}}))"),
+    re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX}\s*(?:,|\s[–—|-]\s)\s*(?:the\s+|an?\s+|[A-Z][\w&.-]*['’]s\s+|(?:[A-Z][\w&.'’-]*\s+){{0,5}}(?:College|University|Institute)\s+(?=[a-z]))?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,150}}))"),
     # The comma after a degree is allowed: "Sammi Morrill, Ph.D., serves as the ... Vice Chancellor" (Alamo, fnwords128).
-    re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX},?\s+(?:is|was|serves as|served as|has been named|was named|was appointed|has been appointed|became|joined as)\s+(?:the\s+|an?\s+|as\s+)*(?:new\s+)?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,90}}))"),
+    re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX},?\s+(?:is|was|serves as|served as|has been named|was named|was appointed|has been appointed|became|joined as)\s+(?:the\s+|an?\s+|as\s+)*(?:new\s+)?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,150}}))"),
     re.compile(rf"(?<![A-Za-z] )(?P<title>{ROLE}(?:{_SP}(?:of|for){_SP}[A-Z][\w&'-]*(?:{_SP}(?:and{_SP})?[A-Z][\w&'-]*){{0,4}})?){_SP}(?P<name>(?:Dr\.\s+)?{NAME})\b(?!\s+(?:of|for)\b)"),
 ]
 

@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "आपके लिए मसौदा: इसे बॉक्स में कॉपी करें और जो चाहें बदलें।",
   "Feedback form": "फ़ीडबैक फ़ॉर्म",
   "File editor": "फ़ाइल एडिटर",
+  "Make public": "सार्वजनिक बनाएँ",
+  "Make public…": "सार्वजनिक बनाएँ…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "नोट्स कॉपी हो गए। उन्हें अपने संदेश बॉक्स में पेस्ट करें और भेजें: आपका संदेश पोस्ट होते ही वे भेजे गए दिखेंगे।",
   "Reply in your message box": "अपने संदेश बॉक्स में जवाब दें",
   "Send again": "फिर से भेजें",
@@ -19,5 +21,14 @@ const W = {
   "Not sent": "नहीं भेजा गया",
   "Addresses": "पते",
   "Recent documents": "हाल के दस्तावेज़",
+  "Pause…": "रोकें…",
+  "Pause": "रोकें",
+  "Pause all…": "सब रोकें…",
+  "Pause all": "सब रोकें",
+  "Pause every demo Hive?": "सभी डेमो Hives रोकें?",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "जब तक आप फिर शुरू नहीं करते, इसके एजेंटों की Claude कॉल \"paused by the owner\" के साथ मना कर दी जाती हैं। Hive, उसकी फ़ाइलें और मेहमान बने रहते हैं।",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "जब तक आप फिर शुरू नहीं करते, उनके एजेंटों की Claude कॉल \"paused by the owner\" के साथ मना कर दी जाती हैं। Hives, उनकी फ़ाइलें और मेहमान बने रहते हैं।",
+  "% of this account's week (100 = no cap)": "इस खाते के हफ़्ते का % (100 = कोई सीमा नहीं)",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "डेमो Hives मिलकर इस खाते के हफ़्ते का इतना हिस्सा इस्तेमाल कर लें तो इससे लेना बंद कर देती हैं; कॉल बाकी खातों पर जाती हैं।",
 };
 export default W;

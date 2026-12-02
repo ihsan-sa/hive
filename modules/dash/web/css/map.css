@@ -97,7 +97,7 @@
   .map-tb .map-search{order:3;flex:1 1 100%}
 }
 /* With many areas the replay bar would sit below the fold: keep it pinned to the bottom of the view while the map scrolls. */
-.map-rp{position:sticky;bottom:calc(var(--nav-h,0px) + var(--s3));z-index:3}
+.map-rp{position:static}   /* was sticky: it covered the foot of the Lineage stage (1202140995d1) */
 .map[data-tile] .map-rp{position:static}
 /* A control Tab scrolls to stops above the pinned replay bar, not under it (WCAG 2.4.11; drive_app_focus part=4 at 844x390 found a thread row
    hidden there). The bar is about 50px tall and sits var(--s3) up from the bottom bar, if there is one. */

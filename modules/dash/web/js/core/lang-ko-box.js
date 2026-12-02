@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "초안을 준비했습니다. 상자에 복사해 원하는 대로 고치세요.",
   "Feedback form": "피드백 양식",
   "File editor": "파일 편집기",
+  "Make public": "공개하기",
+  "Make public…": "공개하기…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "메모를 복사했습니다. 메시지 상자에 붙여 넣고 보내세요. 메시지가 게시되면 보낸 것으로 표시됩니다.",
   "Reply in your message box": "메시지 상자에서 답하기",
   "Send again": "다시 보내기",
@@ -19,5 +21,14 @@ const W = {
   "Not sent": "보내지 않음",
   "Addresses": "주소",
   "Recent documents": "최근 문서",
+  "Pause…": "일시 중지…",
+  "Pause": "일시 중지",
+  "Pause all…": "모두 일시 중지…",
+  "Pause all": "모두 일시 중지",
+  "Pause every demo Hive?": "모든 데모 Hive를 일시 중지할까요?",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "재개할 때까지 에이전트의 Claude 호출은 \"paused by the owner\"로 거부됩니다. Hive와 파일, 게스트는 그대로입니다.",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "재개할 때까지 에이전트들의 Claude 호출은 \"paused by the owner\"로 거부됩니다. Hive들과 파일, 게스트는 그대로입니다.",
+  "% of this account's week (100 = no cap)": "이 계정 주간 사용량의 % (100 = 한도 없음)",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "데모 Hive들이 함께 이 계정 주간 사용량의 이만큼을 쓰면 이 계정 사용을 멈추고, 호출은 다른 계정으로 갑니다.",
 };
 export default W;

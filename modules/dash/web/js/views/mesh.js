@@ -231,7 +231,7 @@ function viewBox(L) {
 // A graph is not shrunk below READ_K to fit the panel, at any width (R-1110d-a: whole, the 26-agent Lineage drew at 0.26, 3 px labels; at 1440 it
 // opened as rows of unnamed grey squares): it opens at the top left with its names readable and is panned, or zoomed out by hand to tiles.
 // Only Fit, pressed by hand, and a display tile (M.tile), too small to pan, fit it whole.
-const READ_K = 0.85;
+const READ_K = 0.5;   // was 0.85: a big Lineage opened at 0.85 and ran off the panel; the person (1202140995d1) wants it fitted
 const fitK = (L, b) => { const k = Math.max(0.1, Math.min(L.tile ? 1.4 : 1.25, (scroller.clientWidth - 64) / (b.x1 - b.x0), (scroller.clientHeight - 64) / (b.y1 - b.y0))); return !L.tile && !M.tile && !GS.fitAll ? Math.max(k, READ_K) : k; };   // Fit, by hand, fits it whole
 function fitView(L) {
   const B = viewBox(L), { x0, y0, x1, y1 } = B;

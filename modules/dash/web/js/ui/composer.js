@@ -383,7 +383,7 @@ async function deliver(it) {
     else if (sideMain(thr) && res.thread) { it.th = res.thread; window.dispatchEvent(new CustomEvent("cp:side", { detail: { key: thr, thread: res.thread, uid: it.uid, about: it.about || null } })); loadApp(); }   // a new side chat: the panel goes on to its thread
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
     poll();
-  } catch (e) { it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
+  } catch (e) { it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
   clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));
   saveUnsent(); refresh();
 }

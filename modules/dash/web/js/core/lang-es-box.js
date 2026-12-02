@@ -7,6 +7,8 @@ const W = {
   "Drafted for you: copy it into the box and change what you like.": "Redactado para ti: cópialo en el cuadro y cambia lo que quieras.",
   "Feedback form": "Formulario de comentarios",
   "File editor": "Editor de archivos",
+  "Make public": "Hacer pública",
+  "Make public…": "Hacer pública…",
   "Notes copied. Paste them into your message box and send: they show as sent once your message posts.": "Notas copiadas. Pégalas en tu cuadro de mensaje y envía: aparecen como enviadas cuando se publique tu mensaje.",
   "Reply in your message box": "Responde en tu cuadro de mensaje",
   "Send again": "Enviar de nuevo",
@@ -32,5 +34,14 @@ const W = {
   "Open in the browser's PDF viewer": "Abrir en el visor de PDF del navegador",
   "File preview": "Vista previa del archivo",
   __patterns: [[/^Send (\d+) notes…$/, "Enviar $1 notas…"], [/^Copy (\d+) notes$/, "Copiar $1 notas"]],
+  "Pause…": "Pausar…",
+  "Pause": "Pausar",
+  "Pause all…": "Pausar todas…",
+  "Pause all": "Pausar todas",
+  "Pause every demo Hive?": "¿Pausar todas las Hives de demo?",
+  "Its agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hive, its files and its guests stay.": "Las llamadas de sus agentes a Claude se rechazan con \"paused by the owner\" hasta que la reanudes. La Hive, sus archivos y sus invitados se quedan.",
+  "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "Las llamadas de sus agentes a Claude se rechazan con \"paused by the owner\" hasta que las reanudes. Las Hives, sus archivos y sus invitados se quedan.",
+  "% of this account's week (100 = no cap)": "% de la semana de esta cuenta (100 = sin límite)",
+  "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Las Hives de demo dejan de usar esta cuenta cuando entre todas gastan esta parte de su semana; las llamadas van a las otras cuentas.",
 };
 export default W;
