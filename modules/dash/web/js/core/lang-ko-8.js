@@ -301,6 +301,8 @@ export default {
   __patterns: [
     [/^started just now$/, "방금 시작했습니다"],
     [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, (_, t) => "시작: " + t.replace(/[smhd]$/, (u) => ({ s: "초", m: "분", h: "시간", d: "일" })[u]) + " 전"],
+    [/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, (_, t) => "이번 실행 시작: " + t.replace(/[smhd]$/, (u) => ({ s: "초", m: "분", h: "시간", d: "일" })[u]) + " 전"],
+    [/^this run started just now$/, "이번 실행이 방금 시작됨"],   // comms stand, review-1204 item 4
     [/^and (\d+) more$/, "외 $1건"],
     [/^(.+)'s job$/, "$1의 작업"],
     [/^A job in (.+)$/, "$1의 작업"],

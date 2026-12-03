@@ -47,8 +47,8 @@ const wants = e => e.pointerType === "pen" || (e.pointerType === "mouse" && K.TO
 
 document.addEventListener("pointerdown", e => {
   // a stroke whose lift never came (the capture went with a redraw, the browser took the touch) ends here, so the chat can't go
-  // deaf to the pen (the person, 113021176091: "stops working or writing temporarily")
-  if (cur && wants(e) && e.pointerId !== cur.pid && performance.now() - cur.t0 > 50) up({ pointerId: cur.pid, pointerType: e.pointerType, clientX: -1e4, clientY: -1e4 });
+  // deaf to the pen (the person, 113021176091: "stops working or writing temporarily"); the same pointer pressing again means its lift was missed
+  if (cur && wants(e) && (e.pointerId === cur.pid || performance.now() - cur.t0 > 50)) up({ pointerId: cur.pid, pointerType: e.pointerType, clientX: -1e4, clientY: -1e4 });
   if (cur || !wants(e) || !e.target.closest) return;
   if (!e.target.closest("#main .cm-msgs") || e.target.closest(NO_START)) return;
   const th = chatTh(), art = th && artAt(e.clientX, e.clientY); if (!art) return;
@@ -121,7 +121,10 @@ function stop() {
   if (c && c.erase) unring();   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
   return c;
 }
-addEventListener("lostpointercapture", e => { if (cur && e.pointerId === cur.pid) up(e); }, true);
+// The capture can go while the pen is still down (a redraw moved or replaced the chat; a5515 traced it 0-10 ms after the press, R-1202-a):
+// ending the stroke there dropped it as a tap. So a lost capture does nothing: the window listeners above hear the moves and the lift
+// either way, and a lift that never comes ends the stroke at the next press (pointerdown above). Taking the capture back fought
+// whatever had taken it (the paper's own sheet).
 function cancel(e) { if (cur && e.pointerId === cur.pid) { const c = stop(); if (c.gone) for (const id of c.gone) { const el = inkPath(c.sid, id); if (el) el.style.display = ""; } } }
 function up(e) {
   if (!cur || e.pointerId !== cur.pid) return;

@@ -578,9 +578,10 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
 @media (pointer:coarse){
   html[data-look=a] :is(.btn,.input:not(textarea),select,.dd,.cp-send,.cp-to,.cp-fbtn,.cp-model,.la-li-x,.tm-chip,.copy,.ref,.cm-title-b,.cm-need-pj,
     .kb-nr,.kb-time,.kbt-back,.kbt-row,.ob-th,.yr-sort,.yr-rule-n,.pj-pause,.pj-ctl-more,.conn-readme,[role=tab],summary,.seg button,
-    .kb-ask-send,.kb-topic-h>a,nav[aria-label=Hive] a,.sa-fhead,.la-more,.la-sec-b,.mod-name>a){min-height:44px!important}
+    .kb-ask-send,.kb-topic-h>a,nav[aria-label=Hive] a,.sa-fhead,.la-more,.la-sec-b,.mod-name>a,
+    .la-viewb,.la-back,.cm-scope-b,.cm-foldall,.tm-sec-ch,.tm-sec-add,.tm-sec-hw>a.tm-sec-link,.tm-new-focus){min-height:44px!important}
   html[data-look=a] :is(.btn,.dd,.cp-send,.cp-to,.cp-fbtn,.la-li-x,.copy,.kbt-back,.yr-sort,.yr-rule-n,.pj-pause,.pj-ctl-more,.seg button,
-    [role=tab]){min-width:44px!important}
+    [role=tab],.cm-scope-b,.cm-foldall,.tm-sec-ch,.tm-sec-add){min-width:44px!important}   /* the chat list's scope, fold and section buttons (12-02 nightly, #comms/~list) */
   html[data-look=a] :is(.kb-ask-send,nav[aria-label=Hive] a,.mod-name>a){min-width:44px!important;justify-content:center}
   html[data-look=a] :is(.ref,.kb-time,.conn-readme,.ob-th,.cm-need-pj,.kb-topic-h>a,nav[aria-label=Hive] a,.mod-name>a){display:inline-flex;align-items:center}
   html[data-look=a] summary{display:flex;align-items:center}
@@ -589,6 +590,7 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
   html[data-look=a] .set-s .switch::before{inset:12px 5px}
   html[data-look=a] .set-s .switch::after{top:14px}
   html[data-look=a] :is(a.av,input[type=checkbox]:not(.switch),input[type=radio],.tier-pick,.hv-title,.crumbs a,.kb-crumbs a){position:relative}
+  html[data-look=a] .cm-tl .lr-more-b{width:44px;height:44px;margin:-9px -9px -9px 0}   /* a row's ⋯: phone.css's 40 px box, 4 px bigger, the same spot (the row keeps its height) */
   html[data-look=a] :is(a.av,.hv-title,.crumbs a,.kb-crumbs a)::after,
   html[data-look=a] :is(input[type=checkbox]:not(.switch),input[type=radio],.tier-pick)::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
 }

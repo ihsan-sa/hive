@@ -210,9 +210,14 @@ export class Sheet {
       addEventListener("ink:change", e => { if ((!e.detail || e.detail.th === th) && !(mode === "msg" && K.writePage())) this.paint(); }, sig);
       addEventListener("ink:tool", () => this.toolAttr(), sig);
       this.toolAttr();
-      // a pointer whose capture went (the element moved in the page, the browser took the touch) ends its stroke: a stroke left open
-      // made the sheet deaf to the next one (the person, 113021176091: "stops working or writing temporarily")
-      c.addEventListener("lostpointercapture", e => { if (this.cur && e.pointerId === this.pid) this.up(e, false); }, sig);
+      // a pointer whose capture went while still down (a redraw moved the sheet in the page) takes it back and keeps writing: ending
+      // the stroke there cut it short and grew the paper under the pen (drive_ink_stress, R-1202-a). Off the page, or if the browser
+      // won't give it back, the stroke ends, so it can't be left open (the person, 113021176091: "stops working or writing temporarily").
+      c.addEventListener("lostpointercapture", e => {
+        if (!this.cur || e.pointerId !== this.pid) return;
+        try { if (c.isConnected) { c.setPointerCapture(e.pointerId); if (c.hasPointerCapture(e.pointerId)) return; } } catch (er) {}
+        this.up(e, false);
+      }, sig);
     }
     if (mode !== "static") addEventListener("ink:paper", e => { if (!e.detail || (e.detail.th === th && e.detail.sid === sid)) this.paint(); }, sig);
     if (mode === "msg" && th) {

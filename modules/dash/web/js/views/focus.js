@@ -302,7 +302,9 @@ function pjYours(f, waits, ctx) {
   const rows = yoursPosts().filter(p => p.from !== "person" && (focusOf(p.th) || null) === f.id && !asked.has(p.id) && !answered(p));
   if (!rows.length) return null;
   const shown = PJ.yours ? rows : rows.slice(0, PJ_YOURS);
-  return pjSec("yours", "For you here", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, PJ.yours, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
+  // "Messages to you", not "For you here" (review 12-04 item 8): beside "Waiting on you" the old name read as the same list; these are what the
+  // agents said to the person here with no reply yet, the asks to decide are the list above
+  return pjSec("yours", "Messages to you", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, PJ.yours, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
     h("ul", { class: "pj-yr" }, shown.map(p => {
       const w = replyWait(p, f.id), text = yoursText(p);
       const body = [h("span", { class: "pj-mark", "data-mark": "msg", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, text ? railSay(text, 240) : "(no text)"), when(p.t, "pj-time")];
@@ -339,12 +341,16 @@ function projectPage(ctx, f, x) {
   const sent = FP.sent.some(m => m.f === id);
   const more = tierOn || can("config") || can("post") || f.brief?.text;
   // The project's own + (the person, 11301636e603): a new chat filed under this project, beside each track's own + for its track.
+  // How the work moved (review 12-04 item 1: it sat two screens down): in the right column at wide widths, high in the one column on narrow ones
+  // and it says what waits on the person and what the project finished, not only which chats started (item 5)
+  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: w.text } : liftIn(w.text); return { t: w.t, th: l.th, text: l.text }; }), done: sumLines(sum, "lately") };
+  const story = storySec(id, rows, pjSec, "side", storyMore), side = checks.length || made.length || story;
   const newBtn = can("post") ? h("button", { type: "button", class: "pj-new", "data-key": "new", title: `Start a new chat in ${focusName(f)}; the agent it starts works out the rest`, onclick: () => newIn(id) }, icon("plus"), "New chat") : null;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },
     h("div", { class: "pj-top" }, h("span", { class: "pj-bar-name", "aria-hidden": "true" }, name),
       more ? h("button", { type: "button", class: "pj-menu-b", "data-key": "pj-menu", "aria-label": "Project menu", title: "Project menu", "aria-haspopup": "true", "aria-expanded": String(menuIs("pj:" + id)), "data-open": menuIs("pj:" + id) ? "" : null,
         onclick: (e, n) => { e.preventDefault(); e.stopPropagation(); const b = (n || e.target).closest("button"), was = b.hasAttribute("data-open"); closeRowMenu(); if (!was) pjMenu(b, f, ctx, tierOn, pz); } }, icon("more")) : null),
-    h("div", { class: "pj-grid", "data-solo": checks.length || made.length ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
+    h("div", { class: "pj-grid", "data-solo": side ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
       h("div", { class: "pj-main" },
         // Pause, Resume and the weekly limit in the open, under the name (the person, 1201033176c8); the … menu keeps its Pause item too
         h("header", { class: "pj-hd" }, h("h1", { class: "pj-name" }, name), aim ? h("p", { class: "pj-aim" }, aim) : null,
@@ -362,6 +368,7 @@ function projectPage(ctx, f, x) {
         }))) : null,
         laterSec(id, ctx),
         pjYours(f, waits, ctx),
+        story ? storySec(id, rows, pjSec, "main", storyMore) : null,
         news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         tkOn ? pjSec("tracks", "Tracks", newBtn,
@@ -371,10 +378,8 @@ function projectPage(ctx, f, x) {
         pjSec("convs", "Conversations", newBtn,
           shown.length ? h("ul", { class: "pj-convs" }, shown.map(r => pjRow(r, waitTh.has(r.th)))) : h("p", { class: "pj-none" }, all.length ? "Only archived ones." : "No conversations yet."),
           all.length > live.slice(0, PJ_CONVS).length ? pjMore(FP.more ? "Show fewer" : `Show all ${all.length}`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null),
-        // the story after the tracks (ROUTING.md step 1): a few dated lines of what the chats did this week
-        storySec(id, rows, pjSec),
         historySec(f, ctx, pjSec, PJ.hist, () => { PJ.hist = !PJ.hist; redraw(); })),
-      checks.length || made.length ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
+      side ? h("aside", { class: "pj-side", "aria-label": "To-dos and files" },
         // the to-dos are mostly the agents' own checklist (the person, 1129151366e0: "are these todos rlly useful tbh idk maybe just clutter"): one line
         // that says how many are open and opens the open ones; done ones only on Show done. Folded or open is kept per device.
         checks.length ? h("section", { class: "pj-sec pj-todo", "data-key": "pj-todo", "aria-label": "To-dos", "data-open": todoOpen ? "" : null },
@@ -383,7 +388,8 @@ function projectPage(ctx, f, x) {
           todoOpen ? [todos.length ? todoList(todos, id, ctx) : null,
             fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, PJ.todos, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
         made.length ? pjSec("made", "Recent documents", null, h("ul", { class: "pj-made" }, madeShown.map(m => h("li", { "data-key": "m:" + m.key }, docLink(m, made)))),
-          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, PJ.made, () => { PJ.made = !PJ.made; redraw(); }) : null) : null) : null));
+          made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, PJ.made, () => { PJ.made = !PJ.made; redraw(); }) : null) : null,
+        story) : null));
 }
 
 function page(ctx) {

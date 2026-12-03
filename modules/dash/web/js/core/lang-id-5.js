@@ -115,11 +115,11 @@ export default {
     "Anda menandai ini sebagai tidak perlu. Tulis di dalamnya, atau pilih Perlu lagi di bawah Lainnya, dan ia akan kembali.",
   "Likely not needed": "Kemungkinan tidak perlu",
   "an agent is on this thread now": "ada agen di utas ini sekarang",
-  "A helper conversation, started from": "Percakapan pembantu, dimulai dari",
+  "A side conversation, started from": "Percakapan pembantu, dimulai dari",
   "You left unsent text in this conversation": "Anda meninggalkan teks yang belum terkirim di percakapan ini",
   "Important": "Penting",
   "Pinned to the top": "Disematkan di atas",
-  "helper conversation": "percakapan pembantu",
+  "side conversation": "percakapan pembantu",
   "the rest": "sisanya",
   "Couldn't move the focus:": "Tidak bisa memindahkan fokus:",
   "Pinned": "Disematkan",
@@ -499,6 +499,9 @@ export default {
     [/^Size (\d+)% · Ctrl 0 resets$/, "Ukuran $1% · Ctrl 0 mengatur ulang"],
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `${j} tugas berjalan` : "tugas berjalan") + (q ? `, ${q} lagi dalam antrean` : "") + (n ? `, ${n} pesan baru saat kembali` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `${h} pembantu bekerja` + (q ? `, ${j ? j + " tugas" : "satu tugas"} dalam antrean` : "") + (n ? `, ${n} pesan baru saat kembali` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `${j} tugas dalam antrean` : "tugas dalam antrean") + ` ${d}` + (n ? `, ${n} pesan baru saat kembali` : "")],
     [/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} berjalan · ${b} lagi di bawah` + (d ? ` · ${d} dari ${a} sudah selesai` : "")],

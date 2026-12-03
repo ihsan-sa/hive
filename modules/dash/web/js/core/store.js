@@ -27,7 +27,11 @@ export const onTV = () => document.body.classList.contains("dt-page");
 export function getPref(k, dflt) { try { const v = localStorage.getItem(prefKey(k)); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
 export const setPref = (k, v) => localStorage.setItem(prefKey(k), JSON.stringify(v));
 // Showing the chats kept on this device (S.offline, E207): reading only, since nothing could reach the Hive.
-export const can = c => (!S.offline || c === "read") && (!S.app.can || S.app.can.includes(c));
+// A read-only guest (mode "view", dash.py person_can) gets the prompt box drawn as for "post", so they see the whole Hive; what they send is
+// stopped in post() below and refused by the server whatever the page does.
+export const VIEW_ONLY = "read-only, not sent";
+export const viewOnly = () => !!(S.app && S.app.mode === "view");
+export const can = c => (!S.offline || c === "read") && (!S.app.can || S.app.can.includes(c) || (c === "post" && viewOnly()));
 // What the server says it has of the features designed ahead of it (/api/app "features"): stop, helper, knowledge, slack-door.
 // A feature it doesn't list stays out of the app, so nobody meets a button that can't work. The preview shim lists them all.
 export const built = f => (S.app.features || []).includes(f);
@@ -65,6 +69,7 @@ export async function jget(u) {
 }
 /** POST with the header the server requires; throws an Error with a plain reason. o.signal: an AbortSignal for a caller with a time limit (board.js bridgePost). */
 export async function post(path, body, o) {
+  if (viewOnly()) { const e = Error(VIEW_ONLY); e.status = 403; e.viewOnly = true; throw e; }   // nothing leaves this page; the server refuses it anyway
   if (path === "/api/post") body = await signPost(body);
   const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body), signal: (o && o.signal) || undefined });
   if (r.redirected) throw Error("sign in again and reload the page");

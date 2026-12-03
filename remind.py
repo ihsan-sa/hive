@@ -8,6 +8,10 @@
                             and every 15 min after, CMD runs (20 s cap, in ~); a one-shot posts when it passes, or after --wait (default
                             24h, at most 7d) anyway, saying the check still failed. A schedule skips a firing whose check fails.
                             e.g. hive remind at +30m "read deans3/REVIEW.md" --to a1b2c --if "test -e ~/projects/x/deans3/finished"
+  --log PATH                the job's log: when the reminder posts, it says how the log ends ("the job's log ends in an error: ..." or
+                            its last line), so a run woken by `! pgrep -f job` sees whether the job finished or died. Without --log, a
+                            .log/.out path named in the text or the check that exists is read the same way; a process-gone check with no
+                            log found says that it passes the same way for a finished job and a dead one (hive-meta R101e).
 The thread defaults to the one that woke you (the asking chat). --to is person (the default) or an agent's own name.
 The post is made as `remind` into that thread, `@NAME TEXT`, addressed to NAME. Moved here from the arm-remind module so it works on a fresh install."""
 import datetime as dt, fcntl, json, os, re, secrets, subprocess, sys
@@ -69,13 +73,28 @@ IF_JOB = re.compile(r"\bgh (run|api)\b.{0,80}\b(runs?|jobs?)\b|\bgh run (view|wa
                     # R85b: of the 71 distinct agent --if checks on the board 11-14..11-29, 17 still got no hint; 6 of those were the
                     # agent's own job: its pids (`! kill -0 N`), its PR's CI (`gh pr checks N`, a732a x2), `grep -l` on its logs (a75c0),
                     # its run's progress file (ae232 11-29) and `ls DIR/*.json` for its outputs (a12a5)
-                    r"|\bkill -0\b|\bgh pr checks\b|\bgrep -\w*l\w*\b[^;&]{0,80}\.(out|log)\b|\bprogress\.(txt|log|json)\b|\bls\b[^;&|]{0,120}/\*\.\w+", re.I)
-IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\blease\b|\bserialtab\b|\bgh (pr (?!checks\b)|release)\b|\bping\b", re.I)  # others' posts, a print, a bench
+                    r"|\bkill -0\b|\bgh pr checks\b|\bstatusCheckRollup\b|\bgrep -\w*l\w*\b[^;&]{0,80}\.(out|log)\b|\bprogress\.(txt|log|json)\b|\bls\b[^;&|]{0,120}/\*\.\w+", re.I)
+IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\blease\b|\bserialtab\b|\bgh (pr (?!checks\b|view\b[^;&|]*statusCheckRollup)|release)\b|\bping\b", re.I)  # others' posts, a print, a bench
 
 
 # R90: it keyed on --wait, which is the give-up time, not the job's length: from 16:15 to 01:20 on 2026-11-26 a12a5 set 12 such
 # reminders to first check in 10-90 min with --wait 6h-48h, and only the one with --wait 3h got the hint (that run then waited in-run).
 # The minutes to the first check say how long the agent expects the job to take; over 3 h a reminder is the right tool.
+# R99b (hive-meta, 2026-12-02): 13 --if misses 11-29..12-02 after R99, every one an Opus run; in 6 the hint showed and the run ended on
+# the reminder anyway (a884d x3, a8cbf, ade46, a4eb9) and in 2 more the agent's own `| head -1` hid it (a732a). A hint wasn't enough,
+# so an own-job check due within the hour is refused (stderr, one line, so `2>&1 | head -1` shows it); from an hour on it stays a hint.
+REFUSE_MIN = 60
+
+
+def if_job_refusal(cond, to, by, mins):
+    """Why an agent's own-job --if reminder due in under REFUSE_MIN minutes is not set, or "" when it may be."""
+    if mins is None or mins >= REFUSE_MIN or not if_job_hint(cond, to, by, mins): return ""
+    return (f"not set: this --if check waits on your own job and is first looked at in {mins:.0f} min; a run that ends on it is graded "
+            "part-done and wakes again for the reading (13 runs 11-29..12-02, 6 of them after this hint). Wait in this run instead: "
+            "`timeout 3600 sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background wakes you when it passes, and a waiter "
+            "that gets reaped is resumed on the same post. If the check waits on someone else's work, not your own job, set it at +60m or later.")
+
+
 def if_job_hint(cond, to, by, mins=None):
     """The nudge printed when an agent sets itself an --if reminder whose check is the state of its own job (CI run, finished file, unit)."""
     if not cond or by == "person" or to != by or not IF_JOB.search(cond) or IF_NOT_JOB.search(cond): return ""
@@ -242,7 +261,7 @@ def check(cmd, run=subprocess.run):
     except (subprocess.TimeoutExpired, OSError): return False
 
 
-def add(kind, when, text, to="person", thread=None, store=None, now=None, by="", cond=None, wait=None):
+def add(kind, when, text, to="person", thread=None, store=None, now=None, by="", cond=None, wait=None, log=None):
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
     thread = thread or woke_thread() or fail("which thread? add --thread T")
     if not THREAD.fullmatch(thread): fail(f"{thread!r} is not a thread id")
@@ -257,6 +276,7 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
         items = load(store)
         if sum(i.get("by") == by for i in items) >= MAX_ITEMS or len(items) >= 10 * MAX_ITEMS: fail("too many reminders; remove some")
         item = {"id": secrets.token_hex(3), "due": due.isoformat(timespec="minutes"), "cron": cron, "to": to, "thread": thread, "text": text, "by": by}
+        if log: item["log"] = log
         if cond:
             item["if"] = cond
             if not cron: item["until"] = (due + dt.timedelta(hours=parse_wait(wait) if wait else WAIT_DEFAULT_H)).isoformat(timespec="minutes")
@@ -265,11 +285,50 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
     return item
 
 
+# A "process gone" check (`! pgrep -f run.py`) passes the same way when the job finishes and when it dies: 3 of the 11 nothing grades of
+# 2026-12-02 were runs woken so that found the job dead, relaunched it and were graded nothing (hive-meta moving.md 10d, R101e). The post
+# now says how the job's log ends, so the woken run starts from "it died, rc 1" rather than "it is done".
+GONE = re.compile(r"!\s*(pgrep|pidof|kill\s+-0|ps\b|test\s+-[de]\s+/proc/)")
+LOGPATH = re.compile(r"(?<![\w/~.-])((?:~|/)[\w./+-]*?\.(?:log|out|err))\b")
+DIED = re.compile(r"Traceback \(most recent call last\)|^\w*(Error|Exception)\b.*|\b(rc|exit(ed)?( with)?( code| status)?)[ =:]+-?[1-9]\d*\b"
+                  r"|\bKilled\b|\bSegmentation fault\b|\bcore dumped\b|\bout of memory\b|\bOOM\b|\bFATAL\b|\bpanic:|\bAborted\b"
+                  r"|\b(401|403) (Unauthorized|Forbidden)\b|\btoken (has )?expired\b|\bterminated\b", re.I | re.M)
+TAIL_BYTES = 8192
+
+
+def find_log(item):
+    """The log the reminder names: --log, else the first existing .log/.out/.err path in its check or text. None if none exists."""
+    for c in [item.get("log")] + LOGPATH.findall(item.get("if") or "") + LOGPATH.findall(item.get("text") or ""):
+        if not c: continue
+        p = Path(os.path.expanduser(c)) if c.startswith("~") else Path(c) if c.startswith("/") else HOME / c
+        if p.is_file(): return p
+    return None
+
+
+def job_end(item):
+    """One line on how the job the reminder waits on ended, or "" when it is not about a job. Read when the post is made, not when set."""
+    log, gone = find_log(item), bool(GONE.search(item.get("if") or ""))
+    if not log:
+        return (" (a process-gone check passes the same way when the job finishes and when it dies; no log was named, so check how it ended"
+                " before treating it as done)") if gone and not item.get("gave_up") else ""
+    try:
+        with open(log, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - TAIL_BYTES)); tail = f.read().decode("utf-8", "replace")
+    except OSError: return ""
+    lines = [l.strip() for l in tail.splitlines() if l.strip()][-20:]
+    where = str(log).replace(str(HOME), "~", 1)
+    if not lines: return f" (the job's log {where} is empty)"
+    bad = [l for l in lines if DIED.search(l)]
+    if bad: return f" (the job looks to have died: its log {where} ends in an error, `{bad[-1][:160]}`)"
+    return f" (the job's log {where} ends: `{lines[-1][:160]}`)"
+
+
 def post_as_remind(item, late=False, run=subprocess.run):
     """Posted as `remind`, never as the person. The setter's own text keeps its mentions; they were checked when set and are checked again now."""
     check_names(item["to"], *MENTION.findall(item["text"]))
     text = (f"@{item['to']} " + item["text"] + (" (this was due earlier; the machine was off or busy)" if late else "")
-            + (f" (the check `{item['if']}` still fails; posted because its wait ran out)" if item.get("gave_up") else f" (its check `{item['if']}` now passes)" if item.get("if") else ""))
+            + (f" (the check `{item['if']}` still fails; posted because its wait ran out)" if item.get("gave_up") else f" (its check `{item['if']}` now passes)" if item.get("if") else "")
+            + job_end(item))
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
     run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
 
@@ -309,7 +368,7 @@ def options(a):
     opts = {}
     def take(i):
         f, eq, v = a[i].partition("=")
-        if f not in ("--to", "--thread", "--if", "--wait"): return False
+        if f not in ("--to", "--thread", "--if", "--wait", "--log"): return False
         if not eq:
             if i + 1 >= len(a): fail(f"{f} needs a value")
             v = a.pop(i + 1)
@@ -321,7 +380,7 @@ def options(a):
         while len(a) > i and take(i): pass
     # the last word is a flag only in the --to=NAME form; a value with "=" in it (`--if "grep -q rc= log"`) is still the value of the
     # flag before it, else every flag became text and the reminder went to the person (a12a5 2026-11-24)
-    tail = lambda: take(len(a) - 1) if "=" in a[-1] and a[-1].partition("=")[0] in ("--to", "--thread", "--if", "--wait") else take(len(a) - 2)
+    tail = lambda: take(len(a) - 1) if "=" in a[-1] and a[-1].partition("=")[0] in ("--to", "--thread", "--if", "--wait", "--log") else take(len(a) - 2)
     while len(a) >= 2 and tail(): pass
     return a, opts
 
@@ -335,7 +394,11 @@ def main(argv):
     if a[:1] in (["at"], ["every"]) and len(a) >= 3:
         when, rest = a[1], a[2:]
         if a[0] == "at" and len(rest) > 1 and re.fullmatch(r"\d\d:\d\d", rest[0]) and re.fullmatch(r"\d{4}-\d\d-\d\d", when): when, rest = f"{when} {rest[0]}", rest[1:]
-        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
+        if a[0] == "at" and cond and by != "person":
+            try: t0 = dt.datetime.now(); m0 = (parse_when(when, t0) - t0).total_seconds() / 60
+            except SystemExit: m0 = None  # add() says what is wrong with the time
+            if why := if_job_refusal(cond, to.lstrip("@").lower(), by.lower(), m0): fail(why)
+        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
         try: mins = (dt.datetime.fromisoformat(it["due"]) - dt.datetime.now(dt.datetime.fromisoformat(it["due"]).tzinfo)).total_seconds() / 60 if a[0] == "at" else None
         except (ValueError, TypeError): mins = None
         # on stdout, after the id line and naming the id: agents often run `hive remind ... 2>&1 | tail -1` or `2>/dev/null`, which hid it

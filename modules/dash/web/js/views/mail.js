@@ -117,6 +117,8 @@ function reader(ctx, d) {
   const listPane = h("section", { class: "mr-list", "aria-label": "Emails" },
     h("a", { class: "mr-up", href: href("mail", "~boxes") }, icon("chevron-left"), "Mailboxes"),
     pageHeader({ title: cur.key ? cur.name : "Mail", hint: about }),
+    // review-1204 item 10: Mail has no compose, and read as an inbox with the new-message button missing; one line says how one goes out
+    h("p", { class: "mr-howto" }, h("span", null, "To send an email, ask an agent in a chat."), " ", h("a", { href: "#outbox" }, "What agents sent")),
     d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
     items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : cur.key ? "Nothing here." : "No mail yet."),
     held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);

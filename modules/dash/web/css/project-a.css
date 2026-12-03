@@ -230,6 +230,9 @@ html[data-look=a] .trk-move{margin-top:var(--s2)}
 html[data-look=a] .pj-new{display:inline-flex;align-items:center;gap:4px}
 html[data-look=a] .pj-new .ic{width:14px;height:14px}
 /* How the work moved (js/ui/pjstory.js): one prose line per day, the day in bold, each chat's name a link */
+/* one copy for each width (review 12-04 item 1): the right column's at wide widths, the one high in the main column when the page is one column */
+html[data-look=a] .pj-story-main{display:none}
+@media (max-width:1000px){html[data-look=a] .pj-story-main{display:grid}html[data-look=a] .pj-story-side{display:none}}
 html[data-look=a] .pj ul.pj-story{margin:0;padding:0;list-style:none;display:grid;gap:var(--s2)}
 html[data-look=a] .pj-story li{overflow-wrap:anywhere;line-height:1.5}
 html[data-look=a] .pj-story-d{font-weight:600}

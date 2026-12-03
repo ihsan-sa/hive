@@ -295,6 +295,8 @@ export default {
     // from lang-es-14.js
 [/^started just now$/, "gerade eben gestartet"],
 [/^started (\d+(?:[.,]\d)?[smhd]) ago$/, "vor $1 gestartet"],
+[/^this run started (\d+(?:[.,]\d)?[smhd]) ago$/, "dieser Lauf begann vor $1"],
+[/^this run started just now$/, "dieser Lauf hat gerade begonnen"],   // comms stand, review-1204 item 4
 [/^and (\d+) more$/, "und $1 weitere"],
 [/^(.+)'s job$/, "Job von $1"],
 [/^A job in (.+)$/, "Ein Job in $1"],

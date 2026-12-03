@@ -423,6 +423,7 @@ def _ahead_no_time(reply):
     plain = "\n".join(l for l in FENCE.sub(" ", text).splitlines() if not l.lstrip().startswith(">"))
     opening = " ".join([x for x in SENTENCE.split(plain) if x.strip()][:2])   # a reply that opens with the answer ("Yes, in three layers...") is no plan
     if not AHEAD.search(opening) or STOPPING.search(opening) or re.search(r"\?\s*$", plain.strip()): return False
+    if re.search(r"\?(?:\**)\s", opening + " "): return False   # it asks the person something first ("Question 1: ...? ... I'll tell you if it's right"): a quiz or a question back, no work ahead (ae232, everyday E277 t84_1: warned, reposted)
     at = ts(reply.get("at")) if reply.get("at") else dt.datetime.now(dt.timezone.utc).timestamp()
     if any(BARE_SPAN.fullmatch(x.strip()) for x in SENTENCE.split(plain)): return False
     return not (promise_in(text, at) or named_due(FOR_SPAN.sub(" ", plain), at) is not None or named_due(why, at) is not None)
@@ -441,7 +442,7 @@ def first_reply_warning(reply, ask):
     if not _real_ask(ask) or not AGENT.fullmatch(str(reply.get("from", ""))) or not _ahead_no_time(reply): return None
     return ("This is your first reply to the person's ask and it names no time for the result. They chase when a reply says work is "
             "ahead but not when (\"??\", \"eta?\"). Post one line with when to expect it (\"by 14:30Z\", \"in about 20 min\"), "
-            "or what it waits on and when you will next say.")
+            "or what it waits on and when you will next say. Your post is on the board (its id is below): don't post it again.")
 
 
 def first_ask(thread, pid, posts):

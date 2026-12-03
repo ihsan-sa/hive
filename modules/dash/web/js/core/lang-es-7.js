@@ -80,6 +80,9 @@ const SELF = {
     // an agent's state line (core/model.js agentState), alone or after its name in a timeline bar's title
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `${j} tareas en marcha` : "tarea en marcha") + (q ? `, ${q} más en cola` : "") + (n ? `, ${n} ${pl(n, "mensaje nuevo", "mensajes nuevos")} al volver` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `${h} ${pl(h, "ayudante trabajando", "ayudantes trabajando")}` + (q ? `, ${j ? j + " tareas" : "una tarea"} en la cola` : "") + (n ? `, ${n} ${pl(n, "mensaje nuevo", "mensajes nuevos")} al volver` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `${j} tareas en la cola` : "tarea en la cola") + ` ${d}` + (n ? `, ${n} ${pl(n, "mensaje nuevo", "mensajes nuevos")} al volver` : "")],
     // the timeline's running note (views/timeline.js runningNote)

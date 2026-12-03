@@ -252,6 +252,9 @@ export function agentState(a) {
   for (let i = S.posts.length - 1; i >= 0; i--) { const p = S.posts[i]; if (p.t <= since) break; if (p.from !== a.name && (p.men.includes(a.name) || (a.thread && p.thread === a.thread))) unseen++; }
   const j = a.jobs || {}, more = unseen ? `, ${unseen} new post${unseen > 1 ? "s" : ""} when it returns` : "";
   if (j.running) return { key: "working", text: (j.running > 1 ? j.running + " jobs" : "job") + " running" + (j.queued ? `, ${j.queued} more queued` : "") + more };
+  // Its helpers (subagents) at work are it at work: "Waiting its turn" over a panel of 7 running helpers told two stories (review-1204 item 3).
+  const kids = liveHelpers().filter(r => r.agent === a.name).length;
+  if (kids) return { key: "working", text: `${kids} helper${kids > 1 ? "s" : ""} working` + (j.queued ? `, ${j.queued > 1 ? j.queued + " jobs" : "a job"} in the queue` : "") + more };
   if (j.queued) return { key: "queue", text: `${j.queued > 1 ? j.queued + " jobs" : "job"} in the queue ${dur(j.waited * 1e3)}` + more };
   if (a.shells) return { key: "quiet", text: `waiting on ${a.shells > 1 ? a.shells + " jobs" : "a job"} it started` + more };   // the starter hands it new posts itself
   if (unseen) return { key: "stuck", text: `quiet ${dur(q)}, hasn't seen ${unseen} new post${unseen > 1 ? "s" : ""} for it` };
@@ -1039,7 +1042,7 @@ export function threadStand(th, read, waits) {
     const w = RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} finishes what it's on first` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
     // Nothing written yet: when this run began is the one fact there is (the line under it names the agent and its step). One still waiting to
     // start has no fact to add, so its word stands alone.
-    if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `started ${ago(began)}` : "on it now", offAlso);
+    if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `this run started ${ago(began)}` : "on it now", offAlso);   // "started 56m ago" didn't say what started (review-1204 item 4)
     // HA-28j: queued under its own ask, with nothing else to say (no reply, not busy elsewhere): the ask is the text and the newest finished result
     // the second fact. "Waiting to start · Asked: …" alone hid the result the conversation had reached (cases 6 and 8 of reading 20261128-2040).
     if (asked && !you && !again && b.tail) return out(cur.key, w, `Asked: ${b.tail}`, offAlso || detail, b.line);

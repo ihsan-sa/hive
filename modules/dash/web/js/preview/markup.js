@@ -305,6 +305,7 @@ export function markup(it, thread, { root, body, key, where }) {
       if (!drafting() || !boxDraft(thread, text)) return;
       pushed = text; if (ns.length && !drew) drew = Date.now();
       boxed = ns.length ? { ns, mark: text.split("\n")[0].replace(/^@\S+ /, "") } : null;
+      if (boxed) { landed(); if (!boxed) return; }
       if (!ns.length) { drew = 0; picKey = ""; clearTimeout(picT); return; }
       const key = ns.map((n, i) => pictured(n) ? picName(n, i) + JSON.stringify(n.box) : "").join("|").replace(/^\|+$/, "");
       if (!key || key === picKey) return;
@@ -317,11 +318,17 @@ export function markup(it, thread, { root, body, key, where }) {
   }
   addEventListener("boxdrafted", e => { const w = e.detail && !e.detail.ok ? e.detail.why || "no" : null; if (w === "thread") return; if (w !== said) { said = w; if (w) pushed = null; paint(); } }, { signal: ac.signal });
   ac.signal.addEventListener("abort", () => { clearTimeout(pushT); clearTimeout(picT); });
-  const unsub = subscribe(w => {
-    if (!boxed || !w || !w.posts) return;
-    if (!w.posts.some(x => x.from === "person" && x.thread === thread && String(x.text || "").includes(boxed.mark))) return;
+  // Looked for in the posts already in, not only the batch that just came: the note's bar can be drawn again (the file reopened) and set
+  // `boxed` after the post landed, and then that batch was gone and the notes stayed (drive_box_sends under load, 12-02). A post counts if
+  // it carries the notes' first line and every note's words and is no older than the notes.
+  function landed() {
+    if (!boxed) return;
+    const since = Math.min(...boxed.ns.map(n => n.at || 0)) - 60000;
+    const mine = x => x.from === "person" && x.thread === thread && (x.t || 0) >= since && String(x.text || "").includes(boxed.mark) && boxed.ns.every(n => String(x.text || "").includes(n.t));
+    if (!S.posts.slice(-200).some(mine)) return;
     notes = notes.filter(n => !boxed.ns.includes(n)); boxed = null; hint = null; pushed = notes.length ? pushed : ""; drew = 0; picKey = ""; save(K, notes); open = false; boxes(); paint();
-  });
+  }
+  const unsub = subscribe(w => { if (boxed && w && w.posts) landed(); });
   ac.signal.addEventListener("abort", unsub);
   let hint = null;
   const bar = h("div", { class: "pv-mk", role: "region", "aria-label": tr("Your notes") });
@@ -336,7 +343,7 @@ export function markup(it, thread, { root, body, key, where }) {
         button("Remove note", () => { notes.splice(i, 1); save(K, notes); paint(); boxes(); }, { kind: "icon", icon: "close", size: "s", cls: "pv-mk-x" })))) : null,
       err ? h("div", { class: "pv-mk-err", role: "alert" }, err) : null,
       inBox ? h("div", { class: "meta pv-mk-hint", role: "status" }, tr(n === 1 ? "Your note is in your message box. Press Send there." : "Your notes are in your message box. Press Send there."))
-      : n && said && drafting() ? h("div", { class: "meta pv-mk-hint", role: "status" }, tr(said === "typed" ? "Your message box has words of your own, so the notes aren't in it. Send copies them for you to paste." : "The notes couldn't go in your message box. Send copies them for you to paste."))
+      : n && said && drafting() ? h("div", { class: "meta pv-mk-hint", role: "status" }, tr(said === "typed" ? "Your message box has words of your own, so the notes aren't in it. Copy them, then paste them into your message." : "The notes couldn't go in your message box. Copy them, then paste them into your message."))
       : hint && n ? h("div", { class: "meta pv-mk-hint", role: "status" }, hint)
         : n && !open ? h("div", { class: "meta pv-mk-hint" }, tr(n === 1 ? "A draft: it goes to the chat only when you press Send." : "Drafts: they go to the chat only when you press Send.")) : null,
       h("div", { class: "pv-mk-row" },
@@ -347,7 +354,8 @@ export function markup(it, thread, { root, body, key, where }) {
           : h("span", { class: "meta pv-mk-hint" }, tr(boxing ? "Click a spot or drag a box" : web ? "Press Comment, then click a spot or drag a box" : "Select words to add a note, or press Comment")),
         h("span", { class: "pv-sp" }),
         inBox && matchMedia("(max-width: 760px)").matches ? button("Go to Send", send, { size: "s", kind: "primary", cls: "pv-mk-go", title: tr("Closes the file so your message box and its Send show") }) : null,
-        n && !inBox ? button(sending ? (viaRoot ? "Preparing…" : "Sending…") : viaRoot ? (n === 1 ? "Send note…" : "Send " + n + " notes…") : who ? "Send to " + who : "Send to this chat", send,
+        n && !inBox ? button(sending ? (viaRoot ? "Preparing…" : "Sending…") : viaRoot && said && drafting() ? (n === 1 ? "Copy note" : "Copy " + n + " notes")   // the box has words of its own: the press only copies, so it says so (review-1204 item 6)
+          : viaRoot ? (n === 1 ? "Send note…" : "Send " + n + " notes…") : who ? "Send to " + who : "Send to this chat", send,
           { size: "s", kind: "primary", cls: "pv-mk-send", title: viaRoot ? tr("Copies the notes for your message box; they go out when you press Send there") : null }) : null)].filter(Boolean));
     const sb = bar.querySelector(".pv-mk-send"); if (sb) sb.disabled = sending || !n;
     pushSoon();

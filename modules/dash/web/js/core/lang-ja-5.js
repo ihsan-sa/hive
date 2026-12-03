@@ -112,11 +112,11 @@ export default {
     "これを不要にしました。書き込むか、「その他」の「再び必要」を選ぶと戻ります。",
   "Likely not needed": "不要の可能性が高い",
   "an agent is on this thread now": "今このスレッドにエージェントがいます",
-  "A helper conversation, started from": "ヘルパーのスレッド。開始元:",
+  "A side conversation, started from": "ヘルパーのスレッド。開始元:",
   "You left unsent text in this conversation": "このスレッドに未送信のテキストがあります",
   "Important": "重要",
   "Pinned to the top": "先頭に固定済み",
-  "helper conversation": "ヘルパーのスレッド",
+  "side conversation": "ヘルパーのスレッド",
   "the rest": "残り",
   "Couldn't move the focus:": "フォーカスを移動できませんでした:",
   "Pinned": "固定済み",
@@ -498,6 +498,9 @@ export default {
     // an agent's state line
     [/^(?:(\d+) jobs|job) running(?:, (\d+) more queued)?(?:, (\d+) new posts? when it returns)?$/, (_, j, q, n) =>
       (j ? `ジョブ${j}件実行中` : "ジョブ実行中") + (q ? `、さらに${q}件待機中` : "") + (n ? `、復帰時に新着投稿${n}件` : "")],
+    // a running agent whose helpers work (core/model.js agentState): "7 helpers working, a job in the queue"
+    [/^(\d+) helpers? working(, (?:(\d+) jobs|a job) in the queue)?(?:, (\d+) new posts? when it returns)?$/, (_, h, q, j, n) =>
+      `ヘルパー${h}件が作業中` + (q ? `、キューにジョブ${j || 1}件` : "") + (n ? `、復帰時に新着投稿${n}件` : "")],
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `キューにジョブ${j}件` : "キューにジョブあり") + ` ${d}` + (n ? `、復帰時に新着投稿${n}件` : "")],
     // the timeline's running note
