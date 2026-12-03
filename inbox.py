@@ -98,12 +98,31 @@ def side_brief(p):
                 + json.dumps(str(p["highlight"]), ensure_ascii=False) + ")")
     return out
 
+def setup_brief(p):
+    """goal-to-board G4c: the person's post under an agent's setup card (`hive approve ask --setup`), most often its No, carries a note for the
+    agent that asked, so the run it wakes knows which step was turned down and what it had parked. Only on the person's replies to a card's
+    post, and only while the card is still open (a reply after the check settled it done is just a reply). Worded for whoever reads it: an
+    agent running on the same thread gets the post too, and the step and what was parked are the asker's."""
+    if str(p.get("from", "")).lower() != "person" or not p.get("reply_to"): return ""
+    try: recs = sorted((STATE / "approvals").glob("*.json"))
+    except OSError: return ""
+    for f in recs:
+        try: r = json.loads(f.read_text())
+        except (OSError, ValueError, RecursionError): continue
+        if not isinstance(r, dict) or not r.get("setup") or r.get("post") != p["reply_to"]: continue
+        if r.get("state") not in ("pending", "denied"): return ""
+        who = f"@{r.get('from')}"
+        return (f"\n  (This answers setup step {r.get('id')} that {who} asked for: {r.get('what')}. If it is a No, {who} runs "
+                f"`hive approve status {r.get('id')}` (it settles the card); if that prints denied, the person won't take the step, so {who} goes on "
+                f"without it and says in the thread what becomes of what it parked" + (f" ({r['parked']})" if r.get("parked") else "") + ".)")
+    return ""
+
 def fmt(p):
     to = " ".join("@" + n for n in sorted(names(p)))
     tags = (f" for focus {', '.join(map(str, p['foci']))}" if p.get("foci") else "") + (f" (passed on by {p['relay_by']}" + (f", who says: {p['relay_why']}" if p.get("relay_why") else "") + ")" if p.get("relay_of") else "")
     return (f"[{p.get('id')}] {str(p.get('at', ''))[:19]} {p.get('from')}{' -> ' + to if to else ''} "
             f"(thread {p.get('thread')})" + tags + (f" replying to {p['reply_to']}" if p.get("reply_to") else "") + "\n  " + str(p.get("text", "")).replace("\n", "\n  ")
-            + "".join(f"\n  file: {f.get('path')}" for f in p.get("files") or []) + side_brief(p)
+            + "".join(f"\n  file: {f.get('path')}" for f in p.get("files") or []) + side_brief(p) + setup_brief(p)
             + ("\n  (Files attached to the person's ask: read them and answer from them, not from another thread's totals; if they differ from earlier numbers, say so. Never show a raw 12-hex thread or post id in the reply.)" if p.get("files") and p.get("from") == "person" else "")
             + ("\n  (The person pressed Interrupt on this: read it before carrying on. If a command you were waiting on was stopped, that was for this; run it again only if this still wants it.)" if p.get("interrupt") else ""))
 

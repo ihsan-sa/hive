@@ -10,6 +10,7 @@ import { parse, threadHref } from "../core/router.js";
 import { button } from "./kit.js";
 import { wordAsked, wordButton, goalInForce, THREAD_ID } from "./rootword.js";
 import { kindOf } from "./wordkind.js";
+import { setupAct } from "./threadmeta.js";
 
 const same = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 const CARD_N = /^[\s*_#>]*card\s+(\d{1,3})\b/i;                       // "Card 4 of 6, …" at the start of the post
@@ -44,7 +45,10 @@ export function pendingCards(th, posts = S.posts) {
   }
   return open.filter(c => !(kindOf(c.line)[0] === "standing" && goalInForce(c.line)));
 }
-export const pendingCount = th => pendingCards(th).length;
+/** Setup cards in thread th still waiting (`hive approve ask --setup`, goal-to-board G4b): steps only the person can take. They leave once the asking
+ * agent's check settles them done, or the person's signed No denies them. */
+export const setupCards = th => (S.approvals || []).filter(a => a.thread === th && a.setup && a.state === "pending");
+export const pendingCount = th => pendingCards(th).length + setupCards(th).length;
 
 // The thread the panel shows: the conversation it was opened from. It belongs to that conversation: leaving it closes the panel.
 let opened = null;
@@ -65,11 +69,24 @@ function row(c) {
     h("div", { class: "ap-a" }, wordButton(c.p),
       button("Show in chat", go, { size: "s", kind: "quiet", icon: "chat", cls: "ap-jump", title: "Scroll the conversation to this card's message" })));
 }
+/** A setup card's row: what the step is, why, and the one button to the place it's done (threadmeta's setupAct, without the No: that's on the card). */
+function setupRow(a) {
+  const go = () => {
+    import("./message.js").then(m => m.jump(a.post));
+    if (innerWidth < 900) import("./panel.js").then(m => m.closePanel());
+  };
+  return h("li", { class: "ap-card ap-setup", "data-setup": a.id },
+    h("p", { class: "ap-h" }, h("b", null, a.from), h("span", { class: "meta" }, " · a step only you can take")),
+    h("p", { class: "ap-lead" }, short(`${a.what || "A setup step"}: ${a.why || ""}`, 200)),
+    h("div", { class: "ap-a" }, setupAct(a, null, null),
+      a.post ? button("Show in chat", go, { size: "s", kind: "quiet", icon: "chat", cls: "ap-jump", title: "Scroll the conversation to this request" }) : null));
+}
 function draw() {
-  const th = shown(), cs = pendingCards(th).reverse();   // newest first, as the person last saw them
+  const th = shown(), cs = pendingCards(th).reverse(), ss = setupCards(th);   // newest first, as the person last saw them
+  const n = cs.length + ss.length;
   return h("section", { class: "ap", "data-thread": th || "" },
-    h("h2", { class: "ap-t" }, "Approvals here", cs.length ? h("span", { class: "ap-n" }, String(cs.length)) : null),
-    cs.length ? h("ul", { class: "ap-list", "aria-label": "Approvals waiting for you" }, cs.map(row))
+    h("h2", { class: "ap-t" }, "Approvals here", n ? h("span", { class: "ap-n" }, String(n)) : null),
+    n ? h("ul", { class: "ap-list", "aria-label": "Approvals waiting for you" }, ss.map(setupRow), cs.map(row))
       : h("p", { class: "ap-none" }, "Nothing in this conversation is waiting for your approval."),
     h("p", { class: "meta ap-why" }, "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown."));
 }

@@ -9,6 +9,16 @@ const W = {
   "Nothing in this conversation is waiting for your approval.": "Niente in questa conversazione attende la tua approvazione.",
   "Scroll the conversation to this card's message": "Scorre la conversazione fino al messaggio di questa scheda",
   "Show in chat": "Mostra nella chat",
+  // setup cards (goal-to-board G4b, ui/threadmeta.js setupAct + ui/approvals.js), aabe2 2026-12-03
+  "A setup step": "Un passaggio di configurazione",
+  "A step only you can take": "Un passaggio che solo tu puoi fare",
+  "Not done yet, as of the last check.": "Non ancora fatto, secondo l'ultimo controllo.",
+  "Press No in the message box under the request to turn this step down.": "Premi No nella casella del messaggio sotto la richiesta per rifiutare questo passaggio.",
+  "Scroll the conversation to this request": "Scorri la conversazione fino a questa richiesta",
+  "Sends a signed No under this request: the agent goes on without this step": "Invia un No firmato sotto questa richiesta: l'agente prosegue senza questo passaggio",
+  "Won't do it": "Non lo farò",
+  "the place the request names": "il posto indicato nella richiesta",
+  "· a step only you can take": "· un passaggio che solo tu puoi fare",
   __patterns: [
     [/^1 card in this conversation waiting for your approval, beside it$/, "1 scheda di questa conversazione attende la tua approvazione, a lato"],
     [/^(\d+) cards in this conversation waiting for your approval, beside it$/, "$1 schede di questa conversazione attendono la tua approvazione, a lato"],

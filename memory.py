@@ -86,6 +86,10 @@ def config():
 def is_off(): return str(config().get("memory", "on")).lower() in ("off", "false", "0", "no")
 
 
+def fetch_on(): return str(config().get("tool-fetch", "off")).lower() == "on"   # G3d's flag (hive module fetch), off until its check passes
+
+def estimate_on(): return str(config().get("usage-estimate", "off")).lower() == "on"   # G5a's flag (pcb-flow usage-estimate), off until its check passes
+
 def intake_on(): return str(config().get("intake", "on")).lower() == "on"   # G1b's flag, on by default since 2026-12-01 (person, post 12011619a9fe); "intake": "off" turns the brief and --field off
 
 
@@ -519,6 +523,13 @@ def brief(thread, saving=True):
            "answer. A sketch or block diagram often helps a beginner answer. Don't ask what you can decide yourself (layers, footprints, the "
            "regulator, fab settings), and check without asking what this kind of product usually needs (safety, charging, firmware updates, "
            "mounting): `kb find` is for that, never for facts about the person.\n")
+    if fetch_on():  # G3d: the board tools take minutes to download, so they start while the questions go on, not at the first design step
+        out += ("As soon as you know it needs a circuit board, run `hive module fetch pcb-flow` before you post your next question: it adds the board "
+                "module if it's missing and starts downloading its tools (about 4 GB) in the background, so they are in place when design starts.\n")
+    if estimate_on():  # G5a: the person sees what each step will use, from this Hive's past jobs, before design spends it
+        out += ("Once it needs a circuit board, and before its first design step, run `~/modules/pcb-flow/bin/pcb-flow usage-estimate` (`hive module add pcb-flow` first if it isn't there; the estimate "
+                "itself downloads nothing) and post what it prints in this thread, as it is: each step, the model it plans and what past board "
+                "jobs here spent on it. A step it shows as \"no data yet\" has no figure: don't put a guess of yours in its place.\n")
     if saving:
         out += ("Save each answer as a field, in the person's own words (the goal's words count), instead of a plain `hive remember`. A default or "
                 "guess of yours is not an answer: keep it out until they confirm it.\n"

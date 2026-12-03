@@ -8,7 +8,6 @@ const SELF = {
   "Claude account": "Akun Claude",
   "Demo account": "Akun demo",
   "Different address": "Alamat lain",
-  "Each gets a limited sign-in. You keep full rights and can read everything in it. You can add people later.": "Masing-masing mendapat akses masuk terbatas. Kamu tetap memegang semua hak dan bisa membaca semua isinya. Kamu bisa menambah orang nanti.",
   "For now pick exactly one set:": "Untuk sekarang pilih tepat satu set:",
   "Give it a name first.": "Beri nama dulu.",
   "Guests never see this account. Their agents call Claude through a holder on the old machine, which keeps the login and counts each Hive's allowance.": "Tamu tidak pernah melihat akun ini. Agen mereka memanggil Claude lewat pemegang di mesin lama, yang menyimpan login dan menghitung jatah tiap Hive.",

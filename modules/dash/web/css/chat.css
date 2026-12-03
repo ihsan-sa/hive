@@ -662,7 +662,7 @@ a.cm-job-w{max-width:30%;overflow:hidden;text-overflow:ellipsis;color:inherit}
 .msg-relayed-b{margin-top:4px;padding-left:10px;border-left:2px solid var(--line,#ddd);color:var(--ink-2,inherit)}
 .cm-convo>.cm-head:has(>.cm-hp){z-index:30}   /* its menu (.cm-hp) above the messages' own sticky rows */
 /* HA-28w: a helper's newest result, one line at the time it was posted */
-.cm-helper-res{display:flex;align-items:center;gap:8px;margin:4px 0 4px 44px;padding:4px 10px;border-left:2px solid var(--line, currentColor);font-size:13px;line-height:1.4}
+.cm-helper-res{display:flex;align-items:center;gap:8px;max-width:var(--chat-col);margin:4px auto;box-sizing:border-box;padding:4px 10px;border-left:2px solid var(--line, currentColor);font-size:13px;line-height:1.4}
 .cm-helper-res>svg,.cm-helper-res>.icon{flex:none;width:16px;height:16px}
 .cm-helper-res-t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cm-helper-res>.meta{flex:none;margin-left:auto}

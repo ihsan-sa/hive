@@ -5,7 +5,6 @@ const SELF = {
   "Claude account": "Cuenta de Claude",
   "Demo account": "Cuenta de demostración",
   "Different address": "Otra dirección",
-  "Each gets a limited sign-in. You keep full rights and can read everything in it. You can add people later.": "Cada uno recibe un acceso limitado. Tú conservas todos los permisos y puedes leer todo lo que hay dentro. Puedes añadir personas más tarde.",
   "For now pick exactly one set:": "Por ahora elige exactamente un conjunto:",
   "Give it a name first.": "Primero ponle un nombre.",
   "Guests never see this account. Their agents call Claude through a holder on the old machine, which keeps the login and counts each Hive's allowance.": "Los invitados nunca ven esta cuenta. Sus agentes llaman a Claude a través de un custodio en la máquina antigua, que guarda el acceso y cuenta la cuota de cada Hive.",

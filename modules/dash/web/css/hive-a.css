@@ -23,6 +23,7 @@ html[data-look=a] .la-hive .btn.hv-btn:hover{background:color-mix(in oklab,var(-
 /* History's "Earlier": one line across the list that opens the older runs, its chevron turned while they show */
 html[data-look=a] .la-hive .btn.hv-btn.hv-earlier{display:flex;justify-content:flex-start;gap:8px;width:100%;padding:0 4px;border-top:1px solid var(--line,var(--border));border-radius:0;background:none}
 html[data-look=a] .la-hive .btn.hv-btn.hv-earlier:hover{background:var(--tint)}
+html[data-look=a] .la-hive .btn.hv-btn.hv-fold{margin:6px 0 4px}   /* a phone track's Show N more (views/hive-a.js working) */
 html[data-look=a] .la-hive .hv-earlier svg{width:16px;height:16px;flex:none}
 html[data-look=a] .la-hive .hv-earlier[aria-expanded=true] svg{rotate:90deg}
 html[data-look=a] .la-hive .btn.hv-stop:hover{color:var(--bad-ink)}
@@ -174,6 +175,8 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-day{gap:16px}
   html[data-look=a] .la-hive .hv-day li{min-height:0;grid-template-columns:64px minmax(0,1fr);column-gap:12px}
   html[data-look=a] .la-hive .hv-by{grid-column:2;text-align:left}
+  /* a day's result link is a tap target: 24 px tall, not its 17 px text line (drive_app_target 390 #progress, Dec 3 nightly) */
+  html[data-look=a] .la-hive .hv-day .hv-result{display:inline-block;min-height:24px;line-height:24px}
   html[data-look=a] .la-hive .hv-root li{grid-template-columns:12px minmax(0,1fr) auto;column-gap:10px}
   html[data-look=a] .la-hive .hv-since{grid-column:2 / -1}
   html[data-look=a] .la-hive .hv-stats{flex-direction:column;align-items:stretch}

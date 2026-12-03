@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Pages load quickly through a tunnel
+
+The dashboard answers every file a page asks for at once, so pages load quickly through a tunnel. Before, its server could hold only 5 waiting requests, and a page load asks for about 120 files together, so through Cloudflare some were dropped and the page took up to 20 seconds or stalled; 200 requests at once now all answer within 0.05 seconds. The page also no longer redraws every 1.5 seconds when nothing has changed, which kept phones and tablets busy.
+
 ## Board checks with no root command
 
 The pcb-flow module now fetches uv and a private Xvfb into your Hive when you run pcb-flow tools, so pcb-flow check passes on a machine with no X server and no root command typed. Before, a fresh account stopped at "needs uv", and the tools step could only suggest installing xvfb with sudo. The Xvfb comes from Debian 12 packages, each checked against a pinned checksum, and needs Ubuntu 22.04 or newer (glibc 2.35); an older system is told so. On a machine with no Java 25, pcb-flow tools now fetches a pinned Java 25; before, it fetched Java 21, which the router refuses, so check failed. A TeX install is still needed for the PDF design report.

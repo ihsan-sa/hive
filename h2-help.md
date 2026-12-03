@@ -76,7 +76,7 @@ hive wait [--to X] [--thread T] [--timeout 3600]: block until a new post for X o
 
 ## hive module
 
-hive module list [--json] | add NAME|GIT-URL | remove NAME... | caps: what is installed and what the marketplace offers; caps prints what this core can do with modules (store-links)
+hive module list [--json] | add NAME|GIT-URL | fetch NAME | remove NAME... | caps: what is installed and what the marketplace offers; fetch adds a module if it's missing and starts its tool download in the background (pcb-flow: 4 GB); caps prints what this core can do with modules (store-links)
 
 ## hive update
 
@@ -116,7 +116,7 @@ hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the
 
 ## hive approve
 
-hive approve ask --thread T [--major] --why "..." | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)
+hive approve ask --thread T [--major] --why "..." | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing). ask --setup KIND --test CMD --parked TEXT: a setup card for a step only the person can take, cleared once CMD passes Flags: `--setup`: a setup card instead, for a step only the person can take: signin:jlcpcb, link or reach:CHANNEL (config "setup-cards", off by default); `--test`: with --setup: a shell command that exits 0 once the step is done; status runs it and settles the card done; `--parked`: with --setup: what the job set aside until the step is done, in a plain sentence (the card post says it).
 
 ## hive sandbox
 

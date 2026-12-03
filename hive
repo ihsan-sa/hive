@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, shutil, socket, subprocess, sys, tempfile, time, urllib.request, uuid
+import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -840,7 +840,10 @@ def approval_settle(f, r):
             c = _signed.check(p, _nonces)
             if c.get("state") != "pinned": continue
             words = c.get("words", "")
-        if (m := YES_NO.fullmatch(words)): hit = (m.group(1).lower()[0] in "ya", p.get("id"))
+        if not (m := YES_NO.fullmatch(words)): continue
+        yes = m.group(1).lower()[0] in "ya"
+        if yes and r.get("setup"): continue   # a setup card is a step the person does: a yes settles nothing (nor undoes an earlier No), only its check passing does
+        hit = (yes, p.get("id"))
     if hit:
         r.update(state="approved" if hit[0] else "denied", answered=now(), by=hit[1])
         try: f.write_text(json.dumps(r))
@@ -855,9 +858,16 @@ def cmd_approve(a):
         f = d / f"{a.id}.json"
         try: r = json.loads(f.read_text()); r["state"]
         except (OSError, ValueError, KeyError): sys.exit(f"hive approve status: no request {a.id}")
-        print(approval_settle(f, r)["state"])
+        if r.get("setup") and r["state"] == "approved": r["state"] = "pending"   # a dash from before G4a may have "approved" one: still the check's to settle
+        r = approval_settle(f, r)
+        if r.get("setup") and r["state"] == "pending" and me == r.get("from"): r = setup_check(f, r)
+        print(r["state"])
+        if r.get("setup") and r["state"] == "denied":   # G4c: what a No means for the job, on stderr so scripts still read one word
+            print(f"The person won't take this step ({r.get('what')}): go on without it, and say in the thread what becomes of what you parked"
+                  + (f" ({r['parked']})" if r.get("parked") else "") + ".", file=sys.stderr)
         return
     if not me: sys.exit("hive approve ask: only an agent asks")
+    if a.setup or a.test: return setup_ask(a, me, d)
     if not a.why.strip() or not a.thread: sys.exit('hive approve ask --thread T [--major] --why "what you want to do, in a plain sentence"')
     aid = os.urandom(4).hex(); d.mkdir(parents=True, exist_ok=True)
     (d / f"{aid}.json").write_text(json.dumps({"id": aid, "from": me, "thread": a.thread, "why": a.why.strip(), "major": bool(a.major), "state": "pending", "at": now()}))
@@ -870,6 +880,79 @@ def cmd_approve(a):
         rec = json.loads((d / f"{aid}.json").read_text()); rec["post"] = pid; (d / f"{aid}.json").write_text(json.dumps(rec))
     print(aid)
     print(f"Request {aid} is waiting. Check with: hive approve status {aid} (pending|approved|denied). Only a signed answer settles it (the person's Yes or No under the post, a signed reply, or the dashboard's button); it also arrives as a post.", file=sys.stderr)
+
+# goal-to-board G4a: a setup card, for a step only the person can take (a sign-in, Link, a reach channel). It names the one place to do it, and
+# clears when the asking agent's own check passes: the person does the step and answers nothing. Their signed No denies it. A root command is not
+# one of these: it goes to @rootwarden (or `hive step ask`), which reviews it; a card here would hand the person agent-written shell to run as root.
+SETUP_KINDS = {"signin:jlcpcb": ("Sign in to JLCPCB", "Settings › Purchases › Sign in to JLCPCB", "#settings/buying"),
+               "link": ("Connect Stripe Link", "Settings › Purchases › Stripe Link", "#settings/buying")}
+SETUP_CHECK_S = int(os.environ.get("HIVE_SETUP_CHECK_S") or 120)   # one run of a card's check (the env is for tests)
+
+def setup_on():
+    """G4a's flag, off by default: config.json "setup-cards": "on" turns on `hive approve ask --setup`."""
+    try: return str(json.loads((CORE / "config.json").read_text()).get("setup-cards", "off")).lower() == "on"
+    except (OSError, ValueError, AttributeError): return False
+
+def setup_kind(kind):
+    """(what, the one place, the dashboard link) for a kind, or None. reach:CHANNEL is any reach connector's name."""
+    if kind in SETUP_KINDS: return SETUP_KINDS[kind]
+    m = re.fullmatch(r"reach:([a-z0-9][a-z0-9-]{0,39})", kind or "")
+    return (f"Set up {m.group(1)}", f"Settings › Connectors › {m.group(1)}", "#settings/connectors") if m else None
+
+def setup_ask(a, me, d):
+    if not setup_on(): sys.exit('hive approve ask --setup: setup cards are off here (config.json "setup-cards": "on" turns them on)')
+    k = setup_kind(a.setup or "")
+    if not k: sys.exit(f"hive approve ask --setup: KIND is one of {', '.join(SETUP_KINDS)} or reach:CHANNEL")
+    test = (a.test or "").strip()
+    parked = " ".join((a.parked or "").split())
+    if len(parked) > 300: sys.exit(f"hive approve ask --setup: --parked is {len(parked)} chars; say in one sentence (under 300) what waits on the step")
+    if not test or not a.why.strip() or not a.thread or not parked:
+        sys.exit('hive approve ask --setup KIND --test CMD --thread T --why "what the job needs it for" --parked "what waits on it": '
+                 'CMD exits 0 once the step is done; --parked says in a plain sentence what you set aside until then (G4c)')
+    what, place, link = k
+    aid = os.urandom(4).hex(); d.mkdir(parents=True, exist_ok=True); f = d / f"{aid}.json"
+    rec = {"id": aid, "from": me, "thread": a.thread, "why": a.why.strip(), "major": False, "state": "pending", "at": now(),
+           "setup": a.setup, "what": what, "place": place, "open": link, "test": test, "parked": parked}
+    f.write_text(json.dumps(rec))
+    # G4c: the post names the person, so it reaches their push (the dash's phone alert and Slack go by who a post names), kept under the
+    # ping cap; the whole why stays on the record and the card. It says what the job parked, so they know what waits on them.
+    clip = lambda t, n: t if len(t) <= n else t[:n - 1].rstrip() + "…"
+    text = (f"@person: a step only you can take.\nFor you: {what}, in {place}.\n\n"
+            f"Setup step {aid} from {me}: {clip(' '.join(a.why.split()), 150)}\n\nParked until then: {clip(parked, 140)}\n\n"
+            f"Nothing to answer here: the card clears by itself once the check passes (`{clip(' '.join(test.split()), 60)}`). "
+            "If you won't do this step, answer No under this post.")
+    text = text if len(text) <= PING_MAX else text[:PING_MAX - 1] + "…"   # the clips above keep it under the ping cap; this holds it for a long name
+    r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread], input=text, text=True, capture_output=True)
+    sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
+    if r.returncode: f.unlink(missing_ok=True); sys.exit(r.returncode)
+    pid = (r.stdout.split() or [""])[0]
+    if re.fullmatch(r"[0-9a-f]{12}", pid): rec["post"] = pid; f.write_text(json.dumps(rec))
+    print(aid)
+    print(f"Setup card {aid} is waiting. `hive approve status {aid}` runs your check and prints pending, done or denied (the person's signed No). "
+          "Go on with what doesn't need this step meanwhile.", file=sys.stderr)
+
+def setup_check(f, r):
+    """Run the card's check as the agent that asked (only it: anything else reading the record runs nothing), from home, with a time limit.
+    Exit 0 settles the card done. The last result is kept on the record, for the card to show."""
+    try:
+        p = subprocess.Popen(["bash", "-c", r["test"]], cwd=str(HOME), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             stdin=subprocess.DEVNULL, start_new_session=True)   # its own group, so a time limit stops all it started
+        try: out, _ = p.communicate(timeout=SETUP_CHECK_S); rc, out = p.returncode, (out or "")[-400:]
+        except subprocess.TimeoutExpired:
+            try: os.killpg(p.pid, signal.SIGKILL)
+            except OSError: pass
+            p.communicate(); rc, out = 124, f"the check ran past {SETUP_CHECK_S} s"
+    except OSError as x: rc, out = 127, str(x)
+    try: cur = json.loads(f.read_text())   # read again: the person may have said No while the check ran, and that answer stands
+    except (OSError, ValueError): cur = r
+    if cur.get("state") not in ("pending", "approved"): return cur
+    cur = approval_settle(f, {**cur, "state": "pending"})
+    if cur["state"] != "pending": return cur
+    cur["checked"] = {"at": now(), "rc": rc, "out": out}
+    if rc == 0: cur.update(state="done", answered=now(), by="check")
+    try: f.write_text(json.dumps(cur))
+    except OSError: pass
+    return cur
 
 def cmd_feedback_draft(a):
     """An agent drafts feedback about Hive; the dashboard opens the Send feedback window with it filled in, and the person presses Send (or closes it)."""
@@ -1189,6 +1272,55 @@ def module_stop_units(d):
     for n in units: (u / n).unlink(missing_ok=True); shutil.rmtree(u / f"{n}.d", ignore_errors=True)
     ctl("daemon-reload")
 
+FETCH = {"pcb-flow": ["bin/pcb-flow", "tools"]}  # a module's tool download when its module.json names none ("fetch": [cmd, args...]): pcb-flow's is 4 GB, KiCad 3.7 GB of it
+FETCH_S = int(os.environ.get("HIVE_FETCH_S") or 5400)  # one fetch's time limit: KiCad, freerouting, a JRE, uv and Xvfb on a slow line (the env is for tests)
+
+def fetch_on():
+    """goal-to-board G3d's flag, off by default: config.json "tool-fetch": "on" turns on `hive module fetch` and its line in the intake brief."""
+    try: return str(json.loads((CORE / "config.json").read_text()).get("tool-fetch", "off")).lower() == "on"
+    except (OSError, ValueError, AttributeError): return False
+
+def module_fetch(a, name, cat):
+    """Start a module's tool download in the background, outside the run that asks, so the tools are in place by the time the work needs them (the intake
+    starts pcb-flow's as soon as it knows the product needs a board: goal-to-board G3d). Adds the module first if it's missing. A run's own background
+    shell dies with the run (in the sandbox, with its PID namespace), so this is detached (setsid) and, in the sandbox, started by the broker in the
+    asking agent's box (HIVE_FETCH_BOX), where the tools land in the box's home that every boxed run shares. Under `heavy` when this machine has it.
+    ~/.hive/fetch/NAME.log starts with the start time; a lock the detached shell holds while the job runs says whether one is running, so a second ask doesn't start a second one."""
+    if not fetch_on(): sys.exit("hive module fetch is off on this Hive (config.json \"tool-fetch\"); run the module's own tool command instead")
+    if a.name != name: sys.exit("hive module fetch: a module's name from `hive module list`, not a git URL")
+    if os.environ.get("HIVE_BROKER"): forward({"verb": "fetch", "name": name})  # the box can't write ~/modules or outlive its run: the broker starts it
+    d = module_dir(name, cat.get(name, {}))
+    if not d.is_dir():
+        print(f"{name} isn't installed: adding it", flush=True)
+        cmd_module(argparse.Namespace(do="add", name=[name], json=False)); d = module_dir(name, cat.get(name, {}))
+    cmd = manifest(d).get("fetch") or FETCH.get(name)
+    if not (isinstance(cmd, list) and cmd and all(isinstance(x, str) and x for x in cmd)): sys.exit(f"{name} has no tools to fetch (its module.json has no \"fetch\")")
+    exe = d / cmd[0]
+    if not exe.resolve().is_relative_to(d.resolve()) or not os.access(exe, os.X_OK): sys.exit(f"{name}: {cmd[0]} isn't a program in the module")
+    st = STATE / "fetch"; st.mkdir(parents=True, exist_ok=True)
+    log = st / f"{name}.log"
+    lock = os.open(st / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            try: t = log.read_text(errors="replace").splitlines()
+            except OSError: t = []
+            print(f"{name}'s tools are already being fetched ({t[0] if t else 'no log yet'}); ~/.hive/fetch/{name}.log, last lines:", *t[-3:], sep="\n"); return
+        bx = os.environ.get("HIVE_FETCH_BOX") or ("fetch" if boxed() else None)  # a fetch asked outside a sandboxed Hive still fills the agents' tools
+        env = {k: v for k, v in os.environ.items() if k not in ("HIVE_FETCH_BOX", "HIVE_MODULE_CLONE_S")}
+        argv = ["timeout", "-k", "30", str(FETCH_S), str(exe), *cmd[1:]]  # inside the box: one outside it would stop bwrap but not the job in its own session
+        if bx: sb = box(); sb.prepare(bx); argv, env = sb.wrap(argv, env, bx)
+        hv = shutil.which("heavy") or (str(MODULES / "server" / "heavy") if os.access(MODULES / "server" / "heavy", os.X_OK) else None)
+        run = [*([hv] if hv else []), *argv]
+        when = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        log.write_text(f"started {when} {' '.join(cmd)}{' in the sandbox' if bx else ''}{' under heavy' if hv else ''}\n")
+        with open(log, "a") as out:  # the detached shell holds the lock until the command ends; the command doesn't get it, so a daemon it leaves can't
+            subprocess.run(["setsid", "-f", "bash", "-c", f'"$@" {lock}>&-; echo "ended rc $? $(date -Is)"', "bash", *run], stdin=subprocess.DEVNULL,
+                           stdout=out, stderr=out, env=env, cwd=str(HOME), pass_fds=(lock,), timeout=60, check=True)
+    finally: os.close(lock)
+    print(f"started fetching {name}'s tools in the background ({' '.join(cmd)}{', under heavy' if hv else ''}); it takes minutes. `hive module fetch {name}` "
+          f"again says whether it's still running; the log is ~/.hive/fetch/{name}.log")
+
 def cmd_module(a):
     """Modules are optional folders in ~/modules with a module.json: commands, skills, docs. The core never uses them."""
     if a.do == "caps": print("store-links"); return  # what this core's hive module can do, one word a line: demo-root asks before it links a Hive to the shared store
@@ -1202,14 +1334,15 @@ def cmd_module(a):
             elif not d.exists(): print(f"{n:<14} available  {module_blurb(c.get('about'))}" + (f" [needs {c['needs']}]" if c.get("needs") else ""))
         return
     if not a.name: sys.exit(f"hive module {a.do}: name which module")
-    if a.do == "add" and len(a.name) > 1: sys.exit("hive module add: one module at a time")
+    if a.do in ("add", "fetch") and len(a.name) > 1: sys.exit(f"hive module {a.do}: one module at a time")
     names = [re.sub(r"\.git$", "", n.rstrip("/").rsplit("/", 1)[-1]).removeprefix("hive-") for n in a.name]
     for n, given in zip(names, a.name):
         if not MODULE_NAME.fullmatch(n): sys.exit(f"hive module {a.do}: {given} isn't a module's name or a git URL")
     a.name, name = a.name[0], names[0]
-    if a.do == "add" and a.name == name and name not in cat:  # an old name from a note or an older page adds the module under its new one
+    if a.do in ("add", "fetch") and a.name == name and name not in cat:  # an old name from a note or an older page adds the module under its new one
         new = next((n for n, c in cat.items() if c.get("formerly") == name), None)
         if new: print(f"{name} is now called {new}: adding {new}", flush=True); a.name = name = new
+    if a.do == "fetch": return module_fetch(a, name, cat)
     if os.environ.get("HIVE_BROKER"):  # ~/modules is read-only in the sandbox: the broker adds it, from the catalog only
         if a.do == "remove": sys.exit("hive module remove: only the person removes modules, in the app (Settings, Modules)")
         forward({"verb": "module", "name": a.name})
@@ -2118,8 +2251,8 @@ p = sp.add_parser("who", help="who's running"); p.add_argument("--usage", action
 p = sp.add_parser("wait", help="hive wait [--to X] [--thread T] [--timeout 3600]: block until a new post for X or in T arrives. hive wait --until 'CMD' [--every 5] --timeout 590: wait in the foreground for CMD to succeed (exit 0), but return at once (exit 2) when a post for you or in your thread arrives, so it can reach you; use it instead of an until/while-sleep loop")
 p.add_argument("--to"); p.add_argument("--thread"); p.add_argument("--timeout", type=int, default=3600)
 p.add_argument("--until", help="shell condition to wait for"); p.add_argument("--every", type=float, default=5); p.set_defaults(f=cmd_wait)
-p = sp.add_parser("module", help="hive module list [--json] | add NAME|GIT-URL | remove NAME... | caps: what is installed and what the marketplace offers; caps prints what this core can do with modules (store-links)")
-p.add_argument("do", nargs="?", default="list", choices=["list", "add", "remove", "caps"]); p.add_argument("name", nargs="*"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_module)  # bare `hive module` lists (af3f2 2026-11-20)
+p = sp.add_parser("module", help="hive module list [--json] | add NAME|GIT-URL | fetch NAME | remove NAME... | caps: what is installed and what the marketplace offers; fetch adds a module if it's missing and starts its tool download in the background (pcb-flow: 4 GB); caps prints what this core can do with modules (store-links)")
+p.add_argument("do", nargs="?", default="list", choices=["list", "add", "fetch", "remove", "caps"]); p.add_argument("name", nargs="*"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_module)  # bare `hive module` lists (af3f2 2026-11-20)
 p = sp.add_parser("update", help="hive update [--check]: an installed Hive goes to the newest release, and back if that fails")
 p.add_argument("--check", action="store_true"); p.add_argument("--auto", action="store_true"); p.set_defaults(f=cmd_update)
 p = sp.add_parser("share", help="hive share CONVERSATION [-o FILE] [--show] [--remove ID,ID] [--no-files]: write one conversation as a single page you can post (the ask, the agents at work, the result). Private details are taken out; nothing is uploaded. --show prints the text to read first")
@@ -2139,8 +2272,11 @@ p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
 p = sp.add_parser("feedback-draft", help="hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the makers; the dashboard opens the Send feedback window prefilled and the person presses Send. Not for board posts")
 p.add_argument("text", nargs="?"); p.set_defaults(f=cmd_feedback_draft)
-p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing)")
-p.add_argument("do", choices=["ask", "status"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true"); p.set_defaults(f=cmd_approve)
+p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing). ask --setup KIND --test CMD --parked TEXT: a setup card for a step only the person can take, cleared once CMD passes")
+p.add_argument("do", choices=["ask", "status"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true")
+p.add_argument("--setup", help="a setup card instead, for a step only the person can take: signin:jlcpcb, link or reach:CHANNEL (config \"setup-cards\", off by default)")
+p.add_argument("--test", help="with --setup: a shell command that exits 0 once the step is done; status runs it and settles the card done")
+p.add_argument("--parked", help="with --setup: what the job set aside until the step is done, in a plain sentence (the card post says it)"); p.set_defaults(f=cmd_approve)
 p = sp.add_parser("sandbox", help="hive sandbox check [--json]: does the sandbox work on this machine, by trying it")
 p.add_argument("do", choices=["check"]); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_sandbox)
 p = sp.add_parser("step", help="hive step ask --why \"...\" --script PATH | status | list | approve ID | deny ID: run something once outside the sandbox")

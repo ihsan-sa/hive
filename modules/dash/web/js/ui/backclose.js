@@ -44,7 +44,12 @@ function check() {
 }
 
 export function backCloses() {
-  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(check); } })
+  // Only a mutation that can open or close something wakes the check: the 1.5 s redraw's churn forced a whole-page layout on most frames
+  // (measured under a big whiteboard).
+  const relevant = m => m.type === "childList"
+    ? [...m.addedNodes, ...m.removedNodes].some(n => n.nodeType === 1 && (n.matches?.(OPEN) || n.querySelector?.(OPEN)))
+    : m.attributeName !== "class" || !!m.target.matches?.("[aria-haspopup],dialog,.scrim,aside.qa,aside.panel,.ink-focus");
+  new MutationObserver(ms => { if (!queued && ms.some(relevant)) { queued = true; requestAnimationFrame(check); } })
     .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "open", "class"] });
   addEventListener("popstate", e => {
     if (taking && landed()) return;
