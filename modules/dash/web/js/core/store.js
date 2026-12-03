@@ -208,7 +208,7 @@ async function backfill(boardUpto, logUpto) {
 }
 
 // ---- polling: live + appended log and board every 1.5 s, usage every 3 s, only while the tab is visible ----
-let polling = false;
+let polling = false, lastSig = "", lastEmit = 0;
 // Which read failed and how, for the band ("Can't reach your Hive" alone left nobody able to tell a lapsed sign-in from a broken read).
 const named = (p, what) => p.catch(e => { e.what = what; throw e; });
 const failWords = e => e && e.what ? (e.unreached ? `The ${e.what} read got no answer.` : `The ${e.what} read failed: ${e.message || "no reason given"}.`) : (e && e.message) || null;
@@ -239,7 +239,13 @@ export async function poll() {
     S.history ||= !filling;
     if (older || olderLog) setTimeout(() => backfill(older ? b.start : 0, olderLog ? lg.start : 0), 50);
     if (changed) S.ver++;
-    S.fresh = now(); S.failed = false; S.failWhy = null; S.signedOut = false;
+    // A read with nothing new skips the redraw (k3946): every 1.5 s redrew the whole page, which froze a phone or tablet. The clock-only fields
+    // (now, a job's waited seconds) don't count, and a redraw still comes every 15 s so times on the page move.
+    const sig = JSON.stringify(l, (k, v) => (k === "now" || k === "waited" ? undefined : v)) + JSON.stringify(S.approvals), t = now();
+    const quiet = !changed && !older && !olderLog && !S.failed && !S.signedOut && sig === lastSig && t - lastEmit < 15e3; lastSig = sig;
+    S.fresh = t; S.failed = false; S.failWhy = null; S.signedOut = false;
+    if (quiet) return;
+    lastEmit = t;
     emit({ live: true, posts: b.items, log: lg.items });
   } catch (e) { S.failed = true; S.failWhy = failWords(e); S.signedOut = !!e.unreached && await signInLapsed(); if (S.signedOut) forgetKept(); else if (e.unreached || [502, 503, 504, 530].includes(e.status)) enterOffline(); emit({ failed: true }); }   // 502/530 too: the tunnel answers but the Hive behind it doesn't
   finally { polling = false; }

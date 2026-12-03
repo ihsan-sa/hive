@@ -156,18 +156,28 @@ function working(ctx) {
   if (Date.now() - M.helpAt > 60000) { M.helpAt = Date.now(); loadHelpers(false); }
   const L = runList(), helpers = liveHelpersBy();
   if (!L.rows.length) return [pauseRow(ctx), totals(ctx), more(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(liveLoose())];
-  const list = rs => h("ul", { class: "hv-agents" }, rs.map(r => agentLi(r.a, L, helpers, ctx, r.also)));
+  // On a phone each track shows its first FOLD agents (and every one waiting on the person, who come first) and a Show N more:
+  // 28 running agents at 144 px a row made the Working tab 5635 px tall at 390 (Dec 3 nightly, drive_sweep_390_live, over its 5000)
+  const phone = window.innerWidth < 760;
+  const list = (rs, key) => {
+    const cut = phone && !M.wide.has(key) ? Math.max(FOLD, rs.filter(r => L.waits.has(r.a.thread)).length) : rs.length, hid = rs.length - cut;
+    const fold = phone && rs.length > FOLD && (hid > 0 || M.wide.has(key))
+      ? h("button", { type: "button", class: "btn hv-btn hv-fold", "aria-expanded": String(hid <= 0), onclick: () => { M.wide.has(key) ? M.wide.delete(key) : M.wide.add(key); ctx.update(); } }, hid > 0 ? `Show ${hid} more` : "Show fewer")
+      : null;
+    return [h("ul", { class: "hv-agents" }, (hid > 0 ? rs.slice(0, cut) : rs).map(r => agentLi(r.a, L, helpers, ctx, r.also))), fold];
+  };
   return [pauseRow(ctx), totals(ctx), more(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
     h("section", { class: "hv-proj", "data-key": "p:" + (g.focus || "") },
       h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent"))),
       g.tracks.map(t => t.track
-        ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows))
-        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows)))))), alsoRunning(liveLoose())];
+        ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows, (g.focus || "") + "|" + t.track.key))
+        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(liveLoose())];
 }
 
 // ---- The totals over the list, and Show more under it (the person, 11300902d88f): every agent's numbers and who started whom ----
 // One record per agent comes from the Agents page (agentRows): cost and tokens from the transcripts, at API list prices.
-const M = { open: false, sort: "new", span: "day", n: 25, costAt: 0, helpAt: 0 };
+const M = { open: false, sort: "new", span: "day", n: 25, costAt: 0, helpAt: 0, wide: new Set() };
+const FOLD = 5;   // agents a track shows on a phone before its Show N more (working)
 const dayStart = t => new Date(t).setHours(0, 0, 0, 0);
 const toggle = (label, on, flip, cls) => h("button", { type: "button", class: "btn hv-btn " + cls, "aria-expanded": String(on), onclick: flip }, label);
 const pick = (key, v, label, ctx) => h("button", { type: "button", "aria-pressed": String(M[key] === v), onclick: () => { M[key] = v; M.n = 25; ctx.update(); } }, label);

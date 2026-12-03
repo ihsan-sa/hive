@@ -118,6 +118,13 @@ def callable_names(p, c):
     known = known_agents(c)
     return [n for n in found if n in to or n in c["external"] or n in known], [n for n in found if n not in to and n not in c["external"] and n not in known and n not in NOT_CALLS | SERVICE_WORDS]
 
+def opens_unnamed(p, called, unknown):
+    """The person's post that opens its own thread and names nobody starts a fresh agent, as the web app's New work does by writing `@new`.
+    A brief that came another way (a Hive's CLI, a word posted by root) otherwise sat unanswered: kiln's first brief, 2026-12-02 (friction D42).
+    On Hive every such post came from the app, which already names `@new` (0 of the board's person-opened threads named nobody, 2026-12-03)."""
+    if called or unknown or p.get("relay_of") or str(p.get("from", "")).lower() != "person": return False
+    return str(p.get("thread") or p.get("id") or "") == str(p.get("id") or "")
+
 def unknown_note(unknown, known):
     """One short line for a post whose @words reached nobody: each name, with the nearest real ones (a name that starts the same way first). Written without an at-sign, so it starts nothing."""
     import difflib
@@ -2528,7 +2535,7 @@ def person_choice_note(posts):
             "they can undo, or take their words as given and go on, then show it and say in one line what you'd change on their word. "
             "Ask back only for what only they have (their own facts, money, an account).")
 
-def side_note(posts, tail=262144):
+def side_note(posts, tail=262144, setup=None):
     """The brief of a signed side question among the waking posts (inbox.side_brief: the signed text can't carry it). The starter's own
     copies of the waking posts hold only a few fields, so the records are read back from the board's tail."""
     ids = {p.get("id") for p in posts if str(p.get("from", "")).lower() == "person"}
@@ -2539,12 +2546,12 @@ def side_note(posts, tail=262144):
     except OSError: return ""
     out = ""
     for l in lines:
-        if '"side_of"' not in l and '"highlight"' not in l: continue
+        if '"side_of"' not in l and '"highlight"' not in l and '"reply_to"' not in l: continue
         try: r = json.loads(l)
         except ValueError: continue
         if isinstance(r, dict) and r.get("id") in ids:
             import inbox
-            out += inbox.side_brief(r)
+            out += (inbox.side_brief(r) if setup is not True else "") + (inbox.setup_brief(r) if setup is not False else "")   # G4c: a No under a setup card
     return out
 
 def first_line_note(posts):
@@ -2932,7 +2939,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                   "Do what that post asks first, in its thread, before your own rung or wait: answer its question, or do its work, "
                   "or say plainly why you can't. Check before you say something is done."
                   + reply_back_note(name, posts) + first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
-                  + near_note(name, first.get("thread", first["id"]), slept.get("ended")))
+                  + near_note(name, first.get("thread", first["id"]), slept.get("ended")) + side_note(posts, setup=True))
     elif resume and woken and any(p.get("supersede") for p in woken["posts"]):
         sup = [p for p in woken["posts"] if p.get("supersede")]; other = [p for p in woken["posts"] if not p.get("supersede")]
         new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}" for p in sup)
@@ -3937,6 +3944,7 @@ def main():
                     try: w = cont.person_waiter(p); w = None if w and runs_now(w) else w
                     except Exception as e: w = None; log(event="person_waiter_error", post=p.get("id"), err=f"{type(e).__name__}: {e}"[:200])
                     if w: called = [w]; log(event="person_waiter", name=w, post=p.get("id"), thread=p.get("thread"))
+                if opens_unnamed(p, called, unknown): called = ["new"]; log(event="person_opens_unnamed", post=p.get("id"))  # friction D42
                 note_seen(p)
                 if p.get("from") == "person" and not p.get("relay_of"): st["person_at"] = max(st.get("person_at", 0), epoch(p.get("at", "")) or 0)   # floor_ask_away_h: away = 3 h+ since this, as in rsi-lab roots.py
                 guarded("note_post", p, is_stop(p))

@@ -4310,7 +4310,7 @@ def approvals_list():
 APPROVAL_YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
 def approvals_settle(recs):
     """The same rule as hive's approval_settle: a pending request whose ask post (rec "post") has the person's signed Yes or No under it
-    is settled by the newest such answer. Signed: root's word shell logged that exact post, or a key root pinned signed the words."""
+    is settled by the newest such answer (a setup card only by a No). Signed: root's word shell logged that exact post, or a key root pinned signed the words."""
     want = {a["post"]: a for a in recs if a.get("state") == "pending" and isinstance(a.get("post"), str)}
     if not want: return
     try:
@@ -4329,6 +4329,7 @@ def approvals_settle(recs):
     for a in recs:
         if a.get("id") not in hits: continue
         yes, by = hits[a["id"]]
+        if yes and a.get("setup"): continue  # a setup card (hive approve ask --setup) is a step to do, not to approve: its check settles it done
         f = APPROVALS / (a["id"] + ".json")
         with KILL_LOCK:
             try: cur = json.loads(f.read_text())
@@ -9556,7 +9557,9 @@ def serve(port):
     threading.Thread(target=mcp_oauth_loop, daemon=True).start()  # E129: signed-in connectors get a fresh token before theirs ends
     threading.Thread(target=SETUP.get, daemon=True).start()  # so the first page after a restart doesn't pay for it
     threading.Thread(target=kb_mend_start, daemon=True).start()  # a wipe this dash was stopped in the middle of: its record and its line on the board
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)  # loopback only: never opens the machine
+    class TcpSrv(ThreadingHTTPServer):
+        request_queue_size = 256  # the default is 5: a page load's burst of ~120 module reads through a tunnel to this port overflowed it, and cloudflared got EOF for them (H4, 2026-12-03, k3946)
+    srv = TcpSrv(("127.0.0.1", port), H)  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")
     # Only on this install's own port. A test copy on another port shares the home and so the config: it would take the tunnel's socket and leave it dead when it stopped (2026-11-03).

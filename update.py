@@ -601,6 +601,7 @@ def update_core(a, st, asked, off):
             f"The old state, its commits and any uncommitted edits, is kept in the git branch `{kept}` in ~/core: `git -C ~/core diff {tag} {kept}` shows it, and `git -C ~/core log {tag}..{kept}` its commits.\n\n"
             "Work out what was set aside and whether any of it still matters on top of the release (the release may already do the same thing). "
             "If something does: in bare mode, apply it again as a commit in ~/core whose subject starts `local fix:`; in the sandbox ~/core is read-only, so write the diff to a file and draft it with `hive-report contribute`. "
+            "A fix you apply again changes only ~/core: the running app (~/modules/dash and the other bundled modules) still serves the plain release until you re-run `~/core/install.sh` and restart hive-dash, so do that after the last commit and check the app serves it. "
             "Then say here, in a line or two the person can follow, what was set aside and whether anything was lost. Don't delete the branch.", to="new")
     if bad := selfcheck():
         say(f"Updated to {tag}, but the check after it found something off. An agent is fixing it: " + "; ".join(bad)[:400], person=True)

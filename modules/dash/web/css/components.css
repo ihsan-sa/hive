@@ -185,9 +185,10 @@ a.top-route[data-mode=limited]:hover{background:color-mix(in oklab,var(--warn) 3
 .st[data-tone=bad]{border-radius:0;width:10px;height:9px;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .st[data-tone=info]{border-radius:1px;width:8px;height:8px;transform:rotate(45deg)}
 .st[data-tone=ended]{border-radius:1px;height:2px;width:9px}
-.st[data-live]{animation:breathe 2.4s ease-in-out infinite}
-@keyframes breathe{50%{box-shadow:0 0 0 5px color-mix(in oklab,var(--good) 8%,transparent)}}
-@media (prefers-reduced-motion:reduce){.st[data-live]{animation:none}}
+.st[data-live]{position:relative}
+.st[data-live]::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 3px color-mix(in oklab,var(--good) 8%,transparent);opacity:0;animation:breathe 2.4s ease-in-out infinite;pointer-events:none}   /* a ring moved by transform/opacity: a box-shadow animation repainted the page every frame */
+@keyframes breathe{50%{transform:scale(1.5);opacity:1}}
+@media (prefers-reduced-motion:reduce){.st[data-live]::after{animation:none}}
 .wm{position:relative;display:inline-block;flex:none;width:10px;height:11px;background:var(--warden);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
 .wm::after{content:"";position:absolute;inset:1.6px;background:color-mix(in oklab,var(--warden) 16%,var(--surface));clip-path:inherit}
 .wb{display:inline-flex;align-items:center;gap:5px;margin-left:var(--s2);padding:1px 8px;border-radius:999px;font-size:var(--fs-meta);font-weight:var(--w-med);letter-spacing:0;color:var(--warden);background:color-mix(in oklab,var(--warden) 12%,transparent);vertical-align:middle}

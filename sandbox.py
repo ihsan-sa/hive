@@ -367,7 +367,7 @@ def check():
 def call(req, blobs=()):
     """From inside: one request to the broker. A JSON line, then the blobs' bytes; a JSON line back."""
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout(320 if req.get("verb") == "module" else 120)  # a module's clone takes the broker up to 300 s
+    s.settimeout({"module": 320, "fetch": 420}.get(req.get("verb"), 120))  # a module's clone takes the broker up to 300 s; a fetch may add one first (400 s)
     try: s.connect(os.environ["HIVE_BROKER"])
     except OSError as x: sys.exit(f"can't reach the broker outside the sandbox: {x}")
     with s, s.makefile("rb") as r:

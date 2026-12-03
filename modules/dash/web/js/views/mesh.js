@@ -231,8 +231,9 @@ function viewBox(L) {
 // A graph is not shrunk below READ_K to fit the panel, at any width (R-1110d-a: whole, the 26-agent Lineage drew at 0.26, 3 px labels; at 1440 it
 // opened as rows of unnamed grey squares): it opens at the top left with its names readable and is panned, or zoomed out by hand to tiles.
 // Only Fit, pressed by hand, and a display tile (M.tile), too small to pan, fit it whole.
-const READ_K = 0.5;   // was 0.85: a big Lineage opened at 0.85 and ran off the panel; the person (1202140995d1) wants it fitted
-const fitK = (L, b) => { const k = Math.max(0.1, Math.min(L.tile ? 1.4 : 1.25, (scroller.clientWidth - 64) / (b.x1 - b.x0), (scroller.clientHeight - 64) / (b.y1 - b.y0))); return !L.tile && !M.tile && !GS.fitAll ? Math.max(k, READ_K) : k; };   // Fit, by hand, fits it whole
+const READ_K = 0.6;   // was 0.85: a big Lineage opened at 0.85 and ran off the panel; the person (1202140995d1) wants it fitted. Not 0.5: two agents of one thread sit 40 px apart, and under 0.6 they are closer than the 24 px tap-target floor (Dec 3 product checks, drive_app_target)
+const READ_K_PHONE = 0.85;   // a phone pans its one column: fitted to 0.5 its names were 6.5 px and its agent rows 9 px tall (Dec 3 nightly), so it keeps the old floor
+const fitK = (L, b) => { const k = Math.max(0.1, Math.min(L.tile ? 1.4 : 1.25, (scroller.clientWidth - 64) / (b.x1 - b.x0), (scroller.clientHeight - 64) / (b.y1 - b.y0))); return !L.tile && !M.tile && !GS.fitAll ? Math.max(k, scroller.clientWidth < 760 ? READ_K_PHONE : READ_K) : k; };   // Fit, by hand, fits it whole
 function fitView(L) {
   const B = viewBox(L), { x0, y0, x1, y1 } = B;
   if (x0 > x1) { GS.view = { k: 1, x: 0, y: 0, user: false }; return; }

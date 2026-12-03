@@ -338,6 +338,19 @@ def module(name, req):
         except subprocess.TimeoutExpired: return {"err": f"adding {mod} took too long; it wasn't added"}
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+def fetch(name, req):
+    """Start a module's tool download for a sandboxed agent (`hive module fetch`, goal-to-board G3d): `hive module fetch` outside, which adds the module if it's
+    missing (by catalog name only, as module() does) and starts the download detached in this agent's own sandbox (HIVE_FETCH_BOX): it outlives the run, and
+    the tools land in the box's home, where every boxed run finds them. Only the intake's flag (config.json "tool-fetch") lets it run."""
+    mod = str(req.get("name", ""))
+    if name == "person": return {"err": "the door can't fetch module tools: the person adds modules in the app (Settings, Modules)"}
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", mod): return {"err": "agents fetch a module's tools by its name from `hive module list`"}
+    with module_lock:  # a second ask while the first is adding the module waits, then finds the fetch running
+        try: r = subprocess.run([sys.executable, "-I", str(CORE / "hive"), "module", "fetch", mod], capture_output=True, text=True, timeout=400, cwd=str(HOME),
+                                env={**os.environ, "HIVE_MODULE_CLONE_S": "300", "HIVE_FETCH_BOX": name})
+        except subprocess.TimeoutExpired: return {"err": f"starting {mod}'s tool download took too long"}
+    return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
 def serve_ctl(c, name):
     with c, c.makefile("rb") as r:
         try:
@@ -349,7 +362,7 @@ def serve_ctl(c, name):
             blobs = [r.read(n) for n in sizes]
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else {"err": f"no verb {verb}"})
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else {"err": f"no verb {verb}"})
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
         try: c.sendall((json.dumps(out) + "\n").encode())

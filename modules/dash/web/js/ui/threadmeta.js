@@ -141,20 +141,35 @@ function approvalCard(th, update, reply) {
     catch (e) { APPROVE_ERR.set(th, `Couldn't send that: ${e.message}. Nothing changed.`); }
     emit({ live: true }); update();
   };
-  const said = a => ({ box: "Hold Yes in the message box to approve, or press No there.", yes: "Your signed Yes was sent. The request closes once it's read.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)];
+  const said = a => a.setup ? ({ box: "Press No in the message box under the request to turn this step down.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)] : ({ box: "Hold Yes in the message box to approve, or press No there.", yes: "Your signed Yes was sent. The request closes once it's read.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)];
   return h("section", { class: "tm-card", "data-key": "approve:" + th, "data-tone": "warn", "aria-label": "Approval needed" },
-    h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, open.length + !!page > 1 ? `${open.length + !!page} approvals needed` : "Your approval is needed")),
+    h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, open.length + !!page > 1 ? `${open.length + !!page} ${open.every(a => a.setup) && !page ? "steps" : "approvals"} needed`
+      : open.length && open[0].setup ? "A step only you can take" : "Your approval is needed")),
     APPROVE_ERR.has(th) ? empty(APPROVE_ERR.get(th), { kind: "error" }) : null,
     h("ul", { class: "tm-items" }, null,
       open.map(a => {
       const p = askOf(a), note = said(a);
       return h("li", { "data-key": a.id },
         h("span", { class: "tm-who" }, a.from), h("span", { class: "tm-say" }, (a.major ? "Major change: " : "") + a.why, note ? h("span", { class: "meta tm-note", role: "status" }, " " + note) : null),
-        h("span", { class: "tm-act" }, /^(yes|no)$/.test(APPROVE_SENT.get(a.id) || "") ? null : p && can("post")
+        a.setup ? setupAct(a, p, answer) : h("span", { class: "tm-act" }, /^(yes|no)$/.test(APPROVE_SENT.get(a.id) || "") ? null : p && can("post")
           ? [button("Approve", () => answer(a, true), { size: "s", title: inBox ? "Opens the message box under this request: hold its Yes to approve" : "Sends a signed Yes as your reply to this request" }),
              button("Deny", () => answer(a, false), { kind: "quiet", size: "s", title: inBox ? "Opens the message box under this request: press No there" : "Sends a signed No as your reply to this request" })]
           : h("span", { class: "meta" }, "Answer with a reply to the request in this conversation")));
     })));
+}
+
+/** A setup card's actions (`hive approve ask --setup`, goal-to-board G4b): the step is the person's to do, not to approve, so the card has one button,
+ * to the one place it's done (rec "open": #settings/buying for a JLCPCB sign-in or Link, #settings/connectors for a reach channel), and a quiet No
+ * for a step they won't take. No Approve: a Yes settles nothing; the asking agent's check settles it done, and then it leaves this card and
+ * Approvals here. Exported for the Approvals here panel. */
+export function setupAct(a, p, answer) {
+  const sent = APPROVE_SENT.get(a.id), where = String(a.place || "Settings").replace(/^Settings › /, "");
+  const go = /^#settings\/[a-z0-9/-]+$/.test(a.open || "")
+    ? h("a", { class: "btn tm-setup-go", "data-size": "s", href: a.open, title: `Opens ${a.place || "Settings"}. Do the step there: this card clears once ${a.from}'s check sees it done.` }, "Open " + where)
+    : h("span", { class: "meta" }, `Do it in ${a.place || "the place the request names"}.`);
+  const chk = a.checked && a.checked.rc ? h("span", { class: "meta tm-note" }, " Not done yet, as of the last check.") : null;
+  return h("span", { class: "tm-act" }, go, chk, sent === "no" || !p || !can("post") || !answer ? null
+    : button("Won't do it", () => answer(a, false), { kind: "quiet", size: "s", title: "Sends a signed No under this request: the agent goes on without this step" }));
 }
 
 // ---- the conversation's header (R7 step 4): the focus it is filed under, and the title menu's ways out ----

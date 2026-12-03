@@ -257,7 +257,8 @@ def parse_wait(s):
 def check(cmd, run=subprocess.run):
     """True when the --if shell check exits 0. A check that hangs or can't start counts as not met."""
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
-    try: return run(["bash", "-c", cmd], cwd=str(HOME), env=env, capture_output=True, timeout=CHECK_TIMEOUT_S, stdin=subprocess.DEVNULL).returncode == 0
+    env["HIVE_IF"] = cmd   # the text rides in env, not argv: with `bash -c CMD` a `! pgrep -f X` check matched its own shell and never passed (a8f00, 12-02)
+    try: return run(["bash", "-c", 'eval "$HIVE_IF"'], cwd=str(HOME), env=env, capture_output=True, timeout=CHECK_TIMEOUT_S, stdin=subprocess.DEVNULL).returncode == 0
     except (subprocess.TimeoutExpired, OSError): return False
 
 

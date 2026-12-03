@@ -46,7 +46,7 @@ import { brought } from "../ui/brought.js";
 import { firstJobs, closeLine } from "../ui/firstjobs.js";
 import { hiveStopped, TOPX } from "../ui/shell.js";
 import { openApproval, forCard, cardWhy, pollCard } from "../ui/rootword.js";
-import { pendingCards, openApprovals } from "../ui/approvals.js";   // Approvals here (120114136f34)
+import { pendingCount, openApprovals } from "../ui/approvals.js";   // Approvals here (120114136f34)
 import { runMeta } from "../ui/runmeta.js";
 import { currentPlan, planAt } from "../rich/plan_parse.js";
 import { stageWords } from "../rich/plan.js";
@@ -1709,7 +1709,7 @@ function titleMenu(c, n, d, off, ctx) {
   const lead = part(...own,
     focusRow,
     full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); },
-      approvals: can("post") ? { n: pendingCards(th).length, open: () => openApprovals(th) } : null }) : null);
+      approvals: can("post") ? { n: pendingCount(th), open: () => openApprovals(th) } : null }) : null);
   // Pause / Resume (ad748): through the work tiers, which the starter obeys; the dialog says what it does.
   const pz = full && can("tier") ? pauseOf("thread", th, focusOf(th)) : null;
   const pause = pz ? act(pz.held ? "Resume" : "Pause…", pz.held ? "play" : "pause", () => askPause("thread", th, focusOf(th), ctx.update), pz.held ? "Let agents start on it again" : "Nothing new starts on it until you resume it; an agent at work is asked to save and stop") : null;
