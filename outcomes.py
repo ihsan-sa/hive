@@ -361,10 +361,24 @@ def worked_after(session, t0, t1):
 PAUSE_SAVE_S = 150   # the pause note reaches a run at its next tool call, then gives it 90 s (inbox.PAUSE_GRACE_S) to save and stop
 HIVE_PAUSED = "Paused all work"   # the starter's reply when a person post pauses every agent (continuation.hive_pause)
 
-def person_pauses(posts):
+PAUSE_RUNS = HOME / ".hive" / "pause-runs.jsonl"   # each run a tier pause reached (inbox.PAUSE_LOG, starter.stop_paused_steps), with who paused
+
+def tier_pauses(path=None):
+    """The tier pauses the person set (app or `hive tier pause`), as pauses naming the run each one reached: they leave no board post, so
+    PAUSE_ASK never sees them. 12-03 00:04Z the person paused tiers 1, 2, 7, 8, 9 and 11; 12 runs were told, parked, and were graded partial
+    (delivered_pct 87 to 76). An agent's tier pause doesn't count, as an agent's pause post doesn't."""
+    out = []
+    for r in jsonl(path or PAUSE_RUNS):
+        if r.get("by") != "person" or not r.get("name") or not isinstance(r.get("at"), (int, float)): continue
+        at = dt.datetime.fromtimestamp(r["at"], dt.timezone.utc).isoformat(timespec="seconds")
+        out.append({"id": f"tier-{r['name']}-{int(r['at'])}", "from": "person", "thread": r.get("thread"), "at": at, "text": f"@{r['name']} (tier {r.get('tier')} paused)", "tier": True})
+    return out
+
+def person_pauses(posts, runs_path=None):
     """The person's posts asking to pause or stop: only the person's word parks a run, not an agent's. A person post the starter answered
     with "Paused all work" in its thread within a minute paused every run, whatever thread it ran in, and is marked `all` (113014510b3a
-    paused the hive 11-30 19:51Z; 17 runs parked in their own threads and were graded partial)."""
+    paused the hive 11-30 19:51Z; 17 runs parked in their own threads and were graded partial). The person's tier pauses come from
+    tier_pauses (`runs_path`, default ~/.hive/pause-runs.jsonl)."""
     alls = {(p.get("thread"), str(p.get("at", ""))[:16]) for p in posts
             if p.get("from") == "starter" and str(p.get("text", "")).startswith(HIVE_PAUSED)}
     def hive(p):
@@ -377,7 +391,7 @@ def person_pauses(posts):
         if str(p.get("from", "")).lower() != "person": continue
         if hive(p): out.append({**p, "all": True})
         elif PAUSE_ASK.search(str(p.get("text", ""))): out.append(p)
-    return out
+    return out + tier_pauses(runs_path)
 
 def person_paused(run, mine, pauses):
     """The person told the run to pause or stop while it worked, and it stopped (ae868 for rsi-lab, 11212112c6ed; hive-meta's 11-21 table:

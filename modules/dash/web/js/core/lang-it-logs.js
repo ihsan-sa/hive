@@ -11,7 +11,7 @@ const W = {
   "Last week": "Ultima settimana",
   "Package": "Impacchetta",
   "Package the logs as a zip": "Impacchetta i log in uno zip",
-  "Packing the logs… A day takes a few minutes.": "Impacchettamento dei log… Un giorno richiede qualche minuto.",
+  "Checking how much there is to pack…": "Controllo di quanto c'è da impacchettare…",
   "Packing the logs": "Impacchettamento dei log",
   "What the pack holds": "Cosa contiene il pacchetto",
   "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "questo accesso non può più seguirla (l'accesso completo è terminato dopo un po' di inattività); accedi di nuovo e impacchetta di nuovo i log",
@@ -21,7 +21,10 @@ const W = {
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "l'ultimo controllo ha ancora trovato qualcosa che sembra un segreto, quindi non viene offerto nessuno zip; chiedi a un agente di controllare l'impacchettamento di hivelog",
   "the pack didn't make its zip": "l'impacchettamento non ha creato il suo zip",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
+const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
+const big = (a, c, n, l) => `quel periodo contiene qui circa ${a} GB di trascrizioni, più di quanto questo Hive possa impacchettare in una volta (${c} GB al massimo); ` + (n ? `scegli un periodo di ${n} ${n === "1" ? "ora" : "ore"} o meno` : (l ? `anche solo l'ultima ora contiene ${l} GB; ` : "") + `chiedi a un agente di impacchettare con hivelog solo i thread che ti servono`);
+const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [

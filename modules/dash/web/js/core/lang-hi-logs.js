@@ -11,7 +11,7 @@ const W = {
   "Last week": "पिछला सप्ताह",
   "Package": "पैक करें",
   "Package the logs as a zip": "लॉग को zip में पैक करें",
-  "Packing the logs… A day takes a few minutes.": "लॉग पैक हो रहे हैं… एक दिन में कुछ मिनट लगते हैं।",
+  "Checking how much there is to pack…": "देख रहे हैं कि कितना पैक करना है…",
   "Packing the logs": "लॉग पैक हो रहे हैं",
   "What the pack holds": "पैक में क्या है",
   "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "यह साइन-इन अब इसे नहीं देख सकता (कुछ देर कोई गतिविधि न होने से पूरी पहुँच खत्म हो गई); फिर से साइन इन करें और लॉग दोबारा पैक करें",
@@ -21,7 +21,10 @@ const W = {
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "आखिरी जाँच में अब भी कुछ ऐसा मिला जो गुप्त जानकारी जैसा दिखता है, इसलिए कोई zip नहीं दिया गया; किसी एजेंट से hivelog की पैकिंग देखने को कहें",
   "the pack didn't make its zip": "पैकिंग से zip नहीं बना",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
+const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
+const big = (a, c, n, l) => `इस अवधि में यहाँ लगभग ${a} GB बातचीत है, जितनी यह Hive एक बार में पैक कर सकता है उससे ज़्यादा (अधिकतम ${c} GB); ` + (n ? `${n} घंटे या उससे कम की अवधि चुनें` : (l ? `पिछले एक घंटे में भी ${l} GB है; ` : "") + `किसी एजेंट से कहें कि hivelog से सिर्फ़ वे थ्रेड पैक करे जिनकी आपको ज़रूरत है`);
+const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [

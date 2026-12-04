@@ -11,7 +11,7 @@ const W = {
   "Last week": "過去1週間",
   "Package": "まとめる",
   "Package the logs as a zip": "ログをzipにまとめる",
-  "Packing the logs… A day takes a few minutes.": "ログをまとめています… 1日分で数分かかります。",
+  "Checking how much there is to pack…": "まとめる量を確かめています…",
   "Packing the logs": "ログをまとめています",
   "What the pack holds": "まとめた内容",
   "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "このサインインではもう追えません（しばらく操作がなかったためフルアクセスが終了しました）。もう一度サインインして、ログをまとめ直してください",
@@ -21,7 +21,10 @@ const W = {
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "最後の確認で秘密情報のようなものがまだ見つかったため、zipは渡しません。hivelogのまとめ処理を調べるようエージェントに頼んでください",
   "the pack didn't make its zip": "まとめ処理がzipを作りませんでした",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
+const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
+const big = (a, c, n, l) => `この期間の会話記録はここで約${a} GBあり、このHiveが一度にまとめられる量（最大${c} GB）を超えています。` + (n ? `${n}時間以内の期間を選んでください` : (l ? `過去1時間でも${l} GBあります。` : "") + `必要なスレッドだけをhivelogでまとめるようエージェントに頼んでください`);
+const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [

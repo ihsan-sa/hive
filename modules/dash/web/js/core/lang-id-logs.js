@@ -11,7 +11,7 @@ const W = {
   "Last week": "Satu minggu terakhir",
   "Package": "Kemas",
   "Package the logs as a zip": "Kemas log sebagai zip",
-  "Packing the logs… A day takes a few minutes.": "Mengemas log… Satu hari butuh beberapa menit.",
+  "Checking how much there is to pack…": "Memeriksa seberapa banyak yang perlu dikemas…",
   "Packing the logs": "Mengemas log",
   "What the pack holds": "Isi paket",
   "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "sesi masuk ini tidak bisa lagi mengikutinya (akses penuh berakhir setelah lama tidak aktif); masuk lagi dan kemas log sekali lagi",
@@ -21,7 +21,10 @@ const W = {
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "pemeriksaan terakhirnya masih menemukan sesuatu yang tampak seperti rahasia, jadi tidak ada zip yang ditawarkan; minta agen memeriksa pengemasan hivelog",
   "the pack didn't make its zip": "pengemasan tidak menghasilkan zip-nya",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
+const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
+const big = (a, c, n, l) => `rentang itu berisi sekitar ${a} GB transkrip di sini, lebih dari yang bisa dikemas Hive ini sekaligus (paling banyak ${c} GB); ` + (n ? `pilih rentang ${n} jam atau kurang` : (l ? `satu jam terakhir saja berisi ${l} GB; ` : "") + `minta agen mengemas dengan hivelog hanya utas yang Anda perlukan`);
+const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [

@@ -19,7 +19,7 @@ TESTED=no
 
 die() { echo "hive: $*" >&2; exit 1; }
 
-# An install that stops before Linux starts in the VM can be told to the Hive's makers, only with a yes: asked on the terminal, or HIVE_REPORT=1 where there's none (HIVE_REPORT=0 never asks). If it stops on Windows or a Mac before Linux starts, only the step and the error go, with no log.
+# An install that stops before Linux starts in the VM, or after it when the Hive gives no address, can be told to the Hive's makers, only with a yes: asked on the terminal, or HIVE_REPORT=1 where there's none (HIVE_REPORT=0 never asks). If it stops on Windows or a Mac before Linux starts, only the step and the error go, with no log.
 # It holds only the stage that stopped, a fixed label for it, the exit code, the version and the OS family and chip, and no log, names, folders or printed text: this script keeps no log and has no scrub, so it sends nothing it didn't write itself.
 # A stop inside the VM's own install is asked about by that install when it has a terminal, which the VM has not; then this asks, and sends the same fixed words. Wrong OS, an unknown option, sudo and the test-build gate are refusals, not failures: they offer nothing.
 REPORT_URL="${HIVE_SHARE_URL:-https://hive-reports.ihsan.cc/v1/report}"
@@ -369,6 +369,9 @@ main() {
   make_app
 
   # The web app can still be starting right after the install (the rig hit "no address" here), so ask again for a minute.
+  # A stop from here on is past the install, so it has a label of its own. It goes only from a terminal run with a yes: an install
+  # the app runs has HIVE_REPORT=0, and the app's own /app-install/<how> ping (hive-app main.js installEnded) covers that case.
+  stage web-address "the Hive installed but gave no address"
   address=""; n=0
   while [ -z "$address" ] && [ "$n" -lt 20 ]; do
     out=$("$D/bin/$CMD" web 2>&1 | tr -d '\r' || true)
@@ -384,6 +387,7 @@ main() {
   done
   [ -n "$address" ] || echo "hive web said: $out" >&2
   [ -n "$address" ] || die "the Hive installed, but it gave no address. Try, in a new Terminal window: $CMD web"
+  STOP=""
   echo
   echo "The Hive is running in its own Linux VM, which can't see your files."
   echo "It starts when you log in. It pauses while this Mac sleeps, and carries on when it wakes."

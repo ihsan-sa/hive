@@ -74,6 +74,21 @@ def tidy_lines(text, n=6):
     miss = [l.strip() for l in ls[1:] if l.startswith("  ")]
     return [f"tidy: {ls[0].strip()} (fix each miss's cause or add a rung)"] + [f"  {m}" for m in miss[-n:]]
 
+PROGRESS_FRESH_H = 6.5  # hive-progress.timer posts the same table every 6 h
+
+def progress_text(posts, now):
+    """`hive progress` text: the timer's latest post in thread progress when under PROGRESS_FRESH_H old, else a live run.
+    The live run took 60-100 s at load 40-50 on 12-03..04 (steer index ~45 s, cost read ~19 s), past the 90 s timeout,
+    so three keeper rounds in a row printed no progress line and were graded partial for it (a0a5b, meta-moving)."""
+    best = max((p for p in posts if p.get("thread") == "progress" and p.get("from") == "progress"
+                and "| number | before | now |" in (p.get("text") or "")), key=lambda p: p.get("at", ""), default=None)
+    if best:
+        try: age = (now - dt.datetime.fromisoformat(best["at"]).timestamp()) / 3600
+        except (KeyError, ValueError): age = None
+        if age is not None and 0 <= age < PROGRESS_FRESH_H:
+            return best["text"], f" (from the timer's post {best.get('id')}, {age:.1f} h old)"
+    return run(["hive", "progress"], timeout=150), ""
+
 def run(cmd, timeout=90):
     try: return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
     except Exception as e: return f"couldn't run: {clip(e, 80)}"
@@ -89,7 +104,8 @@ def main(argv):
         lint_line = "lint: " + (lint[-1].removeprefix("lint: ") if lint else "no output") + " (`hive summary lint` lists each)"
     except Exception as e: lint_line = f"lint: couldn't run: {clip(e, 80)}"
     out = report(posts, rows(HOME / "outcomes.jsonl"), watchdog, since, now, lint_line)
-    out += progress_lines(run(["hive", "progress"]))
+    ptext, pfrom = progress_text(posts, now)
+    pl = progress_lines(ptext); pl[0] += pfrom; out += pl
     due = [l for l in run(["hive", "improve", "list", "--due"]).splitlines() if l.strip()]
     out.append("due: " + (due[0] if len(due) == 1 else f"{len(due)} lines from `hive improve list --due`: judge each you didn't log") )
     out += [f"  {clip(l, 150)}" for l in due[1:9]] if len(due) > 1 else []
