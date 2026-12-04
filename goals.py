@@ -101,11 +101,33 @@ def section(txt, m, heading, t=None):
             "due_more": [r["text"] for r in due[1:]], "blocked": [r["text"] for r in rungs if r["state"] == "!"][:5], "left": sum(r["state"] == " " for r in rungs), "no_check": sum(r["state"] == " " and not r["checked"] for r in rungs)}
 
 _WATCH_BOARD = {}
-_WHEN = {}   # CHECK -> (time.monotonic() when run, passed)
+_WHEN = {}   # CHECK -> (time.time() when run, passed)
 WHEN_TTL_S = 300   # the starter imports this module once and lives for hours, so no answer here is kept for the life of a process
+WHEN_FILE = HOME / ".cache" / "hive" / "when.json"   # the answers shared across processes for WHEN_TTL_S: the steer index, hive goals and keeper checks each ran every gate again, and doc-review-view's alone takes 15-20 s (hive-meta Moving, a0a5b 12-04)
+
+def _when_fresh(cmd): return cmd in _WHEN and time.time() - _WHEN[cmd][0] < WHEN_TTL_S
+
+def _when_read():
+    try: d = json.loads(WHEN_FILE.read_text())
+    except (OSError, ValueError): return
+    for c, v in (d.items() if isinstance(d, dict) else ()):
+        try:
+            if (c not in _WHEN or v[0] > _WHEN[c][0]) and time.time() - v[0] < WHEN_TTL_S: _WHEN[c] = (float(v[0]), bool(v[1]))
+        except (TypeError, IndexError, ValueError): pass
+
+def _when_write():
+    _when_read()
+    try:
+        WHEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = WHEN_FILE.with_name(f"{WHEN_FILE.name}.{os.getpid()}")
+        tmp.write_text(json.dumps({c: list(v) for c, v in _WHEN.items() if time.time() - v[0] < WHEN_TTL_S})); os.replace(tmp, WHEN_FILE)
+    except OSError: pass
+
 def when_ok(cmd):
-    """A `when:` gate: CHECK run at most once per WHEN_TTL_S with bash from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut."""
-    if cmd not in _WHEN or time.monotonic() - _WHEN[cmd][0] >= WHEN_TTL_S:
+    """A `when:` gate: CHECK run at most once per WHEN_TTL_S with bash from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut.
+    An answer another process got within WHEN_TTL_S (WHEN_FILE) counts as this one's."""
+    if not _when_fresh(cmd): _when_read()
+    if not _when_fresh(cmd):
         p = None
         try:
             p = subprocess.Popen(["bash", "-c", cmd],   # bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
@@ -116,7 +138,7 @@ def when_ok(cmd):
             if p and p.poll() is None:   # the whole group, so a hung check's children don't outlive the keeper
                 try: os.killpg(p.pid, 9); p.wait(2)
                 except Exception: pass
-        _WHEN[cmd] = (time.monotonic(), ok)
+        _WHEN[cmd] = (time.time(), ok); _when_write()
     return _WHEN[cmd][1]
 def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
 def watch_fresh(watched, rung_text, board=None):
@@ -231,9 +253,49 @@ def continue_missing(projects, focus_of):
             if fid: out.append((g["project"], th, fid)); break
     return out
 
+WHEN_PAR = 8   # when_prefetch: gates run at once; 42 gates one after another took 15 s of the steer index's 39 at load 12 (hive-meta Moving, a0a5b 12-04)
+
+def when_prefetch(cmds):
+    """Run the `when:` gates not answered within WHEN_TTL_S side by side (WHEN_PAR at a time), each as when_ok runs it, and keep each answer in _WHEN
+    so section()'s when_ok reads it. Same verdicts as one by one: exit 0 opens, non-zero, a WHEN_S timeout or an error keeps the rung shut."""
+    _when_read()
+    todo = list(dict.fromkeys(c for c in cmds if not _when_fresh(c))); ran = bool(todo)
+    while todo:
+        batch, todo, run = todo[:WHEN_PAR], todo[WHEN_PAR:], {}
+        for c in batch:
+            try: run[c] = subprocess.Popen(["bash", "-c", c], cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except Exception: _WHEN[c] = (time.time(), False)
+        end = time.monotonic() + WHEN_S
+        for c, p in run.items():
+            try: ok = p.wait(timeout=max(0.0, end - time.monotonic())) == 0
+            except Exception:
+                ok = False
+                if p.poll() is None:
+                    try: os.killpg(p.pid, 9); p.wait(2)
+                    except Exception: pass
+            _WHEN[c] = (time.time(), ok)
+    if ran: _when_write()
+
+def _when_cmds(txt, t=None):
+    """The `when:` gates section() would run for this goals.md: open rungs, not dated ahead (no ON_POST watch, which is read first)."""
+    t = t or now(); day = t.astimezone().date().isoformat(); out = []
+    for state, text in RUNG.findall(txt):
+        c = WHEN.search(text)
+        if state != " " or not c or ON_POST.search(text): continue
+        a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
+        if a and a.group(1) > (day if len(a.group(1)) == 10 else t.strftime("%Y-%m-%dT%H:%M")): continue
+        out.append(c.group(1))
+    return out
+
 def project_goals():
     out = []
-    for g in sorted(PROJECTS.glob("*/goals.md")):   # lowercase only: the GOALS.md of cloned repos (ece298a-pll, resume) are their own files, not Hive goals
+    files = [g for g in sorted(PROJECTS.glob("*/goals.md")) if not g.parent.name.startswith("_")]
+    cmds = []
+    for g in files:
+        try: cmds += _when_cmds(g.read_text(errors="replace"))
+        except OSError: pass
+    when_prefetch(cmds)
+    for g in files:   # lowercase only: the GOALS.md of cloned repos (ece298a-pll, resume) are their own files, not Hive goals
         if g.parent.name.startswith("_"): continue
         try: txt = g.read_text(errors="replace")
         except OSError: continue
@@ -641,6 +703,7 @@ Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.
 - A rung is work that needs nobody's sign-off and moves the measure in goals.md, with a `check:` someone else could run. Hard limits hold (no money, no acting in the person's name, no credentials handed out). Drafting, building, simulating and testing are all open while an account or a go waits.
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
+- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
 - A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed.
@@ -709,6 +772,77 @@ def tick(txt, words, post):
     i = hits[0]; l = re.sub(r"\[[ !]\]", "[x]", lines[i], count=1).rstrip()
     lines[i] = l + f" (post {post})"
     return "\n".join(lines), lines[i]
+
+
+RUNG_LINE = re.compile(r"\s*-\s+\[[ x!-]\]\s")
+LEAD = re.compile(r"(\s*-\s+\[[ !]\]\s+(?:[A-Z][A-Za-z]*\d+\w*\s+)?(?:\([^()]*\)\s+)?)")
+
+def pick_rung(lines, words, states=" !"):
+    """The index of the one rung in `states` whose text holds `words` (any case, ending where a word ends), or ValueError naming the candidates."""
+    w = words.lower().strip()
+    if not w: raise ValueError("no rung words given")
+    whole = re.compile(re.escape(w) + (r"(?!\w)" if w[-1:].isalnum() or w[-1:] == "_" else ""))
+    pool = [i for i, l in enumerate(lines) if re.match(r"\s*-\s+\[[" + re.escape(states) + r"]\]\s", l)]
+    hits = [i for i in pool if whole.search(lines[i].lower())]
+    if len(hits) == 1: return hits[0]
+    cands = [lines[i].strip()[:100] for i in hits]
+    raise ValueError(f"{len(hits)} rungs hold {words!r}" + ("; say more of it:\n  " + "\n  ".join(cands) if cands else ""))
+
+def edit_rung(txt, words, op, arg="", date=None):
+    """One edit to the rung `words` picks, so a round needs no sed or python on goals.md (L199: hand edits and the reads that find the rung were
+    2.5% of all money in keeper rounds, 12-01..12-03). op: note (append ` — arg`), redate (set `after:DATE`, note why), block (`[!]`, why),
+    strike (`[-]` with STRUCK and why), add (insert the rung text `arg` after it; any rung, ticked ones too). Returns (new text, changed line)."""
+    lines = txt.split("\n"); day = (date or now().astimezone().date().isoformat())[5:10]
+    arg = " ".join(str(arg).split())
+    if op == "add":
+        i = pick_rung(lines, words, " x!-")
+        if not arg: raise ValueError("--add-after needs the new rung's text")
+        new = arg if RUNG_LINE.match(arg) else "- [ ] " + arg
+        if "check:" not in new: raise ValueError("a new rung needs a `check:`")
+        j = i + 1
+        while j < len(lines) and lines[j].startswith("  ") and lines[j].strip(): j += 1   # keep a rung's indented notes with it
+        lines.insert(j, new); return "\n".join(lines), new
+    i = pick_rung(lines, words); l = lines[i].rstrip()
+    if op != "redate" and not arg: raise ValueError(f"--{op} needs a why")
+    if op == "note": l += f" — {arg}"
+    elif op == "redate":
+        d = str(date or "")
+        if not AFTER.fullmatch("after:" + d.rstrip("Z")) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}Z)?", d):
+            raise ValueError(f"--redate wants YYYY-MM-DD or YYYY-MM-DDTHH:MMZ, not {d!r}")
+        if AFTER.search(l): l = re.sub(r"\bafter:\s*\S+", "after:" + d, l, count=1)
+        else: m = LEAD.match(l); l = l[:m.end()] + f"after:{d} " + l[m.end():]
+        if arg: l += f" — re-dated {now().astimezone().date().isoformat()[5:]}: {arg}"
+    elif op == "block": l = re.sub(r"\[[ !]\]", "[!]", l, count=1) + f" — blocked {day}: {arg}"
+    elif op == "strike": l = re.sub(r"\[[ !]\]", "[-]", l, count=1) + f" — STRUCK {day}: {arg}"
+    else: raise ValueError(f"unknown edit {op!r}")
+    lines[i] = l; return "\n".join(lines), l
+
+def set_weighed(txt, section, text, replace=None):
+    """Write the `Weighed` line of the `## ` section `section` names: replace the old one (`replace` words pick it when there are several),
+    or add it at the section's end. Returns (new text, line)."""
+    lines = txt.split("\n"); s = section.lower().strip()
+    heads = [i for i, l in enumerate(lines) if l.startswith("## ") and s in l.lower()]
+    if len(heads) != 1: raise ValueError(f"{len(heads)} sections hold {section!r}" + ("".join("\n  " + lines[i] for i in heads)))
+    a = heads[0]; b = next((i for i in range(a + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    text = " ".join(text.split())
+    if not text.startswith("Weighed "): text = f"Weighed {now().astimezone().date().isoformat()}: {text}"
+    old = [i for i in range(a, b) if lines[i].startswith("Weighed ")]
+    if replace: old = [i for i in old if replace.lower() in lines[i].lower()]
+    if len(old) > 1: raise ValueError(f"{len(old)} Weighed lines in {lines[a]}; give --replace WORDS from the one to replace:" + "".join("\n  " + lines[i][:100] for i in old))
+    if replace and not old: raise ValueError(f"no Weighed line in {lines[a]} holds {replace!r}")
+    if old: lines[old[0]] = text
+    else:
+        k = b
+        while k - 1 > a and not lines[k - 1].strip(): k -= 1
+        lines.insert(k, text)
+    return "\n".join(lines), text
+
+def goals_file(arg):
+    """--file: a path, or a project's name (hive-meta means ~/projects/hive-meta/goals.md)."""
+    f = Path(arg).expanduser()
+    if "/" not in arg and not f.exists(): f = PROJECTS / arg / "goals.md"
+    if not f.exists(): raise ValueError(f"no goals.md at {f}")
+    return f
 
 
 PERSON_HOLD = re.compile(r"\b(pause[ds]?|pausing|stop|stopped|halt|hold off|on hold|don'?t (run|start|touch))\b", re.I)
@@ -844,7 +978,39 @@ def main():
     ap.add_argument("--tick", metavar="POST", help="tick the rung --rung names, appending this result post's id after checking it is on the board")
     ap.add_argument("--rung", metavar="WORDS", help="with --tick: words from the rung's text, enough to pick one open rung")
     ap.add_argument("--file", metavar="GOALS_MD", help="with --tick: the goals.md (default: the one whose ladder runs in the post's thread)")
+    ed = ap.add_argument_group("rung edits (pick the rung by --rung WORDS as --tick does; --file names the goals.md or the project, default the one whose ladder runs in --thread)")
+    ed.add_argument("--note", metavar="TEXT", help="append ` — TEXT` to the rung (a reading, a re-weigh)")
+    ed.add_argument("--redate", metavar="DATE", help="set the rung's after: tag (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ); --why says why")
+    ed.add_argument("--block", metavar="WHY", help="mark the rung [!] with why")
+    ed.add_argument("--strike", metavar="WHY", help="mark the rung [-] STRUCK with why")
+    ed.add_argument("--add-after", metavar="TEXT", help="insert a new open rung (with a check:) after the rung --rung names; - reads it from stdin")
+    ed.add_argument("--weighed", metavar="TEXT", help="write the Weighed line of the --section; replaces its old one (--replace WORDS when there are several)")
+    ed.add_argument("--why", metavar="TEXT", help="with --redate: the reason, appended as a note")
+    ed.add_argument("--section", metavar="WORDS", help="with --weighed: words from the `## ` heading")
+    ed.add_argument("--replace", metavar="WORDS", help="with --weighed: words from the Weighed line to replace")
+    ed.add_argument("--thread", metavar="THREAD", help="with an edit and no --file: the ladder's thread")
     a = ap.parse_args()
+    edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
+    if edits and not a.tick:
+        if len(edits) > 1: sys.exit("one edit at a time")
+        op, val = edits[0]
+        if val == "-": val = sys.stdin.read()
+        try:
+            if a.file: f = goals_file(a.file)
+            elif a.thread:
+                ps = tick_paths(goals()["rows"], a.thread)
+                if len(ps) != 1: sys.exit(f"{len(ps)} goals.md files run in thread {a.thread}: give --file")
+                f = Path(ps[0]).expanduser()
+            else: sys.exit("give --file (a path or project name) or --thread")
+            txt = f.read_text(errors="replace")
+            if op == "weighed":
+                if not a.section: sys.exit("--weighed needs --section WORDS")
+                new, line = set_weighed(txt, a.section, val, a.replace)
+            else:
+                if not a.rung: sys.exit(f"--{op} needs --rung WORDS")
+                new, line = (edit_rung(txt, a.rung, "redate", a.why or "", date=val) if op == "redate" else edit_rung(txt, a.rung, op, val))
+        except ValueError as e: sys.exit(str(e))
+        f.write_text(new); print(f"{op} in {f}:\n{line.strip()}"); return
     if a.tick:
         if not a.rung: sys.exit("--tick needs --rung WORDS")
         post = next((e for e in jsonl(BOARD) if e.get("id") == a.tick), None)

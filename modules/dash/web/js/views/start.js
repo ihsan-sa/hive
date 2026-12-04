@@ -33,6 +33,13 @@ const SIMPLE_LEAD = "Your Hive is a helper you talk to. First, the account it wo
 const opt = (key, checked, onPick, title, hint, extra) => h("label", { class: "setup-opt", "data-key": key },
   h("input", { type: "radio", name: key.replace(/-.*/, ""), checked, disabled: !local(), onchange: onPick }),
   h("span", { class: "grow" }, h("b", null, title), hint ? h("span", { class: "meta" }, hint) : null), extra || null);
+// Step 1 is where a newcomer is most likely to stop (projects/hive-app/SETUP-WALK.md): every way on is paid, so say so and where to get one.
+const ext = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+const noPlanLine = () => h("p", { class: "field-h", "data-key": "no-plan" }, "No plan yet? Agents need a paid one: ",
+  ext("https://claude.ai/upgrade", "Claude Pro or Max"),
+  ...(simpleOn() ? [". Sign in once you have it."] : [", ", ext("https://chatgpt.com/pricing", "ChatGPT Plus or Pro"), ", or an API key with credit from ",
+    ext("https://console.anthropic.com", "Anthropic"), " or ", ext("https://openrouter.ai", "OpenRouter"), ". Any one of them is enough."]));
+
 function walkthrough(ctx, s) {
   const pg = pageData(ctx.update), up = ctx.update, n = Math.min(Math.max(F.step || 1, 1), 3);
   const go = k => { F.step = k; up(); scrollTo(0, 0); };
@@ -104,7 +111,8 @@ function walkthrough(ctx, s) {
           codexIn ? statusLabel("working", "signed in") : button(F.codex ? "Hide" : "Sign in", () => { F.codex = !F.codex; up(); })) : null,
         codex && (F.codex || codexIn) ? h("div", { class: "setup-sub" }, codexPart(up)) : null),
       simpleOn() ? null : h("details", { class: "fold-row", "data-key": "api-key", open: F.keyOpen || null, ontoggle: (e, n) => { F.keyOpen = n.open; } },
-        h("summary", null, "I have an API key instead", h("small", null, "Anthropic or OpenRouter")), h("div", { class: "setup-sub" }, keysPart(up)))),
+        h("summary", null, "I have an API key instead", h("small", null, "Anthropic or OpenRouter")), h("div", { class: "setup-sub" }, keysPart(up))),
+      anyAccount() ? null : noPlanLine()),
     importCard,
     foot(anyAccount() ? button("Continue", () => go(2), { kind: "primary" }) : h("span", { class: "meta" }, "Add your account to go on.")));
 }

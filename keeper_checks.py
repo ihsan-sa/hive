@@ -87,29 +87,44 @@ def progress_text(posts, now):
         except (KeyError, ValueError): age = None
         if age is not None and 0 <= age < PROGRESS_FRESH_H:
             return best["text"], f" (from the timer's post {best.get('id')}, {age:.1f} h old)"
-    return run(["hive", "progress"], timeout=150), ""
+    live = run(["hive", "progress"], timeout=LIVE_PROGRESS_S)
+    if best and (not live.strip() or live.startswith("couldn't run")):
+        # 12-04: after the person's 03:13-12:51 pause the timer posted nothing for 12 h, the live run took 80 s at load 58, and the
+        # whole call ran 2 min, past the agent's 120 s tool limit, so keeper rounds lost every line (watchdog count unchecked twice)
+        try: age = (now - dt.datetime.fromisoformat(best["at"]).timestamp()) / 3600
+        except (KeyError, ValueError): age = float("nan")
+        return best["text"], f" (live run gave nothing in {LIVE_PROGRESS_S} s; from the timer's post {best.get('id')}, {age:.1f} h old, so stale)"
+    return live, ""
+
+LIVE_PROGRESS_S = 70  # with the other checks run beside it, the whole call stays under the agent's 120 s tool limit
 
 def run(cmd, timeout=90):
     try: return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
     except Exception as e: return f"couldn't run: {clip(e, 80)}"
 
 def main(argv):
+    from concurrent.futures import ThreadPoolExecutor
     now = time.time()
     posts = list(rows(HOME / "board.jsonl"))
     since = argv[argv.index("--since") + 1] if "--since" in argv else since_default(posts, now)
     try: watchdog = json.load(open(HOME / ".hive" / "watchdog.json"))
     except (OSError, ValueError): watchdog = {}
-    try:
-        lint = subprocess.run(["hive", "summary", "lint"], capture_output=True, text=True, timeout=60).stdout.strip().splitlines()
+    with ThreadPoolExecutor(4) as pool:  # the slow ones side by side: the whole call is the slowest, not the sum (2 min at load 58, 12-04)
+        f_lint = pool.submit(run, ["hive", "summary", "lint"], 60)
+        f_prog = pool.submit(progress_text, posts, now)
+        f_due = pool.submit(run, ["hive", "improve", "list", "--due"], 90)
+        f_tidy = pool.submit(run, ["python3", "-I", str(HOME / "core" / "tidy.py"), "report", "--hours", "24"])
+        lint = f_lint.result().strip().splitlines()
         lint_line = "lint: " + (lint[-1].removeprefix("lint: ") if lint else "no output") + " (`hive summary lint` lists each)"
-    except Exception as e: lint_line = f"lint: couldn't run: {clip(e, 80)}"
-    out = report(posts, rows(HOME / "outcomes.jsonl"), watchdog, since, now, lint_line)
-    ptext, pfrom = progress_text(posts, now)
-    pl = progress_lines(ptext); pl[0] += pfrom; out += pl
-    due = [l for l in run(["hive", "improve", "list", "--due"]).splitlines() if l.strip()]
-    out.append("due: " + (due[0] if len(due) == 1 else f"{len(due)} lines from `hive improve list --due`: judge each you didn't log") )
-    out += [f"  {clip(l, 150)}" for l in due[1:9]] if len(due) > 1 else []
-    out += tidy_lines(run(["python3", "-I", str(HOME / "core" / "tidy.py"), "report", "--hours", "24"]))
+        out = report(posts, rows(HOME / "outcomes.jsonl"), watchdog, since, now, lint_line)
+        print("\n".join(out), flush=True)  # the quick lines first, so a call cut off later still shows them
+        out = []
+        ptext, pfrom = f_prog.result()
+        pl = progress_lines(ptext); pl[0] += pfrom; out += pl
+        due = [l for l in f_due.result().splitlines() if l.strip()]
+        out.append("due: " + (due[0] if len(due) == 1 else f"{len(due)} lines from `hive improve list --due`: judge each you didn't log") )
+        out += [f"  {clip(l, 150)}" for l in due[1:9]] if len(due) > 1 else []
+        out += tidy_lines(f_tidy.result())
     print("\n".join(out))
 
 if __name__ == "__main__": main(sys.argv[1:])

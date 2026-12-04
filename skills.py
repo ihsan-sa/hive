@@ -143,10 +143,16 @@ POST_HEAD = re.compile(r"^\[\w+\] \S+ (\S+)")
 
 def ask_pointer_on(): return config().get("skill_ask_pointer") is True
 
+# A letter pasted whole ("Hi Ricky, ... Kind regards") is an outreach job with no ask words in it: 14 of the person's 15 such posts,
+# 11-01 to 12-04, were their own notes to send (the 12-02 FIS thank-you among them), and the ask patterns above caught 1 (a9e49).
+LETTER = re.compile(r"(?m)^\s*(hi|hello|hey|dear) (?-i:[A-Z][a-z]+)[^\n]{0,40}\n(?s:.*)^\s*(kind regards|best regards|warm regards|regards|best|thanks|thank you|cheers|sincerely)\b[^\n]{0,20}$", re.I)
+
 def ask_match(text):
     """The app skills whose ask pattern matches the person's words (the web app's '@x (from ...)' prefix stripped first)."""
     t = ASK_HEAD.sub("", text or "")
-    return [n for n, r in ASK.items() if re.search(r, t, re.I)]
+    hits = [n for n, r in ASK.items() if re.search(r, t, re.I)]
+    if "outreach" not in hits and LETTER.search(t): hits.append("outreach")
+    return hits
 
 def person_words(out):
     """The bodies of the person's own posts in `hive read` output (header '[id] time person ...', body lines indented)."""

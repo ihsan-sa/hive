@@ -1022,7 +1022,8 @@ def cost_calls(cm, since):
     for login in cm.logins():
         for main in (m for m in mains if m.startswith(os.path.join(login, "projects") + os.sep)):
             session = os.path.basename(main)[:-6]
-            files = [main] + sorted(glob.glob(os.path.join(main[:-6], "subagents", "*.jsonl")))
+            sub = os.path.join(main[:-6], "subagents")   # one stat for the usual case: 45k globs over folders that mostly don't exist took 11 s at load 50 (a0a5b 12-04)
+            files = [main] + (sorted(glob.glob(os.path.join(sub, "*.jsonl"))) if os.path.isdir(sub) else [])
             try: mt = max(os.path.getmtime(f) for f in files)
             except OSError: continue
             if since and mt < since.timestamp(): continue
