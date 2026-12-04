@@ -12,7 +12,7 @@ import { act, activityLog, isBusy } from "../ui/activity.js";
 import { firstJobs, closeLine, FIRST_JOBS } from "../ui/firstjobs.js";
 import { composer, draft, focusComposer, outFor, actions as outActions } from "../ui/composer.js";
 import { localMessage } from "../ui/message.js";
-import { POWER, SHARES, anyAccount, codexPart, finishing, keysPart, local, pageData, reading, rootNote, sandboxPart, saveSettings } from "../ui/setup.js";
+import { POWER, SHARES, anyAccount, codexPart, stuckLine, finishing, keysPart, local, pageData, reading, rootNote, sandboxPart, saveSettings } from "../ui/setup.js";
 
 const hasSent = () => [...S.threads.values()].some(d => d.posts.some(p => p.from === "person"));
 const F = { starterErr: "", chose: null, know: false, step: 1, finished: false, codex: false, keyOpen: false };
@@ -40,7 +40,7 @@ function walkthrough(ctx, s) {
     h("div", { class: "ph" }, h("div", { class: "ph-t" }, h("span", { class: "ph-k" }, `Set up · step ${n} of 3`), h("h1", { class: "wt-h" }, STEPS[n][0]),
       h("p", { class: "wt-lead" }, n === 1 && simpleOn() ? SIMPLE_LEAD : STEPS[n][1]))),
     h("div", { class: "setup-steps", "aria-hidden": "true" }, [1, 2, 3].map(i => h("i", { "data-on": i <= n ? "" : null }))),
-    h("div", { class: "wt-g" }, h("div", { class: "wt-m" }, rows), activityLog()));
+    h("div", { class: "wt-g" }, h("div", { class: "wt-m" }, rows, stuckLine()), activityLog()));
   const card = (key, title, ...body) => h("section", { class: "wt-card", "data-key": key }, title ? h("h2", { class: "wt-t" }, title) : null, body);
   const foot = (next, back = true) => h("div", { class: "wt-foot btn-row" }, back && n > 1 ? button("Back", () => go(n - 1), { kind: "quiet" }) : null, h("span", { class: "wt-next" }, next));
   if (!local() && simpleOn()) return h("div", { class: "page wt", "data-key": "start" }, card("away", "Your Hive isn't ready yet", p("The person setting it up still has a step to finish. There's nothing for you to do here. Check back soon.")));

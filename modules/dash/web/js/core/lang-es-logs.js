@@ -1,0 +1,38 @@
+// es: Settings › Package logs, a zip of what the agents did (settings.js logsBlock, projJob, dash.py logs_done); ui-redesign R-1114-m, 2026-12-03.
+// Exact English keys; the patterns are the status lines with a time, a file name, an error or a count in them.
+const W = {
+  "Package logs": "Empaquetar registros",
+  "What the agents did over the time you pick, in one zip: their transcripts, the board and the Hive's events. Secrets are masked, then checked again before it's offered.": "Lo que hicieron los agentes en el tiempo que elijas, en un zip: sus transcripciones, el tablero y los eventos del Hive. Los secretos se ocultan y se vuelven a comprobar antes de ofrecerlo.",
+  "How far back": "Desde cuándo",
+  "Last hour": "Última hora",
+  "Last 6 hours": "Últimas 6 horas",
+  "Last day": "Último día",
+  "Last 3 days": "Últimos 3 días",
+  "Last week": "Última semana",
+  "Package": "Empaquetar",
+  "Package the logs as a zip": "Empaquetar los registros en un zip",
+  "Packing the logs… A day takes a few minutes.": "Empaquetando los registros… Un día tarda unos minutos.",
+  "Packing the logs": "Empaquetando los registros",
+  "What the pack holds": "Qué contiene el paquete",
+  "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "esta sesión ya no puede seguirlo (el acceso completo terminó tras un rato sin actividad); vuelve a iniciar sesión y empaqueta los registros otra vez",
+  "your Hive stopped answering; try again in a while": "tu Hive dejó de responder; inténtalo de nuevo dentro de un rato",
+  "logs are already being packed; try again when it's done": "ya se están empaquetando registros; inténtalo de nuevo cuando termine",
+  "this Hive can't pack logs: the hivelog module isn't installed": "este Hive no puede empaquetar registros: el módulo hivelog no está instalado",
+  "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "su última comprobación aún encontró algo que parece un secreto, así que no se ofrece ningún zip; pide a un agente que revise el empaquetado de hivelog",
+  "the pack didn't make its zip": "el empaquetado no generó su zip",
+};
+const er = e => W[e] || e;   // the job's own error words, when they are these
+export default {
+  ...W,
+  __patterns: [
+    [/^Packing the logs… (\d+:\d\d) so far\.$/, (_, t) => `Empaquetando los registros… ${t} hasta ahora.`],
+    [/^(.+) is downloading\. Some logs couldn't be packed; they're listed below\.$/, (_, f) => `${f} se está descargando. Algunos registros no se pudieron empaquetar; aparecen abajo.`],
+    [/^(.+\.zip) is downloading\.$/, (_, f) => `${f} se está descargando.`],
+    [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `Los registros no se empaquetaron: ${e}`; }],
+    [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `Empaquetando los registros: ${e}`; }],
+    [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `Se empaquetaron ${s} sesiones, ${f} archivos y se ocultaron ${m} secretos.`],
+    [/^Missing: (.+)$/, (_, x) => "Falta: " + x],
+    [/^Note: (.+)$/, (_, x) => "Nota: " + x],
+    [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `y ${n} más, listados en el manifiesto del zip`],
+  ],
+};

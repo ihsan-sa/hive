@@ -416,6 +416,8 @@ const SELF = {
   "1 agent working": "1 Agent arbeitet",
   "the words are taking over 30 minutes": "die Umwandlung in Text dauert über 30 Minuten",
   "Kimi CLI": "Kimi CLI",
+  // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
+  "Stuck? Ask in": "Kommen Sie nicht weiter? Fragen Sie in",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Hier angemeldet ${w === "just now" ? "gerade eben" : "vor " + vor(w.replace(/ ago$/, ""))}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Agenten dürfen pro Kauf bis zu ${c === "the cap" ? "das Limit" : c} anfragen. Jeder wartet in der Link-App auf dich; nichts hier gibt einen frei.`],

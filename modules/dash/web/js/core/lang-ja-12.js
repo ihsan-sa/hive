@@ -401,6 +401,8 @@ export default {
   "1 agent working": "作業中のエージェント 1 件",
   "the words are taking over 30 minutes": "文字起こしに 30 分以上かかっています",
   "Kimi CLI": "Kimi CLI",
+  // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
+  "Stuck? Ask in": "お困りですか？質問はこちら：",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `ここでサインイン済み ${w === "just now" ? "たった今" : jdur(w.replace(/ ago$/, "")) + "前"}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `エージェントは1回の購入につき最大 ${c === "the cap" ? "上限額" : c} までリクエストできます。承認待ちはそれぞれ Link アプリで待機します。ここから承認することはできません。`],

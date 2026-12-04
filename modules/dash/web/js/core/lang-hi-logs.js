@@ -1,0 +1,38 @@
+// hi: Settings › Package logs, a zip of what the agents did (settings.js logsBlock, projJob, dash.py logs_done); ui-redesign R-1114-m, 2026-12-03.
+// Exact English keys; the patterns are the status lines with a time, a file name, an error or a count in them.
+const W = {
+  "Package logs": "लॉग पैक करें",
+  "What the agents did over the time you pick, in one zip: their transcripts, the board and the Hive's events. Secrets are masked, then checked again before it's offered.": "आपके चुने समय में एजेंटों ने क्या किया, एक zip में: उनकी बातचीत, बोर्ड और Hive की घटनाएँ। गुप्त जानकारी छिपाई जाती है, फिर देने से पहले दोबारा जाँची जाती है।",
+  "How far back": "कितना पीछे तक",
+  "Last hour": "पिछला घंटा",
+  "Last 6 hours": "पिछले 6 घंटे",
+  "Last day": "पिछला दिन",
+  "Last 3 days": "पिछले 3 दिन",
+  "Last week": "पिछला सप्ताह",
+  "Package": "पैक करें",
+  "Package the logs as a zip": "लॉग को zip में पैक करें",
+  "Packing the logs… A day takes a few minutes.": "लॉग पैक हो रहे हैं… एक दिन में कुछ मिनट लगते हैं।",
+  "Packing the logs": "लॉग पैक हो रहे हैं",
+  "What the pack holds": "पैक में क्या है",
+  "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "यह साइन-इन अब इसे नहीं देख सकता (कुछ देर कोई गतिविधि न होने से पूरी पहुँच खत्म हो गई); फिर से साइन इन करें और लॉग दोबारा पैक करें",
+  "your Hive stopped answering; try again in a while": "आपके Hive ने जवाब देना बंद कर दिया; थोड़ी देर बाद फिर कोशिश करें",
+  "logs are already being packed; try again when it's done": "लॉग पहले से पैक हो रहे हैं; पूरा होने पर फिर कोशिश करें",
+  "this Hive can't pack logs: the hivelog module isn't installed": "यह Hive लॉग पैक नहीं कर सकता: hivelog मॉड्यूल इंस्टॉल नहीं है",
+  "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "आखिरी जाँच में अब भी कुछ ऐसा मिला जो गुप्त जानकारी जैसा दिखता है, इसलिए कोई zip नहीं दिया गया; किसी एजेंट से hivelog की पैकिंग देखने को कहें",
+  "the pack didn't make its zip": "पैकिंग से zip नहीं बना",
+};
+const er = e => W[e] || e;   // the job's own error words, when they are these
+export default {
+  ...W,
+  __patterns: [
+    [/^Packing the logs… (\d+:\d\d) so far\.$/, (_, t) => `लॉग पैक हो रहे हैं… अब तक ${t}।`],
+    [/^(.+) is downloading\. Some logs couldn't be packed; they're listed below\.$/, (_, f) => `${f} डाउनलोड हो रहा है। कुछ लॉग पैक नहीं हो सके; वे नीचे दिए हैं।`],
+    [/^(.+\.zip) is downloading\.$/, (_, f) => `${f} डाउनलोड हो रहा है।`],
+    [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `लॉग पैक नहीं हुए: ${e}`; }],
+    [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `लॉग पैक हो रहे हैं: ${e}`; }],
+    [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `${s} सत्र, ${f} फ़ाइलें पैक हुईं, ${m} गुप्त जानकारियाँ छिपाई गईं।`],
+    [/^Missing: (.+)$/, (_, x) => "नहीं मिला: " + x],
+    [/^Note: (.+)$/, (_, x) => "ध्यान दें: " + x],
+    [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `और ${n} और, zip की सूची फ़ाइल में दिए गए`],
+  ],
+};

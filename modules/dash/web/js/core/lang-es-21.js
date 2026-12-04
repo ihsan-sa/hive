@@ -146,6 +146,8 @@ const SELF = {
   "This account's login has run out: sign in to it again": "La sesión de esta cuenta caducó: vuelve a iniciar sesión en ella",
   "no net": "sin red",
   "unnamed net": "red sin nombre",
+  // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
+  "Stuck? Ask in": "¿Atascado? Pregunta en",
   __patterns: [
     [/^Zoom (\d+)%, back to the sheet's width$/, "Ampliación $1 %, volver al ancho de la hoja"],   // ink/sheet.js zoom button, for a screen reader
     [/^pad (\S+)$/, "pad $1"], [/^Sheet (.+)$/, "Hoja $1"], [/^(\S+) pin (\S+)( \(.+\))?$/, (_, r, p, n) => `${r} pin ${p}${n || ""}`],   // preview/cad.js hover line

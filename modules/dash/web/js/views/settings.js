@@ -351,18 +351,20 @@ const LOGO_MAX = 2 * 2 ** 20;
 // hive-app 7e2 (DESIGN-many-hives.md): one project out to this device's Downloads as a zip with its history, or one brought in from such a zip.
 // The Hive runs its export / import commands (core/projmove.py makes every check) as a job this page asks after every second; a refusal shows its reason.
 const PM = { pick: "", as: "", lines: null, tried: false };
-async function projJob(d) {
+async function projJob(d, tick) {
   let j = await post("/api/project-job", d);
-  const id = j.id;
+  const id = j.id, logs = d.do === "logs";
   let lost = 0;
   while (j.state === "running") {
     await new Promise(r => setTimeout(r, 1000));
+    if (tick) tick(j);
     try { j = await jget("/api/project-job?id=" + encodeURIComponent(id)); lost = 0; }
     catch (e) {
       if (e.status === 404) throw Error("your Hive restarted while this ran; start it again");
-      if (e.status === 403) throw Error("this sign-in can't follow it any more (full access ended after a while idle); it goes on running on your Hive, so sign in again and look in Projects");
+      // a log pack's zip is only offered to the page that started it, so the way on is to start it again, not to look somewhere
+      if (e.status === 403) throw Error(logs ? "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again" : "this sign-in can't follow it any more (full access ended after a while idle); it goes on running on your Hive, so sign in again and look in Projects");
       if (!e.status && ++lost < 120) continue;   // a dropped connection: ask again, for two minutes
-      throw Error(e.status ? e.message : "your Hive stopped answering; it may still be running, so look in Projects in a while");
+      throw Error(e.status ? e.message : logs ? "your Hive stopped answering; try again in a while" : "your Hive stopped answering; it may still be running, so look in Projects in a while");
     }
   }
   if (j.state !== "done") throw Error(j.error || "it stopped without saying why");
@@ -411,6 +413,36 @@ function projectsBlock(ctx) {
       button("Bring in a project…", (e, n) => n.parentNode.querySelector(".proj-pick").click(), { size: "s", busy, title: "Bring in a project from a zip" })),
     msg("projects"),
     PM.lines && PM.lines.length ? h("ul", { class: "field-h", "aria-label": "What it did" }, PM.lines.map(l => h("li", null, l))) : null);
+}
+
+// R-1114-m (the person, post 11141355cf9e): the agents' logs over a span (transcripts, the board, the Hive's events) as one checked zip.
+// The Hive runs `hivelog pack` (secrets masked, then scanned again) as a project-job; this page asks after it every second and shows the time so far.
+const LG = { hours: 24, lines: null };
+const LOG_SPANS = [[1, "Last hour"], [6, "Last 6 hours"], [24, "Last day"], [72, "Last 3 days"], [168, "Last week"]];
+function logsBlock(ctx) {
+  if (!can("config")) return null;
+  const busy = isBusy("logs");
+  const go = async () => {
+    const t0 = Date.now();
+    say("logs", "Packing the logs… A day takes a few minutes."); LG.lines = null; ctx.update();
+    const tick = () => { const s = Math.round((Date.now() - t0) / 1000); say("logs", `Packing the logs… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} so far.`); ctx.update(); };
+    try {
+      const j = await act("logs", "Packing the logs", () => projJob({ do: "logs", hours: LG.hours }, tick), ctx.update);
+      if (!j) return;
+      const a = h("a", { href: "/api/project-job/file?id=" + encodeURIComponent(j.id), download: j.file, hidden: true });
+      document.body.appendChild(a); a.click(); a.remove();
+      LG.lines = j.lines || null;
+      if (j.complete === false) say("logs", `${j.file} is downloading. Some logs couldn't be packed; they're listed below.`);
+      else say("logs", `${j.file} is downloading.`, "good");
+    } catch (e) { say("logs", `The logs weren't packed: ${e.message}`, "bad"); }
+    ctx.update();
+  };
+  return block({ title: "Package logs", key: "logs", sub: "What the agents did over the time you pick, in one zip: their transcripts, the board and the Hive's events. Secrets are masked, then checked again before it's offered.",
+    actions: [h("select", { class: "input", value: LG.hours, disabled: busy, "aria-label": "How far back", title: "How far back", onchange: (e, n) => { LG.hours = +n.value; } },
+        LOG_SPANS.map(([v, label]) => h("option", { value: v }, label))),
+      button("Package", go, { size: "s", icon: "download", busy, title: "Package the logs as a zip" })] },
+    msg("logs"),
+    LG.lines && LG.lines.length ? h("ul", { class: "field-h", "aria-label": "What the pack holds" }, LG.lines.map(l => h("li", null, l))) : null);
 }
 
 function brandBlocks(ctx) {
@@ -545,6 +577,7 @@ function hiveSection(ctx) {
       can("config") ? block({ title: "Download my chats", sub: "Every chat as plain text with its files, in one zip. A big Hive takes a minute.", key: "export",
         actions: button("Download", null, { size: "s", href: "/api/export", icon: "download", title: "Download my chats" }) }) : null,
       projectsBlock(ctx),
+      logsBlock(ctx),
       block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit. Saves when you leave the box.",
         actions: [savedMark("Agents at once"), input({ type: "number", min: 1, max: 200, placeholder: "no limit", "aria-label": "Agents at once", value: E.max, ...invalid("err-max", F.bad.max), oninput: (e, n) => { E.max = n.value; F.badIn.max = n.validity.badInput; }, onchange: saveMax, onfocusout: saveMax })] },
         fieldErr("err-max", F.bad.max), keptNote("max")),
@@ -1071,7 +1104,7 @@ const SA = [["you", "You"], ["accounts", "Accounts and limits"], ["connectors", 
 // an old link -> [section, the Advanced fold it opens]
 const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "work-tiers": ["accounts"], "usage-limit": ["accounts"], connectors: ["connectors"], modules: ["connectors"], purchases: ["purchases"], buying: ["purchases"],
   devices: ["devices"], "this-device": ["devices"], "access-from-outside": ["devices"], advanced: ["advanced"], "set-once": ["advanced", "updates"], "power-and-sandbox": ["advanced", "models"],
-  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"], projects: ["advanced", "projects"], "this-hive": ["advanced", "hive"], brand: ["advanced", "hive"] };
+  "data-sharing": ["advanced", "data"], secrets: ["advanced", "data"], "wipe-the-knowledge-base": ["advanced", "data"], notifications: ["advanced", "notify"], projects: ["advanced", "projects"], logs: ["you"], "this-hive": ["advanced", "hive"], brand: ["advanced", "hive"] };
 
 // One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
 // A signed-out login gets its Sign in here too: the person looked for it at these meters and found none (112920092b28). The button
@@ -1131,7 +1164,7 @@ function saRender(ctx, slug, row) {
   const E = src.everyday, V = src.view, O = src.setOnce;
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
-  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export"))];
+  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export", "logs"))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap", "msg-hive")];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
   const hiveName = take(O, "name", "logo", "msg-brand"), versions = take(O, "version", "up-look", "up-pace", "auto-update");

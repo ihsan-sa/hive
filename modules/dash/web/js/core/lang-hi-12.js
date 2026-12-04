@@ -402,6 +402,8 @@ export default {
   "1 agent working": "1 एजेंट काम कर रहा है",
   "the words are taking over 30 minutes": "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं",
   "Kimi CLI": "Kimi CLI",
+  // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
+  "Stuck? Ask in": "अटक गए? यहाँ पूछें:",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `यहाँ साइन इन है, ${w === "just now" ? "अभी-अभी" : dh(w.replace(/ ago$/, "")) + " पहले"}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `एजेंट हर खरीदारी के लिए ${c === "the cap" ? "अधिकतम सीमा" : c} तक का अनुरोध कर सकते हैं। हर अनुरोध Link ऐप में आपका इंतज़ार करता है; यहाँ से कुछ भी स्वीकृत नहीं होता।`],

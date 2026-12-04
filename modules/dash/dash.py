@@ -5977,6 +5977,12 @@ PROJ_JOBS, PROJ_LOCK = {}, threading.Lock()
 PROJ_KEEP = 3600       # a finished export can be downloaded again for an hour, then its zip goes
 PROJ_TIMEOUT = 3 * 3600
 PROJ_FRESH = []        # set by serve: what to call when a project came in, so the projects list reads it at once
+# R-1114-m (the person, post 11141355cf9e): Settings › Package logs. One checked zip of the agents' logs (transcripts, board, events) over a
+# span, made by `hivelog pack` (modules/hivelog: secrets masked, then scanned again). It runs as one of these jobs: a day's pack takes minutes.
+HIVELOG_BIN = HOME / ".local" / "bin" / "hivelog"
+HEAVY_BIN = HOME / ".local" / "bin" / "heavy"
+LOG_SPANS = (1, 6, 24, 72, 168)   # hours back from now the page offers
+LOG_LINES = 12                    # gaps and warnings shown on the page; the zip's manifest has them all
 
 
 def proj_sweep():
@@ -5991,14 +5997,34 @@ def proj_sweep():
 
 
 def proj_view(j):
-    return {k: j[k] for k in ("id", "do", "state", "error", "name", "lines", "file", "size", "t") if k in j}
+    return {k: j[k] for k in ("id", "do", "state", "error", "name", "lines", "file", "size", "t", "hours", "complete") if k in j}
+
+
+def logs_done(j, r, out):
+    """What `hivelog pack` said, as the page shows it. It exits 2 when the pack is NOT COMPLETE: a gap (a log it couldn't read) still
+    gives a zip, with the gaps named; a secret its last scan still found (LEAK) means no zip is offered at all."""
+    home = lambda t: t.replace(str(HOME), "~")
+    if r.returncode not in (0, 2) or not out or out[-1] not in ("COMPLETE", "NOT COMPLETE"):
+        err = (r.stderr.strip().splitlines() or out or ["it stopped without saying why"])[-1]
+        return j.update(state="failed", error=short(home(err), 400))
+    if any(x.startswith("LEAK:") for x in out):
+        return j.update(state="failed", error="its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack")
+    z, folder = j["dir"] / (j["name"] + ".zip"), j["dir"] / j["name"]
+    if z.is_symlink() or not z.is_file(): raise OSError("the pack didn't make its zip")
+    shutil.rmtree(folder, ignore_errors=True)   # the zip holds it all; the folder was only its source
+    head = re.sub(r"\s*->.*$", "", out[0])     # "packed 12 sessions, 340 files, 5 secrets masked"
+    notes = [home(re.sub(r"^(GAP|WARN): ", lambda m: "Missing: " if m.group(1) == "GAP" else "Note: ", x)) for x in out if x.startswith(("GAP:", "WARN:"))]
+    more = [f"and {len(notes) - LOG_LINES} more, listed in the zip's manifest"] if len(notes) > LOG_LINES else []
+    j.update(state="done", lines=[head[:1].upper() + head[1:] + "."] + [short(x, 300) for x in notes[:LOG_LINES]] + more,
+             file=z.name, size=z.stat().st_size, path=z, complete=out[-1] == "COMPLETE")
 
 
 def proj_run(j, cmd, after=None):
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, env=child_env(), cwd=str(HOME), timeout=PROJ_TIMEOUT, stdin=subprocess.DEVNULL)
         out = [ln for ln in r.stdout.splitlines() if ln.strip()]
-        if r.returncode or not out:
+        if j["do"] == "logs": logs_done(j, r, out)
+        elif r.returncode or not out:
             err = (r.stderr.strip().splitlines() or ["it stopped without saying why"])[-1]
             j.update(state="failed", error=short(re.sub(r"^hive (export|import): ", "", err).replace(str(HOME), "~"), 400))
         elif j["do"] == "export":
@@ -6036,13 +6062,25 @@ def proj_sweeper():
 
 def proj_start1(d):
     do = d.get("do")
-    if do not in ("export", "import"): raise ValueError("do: export or import")
+    if do not in ("export", "import", "logs"): raise ValueError("do: export, import or logs")
     with PROJ_LOCK:
         proj_sweep()
-        if any(j["state"] == "running" for j in PROJ_JOBS.values()): raise ValueError("a project is already being exported or brought in; try again when it's done")
+        busy = next((j["do"] for j in PROJ_JOBS.values() if j["state"] == "running"), None)
+        if busy: raise ValueError("logs are already being packed; try again when it's done" if busy == "logs" else "a project is already being exported or brought in; try again when it's done")
         jid = secrets.token_hex(8)
         j = {"id": jid, "do": do, "state": "running", "t": time.time()}
-        if do == "export":
+        if do == "logs":
+            hours = d.get("hours", 24)
+            if type(hours) is not int or hours not in LOG_SPANS: raise ValueError("hours: one of " + ", ".join(map(str, LOG_SPANS)))
+            if not os.access(HIVELOG_BIN, os.X_OK): raise ValueError("this Hive can't pack logs: the hivelog module isn't installed")
+            t0 = datetime.fromtimestamp(time.time() - hours * 3600, timezone.utc)
+            name = f"hive-logs-{datetime.now(timezone.utc):%Y%m%d-%H%M}-{hours}h"
+            PROJ_OUT.mkdir(parents=True, exist_ok=True, mode=0o700)
+            j.update(name=name, hours=hours, dir=PROJ_OUT / jid); j["dir"].mkdir(mode=0o700)
+            cmd = [str(HIVELOG_BIN), "pack", "--from", t0.strftime("%Y-%m-%dT%H:%M:%SZ"), "--out", str(j["dir"] / name)]
+            if os.access(HEAVY_BIN, os.X_OK): cmd = [str(HEAVY_BIN), "timeout", str(PROJ_TIMEOUT - 60)] + cmd   # a week of transcripts is big: through the memory gate
+            after = None
+        elif do == "export":
             name = d.get("name")
             if not isinstance(name, str) or not PROJ_NAME.fullmatch(name) or (PROJECTS / name).is_symlink() or not (PROJECTS / name).is_dir():
                 raise ValueError("there's no project by that name")
@@ -9191,7 +9229,7 @@ def serve(port):
                 try: j = proj_job(q.get("id", [""])[0])
                 except KeyError: return self.deny(404, "that export or import is over; start it again")
                 if u.path == "/api/project-job": return self.send(json.dumps(proj_view(j)).encode(), J)
-                if j["do"] != "export" or j["state"] != "done": return self.deny(409, "that export isn't ready")
+                if j["do"] not in ("export", "logs") or j["state"] != "done": return self.deny(409, "that export isn't ready")
                 try: f = os.fdopen(os.open(j["path"], os.O_RDONLY | os.O_NOFOLLOW), "rb")
                 except OSError: return self.deny(404, "that export's zip is gone; export it again")
                 with f:

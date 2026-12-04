@@ -389,10 +389,41 @@ function drawArtifact(code, title, st, box, ver) {
   return wrap;
 }
 
+// The live page blocks by source, kept across the chat's full redraw (views/comms.js paint, which runs when a run ends): the redraw gets a
+// bare copy carrying _real, and replaceKeep or morph (core/dom.js) moves the live block into its place, so an open page keeps running
+// instead of starting again (E284: the frame was detached and rebuilt a few seconds after it opened). As ui/pybox.js does for its box.
+// Keyed by source alone: a reply's first draw (a new post arriving) has no chat context yet. Only a chat redraw (CUR set) gets a copy,
+// and only of a block that is in the chat's list, so search or another page never pulls a running page out of the chat.
+const KEPT = new Map();
+// Per draw of a post (inChat makes a new CUR each time), the live blocks already handed out by source: two identical blocks in one post each
+// keep their own, while a post drawn twice in one redraw (the run-end redraw draws the reply twice) gets its block both times (E285 box runs)
+const PASS = new WeakMap();
+function keptCopy(sig) {
+  if (!CUR) return null;
+  let pass = PASS.get(CUR); if (!pass) PASS.set(CUR, pass = new Map());
+  const list = KEPT.get(sig); if (!list) return null;
+  for (const had of list) if (!had.el.isConnected && had.ghost && had.ghost.isConnected) had.ghost.replaceWith(had.el);   // a copy left standing
+  const used = pass.get(sig) || new Set();
+  const ok = list.filter(x => !used.has(x) && x.el.isConnected && x.el.closest(".cm-msgs") && x.el.querySelector("iframe"));
+  const had = ok.find(x => (x.el.closest("article.msg")?.dataset.key ?? CUR.id) === CUR.id);   // only the one this post holds: never another post's page
+  if (!had) return null;
+  used.add(had); pass.set(sig, used);
+  const c = had.el.cloneNode(false); c._real = had.el; had.ghost = c; return c;
+}
+function keep(sig, el) {
+  // a block is built before it is put in the page, so one not in the page yet is kept a while: dropping it at once let each identical
+  // block of a draw push out the one before, and only the last stayed live (E285 first tries)
+  const t = Date.now(), list = (KEPT.get(sig) || []).filter(x => x.el.isConnected || (x.ghost && x.ghost.isConnected) || t - x.at < 10000);
+  list.push({ el, at: t }); KEPT.set(sig, list);
+  if (KEPT.size > 60) for (const [k, l] of KEPT) if (KEPT.size > 60 && !l.some(x => x.el.isConnected)) KEPT.delete(k);
+  return el;
+}
+
 export function artifactFigure(code, { lang, title }) {
   if (COLLECT) { COLLECT.push({ title: title || "", code }); return h("div"); }
-  const st = stateOf(sigOf(lang + "\0" + code)), ver = CUR ? { th: CUR.th, id: CUR.id, code, shown: code } : null;
-  return figure({
+  const sig = sigOf(lang + "\0" + code), copy = keptCopy(sig); if (copy) return copy;
+  const st = stateOf(sig), ver = CUR ? { th: CUR.th, id: CUR.id, code, shown: code } : null;
+  const fig = figure({
     kind: lang, label: lang, title, src: code, reserve: 60,
     ask: () => { const c = ver ? ver.shown : code; return "```" + lang + "\n" + c + "\n```" + (st.values ? "\n\nWith " + valuesText(st.values) : ""); },
     draw: ({ box }) => {
@@ -400,4 +431,5 @@ export function artifactFigure(code, { lang, title }) {
       return { own: drawArtifact(code, title, st, box, ver) };
     },
   });
+  return keep(sig, fig);
 }
