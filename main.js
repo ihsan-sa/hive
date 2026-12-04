@@ -369,6 +369,17 @@ function firstEnded(how) {
     .then(r => r.arrayBuffer(), () => { }).catch(() => { }).finally(() => { firstSent = null; });
 }
 
+// How each install the app ran ended, counted (2026-12-04: an outside Mac's Hive ran but never checked in, and nothing said
+// whether the install stopped or setup was left): one of four words in the path, once per run; the answer is ignored.
+function installEnded(how) {
+  const url = lib.installEndUrl(how);
+  if (!url || quitting) return;   // the app quitting killed the installer: a cancel, not a stop
+  log('install end ' + how);
+  const { net } = require('electron');
+  net.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(3000), cache: 'no-store' })
+    .then(r => r.arrayBuffer(), () => { }).catch(() => { });
+}
+
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
 async function open(installed = false) {
@@ -474,6 +485,7 @@ async function installRun(accept) {
   log('installer exit ' + r.code + ' -> ' + what + ': ' + lib.plain(r.text).slice(-1500));
   // "Done" with no Hive to show for it (Windows' installer ends the same way when it stops) is a stop: keep what it said on the screen.
   if (what === 'done' && !lib.openCommand(process.platform, process.env)) what = 'failed';
+  installEnded(what);
   if (what === 'done') {
     // The Hive's id, for the signed bar (step 1); an installer that prints none leaves the bar off.
     const id = lib.hiveIdFrom(r.text);
@@ -1184,8 +1196,12 @@ function hivesItems(f) {
 function menu() {
   const mac = process.platform === 'darwin';
   const list = { label: mac ? 'Hives' : '&Hives', submenu: hivesItems(front()) };
+  // Help: where the Hive lives and where to ask (12-02: an outside Mac reached a running Hive and stopped in setup, with nowhere it could ask).
+  const help = { label: mac ? 'Help' : '&Help', role: 'help', submenu: [
+    { id: 'help-github', label: 'The Hive on GitHub', click: () => external('https://github.com/ihsan-sa/hive') },
+    { id: 'help-ask', label: 'Stuck? Ask in GitHub Discussions', click: () => external('https://github.com/ihsan-sa/hive/discussions') }] };
   // No View menu on the Mac: its Reload would skip the guards.
-  Menu.setApplicationMenu(Menu.buildFromTemplate(mac ? [{ role: 'appMenu' }, { role: 'editMenu' }, list, { role: 'windowMenu' }] : [list]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(mac ? [{ role: 'appMenu' }, { role: 'editMenu' }, list, { role: 'windowMenu' }, help] : [list, help]));
 }
 // The rail folded to a strip (it opens again on a click on the strip) or open, in every window; kept for the next start.
 function fold(on) {

@@ -323,6 +323,17 @@ t('right-click menu: link, box, selection', () => {
   console.log('ok first screen url');
 }
 
+// How an install the app ran ended: installResult's four words in the path, nothing else (main.js installEnded; installs.py counts them)
+{
+  const { installEndUrl, INSTALL_ENDS, SITE, installResult } = require('../lib');
+  assert.deepStrictEqual(INSTALL_ENDS, ['done', 'failed', 'accept', 'restart']);
+  for (const w of INSTALL_ENDS) assert.strictEqual(installEndUrl(w), SITE + '/app-install/' + w);
+  const said = [[0, '', 'darwin'], [1, '', 'darwin'], [1, 'HIVE_ACCEPT=1 nothing changed', 'linux'], [0, 'Restart Windows, then', 'win32']].map(a => installResult(...a));
+  assert.deepStrictEqual(said, INSTALL_ENDS, 'installResult says exactly the four words that are sent');
+  for (const w of ['', 'Done', 'done?x=1', '../app-version.json', 'install', undefined]) assert.strictEqual(installEndUrl(w), null, String(w));
+  console.log('ok install end url');
+}
+
 {
   const { redact } = require('../lib');
   for (const k of ['key=abcd1234efgh5678', 'token: "abcd1234efgh5678"', 'Authorization: Bearer abcd1234efgh5678', 'HIVE_KEY=abcd1234efgh5678']) {

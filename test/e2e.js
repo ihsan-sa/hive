@@ -147,6 +147,7 @@ exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
   else if (req.url === '/app-version.json' && !appVersion) { siteAsked.push(req.url); res.statusCode = 404; res.end(); }
   else if (req.url === '/app-version.json' && appVersion) { siteAsked.push(req.url); res.setHeader('content-type', 'application/json'); res.end(appVersion); }
   else if (req.url.startsWith('/app-first/')) { firstAsked.push(req.url); res.statusCode = 404; res.end(); }   // how the first screen ended (the real site 404s too)
+  else if (req.url.startsWith('/app-install/')) { installAsked.push(req.url); res.statusCode = 404; res.end(); }   // how an install the app ran ended
   else if (req.url === '/file.txt') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-disposition', 'attachment; filename="notes.txt"'); res.end('hello from the hive'); }
   else if (req.url === '/away') { res.statusCode = 302; res.setHeader('location', 'https://example.com/'); res.end(); }
   else if (req.url === '/thread') { res.setHeader('content-type', 'text/html'); res.end('<h1 id="thread">A thread</h1>'); }
@@ -292,7 +293,7 @@ const remote = http.createServer((req, res) => {
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
 let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
-const asked = [], seen = [], siteAsked = [], firstAsked = [];   // the proof questions, and the page loads, the stand-in server got
+const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
@@ -887,6 +888,11 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await until(async () => (logText().match(/external example\.com/g) || []).length > before, 'the link outside went to the browser');
   assert.ok(rp.url().startsWith(rorigin + '/'), 'and the page stayed');
   console.log('ok link outside browser');
+  // Help: the repo and its Discussions, opened in the person's browser.
+  const ghBefore = (logText().match(/external github\.com/g) || []).length;
+  await menuClick(app, 'help-github'); await menuClick(app, 'help-ask');
+  await until(async () => (logText().match(/external github\.com/g) || []).length === ghBefore + 2, 'both Help links went to the browser');
+  console.log('ok help menu');
   // The links the dash itself draws (k3280), each where it should go.
   const wins0 = (await showing(app)).length, dlDir = path.join(home, 'Downloads');
   const externals = host => (logText().match(new RegExp('external ' + host.replace('.', '\\.'), 'g')) || []).length;
@@ -1493,7 +1499,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
 
   // The installer fails part way (no network, a download that breaks): the screen says it stopped, shows what the installer said,
   // nothing is half-shown as installed, and Try again carries on once the cause is gone.
-  wipe(); failInstall = true;
+  wipe(); failInstall = true; const failI0 = installAsked.length;
   ({ app, page } = await start());
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
   await page.getByRole('button', { name: 'Install' }).click();
@@ -1502,6 +1508,10 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     if (await page.getByRole('button', { name: 'Accept and install' }).count()) { await page.getByRole('button', { name: 'Accept and install' }).click(); await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'The install stopped', null, { timeout: WAIT }); } else throw e;
   });
   assert.ok((await page.locator('#log').textContent()).includes('stub failure'), 'what the installer said stays on the screen');
+  // The stop is counted: /app-install/failed, once, after a warning where there is one, and never done.
+  for (let i = 0; i < 50 && installAsked.at(-1) !== '/app-install/failed'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepStrictEqual(installAsked.slice(failI0).filter(u => u !== '/app-install/accept'), ['/app-install/failed'], 'a stopped install says failed once');
+  console.log('ok install stop counted');
   assert.ok(await page.getByRole('button', { name: 'Try again' }).count() && await page.getByRole('button', { name: 'Close' }).count());
   assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'title', 'focus moved to the new screen heading');
   await page.getByRole('button', { name: 'Copy what it said' }).click();
@@ -1698,7 +1708,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   // Not now and a closed window each ask the site once, /app-first/<how>, and nothing else; a launch that opens a Hive asks nothing.
   const firstWait = async f0 => { for (let i = 0; i < 50 && firstAsked.length === f0; i++) await new Promise(r => setTimeout(r, 100)); };
   for (const how of ['connect', 'notnow', 'closed', 'install']) {
-    wipe(); const f0 = firstAsked.length;
+    wipe(); const f0 = firstAsked.length, i0 = installAsked.length;
     ({ app, page } = await start());
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
     const gone = new Promise(r => app.process().once('exit', r));
@@ -1714,6 +1724,8 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     await firstWait(f0);
     if (how === 'notnow' || how === 'closed') await gone; else await app.close();
     assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/' + how], `the first screen's end said once: ${how}`);
+    assert.deepStrictEqual(installAsked.slice(i0), how !== 'install' ? [] : process.platform === 'darwin' ? ['/app-install/done'] : ['/app-install/accept', '/app-install/done'],
+      `each installer run's end said once (the warning where there is one, then the install), and only for an install: ${how}`);
   }
   {
     const f0 = firstAsked.length;   // the Hive the install case left: this launch opens it, with no first screen

@@ -27,6 +27,14 @@ Until the app is signed with a paid Apple certificate, the Mac refuses the first
 The older shortcut (right-click, Open) no longer works on macOS 15. For someone at ease in Terminal,
 `xattr -dr com.apple.quarantine /Applications/Hive.app` does the same as steps 1 and 2 (checked in the same run: the app then opens straight to "Set up the Hive").
 
+## What the app asks hivelab.ca
+The app asks the site three things, each a fixed address with no id, no name and no log in it:
+- `/app-version.json` at each start, to tell you when a newer app is out.
+- `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow` or `closed`.
+- `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed`, `accept` (the warning before an install) or `restart` (Windows must restart first).
+The site counts these per day and per system (from the app's User-Agent), so its makers can see where installs stop.
+The installers it runs are given `HIVE_REPORT=0`, so they send no stop report of their own.
+
 ## Remove it
 Run the site's remover first, then delete the app (the usual way for the system). Each remover asks before deleting, and keeps your projects, notes and board (copied to a folder of their own) unless you say to delete them.
 - **Linux** (the app installs the Hive inside your own account): the folder `~/hive`, its background services and the `hive` command. Run `curl -fsSL https://hivelab.ca/uninstall.sh | sh -s -- --this-account`; it never deletes your account. Then `sudo apt remove hive-app` for the .deb, `sudo dnf remove hive-app` for the .rpm (or delete the AppImage). The app's own settings are in `~/.config/Hive` (window size, and the sign-in cookie the Hive's page keeps, as good as the key: delete the folder to sign out fully; on Windows it is `%APPDATA%\Hive`, on a Mac `~/Library/Application Support/Hive`).
