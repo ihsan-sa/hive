@@ -6042,13 +6042,17 @@ def logs_sizes(fresh=False):
 
 
 def logs_guard(hours):
-    """Refuse a span holding more than this Hive can pack at once, naming its size and the longest span that fits."""
+    """Refuse a span holding more than this Hive can pack at once, naming its size and the longest span that fits. Only on a fresh
+    scan: the kept answer can be 45 minutes old, from before a big session ended or before hivelog learned to pack less."""
     v = logs_sizes()
     if not v or v.get(hours) is None: return
     try: free = shutil.disk_usage(PROJ_OUT if PROJ_OUT.is_dir() else STATE).free
     except OSError: free = None
     cap = LOG_MAX if free is None else min(LOG_MAX, free // 3)
     if v[hours] <= cap: return
+    if time.time() - LOG_SIZES["t"] > 120:
+        v = logs_sizes(fresh=True)
+        if not v or v.get(hours) is None or v[hours] <= cap: return
     gb = lambda b: f"{max(b, 10**8) / 1e9:.1f}"
     head = f"that span holds about {gb(v[hours])} GB of transcripts here, more than this Hive can pack at once ({gb(cap)} GB at most)"
     fits = [h for h in LOG_SPANS if h < hours and v.get(h) is not None and v[h] <= cap]

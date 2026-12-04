@@ -8,7 +8,7 @@
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, replaceKeep } from "../core/dom.js";
-import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget } from "../core/store.js";
+import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget, emit } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
@@ -1968,23 +1968,23 @@ function finishedItems(since = SEEN_BEFORE, asks = FIN.asks) {
   for (const d of rest) out.push({ th: d.name, t: d.last, what: "" });
   return out;
 }
-const TIP = { v: null, asked: false };   // the day-2 / day-5 tip from /api/tip, fetched once per page load, shown until closed
+const TIP = { v: null, asked: false };   // a change here redraws by emit, not poll(): a poll with nothing new skips the redraw (k3946), and Got it stayed up to 15 s; the day-2 / day-5 tip from /api/tip, fetched once per page load, shown until closed
 function homeTip() {
-  if (!TIP.asked) { TIP.asked = true; jget("/api/tip").then(v => { TIP.v = v; poll(); }).catch(() => {}); }
+  if (!TIP.asked) { TIP.asked = true; jget("/api/tip").then(v => { TIP.v = v; emit({ home: true }); }).catch(() => {}); }
   const t = TIP.v; if (!t || !t.tip || !t.text) return null;
   return h("section", { class: "cm-tip", "data-key": "tip", "aria-label": "A tip" },
     h("span", null, t.text, " "),
-    button("Got it", () => { const k = t.tip; TIP.v = null; apiPost("/api/tip-dismiss", { tip: k }).catch(() => {}); poll(); }, { size: "s", cls: "cm-tip-x" }));
+    button("Got it", () => { const k = t.tip; TIP.v = null; apiPost("/api/tip-dismiss", { tip: k }).catch(() => {}); emit({ home: true }); }, { size: "s", cls: "cm-tip-x" }));
 }
 const AWAY = { v: null, asked: false, shut: false };   // /api/away-banner: the gap and job counts after a visit that follows 3+ quiet days, fetched once per page load
 function awayLine() {
-  if (!AWAY.asked) { AWAY.asked = true; jget("/api/away-banner").then(v => { AWAY.v = v; poll(); }).catch(() => {}); }
+  if (!AWAY.asked) { AWAY.asked = true; jget("/api/away-banner").then(v => { AWAY.v = v; emit({ home: true }); }).catch(() => {}); }
   const a = AWAY.v; if (AWAY.shut || !a || !a.jobs) return null;
   const w = waitingOn().length, n = k => `${k} job${k === 1 ? "" : "s"}`;
   return h("section", { class: "cm-away", "data-key": "away", "aria-label": "While you were away" },
     h("span", null, `While you were away (${plural(a.days, "day")}): ${n(a.jobs)} finished, ${a.ok} without a problem.`, " ",
       w ? (w === 1 ? "One question is waiting for you, above." : `${w} questions are waiting for you, above.`) : "Nothing is waiting for you."),
-    button("Got it", () => { AWAY.shut = true; apiPost("/api/away-dismiss", {}).catch(() => {}); poll(); }, { size: "s", cls: "cm-tip-x" }));
+    button("Got it", () => { AWAY.shut = true; apiPost("/api/away-dismiss", {}).catch(() => {}); emit({ home: true }); }, { size: "s", cls: "cm-tip-x" }));
 }
 const finRow = x => h("li", { class: "cm-fin-r", "data-key": "fin:" + x.th }, h("a", { href: threadHref(x.th) }, threadTitle(x.th).replace(/\s*\((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\)/g, "")), x.what ? h("span", { class: "cm-old-q" }, " \u2014 ", x.what) : null, h("span", { class: "meta" }, " \u00b7 ", when(x.t)), x.more ? h("span", { class: "meta cm-fin-more" }, x.more === "person" ? " \u00b7 another ask here waits on you" : " \u00b7 the Hive is still on another ask here") : null);
 function homeFinished() {
