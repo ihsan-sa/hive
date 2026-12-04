@@ -259,7 +259,8 @@ def apply(tag, st):
             git("branch", "-f", kept, dirty or old)
             files = overlap(tag, old, dirty)
             git("reset", "-q", "--hard", tag)
-        else: dropped = [t for _, t in fixes]
+        else:  # the dropped fixes stay on a branch, so the agent started after can put back any the release didn't make needless
+            dropped = [t for _, t in fixes]; kept = f"dropped/{tag}-{time.strftime('%Y%m%d%H%M%S', time.gmtime())}"; git("branch", "-f", kept, old)
     try:
         if mine: put_settings(mine)
         install(); restart(); healthy()
@@ -592,9 +593,15 @@ def update_core(a, st, asked, off):
     st.pop("stuck", None); st.pop("error", None); st.pop("newest", None); st["tag"] = tag; st["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()); save(st)
     if dropped:
         say(f"Updated to {tag}. It changed the same lines as {'this fix' if len(dropped) == 1 else 'these fixes'} your Hive made to itself, so {'it was' if len(dropped) == 1 else 'they were'} dropped: "
-            + "; ".join(d.removeprefix("local fix:").strip() for d in dropped) + ". If the problem comes back, ask an agent to look at it again.", person=True)
+            + "; ".join(d.removeprefix("local fix:").strip() for d in dropped) + ". An agent is putting back any the release doesn't already do.", person=True)
+        # A Hive whose fixes haven't reached a release loses them again at every release that touches the same files (H4's whiteboard, 2-3 Dec: the app went back to slow code each time).
+        say(f"`hive update` put in {tag}, which changed the same lines as {len(dropped)} of this Hive's `local fix:` commits in ~/core, so they were left out. They are kept in the git branch `{kept}`: "
+            f"`git -C ~/core log --format='%h %s' {tag}..{kept} | grep 'local fix:'` lists them.\n\n"
+            "For each, check whether the release already does the same thing. If it doesn't, cherry-pick it onto ~/core, resolving the conflict so both the release's change and the fix stay, and keep its `local fix:` subject. "
+            "Then re-run `~/core/install.sh` and restart hive-dash: the running app (~/modules/dash and the other bundled modules) serves the plain release until you do. Check the app serves the fixes. "
+            "Say here, in a line or two the person can follow, which fixes are back and which the release made needless. Don't delete the branch.", to="new")
     elif not kept: say(f"Updated to {tag}.")
-    if kept:
+    if kept and not dropped:
         where = f" to {', '.join(files[:8])}" + (" and more" if len(files) > 8 else "") if files else ""
         say(f"Updated to {tag}. This Hive's own changes in ~/core{where} clashed with it, so the release went in and they were set aside, not lost. An agent is checking whether any still matter.", person=True)
         say(f"`hive update` put in {tag}, but this Hive's own changes in ~/core{where} clashed with it. The release won so the update could happen. "

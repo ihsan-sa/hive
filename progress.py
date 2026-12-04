@@ -92,7 +92,9 @@ def lands(status, rec):
     return rec.get("verdict") not in CLOSING or rec.get("by") == "late-check" or closes(status, rec.get("verdict"))
 MEASURE = re.compile(r"measure|metric|score|yardstick|benchmark|passes|pass rate|p&l|sharpe", re.I)
 
-CHECK_TIMEOUT_S = 120
+CHECK_TIMEOUT_S = 900  # was 120: a check over a week of transcripts (~35 GB) reads from disk for minutes, and at 120 s i0483 and i0488
+                       # could never read (2026-12-04, ae727). Only the hourly timer waits that long: list --due skips a fresh hour's checks (AUTOJUDGE_FRESH_S)
+AUTOJUDGE_FRESH_S = 3600  # list --due runs the checks itself only when the hourly autojudge hasn't run in this long
 PAUSED_MAX = 0.25  # a pause over more than this share of a check's before or after window: the number reads the pause, not the change
 
 def paused_windows(e, t):
@@ -448,8 +450,14 @@ def cmd_joint(a):
     for e, v, why in out: print(e["id"], v, why)
     if not out: print("no joint verdicts")
 
+def autojudge_fresh():
+    try: return (now() - dt.datetime.fromisoformat((STATE / "autojudge.ran").read_text().strip())).total_seconds() < AUTOJUDGE_FRESH_S
+    except (OSError, ValueError): return False
+
 def cmd_autojudge(a):
     out = autojudge(post=not a.no_post)
+    try: (STATE / "autojudge.ran").write_text(iso(now()))
+    except OSError: pass
     for e, v, why in out: print(e["id"], v, why)
     if not out: print("no checks due")
 
@@ -774,7 +782,7 @@ def cmd_defer(a):
     print(f"{a.id}: revisit {e.get('revisit')} -> {to.isoformat()} (defer {n + 1} of {DEFER_MAX}). Judge it then.")
 
 def cmd_list(a):
-    if a.due: autojudge()
+    if a.due and not autojudge_fresh(): autojudge()  # the hourly run already tried every due check: don't make the reader wait minutes again
     items = ledger()
     rows = due_groups(items) if a.due else list(items.values())
     if a.json and not a.due: print(json.dumps(rows, indent=1)); return

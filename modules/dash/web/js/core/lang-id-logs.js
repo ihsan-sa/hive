@@ -1,0 +1,38 @@
+// id: Settings › Package logs, a zip of what the agents did (settings.js logsBlock, projJob, dash.py logs_done); ui-redesign R-1114-m, 2026-12-03.
+// Exact English keys; the patterns are the status lines with a time, a file name, an error or a count in them.
+const W = {
+  "Package logs": "Kemas log",
+  "What the agents did over the time you pick, in one zip: their transcripts, the board and the Hive's events. Secrets are masked, then checked again before it's offered.": "Apa yang dikerjakan agen selama waktu yang Anda pilih, dalam satu zip: transkrip mereka, papan, dan peristiwa Hive. Rahasia disamarkan, lalu diperiksa lagi sebelum zip ditawarkan.",
+  "How far back": "Seberapa jauh ke belakang",
+  "Last hour": "Satu jam terakhir",
+  "Last 6 hours": "6 jam terakhir",
+  "Last day": "Satu hari terakhir",
+  "Last 3 days": "3 hari terakhir",
+  "Last week": "Satu minggu terakhir",
+  "Package": "Kemas",
+  "Package the logs as a zip": "Kemas log sebagai zip",
+  "Packing the logs… A day takes a few minutes.": "Mengemas log… Satu hari butuh beberapa menit.",
+  "Packing the logs": "Mengemas log",
+  "What the pack holds": "Isi paket",
+  "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "sesi masuk ini tidak bisa lagi mengikutinya (akses penuh berakhir setelah lama tidak aktif); masuk lagi dan kemas log sekali lagi",
+  "your Hive stopped answering; try again in a while": "Hive Anda berhenti menjawab; coba lagi sebentar lagi",
+  "logs are already being packed; try again when it's done": "log sedang dikemas; coba lagi setelah selesai",
+  "this Hive can't pack logs: the hivelog module isn't installed": "Hive ini tidak bisa mengemas log: modul hivelog belum terpasang",
+  "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "pemeriksaan terakhirnya masih menemukan sesuatu yang tampak seperti rahasia, jadi tidak ada zip yang ditawarkan; minta agen memeriksa pengemasan hivelog",
+  "the pack didn't make its zip": "pengemasan tidak menghasilkan zip-nya",
+};
+const er = e => W[e] || e;   // the job's own error words, when they are these
+export default {
+  ...W,
+  __patterns: [
+    [/^Packing the logs… (\d+:\d\d) so far\.$/, (_, t) => `Mengemas log… sudah ${t}.`],
+    [/^(.+) is downloading\. Some logs couldn't be packed; they're listed below\.$/, (_, f) => `${f} sedang diunduh. Sebagian log tidak bisa dikemas; daftarnya di bawah.`],
+    [/^(.+\.zip) is downloading\.$/, (_, f) => `${f} sedang diunduh.`],
+    [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `Log tidak dikemas: ${e}`; }],
+    [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `Mengemas log: ${e}`; }],
+    [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `${s} sesi, ${f} berkas dikemas, ${m} rahasia disamarkan.`],
+    [/^Missing: (.+)$/, (_, x) => "Tidak ada: " + x],
+    [/^Note: (.+)$/, (_, x) => "Catatan: " + x],
+    [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `dan ${n} lagi, tercantum di manifes zip`],
+  ],
+};

@@ -1671,9 +1671,10 @@ function openRowMenu(b, th, ctx) {
 function stMenu(th) {
   const s = th && stand(th); if (!s) return null;
   // folded on a phone (jobsFold), the head's ⋯ is hidden with the status line: its panel (summary, who is on it with Interrupt and Stop, jobs, helpers) is here
+  // a group, not a note: it holds controls, and its name "Where it stands" gives the bare "Details" fold its context (drive_app_linkname)
   // The panel is folded under Details (review-1204 item 4: open, it ran 1448px in a 633px sheet and Rename, Pin and Focus sat below a scroll):
   // the state word and any Later / Not needed stay in sight, the summary, who is on it, jobs and helpers open with a tap.
-  if (jobsFold(th) && wideMq && !wideMq.matches) return h("div", { class: "cm-menu-st cm-menu-hp", role: "note", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
+  if (jobsFold(th) && wideMq && !wideMq.matches) return h("div", { class: "cm-menu-st cm-menu-hp", role: "group", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
     h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word)),
     h("details", { class: "cm-menu-det", "data-key": "st-det", open: L.stDet || null, ontoggle: (e, n) => { if (e.target === n) L.stDet = n.open; } }, h("summary", null, "Details"), headPanel(th)), topActs(th, true));
   return h("div", { class: "cm-menu-st", role: "note", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },

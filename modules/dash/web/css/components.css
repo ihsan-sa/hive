@@ -263,6 +263,7 @@ a.top-route[data-mode=limited]:hover{background:color-mix(in oklab,var(--warn) 3
 .field{display:grid;gap:6px;min-width:0}
 .field-l{font-size:var(--fs-small);font-weight:var(--w-med)}
 .field-h{font-size:var(--fs-meta);color:var(--ink-3);line-height:1.45}
+ul.field-h{margin:6px 0 0;padding-left:1.25em;overflow-wrap:anywhere}   /* Settings › Projects and Package logs: what the job did, bullets inside the block's edge (a path or file name wraps, never pushes sideways) */
 .input{height:var(--ctl);width:100%;padding:0 10px;border:1px solid var(--edge);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font-size:var(--fs-small)}
 .input::placeholder{color:var(--ink-3)}
 .input:hover{border-color:var(--ink-3)}

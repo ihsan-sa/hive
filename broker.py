@@ -325,6 +325,24 @@ def memory(name, req):
     r = subprocess.run([sys.executable, "-I", str(CORE / "memory.py"), *args], text=True, capture_output=True, timeout=60, env={**post_env(name), "HIVE_THREAD": thread})
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+def approve(name, req):
+    """`hive approve ask|status` from inside the sandbox (goal-to-board G4): the cards live in ~/.hive/approvals out here, where the dash, the inbox and
+    the push read them; the box sees them read-only. hive runs here as that name. A setup card's check never runs here: the box runs it and sends
+    the result ("checked"), which only the card's own asker's status (or its heir's) can use (hive's card_owner)."""
+    args = req.get("args")
+    if not isinstance(args, list) or not args or len(args) > 20 or not all(isinstance(x, str) and len(x) <= 4000 for x in args): return {"err": "approve: bad arguments"}
+    if args[0] not in ("ask", "status"): return {"err": "approve: ask or status"}
+    if name == "person": return {"err": "the door asks the person directly: it needs no approval card"}
+    for i, x in enumerate(args):
+        if (x == "--thread" and args[i + 1:i + 2] and args[i + 1].startswith("step-")) or x.startswith("--thread=step-"): return {"err": "a step-... thread is its judge's alone"}
+    env = {**post_env(name), "HIVE_SETUP_NOCHECK": "1"}
+    c = req.get("checked")
+    if c is not None:
+        if not isinstance(c, dict) or not isinstance(c.get("rc"), int) or isinstance(c.get("rc"), bool) or not isinstance(c.get("out", ""), str): return {"err": "approve: bad check result"}
+        env["HIVE_SETUP_RESULT"] = json.dumps({"rc": c["rc"], "out": c.get("out", "")[-400:]})
+    r = subprocess.run([sys.executable, "-I", str(CORE / "hive"), "approve", *args], text=True, capture_output=True, timeout=120, cwd=str(HOME), env=env)
+    return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
 module_lock = threading.Lock()
 
 def module(name, req):
@@ -362,7 +380,7 @@ def serve_ctl(c, name):
             blobs = [r.read(n) for n in sizes]
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else {"err": f"no verb {verb}"})
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else {"err": f"no verb {verb}"})
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
         try: c.sendall((json.dumps(out) + "\n").encode())

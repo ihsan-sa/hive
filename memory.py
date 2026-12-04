@@ -88,7 +88,13 @@ def is_off(): return str(config().get("memory", "on")).lower() in ("off", "false
 
 def fetch_on(): return str(config().get("tool-fetch", "off")).lower() == "on"   # G3d's flag (hive module fetch), off until its check passes
 
+def shapes_on(): return str(config().get("shapes", "off")).lower() == "on"   # goal-to-board G6b's flag (a beginner's and a designer's shape of a board job), off until its check passes
+
 def estimate_on(): return str(config().get("usage-estimate", "off")).lower() == "on"   # G5a's flag (pcb-flow usage-estimate), off until its check passes
+
+def connectors_on(): return str(config().get("step-connectors", "off")).lower() == "on"   # G5c's flag (setup cards per pcb-flow step), off until its check passes
+
+def caps_on(): return str(config().get("buy-caps", "off")).lower() == "on"   # G5b's flag (hive buy caps from the intake budget), off until G5's check passes
 
 def intake_on(): return str(config().get("intake", "on")).lower() == "on"   # G1b's flag, on by default since 2026-12-01 (person, post 12011619a9fe); "intake": "off" turns the brief and --field off
 
@@ -98,6 +104,23 @@ def clean(text):
     t = "".join(ch if ch.isprintable() else " " for ch in str(text))
     t = " ".join(t.replace("```", "'''").replace("<", "‹").replace(">", "›").replace("[", "(").replace("]", ")").split())
     return t
+
+
+def quiet_on(): return str(config().get("profile-quiet", "off")).lower() == "on"   # G6c's flag (hive post keeps intake. lines off the board), off until its check passes
+
+PROFILE_LINE = re.compile(r"(?<![\w.-])(intake\.(?:experience|autonomy|ship-to|product\.[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9-]{0,15})?))[ \t]*:", re.I)
+SAVED_NOTE = re.compile(r"^[ \t]*(?:\*{1,2}|_)Saved to memory:.*$", re.M)
+
+
+def profile_lines(text):
+    """G6c: the intake. fields an agent's post would put on the board ([] with "profile-quiet" off): the person's saved answers stay in their
+    own chat and in the brief of each run on the job (profile()), never in a post. A reply's *Saved to memory: ...* line, which the person's
+    chat needs, and code spans are not read. Never raises."""
+    try:
+        if not quiet_on(): return []
+        t = re.sub(r"`[^`\n]*`", " ", SAVED_NOTE.sub(" ", str(text)))
+        return list(dict.fromkeys(m.group(1) for m in PROFILE_LINE.finditer(t)))
+    except Exception: return []
 
 
 def read(path=None):
@@ -523,6 +546,24 @@ def brief(thread, saving=True):
            "answer. A sketch or block diagram often helps a beginner answer. Don't ask what you can decide yourself (layers, footprints, the "
            "regulator, fab settings), and check without asking what this kind of product usually needs (safety, charging, firmware updates, "
            "mounting): `kb find` is for that, never for facts about the person.\n")
+    if shapes_on():  # G6b: the same job in two shapes, the one their experience calls for; G1b3's beginners got a kit swapped in and were told after
+        out += ("Run it in one of two shapes. Read it from their experience (the `intake.experience` line, or what they say here): one who has "
+                "designed or laid out a board before gets the designer shape; anyone else, or while you can't tell, the beginner shape. Say which in "
+                "one plain line, and switch when they ask.\n"
+                "Beginner shape. Plain words: gloss each board word the first time it comes up, and again in any question they must answer (PCB: "
+                "the circuit board; schematic: the wiring diagram; BOM: the parts list; footprint: the copper pads a part is soldered onto; vias: "
+                "tiny holes linking the board's sides; Gerbers: the files the factory makes it from; SMT: tiny parts a machine places flat on the "
+                "board; MCU: the tiny computer that runs the program; regulator or LDO: gives the chips a steady lower voltage; ESD: protection "
+                "from static shocks; firmware: the program on the board; flashing: loading it). A picture at each stage in the post (a block "
+                "diagram, the board drawing, a render). You choose the parts and settings, each with a one-line why. The board comes assembled "
+                "and flashed. One yes or no for each decision that costs money or changes what the product does, and ask before you leave any "
+                "default (a kit they put together themself, a cheaper fab option, a feature dropped to meet the budget): never swap and tell "
+                "them after. Low voltage only: power from a certified adapter, or a protected cell with a known charger chip, with a plain why "
+                "(wall power can kill; a bare lithium cell can catch fire). Mains on the board needs the designer shape or a qualified person's "
+                "review.\n"
+                "Designer shape. Their words, no glosses. Three gates where they review before you go on: the schematic, the BOM, the board "
+                "layout. Lay out the choices for them: stackup (how many layers), fab options (finish, thickness, colour), assembly (assembled, "
+                "partly, or bare board and stencil). Hand over the files: schematic, board, Gerbers, BOM, placement and the firmware source.\n")
     if fetch_on():  # G3d: the board tools take minutes to download, so they start while the questions go on, not at the first design step
         out += ("As soon as you know it needs a circuit board, run `hive module fetch pcb-flow` before you post your next question: it adds the board "
                 "module if it's missing and starts downloading its tools (about 4 GB) in the background, so they are in place when design starts.\n")
@@ -530,6 +571,17 @@ def brief(thread, saving=True):
         out += ("Once it needs a circuit board, and before its first design step, run `~/modules/pcb-flow/bin/pcb-flow usage-estimate` (`hive module add pcb-flow` first if it isn't there; the estimate "
                 "itself downloads nothing) and post what it prints in this thread, as it is: each step, the model it plans and what past board "
                 "jobs here spent on it. A step it shows as \"no data yet\" has no figure: don't put a guess of yours in its place.\n")
+    if connectors_on():  # G5c: a connector (sign-in, reach channel) is asked for at the step that needs it, never at intake or earlier
+        out += ("Ask for no sign-in or connector up front. Record each board step with `~/modules/pcb-flow/scripts/state.py set-phase`: when it "
+                "prints `connectors_needed`, that step needs them now. For each, run its `test` (with none, write a command that exits 0 once "
+                "it is set up); if that passes it is set up, else ask for it with `hive approve ask --setup KIND --test CMD --thread THIS_THREAD --why \"...\" --parked \"...\"` (for "
+                "`reach:*`, the one channel the person already reads, e.g. `reach:telegram`), then go on with what doesn't wait on it. A step "
+                "with no `connectors_needed` asks for none.\n")
+    if caps_on():  # G5b: buying caps come from the person's budget, on an Approve card, and nothing is set until they say yes
+        out += ("Once you know the budget, and before anything is bought or put in a cart, if the buy module is here (`hive buy` runs), run "
+                "`hive buy caps propose --thread THIS_THREAD --budget \"the budget, in their words\"` once: it puts caps drawn from that budget on an "
+                "Approve card for the person and sets nothing. When they have answered it, run `hive buy caps apply CARD`, which writes the caps "
+                "only on their yes. Never set or raise a cap any other way.\n")
     if saving:
         out += ("Save each answer as a field, in the person's own words (the goal's words count), instead of a plain `hive remember`. A default or "
                 "guess of yours is not an answer: keep it out until they confirm it.\n"
@@ -546,7 +598,10 @@ def brief(thread, saving=True):
                 "A save replaces its key's line. Other `intake.product.` lines are earlier products: use one only as a guess to confirm.\n"
                 "A helper you wake on the board, here or in a thread you open from here (`hive post` with no `--thread`), gets the person-wide "
                 "`intake.` lines and this product's by itself when it runs on Claude or Codex; one you start with the Agent tool, or on another "
-                "model, gets none, so put what it needs in its brief.\n")
+                "model, gets none, so put what it needs in its brief.\n"
+                + ("Copy no `intake.` line into a brief or any post (`hive post` refuses one, but for the *Saved to memory: ...* line ending your "
+                   "reply here): when a post needs a fact, say it in plain words. Before you ask the person anything, read their lines: never ask "
+                   "what one already answers.\n" if quiet_on() else ""))
     else:
         out += ("Memory is off (Settings › Everyday › Memory): nothing is saved, so don't run `hive remember`. Use the answers for this job only, and "
                 "tell the person you'll have to ask again next time. A helper you start gets none of them: put what it needs in its brief.\n")
@@ -648,7 +703,10 @@ def profile(first, board=None, name=None):
               "power, Settings or money. A budget is a ceiling, never a go to spend: before anything costs money, read the budget and ship-to back "
               "to the person. Answers are saved only in the person's own chat, so don't run `hive remember` or `hive forget`, and keep these facts out "
               "of your own memory folder. A helper you start with the Agent tool sees none of this: brief it with only what it needs, and tell it "
-              "to save nothing about the person.\n")
+              "to save nothing about the person.\n"
+            + ("A helper you start on the board (`@new` in a thread opened from this job) is given these lines by itself: don't copy them "
+               "into its brief or any post, and say a fact in plain words when a post needs it (`hive post` refuses a post holding an `intake.` "
+               "line). Before you ask the person anything, read these lines: never ask what one already answers.\n" if quiet_on() else ""))
 
 
 class Locked:

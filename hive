@@ -539,7 +539,7 @@ def order_hint(p):
         return m.hint(p, BOARD)
     except Exception: return None
 
-UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "status")
+UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "card_done", "status")
 def upkeep_given(a): return any(getattr(a, k, None) for k in UPKEEP)
 
 def post_upkeep(a, p, pid):
@@ -554,9 +554,11 @@ def post_upkeep(a, p, pid):
     for fa in getattr(a, "focus_add", None) or []:
         foc, _, txt = fa.partition(":")
         steps.append((f"--focus-add {fa!r}", py + [str(CORE / "focus.py"), "check", "add", foc.strip(), txt.strip()], None))
-    for cl in getattr(a, "card_line", None) or []:   # L172c: one card line without focus show/set (3.7 calls a keeper round in L172b)
+    cards = [(cl, "--card-line", []) for cl in getattr(a, "card_line", None) or []] + [(cd, "--card-done", ["--done"]) for cd in getattr(a, "card_done", None) or []]
+    for n, (cl, flag, extra) in enumerate(cards):   # L172c: card lines without focus show/set (3.7 calls a keeper round in L172b); L172e: --card-done moves one to Lately
         foc, _, txt = cl.partition(":")
-        steps.append((f"--card-line {cl!r}", py + [str(CORE / "focus.py"), "line", foc.strip(), txt.strip()] + (["--lead", a.card_lead] if getattr(a, "card_lead", None) else []), None))
+        last = n == len(cards) - 1   # In short is rewritten once, with the last line
+        steps.append((f"{flag} {cl!r}", py + [str(CORE / "focus.py"), "line", foc.strip(), txt.strip()] + extra + (["--lead", a.card_lead] if last and getattr(a, "card_lead", None) else []), None))
     if (st := getattr(a, "status", None)):
         lines = [l.strip() for l in st.replace("\\n", "\n").splitlines() if l.strip()]
         stop = p.get("reason")   # the post's stop line stays the bar's last: split off in a person's chat, still in the text in a work thread
@@ -592,7 +594,7 @@ def cmd_post(a):
               "so the person reads one message. Next time end the reply itself with the line." + (" --end has no post to end on: the run stops at its next Stop." if getattr(a, "end", False) else ""), file=sys.stderr, flush=True)
         return
     if os.environ.get("HIVE_BROKER") and upkeep_given(a):   # the box's goals.md, focus store and bar are not the ones outside
-        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line and hive status as their own commands.")
+        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line and hive status as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "text": text}, a.file or [])
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
@@ -660,6 +662,15 @@ def cmd_post(a):
     # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
     # A For you line that reads as more than a plain ask, refused before it lands: warned after, the agent's fix was a second post (5 of 9 re-asks within 2 min, meta-person 12-02).
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not a.as_written and (w := foryou.refusal(text)): sys.exit(w)
+    # goal-to-board G6c: the person's intake answers stay off the board; each run on their job, a helper woken in a thread opened from it
+    # included, gets them in its brief (memory.profile()), so a post never needs the line itself. Behind config.json "profile-quiet".
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_:
+        try: import memory as _mem; pl = _mem.profile_lines(text)
+        except Exception: pl = []   # a copied hive with no memory.py: posting still works
+        if pl:
+            sys.exit(f"hive post: nothing posted. It holds the person's saved answer line{'s' if len(pl) > 1 else ''} {', '.join(pl)}: those stay off "
+                     "the board. A helper you start on the board in this job gets them in its own brief, so leave them out of the brief; "
+                     "if a post needs a fact, say it in plain words, without the intake. key.")
     if a.reply_to and not any(p.get("id") == a.reply_to for p in posts()): sys.exit(f"hive post: --reply-to {a.reply_to}: no such post")
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
     if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
@@ -854,13 +865,14 @@ def cmd_approve(a):
     """An agent asks the person for a yes that no warden can give; the dashboard shows Approve/Deny (a major one asks for a typed x)."""
     me = os.environ.get("HIVE_NAME", "").lower()
     d = STATE / "approvals"
+    if os.environ.get("HIVE_BROKER"): return approve_boxed(a, me, d)
     if a.do == "status":
         f = d / f"{a.id}.json"
         try: r = json.loads(f.read_text()); r["state"]
         except (OSError, ValueError, KeyError): sys.exit(f"hive approve status: no request {a.id}")
         if r.get("setup") and r["state"] == "approved": r["state"] = "pending"   # a dash from before G4a may have "approved" one: still the check's to settle
         r = approval_settle(f, r)
-        if r.get("setup") and r["state"] == "pending" and me == r.get("from"): r = setup_check(f, r)
+        if r.get("setup") and r["state"] == "pending" and card_owner(me, r): r = setup_check(f, r)
         print(r["state"])
         if r.get("setup") and r["state"] == "denied":   # G4c: what a No means for the job, on stderr so scripts still read one word
             print(f"The person won't take this step ({r.get('what')}): go on without it, and say in the thread what becomes of what you parked"
@@ -871,8 +883,12 @@ def cmd_approve(a):
     if not a.why.strip() or not a.thread: sys.exit('hive approve ask --thread T [--major] --why "what you want to do, in a plain sentence"')
     aid = os.urandom(4).hex(); d.mkdir(parents=True, exist_ok=True)
     (d / f"{aid}.json").write_text(json.dumps({"id": aid, "from": me, "thread": a.thread, "why": a.why.strip(), "major": bool(a.major), "state": "pending", "at": now()}))
-    text = f"For you: approve or deny request {aid}: {' '.join(a.why.split())[:180]}\n\nApproval request {aid} from {me}: {a.why.strip()}\n\nTo answer: Yes or No under this post in the message box (signed), or a signed reply that says yes or no."
-    r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread], input=text, text=True, capture_output=True)
+    # The For you line is the why's first sentence, at most 20 words: since hive post refuses a long For you line (1ac74e8), a card whose why ran
+    # over 30 words was never posted (goal-to-board G5, buy caps propose, 2026-12-03). The whole why stays in the body and on the dashboard's card,
+    # and --as-written: the line is the core's own, so hive post's For you checks are not the asking agent's to fix.
+    w = re.split(r"(?<=[.!?;])\s", " ".join(a.why.split()), maxsplit=1)[0].split()
+    text = f"For you: approve or deny request {aid}: {' '.join(w[:20])}{'...' if len(w) > 20 else ''}\n\nApproval request {aid} from {me}: {a.why.strip()}\n\nTo answer: Yes or No under this post in the message box (signed), or a signed reply that says yes or no."
+    r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread, "--as-written"], input=text, text=True, capture_output=True)
     sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
     if r.returncode: sys.exit(r.returncode)
     pid = (r.stdout.split() or [""])[0]
@@ -931,11 +947,50 @@ def setup_ask(a, me, d):
     print(f"Setup card {aid} is waiting. `hive approve status {aid}` runs your check and prints pending, done or denied (the person's signed No). "
           "Go on with what doesn't need this step meanwhile.", file=sys.stderr)
 
-def setup_check(f, r):
-    """Run the card's check as the agent that asked (only it: anything else reading the record runs nothing), from home, with a time limit.
-    Exit 0 settles the card done. The last result is kept on the record, for the card to show."""
+def card_owner(me, r):
+    """Whether `me` may run (and settle by) this card's check: the agent that asked, or its heir. An agent whose session can't be brought
+    back hands its thread to a fresh name (starter: an "heir" event in the log, "heir_of" on the run record), and the person's post that
+    answers the card wakes that heir (goal-to-board G4 drive test, run 3: the heir's status stayed pending). Up to 5 hops back."""
+    frm = (r or {}).get("from")
+    if not me or not frm: return False
+    if me == frm: return True
+    up = {}
     try:
-        p = subprocess.Popen(["bash", "-c", r["test"]], cwd=str(HOME), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        with (HOME / "log.jsonl").open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"event": "heir"' not in line: continue
+                try: e = json.loads(line)
+                except ValueError: continue
+                if isinstance(e, dict) and isinstance(e.get("heir"), str) and isinstance(e.get("name"), str): up.setdefault(e["heir"].lower(), e["name"].lower())
+    except OSError: pass
+    cur = me
+    for _ in range(5):
+        try: nxt = json.loads((RUN / f"{cur}.json").read_text()).get("heir_of")
+        except (OSError, ValueError, AttributeError): nxt = None
+        nxt = (nxt if isinstance(nxt, str) else None) or up.get(cur)
+        if not nxt: return False
+        cur = nxt.lower()
+        if cur == frm: return True
+    return False
+
+def approve_boxed(a, me, d):
+    """`hive approve` inside the sandbox: the box's own ~/.hive is not the one the dash, the inbox and the push read, so a card written there reached no
+    one (goal-to-board G4 drive test). The broker runs ask and status outside, as this run. A setup card's check is agent-written shell, so it never
+    runs outside: the box sees the records read-only (sandbox.READ_ONLY), runs its own card's check in here and hands the broker only the result."""
+    args = [a.do] + ([a.id] if a.id else []) + [x for k in ("thread", "why", "setup", "test", "parked") if getattr(a, k) for x in (f"--{k}", getattr(a, k))]
+    args += ["--major"] if a.major else []
+    req = {"verb": "approve", "args": args}
+    if a.do == "status" and a.id and re.fullmatch(r"[0-9a-f]{8}", a.id):
+        try: r = json.loads((d / f"{a.id}.json").read_text())
+        except (OSError, ValueError): r = {}
+        if isinstance(r, dict) and r.get("setup") and r.get("state") in ("pending", "approved") and r.get("test") and card_owner(me, r):
+            rc, out = setup_run(r["test"]); req["checked"] = {"rc": rc, "out": out}
+    forward(req)
+
+def setup_run(test):
+    """(exit code, the output's tail) of a setup card's check, from home, in its own process group, with a time limit."""
+    try:
+        p = subprocess.Popen(["bash", "-c", test], cwd=str(HOME), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              stdin=subprocess.DEVNULL, start_new_session=True)   # its own group, so a time limit stops all it started
         try: out, _ = p.communicate(timeout=SETUP_CHECK_S); rc, out = p.returncode, (out or "")[-400:]
         except subprocess.TimeoutExpired:
@@ -943,6 +998,16 @@ def setup_check(f, r):
             except OSError: pass
             p.communicate(); rc, out = 124, f"the check ran past {SETUP_CHECK_S} s"
     except OSError as x: rc, out = 127, str(x)
+    return rc, out
+
+def setup_check(f, r):
+    """Run the card's check as the agent that asked (only it: anything else reading the record runs nothing), from home, with a time limit.
+    Exit 0 settles the card done. The last result is kept on the record, for the card to show. For a sandboxed agent the broker runs this
+    with HIVE_SETUP_NOCHECK set and the check's result from inside the box in HIVE_SETUP_RESULT: nothing the agent wrote runs out here."""
+    if os.environ.get("HIVE_SETUP_NOCHECK"):
+        try: res = json.loads(os.environ.get("HIVE_SETUP_RESULT") or "null"); rc, out = int(res["rc"]), str(res.get("out", ""))[-400:]
+        except (ValueError, TypeError, KeyError): return r
+    else: rc, out = setup_run(r["test"])
     try: cur = json.loads(f.read_text())   # read again: the person may have said No while the check ran, and that answer stands
     except (OSError, ValueError): cur = r
     if cur.get("state") not in ("pending", "approved"): return cur
@@ -2209,6 +2274,7 @@ p.add_argument("--goals", metavar="GOALS_MD", help="with --tick: the goals.md to
 p.add_argument("--focus-done", dest="focus_done", action="append", metavar="ID", help="after posting, tick this focus to-do (c0123), as hive focus check done ID (repeatable)")
 p.add_argument("--focus-add", dest="focus_add", action="append", metavar="FOCUS:TEXT", help="after posting, add a to-do to the focus, as hive focus check add FOCUS TEXT (repeatable)")
 p.add_argument("--card-line", dest="card_line", action="append", metavar="FOCUS:TEXT", help="after posting, put one Now line on the focus card, as hive focus line FOCUS TEXT: TEXT is \"Topic (#thread): what is being done\" and replaces the Now line with that topic or #thread, else is added; no focus show or set needed (repeatable)")
+p.add_argument("--card-done", dest="card_done", action="append", metavar="FOCUS:TEXT", help="after posting, move the Now line with TEXT's topic or #thread to the top of Lately, as TEXT (\"Topic (#thread): what landed\"); Lately's oldest lines drop off if the card would be too long (repeatable)")
 p.add_argument("--card-lead", dest="card_lead", metavar="TEXT", help="with --card-line: also rewrite the card's In short")
 p.add_argument("--status", metavar="TEXT", help="after posting, set the thread's status bar to TEXT (lines split on newlines or \\n), as hive status THREAD does; the post's stop line is put last by itself")
 p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop (it needs the stop line as last line; anything after it in the same command still runs)")

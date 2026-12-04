@@ -403,6 +403,8 @@ export default {
   "1 agent working": "1 agen bekerja",
   "the words are taking over 30 minutes": "transkripsi memakan waktu lebih dari 30 menit",
   "Kimi CLI": "Kimi CLI",
+  // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
+  "Stuck? Ask in": "Macet? Tanyakan di",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Sudah masuk di sini ${agoId(w)}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Agen boleh meminta hingga ${c === "the cap" ? "batasnya" : c} per pembelian. Masing-masing menunggu Anda di aplikasi Link; tidak ada di sini yang menyetujuinya.`],

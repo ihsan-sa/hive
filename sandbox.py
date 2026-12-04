@@ -19,11 +19,21 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
-             ".hive/thread-status.jsonl")  # the bars the dash reads: the stop gate checks them; they are set through the broker
+             ".hive/thread-status.jsonl", ".hive/approvals")  # the bars the dash reads: the stop gate checks them; they are set through the broker
+# .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach
 LOGIN_READ_ONLY = ("settings.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks")  # what a Claude run outside would load
 ENV_KEEP = {"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "COLORTERM", "HIVE_NAME", "HIVE_DOOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME",
             "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
+# The hardware modules' tool paths (a Hive's environment.d file: HIVE_TOOLS, HWDE_TOOLS_DIR, HWDE_KICAD_CLI, EDA_TOOLCHAIN, ...).
+# Without them a boxed pcb-flow fell back to /usr/bin's KiCad 9 and /hive/tools (2026-12-03, kiln, 120315338f5d). Paths only:
+# a name that reads like a key (HWDE_JLCPCB_SECRET, HWDE_MOUSER_API_KEY, ...) stays out.
+TOOL_KEEP = {"HIVE_TOOLS", "EDA_TOOLCHAIN"}
+TOOL_PREFIXES = ("HWDE_", "CHIP_FLOW_")
+TOOL_SECRET = re.compile(r"KEY|SECRET|TOKEN|PASS|APPID|CLIENT|AUTH|COOKIE|CRED")
+
+def tool_var(k):
+    return k in TOOL_KEEP or (k.startswith(TOOL_PREFIXES) and not TOOL_SECRET.search(k))
 
 def settings():
     """None without a settings.json (not a consumer install). A file that doesn't parse counts as defaults: on, power 2."""
@@ -253,7 +263,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
     box_home, sockets = Path(box_home or BOX_HOME), Path(sockets or prepare(name))
     box_home.mkdir(parents=True, exist_ok=True)
     for w in WRITABLE: (HOME / w).mkdir(parents=True, exist_ok=True)
-    try: (HOME / ".hive").mkdir(exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
+    try: (HOME / ".hive" / "approvals").mkdir(parents=True, exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
     except OSError: pass
     # The board and the log are bound as files too. On a fresh install the warm agent's box starts before the first post, when there is no
     # board yet: --ro-bind-try then binds nothing, the box never sees the person's question, its status call fails and it posts the answer
@@ -285,7 +295,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
     proxy = f"http://127.0.0.1:{PORT}"
     # ANTHROPIC_DEFAULT_<ALIAS>_MODEL: the starter sets these from config model_ids (what `fable`, `opus`, ... mean); without them
     # a run in the box falls back to whatever its CLI version thinks the alias is (2026-11-10: `@fable` came up on 5.1 after 5.2 was pinned)
-    e = {k: v for k, v in env.items() if k in ENV_KEEP or k in env.get("_BOX_KEEP", "").split()
+    e = {k: v for k, v in env.items() if k in ENV_KEEP or k in env.get("_BOX_KEEP", "").split() or tool_var(k)
          or (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
     e.update(HOME=str(HOME), TMPDIR=str(HOME / ".cache" / "hive-tmp"), HIVE_NAME=name, HIVE_BROKER=f"{INSIDE}/ctl.sock", DISABLE_AUTOUPDATER="1",
              HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy, NO_PROXY="localhost,127.0.0.1", no_proxy="localhost,127.0.0.1")

@@ -276,6 +276,34 @@ def card_line(text, line):
     if len(out) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out)} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
     return out, how
 
+def card_done(text, line):
+    """The summary `text` with one Now line moved to the top of Lately (hive-meta L172e: 3 of 6 sampled hand-set cards only did this).
+    `line` is "Topic (#thread): what landed": the Now line with that topic or #thread goes, and `line` opens Lately. With no such Now
+    line it still opens Lately. Lately's oldest lines drop off the end while the card would pass MAX_SUMMARY.
+    Raises ValueError as card_line does. Returns (new text, "moved"|"added", lines dropped)."""
+    line = " ".join(re.sub(r"^[-*•]\s+", "", str(line).strip()).split())
+    k = topic_key(line)
+    if not k or not k[0] and not k[1]: raise ValueError('the line opens with no topic: write it as "Topic (#thread): what landed"')
+    if len(line) > MAX_BULLET: raise ValueError(f"the line is {len(line)} characters; a card line keeps under {MAX_BULLET}: one thing, in plain words")
+    rows, cur, hits, lately_at, lately = (text or "").splitlines(), None, [], None, []
+    for i, ln in enumerate(rows):
+        s = ln.strip()
+        h = heading(s) if s else None
+        if h: cur = h; lately_at = i if h == "lately" and lately_at is None else lately_at; continue
+        if cur == "now" and s:
+            o = topic_key(s)
+            if o and ((o[0] and o[0] == k[0]) or (o[1] & k[1])): hits.append(i)
+        if cur == "lately" and s: lately.append(i)
+    if len(hits) > 1: raise ValueError("two Now lines share that topic: " + " | ".join(rows[i].strip()[:60] for i in hits) + "; set the card whole (hive focus show, then hive focus set)")
+    how = "moved" if hits else "added"
+    if lately_at is None: rows += ["", "## Lately", "- " + line]; lately = []
+    else: rows.insert(lately_at + 1, "- " + line); lately = [i + 1 for i in lately]
+    drop = set(hits)
+    out = lambda: "\n".join(r for i, r in enumerate(rows) if i not in drop).strip()
+    while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
+    if len(out()) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out())} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
+    return re.sub(r"\n{3,}", "\n\n", out()), how, len(drop) - len(hits)
+
 def lead_state(text):
     """An In short's state and the sentence after it: "At risk: the board is late" gives ("at risk", "The board is late");
     (None, text) when it opens with no state word."""
@@ -1172,7 +1200,7 @@ def main(argv=None):
     p = sp.add_parser("link"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("relate"); p.add_argument("focus"); p.add_argument("what", choices=RELATE); p.add_argument("target"); p.add_argument("--why", default=""); p.add_argument("--off", action="store_true")
     p = sp.add_parser("set"); p.add_argument("focus"); p.add_argument("--still", metavar="WHY", help="the card is still right after your result: stamp it as checked now without rewriting it, and say why (a keeper round that changed nothing on it)")
-    p = sp.add_parser("line", help="put one Now line on the card: it replaces the Now line with the same topic (the words before the first colon, or the same #thread), else adds it"); p.add_argument("focus"); p.add_argument("text", nargs="+"); p.add_argument("--lead", metavar="TEXT", help="also set In short")
+    p = sp.add_parser("line", help="put one Now line on the card: it replaces the Now line with the same topic (the words before the first colon, or the same #thread), else adds it"); p.add_argument("focus"); p.add_argument("text", nargs="+"); p.add_argument("--lead", metavar="TEXT", help="also set In short"); p.add_argument("--done", action="store_true", help="move the Now line with that topic to the top of Lately, as TEXT (what landed); Lately's oldest lines drop off if the card would be too long")
     p = sp.add_parser("show"); p.add_argument("focus")
     p = sp.add_parser("reader"); p.add_argument("focus")
     p = sp.add_parser("lead", help="In short: the one or two sentences the person reads first"); p.add_argument("focus"); p.add_argument("text", nargs="*"); p.add_argument("--off", action="store_true")
@@ -1340,14 +1368,16 @@ def main(argv=None):
             return
         if a.cmd == "line":
             sm = f.get("summary")
-            try: text, how = card_line(sm["text"] if sm else "", " ".join(a.text))
+            try:
+                if getattr(a, "done", False): text, how, gone = card_done(sm["text"] if sm else "", " ".join(a.text)); how += " to Lately" + (f" ({gone} oldest Lately line{'s' * (gone != 1)} dropped to fit)" if gone else "")
+                else: text, how = card_line(sm["text"] if sm else "", " ".join(a.text))
             except ValueError as e: sys.exit(f"hive focus line: card not changed: {e}")
             append({"kind": "summary", "focus": f["id"], "text": text, "line": how})
             if a.lead:
                 ld = split_lead(a.lead)[0] or " ".join(a.lead.split())
                 append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]})
             st = state(); f = find(st, f["id"]); flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
-            print(f"{how} a Now line on {f['id']}" + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else ""))
+            print((f"{how}: a line on {f['id']}" if a.done else f"{how} a Now line on {f['id']}") + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else ""))
                   + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
             return
         if a.cmd == "show":

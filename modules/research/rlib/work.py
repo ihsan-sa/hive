@@ -1590,6 +1590,10 @@ def strip_programme(name):
     """The college's name without an office's name run into its front: "Dual Enrollment St. Petersburg College" is St. Petersburg College."""
     rest = PROGRAMME_PREFIX.sub("", name, count=1)
     return rest if rest != name and len(rest.split()) >= 2 else name
+UNIT_COLLEGE = re.compile(r"\b(?:College|School) of (?:Engineering|Business|Arts|Sciences?|Education|Medicine|Nursing|Law|Agriculture|Communications?|Humanities|Health|Computing|Architecture|Dentistry|Journalism|Management|Informatics|Mathematics|Economics|Social|Public|Liberal|Fine|Natural|Applied|Professional|Graduate|Continuing|Veterinary|Allied|Human|Computer|Information)\b")
+def unit_college(name):
+    """A college or school of a discipline is a university's unit, not a college of its own: "Henry M. Example College of Engineering" belongs to a university (deans3-1qz review: discovery listed it as an organisation and took its associate dean). Not a named college "of" a place: "College of Charleston", "College of DuPage". Used by discovery and by off_group_why for an organisation the spec does not name: a spec may name a free-standing one (Olin College of Engineering), and the disciplines such colleges are commonly named for (music, design, pharmacy, technology) aren't in the list."""
+    return bool(UNIT_COLLEGE.search(name))
 def not_an_org(name):
     """A run of capitalised words ending in College that is a news headline ("Governor Hochul Expands Free Community College"), names no one college ("Community College"), or is a phrase with an AI word or a descriptor in it ("AI-Enabled Community College", fnwords112)."""
     if len(name.split()) < 2: return True
@@ -2111,7 +2115,8 @@ class Hunt:
         """A row at a university is a near miss when the spec's goal asks for community or technical colleges: deans3's spec names five four-year universities among its 91 orgs, and 1qp listed Paula Sorrell at George Mason University on a university research page, the one WRONG of its review (6z12zzzzzs). A university its own pages call a community college, or one whose name says it, stays."""
         cc, uni = ORG_GROUPS[0][2], ORG_GROUPS[1][2]
         org = str(r.get("organisation") or "")
-        if not cc.search(str(self.s.get("goal") or "")) or not uni.search(org) or cc.search(org) or called_in_group(r, cc, self.case): return ""
+        unit = unit_college(org) and org not in self.s.get("orgs", [])   # a university's college of a discipline the spec doesn't name: deans3-1r1 took Mack's "Henry M. Example College of Engineering" back from the near misses from a people-first page, past discovery's unit_college check
+        if not cc.search(str(self.s.get("goal") or "")) or not (uni.search(org) or unit) or cc.search(org) or called_in_group(r, cc, self.case): return ""
         return self.OFF_GROUP
 
     def thin_why(self, r):
@@ -2866,6 +2871,7 @@ class Hunt:
             told = False   # this sentence is someone's summary of them, so a quote beside it is taken alone
             for j in ((i,) if cell or lab else (i, i + 1, i - 1)):
                 if not 0 <= j < len(sents) or about(sents[j]): continue
+                if j != i and Hunt.said_by_other(sents[j], toks): continue   # the quote beside them is another speaker's ("... said Bouaynaya" after Mack is named as a moderator, deans3-1qz review)
                 if j == i - 1 and not QUOTE_MARK.search(sents[j]) and not HOSTED_IT.search(sn): continue  # the line before the name is theirs only as a quotation ('"AI changes hiring." Doe said'); on a staff page it is the end of the previous card (Wesleyan's "Recent Posts" titles above Munafo's name, fnwords117 review), and in a story the writer's own words (BU's "AI experiences embedded in their coursework" above Koppi's quote)
                 if j == i + 1 and not cell and not QUOTE_MARK.search(sents[j]) and not OWN_NEXT.match(sents[j]): continue
                 if told and j != i and not SPOKEN.search(sents[j]): continue  # after a writer's summary of them, only their quotation beside it is theirs  # the line after the name is theirs only as their quote or their own "he/she ..."; otherwise it is the writer's (Kostenbauder's "While AI can help read X-rays...", Griffith's "Students being trained in the AI and Innovation Lab...", fnwords120 review)
@@ -2956,6 +2962,18 @@ class Hunt:
         for m in re.finditer(rf"([A-Z][\w'’.-]*)\s+(?i:{re.escape(toks[-1])})(?![\w-])", sn):
             w = fold(m.group(1)).strip(".").replace("’", "'")
             if len(w) > 1 and w not in first and w.replace("'", "") not in first and w not in Hunt.NOT_A_FIRST: return True
+        return False
+
+    SAID_BY = re.compile(r"[\"\u201d,]\s*(?:said|says|added|adds|noted|notes|explained|explains|stated|states|shared|shares)\s+(?:(?:Dr|Mr|Mrs|Ms|Prof|Professor)\.?\s+)?((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)|[\"\u201d,]\s*((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)\s+(?:said|says|added|adds|noted|notes|explained|explains|stated|states|shared|shares)\b|\baccording to\s+(?:(?:Dr|Mr|Mrs|Ms|Prof|Professor)\.?\s+)?((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)")
+    NOT_A_SPEAKER = {"he", "she", "they", "the", "it", "we", "i", "this", "that", "who"}
+    @staticmethod
+    def said_by_other(sn, toks):
+        """True when the sentence's quote is given to someone named who isn't the person: "...join Bouaynaya, Mack and Magyar as conference moderators. \u201cAs AI systems become more capable ...,\" said Bouaynaya." is Bouaynaya's, not Mack's (deans3-1qz review: Mack's held signal was another moderator's quote). A pronoun ("she said") is left alone."""
+        mine = {t.strip(".").replace("\u2019", "'") for t in toks if len(t.strip(".")) >= 2}
+        for m in Hunt.SAID_BY.finditer(sn):
+            who = [fold(w).strip(".").replace("\u2019", "'") for w in (m.group(1) or m.group(2) or m.group(3)).split()]
+            who = [w for w in who if w not in Hunt.NOT_A_SPEAKER and w not in Hunt.NOT_A_FIRST]
+            if who and not (set(who) & mine) and not any(w.rstrip("s").rstrip("'") in mine for w in who): return True
         return False
 
     OWN_ON_ORG = "(the organisation's signal page names them)"
@@ -4941,7 +4959,7 @@ class Hunt:
         for h in hits:
             for m in self.pattern.finditer(f"{h['title']} . {h['snippet']}"):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
-                if fold(o) in known or not_an_org(o): continue
+                if fold(o) in known or not_an_org(o) or unit_college(o): continue
                 known.add(fold(o))
                 names.append((o, self.abroad(o)))
         for o in self.site_named(hits, known): names.append((o, self.abroad(o)))
@@ -4970,7 +4988,7 @@ class Hunt:
                 got = collections.Counter()
                 for m in self.pattern.finditer(text):
                     o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
-                    if site_spells(o, reg) and not not_an_org(o): got[o] += 1
+                    if site_spells(o, reg) and not not_an_org(o) and not unit_college(o): got[o] += 1
                 if got: return got.most_common(1)[0][0]
             return ""
         if not sites: return []

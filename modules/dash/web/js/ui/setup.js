@@ -26,6 +26,9 @@ export const MODELS = [
 
 export const local = () => S.app.route === "local";
 const sayMsg = (text, tone) => text ? h("p", { class: "fmsg", "data-tone": tone || null, role: "status" }, text) : null;
+/** Under every step of the first-run setup: somewhere to ask when it won't go on (12-02: an outside Mac's Hive ran but its setup was never finished). */
+export const stuckLine = () => h("p", { class: "field-h", "data-key": "stuck" }, "Stuck? Ask in ",
+  h("a", { href: "https://github.com/ihsan-sa/hive/discussions", target: "_blank", rel: "noopener" }, "GitHub Discussions"), ".");
 const localOnly = () => local() ? null : h("p", { class: "field-h" }, "This can only be changed on this computer.");
 
 export async function loadPage(update) {
