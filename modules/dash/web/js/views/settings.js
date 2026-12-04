@@ -424,7 +424,7 @@ function logsBlock(ctx) {
   const busy = isBusy("logs");
   const go = async () => {
     const t0 = Date.now();
-    say("logs", "Packing the logs… A day takes a few minutes."); LG.lines = null; ctx.update();
+    say("logs", "Checking how much there is to pack…"); LG.lines = null; ctx.update();
     const tick = () => { const s = Math.round((Date.now() - t0) / 1000); say("logs", `Packing the logs… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} so far.`); ctx.update(); };
     try {
       const j = await act("logs", "Packing the logs", () => projJob({ do: "logs", hours: LG.hours }, tick), ctx.update);

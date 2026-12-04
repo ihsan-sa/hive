@@ -11,7 +11,7 @@ const W = {
   "Last week": "지난 1주",
   "Package": "묶기",
   "Package the logs as a zip": "로그를 zip으로 묶기",
-  "Packing the logs… A day takes a few minutes.": "로그를 묶는 중… 하루치는 몇 분 걸립니다.",
+  "Checking how much there is to pack…": "묶을 양을 확인하는 중…",
   "Packing the logs": "로그를 묶는 중",
   "What the pack holds": "묶음에 든 것",
   "this sign-in can't follow it any more (full access ended after a while idle); sign in again and package the logs again": "이 로그인으로는 더 이상 따라갈 수 없습니다(한동안 활동이 없어 전체 권한이 끝났습니다). 다시 로그인해서 로그를 다시 묶으세요",
@@ -21,7 +21,10 @@ const W = {
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "마지막 확인에서 비밀 정보로 보이는 것이 아직 남아 있어 zip을 제공하지 않습니다. 에이전트에게 hivelog의 묶기를 살펴보라고 하세요",
   "the pack didn't make its zip": "묶기가 zip을 만들지 못했습니다",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
+const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
+const big = (a, c, n, l) => `이 기간의 대화 기록은 여기서 약 ${a} GB로, 이 Hive가 한 번에 묶을 수 있는 양(최대 ${c} GB)보다 많습니다. ` + (n ? `${n}시간 이하의 기간을 고르세요` : (l ? `지난 1시간만 해도 ${l} GB입니다. ` : "") + `필요한 스레드만 hivelog로 묶어 달라고 에이전트에게 요청하세요`);
+const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [

@@ -5983,6 +5983,11 @@ HIVELOG_BIN = HOME / ".local" / "bin" / "hivelog"
 HEAVY_BIN = HOME / ".local" / "bin" / "heavy"
 LOG_SPANS = (1, 6, 24, 72, 168)   # hours back from now the page offers
 LOG_LINES = 12                    # gaps and warnings shown on the page; the zip's manifest has them all
+# R-1203-q: a span too big for this Hive is refused before it starts, with its size named. On the machine a day held 34 GB of transcripts
+# (pack copies each one whole): the pack ran 23 minutes, wrote 11 GB and peaked at 4.4 GB of memory before it was stopped.
+LOG_MAX = 2 * 10**9               # bytes of transcripts one pack may copy; less when the disk has under three times that free
+LOG_SIZES = {"t": 0.0, "v": None} # `hivelog size`'s last answer {hours: bytes}; the sweeper keeps it fresh, so a click needn't wait for the scan
+LOG_SIZES_AGE = 2700              # older than this, a click runs the scan itself (up to a minute and a half on a cold disk)
 
 
 def proj_sweep():
@@ -6017,6 +6022,39 @@ def logs_done(j, r, out):
     more = [f"and {len(notes) - LOG_LINES} more, listed in the zip's manifest"] if len(notes) > LOG_LINES else []
     j.update(state="done", lines=[head[:1].upper() + head[1:] + "."] + [short(x, 300) for x in notes[:LOG_LINES]] + more,
              file=z.name, size=z.stat().st_size, path=z, complete=out[-1] == "COMPLETE")
+
+
+def logs_sizes(fresh=False):
+    """{hours: bytes} a pack of each offered span would copy, from `hivelog size` (no sync, no lock, file sizes only). None when it
+    can't say (no hivelog, one too old to have `size`, a timeout) and has no answer from the last 6 hours: then a pack isn't
+    refused for its size."""
+    if not fresh and LOG_SIZES["v"] and time.time() - LOG_SIZES["t"] < LOG_SIZES_AGE: return LOG_SIZES["v"]
+    old = LOG_SIZES["v"] if LOG_SIZES["v"] and time.time() - LOG_SIZES["t"] < 6 * 3600 else None   # a missed refresh keeps the last answer
+    if not os.access(HIVELOG_BIN, os.X_OK): return old
+    # not through heavy: it reads only file sizes and first lines, in a few MB, and heavy's quick lane can queue past the timeout
+    cmd = ["nice", "-n", "10", str(HIVELOG_BIN), "size", "--spans", ",".join(map(str, LOG_SPANS))]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=child_env(), cwd=str(HOME), timeout=120, stdin=subprocess.DEVNULL)
+        v = {int(k): int(n) for k, n in json.loads(r.stdout.strip().splitlines()[-1]).items()} if r.returncode == 0 else None
+    except (OSError, ValueError, IndexError, AttributeError, TypeError, subprocess.TimeoutExpired): v = None
+    if v: LOG_SIZES.update(t=time.time(), v=v)
+    return v or old
+
+
+def logs_guard(hours):
+    """Refuse a span holding more than this Hive can pack at once, naming its size and the longest span that fits."""
+    v = logs_sizes()
+    if not v or v.get(hours) is None: return
+    try: free = shutil.disk_usage(PROJ_OUT if PROJ_OUT.is_dir() else STATE).free
+    except OSError: free = None
+    cap = LOG_MAX if free is None else min(LOG_MAX, free // 3)
+    if v[hours] <= cap: return
+    gb = lambda b: f"{max(b, 10**8) / 1e9:.1f}"
+    head = f"that span holds about {gb(v[hours])} GB of transcripts here, more than this Hive can pack at once ({gb(cap)} GB at most)"
+    fits = [h for h in LOG_SPANS if h < hours and v.get(h) is not None and v[h] <= cap]
+    if fits: raise ValueError(f"{head}; pick a span of {fits[-1]} hour{'' if fits[-1] == 1 else 's'} or less")
+    even = f", and even the last hour holds {gb(v[1])} GB" if hours != 1 and v.get(1) is not None else ""   # not "the hour ... even the hour"
+    raise ValueError(f"{head}{even}; ask an agent to pack only the threads you need with hivelog")
 
 
 def proj_run(j, cmd, after=None):
@@ -6054,8 +6092,10 @@ def proj_start(d):
 
 
 def proj_sweeper():
-    """Every ten minutes: an export nobody came back for goes after its hour, even if nobody asks about jobs again."""
+    """Every ten minutes: an export nobody came back for goes after its hour, even if nobody asks about jobs again. And every half
+    hour, how big each span of logs is, so Package logs can refuse one too big at once."""
     while True:
+        if time.time() - LOG_SIZES["t"] > LOG_SIZES_AGE - 900: logs_sizes(fresh=True)   # read-only scan of file sizes, every half hour
         time.sleep(600)
         with PROJ_LOCK: proj_sweep()
 
@@ -6063,6 +6103,11 @@ def proj_sweeper():
 def proj_start1(d):
     do = d.get("do")
     if do not in ("export", "import", "logs"): raise ValueError("do: export, import or logs")
+    if do == "logs":
+        hours = d.get("hours", 24)
+        if type(hours) is not int or hours not in LOG_SPANS: raise ValueError("hours: one of " + ", ".join(map(str, LOG_SPANS)))
+        with PROJ_LOCK: busy = any(j["state"] == "running" for j in PROJ_JOBS.values())
+        if not busy: logs_guard(hours)   # outside the lock: on a cold cache the scan can take a minute
     with PROJ_LOCK:
         proj_sweep()
         busy = next((j["do"] for j in PROJ_JOBS.values() if j["state"] == "running"), None)
@@ -6070,8 +6115,6 @@ def proj_start1(d):
         jid = secrets.token_hex(8)
         j = {"id": jid, "do": do, "state": "running", "t": time.time()}
         if do == "logs":
-            hours = d.get("hours", 24)
-            if type(hours) is not int or hours not in LOG_SPANS: raise ValueError("hours: one of " + ", ".join(map(str, LOG_SPANS)))
             if not os.access(HIVELOG_BIN, os.X_OK): raise ValueError("this Hive can't pack logs: the hivelog module isn't installed")
             t0 = datetime.fromtimestamp(time.time() - hours * 3600, timezone.utc)
             name = f"hive-logs-{datetime.now(timezone.utc):%Y%m%d-%H%M}-{hours}h"

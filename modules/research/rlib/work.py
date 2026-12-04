@@ -4672,8 +4672,10 @@ class Hunt:
             q = angle.format(org=org)
             t0 = time.monotonic()
             hits, errs = self.search(q, n=8)
+            hits, errs = self.ask_busy_again(q, hits, errs, n=8)
             t_search = time.monotonic() - t0
             for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
+            still_busy = any("429" in str(e) for x, e in errs.items() if x in self.sources)
             if len(errs) >= len(self.sources):  # nobody answered, so this pair hasn't been tried
                 self.failed.add((org, angle))
                 self._save()
@@ -4690,6 +4692,10 @@ class Hunt:
                 read += 1
                 found += self.weigh(org, p, angle)
                 if not self.wants_more(org): break
+            if still_busy and not found:   # a source still refused it and the rest found nobody: kept for the next pass, which asks it again (6z12zzzzzz7)
+                self.failed.add((org, angle))
+                self._save()
+                continue
             self.tried.add((org, angle))
             self.log_rows.append({"org": org, "angle": angle, "hits": len(hits), "read": read, "found": found, **self.split_secs(t0, t_search, t_read), "read_routes": routes, "at": now()})
             self._save()
@@ -4927,6 +4933,15 @@ class Hunt:
     DISCOVER_N = 40   # hits a discovery search asks each engine for, with ddg's next pages (engines.ddg_deep): at 15, the same two queries named 21 to 31 organisations a run over fnwords150 to fnwords153, from a union of 41, and the verified count moved with them (10, 9, 9, 8)
     DISCOVER_RETRY_PAUSE = 3.0   # seconds before a discovery search asks again a source that answered HTTP 429
     DISCOVER_SWAPS = ((r"\bworkforce\b(?!\s+development)", "career services"), (r"\bcareer readiness\b", "workforce development"), (r"\bcareer services\b", "workforce development"), (r"\bworkforce development\b", "career services"))
+    def ask_busy_again(self, q, hits, errs, **kw):
+        """A source that said "too many requests" (HTTP 429) while another answered is asked once more, alone, after DISCOVER_RETRY_PAUSE, and its hits are added: discovery's searches go side by side with people-first's at the pass's start, and Google News refused 2 of the 4 in deans3-1ps and -1pw, then answered a call a second later (6z12zzzzq). An org's angle searches too: in deans3-1r1 Google News answered South Texas College's "dean workforce development artificial intelligence" with a 429, the angle was kept as tried with the other engines' 8 hits, and De La Rosa, whose story was Google News's first hit in 1qy and 1qz, was in neither the leads nor the near misses (6z12zzzzzz7)."""
+        busy = [x for x, e in errs.items() if "429" in str(e) and x in self.sources]
+        if not busy or len(errs) >= len(self.sources): return hits, errs
+        time.sleep(self.DISCOVER_RETRY_PAUSE)
+        more, errs2 = self.search(q, only=busy, **kw)
+        seen = {h["url"] for h in hits}
+        return [*hits, *(h for h in more if h["url"] not in seen)], {k: v for k, v in errs.items() if k not in busy or k in errs2}
+
     def discover_queries(self):
         """The spec's discovery searches, each followed by its variants: the query with its careers wording put as workforce and its workforce wording as career services (DISCOVER_SWAPS, one swap a variant). Two queries alone named 47 organisations in fnwords155 and 32 in fnwords156 as the engines' answers moved; on Nov 27 the two variants of fnwords156's pair named 41 organisations the pair did not (14 and 22 from the pair, 11 and 30 from the variants). `discover_variants: false` asks the spec's queries alone."""
         qs = [q for q in self.s.get("discover") or [] if isinstance(q, str)]
@@ -4947,13 +4962,7 @@ class Hunt:
         """A discovery search and the site checks of the colleges it names, adding nothing: several run side by side (6z12zzzzk), and discover_add takes their answers in the queries' order."""
         if ("(discover)", q) in self.tried: return None
         hits, errs = self.search(q, n=self.DISCOVER_N, deep=True)
-        busy = [x for x, e in errs.items() if "429" in str(e) and x in self.sources]
-        if busy and len(errs) < len(self.sources):   # a source that said "too many requests" is asked once more after a pause: discovery's searches go side by side with people-first's at the pass's start, and Google News refused 2 of the 4 in deans3-1ps and -1pw (HTTP 429), then answered a call a second later. Florida Atlantic (Britton) came only from its 32nd story for one of those queries, and those two runs never had the college (6z12zzzzq)
-            time.sleep(self.DISCOVER_RETRY_PAUSE)
-            more, errs2 = self.search(q, n=self.DISCOVER_N, deep=True, only=busy)
-            seen = {h["url"] for h in hits}
-            hits = [*hits, *(h for h in more if h["url"] not in seen)]
-            errs = {k: v for k, v in errs.items() if k not in busy or k in errs2}
+        hits, errs = self.ask_busy_again(q, hits, errs, n=self.DISCOVER_N, deep=True)
         if len(errs) >= len(self.sources): return hits, errs, None
         known, names = {fold(o) for o in self.orgs}, []
         for h in hits:

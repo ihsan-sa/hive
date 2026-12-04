@@ -355,9 +355,48 @@ def remote_waits_open(name, rec, pids=None):
             "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it wakes you, with your memory, once it passes. "
             "If the wait really must stay a shell, end again and the stop goes through.")
 
+def hop_bg_open(name, rec, pids=None):
+    """Once per run, at Stop and on `hive post --end`: a continuation hop (started by `starter`, which stop_gate skips) ending its turn
+    with a live background shell while its newest line in the thread (post in this run, or its bar) is not `Waiting:`. The starter
+    reaps it 15 min later and the reap counts bare. The hop brief's hint (6110ec0) alone left 4 bare hop reaps on 12-01 (ade46, a2394
+    under Next:, adfbe and a75c0 under a progress line; improve-survey 12-04). `pids` maps pid to command line, for tests."""
+    if os.environ.get("HIVE_DOOR") or str(rec.get("from") or "").lower() != "starter" or not rec.get("pid") or not rec.get("thread"): return None
+    mark = STATE / "hopbg-stop" / name
+    try:
+        if mark.read_text() == str(rec.get("at")): return None
+    except OSError: pass
+    try:
+        if pids is None:
+            pids = {}
+            for st in Path("/proc").glob("[0-9]*/stat"):
+                try:
+                    if int(st.read_text().rsplit(")", 1)[1].split()[1]) != int(rec["pid"]): continue
+                    pids[int(st.parent.name)] = (st.parent / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+                except (OSError, ValueError, IndexError): continue
+        live = sorted(p for p, c in pids.items() if "shell-snapshots" in c)   # Claude Code's Bash shells; at Stop none is in the foreground
+        if not live: return None
+        thread = rec["thread"]
+        ps = [p for p in own_posts(name, rec["at"]) or [] if p.get("thread") == thread]
+        lines = [l.strip().strip("*_ ").strip() for l in str(ps[-1].get("text", "") if ps else "").strip().splitlines() if l.strip()]
+        while len(lines) > 1 and re.fullmatch(r"(?:@[\w.-]+[\s,.]*)+", lines[-1]): lines.pop()
+        last = str(ps[-1].get("reason") or "") if ps and ps[-1].get("reason") else (lines[-1] if lines else "")
+        st = last_status(thread)
+        try: since = dt.datetime.fromisoformat(rec["at"]).timestamp()
+        except ValueError: since = 0
+        bar = (str(st.get("text", "")).strip().splitlines() or [""])[-1].strip() if str(st.get("from", "")).lower() == name and isinstance(st.get("at"), (int, float)) and st["at"] >= since else ""
+        if any(x.lower().startswith("waiting:") for x in (last, bar)): return None
+    except Exception: return None
+    try: mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(rec.get("at")))
+    except OSError: pass
+    stop_log(name, rec, "hop_bg", pids=live)
+    return (f"Your background shell (pid {', '.join(map(str, live))}) is still running, and your last line in this thread is "
+            f"`{(last or bar or 'none')[:80]}`, not `Waiting:`. If you end on it, the starter reaps the run 15 min later and nobody can tell "
+            "what it waits on. Either end your last post (or the bar) with `Waiting: <the job> (about when)`, or kill the shell "
+            "and take the Next step now. End again after that and the stop goes through.")
+
 def open_at_stop(name, rec):
     """The Stop prompt's one reminder of what is still open: the agent's own asks, and what waits on the person."""
-    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec), remote_waits_open(name, rec)) if x) or None
+    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec)) if x) or None
 
 STOP_WORDS = ("Done", "Blocked", "Needs the person", "Waiting", "Told to stop", "Next")  # how a stop reason starts, as the last line of the status bar
 STOP_FRESH_S = 900  # a reason older than this was written before the work that came after it
@@ -490,7 +529,7 @@ def end_decision(name, rec, post):
     (these checks are once-only, so what they say can't wait for a Stop that would no longer repeat it). A post handed over by a tool call beside this
     one holds it first: ending would throw it away unread, and the starter counts it as delivered. The reply call this saves is 1.46% of run money."""
     if delivered_since(name, post_time(post) - END_FRESH_S): why = "A post reached you around this one, so read it first."
-    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
+    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
     if why:
         d = STATE / "end-held"; d.mkdir(parents=True, exist_ok=True); (d / name).write_text(post["id"])
         return "Not ended on that post, because:\n\n" + why

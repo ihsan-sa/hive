@@ -127,10 +127,17 @@ def lines_back(path, size=1 << 20):
         yield b"".join(rest[::-1])
 
 
+# Only the last WINDOW tool uses count. A web read further back is a datasheet or page fetched long before a progress post
+# about other work: of 207 "no sources" refusals on 12-02..04, the 85 with the read over 40 tool uses back were sent again
+# unchanged 75% of the time and gained a footnote only 8 times; within 40 uses, 34 of 122 gained one.
+WINDOW = 40
+
+
 def web_reads(transcript):
-    """The latest tool use since the agent's last post that read the outside web, as a list: empty when there is none.
-    Read from the end and stopped at the first post or web read. Loading the whole file took 4-6 GB on a long session
-    and ran the machine out of memory (2026-11-26)."""
+    """The latest tool use since the agent's last post, and within its last WINDOW tool uses, that read the outside web, as a
+    list: empty when there is none. Read from the end and stopped at the first post or web read. Loading the whole file took
+    4-6 GB on a long session and ran the machine out of memory (2026-11-26)."""
+    seen = 0
     for line in lines_back(transcript):
         if b'"tool_use"' not in line: continue
         try: m = json.loads(line.decode(errors="replace"))
@@ -138,6 +145,8 @@ def web_reads(transcript):
         if m.get("type") != "assistant": continue
         for b in reversed((m.get("message") or {}).get("content") or []):
             if not isinstance(b, dict) or b.get("type") != "tool_use": continue
+            seen += 1
+            if seen > WINDOW: return []
             name, inp = b.get("name"), b.get("input") or {}
             if name == "Bash" and POST.search(inp.get("command") or ""): return []
             if name in ("WebFetch", "WebSearch") or (name == "Bash" and web_fetch(inp.get("command") or "")): return [name]
