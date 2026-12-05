@@ -21,7 +21,7 @@ const W = {
   "Couldn't read the projects": "Impossible de lire les projets",
   "Export": "Exporter",
   "Export the project as a zip": "Exporter le projet en zip",
-  "Name (optional)": "Nom (facultatif)",
+  "Name on this Hive (optional)": "Nom sur ce Hive (facultatif)",
   "Name for the project brought in": "Nom du projet importé",
   "Bring in a project…": "Importer un projet…",
   "Bring in a project from a zip": "Importer un projet depuis un zip",
@@ -31,8 +31,20 @@ const W = {
   "Bringing in": "Import de",
   // the store's own failure when the Hive gives no answer (store.js ask), in "X wasn't exported: …" (drive_app_lang notices, 11-27)
   "can't reach the server": "impossible de joindre le serveur",
+  // the job's own refusals and lines (core/projmove.py through dash.py proj_run; design pass 12-04)
+  "it isn't a zip file": "ce n'est pas un fichier zip",
+  "not a project export": "ce n'est pas un export de projet",
+  "no HIVE-EXPORT.json in it, so it isn't a project export from a Hive": "il ne contient pas de HIVE-EXPORT.json, ce n'est donc pas un export de projet d'un Hive",
+  "it used git LFS; run git lfs install in it to get the large files back": "il utilisait git LFS ; lancez git lfs install dedans pour récupérer les gros fichiers",
+  "a project is already being exported or brought in; try again when it's done": "un projet est déjà en cours d'export ou d'import ; réessayez quand ce sera fini",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// refusals with a name or number in them (design pass 12-04)
+const E = [
+  [/^a project named (.+) is already here; give it another name in the Name box$/, (_, n) => `un projet nommé ${n} existe déjà ici ; donnez-lui un autre nom dans le champ Nom`],
+  [/^made by a newer Hive \(format (.+)\); update this Hive first \(hive update\)$/, (_, v) => `créé par un Hive plus récent (format ${v}) ; mettez d'abord ce Hive à jour (hive update)`],
+  [/^it unpacks to (\d+) MB and only (\d+) MB is free$/, (_, a, b) => `une fois décompressé il occupe ${a} Mo et il ne reste que ${b} Mo de libre`],
+];
+const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -42,5 +54,12 @@ export default {
     [/^(.+) wasn't exported: (.+)$/, (_, n, x) => { const e = er(x); return `${n} n'a pas été exporté : ${e}`; }],
     [/^Brought in as (.+): it's in Projects now\.$/, (_, n) => `Importé sous le nom ${n} : il est maintenant dans Projets.`],
     [/^(.+) wasn't brought in: (.+)$/, (_, n, x) => { const e = er(x); return `${n} n'a pas été importé : ${e}`; }],
+    // the lines under What it did: core/projmove.py's own output (design pass 12-04)
+    [/^exported (.+?): (\d+) files( and its git history)?$/, (_, n, c, g) => `${n} exporté : ${c} fichiers${g ? " et son historique git" : ""}`],
+    [/^brought in (.+?): (\d+) files(?:, git at ([0-9a-f]+))?$/, (_, n, c, h) => `${n} importé : ${c} fichiers${h ? ", git à " + h : ""}`],
+    [/^left out: (\d+) links, (\d+) other special files \(a zip holds plain files only\)$/, (_, a, b) => `laissés de côté : ${a} liens, ${b} autres fichiers spéciaux (un zip ne contient que des fichiers ordinaires)`],
+    [/^left out, as commands from elsewhere: (\d+) git hooks, (\d+) \.git\/config settings \(remotes and branches kept\)$/, (_, a, b) => `laissés de côté, car ce sont des commandes venues d'ailleurs : ${a} hooks git, ${b} réglages de .git/config (dépôts distants et branches conservés)`],
+    [/^left out: (\d+) submodules; run git submodule update --init in it to fetch them again$/, (_, a) => `laissés de côté : ${a} sous-modules ; lancez git submodule update --init dedans pour les récupérer`],
+    [/^note: the export was made at ([0-9a-f]+)$/, (_, h) => `note : l'export a été fait à ${h}`],
   ],
 };

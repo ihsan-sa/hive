@@ -3645,7 +3645,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .cm-fold-b .cm-fold-g{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;color:var(--ink-3);opacity:.85}
 .cm-fold-b .cm-fold-g:empty{display:none}
 .cm-fold-b .cm-fold-g::before{content:"\2014\00a0"}
-@media (max-width:640px){.cm-fold-b{flex-wrap:wrap;row-gap:0}.cm-fold-b .cm-one-t{flex:1 1 0}.cm-fold-b .cm-fold-g{flex-basis:100%;padding-left:20px}.cm-fold-b .cm-fold-g::before{content:none}}   /* a phone: the gist gets its own line under the names, not "—…" */
+@media (max-width:640px){.cm-fold-b{flex-wrap:wrap;row-gap:0;align-items:flex-start}.cm-fold-b .ic{margin-top:2px}.cm-fold-b .cm-one-t{flex:1 1 0;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.cm-fold-b .cm-fold-dot{display:none}.cm-fold-b .cm-fold-g{flex-basis:100%;padding-left:20px}.cm-fold-b .cm-fold-g::before{content:none}}   /* a phone: the gist gets its own line under the names, not "—…"; the names wrap to two lines rather than cut while the time keeps its width, and lose the "·" (design pass 12-04 #14) */
 .cm-fold[data-open]{border-top:1px dashed var(--line,rgba(127,127,127,.3))}
 /* "Show less" at the foot of an opened run or an opened one-line message: folds it back in place */
 .cm-less{padding:0 var(--s3) 4px}
@@ -4613,3 +4613,6 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .cm-st-stuck{color:var(--bad);font-weight:600}
 .rc-pl-n{min-width:0;overflow-wrap:anywhere}
 .rc-pl-note{display:block;font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
+.sh-how{display:grid;gap:2px;margin-top:var(--s2)}.sh-people[hidden],.sh-links[hidden]{display:none}
+.sh-links{display:grid;gap:var(--s2);margin-top:var(--s3)}.sh-link{border:1px solid var(--line);border-radius:var(--r-m,8px);padding:var(--s2) var(--s3);display:grid;gap:6px;min-width:0}
+.sh-url{width:100%;min-width:0;font-family:var(--mono,monospace);font-size:.85em}.sh-link-a{display:flex;gap:var(--s2);flex-wrap:wrap}

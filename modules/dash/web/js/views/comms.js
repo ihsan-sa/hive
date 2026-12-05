@@ -534,7 +534,7 @@ function foldRow(run, open) {
   const flip = () => { if (open) FOLD_OPEN.delete(key); else FOLD_OPEN.add(key); for (const q of run) FOLD_WANT.delete(q.id); L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
   return h("div", { class: "cm-fold", "data-key": "fold:" + key, "data-open": open ? "" : null },
     h("button", { type: "button", class: "cm-one-b cm-fold-b", "aria-expanded": String(open), title: open ? "Fold them back into one line" : "Show them here", onclick: flip },
-      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, "\u00b7 " + when), open ? null : h("span", { class: "cm-fold-g" }, foldGist(run))));   // the time never cut: the words take the "…"
+      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, h("span", { class: "cm-fold-dot", "aria-hidden": "true" }, "\u00b7 "), when), open ? null : h("span", { class: "cm-fold-g" }, foldGist(run))));   // the time never cut: the words take the "…"
 }
 
 function paint(box, ctx) {
@@ -1675,7 +1675,8 @@ function stMenu(th) {
   // The panel is folded under Details (review-1204 item 4: open, it ran 1448px in a 633px sheet and Rename, Pin and Focus sat below a scroll):
   // the state word and any Later / Not needed stay in sight, the summary, who is on it, jobs and helpers open with a tap.
   if (jobsFold(th) && wideMq && !wideMq.matches) return h("div", { class: "cm-menu-st cm-menu-hp", role: "group", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
-    h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word)),
+    // the line the head cuts at 390 px (design pass 2026-12-04 #15) is here whole, beside the word; Details holds the rest (chat.css hides its copy there)
+    h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word), s.text ? " · " : null, s.text || null),
     h("details", { class: "cm-menu-det", "data-key": "st-det", open: L.stDet || null, ontoggle: (e, n) => { if (e.target === n) L.stDet = n.open; } }, h("summary", null, "Details"), headPanel(th)), topActs(th, true));
   return h("div", { class: "cm-menu-st", role: "note", "aria-label": "Where it stands", "data-state": s.key, "data-tone": status(s.key).tone },
     h("p", { class: "cm-menu-st-a" }, statusDot(s.key, { live: s.running }), h("b", null, s.word), s.text ? " · " : null, s.text || null),
@@ -1821,6 +1822,8 @@ function head(c, ctx) {
       c.thread && app() && !simpleOn() ? threadCrumb(c.thread) : null,
       h("button", { type: "button", class: "cm-title-b", "data-hid": off > 0 && !simpleOn() ? "" : null, title: off > 0 && !simpleOn() ? `${off} hidden: open for the way to show them` : null, "aria-haspopup": "true", "aria-expanded": String(C.menu === "title"), onclick: e => { e.stopPropagation(); C.menu = C.menu === "title" ? null : "title"; ctx.update(); } },
         h("h1", { class: "cm-title" }, title), icon("chevron-down"),
+        // the orange dot (data-hid) said its count only on hover (design pass 2026-12-04 #15): a screen reader hears it with the title
+        off > 0 && !simpleOn() ? h("span", { class: "vh" }, `${off} hidden: open for the way to show them`) : null,
         titleSub(c.thread)),   // §8.4 phone: where it stands, under the title
       h("span", { class: "meta cm-count" }, (C.q.trim() ? plural(n, "match", "matches") : plural(n, app() ? "message" : "post")) + (d ? ` · since ${stamp(d.first)}` : "")),
       c.thread && !app() && title !== c.thread ? h("span", { class: "cm-id" }, h("code", { class: "meta", title: "Its id on the board" }, c.thread), copyButton(c.thread)) : null),
@@ -1996,10 +1999,11 @@ function homeFinished() {
       h("ul", { class: "cm-old-l" }, it.slice(0, 80).map(row), it.length > 80 ? h("li", { class: "meta" }, `${it.length - 80} older ones not listed`) : null)));
 }
 /** The catch-up's window (k3341): since the last visit, 7 days or 30. The longer windows read /api/recap for closed asks (/api/progress keeps two days). Kept per browser. */
+// A window click or the /api/recap answer redraws with emit, not poll(): poll skips the redraw when nothing new came in (k3946), so the click showed nothing for up to 15 s.
 const RECAP = { win: (() => { try { return localStorage.getItem("h2.recapWin") || "visit"; } catch { return "visit"; } })(), v: {}, at: {} };
 function loadRecap(days) {
   if (now() - (RECAP.at[days] || 0) < 5 * MIN) return; RECAP.at[days] = now();
-  jget(`/api/recap?days=${days}`).then(v => { RECAP.v[days] = v; poll(); }).catch(() => { RECAP.at[days] = 0; });
+  jget(`/api/recap?days=${days}`).then(v => { RECAP.v[days] = v; emit({ home: true }); }).catch(() => { RECAP.at[days] = 0; });
 }
 /**
  * Look A's catch-up (dash-rethink rung 9), as a list to scan (the person, 1129140217fa: "so many words in a block it's impossible to read not at all
@@ -2063,7 +2067,7 @@ function homeCatchUp() {
       h("span", { class: "cm-cu-say" }, r.f ? r.say : `${plural(r.xs.length, "conversation")} moved`)); };
   return h("section", { class: "cm-rc cm-cu", "data-key": "catchup", "aria-label": "Your projects" },
     h("div", { class: "cm-rc-h" }, h("h2", null, "Projects"),
-      tk ? null : seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} poll(); }, { label: "How far back" })),
+      tk ? null : seg([["visit", "Since last visit"], ["7", "7 days"], ["30", "30 days"]], win, k => { RECAP.win = k; try { localStorage.setItem("h2.recapWin", k); } catch {} emit({ home: true }); }, { label: "How far back" })),
     tk ? null : h("p", { class: "cm-rc-sum meta" }, sum),
     tk ? homeBlocks(fs) : null,
     tk && other ? h("ul", { class: "cm-cu-l", "data-other": "" }, row(other)) : null,   // conversations in no project that moved since the last visit

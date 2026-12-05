@@ -310,7 +310,7 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   /* the page keeps clear of them: the conversation's head starts beside the ≡ (no back arrow: the drawer is the way out), a page and the home start under it */
   html[data-look=a] #main .cm:not([data-list]) .cm-head{padding-left:52px;min-height:56px}
   html[data-look=a] #main .cm:not([data-list]) .cm-head .cm-back{display:none}
-  html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:calc(env(safe-area-inset-top,0px) + 56px);scroll-padding-top:calc(env(safe-area-inset-top,0px) + 56px)}   /* and a jump to a block (#settings/logs, Tab) stops below the floating ≡, not with its heading under it (design pass 12-04, 9) */
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane>.cm-back{display:none}
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane .page>.ph:first-child>.subnav:first-child{margin-top:0}   /* the tabs' -8px lift put Now under the ≡ (drive_phone_targets) */
   html[data-look=a] #main .cm[data-home] .cm-home{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
@@ -503,6 +503,8 @@ html[data-look=a] .set-s .blk textarea.input{min-height:64px}
 html[data-look=a] .set-s .blk[data-key=projects] .frow{flex-wrap:nowrap;align-items:center;margin-top:var(--s2)}
 html[data-look=a] .set-s .blk[data-key=projects] .frow>.input{flex:1;min-width:0;width:auto}
 html[data-look=a] .set-s .blk[data-key=projects] .frow>.btn{flex:none}
+/* a small button beside a box in these rows is the box's height, not 4px short of it (design pass 12-04 #4) */
+@container app (width >= 700px){html[data-look=a] .set-s .blk:is([data-key=projects],[data-key=logs]) :is(.frow,.blk-a)>.btn[data-size=s]{height:auto;min-height:var(--ctl-s);align-self:stretch}}
 /* on a phone the open section's chip sits right above it, so its heading only repeats the chip: kept for screen readers */
 @container app (width < 700px){html[data-look=a] .set-s>.sec:is([data-level="1"],:not(:has(>.sec-h>.sec-a:not(:empty))))>.sec-h{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}html[data-look=a] .set-s>.sec:is([data-level="1"],:not(:has(>.sec-h>.sec-a:not(:empty))))>.sec-h+.blks{border-top:0}}
 /* loose sentences in a section (the tiers note, power, sandbox) read as notes, not body text, so the rows lead */
@@ -585,6 +587,8 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
   html[data-look=a] :is(.kb-ask-send,nav[aria-label=Hive] a,.mod-name>a){min-width:44px!important;justify-content:center}
   html[data-look=a] :is(.ref,.kb-time,.conn-readme,.ob-th,.cm-need-pj,.kb-topic-h>a,nav[aria-label=Hive] a,.mod-name>a){display:inline-flex;align-items:center}
   html[data-look=a] summary{display:flex;align-items:center}
+  html[data-look=a] .top-in .brand{min-width:44px;justify-content:center}   /* the logo link: 36 px wide on a phone (12-05 nightly, every page) */
+  html[data-look=a] .sa-desc{min-height:44px;line-height:44px}   /* a helper's task link, 24 px on the Now page's helper list (12-05 nightly, #now); the ellipsis stays */
   /* small marks keep their drawing; the hit area grows round them */
   html[data-look=a] .set-s .switch{height:44px}   /* phone.css's 44x40 Settings switch: 4 px taller, its track (::before) and knob (::after) moved down 2 px */
   html[data-look=a] .set-s .switch::before{inset:12px 5px}

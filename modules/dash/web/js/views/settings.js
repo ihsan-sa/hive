@@ -408,7 +408,7 @@ function projectsBlock(ctx) {
         names.length ? names.map(n => h("option", { value: n }, n)) : h("option", { value: "" }, S.projects === "loading" ? "Reading…" : Array.isArray(S.projects) ? "No projects yet" : "Couldn't read the projects")),
       button("Export", out, { size: "s", icon: "download", disabled: !names.length, busy, title: "Export the project as a zip" })),
     h("div", { class: "frow" },
-      input({ type: "text", maxlength: 64, placeholder: "Name (optional)", "aria-label": "Name for the project brought in", value: PM.as, oninput: (e, n) => { PM.as = n.value; } }),
+      input({ type: "text", maxlength: 64, placeholder: "Name on this Hive (optional)", "aria-label": "Name for the project brought in", value: PM.as, oninput: (e, n) => { PM.as = n.value; } }),
       h("input", { type: "file", accept: ".zip,application/zip", hidden: true, class: "proj-pick", onchange: (e, n) => { bring(n.files[0]); n.value = ""; } }),
       button("Bring in a project…", (e, n) => n.parentNode.querySelector(".proj-pick").click(), { size: "s", busy, title: "Bring in a project from a zip" })),
     msg("projects"),

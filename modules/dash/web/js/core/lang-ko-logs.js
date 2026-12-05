@@ -24,7 +24,10 @@ const W = {
 // R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
 const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
 const big = (a, c, n, l) => `이 기간의 대화 기록은 여기서 약 ${a} GB로, 이 Hive가 한 번에 묶을 수 있는 양(최대 ${c} GB)보다 많습니다. ` + (n ? `${n}시간 이하의 기간을 고르세요` : (l ? `지난 1시간만 해도 ${l} GB입니다. ` : "") + `필요한 스레드만 hivelog로 묶어 달라고 에이전트에게 요청하세요`);
-const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
+// a gap or note line: the run still going is said in this language, and ", and N more like it" (dash.py logs_done groups lines of one shape);
+// the rest is hivelog's own record (file paths, run and session ids), as the zip's manifest has it
+const body = x => { const m = /, and (\d+) more like it$/.exec(x), k = m && m[1]; const b = (m ? x.slice(0, m.index) : x).replace(/^(\S+) was still running when packed: pack again after it stops$/, (_, n) => `${n}은(는) 묶을 때 아직 실행 중이었습니다. 멈춘 뒤 다시 묶으세요`); return b + (m ? `, 그 밖에 비슷한 것 ${k}개` : ""); };
+const er = e => { if (W[e]) return W[e]; const st = /^hivelog stopped with this error: (.+)$/.exec(e); if (st) { const x = st[1]; return `hivelog가 다음 오류로 멈췄습니다: ${x}`; } const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -34,8 +37,8 @@ export default {
     [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `로그를 묶지 못했습니다: ${e}`; }],
     [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `로그 묶기: ${e}`; }],
     [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `세션 ${s}개, 파일 ${f}개를 묶고 비밀 정보 ${m}개를 가렸습니다.`],
-    [/^Missing: (.+)$/, (_, x) => "빠짐: " + x],
-    [/^Note: (.+)$/, (_, x) => "참고: " + x],
+    [/^Missing: (.+)$/, (_, x) => "빠짐: " + body(x)],
+    [/^Note: (.+)$/, (_, x) => "참고: " + body(x)],
     [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `그 밖에 ${n}개, zip의 목록 파일에 있음`],
   ],
 };

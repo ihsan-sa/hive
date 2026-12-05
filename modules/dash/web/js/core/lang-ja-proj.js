@@ -21,7 +21,7 @@ const W = {
   "Couldn't read the projects": "プロジェクトを読み込めませんでした",
   "Export": "エクスポート",
   "Export the project as a zip": "プロジェクトを zip でエクスポート",
-  "Name (optional)": "名前（任意）",
+  "Name on this Hive (optional)": "この Hive での名前（任意）",
   "Name for the project brought in": "取り込むプロジェクトの名前",
   "Bring in a project…": "プロジェクトを取り込む…",
   "Bring in a project from a zip": "zip からプロジェクトを取り込む",
@@ -31,8 +31,20 @@ const W = {
   "Bringing in": "取り込み中",
   // the store's own failure when the Hive gives no answer (store.js ask), in "X wasn't exported: …" (drive_app_lang notices, 11-27)
   "can't reach the server": "サーバーに接続できません",
+  // the job's own refusals and lines (core/projmove.py through dash.py proj_run; design pass 12-04)
+  "it isn't a zip file": "zip ファイルではありません",
+  "not a project export": "プロジェクトのエクスポートではありません",
+  "no HIVE-EXPORT.json in it, so it isn't a project export from a Hive": "HIVE-EXPORT.json が入っていないため、Hive のプロジェクトのエクスポートではありません",
+  "it used git LFS; run git lfs install in it to get the large files back": "git LFS を使っていました。大きなファイルを取り戻すには、その中で git lfs install を実行してください",
+  "a project is already being exported or brought in; try again when it's done": "別のプロジェクトをエクスポートまたは取り込み中です。終わってからもう一度試してください",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// refusals with a name or number in them (design pass 12-04)
+const E = [
+  [/^a project named (.+) is already here; give it another name in the Name box$/, (_, n) => `${n} という名前のプロジェクトがすでにあります。「名前」欄で別の名前を付けてください`],
+  [/^made by a newer Hive \(format (.+)\); update this Hive first \(hive update\)$/, (_, v) => `新しい Hive で作られています（形式 ${v}）。先にこの Hive を更新してください（hive update）`],
+  [/^it unpacks to (\d+) MB and only (\d+) MB is free$/, (_, a, b) => `展開すると ${a} MB になりますが、空きは ${b} MB しかありません`],
+];
+const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -42,5 +54,12 @@ export default {
     [/^(.+) wasn't exported: (.+)$/, (_, n, x) => { const e = er(x); return `${n} をエクスポートできませんでした: ${e}`; }],
     [/^Brought in as (.+): it's in Projects now\.$/, (_, n) => `${n} として取り込みました。プロジェクトに表示されています。`],
     [/^(.+) wasn't brought in: (.+)$/, (_, n, x) => { const e = er(x); return `${n} を取り込めませんでした: ${e}`; }],
+    // the lines under What it did: core/projmove.py's own output (design pass 12-04)
+    [/^exported (.+?): (\d+) files( and its git history)?$/, (_, n, c, g) => `${n} をエクスポートしました: ${c} ファイル${g ? "と git の履歴" : ""}`],
+    [/^brought in (.+?): (\d+) files(?:, git at ([0-9a-f]+))?$/, (_, n, c, h) => `${n} を取り込みました: ${c} ファイル${h ? "、git は " + h : ""}`],
+    [/^left out: (\d+) links, (\d+) other special files \(a zip holds plain files only\)$/, (_, a, b) => `含めなかったもの: リンク ${a} 個、その他の特殊ファイル ${b} 個（zip には通常のファイルしか入りません）`],
+    [/^left out, as commands from elsewhere: (\d+) git hooks, (\d+) \.git\/config settings \(remotes and branches kept\)$/, (_, a, b) => `外部からのコマンドとして除外: git フック ${a} 個、.git/config の設定 ${b} 件（リモートとブランチは残しました）`],
+    [/^left out: (\d+) submodules; run git submodule update --init in it to fetch them again$/, (_, a) => `含めなかったもの: サブモジュール ${a} 個。もう一度取得するには、その中で git submodule update --init を実行してください`],
+    [/^note: the export was made at ([0-9a-f]+)$/, (_, h) => `注: エクスポートは ${h} の時点で作られました`],
   ],
 };

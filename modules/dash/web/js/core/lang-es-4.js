@@ -213,8 +213,8 @@ export default {
   ", a warden": ", un guardián",   // refs.js: the title of a warden's name, tr(", a warden")
   // E18q: the owner-only screens (Needs you, Admin › jobs) and the bar shown while the Hive isn't running.
   "Not running": "Sin funcionar",
-  "The Hive isn't running, so nothing you send starts an agent.": "La colmena no está funcionando, así que nada de lo que envíes inicia un agente.",
-  "The Hive isn't running": "La colmena no está funcionando",
+  "The Hive isn't running, so nothing you send starts an agent.": "El Hive no está funcionando, así que nada de lo que envíes inicia un agente.",
+  "The Hive isn't running": "El Hive no está funcionando",
   "Views": "Vistas",
   "Start a new conversation": "Empezar una conversación nueva",
   "Chat's pages": "Páginas del chat",

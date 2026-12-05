@@ -607,6 +607,7 @@ html[data-read="1.3"]{--read-scale:1.3}
 .cm-hp-h{font-weight:600;color:var(--ink-3);font-size:var(--fs-xs,12px)}
 .cm-hp p{margin:0;overflow-wrap:anywhere}
 .cm-hp-t{color:var(--ink)}
+.cm-menu-hp .cm-hp-t{display:none}   /* the phone menu says this line beside the state word, above Details (design pass 2026-12-04 #15) */
 .cm-hp-also{color:var(--ink-2)}
 .cm-hp-m{display:flex;align-items:center;gap:8px}
 .cm-hp .cm-line{min-height:28px}

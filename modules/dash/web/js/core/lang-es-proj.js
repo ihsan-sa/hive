@@ -21,7 +21,7 @@ const W = {
   "Couldn't read the projects": "No se pudieron leer los proyectos",
   "Export": "Exportar",
   "Export the project as a zip": "Exportar el proyecto como zip",
-  "Name (optional)": "Nombre (opcional)",
+  "Name on this Hive (optional)": "Nombre en este Hive (opcional)",
   "Name for the project brought in": "Nombre del proyecto que se trae",
   "Bring in a project…": "Traer un proyecto…",
   "Bring in a project from a zip": "Traer un proyecto desde un zip",
@@ -62,8 +62,20 @@ const W = {
   "pick the project to move them to": "elige el proyecto al que moverlos",
   "tick at least one track or chat": "marca al menos una pista o un chat",
   "give the new project a name": "ponle un nombre al proyecto nuevo",
+  // the job's own refusals and lines (core/projmove.py through dash.py proj_run; design pass 12-04)
+  "it isn't a zip file": "no es un archivo zip",
+  "not a project export": "no es una exportación de proyecto",
+  "no HIVE-EXPORT.json in it, so it isn't a project export from a Hive": "no lleva HIVE-EXPORT.json, así que no es una exportación de proyecto de un Hive",
+  "it used git LFS; run git lfs install in it to get the large files back": "usaba git LFS; ejecuta git lfs install en él para recuperar los archivos grandes",
+  "a project is already being exported or brought in; try again when it's done": "ya se está exportando o trayendo un proyecto; vuelve a intentarlo cuando termine",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// refusals with a name or number in them (design pass 12-04)
+const E = [
+  [/^a project named (.+) is already here; give it another name in the Name box$/, (_, n) => `ya hay un proyecto llamado ${n}; ponle otro nombre en la casilla Nombre`],
+  [/^made by a newer Hive \(format (.+)\); update this Hive first \(hive update\)$/, (_, v) => `lo hizo un Hive más nuevo (formato ${v}); actualiza primero este Hive (hive update)`],
+  [/^it unpacks to (\d+) MB and only (\d+) MB is free$/, (_, a, b) => `desempaquetado ocupa ${a} MB y solo quedan ${b} MB libres`],
+];
+const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 // a History line's pieces: "3 chats", "track A, B" / "tracks A, B"
 const ch = s => s.replace(/^(\d+) chats?$/, (_, n) => n === "1" ? "1 chat" : `${n} chats`);
 const wh = s => { const m = /^(tracks?) (.+)$/i.exec(s); return m ? (m[1].length > 5 ? "las pistas " : "la pista ") + m[2] : ch(s); };
@@ -99,5 +111,12 @@ export default {
     [/^(.+) wasn't exported: (.+)$/, (_, n, x) => { const e = er(x); return `${n} no se exportó: ${e}`; }],
     [/^Brought in as (.+): it's in Projects now\.$/, (_, n) => `Traído como ${n}: ya está en Proyectos.`],
     [/^(.+) wasn't brought in: (.+)$/, (_, n, x) => { const e = er(x); return `${n} no se trajo: ${e}`; }],
+    // the lines under What it did: core/projmove.py's own output (design pass 12-04)
+    [/^exported (.+?): (\d+) files( and its git history)?$/, (_, n, c, g) => `exportado ${n}: ${c} archivos${g ? " y su historial de git" : ""}`],
+    [/^brought in (.+?): (\d+) files(?:, git at ([0-9a-f]+))?$/, (_, n, c, h) => `traído ${n}: ${c} archivos${h ? ", git en " + h : ""}`],
+    [/^left out: (\d+) links, (\d+) other special files \(a zip holds plain files only\)$/, (_, a, b) => `se dejaron fuera: ${a} enlaces y ${b} archivos especiales más (un zip solo guarda archivos normales)`],
+    [/^left out, as commands from elsewhere: (\d+) git hooks, (\d+) \.git\/config settings \(remotes and branches kept\)$/, (_, a, b) => `se dejaron fuera, por ser órdenes de otro sitio: ${a} hooks de git y ${b} ajustes de .git/config (se conservan los remotos y las ramas)`],
+    [/^left out: (\d+) submodules; run git submodule update --init in it to fetch them again$/, (_, a) => `se dejaron fuera: ${a} submódulos; ejecuta git submodule update --init en él para traerlos otra vez`],
+    [/^note: the export was made at ([0-9a-f]+)$/, (_, h) => `nota: la exportación se hizo en ${h}`],
   ],
 };

@@ -1,0 +1,42 @@
+// ja: a conversation's folds (comms.js foldWords, foldRow) and the details button by its title; design pass 2026-12-04 #13 (ui-redesign R-1203-o).
+// "3 messages between Agent A and Agent B", "Hide 1 update from Agent C": the names as the message heads say them (Agent X), the rest kept.
+const W = {
+  "to": "→",
+  "Show the details": "詳細を表示",
+  "Hide the details": "詳細を隠す",
+  "Show the summary, who is on it, jobs and helpers": "要約、担当者、ジョブとヘルパーを表示",
+  "Fold them back into one line": "1 行にたたむ",
+  "Show them here": "ここに表示",
+  // Start, step 1: the plan line (js/views/start.js noPlanLine; nightly 2026-12-04).
+  "No plan yet? Agents need a paid one:": "まだプランがない？エージェントには有料プランが必要です：",
+  "No plan yet? Your Hive needs a paid one:": "まだプランがない？Hive には有料プランが必要です：",
+  "Claude Pro or Max": "Claude Pro または Max",
+  ". Sign in once you have it.": "。取得したらサインインしてください。",
+  "ChatGPT Plus or Pro": "ChatGPT Plus または Pro",
+  ", or an API key with credit from": "、またはクレジットのある API キー（",
+  "or": "または",
+  ". Any one of them is enough.": "）。どれか 1 つで十分です。",
+  "Anthropic": "Anthropic",
+  "OpenRouter": "OpenRouter",
+  // Share this result: the share-link notices (js/ui/share.js; nightly 2026-12-05).
+  "Email it": "メールで送る",
+  "Not done": "実行されませんでした",
+  "Add at least one email": "メールアドレスを1つ以上追加してください",
+  "Link made and copied.": "リンクを作成してコピーしました。",
+  "Link made.": "リンクを作成しました。",
+  "Anyone who has it can read the page.": "リンクを持っている人は誰でもページを読めます。",
+  "Send it with Email it; only those emails can open it.": "「メールで送る」で送ってください。そのアドレスの人だけが開けます。",
+  "It shows the conversation as it is now; Turn off ends it.": "今の会話をそのまま表示します。「オフにする」で終了します。",
+};
+const nm = w => w.replace(/\bAgent ([A-Z]{1,2})\b/g, "エージェント $1").replace(/ and /g, "と");
+const N = (n, k) => k === "u" ? `更新 ${n} 件` : `メッセージ ${n} 件`;
+const say = (n, k, x, w) => (x === "between agents" ? "エージェント間の" : x === "behind the scenes" ? "舞台裏の" : w ? nm(w) + (x === "between" ? " の間の" : " からの") : "") + N(n, k);
+const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? "を隠す" : "");
+export default {
+  ...W,
+  __patterns: [
+    // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
+    [/^(\d+) hidden: open for the way to show them$/, (_, n) => `非表示のメッセージ ${n} 件: 開くと表示する方法がわかります`],
+    [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],
+  ],
+};

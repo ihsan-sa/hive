@@ -17,6 +17,13 @@ const W = {
   "the dash didn't take it": "ダッシュボードが受け付けませんでした",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "メールボックス",
+  // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11
+  "Received": "受信",
+  "Open in Outbox": "送信トレイで開く",
+  "Not sent: waiting in Outbox": "未送信:送信トレイで待機中",
+  "Not sent: refused": "未送信:拒否されました",
+  "Not sent: it failed": "未送信:失敗しました",
+  "Not known to have been sent": "送信されたか不明",
   "All mail": "すべてのメール",
   "Not sent": "未送信",
   "Addresses": "アドレス",

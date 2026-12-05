@@ -17,6 +17,13 @@ const W = {
   "the dash didn't take it": "dasbor tidak menerimanya",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "Kotak surat",
+  // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11
+  "Received": "Diterima",
+  "Open in Outbox": "Buka di Kotak keluar",
+  "Not sent: waiting in Outbox": "Belum terkirim: menunggu di Kotak keluar",
+  "Not sent: refused": "Belum terkirim: ditolak",
+  "Not sent: it failed": "Belum terkirim: gagal",
+  "Not known to have been sent": "Tidak diketahui apakah terkirim",
   "All mail": "Semua email",
   "Not sent": "Belum terkirim",
   "Addresses": "Alamat",

@@ -24,7 +24,10 @@ const W = {
 // R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
 const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
 const big = (a, c, n, l) => `この期間の会話記録はここで約${a} GBあり、このHiveが一度にまとめられる量（最大${c} GB）を超えています。` + (n ? `${n}時間以内の期間を選んでください` : (l ? `過去1時間でも${l} GBあります。` : "") + `必要なスレッドだけをhivelogでまとめるようエージェントに頼んでください`);
-const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
+// a gap or note line: the run still going is said in this language, and ", and N more like it" (dash.py logs_done groups lines of one shape);
+// the rest is hivelog's own record (file paths, run and session ids), as the zip's manifest has it
+const body = x => { const m = /, and (\d+) more like it$/.exec(x), k = m && m[1]; const b = (m ? x.slice(0, m.index) : x).replace(/^(\S+) was still running when packed: pack again after it stops$/, (_, n) => `${n} はまとめた時点でまだ動いていました。止まってからもう一度まとめてください`); return b + (m ? `、ほか同様のもの ${k} 件` : ""); };
+const er = e => { if (W[e]) return W[e]; const st = /^hivelog stopped with this error: (.+)$/.exec(e); if (st) { const x = st[1]; return `hivelog が次のエラーで止まりました：${x}`; } const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -34,8 +37,8 @@ export default {
     [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `ログをまとめられませんでした：${e}`; }],
     [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `ログのまとめ：${e}`; }],
     [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `${s} セッション、${f} ファイルをまとめ、秘密情報 ${m} 件を伏せ字にしました。`],
-    [/^Missing: (.+)$/, (_, x) => "不足：" + x],
-    [/^Note: (.+)$/, (_, x) => "注：" + x],
+    [/^Missing: (.+)$/, (_, x) => "不足：" + body(x)],
+    [/^Note: (.+)$/, (_, x) => "注：" + body(x)],
     [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `ほか ${n} 件（zipのマニフェストに記載）`],
   ],
 };

@@ -35,7 +35,7 @@ const opt = (key, checked, onPick, title, hint, extra) => h("label", { class: "s
   h("span", { class: "grow" }, h("b", null, title), hint ? h("span", { class: "meta" }, hint) : null), extra || null);
 // Step 1 is where a newcomer is most likely to stop (projects/hive-app/SETUP-WALK.md): every way on is paid, so say so and where to get one.
 const ext = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
-const noPlanLine = () => h("p", { class: "field-h", "data-key": "no-plan" }, "No plan yet? Agents need a paid one: ",
+const noPlanLine = () => h("p", { class: "field-h", "data-key": "no-plan" }, simpleOn() ? "No plan yet? Your Hive needs a paid one: " : "No plan yet? Agents need a paid one: ",   // the simple app keeps "agents" off its first screen (drive_simple_first)
   ext("https://claude.ai/upgrade", "Claude Pro or Max"),
   ...(simpleOn() ? [". Sign in once you have it."] : [", ", ext("https://chatgpt.com/pricing", "ChatGPT Plus or Pro"), ", or an API key with credit from ",
     ext("https://console.anthropic.com", "Anthropic"), " or ", ext("https://openrouter.ai", "OpenRouter"), ". Any one of them is enough."]));

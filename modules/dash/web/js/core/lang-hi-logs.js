@@ -24,7 +24,10 @@ const W = {
 // R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
 const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
 const big = (a, c, n, l) => `इस अवधि में यहाँ लगभग ${a} GB बातचीत है, जितनी यह Hive एक बार में पैक कर सकता है उससे ज़्यादा (अधिकतम ${c} GB); ` + (n ? `${n} घंटे या उससे कम की अवधि चुनें` : (l ? `पिछले एक घंटे में भी ${l} GB है; ` : "") + `किसी एजेंट से कहें कि hivelog से सिर्फ़ वे थ्रेड पैक करे जिनकी आपको ज़रूरत है`);
-const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
+// a gap or note line: the run still going is said in this language, and ", and N more like it" (dash.py logs_done groups lines of one shape);
+// the rest is hivelog's own record (file paths, run and session ids), as the zip's manifest has it
+const body = x => { const m = /, and (\d+) more like it$/.exec(x), k = m && m[1]; const b = (m ? x.slice(0, m.index) : x).replace(/^(\S+) was still running when packed: pack again after it stops$/, (_, n) => `${n} पैक करते समय अभी चल रहा था: इसके रुकने के बाद फिर से पैक करें`); return b + (m ? `, और ऐसे ही ${k} और` : ""); };
+const er = e => { if (W[e]) return W[e]; const st = /^hivelog stopped with this error: (.+)$/.exec(e); if (st) { const x = st[1]; return `hivelog इस त्रुटि के साथ रुक गया: ${x}`; } const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -34,8 +37,8 @@ export default {
     [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `लॉग पैक नहीं हुए: ${e}`; }],
     [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `लॉग पैक हो रहे हैं: ${e}`; }],
     [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `${s} सत्र, ${f} फ़ाइलें पैक हुईं, ${m} गुप्त जानकारियाँ छिपाई गईं।`],
-    [/^Missing: (.+)$/, (_, x) => "नहीं मिला: " + x],
-    [/^Note: (.+)$/, (_, x) => "ध्यान दें: " + x],
+    [/^Missing: (.+)$/, (_, x) => "नहीं मिला: " + body(x)],
+    [/^Note: (.+)$/, (_, x) => "ध्यान दें: " + body(x)],
     [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `और ${n} और, zip की सूची फ़ाइल में दिए गए`],
   ],
 };

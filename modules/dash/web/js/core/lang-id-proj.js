@@ -21,7 +21,7 @@ const W = {
   "Couldn't read the projects": "Tidak bisa membaca proyek",
   "Export": "Ekspor",
   "Export the project as a zip": "Ekspor proyek sebagai zip",
-  "Name (optional)": "Nama (opsional)",
+  "Name on this Hive (optional)": "Nama di Hive ini (opsional)",
   "Name for the project brought in": "Nama untuk proyek yang dibawa masuk",
   "Bring in a project…": "Bawa masuk proyek…",
   "Bring in a project from a zip": "Bawa masuk proyek dari zip",
@@ -31,8 +31,20 @@ const W = {
   "Bringing in": "Membawa masuk",
   // the store's own failure when the Hive gives no answer (store.js ask), in "X wasn't exported: …" (drive_app_lang notices, 11-27)
   "can't reach the server": "tidak dapat menjangkau server",
+  // the job's own refusals and lines (core/projmove.py through dash.py proj_run; design pass 12-04)
+  "it isn't a zip file": "ini bukan file zip",
+  "not a project export": "ini bukan ekspor proyek",
+  "no HIVE-EXPORT.json in it, so it isn't a project export from a Hive": "tidak ada HIVE-EXPORT.json di dalamnya, jadi ini bukan ekspor proyek dari Hive",
+  "it used git LFS; run git lfs install in it to get the large files back": "proyek ini memakai git LFS; jalankan git lfs install di dalamnya untuk mendapatkan kembali file besarnya",
+  "a project is already being exported or brought in; try again when it's done": "sebuah proyek sedang diekspor atau dibawa masuk; coba lagi setelah selesai",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// refusals with a name or number in them (design pass 12-04)
+const E = [
+  [/^a project named (.+) is already here; give it another name in the Name box$/, (_, n) => `proyek bernama ${n} sudah ada di sini; beri nama lain di kotak Nama`],
+  [/^made by a newer Hive \(format (.+)\); update this Hive first \(hive update\)$/, (_, v) => `dibuat oleh Hive yang lebih baru (format ${v}); perbarui Hive ini dulu (hive update)`],
+  [/^it unpacks to (\d+) MB and only (\d+) MB is free$/, (_, a, b) => `setelah dibuka ukurannya ${a} MB dan hanya ada ${b} MB ruang kosong`],
+];
+const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -42,5 +54,12 @@ export default {
     [/^(.+) wasn't exported: (.+)$/, (_, n, x) => { const e = er(x); return `${n} tidak diekspor: ${e}`; }],
     [/^Brought in as (.+): it's in Projects now\.$/, (_, n) => `Dibawa masuk sebagai ${n}: sekarang ada di Proyek.`],
     [/^(.+) wasn't brought in: (.+)$/, (_, n, x) => { const e = er(x); return `${n} tidak dibawa masuk: ${e}`; }],
+    // the lines under What it did: core/projmove.py's own output (design pass 12-04)
+    [/^exported (.+?): (\d+) files( and its git history)?$/, (_, n, c, g) => `${n} diekspor: ${c} file${g ? " dan riwayat git-nya" : ""}`],
+    [/^brought in (.+?): (\d+) files(?:, git at ([0-9a-f]+))?$/, (_, n, c, h) => `${n} dibawa masuk: ${c} file${h ? ", git di " + h : ""}`],
+    [/^left out: (\d+) links, (\d+) other special files \(a zip holds plain files only\)$/, (_, a, b) => `ditinggalkan: ${a} tautan, ${b} file khusus lain (zip hanya memuat file biasa)`],
+    [/^left out, as commands from elsewhere: (\d+) git hooks, (\d+) \.git\/config settings \(remotes and branches kept\)$/, (_, a, b) => `ditinggalkan karena berupa perintah dari tempat lain: ${a} hook git, ${b} pengaturan .git/config (remote dan branch tetap ada)`],
+    [/^left out: (\d+) submodules; run git submodule update --init in it to fetch them again$/, (_, a) => `ditinggalkan: ${a} submodul; jalankan git submodule update --init di dalamnya untuk mengambilnya lagi`],
+    [/^note: the export was made at ([0-9a-f]+)$/, (_, h) => `catatan: ekspor dibuat pada ${h}`],
   ],
 };
