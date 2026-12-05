@@ -21,7 +21,7 @@ const W = {
   "Couldn't read the projects": "프로젝트를 읽지 못했습니다",
   "Export": "내보내기",
   "Export the project as a zip": "프로젝트를 zip으로 내보내기",
-  "Name (optional)": "이름 (선택)",
+  "Name on this Hive (optional)": "이 Hive에서 쓸 이름 (선택)",
   "Name for the project brought in": "가져올 프로젝트의 이름",
   "Bring in a project…": "프로젝트 가져오기…",
   "Bring in a project from a zip": "zip에서 프로젝트 가져오기",
@@ -31,8 +31,20 @@ const W = {
   "Bringing in": "가져오는 중",
   // the store's own failure when the Hive gives no answer (store.js ask), in "X wasn't exported: …" (drive_app_lang notices, 11-27)
   "can't reach the server": "서버에 연결할 수 없습니다",
+  // the job's own refusals and lines (core/projmove.py through dash.py proj_run; design pass 12-04)
+  "it isn't a zip file": "zip 파일이 아닙니다",
+  "not a project export": "프로젝트 내보내기 파일이 아닙니다",
+  "no HIVE-EXPORT.json in it, so it isn't a project export from a Hive": "HIVE-EXPORT.json이 없어서 Hive의 프로젝트 내보내기 파일이 아닙니다",
+  "it used git LFS; run git lfs install in it to get the large files back": "git LFS를 사용했습니다. 큰 파일을 되찾으려면 그 안에서 git lfs install을 실행하세요",
+  "a project is already being exported or brought in; try again when it's done": "이미 프로젝트를 내보내거나 가져오는 중입니다. 끝나면 다시 시도하세요",
 };
-const er = e => W[e] || e;   // the job's own error words, when they are these
+// refusals with a name or number in them (design pass 12-04)
+const E = [
+  [/^a project named (.+) is already here; give it another name in the Name box$/, (_, n) => `${n}(이)라는 프로젝트가 이미 있습니다. 이름 칸에 다른 이름을 넣으세요`],
+  [/^made by a newer Hive \(format (.+)\); update this Hive first \(hive update\)$/, (_, v) => `더 새로운 Hive에서 만들었습니다(형식 ${v}). 먼저 이 Hive를 업데이트하세요(hive update)`],
+  [/^it unpacks to (\d+) MB and only (\d+) MB is free$/, (_, a, b) => `압축을 풀면 ${a} MB인데 남은 공간은 ${b} MB뿐입니다`],
+];
+const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -42,5 +54,12 @@ export default {
     [/^(.+) wasn't exported: (.+)$/, (_, n, x) => { const e = er(x); return `${n}을(를) 내보내지 못했습니다: ${e}`; }],
     [/^Brought in as (.+): it's in Projects now\.$/, (_, n) => `${n}(으)로 가져왔습니다. 이제 프로젝트에 있습니다.`],
     [/^(.+) wasn't brought in: (.+)$/, (_, n, x) => { const e = er(x); return `${n}을(를) 가져오지 못했습니다: ${e}`; }],
+    // the lines under What it did: core/projmove.py's own output (design pass 12-04)
+    [/^exported (.+?): (\d+) files( and its git history)?$/, (_, n, c, g) => `${n} 내보냄: 파일 ${c}개${g ? "와 git 기록" : ""}`],
+    [/^brought in (.+?): (\d+) files(?:, git at ([0-9a-f]+))?$/, (_, n, c, h) => `${n} 가져옴: 파일 ${c}개${h ? ", git " + h : ""}`],
+    [/^left out: (\d+) links, (\d+) other special files \(a zip holds plain files only\)$/, (_, a, b) => `제외됨: 링크 ${a}개, 기타 특수 파일 ${b}개(zip에는 일반 파일만 들어갑니다)`],
+    [/^left out, as commands from elsewhere: (\d+) git hooks, (\d+) \.git\/config settings \(remotes and branches kept\)$/, (_, a, b) => `외부 명령이라 제외됨: git 훅 ${a}개, .git/config 설정 ${b}개(원격과 브랜치는 유지)`],
+    [/^left out: (\d+) submodules; run git submodule update --init in it to fetch them again$/, (_, a) => `제외됨: 하위 모듈 ${a}개. 다시 받으려면 그 안에서 git submodule update --init을 실행하세요`],
+    [/^note: the export was made at ([0-9a-f]+)$/, (_, h) => `참고: 내보내기는 ${h} 시점에 만들어졌습니다`],
   ],
 };

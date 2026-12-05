@@ -106,6 +106,10 @@ html[data-look=a] .sa .set-s [data-key=memory] :is(ul,li){border:0}
 html[data-look=a] .sa .set-s [data-key=memory] .btn[data-kind=danger],html[data-look=a] .sa .set-s [data-key=memory] .btn-danger{border:0;box-shadow:none;background:none;padding-inline:0}
 
 html[data-look=a] .sa .sa-sec>.sec-h>.sec-t{color:var(--ink)}
+/* the Projects fold's own line names it, so the block inside doesn't say "Projects" a second time (design pass 12-04 #4); kept for screen readers */
+html[data-look=a] .sa .sa-fold[data-key=f-projects] [data-key=projects] .blk-t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Package logs: the span and its button sit on one row at the right edge, where Download and the theme choice sit (design pass 12-04 #5) */
+@container app (width >= 700px){html[data-look=a] .sa .set-s [data-key=logs] .blk-a{justify-content:flex-end;flex-wrap:nowrap;align-items:center}html[data-look=a] .sa .set-s [data-key=logs] .blk-a .input{width:200px;min-width:0;flex:none}html[data-look=a] .sa .set-s [data-key=logs]>.blk-h{grid-template-columns:minmax(0,1fr) max-content}}   /* a set width: min(220px,100%) above sized the column from the span and the span from the column, and the button spilled left over the words (the live shot, 12-04) */
 html[data-look=a] .sa .set-s [data-key=theme] .blk-a{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s4)}
 html[data-look=a] .sa .set-s [data-key=theme] .blk-a .btn{display:inline-flex;align-items:center;gap:8px;min-height:32px;height:auto;padding:0;border:0;background:none;box-shadow:none;color:var(--ink);font-size:var(--fs-small);font-weight:400}
 html[data-look=a] .sa .set-s [data-key=theme] .blk-a .btn::before{content:"";width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink-3)}

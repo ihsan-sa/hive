@@ -52,7 +52,7 @@ That changes `orientation.md`. Updates merge around changes you've made. Good ha
 1. **Ask for a measure.** "How would we know this helped?" gives the change a number someone can check later.
 2. **One change at a time,** so you can tell which one did what.
 3. **Ask it to undo.** Changes are kept in git (`git log` in the Hive's home), and it can put back an earlier version.
-4. **Hard limits stay yours.** Spending money, credentials, opening the machine to the network, publishing private details and deleting history always come back to you.
+4. **Hard limits stay yours.** Spending money, credentials, opening the machine to the network, acting in your name outside the Hive, publishing private details and deleting history always come back to you.
 
 You can also leave it open: *"Look at how the Hive has been working this week and improve whatever is slowing it down."* The result shows up in Chat like any other job.
 

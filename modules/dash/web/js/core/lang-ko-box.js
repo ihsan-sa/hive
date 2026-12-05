@@ -17,6 +17,13 @@ const W = {
   "the dash didn't take it": "대시보드가 받지 않았습니다",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "메일함",
+  // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11
+  "Received": "받음",
+  "Open in Outbox": "보낼 편지함에서 열기",
+  "Not sent: waiting in Outbox": "보내지 않음: 보낼 편지함에서 대기 중",
+  "Not sent: refused": "보내지 않음: 거부됨",
+  "Not sent: it failed": "보내지 않음: 실패함",
+  "Not known to have been sent": "보냈는지 알 수 없음",
   "All mail": "모든 메일",
   "Not sent": "보내지 않음",
   "Addresses": "주소",

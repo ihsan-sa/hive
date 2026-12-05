@@ -24,7 +24,10 @@ const W = {
 // R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
 const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;
 const big = (a, c, n, l) => `rentang itu berisi sekitar ${a} GB transkrip di sini, lebih dari yang bisa dikemas Hive ini sekaligus (paling banyak ${c} GB); ` + (n ? `pilih rentang ${n} jam atau kurang` : (l ? `satu jam terakhir saja berisi ${l} GB; ` : "") + `minta agen mengemas dengan hivelog hanya utas yang Anda perlukan`);
-const er = e => { if (W[e]) return W[e]; const m = SZ.exec(e); return m ? big(m[1], m[2], m[3], m[4]) : e; };   // the job's own error words, when they are these
+// a gap or note line: the run still going is said in this language, and ", and N more like it" (dash.py logs_done groups lines of one shape);
+// the rest is hivelog's own record (file paths, run and session ids), as the zip's manifest has it
+const body = x => { const m = /, and (\d+) more like it$/.exec(x), k = m && m[1]; const b = (m ? x.slice(0, m.index) : x).replace(/^(\S+) was still running when packed: pack again after it stops$/, (_, n) => `${n} masih berjalan saat dikemas: kemas lagi setelah selesai`); return b + (m ? `, dan ${k} lagi yang serupa` : ""); };
+const er = e => { if (W[e]) return W[e]; const st = /^hivelog stopped with this error: (.+)$/.exec(e); if (st) { const x = st[1]; return `hivelog berhenti dengan galat ini: ${x}`; } const m = SZ.exec(e); const c = x => x && x.replace(".", ","); return m ? big(c(m[1]), c(m[2]), m[3], c(m[4])) : e; };   // the job's own error words, when they are these
 export default {
   ...W,
   __patterns: [
@@ -34,8 +37,8 @@ export default {
     [/^The logs weren't packed: (.+)$/, (_, x) => { const e = er(x); return `Log tidak dikemas: ${e}`; }],
     [/^Packing the logs: (.+)$/, (_, x) => { const e = er(x); return `Mengemas log: ${e}`; }],
     [/^Packed (\d+) sessions, (\d+) files, (\d+) secrets masked\.$/, (_, s, f, m) => `${s} sesi, ${f} berkas dikemas, ${m} rahasia disamarkan.`],
-    [/^Missing: (.+)$/, (_, x) => "Tidak ada: " + x],
-    [/^Note: (.+)$/, (_, x) => "Catatan: " + x],
+    [/^Missing: (.+)$/, (_, x) => "Tidak ada: " + body(x)],
+    [/^Note: (.+)$/, (_, x) => "Catatan: " + body(x)],
     [/^and (\d+) more, listed in the zip's manifest$/, (_, n) => `dan ${n} lagi, tercantum di manifes zip`],
   ],
 };

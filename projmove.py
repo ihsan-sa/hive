@@ -241,7 +241,8 @@ def cmd_import(a):
     zp = Path(a.zip).expanduser()
     if not zp.is_file(): die(f"no file {zp}")
     try: z = zipfile.ZipFile(zp)
-    except (zipfile.BadZipFile, OSError) as e: die(f"not a zip ({e})")
+    except zipfile.BadZipFile: die("it isn't a zip file")
+    except OSError as e: die(f"it couldn't be read ({e.strerror or e})")
     with z:
         meta, orig, total, plan = check_zip(z)
         name = a.as_name or orig

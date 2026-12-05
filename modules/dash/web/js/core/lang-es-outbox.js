@@ -5,6 +5,13 @@ const AUTO = { quotes: "los presupuestos", "follow-ups": "los seguimientos" };
 const SELF = {
   // Mail's mailboxes (views/mail.js): All mail, the folders and the addresses
   "Mailboxes": "Buzones",
+  // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11
+  "Received": "Recibido",
+  "Open in Outbox": "Abrir en la Bandeja de salida",
+  "Not sent: waiting in Outbox": "Sin enviar: esperando en la Bandeja de salida",
+  "Not sent: refused": "Sin enviar: rechazado",
+  "Not sent: it failed": "Sin enviar: falló",
+  "Not known to have been sent": "No consta que se enviara",
   "All mail": "Todo el correo",
   "Not sent": "Sin enviar",
   "Addresses": "Direcciones",

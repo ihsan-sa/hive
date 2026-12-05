@@ -727,6 +727,7 @@ def record_loadtime(d, route):
     if not keep or any(v < 0 or v > 10**9 for v in keep.values()): raise ValueError("no figures")
     keep.update(t=time.strftime("%Y-%m-%dT%H:%M:%S"), route=route, cold=d.get("cold") is True, hidden=d.get("hidden") is True)
     if d.get("nobox") is True: keep["nobox"] = True   # R-1128-a: the page had no prompt box, so there is no chat time
+    if d.get("rootbox") is True: keep["rootbox"] = True   # R-1205-a: the box was root's framed one (outside, k3014), drawn but its contents maybe not loaded
     if isinstance(d.get("page"), str) and re.fullmatch(r"#[A-Za-z~_-]{0,20}", d["page"]): keep["page"] = d["page"]
     LOADTIMES.parent.mkdir(parents=True, exist_ok=True)
     try: lines = LOADTIMES.read_text().splitlines()[-199:]
@@ -3523,6 +3524,24 @@ def share_build(d):
     return {"html": page, "name": (re.sub(r"[^a-z0-9]+", "-", pv["title"].lower()).strip("-")[:40] or "result") + ".html"}
 
 
+# ---------- share links (POST /api/share-link, /api/share-unlink, GET /api/share-links, GET /s/ID): share_links.py ----------
+# The same page as Save the page, kept as a snapshot behind a link for anyone or for listed emails. Who gets past the app's
+# outside door at all is the door's (Cloudflare Access) business; /s/ID only ever shows that one page.
+def _share_links():
+    spec = importlib.util.spec_from_file_location("share_links", Path(__file__).resolve().with_name("share_links.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+SHARE_LINKS = _share_links()
+
+SHARE_PATH = re.compile(r"/si?/[A-Za-z0-9_-]{22}")   # /s/ID opens as the link says; /si/ID is the same link behind a door that always asks for sign-in (email-only links)
+
+def share_link(d, by=""):
+    th = d.get("thread")
+    if not isinstance(th, str) or not th: raise ValueError("which conversation?")
+    rm = [x for x in d.get("remove") or [] if isinstance(x, str)]
+    m = _share(); page, pv = m.build(th, rm, d.get("files") is not False, HOME, (thread_names() or {}).get(th))
+    return SHARE_LINKS.make(HOME, th, page, pv.get("title"), d.get("kind"), d.get("emails") or [], by)
+
+
 CALL_CHAT = "phone-chat"  # the board thread behind the call page's chat pane: agents post there with `hive post --thread phone-chat`
 def call_chat(limit=60, window=3_000_000):
     """The newest posts in the call page's chat thread, read from the end of the board."""
@@ -3655,6 +3674,7 @@ POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
 GET_CAP["/api/recap"] = "read"
+GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = "post"   # share_links.py
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
 
 _DOCS = []
@@ -4099,6 +4119,9 @@ def site_profile(v):
     one["access"] = {"team": team, "aud": aud}
     emails = [str(e).strip() for e in a.get("emails") or [] if str(e).strip()]
     if emails: one["access"]["emails"] = emails
+    sa = a.get("share_aud")   # the share pages' own Access apps (/s/*, /si/*; share_links.py), if the door has them: one audience or a list
+    if isinstance(sa, str) and sa.strip(): one["access"]["share_aud"] = sa.strip()
+    elif isinstance(sa, list) and [x for x in sa if isinstance(x, str) and x.strip()]: one["access"]["share_aud"] = [x.strip() for x in sa if isinstance(x, str) and x.strip()][:4]
     return one
 
 
@@ -6010,8 +6033,9 @@ def logs_done(j, r, out):
     gives a zip, with the gaps named; a secret its last scan still found (LEAK) means no zip is offered at all."""
     home = lambda t: t.replace(str(HOME), "~")
     if r.returncode not in (0, 2) or not out or out[-1] not in ("COMPLETE", "NOT COMPLETE"):
-        err = (r.stderr.strip().splitlines() or out or ["it stopped without saying why"])[-1]
-        return j.update(state="failed", error=short(home(err), 400))
+        err = (r.stderr.strip().splitlines() or out or [""])[-1]
+        # the tool's own words, framed so the page can say the frame in its language (design pass 2026-12-04 #8)
+        return j.update(state="failed", error=short("hivelog stopped with this error: " + home(re.sub(r"^hivelog:\s*", "", err)), 400) if err.strip() else "it stopped without saying why")
     if any(x.startswith("LEAK:") for x in out):
         return j.update(state="failed", error="its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack")
     z, folder = j["dir"] / (j["name"] + ".zip"), j["dir"] / j["name"]
@@ -6019,8 +6043,15 @@ def logs_done(j, r, out):
     shutil.rmtree(folder, ignore_errors=True)   # the zip holds it all; the folder was only its source
     head = re.sub(r"\s*->.*$", "", out[0])     # "packed 12 sessions, 340 files, 5 secrets masked"
     notes = [home(re.sub(r"^(GAP|WARN): ", lambda m: "Missing: " if m.group(1) == "GAP" else "Note: ", x)) for x in out if x.startswith(("GAP:", "WARN:"))]
-    more = [f"and {len(notes) - LOG_LINES} more, listed in the zip's manifest"] if len(notes) > LOG_LINES else []
-    j.update(state="done", lines=[head[:1].upper() + head[1:] + "."] + [short(x, 300) for x in notes[:LOG_LINES]] + more,
+    # lines of one shape (17 runs still running, a run of unreadable transcripts) are one line, the first of them and a count: a wall of
+    # near-identical lines hid the one that differed (design pass 2026-12-04 #7)
+    shape = lambda x: re.sub(r"[0-9a-f]{6,}|\d+", "#", re.sub(r"^(\w+): (run \S+ \(.*\) has no transcript in the package|\S+ was still running when packed).*", lambda m: m.group(1) + (": run, no transcript" if m.group(2).startswith("run ") else ": still running"), x))
+    groups = {}
+    for x in notes: groups.setdefault(shape(x), []).append(x)
+    rows = [(g[0], len(g)) for g in groups.values()]
+    left = sum(n for _, n in rows[LOG_LINES:])
+    more = [f"and {left} more, listed in the zip's manifest"] if left else []
+    j.update(state="done", lines=[head[:1].upper() + head[1:] + "."] + [short(x, 260) + (f", and {n - 1} more like it" if n > 1 else "") for x, n in rows[:LOG_LINES]] + more,
              file=z.name, size=z.stat().st_size, path=z, complete=out[-1] == "COMPLETE")
 
 
@@ -6068,7 +6099,8 @@ def proj_run(j, cmd, after=None):
         if j["do"] == "logs": logs_done(j, r, out)
         elif r.returncode or not out:
             err = (r.stderr.strip().splitlines() or ["it stopped without saying why"])[-1]
-            j.update(state="failed", error=short(re.sub(r"^hive (export|import): ", "", err).replace(str(HOME), "~"), 400))
+            err = re.sub(r"^hive (export|import): ", "", err).replace("; bring it in under another name with --as NEW", "; give it another name in the Name box")   # the page's box, not the CLI flag
+            j.update(state="failed", error=short(err.replace(str(HOME), "~"), 400))
         elif j["do"] == "export":
             z = Path(out[-1])
             if z.parent != j["dir"] or z.is_symlink() or not z.is_file(): raise OSError("the export didn't make its zip")
@@ -8955,6 +8987,49 @@ def serve(port):
             if not self.secrets_on: self.can = tuple(c for c in self.can if c != "secrets")  # off unless web.json says so, or this is a consumer install; no route can set it
             return True
 
+        def shared(self, sid):
+            """GET /s/ID: one share link's page (share_links.py), and nothing else of the app. Anyone: whoever reaches it. People: the
+            reader's email from the door's signed token must be on the link, or the reader is the app's own person."""
+            web, L = web_cfg(), SHARE_LINKS
+            def note(code, title, words):
+                self.send_response(code)
+                for k, v in L.HEADERS.items(): self.send_header(k, v)
+                b = L.note_page(title, words).encode(); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            if web is not None and web.get("broken"): return note(500, "Not available", "This app can't open links right now.")
+            hd = {k.lower(): v for k, v in self.headers.items()}
+            route = "open" if web is None else route_of(hd, self.client_address[0], port, web)
+            if route == "refused": return self.deny(403, "this address isn't one of this app's")
+            rec, page_ = L.get(HOME, sid)
+            if not rec: return note(404, "This link is off", "Whoever shared this turned the link off, or it never existed.")
+            owner, email = route in ("open", "local", "tailnet"), ""
+            if route == "local" and web is not None: owner = has_session(hd.get("cookie"), web, port)
+            if route == "tailnet": owner = bool(tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] == "127.0.0.1" else None, web))
+            if route == "outside":
+                out = profile_for(web.get("outside") or {}, hd.get("host"))
+                acc = dict(out.get("access") or {}); acc.pop("emails", None)   # the signature, not the app's list: the link has its own
+                jwt = hd.get("cf-access-jwt-assertion") or next((c.split("=", 1)[1].strip() for c in (hd.get("cookie") or "").split(";")
+                        if c.strip().startswith("CF_Authorization=")), "")   # an open rule in front sends no header; the door's own cookie still comes, and is checked the same way
+                claims = verify_access(jwt, acc) or {}
+                sa = acc.get("share_aud")   # the share doors' own Access apps (/s/*, /si/*), each with its own audience: one, or a list
+                for aud in ([sa] if isinstance(sa, str) else sa if isinstance(sa, list) else []):
+                    if claims: break
+                    if isinstance(aud, str) and aud.strip(): claims = verify_access(jwt, {**acc, "aud": aud.strip()}) or {}
+                email = str(claims.get("email") or "").strip().lower()
+                if out is (web.get("outside") or {}) and "people" not in out:   # no people list: anyone the app's own door lets in
+                    owner = bool(verify_access(jwt, out.get("access") or {}))
+                else:   # with a people list: its full people, by the signed email (from either audience)
+                    ppl = out.get("people") if isinstance(out.get("people"), dict) else {}
+                    owner = bool(email) and {str(k).strip().lower(): v for k, v in ppl.items()}.get(email) == "full"
+            why = L.may_open(rec, owner, email)
+            if why == "signin": return note(401, "Sign in to open this", "This link is for named people. Open it again and sign in with the email it was shared with.")
+            if why == "other": return note(403, "This link is for someone else", f"You're signed in as {email}, which isn't one of the emails this was shared with.")
+            if not owner: L.opened(HOME, sid)
+            b = page_.encode()
+            self.send_response(200)
+            for k, v in L.HEADERS.items(): self.send_header(k, v)
+            self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers()
+            if self.command != "HEAD": self.wfile.write(b)
+
         def phone(self, u, n=None):
             """The phone module's call service (modules/phone, on its socket; phone_http), passed through: calls, rings, the person's speech."""
             if n is not None and not 0 <= n <= 20_000_000: return self.deny(413, "too big")
@@ -9074,6 +9149,7 @@ def serve(port):
             shown = re.fullmatch(r"(.+?)(/light|/dark)?/?", u.path)   # a display page takes /light or /dark on the end
             display = bool(shown) and shown[1] in DISPLAY_PAGES
             page = u.path in ("/", "/index.html", "/login", "/old", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
+            if SHARE_PATH.fullmatch(u.path): return self.shared(u.path.rsplit("/", 1)[1])   # before admit: a share link opens for whom the link says, not the app's list
             if not self.admit(u.path, page=page): return
             if page and is_visit(u.path, display, getattr(self, "mode", None)): note_visit()
             if u.path == "/api/proof":   # before sign-in on purpose: the asker has not sent the key yet, and learns nothing it could use as one
@@ -9362,6 +9438,8 @@ def serve(port):
             elif u.path == "/api/share-preview":
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
+            elif u.path == "/api/share-links":
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0])}).encode(), J)
             elif u.path == "/api/thread-names":
                 self.send(json.dumps(thread_names()).encode(), J)
             elif u.path == "/api/thread-meta":
@@ -9526,6 +9604,13 @@ def serve(port):
                 except ValueError as e: return self.deny(409 if "already" in str(e) else 400, str(e))
             if u.path == "/api/share-build":
                 try: return self.send(json.dumps(share_build(d)).encode(), J)
+                except KeyError: return self.send_error(404)
+                except ValueError as e: return self.deny(400, str(e))
+            if u.path in ("/api/share-link", "/api/share-unlink"):   # only the app's own person makes or ends a link: not a site's own sign-in
+                if self.route == "outside" and not self.own_site: return self.deny(403, "links are made from the owner's own sign-in")
+                if u.path == "/api/share-unlink":
+                    return self.send(json.dumps({"off": SHARE_LINKS.off(HOME, d.get("id"))}).encode(), J)
+                try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
             if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):

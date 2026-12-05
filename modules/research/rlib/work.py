@@ -2452,10 +2452,27 @@ class Hunt:
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
-        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url):  # the page's prose, not its title: a headline's capitals name nothing
+        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, row)):
             return f"{self.NOT_OWN} ({w}; {url})"
+        return ""
+
+    LEADER_PAGE = re.compile(r"/(?:[\w-]*-)?(?:leadership|cabinet|administration|directory|staff|personnel|people|team|org-?chart)(?:-[\w-]+)?(?:[/.]|$)", re.I)
+    def unit_carry(self, row, url, sp):
+        """The leader whose own dated unit story this organisation signal page is, when the pass carries to this row, or "". The rubric counts a unit's dated news for every leader of that unit: SPC's "The rise of the lifelong learner" (2026-08-31) quotes Berry, Dean of Workforce Development, on AI literacy, and counts for Saenz, Assistant Dean, Workforce Education, though it never names her or "Workforce Education" (held in 1qy, 1qz, 1r1 and 1r3; NEAR.md, rung 6z12zzzzzz9). It carries only when (a) a verified lead of the same organisation took this page as their own signal and the page's prose names that leader's careers or workforce unit, (b) the page is dated within 366 days of the read, (c) this row is verified on a current leadership, cabinet or staff directory page of the organisation, and (d) a unit of this row's title starts with the same careers or workforce word as a unit of the leader's ("workforce ..."). A college-wide story names no leader's unit (HCCC's council, COD's literacy story), so it carries to nobody."""
+        if row.get("check_status") != "verified" or row.get("official_site") != "yes" or not self.LEADER_PAGE.search(urllib.parse.urlsplit(row.get("source_url", "")).path): return ""
+        d = signal_page_date(sp, url)
+        try: age = (dt.date.fromisoformat(str(row.get("read_on") or dt.date.today().isoformat())[:10]) - dt.date.fromisoformat(d[:10])).days
+        except ValueError: return ""
+        if not 0 <= age <= 366: return ""
+        mine = {w[0] for w in title_units(row.get("title", "")) if w and w[0] in CAREER_WORDS}
+        if not mine: return ""
+        for x in self.leads.values():
+            if x is row or x.get("organisation") != row.get("organisation") or x.get("check_status") != "verified" or x.get("signal_near_person") != "yes" or people.same_person(x["name"], row["name"]): continue
+            if str(x.get("signal") or "").startswith("(") or (stored_signal_url(x) or x.get("signal_url") or x.get("source_url")) != url: continue
+            if not unit_named(x.get("title", ""), sp.get("text", ""), url): continue
+            if mine & {w[0] for w in title_units(x.get("title", "")) if w}: return x["name"]
         return ""
 
     NOT_OWN = "the organisation's signal is not its own sentence"
@@ -2502,7 +2519,7 @@ class Hunt:
     NO_SIGNAL = "no page of the organisation's site says the signal word yet"   # its heads wait here; refresh_unsignalled gives them the signal once one is found
     LEAKED_FAR = "the signal isn't near this person"
     SPEC_FILTERS = ("the title does not name the role focus", "no function word in the title", "the role doesn't fit the spec", "the signal rests on a ", "the spec's must words aren't on its page", "the signal is the organisation's, not this person's", ROSTER_HELD)
-    READ_AGAIN = ("the signal's page is not one the module now takes", "the page puts them at ", "the page is from ", "a search result says they left", "an interim title, and ", "an interim title on an old", "only in the news, and ", "adult basic education, not ", "the organisation's signal is ", "an event page that doesn't tie them", "the head the case listed above them no longer counts")  # the module's own reading of the page: a fix to it (a greeting read as an employer, fnwords41; a 2018 CMS date on a staff page whose text names Fall 2026, fnwords44; a namesake's retirement, fnwords44) must reach the stored rows too
+    READ_AGAIN = ("the signal's page is not one the module now takes", "the page puts them at ", "the page is from ", "a search result says they left", "an interim title, and ", "an interim title on an old", "only in the news, and ", "adult basic education, not ", "the organisation's signal is ", "an event page that doesn't tie them", "the head the case listed above them no longer counts", NO_UNIT)  # the module's own reading of the page: a fix to it (a greeting read as an employer, fnwords41; a 2018 CMS date on a staff page whose text names Fall 2026, fnwords44; a namesake's retirement, fnwords44) must reach the stored rows too
 
     def stored_readmits(self):
         """A near miss held back only by a spec filter (role focus, function words, roles, signal kinds, must words, org signal), or by the module's reading of who employs them, is judged again on its stored page, as a live run judges it, and comes back when the spec as it now stands passes it and its organisation has room. One the spec passes at a full organisation gets the note 'not listed: the organisation is full' in place of the older spec's reason, and comes back on a later run once a slot frees. Without this a wider spec on a stored case brings nobody back (fnwords35/36). Returns how many came back."""
@@ -2551,7 +2568,7 @@ class Hunt:
             if len(self.leads) >= self.target: break
             if not str(r.get("note", "")).startswith("not listed: " + self.LEAKED_FAR) or str(r.get("signal") or "").startswith("(the organisation's") or k in self.leads: continue
             page = self.case.page(r["source_url"])
-            if not page or page.get("status") != "ok" or not self.story_quote(page, page.get("text", ""), r["name"], self.must, {"as_of": r.get("read_on") or "", "page_date": r.get("page_date") or ""}): continue
+            if not page or page.get("status") != "ok" or not self.story_quote(page, page.get("text", ""), r["name"], self.must, {"as_of": r.get("read_on") or "", "page_date": r.get("page_date") or ""}, r["organisation"]): continue
             org, why = r["organisation"], next((n for n in note_items(r.get("note")) if n.startswith("found by discovery as ")), "")
             if why and (m := re.match(r"found by discovery as (.+?), the spec's ", why)) and not people.names_org(org, page.get("text", "")): org = m.group(1)   # the story names the discovery's "Seminole State College", not the spec's "... of Florida": weigh reads no one under a name the page doesn't carry
             self.weigh(org, page, "(stored story) " + r["source_url"], only={k})
@@ -2931,8 +2948,9 @@ class Hunt:
                         return sn if len(sn) <= 500 else sn[:501].rsplit(" ", 1)[0]
         return ""
 
-    def story_quote(self, page, text, name, terms, res):
-        """True when an outside story is itself on the term and quotes the person: its headline, or the paragraph of their quote, carries a must word and a career word (the rubric's "about AI in careers or workforce": an AI story on something else, like Griffith's "Temple College AI programs" on Meta's data centers, is WEAK; zx re-grade), they are quoted by name, and the story is dated within a year of the read. The rubric confirms such a row on the story's signal (Kostenbauder's "Planning a career in the age of AI: ..."; fnwords158 review). A person the page puts at another employer is held later by held_back."""
+    ORG_SELF = re.compile(r"\b(?:the|this|our|its)\s+(?:community\s+|technical\s+|state\s+)?(?:college|university|school|campus)\b|\bcommunity college\b")
+    def story_quote(self, page, text, name, terms, res, org=""):
+        """True when an outside story is itself on the term and quotes the person: its headline, or the paragraph of their quote, carries a must word and a career word (the rubric's "about AI in careers or workforce": an AI story on something else is WEAK; zx re-grade), they are quoted by name, and the story is dated within a year of the read. The rubric confirms such a row on the story's signal (Kostenbauder's "Planning a career in the age of AI: ..."; fnwords158 review). A person the page puts at another employer is held later by held_back."""
         if not terms or not self.quoted_here(text, name): return False
         try: age = (dt.date.fromisoformat(str(res.get("as_of") or dt.date.today().isoformat())[:10]) - dt.date.fromisoformat(str(res.get("page_date") or "")[:10])).days
         except ValueError: return False
@@ -2940,7 +2958,16 @@ class Hunt:
         has = lambda t: any(people.term_regex(m).search(fold(people.without_events(t))) for m in terms) and any(w in fold(t) for w in CAREER_WORDS)
         if has(page.get("title") or ""): return True
         near = people.name_regex(name)
-        return any(near.search(fold(p)) and QUOTE_MARK.search(p) and has(p) for p in re.split(r"\n\s*\n|\n", people.without_boilerplate(text or "")))
+        paras = [p for p in re.split(r"\n\s*\n|\n", people.without_boilerplate(text or "")) if p.strip()]
+        ai = lambda t: any(people.term_regex(m).search(fold(people.without_events(t))) for m in terms)
+        ours = lambda t: bool(self.ORG_SELF.search(fold(t)) or (org and people.names_org(org, t)))
+        for i, p in enumerate(paras):
+            if not (near.search(fold(p)) and QUOTE_MARK.search(p)): continue
+            if has(p): return True
+            # the paragraph beside the quote: Griffith (Temple College, VP of workforce development) is quoted just after "The community college has used that money ... to train staff on artificial intelligence and to build out an AI lab for students." The span of the two carries an AI word and a careers or workforce word, and the AI paragraph is the college's own work, not the writer's aside ("While AI can help read X-rays ..."). Held in 1qy, 1qz, 1r1 and 1r3 (NEAR.md, rung 6z12zzzzzz9)
+            for q in paras[max(0, i - 1):i] + paras[i + 1:i + 2]:
+                if ai(q) and ours(q) and has(q + "\n" + p): return True
+        return False
 
     @staticmethod
     def quoted_here(text, name):
@@ -4346,7 +4373,7 @@ class Hunt:
             if hit_terms and not (sig and near.search(fold(sig))) and (own := self.own_sentence(text, per["name"], org, hit_terms)): sig, close, mine, evidence = own, True, True, own
             elif hit_terms and sig and not QUOTE_MARK.search(sig) and (NARRATES.search(sig) or paraphrased(sig, per["name"])) and (own := self.own_sentence(text, per["name"], org, hit_terms)) and (QUOTE_MARK.search(own) or not (NARRATES.search(own) or paraphrased(own, per["name"]))): sig, close, mine, evidence = own, True, True, own   # the story's "Doe explained that artificial intelligence serves as a helpful tool" gives way to her own quote below it, '"You can use AI to get some really good responses," Doe said.' (Arminio, WHIO, fnwords127 review)  # "Campbell also addressed ... 'Employers now expect graduates to use AI tools,' she said." (fnwords89 review). Also when the word sits near their name but the stored sentence doesn't name them: Oswego's story stored a coach's "he came up with ... an artificial intelligence (AI) tool named 'Carl'" for Morris, whose own quote was "Artificial intelligence is transforming how organizations recruit, hire and operate." (fnwords119 review)
             if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not people.names_unit(sig, per["title"], org) and not people.byline(text, near) and not (mine and self.quoted_here(sig, per["name"])):   # their own quote, given by surname ('...question," Phillips said. "Today part of that answer is artificial intelligence.'), is theirs, not the writer's: govtech's story held Keith Phillips as far in deans3-1qq (rung 6z12zzzzzw)
-                if self.story_quote(page, text, per["name"], hit_terms, res): row_note = STORY_LINE   # kept when the story itself is on the term and quotes them by title: the rubric's outside story on AI in careers takes the story's signal, marked as the story's (Kostenbauder's "Planning a career in the age of AI", Griffith (held: "Temple College AI programs" has no career word)'s "Temple College AI programs"; fnwords158 review)
+                if self.story_quote(page, text, per["name"], hit_terms, res, org): row_note = STORY_LINE   # kept when the story itself is on the term and quotes them by title: the rubric's outside story on AI in careers takes the story's signal, marked as the story's (Kostenbauder's "Planning a career in the age of AI", Griffith's "Temple College AI programs", whose career word is in her quote's paragraph and AI in the college's paragraph beside it; fnwords158 review, rung 6z12zzzzzz9)
                 else: close = False   # on another site's story, a sentence that names neither them nor their unit is the writer's own (Kostenbauder's "While AI can help read X-rays ...", after a quote of hers without the word; fnwords122 review); one about the whole college is the college's, not theirs ("The community college has used that money ... to build out an AI lab" for Griffith, a VP of workforce development; fnwords123 review); an article they wrote is theirs throughout (Roark)
             if hit_terms and not sig and not res["official"]: close = False  # only a menu says it, as on a namesake's site
             broad_only = self.broad_only(evidence, per["title"], hit_terms) if close else ""
@@ -5292,6 +5319,7 @@ class Hunt:
             self.deadline = end
         self.case_rechecks()
         self.finish_menu_rows(unit_floor if self.room_for_verified() else 0.0)   # a full list with a row that isn't verified still has room: a verified find takes its place (give_place). deans3-1qp's list filled with 15, 7 not verified, just before this, so the unit search got no floor and stopped at the deadline after 22 of its 53 heads (rung 6z12zzzzzu)
+        self.stored_own_signals()   # rows this run found, on the pages it read after them: Petrosian took STC's college-wide story before De La Rosa's AI-course news, which quotes her, was read, and a one-pass run never looked again (WEAK in 1r1 and 1r3; rung 6z12zzzzzz9)
         if self.stored_signal_edits(): self._save()
         self.stored_fresher_signals()   # rows this run found: a one-pass case gets the search too
         self.contact_heads()   # rows this run listed, and the pages their fresher signals took

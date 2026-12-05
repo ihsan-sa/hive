@@ -4,6 +4,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-03
+
+- In a sandboxed Hive, pcb-flow and chip-flow now find the shared KiCad 10 and tools folder that the Hive's environment file names.
+- A first message you post in a new conversation without naming anyone now starts an agent, however it was posted.
+
 ## Pages load quickly through a tunnel
 
 The dashboard answers every file a page asks for at once, so pages load quickly through a tunnel. Before, its server could hold only 5 waiting requests, and a page load asks for about 120 files together, so through Cloudflare some were dropped and the page took up to 20 seconds or stalled; 200 requests at once now all answer within 0.05 seconds. The page also no longer redraws every 1.5 seconds when nothing has changed, which kept phones and tablets busy.

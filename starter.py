@@ -213,6 +213,13 @@ def drop_spawns(st, thread):
         else: st["pending"].pop(n)
     return gone
 
+def queued_spawn(st, thread, word):
+    """A fresh @new/@claude start the person asked for in this thread that is still queued (not started), else None. The person's
+    next @new there joins it: a "?" sent while every login sat paused started a second agent that only stood down (a58e7, 120513588f32)."""
+    for n, ps in st.get("pending", {}).items():
+        if any(q.get("spawn") == word and q.get("thread") == thread and q.get("from") == "person" for q in ps): return n
+    return None
+
 MODELS = CLAUDE_MODELS  # what a post may ask for with `hive post --model`
 PROVIDER_MODEL = re.compile(r"^([a-z0-9-]+):([A-Za-z0-9][A-Za-z0-9._/:@-]*)$")  # openrouter:openai/gpt-5
 
@@ -584,6 +591,16 @@ def queued_heavy(name):
         except OSError: pass
     return False
 
+if cont: cont.HEAVY = queued_heavy   # a continuation waits while its agent's own heavy job is queued or running
+
+def heavy_worker(thread, posts=None):
+    """The thread's last agent poster, when a job of theirs is queued in `heavy` or holds a slot: a floor start would wake them
+    (goals.resume_arm) or a fresh agent beside them only to say the job hasn't run (hive-meta moving.md 16: abb6d meta-load 12-02 01:01,
+    6 min after it ended on a queued sc_resume job, graded nothing). None otherwise."""
+    last = next((p for p in reversed(posts if posts is not None else tail_posts()) if p.get("thread") == thread and AGENT_NAME.fullmatch(str(p.get("from", "")).lower())), None)
+    n = str(last.get("from", "")).lower() if last else ""
+    return n if n and queued_heavy(n) else None
+
 def working(r, grace):
     """Something the agent started (a sim, a build) used real CPU within the last `grace` s, or waits in the heavy
     queue: it is waiting on that, not stuck. Sampled once a minute; busy means >= 5% of a core over the minute."""
@@ -904,6 +921,11 @@ def stop_paused_steps(c, alive, t=None):
         if what is None or what in PAUSE_NOW:
             if what is not None: pause_row(base, what)
             pause_tries[key] = [sk, t, True]
+        elif what == PAUSE_PARKED and c.get("pause_stop_helpers") and stage == "told" \
+                and (h := helper_lines_since(r, since + PAUSE_GRACE_S)):   # told, its turn over, a background helper still at work (12-05 read-back)
+            what = f"0 open steps, a helper wrote {h} lines after the grace"
+            pause_row(base, what, stop_paused_run(r, key, tid, t))
+            pause_tries[key] = [sk, t, "stopped"]
         elif what == PAUSE_PARKED:
             pause_tries[key] = [sk, t, "parked", last[3] + 1 if last and last[0] == sk and last[2] == "parked" else 0, stream_size(r)]
         elif what in PAUSE_LATER: pause_tries[key] = [sk, t, False]
@@ -916,6 +938,32 @@ def stop_paused_steps(c, alive, t=None):
             pause_tries[key] = [sk, t, "unreached"]
         did[n] = what or "signalled"
     return did
+
+HELPER_LINE = re.compile(rb'"parent_tool_use_id"\s*:\s*"')
+HELPER_TAIL = 1 << 19   # bytes of a run's stream read for its helpers' lines, each parked try: the last 512 KB
+
+def helper_lines_since(r, ts):
+    """config pause_stop_helpers: how many stream lines a run's helpers (subagents: parent_tool_use_id set) wrote at or after epoch
+    ts. A run parked with 0 open steps may still have a background Agent at work: 12-03, adc45 was told of the pause, posted
+    "Paused" and ended its turn, and its run_in_background grader went on 10 min (67 messages) until it ended on its own.
+    Only a told run (stage "told") is stopped this way: one never told may be a main agent at work between calls. Counts the
+    helpers' own messages and tool results (type assistant/user), not tool_progress heartbeats, whose parent id is the main
+    agent's own Bash call; a helper deep in one long command writes no such line until it ends. The stop is stop_paused_run's
+    kill_tree, so a helper cut mid-edit may leave a half-made change (a git index.lock, say) for the resumed run to find."""
+    try:
+        with open(r["out"], "rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - HELPER_TAIL)); data = fh.read()
+    except (OSError, KeyError, TypeError): return 0
+    n = 0
+    for line in data.splitlines():
+        if not HELPER_LINE.search(line): continue
+        try:
+            m = json.loads(line)
+            if m.get("type") not in ("assistant", "user") or not m.get("parent_tool_use_id"): continue
+            a = dt.datetime.fromisoformat(str(m["timestamp"]).replace("Z", "+00:00"))
+            n += (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp() >= ts
+        except (ValueError, TypeError, KeyError, AttributeError): continue
+    return n
 
 def stream_size(r):
     try: return os.stat(r["out"]).st_size
@@ -3279,9 +3327,15 @@ def floor(c, st, alive, login):
     if asked: held.update(cont.waits(asked, waiters, t, c.get("floor_ask_wait_max_s", 7200)))
     try: paused = cont.G.person_held_of({r["thread"] for r in rows})   # the person's worded pause ("ok pause the FW dev"): is_stop takes only a bare stop, so the floor briefed fw-bench 40 min after it (11151647ee34, 2026-11-20 23:20)
     except Exception: paused = {}
+    tail = None   # the board's tail, read once, and only if a ladder gets this far
     for r in sorted(rows, key=lambda r: (not first(r), -(r["quiet_s"] if r["quiet_s"] is not None else float("inf")))):
         if keep(r, "wait", held.get(r["thread"], 0) <= t) and keep(r, "stopped", not cont.stopped_thread(r["thread"])) and keep(r, "tier", not tier_held(c, r["thread"])) and keep(r, "person_pause", r["thread"] not in paused): pass
         else: continue
+        try:   # any error is no hold, as with a floor find
+            if tail is None: tail = tail_posts()
+            hw = heavy_worker(r["thread"], tail)
+        except Exception: hw = None
+        if not keep(r, "heavy", not hw): continue
         try: dup = cont.G.recent_round(r["thread"])   # a keeper's `hive goals --post` landed since goals() read the board: hive-stars 11-23 14:37, two agents on one brief
         except Exception: dup = None
         if not keep(r, "just_posted", not dup): continue
@@ -3980,6 +4034,7 @@ def main():
                     q["model"] = asked_model(p, c)
                     if src_free and tier_of(q["model"]) == "paid, real money": q["model"] = None  # a free agent's post doesn't spend money
                     fresh = n in ("reviewer", "warden") or n in SPAWN
+                    joined = False   # set when a person's @new joins a start still queued in this thread (queued_spawn)
                     if n in ("reviewer", "warden"): n = fresh_name(st, "w")  # each reviewer run gets its own code too
                     elif n in SPAWN:
                         word, n = n, fresh_name(st, SPAWN[n])
@@ -3994,7 +4049,10 @@ def main():
                         elif word == "free": q["free"] = True
                         elif word in MODEL_WORDS: q["model"] = q.get("model") or MODEL_WORDS[word]
                         if word in ("new", "claude") and not q.get("model"): q["model"] = spawn_model(c)  # Sonnet by the person's choice, 2026-11-04
-                        if word in ("new", "claude") and not c.get("only_model") and (wn := warm_name(st, q)): n = wn  # the warm agent, if it fits this post as queued (E11d)
+                        if word in ("new", "claude") and p.get("from") == "person" and not p.get("model") and not q.get("effort") \
+                                and (qn := queued_spawn(st, q.get("thread"), word)):
+                            n = qn; joined = True; log(event="spawn_joined", name=qn, post=p.get("id"), thread=q.get("thread"))  # its start takes this post too
+                        elif word in ("new", "claude") and not c.get("only_model") and (wn := warm_name(st, q)): n = wn  # the warm agent, if it fits this post as queued (E11d)
                     if is_warden(n):  # the reviewer rules on the Red list: Claude only, like @claude
                         q["claude"] = True
                         if provider_of(c, q.get("model")): q["model"] = None
@@ -4002,7 +4060,7 @@ def main():
                         if "opus" in CLAUDE_MODELS and q.get("model") not in CLAUDE_MODELS[CLAUDE_MODELS.index("opus"):]: q["model"] = "opus"
                     if q.get("effort") in EFFORTS: hold_effort(st, n, q["effort"], post=p.get("id"), by=str(p.get("from", "")).lower())  # a run's effort is fixed when it starts: this holds from the next one on
                     if not fresh: stays_on(st, c, n, q)
-                    elif (keep := {k: q[k] for k in ("model", "free", "claude") if q.get(k) and (k != "model" or model_ok(c, q[k]))}):
+                    elif not joined and (keep := {k: q[k] for k in ("model", "free", "claude") if q.get(k) and (k != "model" or model_ok(c, q[k]))}):
                         st.setdefault("chosen", {})[n] = keep
                     if (om := c.get("only_model")) in MODELS:  # a test hive (rsi-loop bench/replay): every run on this model, whatever the post asked
                         q["model"] = om; q.pop("free", None); st.setdefault("chosen", {})[n] = {"model": om}

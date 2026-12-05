@@ -413,6 +413,7 @@ def person_paused(run, mine, pauses):
         return worked_after(run.get("session"), min(t0, run["ended"]), run["ended"]) is False   # no transcript, no rule
     return False
 
+DIED = re.compile(r"\brc (?:[1-9]\d*|-\d+)\b|killed|memguard|\bdied\b|\bfailed\b|\bfailure\b", re.I)   # a job notice that its job died (heavy: "finished rc 137 (killed by a signal: memguard"), CI "failure"
 NOTICE_MAX = 300   # a job-done notice is short: "heavy: `cmd` finished rc 0 after 76m13s.", "PR 357 CI finished: test=success, ..."
 
 def job_notice(p, name):
@@ -451,6 +452,9 @@ def origin(run, post, log, by_id, hops=5):
     "done, next rung" posts), to the last one woken by someone else: that post's ask is what the job was for (R40, hive-meta, 2026-11-16)."""
     first, said, name, rs = post, [], run["name"], None
     notice = bool(post) and job_notice(post, name)
+    # a notice that its job died asks for the death to be dealt with, the dead-job rule's ask (R101e), not the rung it served: a75c0 12-04 answered
+    # a memguard rc 137 notice with the queued rerun and was graded nothing against its keeper rung, even with a note saying the rule applied (R101f)
+    if notice and DIED.search(str(post.get("text", ""))): return post
     if notice: hops = 40   # a CI loop chains many notices and step posts: a732a went 14 deep from one keeper round (11-15)
     while post and (switch_post(post, name) or (notice and post.get("from") == name)) and hops:
         sw = switch_post(post, name); hops -= 1; said.append((sw, str(post.get("text", ""))))
@@ -617,7 +621,7 @@ One more job, on delivered and partial runs only. If a post by the agent holds a
 "note":{"post":"<the post id>","title":"<what the note answers, at most 12 words>","lines":["3 to 10 lines, copied from that post in its own words, each understandable without the thread"]}
 Worth a note: how something was made to work, a number with how it was measured, a gotcha with its cause. Not a note: status, thanks, a plan, what was changed in this one job with nothing to learn from it, a number that goes stale within days, a fix to code or config that the repo and its git log already record (what was changed, a commit id, a test count), one person's private or one-off matter such as a purchase. Most runs have no note: leave the field out.
 
-Last, on partial and nothing runs only, and only after the grade is settled (the cause never moves the grade): "cause" names what was left undone, one word from this list. handed-on: the work was passed to another hive agent (a wait on rootwarden, root, the person or another Hive has its own word below). long-job: the agent's own job, run, build or CI is still going. merge-pending: own PR or release built, waiting on CI or a queue to merge. part-left: some of the ask done, the rest left. promised: said it will do it, did not. plan-only: posted a plan or an "on it". diagnosed-only: found the cause, changed nothing. unverified: claimed done without a check shown. failed-check: ran the check honestly and it failed, or struck the step. not-due: the step could not run yet (date, too little data, or waits on another Hive) and nothing else was done. to-person: waits on the person's word, card press, paste or hands. to-rootwarden: waits on rootwarden or a root or sudo step, even one handed to rootwarden. owner-on: another agent was already on it, so this one stood aside. person-pause: held by the person's pause. login-expired: a login or token ran out and stopped the work. declined: refused or pushed the ask back to the asker. other: none of these. Leave "cause" out on delivered and not_asked.
+Last, on partial and nothing runs only, and only after the grade is settled (the cause never moves the grade): "cause" names what was left undone, one word from this list. handed-on: the work was passed to another hive agent (a wait on rootwarden, root, the person or another Hive has its own word below). long-job: the agent's own job, run, build or CI is still going. merge-pending: own PR or release built, waiting on CI or a queue to merge. part-left: some of the ask done, the rest left. promised: said it will do it, did not. plan-only: posted a plan or an "on it". diagnosed-only: found the cause, changed nothing. unverified: claimed done without a check shown. failed-check: ran the check honestly and it failed, or struck the step. not-due: the step could not run yet (date, too little data, or waits on another Hive) and nothing else was done. to-person: waits on the person's word, card press, paste or hands. to-rootwarden: waits on rootwarden or a root or sudo step, even one handed to rootwarden. owner-on: another agent was already on it, so this one stood aside. person-pause: held by the person's pause. login-expired: a login or token ran out and stopped the work. declined: refused or pushed the ask back to the asker. other: none of these. If more than one fits, take the first that fits in this order: person-pause, login-expired, to-person, to-rootwarden, not-due, owner-on, handed-on, merge-pending, long-job, failed-check, unverified, diagnosed-only, plan-only, promised, declined, part-left, other. Leave "cause" out on delivered and not_asked.
 
 {blocks}"""
 

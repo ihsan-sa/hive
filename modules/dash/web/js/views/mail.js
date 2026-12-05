@@ -1,7 +1,7 @@
 // Mail: the Hive's mail, read-only. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
-import { ago } from "../core/format.js";
+import { ago, LOC } from "../core/format.js";
 import { empty, list, pageHeader, needFull } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { markMailSeen } from "../core/mailnew.js";
@@ -60,7 +60,7 @@ export default chatPlace("mail", {
 // Wide: the list on the left, the open email on the right (the newest is open when the address names none). Narrow (the phone,
 // or a pane under 640 px): the list, then the whole email with a back link. The open email is in the address (#mail/ID), so
 // back and reload keep it. Bodies stay plain text.
-const full = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); };
+const full = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString(LOC, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); };
 const msgsOf = m => m.msgs || [{ dir: "in", from: m.with, to: m.box, at: m.received_at || m.at, text: m.text, attachments: m.attachments }];
 const status = x => x.dir === "in" ? "Received" : x.state ? x.state : "Sent";
 const unsent = x => x.dir === "out" && /^Not sent/.test(x.state || "");
@@ -98,7 +98,7 @@ function reader(ctx, d) {
     h("dl", { class: "mr-hd" },
       field("From", x.from || (x.dir === "in" ? m.with : m.box)),
       field("To", x.to || (x.dir === "in" ? m.box : m.with)),
-      field("Date", x.at ? full(x.at) + " · " + ago(Date.parse(x.at)) : m.date || ""),
+      field("Date", x.at ? h("span", null, full(x.at), " · ", ago(Date.parse(x.at))) : m.date || ""),   // "just now" its own text, so the language table finds it
       field("Status", unsent(x) ? h("span", null, x.state, " · ", h("a", { href: "#outbox" }, "Open in Outbox")) : status(x))),
     h("pre", { class: "mail-body mr-body" }, x.text || ""),
     (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null);

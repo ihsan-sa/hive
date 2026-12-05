@@ -17,6 +17,13 @@ const W = {
   "the dash didn't take it": "o painel não aceitou",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "Caixas de correio",
+  // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11
+  "Received": "Recebido",
+  "Open in Outbox": "Abrir na Caixa de saída",
+  "Not sent: waiting in Outbox": "Não enviado: aguardando na Caixa de saída",
+  "Not sent: refused": "Não enviado: recusado",
+  "Not sent: it failed": "Não enviado: falhou",
+  "Not known to have been sent": "Não se sabe se foi enviado",
   "All mail": "Todo o correio",
   "Not sent": "Não enviado",
   "Addresses": "Endereços",

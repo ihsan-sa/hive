@@ -547,6 +547,10 @@ def rung_gate(thread, line, t=None):
 JOB_GATE = re.compile(r"\b(?:when|once|after|until)\b[^.;]{0,120}?(?<![/\w])(?:finish(?:es|ed)?|completes?|is done|ends|exists)\b(?!`)", re.I)
 JOB_TICK = re.compile(r"`([^`\s]+)`")
 JOB_CAP = 4 * 3600   # a marker that never comes holds the step this long after the post, then it launches anyway
+# Set by the starter to its queued_heavy(name): the agent has a `heavy` job waiting for a slot or holding one. A hop then waits for it
+# (JOB_CAP after the post at most), as a step on a job marker does: hive-meta moving.md 16, aed97 hive-demo 12-03 18:14 was woken
+# while its re-stage still sat behind the memory gate and could only say so (graded nothing). None (tests, no starter): no hold.
+HEAVY = None
 def job_marker(line):
     """The `finished` file a Next waits on, as a path that does not exist yet, or None. Read from the step's words only: "when `lead-list-deans2` finishes",
     "read `lead-list-deans3/` once `finished` exists", "when `x/finished` exists". The job dir is looked up as written, under ~ and under projects/ (one level of
@@ -738,6 +742,7 @@ def enqueue(st, c, alive, stays_on):
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
         if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
         if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
+        if HEAVY and now().timestamp() < (k.get("since") or 0) + JOB_CAP and HEAVY(k["name"]): continue
         if k.get("judge") and not judge_acts():
             claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
         if (why := check(k, st, c, alive)):
