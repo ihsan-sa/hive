@@ -736,6 +736,27 @@ def record_loadtime(d, route):
     return {"ok": True}
 
 
+INKLOG = STATE / "inklog.jsonl"  # the whiteboard's own log from the person's browser: stalls, ignored pen touches, cancelled gestures (web/js/ink/stall.js)
+
+
+def record_inklog(d, route):
+    """A batch of whiteboard log events, kept so an agent can see where writing froze (the person, 12011723976c). Numbers and short
+    words only: each event is cut to 2 kB and a batch to 60 events; the file keeps its last 4000 lines."""
+    evs = d.get("events")
+    if not isinstance(evs, list) or not evs: raise ValueError("no events")
+    lines = []
+    for e in evs[:60]:
+        if not isinstance(e, dict): continue
+        t = json.dumps({**e, "route": route, "rx": time.strftime("%Y-%m-%dT%H:%M:%S")}, default=str)
+        if len(t) <= 2000: lines.append(t)
+    if not lines: raise ValueError("no events")
+    INKLOG.parent.mkdir(parents=True, exist_ok=True)
+    try: old = INKLOG.read_text().splitlines()[-(4000 - len(lines)):]
+    except OSError: old = []
+    INKLOG.write_text("\n".join(old + lines) + "\n")
+    return {"ok": True}
+
+
 def record_opened(d, route):
     """The person opened a thread in the app (the client sends {thread} on open). Turns "never came back" in the fade replay
     (projects/rsi-lab/thread-retire) from an upper bound into a count. The thread name only, never its text."""
@@ -850,6 +871,23 @@ def focus_new_id(name):
     fid, n = base, 2
     while fid in used: fid, n = f"{base}-{n}", n + 1
     return fid
+
+def track_new_id(fid, name):
+    """An id for a track named from a project page: the name as a slug, never one the project used before (focus.py track on a retired id would
+    bring back the chats filed under it), "track" when the name has no Latin letters."""
+    import unicodedata
+    base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()).strip("-")[:30].strip("-")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", base): base = ("t-" + base if base else "track")[:30].strip("-")
+    used = set()
+    try:
+        for line in (STATE / "focus.jsonl").read_text().splitlines():
+            try: r = json.loads(line)
+            except ValueError: continue
+            if isinstance(r, dict) and r.get("kind") == "track" and r.get("focus") == fid and r.get("id"): used.add(str(r["id"]))
+    except OSError: pass
+    tid, n = base, 2
+    while tid in used: tid, n = f"{base}-{n}", n + 1
+    return tid
 
 def foci_retired(live):
     """The foci retired from the page or with hive focus new ID --off and not made again: [{id, name, at}], newest first, at most 30 (E201g,
@@ -1049,6 +1087,20 @@ def focus_do(d, full=True, driven=False):
             if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
         foci_c.t = 0
         return {"ok": True, "focus": fid, "name": name, "thread": th or None}
+    if "track" in d:   # {track: {focus, name}}: a new track in a project from its page's New track (D25, k3586/k3653): a lane with no chat of its own yet
+        if not full: raise ValueError("only a full sign-in can add a track")
+        x = d.get("track") if isinstance(d.get("track"), dict) else {}
+        fid = str(x.get("focus") or "").strip().lower(); name = " ".join(str(x.get("name") or "").split())[:80]
+        if not FOCUS_ID.fullmatch(fid) or fid == "misc": raise ValueError("bad focus")
+        if not name or not name.isprintable(): raise ValueError("give the track a name")
+        f = next((f for f in focus_live() if str(f.get("id")) == fid), None)
+        if not f: raise ValueError("that project is gone; reload the page")
+        if any(str(t.get("name") or "").casefold() == name.casefold() for t in f.get("tracks") or []): raise ValueError(f"a track called {name} is already in this project; pick another name")
+        tid = track_new_id(fid, name)
+        r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "track", fid, tid, name], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
+        if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
+        foci_c.t = 0
+        return {"ok": True, "focus": fid, "track": tid, "name": name}
     if "rename" in d or "retire" in d:   # {rename: {focus, name}} or {retire: id} from the sidebar's focus menu (E201e, GAPS row 28: a group is renamed or let go where it shows)
         if not full: raise ValueError("only a full sign-in can rename or retire a focus")
         x = d.get("rename") if isinstance(d.get("rename"), dict) else {}
@@ -2171,7 +2223,12 @@ def work_tiers():
     for l in plain_file(STATE / "tiers-log.jsonl", tail=True, size=32768).splitlines()[-10:]:
         try: log.append(json.loads(l))
         except ValueError: pass   # a line cut by the tail read
-    return {"tiers": tiers, "log": [{"at": e.get("at"), "who": "you" if e.get("who") == "person" else e.get("who"), "text": _wt_say(e, names)} for e in reversed(log)]}
+    hold = None
+    try:   # a hive hold (the pause command, core/holds.py) also counts as "all paused", so Resume shows and lifts it (core/tiers.py resume all)
+        sys.path.insert(0, str(HOME / "core")); import holds
+        if holds._on(): hold = holds.held(path=STATE / "holds.json")
+    except Exception: pass
+    return {"tiers": tiers, "hold": hold, "log": [{"at": e.get("at"), "who": "you" if e.get("who") == "person" else e.get("who"), "text": _wt_say(e, names)} for e in reversed(log)]}
 
 
 def work_tier_change(d):
@@ -3634,6 +3691,10 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20):
         if z: yield z.flush()
 
 
+EVENTS_LIFE = 240   # /api/events: seconds one stream lasts before the page opens the next (and admit() runs again)
+EVENTS_MAX = 32     # open streams at once; past it /api/events answers 503 and the page falls back to its polls
+EVENTS_LOCK, EVENTS_OPEN = threading.Lock(), [0]
+
 # ---------- who may do what ----------
 # One app, one list of capabilities, and every request is checked here on the server. The page only hides what's refused.
 # No ~/.hive/web.json: the open loopback dash this has always been, with the switches it has always had (ROUTE_OPEN).
@@ -3658,13 +3719,13 @@ WEB = STATE / "web.json"
 INSTALLED = HOME / ".hive-installed"
 FORWARDED = ("cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ipcountry", "cf-visitor", "cdn-loop", "x-forwarded-for",
              "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "true-client-ip")
-GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
+GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
            "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
-            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
+            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft"}  # who may do what is never changed from outside, whatever outside.can says
@@ -3675,6 +3736,7 @@ POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
 GET_CAP["/api/recap"] = "read"
 GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = "post"   # share_links.py
+GET_CAP["/api/files/list"] = GET_CAP["/api/files/get"] = GET_CAP["/api/files/zip"] = "files"   # the Files page (files_list, files_get): and a full sign-in, checked in do_GET
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
 
 _DOCS = []
@@ -4303,9 +4365,10 @@ SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent 
 
 # Ink from the pen (web/js/ink, thread 112515205dbf): the web app attaches ink-<sheet>.json and ink-<sheet>.png and a "✎ Wrote on ..." line.
 # The head then tells the agent what the picture is and how to answer on it; added only when such files come. No ")", newline or "@" (see SIMPLE_NOTE).
+# It must end "plain words work too": memory.py INK_PART and starter.py WEB_HEAD match the head whole by that ending (test_memory checks).
 INK_FILE = re.compile(r"ink-[A-Za-z0-9_-]{1,64}\.(?:json|png)")
 INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows their strokes on what they drew on, with rulers in an 800-unit-wide space. "
-            "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like circle, arrow, text, check, as `hive help board` lists; plain words work too")
+            "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like text, circle, arrow, check, graph, stems, as `hive help ink` lists; draw a list of values as stems and a function as a graph, not only in words; for anything else plain words work too")
 
 # /btw QUESTION in a conversation: a side question. It goes to a new thread btw-<parent>-<4 hex>, so the parent's agent never gets it
 # (its inbox hook hands over only its own thread and its name), and starts a fresh agent there with the brief below in the head.
@@ -4630,7 +4693,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     if pairing:  # before the post, so a connector reading the board always finds it
         PAIR_ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
         with PAIR_ACCEPTED.open("a") as f: f.write(json.dumps({"at": time.time(), "text": text}) + "\n")
-    cmd = [str(HIVE_BIN), "post", "--as", PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else [])
+    cmd = [str(HIVE_BIN), "post", "--as", PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else []) + (["--tag", f"track:{focus}/{track}"] if track else [])
     for p in paths + kept: cmd += ["--file", str(p)]
     r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_SIG": json.dumps(sig)} if sig else {})}, cwd=str(HOME), timeout=60)
     if r.returncode: raise ValueError(short(r.stderr, 300) or "the post failed")
@@ -4692,13 +4755,43 @@ def side_ask(q, signer=None, limited=False):
     return {"id": r.stdout.strip(), "tag": tag}
 
 
+def incoming_sweep(now=None):
+    """Drop ~/files/incoming/<token> folders untouched for a day: a file attached and never sent, or a big upload in pieces left half way
+    (files-part1-review.md 10). Its newest file's time counts, not the folder's, so a long upload still taking pieces stays."""
+    now = now or time.time()
+    try: ds = list(INCOMING.iterdir())
+    except OSError: return
+    for d in ds:
+        try:
+            if d.is_symlink() or not d.is_dir(): continue
+            if now - max([d.stat().st_mtime] + [f.lstat().st_mtime for f in d.iterdir()]) > 86400: shutil.rmtree(d, ignore_errors=True)
+        except OSError: pass
+
+
+UPLOAD_TMP = re.compile(r"\.upload-[0-9a-f]{16}")
+
+
+def files_tmp_sweep(root=None, now=None, max_dirs=50000):
+    """Remove the hidden .upload-<token> files a crash inside files_put_land left in a Projects folder, a day old or more (review 11).
+    Run once at start-up; skips dot folders and node_modules and stops after max_dirs folders. Returns how many it removed."""
+    root, now, n, seen = Path(root or HOME / "projects"), now or time.time(), 0, 0
+    for dp, dns, fns in os.walk(root):
+        seen += 1
+        if seen > max_dirs: break
+        dns[:] = [x for x in dns if not x.startswith(".") and x != "node_modules"]
+        for f in fns:
+            if not UPLOAD_TMP.fullmatch(f): continue
+            try:
+                st = os.lstat(os.path.join(dp, f))
+                if stat.S_ISREG(st.st_mode) and now - st.st_mtime > 86400: os.unlink(os.path.join(dp, f)); n += 1
+            except OSError: pass
+    return n
+
+
 def save_upload(name, length, src):
     """Write a request body to ~/files/incoming/<token>/<name> without holding it in memory. Returns what /api/post takes."""
     INCOMING.mkdir(parents=True, exist_ok=True)
-    for d in INCOMING.iterdir():  # attached and never sent
-        try:
-            if time.time() - d.stat().st_mtime > 86400: shutil.rmtree(d, ignore_errors=True)
-        except OSError: pass
+    incoming_sweep()
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(str(name)).name).lstrip(".-") or "file"
     tok = secrets.token_hex(8)
     (INCOMING / tok).mkdir(mode=0o700)
@@ -4717,12 +4810,13 @@ def save_upload(name, length, src):
 def save_chunk(name, tok, off, total, n, src):
     """One piece of a big file, written at its offset in ~/files/incoming/<tok>/<name>. tok "" starts a file. A repeated piece (a retry) rewrites
     from its offset. Returns {"id"} until the last piece lands, then what /api/post takes."""
-    if not 0 < total <= MAX_BIG: raise ValueError("a file can be up to 4 GB")
-    if not 0 <= off < total or off + n > total: raise ValueError("that piece is outside the file")
+    if not 0 <= total <= MAX_BIG: raise ValueError("a file can be up to 4 GB")
+    if not (0 <= off < total or off == total == 0) or off + n > total: raise ValueError("that piece is outside the file")   # an empty file is one empty piece
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(str(name)).name).lstrip(".-") or "file"
     if not tok:
         INCOMING.mkdir(parents=True, exist_ok=True)
         if off: raise ValueError("start at the beginning")
+        incoming_sweep()
         tok = secrets.token_hex(8)
         (INCOMING / tok).mkdir(mode=0o700)
     elif not re.fullmatch(r"[0-9a-f]{16}", tok) or not (INCOMING / tok).is_dir(): raise ValueError("that upload isn't open any more")
@@ -5095,6 +5189,294 @@ def kb_download(rel):
         else: return None
         if left: z.writestr("LEFT_OUT.txt", "Left out of this download (binary, or named like a key):\n" + "\n".join(left) + "\n")
     return buf.getvalue(), name + ".zip", "application/zip"
+
+
+# ---------- the Files page (projects/dash-rethink/FILES-SHELL-CONTROL.md part 1): browse the Hive's files and download one ----------
+# The Knowledge page's roots and checks (kb_path: KB_ROOTS, KB_DENY, dotfiles, links followed), in four places. Only Projects is
+# the person's to change; the rest are read-only here. Full sign-in only (do_GET checks full_signin()), behind the files capability.
+FILES_PLACES = (("projects", ("projects",)), ("notes", ("kb",)), ("attachments", ("files",)), ("system", ("core", "modules", "tools", "investigations", "archive")))
+FILES_WRITABLE = ("projects",)
+# A download is refused when the file holds a key: redact()'s marks without its loose "token = <anything>" form, which in code
+# matches lines like token = os.environ[...] (135 of 6331 text files under core, kb and dash, against 19, all fake test keys, for this).
+# An unquoted value counts only when it has letters and digits, is 8 or more long and ends the word (export API_KEY=abc123..., password: Hunter2pass).
+# Bytes, so it runs on every file, text or not: a key in plain text inside a binary, a PEM saved as .png, UTF-16 text (scanned with its NULs
+# taken out). Not inside a compressed or encoded file (.gz, .zip, base64): unpacking them all is more than a download should cost.
+FILES_KEY = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----"
+                       rb"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]{16,}|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}"
+                       rb"|Bearer\s+[A-Za-z0-9+/=_-]{20,}"
+                       rb"|(?:api[_-]?key|passw(?:or)?d|secret(?:[_-]access[_-]key)?|token)[\"']?\s*[=:]\s*[\"'][^\s\"']{12,}[\"']"
+                       rb"|(?:api[_-]?key|passw(?:or)?d|secret(?:[_-]access[_-]key)?|token)[\"']?[ \t]*[=:][ \t]*(?=[^\s\"']*\d)(?=[^\s\"']*[A-Za-z])[A-Za-z0-9+/=_!@#$%^&*~-]{8,}(?![^\s,;])", re.I)
+FILES_SCANS = threading.Semaphore(2)   # scans at once: each reads its file in 4 MB windows, so two cost about 20 MB
+
+
+def files_row(real, rel, name=None):
+    st = real.stat(); d = real.is_dir()
+    return {"name": name or real.name, "path": rel, "dir": d, "size": None if d else st.st_size, "mtime": int(st.st_mtime),
+            "writable": rel.split("/")[0] in FILES_WRITABLE}
+
+
+def files_list(rel):
+    """{"path", "place", "entries": [{name, path, dir, size, mtime, writable}], "more"} for a folder, the four places for "", or None (refused)."""
+    rel = str(rel or "").strip("/")
+    if not rel:
+        out = []
+        for key, roots in FILES_PLACES:
+            here = [r for r in roots if kb_path(r) and kb_path(r).is_dir()]
+            out.append({"place": key, "roots": [files_row(kb_path(r), r) for r in here], "writable": key == "projects"})
+        return {"path": "", "places": out}
+    if rel == "system":   # System is a shelf, not a folder: its roots
+        return {"path": "system", "place": "system", "entries": [files_row(kb_path(r), r) for r in FILES_PLACES[3][1] if kb_path(r) and kb_path(r).is_dir()], "more": False}
+    p = kb_path(rel)
+    if not p or not p.is_dir(): return None
+    out, more = [], False
+    try: found = sorted(os.scandir(p), key=lambda e: e.name.lower())
+    except OSError: found = []
+    for e in found:
+        if e.name in KB_SKIP or not kb_name_ok(e.name): continue
+        if len(out) >= KB_LIST_MAX: more = True; break
+        real = kb_path(f"{rel}/{e.name}")
+        if not real: continue   # a link out of the roots, or to a denied name
+        try: out.append(files_row(real, f"{rel}/{e.name}", e.name))
+        except OSError: continue
+    out.sort(key=lambda r: not r["dir"])
+    place = next((k for k, roots in FILES_PLACES if rel.split("/")[0] in roots), "")
+    return {"path": rel, "place": place, "entries": out, "more": more}
+
+
+class FilesNo(Exception):
+    """An upload into Projects refused: .code is the HTTP status, the message says why."""
+    def __init__(self, code, why): super().__init__(why); self.code = code
+
+
+def files_put_dest(to, name, replace=False):
+    """Where an upload into Projects lands (FILES-SHELL-CONTROL.md, Upload): the folder `to` (projects/<path>) and the cleaned name.
+    Refuses (FilesNo) a folder outside Projects or not there, one that links out of Projects, a name like a key's, a link with that
+    name, and a file already there unless replace. Checked before a byte is written, and again just before the file lands."""
+    to = str(to or "").strip("/"); parts = to.split("/")
+    if parts[0] != "projects": raise FilesNo(403, "uploads go into a Projects folder only")
+    if len(parts) < 2: raise FilesNo(403, "open a project's folder to upload into it")
+    d = kb_path(to)
+    if not d or not d.is_dir(): raise FilesNo(403, "that isn't a folder in Projects")
+    try: d.relative_to((HOME / "projects").resolve())
+    except ValueError: raise FilesNo(403, "that folder links out of Projects")
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(str(name or "")).name).lstrip(".-")
+    if not safe: raise FilesNo(400, "the file has no usable name")
+    if not kb_name_ok(safe): raise FilesNo(403, f"{safe} is named like a key or password, so it isn't uploaded")
+    t = d / safe
+    if t.is_symlink(): raise FilesNo(403, f"{safe} there is a link, so it isn't replaced")
+    if t.is_dir(): raise FilesNo(409, f"a folder named {safe} is there already")
+    if t.exists() and not replace: raise FilesNo(409, f"{safe} is there already: ask to replace it")
+    return d, safe
+
+
+def files_put_land(ref, to, replace=False, once=""):
+    """Move a finished upload (save_upload / save_chunk's ref) into its Projects folder, checking the place again first. Returns its row.
+    Without replace it lands by os.link, which fails if a file of that name appeared since the check (no rename over it)."""
+    m = UPLOAD_REF.fullmatch(str(ref)); src = INCOMING / m.group(1) / m.group(2)
+    try:
+        d, safe = files_put_dest(to, m.group(2), replace)
+        tmp = f".upload-{m.group(1)}"
+        # The folder is opened once and every step after is relative to that open folder, which is first checked to be the very one
+        # files_put_dest checked: a folder on the way swapped for a link since then lands nothing (review 14).
+        try: dfd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError: raise FilesNo(409, "that folder changed while the file came in; try again")
+        try:
+            if Path(os.readlink(f"/proc/self/fd/{dfd}")) != d: raise FilesNo(409, "that folder changed while the file came in; try again")
+            try:
+                if src.stat().st_dev != os.fstat(dfd).st_dev:
+                    with open(src, "rb") as a, open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd), "wb") as b:
+                        shutil.copyfileobj(a, b, 2**20)
+                else: os.replace(src, tmp, dst_dir_fd=dfd)
+                fd = os.open(tmp, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+                try: os.fchmod(fd, 0o644)
+                finally: os.close(fd)
+                if replace: os.replace(tmp, safe, src_dir_fd=dfd, dst_dir_fd=dfd)
+                else:
+                    try: os.link(tmp, safe, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
+                    except FileExistsError: raise FilesNo(409, f"{safe} is there already: ask to replace it")
+            finally:
+                try: os.unlink(tmp, dir_fd=dfd)
+                except FileNotFoundError: pass
+        finally: os.close(dfd)
+    finally: shutil.rmtree(INCOMING / m.group(1), ignore_errors=True)
+    rel = f"{str(to).strip('/')}/{safe}"
+    row = files_row(d / safe, rel, safe)
+    files_landed(once, to, row)
+    return row
+
+
+FILES_LANDED, FILES_LANDED_LOCK = {}, threading.Lock()   # once id -> (when, to, row): a Projects upload landed in the last 10 minutes
+
+
+def files_landed(once, to, row=None):
+    """With row: remember that the upload `once` (the page's own 16-hex id for it) landed as row. Without: that row, if this upload into
+    `to` landed already, so a retry whose answer was lost (a 504 from the tunnel) is told it landed instead of "already there"."""
+    if not re.fullmatch(r"[0-9a-f]{16}", str(once or "")): return None
+    now = time.time()
+    with FILES_LANDED_LOCK:
+        for k in [k for k, v in FILES_LANDED.items() if now - v[0] > 600]: del FILES_LANDED[k]
+        if row is not None:
+            if len(FILES_LANDED) < 1000: FILES_LANDED[once] = (now, str(to).strip("/"), row)
+            return row
+        v = FILES_LANDED.get(once)
+        return v[2] if v and v[1] == str(to or "").strip("/") else None
+
+
+FILES_LAP = 64 * 1024   # windows overlap by this, so a key across two windows is still whole in one
+
+
+FILES_RUN = re.compile(rb"[\t\n\x0b\x0c\r\x20-\x7e]{12,}")   # a run of ASCII text: every FILES_KEY match is one, 12 characters or more
+
+
+def files_scan(b):
+    """FILES_KEY on these bytes. Mostly text: the bytes as they are. Mostly not (a binary): only its runs of 12 or more ASCII characters,
+    joined by newlines, which finds the same keys about 15 times faster (4 MB of random bytes: 0.54 s down to 0.04 s holding the GIL),
+    so a big zip neither times out at the tunnel nor stalls the dash. A key with a non-ASCII byte inside it is missed in a binary only."""
+    runs = FILES_RUN.findall(b)
+    if sum(map(len, runs)) * 2 > len(b): return FILES_KEY.search(b)
+    return FILES_KEY.search(b"\n".join(runs))
+
+
+def files_hit(chunk):
+    """True when these bytes hold a key (FILES_KEY), as they are or with NULs taken out (UTF-16 text)."""
+    return bool(files_scan(chunk) or (b"\0" in chunk and files_scan(chunk.replace(b"\0", b""))))
+
+
+def files_key_in(fd, size):
+    """True when the open file holds a key, read in overlapping 4 MB windows; None when the scans are all busy for 30 s."""
+    win, off, tail = 4 * 1024 * 1024, 0, b""
+    if not FILES_SCANS.acquire(timeout=30): return None
+    try:
+        while off < size:
+            b = os.pread(fd, min(win, size - off), off)
+            if not b: return False
+            off += len(b); chunk = tail + b
+            if files_hit(chunk): return True
+            tail = chunk[-FILES_LAP:]
+        return False
+    finally: FILES_SCANS.release()
+
+
+def files_get(rel):
+    """(status, why, open fd, size, name, content type) for one file to download; the caller sends exactly size bytes from fd and
+    closes it. Opened once, checked to be the file kb_path resolved (no folder swapped for a link since), scanned and sent from that
+    one open file. A file holding a key is refused, not redacted: a download is the file itself, and a changed copy would be worse."""
+    rel = str(rel or "").strip("/"); p = kb_path(rel)
+    if not p: return 403, "that isn't shown here", None, 0, None, None
+    try: fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError: return 404, "not a file", None, 0, None, None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode): os.close(fd); return 404, "not a file", None, 0, None, None
+        if os.readlink(f"/proc/self/fd/{fd}") != str(p): os.close(fd); return 403, "that isn't shown here", None, 0, None, None
+        if st.st_size > KB_RAW_MAX: os.close(fd); return 413, "too big to download here", None, 0, None, None
+        hit = files_key_in(fd, st.st_size)
+        if hit is None: os.close(fd); return 503, "busy reading other files, try again in a minute", None, 0, None, None
+        if hit: os.close(fd); return 403, "this file holds a key or password, so it isn't downloaded", None, 0, None, None
+        head, suf = os.pread(fd, 8192, 0), p.suffix.lower()
+    except OSError: os.close(fd); return 404, "not a file", None, 0, None, None
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", p.name) or "download"
+    ct = KB_IMAGE.get(suf) or ("application/pdf" if suf == ".pdf" else "application/octet-stream" if b"\0" in head else "text/plain; charset=utf-8")
+    return 200, "", fd, st.st_size, name, ct
+
+FILES_ZIP_MAX, FILES_ZIP_FILES, FILES_ZIP_DIRS = 500 * 1024 * 1024, 5000, 20000   # a folder past any is refused as a whole: download its files one by one
+FILES_ZIP_BUSY = threading.BoundedSemaphore(2)   # zips made at once; a third is told to try again
+
+
+def files_zip_name(arc):
+    """Why a path can't go into a zip as it is, or "": one Windows would read as another place (a backslash or colon), with a control
+    character, not UTF-8, or too long."""
+    try: n = arc.encode("utf-8")
+    except UnicodeEncodeError: return "a name that isn't UTF-8"
+    if len(n) > 1024 or any(len(x.encode()) > 255 for x in arc.split("/")): return "a name too long for a zip"
+    if "\\" in arc or ":" in arc or any(ord(c) < 32 or ord(c) == 127 for c in arc): return "a name that can't go in a zip"
+    return ""
+
+
+def files_zip_walk(rel):
+    """(files, missing, total) for a folder to zip, or (None, why, 0) past the caps: every file kb_name_ok shows (no KB_SKIP or
+    KB_WALK_SKIP folders, no folder reached by a link), as (home-relative path, path inside the zip). Links that stay in the roots and
+    names a zip can't hold are left out and named in missing as (path inside the zip, why); a link out of the roots isn't named."""
+    p = kb_path(rel); files, missing, total, dirs_seen = [], [], 0, 0
+    for d, dirs, names in os.walk(p):
+        dirs_seen += len(dirs)
+        if dirs_seen > FILES_ZIP_DIRS: return None, f"more than {FILES_ZIP_DIRS} folders: download its files one by one", 0
+        here = Path(d).relative_to(p).as_posix(); here = "" if here == "." else here + "/"
+        keep = []
+        for x in sorted(dirs):
+            if not kb_name_ok(x) or x in KB_SKIP or f"{rel}/{here}{x}" in KB_WALK_SKIP: continue
+            if os.path.islink(os.path.join(d, x)):
+                if kb_path(f"{rel}/{here}{x}"): missing.append((here + x + "/", "a link, so not copied"))
+                continue
+            keep.append(x)
+        dirs[:] = keep
+        for f in sorted(names):
+            if not kb_name_ok(f): continue   # hidden here as in the list: not even named
+            full = Path(d) / f; arc = here + f
+            if full.is_symlink():
+                if kb_path(f"{rel}/{arc}"): missing.append((arc, "a link, so not copied"))   # a link out of the roots isn't named, as the list doesn't show it
+                continue
+            why = files_zip_name(arc)
+            if why: missing.append((arc, why)); continue
+            try: total += full.stat().st_size
+            except OSError: continue
+            files.append((f"{rel}/{arc}", arc))
+            if len(files) > FILES_ZIP_FILES: return None, f"more than {FILES_ZIP_FILES} files: download them one by one", 0
+            if total > FILES_ZIP_MAX: return None, f"more than {FILES_ZIP_MAX // 2**20} MB: download its files one by one", 0
+    return files, missing, total
+
+
+def files_zip(rel):
+    """(status, why, temp file at its start, size, name) for a folder as a zip. Each file goes through files_get, so it is opened once with
+    no link followed, checked against kb_path and scanned; a file holding a key is left out and named in MISSING.txt, as are links,
+    odd names and files too big or unreadable. Each piece is scanned again as it is copied: a key written in meanwhile fails the whole
+    zip, as does the folder growing past the cap. Two zips at most are made at once; the temp file is on disk, not in /tmp."""
+    import tempfile, zipfile
+    rel = str(rel or "").strip("/"); p = kb_path(rel)
+    if not rel or rel == "system" or not p or not p.is_dir(): return 403, "that isn't a folder shown here", None, 0, None
+    if not FILES_ZIP_BUSY.acquire(blocking=False): return 503, "two zips are being made already: try again in a minute", None, 0, None
+    out = None
+    try:
+        files, missing, _ = files_zip_walk(rel)
+        if files is None: return 413, missing, None, 0, None
+        tmp = HOME / ".cache/hive-dash-zip"; tmp.mkdir(parents=True, exist_ok=True)
+        out = tempfile.TemporaryFile(prefix="hive-files-zip-", dir=tmp)
+        fail, total, used = None, 0, {arc for _, arc in files}
+        z = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
+        try:
+            for sub, arc in files:
+                code, why, fd, size, _, _ = files_get(sub)
+                if code == 503: fail = (503, why); break
+                if code != 200: missing.append((arc, "holds a key or password" if "key" in why else "too big" if code == 413 else "couldn't be read")); continue
+                total += size
+                if total > FILES_ZIP_MAX: os.close(fd); fail = (413, f"more than {FILES_ZIP_MAX // 2**20} MB: download its files one by one"); break
+                try:
+                    when = min(max(time.localtime(os.fstat(fd).st_mtime)[:6], (1980, 1, 1, 0, 0, 0)), (2107, 12, 31, 23, 59, 58))
+                    zi = zipfile.ZipInfo(arc, when); zi.compress_type = zipfile.ZIP_DEFLATED
+                    with z.open(zi, "w", force_zip64=size > 2**30) as dst:
+                        off, tail = 0, b""
+                        while off < size:
+                            b = os.pread(fd, min(1024 * 1024, size - off), off)
+                            if not b or files_hit(tail + b): raise LookupError(arc)
+                            dst.write(b); off += len(b); tail = (tail + b)[-FILES_LAP:]
+                except LookupError: fail = (409, "a file changed while it was zipped: try again"); break
+                finally: os.close(fd)
+            if not fail and missing:
+                name, n = "MISSING.txt", 2
+                while name in used: name, n = f"MISSING-{n}.txt", n + 1
+                clean = lambda t: re.sub(r"[\x00-\x1f\x7f]", "?", t.encode("utf-8", "backslashreplace").decode())
+                z.writestr(name, "Left out of this zip:\n" + "".join(f"{clean(a)}: {w}\n" for a, w in missing))
+        finally: z.close()
+        if fail: return fail[0], fail[1], None, 0, None
+        size = out.tell(); out.seek(0); f, out = out, None
+        return 200, "", f, size, (re.sub(r"[^A-Za-z0-9_.-]", "_", p.name) or "folder") + ".zip"
+    except Exception as e:
+        print(f"files zip {rel}: {e!r}", file=sys.stderr)
+        return 500, "couldn't make the zip", None, 0, None
+    finally:
+        if out: out.close()
+        FILES_ZIP_BUSY.release()
+
 
 KB_EDIT_ROOTS, KB_EDIT_EXT = ("kb", "projects", "investigations", "modules"), (".md", ".markdown", ".txt")
 
@@ -5649,6 +6031,40 @@ def pjmove_mod():
         spec = importlib.util.spec_from_file_location("pjmove", Path(__file__).with_name("pjmove.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _pjmove.append(m)
     return _pjmove[0]
 
+_TP = {}   # post id -> {thread, t, reason | line} for posts filed under a track, or (None, when) for one not found yet
+def track_post_briefs(ids, chunk=1 << 20):
+    """What a track's lane shows of each filed post (R-1205-f): {id: {"thread", "t" (ms), "reason"} or {"thread", "t", "line"} (no reason line:
+    its first line of text)}. Filed posts are recent, so the board is read backwards from its end, and only until every new id is found; each
+    is read once. One not on the board is tried again after five minutes."""
+    now = time.time()
+    want = {i for i in ids if i not in _TP or (isinstance(_TP[i], tuple) and now - _TP[i][1] > 300)}
+    if want:
+        try:
+            with open(BOARD, "rb") as f:
+                end = f.seek(0, 2); rest = b""
+                while want and end > 0:
+                    start = max(0, end - chunk); f.seek(start); buf = f.read(end - start) + rest; end = start
+                    lines = buf.split(b"\n")
+                    rest = lines.pop(0) if start > 0 else b""   # a partial line: joined to the chunk before it
+                    for ln in reversed(lines):
+                        if not want: break
+                        if not any(i.encode() in ln for i in want): continue
+                        try: p = json.loads(ln)
+                        except ValueError: continue
+                        i = str(p.get("id") or "") if isinstance(p, dict) else ""
+                        if i not in want: continue
+                        want.discard(i)
+                        try:   # board times are UTC with no zone mark; a bare fromisoformat reads them as the machine's local time (5 h off)
+                            d = datetime.fromisoformat(str(p.get("at")).replace("Z", "+00:00")); t = int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp() * 1000)
+                        except (ValueError, TypeError): t = 0
+                        b = {"thread": p.get("thread") or i, "t": t}
+                        if str(p.get("reason") or "").strip(): b["reason"] = str(p["reason"]).strip()[:300]
+                        else: b["line"] = next((l.strip() for l in str(p.get("text") or "").splitlines() if l.strip()), "")[:200]
+                        _TP[i] = b
+        except OSError: pass
+        for i in want: _TP[i] = (None, now)
+    return {i: _TP[i] for i in ids if isinstance(_TP.get(i), dict)}
+
 def foci_bytes():
     """core/focus.py json: the foci (labels, hand-written summaries, to-do, lint) the home's cards are built from (2026-11-07),
     with each one's share of the hive's runs, posts and cost over the last day and week (activity: focus.py's counts, the costs from Usage here)."""
@@ -5661,6 +6077,12 @@ def foci_bytes():
         for x in out.get("retired") or []:
             m = (out["moves"].get("merged") or {}).get(x["id"])
             if m: x["merged_into"] = {"id": m["to"], "name": next((f.get("name") for f in out.get("foci") or [] if f.get("id") == m["to"]), m.get("to_name")), "move": m["move"]}
+    if isinstance(out, dict):   # R-1205-f: posts filed under a track (hive post --track) get what the lane shows: their chat, time and result line
+        tps = [p for f in out.get("foci") or [] for t in f.get("tracks") or [] for p in t.get("posts") or [] if isinstance(p, dict) and p.get("post")]
+        br = track_post_briefs([str(p["post"]) for p in tps])
+        for p in tps:
+            b = br.get(str(p["post"]))
+            if b: p.update(b)
     if not isinstance(out, dict) and foci_c.v: return foci_c.v  # a read that failed keeps the last good list: an empty one reads as "no such focus" on every focus page
     return json.dumps(out if isinstance(out, dict) else {"foci": [], "tags": {}, "error": "focus.py gave nothing"}).encode()
 foci_c = CachedStale(foci_bytes, 20)  # stale, not Cached: at nice 15 focus.py took 2 to 9 s on a cold read, and every page that opened then waited on it (design round 2026-11-09)
@@ -7477,13 +7899,21 @@ def login_rejected(path, told):
     return now == a.get("creds")
 
 
+def hive_host():
+    """mac or windows when this Hive runs in a VM on one (the installer leaves ~/.hive-host), else None. The sign-in fallback
+    then says how to reach a terminal in here from that computer: `hive shell` (hive-app rung, 2026-12-06)."""
+    try: m = (HOME / ".hive-host").read_text()[:16].strip()
+    except OSError: return None
+    return m if m in ("mac", "windows") else None
+
+
 def setup_state():
     """What the first-run page and the header need: are the logins signed in, is there anything on the board, is the starter up."""
     told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
     ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told)} for l in logins()]
     return {"logins": ls, "signed_in": any(l["signed_in"] for l in ls), "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "has_posts": BOARD.exists() and BOARD.stat().st_size > 0, "starter": starter_up(),
-            "claude": bool(shutil.which("claude")), "other": other_account(),
+            "claude": bool(shutil.which("claude")), "other": other_account(), "host": hive_host(),
             "person_stop": 100,   # the weekly line for the person's own posts: the fixed 100 in starter.login_for (not a setting; changing it is the warden's call)
             "fallback": bool(((jload(HOME / "core" / "config.json", {}) or {}).get("fallback") or {}).get("agents") or ((jload(HOME / "core" / "config.json", {}) or {}).get("fallback") or {}).get("chain"))}  # runs still start on another provider when no Claude login has room (core/config.json)
 
@@ -7540,11 +7970,14 @@ def secrets_allowed(web, site=False):
     return web.get("secrets_on") is True or (not site and SETTINGS.is_file())
 
 
+SETUP_STEPS = ("installed", "account", "signin", "share", "power", "finish")   # report.py's SETUP_STEPS, in order
+
+
 def set_settings(d):
     """The fields the app may change. Anything else already in the file stays, and share_url can't be set from here."""
     new = {}
     for k in d:
-        if k not in ("power", "sandbox", "model", "share", "setup_done"): raise ValueError("that isn't a setting")
+        if k not in ("power", "sandbox", "model", "share", "setup_done", "setup_checkin", "setup_seen"): raise ValueError("that isn't a setting")
     if "power" in d:
         if type(d["power"]) is not int or not 1 <= d["power"] <= 3: raise ValueError("power is 1, 2 or 3")
         new["power"] = d["power"]
@@ -7557,20 +7990,31 @@ def set_settings(d):
     if "setup_done" in d:
         if type(d["setup_done"]) is not bool: raise ValueError("setup_done is true or false")
         new["setup_done"] = d["setup_done"]
+    if "setup_checkin" in d:   # the setup check-in (projects/hive-app/SETUP-STARTED.md): step 1's switch turns it off
+        if type(d["setup_checkin"]) is not bool: raise ValueError("setup_checkin is true or false")
+        new["setup_checkin"] = d["setup_checkin"]
+    seen = d.get("setup_seen")
+    if "setup_seen" in d and seen not in SETUP_STEPS: raise ValueError("setup_seen is one of " + ", ".join(SETUP_STEPS))
     share = d.get("share")
     if "share" in d and (not isinstance(share, dict) or not share or any(k not in SHARE_KEYS or type(v) is not bool for k, v in share.items())):
         raise ValueError("share is failures, usage, everything and github, each on or off")
-    if not new and not share: raise ValueError("nothing to change")
+    if not new and not share and not seen: raise ValueError("nothing to change")
     with _settings_lock:
         cur = settings_raw()
         if cur is None: raise ValueError("this Hive has no settings file, so there's nothing to change")
         was = settings_norm(cur)["share"]
+        told = (new.get("setup_checkin", cur.get("setup_checkin")) is True)   # absent means off: nothing of this kind is kept or sent
+        old_seen = cur.get("setup_seen") if cur.get("setup_seen") in SETUP_STEPS else None
+        if seen and told and old_seen and SETUP_STEPS.index(seen) < SETUP_STEPS.index(old_seen): raise ValueError("setup_seen only moves forward")
+        seen = seen if told and seen != old_seen else None
+        if seen: new["setup_seen"] = seen
         if share: new["share"] = {**was, **share}
         cur.update(new)
         write_text_private(SETTINGS, json.dumps(cur, indent=1) + "\n")
     SETUP.t = SHARE_TEXT.t = GITHUB.t = 0
     if share and any(share.get(k) and not was.get(k) for k in ("failures", "usage", "github")): report_now()
     if d.get("setup_done") is True and settings_norm(cur)["share"].get("failures"): report_now()  # the first check-in: nothing goes before setup is passed
+    elif seen or (d.get("setup_done") is True and told): report_now()   # how far setup got goes whatever the share setting: report.py send_setup()
     if "setup_done" in d: sync_accounts()  # a Codex login made in a terminal counts too: nothing else would tell the starter
     return settings_page()
 
@@ -8678,7 +9122,9 @@ def settings_page():
     """GET /api/settings: the settings, and the facts the page must state truthfully. Null on a Hive with no file."""
     v = settings_brief()
     if v is None: return {"settings": None}
-    return {"settings": v, "sandbox_check": SANDBOX.get(), "share_text": SHARE_TEXT.get(), "accounts": accounts_view(), "github": GITHUB.get(), "import": import_view()}
+    raw = settings_raw() or {}   # the setup check-in (projects/hive-app/SETUP-STARTED.md): whether it is on, and the furthest step kept
+    checkin = {"on": raw.get("setup_checkin") is True, "seen": raw.get("setup_seen") if raw.get("setup_seen") in SETUP_STEPS else None}
+    return {"settings": v, "sandbox_check": SANDBOX.get(), "share_text": SHARE_TEXT.get(), "accounts": accounts_view(), "github": GITHUB.get(), "import": import_view(), "checkin": checkin}
 
 
 
@@ -8784,6 +9230,7 @@ def serve(port):
     live_c, proj_c, usage_c, jobs_c = Cached(live, 1), CachedStale(projects, 60), Cached(usage.view, 2), Cached(Jobs().view, 2)
     PROJ_FRESH[:] = [lambda: setattr(proj_c, "t", 0)]   # a project brought in (7e2): the next list reads the truth
     threading.Thread(target=proj_sweeper, daemon=True).start()
+    threading.Thread(target=files_tmp_sweep, daemon=True).start()   # .upload-* a crash left in a Projects folder
     deliv_c = Cached(delivered_view, 2.5)
     # Both run hundreds of git calls or the ladder's checks: seconds inside this busy process, so a page gets the last answer while a new one is read.
     def _goals():   # the home page's Goals list (goals_view.py): this machine's file, loaded by path; the release leaves it out, so no list shows there
@@ -8834,6 +9281,64 @@ def serve(port):
             self.end_headers()
             for b in (body if stream else (body,)):
                 if b: self.wfile.write(b)
+
+        def event_stream(self, q):
+            """/api/events (dash-rethink 5b): one text/event-stream the page reads in place of its 1.5 s polls of /api/live, /api/log,
+            /api/board, /api/approvals and /api/feedback-drafts, its 0.1-0.5 s polls of /api/drafts and (5c) its 3-5 s polls of
+            /api/inbox, /api/usage, /api/delivered and /api/shown. Each message is JSON with only what changed: board and log from the
+            stream's own offsets (?board=, ?log=), live when it moved (the clock-only fields don't count) or 15 s on, approvals,
+            feedback drafts, delivered marks, shown threads and the inbox on a change, usage as a delta from the page's version
+            (?usage=&uepoch=, as /api/usage?since=&epoch=), and the drafts of the threads in ?threads=. The same
+            rules as the separate reads: admit() ran for this request, and drafts and what agents are doing need a full sign-in.
+            It ends with a "bye" after EVENTS_LIFE, so the page opens a new one and its sign-in is checked again."""
+            num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else 0
+            offs = {"board": num("board"), "log": num("log")}
+            ths = [t for t in (q.get("threads") or [""])[0].split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t)][:8]
+            full = self.route != "outside" or self.mode == "full"
+            quiet = lambda v: {k: quiet(x) for k, x in v.items() if k not in ("now", "waited")} if isinstance(v, dict) else [quiet(x) for x in v] if isinstance(v, list) else v
+            uver, uep = (num("usage") if (q.get("usage") or [""])[0].isdigit() else None), (q.get("uepoch") or [""])[0]
+            inbox = self.route != "open"   # /api/inbox's own rule: the open route has no inbox
+            sent, at = {}, {"live": 0.0, "slow": 0.0, "drafts": 0.0, "inbox": 0.0, "ping": time.monotonic()}
+            end = time.monotonic() + EVENTS_LIFE
+            yield b"retry: 3000\n\n"
+            while time.monotonic() < end:
+                t, out = time.monotonic(), {}
+                for k, f in (("board", BOARD), ("log", LOG)):
+                    try: size = f.stat().st_size
+                    except OSError: continue
+                    if size == offs[k]: continue
+                    r = json.loads(b"".join(tail_json(f, offs[k])))
+                    if r["items"] or r["offset"] < offs[k]: out[k] = r
+                    offs[k] = r["offset"]
+                if t - at["live"] >= 1:
+                    lv = {**agents_for(live_c.get(), full), "web": web_c.get()}
+                    if self.route != "open": lv["starter"] = starter_up()
+                    sig = json.dumps(quiet(lv), default=str, sort_keys=True)
+                    if sig != sent.get("live") or t - at.get("liveSent", 0) >= 15 or out: out["live"], sent["live"], at["liveSent"] = lv, sig, t
+                    at["live"] = t
+                if t - at["slow"] >= 1.5:
+                    for k, get in (("approvals", approvals_list), ("fdrafts", feedback_drafts_list), ("delivered", deliv_c.get), ("shown", shown_now)):
+                        v = get(); sig = json.dumps(v, default=str, sort_keys=True)
+                        if sig != sent.get(k): out[k], sent[k] = v, sig
+                    u = usage_c.get(); sig = json.dumps([u.get("ver"), u.get("epoch"), u.get("logins"), u.get("scanning"), u.get("stop_pct"), u.get("providers")], default=str, sort_keys=True)
+                    if sig != sent.get("usage"):   # only the session files that changed since the version this page holds (?usage=&uepoch=, then what this stream sent)
+                        out["usage"], sent["usage"], uver = usage_since(u, {"since": [str(uver)], "epoch": [uep]} if uver is not None else {}), sig, u.get("ver"); uep = u.get("epoch")
+                    at["slow"] = t
+                if inbox and t - at["inbox"] >= 3:   # the old 3 s poll's pace: it walks the whole index
+                    v = inbox_view(); sig = json.dumps(v, default=str, sort_keys=True)
+                    if sig != sent.get("inbox"): out["inbox"], sent["inbox"] = v, sig
+                    at["inbox"] = t
+                if ths and t - at["drafts"] >= 0.1:
+                    for th in ths:
+                        v = drafts_in(th, True) if full else []; sig = json.dumps(v, default=str, sort_keys=True)
+                        if sig != sent.get("d:" + th): out.setdefault("drafts", {})[th], sent["d:" + th] = v, sig
+                    at["drafts"] = t
+                if out:
+                    yield b"data: " + json.dumps(out, default=str).encode() + b"\n\n"; at["ping"] = t
+                elif t - at["ping"] >= 15:
+                    yield b"data: {}\n\n"; at["ping"] = t   # a message, not a comment: the page's watchdog sees it (store.js streamTick)
+                time.sleep(0.1)
+            yield b"event: bye\ndata: {}\n\n"
 
         def send_pdf_part(self, f, which):
             """?pdf=info or ?pdf=N for a PDF the caller already found and may show."""
@@ -9228,6 +9733,47 @@ def serve(port):
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/kb/raw":
                 self.send_kb_raw(q.get("path", [""])[0], q.get("view") == ["1"], q.get("pdf", [None])[0])
+            elif u.path in ("/api/files/list", "/api/files/get", "/api/files/zip"):   # the Files page: a full sign-in only, never a limited one (FILES-SHELL-CONTROL.md)
+                if not self.full_signin(): return self.deny(403, "files are for a full sign-in")
+                if u.path == "/api/files/zip":
+                    rel = q.get("path", [""])[0].strip("/"); p = kb_path(rel)
+                    if not rel or rel == "system" or not p or not p.is_dir(): return self.deny(403, "that isn't a folder shown here")
+                    if q.get("check"):   # the page asks first (views/files.js): the caps, without scanning, so a refusal is said on the page
+                        files, why, _ = files_zip_walk(rel)
+                        return self.deny(413, why) if files is None else self.send(b'{"ok": true}', J)
+                    code, why, f, size, name = files_zip(rel)
+                    if code != 200: return self.deny(code, why)
+                    try:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/zip"); self.send_header("Content-Length", str(size))
+                        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'"); self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Cache-Control", "no-store"); self.end_headers()
+                        shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+                    finally: f.close()
+                    return
+                if u.path == "/api/files/list":
+                    v = files_list(q.get("path", [""])[0])
+                    if v is None: return self.deny(403, "that isn't shown here")
+                    return self.send(json.dumps(v).encode(), J)
+                code, why, fd, size, name, ct = files_get(q.get("path", [""])[0])
+                if code != 200: return self.deny(code, why)
+                if q.get("check"):   # the panel asks first (ui/preview.js), so a refusal is said there, not saved as the file
+                    os.close(fd); return self.send(b'{"ok": true}', J)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", ct); self.send_header("Content-Length", str(size))
+                    self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                    self.send_header("Content-Security-Policy", "sandbox; default-src 'none'"); self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "no-store"); self.end_headers()
+                    # Exactly the size scanned, from the file scanned, each piece scanned again as it goes (with the windows' overlap), so a
+                    # key written in since is never sent: on one, or on a file that shrank, the connection drops and the download fails.
+                    off, tail = 0, b""
+                    while off < size:
+                        b = os.pread(fd, min(1024 * 1024, size - off), off)
+                        if not b or files_hit(tail + b): self.close_connection = True; return
+                        self.wfile.write(b); off += len(b); tail = (tail + b)[-FILES_LAP:]
+                finally: os.close(fd)
             elif u.path == "/api/kb/download":   # an attachment a Markdown page links to (ui/markdown.js attach): redacted text, or a zip of a folder
                 got = kb_download(q.get("path", [""])[0])
                 if not got: return self.send_error(404)
@@ -9404,6 +9950,14 @@ def serve(port):
                 lv = {**agents_for(live_c.get(), self.route != "outside" or self.mode == "full"), "web": web_c.get()}
                 if self.route != "open": lv["starter"] = starter_up()  # read every 1.5 s with the rest: a stop or restart shows in ~2 s, not at /api/app's next 15 s read
                 self.send(json.dumps(lv, default=str).encode(), J)
+            elif u.path == "/api/events":   # dash-rethink 5b: the page's one stream (event_stream above); a full house answers 503 and the page polls as before
+                with EVENTS_LOCK:
+                    if EVENTS_OPEN[0] >= EVENTS_MAX: return self.deny(503, "too many open streams; the page polls instead")
+                    EVENTS_OPEN[0] += 1
+                try: self.send(self.event_stream(q), "text/event-stream")
+                except (BrokenPipeError, ConnectionResetError, TimeoutError): pass   # the tab closed or went to sleep
+                finally:
+                    with EVENTS_LOCK: EVENTS_OPEN[0] -= 1
             elif u.path == "/api/drafts":   # E11b: polled every 0.1 s (E11d) by an open thread awaiting its reply, so the first words show without the 1.5 s live poll
                 self.send(json.dumps(drafts_in((q.get("thread") or [""])[0], (q.get("steps") or [""])[0] == "1") if self.route != "outside" or self.mode == "full" else []).encode(), J)
             elif u.path == "/api/jobs":
@@ -9526,15 +10080,31 @@ def serve(port):
                 need = POST_CAP.get(u.path) or ("post" if u.path.startswith("/api/phone/") else None)
                 if not need or need not in self.can: return self.send_error(403)
             if u.path.startswith("/api/phone/"): return self.phone(u, n)
-            if u.path == "/api/upload" and "total" in parse_qs(u.query):   # a big file in pieces
-                q = parse_qs(u.query)
-                if not 0 < n <= MAX_CHUNK: return self.deny(413, "a piece can be up to 64 MB")
-                try: return self.send(json.dumps(save_chunk(q.get("name", ["file"])[0], q.get("id", [""])[0], int(q["off"][0]), int(q["total"][0]), n, self.rfile)).encode(), "application/json")
+            if u.path == "/api/upload":
+                # ?to=projects/<path> (the Files page, hive files put): the file lands in that Projects folder, not in incoming; a full
+                # sign-in only, and the place is checked before each piece is written, so a refusal writes nothing (files_put_dest).
+                q = parse_qs(u.query); to = q.get("to", [None])[0]; rep = q.get("replace") == ["1"]; once = q.get("once", [""])[0]
+                if to is not None:
+                    if not self.full_signin() or "files" not in self.can: return self.deny(403, "uploads into Projects are for a full sign-in")   # the files capability, like every Files route (review 9)
+                    done = files_landed(once, to)   # a retry of an upload that landed: its row again
+                    if done: return self.send(json.dumps(done).encode(), "application/json")
+                    try: files_put_dest(to, q.get("name", ["file"])[0], rep)
+                    except FilesNo as e: return self.deny(e.code, str(e))
+                    except OSError as e: return self.deny(400, str(e))
+                def landed(v):
+                    if to is None or "ref" not in v: return v
+                    try: return files_put_land(v["ref"], to, rep, once)
+                    except FilesNo as e: return e
+            if u.path == "/api/upload" and "total" in q:   # a big file in pieces
+                if not (0 < n <= MAX_CHUNK or n == 0 and q.get("total") == ["0"]): return self.deny(413, "a piece can be up to 64 MB")
+                try: v = landed(save_chunk(q.get("name", ["file"])[0], q.get("id", [""])[0], int(q["off"][0]), int(q["total"][0]), n, self.rfile))
                 except (ValueError, OSError, KeyError, IndexError) as e: return self.deny(400, str(e))
+                return self.deny(v.code, str(v)) if isinstance(v, FilesNo) else self.send(json.dumps(v).encode(), "application/json")
             if u.path == "/api/upload":
                 if not 0 < n <= MAX_FILE: return self.deny(413, "a file can be up to 100 MB")
-                try: return self.send(json.dumps(save_upload(parse_qs(u.query).get("name", ["file"])[0], n, self.rfile)).encode(), "application/json")
+                try: v = landed(save_upload(q.get("name", ["file"])[0], n, self.rfile))
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
+                return self.deny(v.code, str(v)) if isinstance(v, FilesNo) else self.send(json.dumps(v).encode(), "application/json")
             if u.path == "/api/brand/logo":
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
@@ -9613,7 +10183,7 @@ def serve(port):
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
                     elif u.path == "/api/post" and stale_word(d.get("text"), d.get("plain_word"), word_shell("word_card")): raise ValueError(STALE_WORD)
@@ -9622,6 +10192,7 @@ def serve(port):
                     elif u.path == "/api/thread-meta": res = set_thread_meta(d)
                     elif u.path == "/api/shown": res = dismiss_shown(d)
                     elif u.path == "/api/loadtime": res = record_loadtime(d, self.route)
+                    elif u.path == "/api/inklog": res = record_inklog(d, self.route)
                     elif u.path == "/api/opened": res = record_opened(d, self.route)
                     elif u.path == "/api/checklist": res = checklist_do(d)
                     elif u.path == "/api/focus": res = focus_do(d, full="config" in self.can, driven="Headless" in (self.headers.get("User-Agent") or ""))

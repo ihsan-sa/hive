@@ -163,6 +163,8 @@ const SELF = {
   "Eraser": "Radierer",
   "Erasing, not sent yet": "Wird radiert, noch nicht gesendet",
   "Hide drawings on messages": "Zeichnungen auf Nachrichten ausblenden",
+  "Write text: handwriting goes in the Reply box": "Text schreiben: Handschrift kommt ins Antwortfeld",
+  "Write here with the Pencil: it goes in the Reply box": "Hier mit dem Pencil schreiben: es kommt ins Antwortfeld",
   "Show drawings on messages": "Zeichnungen auf Nachrichten einblenden",
   "Highlighter": "Textmarker",
   "Ink discarded": "Tinte verworfen",

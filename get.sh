@@ -598,7 +598,7 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
   clone
   old_remove
   step "Setting up the Hive, Claude Code and Codex (a few minutes)"
-  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" "$U" || die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"
+  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" "$U" || die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"
   say_id
   old_import "$U" "$(getent passwd "$U" | cut -d: -f6)"
   ending "The Hive is installed." new

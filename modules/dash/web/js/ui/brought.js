@@ -9,7 +9,7 @@ import { button } from "./kit.js";
 // Gone at once; the server's note makes it stick on every page. If that note fails, the next poll brings it back.
 function dismiss(th) {
   S.shown = S.shown.filter(r => r.thread !== th); S.ver++; emit({ names: true });
-  post("/api/shown", { thread: th }).catch(() => {}).finally(loadShown);
+  post("/api/shown", { thread: th }).catch(() => {}).finally(() => loadShown(true));
 }
 
 // Who raised it: the app look names no code (E10), so the agent goes by its place in that conversation ("The agent"); the developer look keeps the code.

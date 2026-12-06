@@ -82,7 +82,20 @@ const wh = s => { const m = /^(tracks?) (.+)$/i.exec(s); return m ? (m[1].length
 const Wh = s => { const t = wh(s); return t.charAt(0).toUpperCase() + t.slice(1); };
 export default {
   ...W,
+  "New track": "Nueva pista",
+  "Add track": "Añadir pista",
+  "Agents on it": "Agentes en ella",
+  "Working now": "Trabajando ahora",
+  "Not running now": "No está en marcha ahora",
+  "No chats yet. Start one with +.": "Aún no hay chats. Empieza uno con +.",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "Una pista es una parte del trabajo de este proyecto. Aparece aquí como un carril; empieza su primer chat con su +.",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `Nueva pista en ${n}`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `Añadir una pista a ${n}: un carril para una parte del trabajo, sin chat hasta que empiece uno en ella`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `ya hay una pista llamada ${n} en este proyecto; elige otro nombre`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `${a === "1" ? "1 agente en ella" : a + " agentes en ella"}, ${b} trabajando ahora`],
+    [/^(\d+) agents? on it$/, (_, a) => `${a === "1" ? "1 agente en ella" : a + " agentes en ella"}`],
     [/^Merge (.+) into another project$/, (_, n) => `Fusionar ${n} con otro proyecto`],
     [/^Split (.+)$/, (_, n) => `Dividir ${n}`],
     [/^(\d+) chats? and (\d+) tracks? move there, and its open to-dos are copied over\. A track with the same name joins the one there\.$/, (_, c, t) => `${ch(c + " chats")} y ${t === "1" ? "1 pista" : t + " pistas"} pasan allí, y sus pendientes abiertos se copian. Una pista con el mismo nombre se une a la de allí.`],

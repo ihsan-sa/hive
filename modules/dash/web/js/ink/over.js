@@ -10,10 +10,11 @@ import { button } from "../ui/kit.js";
 import { here, boxSideChat } from "../ui/sidechat.js";
 import { W } from "./grammar.js";
 import * as K from "./store.js";
-import { inkLayerSvg } from "./sheet.js";
+import { inkLayerSvg, agHit } from "./sheet.js";
 import { outline, isLoop, bbox, snapShape, nearStroke } from "./draw.js";
 import { findIn, frameOf, zoomOf } from "./snap.js";
 import "./toolbar.js";   // the keys and the iPad row
+import { sync as typeSync } from "./type.js";   // Write text: the Pencil writes into the Reply box
 
 const NO_START = "a,button,input,textarea,select,summary,label,iframe,video,audio,[contenteditable],.ink-sheet,.ink-bubble,.cp,.sc-pin,[data-ink-skip]";
 const box = () => document.querySelector("#main .cm-msgs");
@@ -43,9 +44,10 @@ let stylusAt = 0;
 // scroll, a resize or any change that redraws the ink (draw below) reads it afresh.
 const frameRect = art => { if (cur && cur.art === art) return cur.fr || (cur.fr = frameOf(art).getBoundingClientRect()); return frameOf(art).getBoundingClientRect(); };
 const unitPt = (art, e) => { const r = frameRect(art), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? (e.pressure || .5) : .5]; };
-const wants = e => e.pointerType === "pen" || (e.pointerType === "mouse" && K.TOOL.pen && e.button === 0);
+const wants = e => K.TOOL.t !== "text" && (e.pointerType === "pen" || (e.pointerType === "mouse" && K.TOOL.pen && e.button === 0));
 
 document.addEventListener("pointerdown", e => {
+  if (e.pointerType === "pen" && !K.TOOL.pencil) K.setTool("pencil", true);   // with Write text in hand, this brings the pad (ink/type.js)
   // a stroke whose lift never came (the capture went with a redraw, the browser took the touch) ends here, so the chat can't go
   // deaf to the pen (the person, 113021176091: "stops working or writing temporarily"); the same pointer pressing again means its lift was missed
   if (cur && wants(e) && (e.pointerId === cur.pid || performance.now() - cur.t0 > 50)) up({ pointerId: cur.pid, pointerType: e.pointerType, clientX: -1e4, clientY: -1e4 });
@@ -112,6 +114,10 @@ const inkPath = (sid, id) => { const m = MARKS.get(sid); return m && m.svg.query
 function erase(p) {
   const gone = cur.gone ||= new Set();
   for (const st of K.ownStrokes(cur.th, cur.sid)) if (!gone.has(st.id) && nearStroke(st, p[0], p[1], 8)) { gone.add(st.id); const el = inkPath(cur.sid, st.id); if (el) el.style.display = "none"; }
+  // an agent's mark over the message goes too, whole, as on a sheet: a note when the eraser passes over its words, a line or ring it touches
+  const m = MARKS.get(cur.sid); if (!m) return;
+  cur.ag ||= [...m.svg.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])")];
+  for (const g of cur.ag) { const id = g.dataset.id; if (gone.has(id) || !agHit(g, p[0], p[1], 9)) continue; gone.add(id); g.setAttribute("data-erased", ""); }
 }
 function stop() {
   removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", cancel, true);
@@ -125,7 +131,7 @@ function stop() {
 // ending the stroke there dropped it as a tap. So a lost capture does nothing: the window listeners above hear the moves and the lift
 // either way, and a lift that never comes ends the stroke at the next press (pointerdown above). Taking the capture back fought
 // whatever had taken it (the paper's own sheet).
-function cancel(e) { if (cur && e.pointerId === cur.pid) { const c = stop(); if (c.gone) for (const id of c.gone) { const el = inkPath(c.sid, id); if (el) el.style.display = ""; } } }
+function cancel(e) { if (cur && e.pointerId === cur.pid) { const c = stop(); if (c.gone) for (const id of c.gone) { const el = inkPath(c.sid, id); if (el) el.style.display = ""; const m = MARKS.get(c.sid); if (m && id.startsWith("a:")) for (const g of m.svg.querySelectorAll(`g.ink-ag[data-id="${CSS.escape(id)}"]`)) g.removeAttribute("data-erased"); } } }
 function up(e) {
   if (!cur || e.pointerId !== cur.pid) return;
   const c = stop(), quick = performance.now() - c.t0 < 250;
@@ -199,6 +205,10 @@ function draw() {
   Object.assign(L.style, { left: br.left - mw.left + "px", top: br.top - mw.top + "px", width: b.clientWidth + "px", height: br.height + "px" });
   const f = K.fold(th), sids = [...K.sheetIds(th)].filter(k => k.startsWith("m-"));
   const keep = new Set(), hid = sid => [...K.hidden(th, sid)].join();
+  // In phases, reads then writes: a rect read after a write makes the browser lay the whole page out again, and with one read
+  // and one write per message that was a full layout per inked message, every redraw (a 99-message chat with ink took 6 s of
+  // an iPad-speed CPU to open; 3 Dec). 1: which messages need their ink put in (reads only).
+  const todo = [];
   for (const sid of sids) {
     const art = artOf(sid.slice(2)); if (!art) continue;
     const was = MARKS.get(sid), on = was && was.svg.parentNode === art;
@@ -208,8 +218,14 @@ function draw() {
     // near the view by the whole message, not its text: ink beside its pictures lies below the text, and it vanished
     // whenever the text was scrolled off (person, thread 11261907a87c)
     if (!on) { const a = art.getBoundingClientRect(); if (a.bottom < br.top - 300 || a.top > br.bottom + 300) continue; }
-    const r = place(art, art); if (!r) continue;
-    steady(art); seen(art); if (!(cur && cur.art === art)) follow(art);
+    todo.push([sid, art]);
+  }
+  // 2: hold their pictures at their remembered size (writes), 3: where each frame now sits (reads), 4: the ink itself (writes)
+  for (const [, art] of todo) steady(art);
+  const placed = todo.map(([sid, art]) => [sid, art, place(art, art)]);
+  for (const [, art, r] of placed) if (r) { seen(art); if (!(cur && cur.art === art)) follow(art); }
+  for (const [sid, art, r] of placed) {
+    if (!r) continue;
     const sig = [th, f.n, f.last, K.pendVer(th, sid), Math.round(r.ar.width), r.H, hid(sid)].join("|");
     let m = MARKS.get(sid);
     if (!m || m.sig !== sig || m.svg.parentNode !== art) {
@@ -332,7 +348,7 @@ addEventListener("resize", () => { if (cur) cur.fr = cur.pl = null; paint(); });
 addEventListener("ink:change", () => { if (!K.writePage()) paint(); });
 addEventListener("hashchange", () => { closeBubble(); paint(); });
 /** After the chat view renders (comms.js frame). */
-export function sync() { paint(); }
+export function sync() { paint(); typeSync(); }
 
 // ---------- the bubble: Ask about this · Side chat · Clear ----------
 let BUB = null;

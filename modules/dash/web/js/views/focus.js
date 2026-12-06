@@ -30,7 +30,7 @@ import { openQuick } from "../ui/quick.js";
 import { uploadFile } from "../core/upload.js";
 import { loadTiers, pauseOf, askPause, pausedStrip, projectControls, PAUSE_SAYS } from "../ui/worktiers.js";
 import { lookA } from "../ui/looka.js";
-import { tracks, trackBlocks, tracksOn, personTimes } from "../ui/tracks.js";
+import { tracks, trackBlocks, tracksOn, personTimes, newTrackDialog } from "../ui/tracks.js";
 import { mergeDialog, splitDialog, historySec, mergedNote, mergedTo } from "../ui/pjmoves.js";
 import { storySec } from "../ui/pjstory.js";
 
@@ -371,8 +371,8 @@ function projectPage(ctx, f, x) {
         story ? storySec(id, rows, pjSec, "main", storyMore) : null,
         news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
-        tkOn ? pjSec("tracks", "Tracks", newBtn,
-          trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id, move: can("config") ? pre => splitDialog(f, ctx, pre) : null }),
+        tkOn ? pjSec("tracks", "Tracks", [newBtn, can("config") ? h("button", { type: "button", class: "pj-new", "data-key": "new-track", title: `Add a track to ${focusName(f)}: a lane for one piece of work, with no chat until one starts in it`, onclick: () => newTrackDialog(f.id, focusName(f), f.tracks || [], redraw) }, icon("plus"), "New track") : null],
+          trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id, named: f.tracks || [], move: can("config") ? pre => splitDialog(f, ctx, pre) : null }),
           rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null,
           FP.more ? h("ul", { class: "pj-convs" }, rows.filter(r => archived(r.th)).map(r => pjRow(r, false))) : null) :
         pjSec("convs", "Conversations", newBtn,

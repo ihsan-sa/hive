@@ -68,6 +68,7 @@ function saying(d) {
   if (d.share) { const [k, on] = Object.entries(d.share)[0], n = (SHARES.find(s => s[0] === k) || [k, k])[1]; return ["share", `Turning ${on ? "on" : "off"}: ${n}`, `${n}: ${on ? "on" : "off"}`]; }
   if (d.power) { const n = (POWER.find(x => x[0] === d.power) || [0, d.power])[1]; return ["power", `Setting the power level to ${n}`, `Power level: ${n}`]; }
   if (d.model) { const n = (MODELS.find(x => x[0] === d.model) || [0, d.model])[1]; return ["model", `Setting the model to ${n}`, `Model: ${n}`]; }
+  if (d.setup_checkin === false) return ["checkin", "Turning off the setup check-in", "Setup check-in: off"];
   if (d.sandbox) return ["sandbox", d.sandbox === "bare" ? "Turning the sandbox off" : "Turning the sandbox on", d.sandbox === "bare" ? "Sandbox off" : "Sandbox on"];
   return ["other", "Saving", "Done"];
 }

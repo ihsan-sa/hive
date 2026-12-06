@@ -363,6 +363,11 @@ export default {
   "If it shows a code, paste it here.": "यदि यह कोड दिखाए, तो उसे यहाँ पेस्ट करें।",
   "Paste the code here": "कोड यहाँ पेस्ट करें",
   "Or in a terminal, as this account:": "या टर्मिनल में, इसी खाते के रूप में:",
+  "Doesn't work here? On your Mac, open the Terminal app and type:": "यहाँ काम नहीं करता? अपने Mac पर Terminal ऐप खोलें और टाइप करें:",
+  "Or on your Mac, open the Terminal app and type:": "या अपने Mac पर Terminal ऐप खोलें और टाइप करें:",
+  "Doesn't work here? On your PC, open PowerShell and type:": "यहाँ काम नहीं करता? अपने PC पर PowerShell खोलें और टाइप करें:",
+  "Or on your PC, open PowerShell and type:": "या अपने PC पर PowerShell खोलें और टाइप करें:",
+  "Then, in that window:": "फिर, उसी विंडो में:",
   "claude auth login": "claude auth login",
 
   // ui/rootword.js

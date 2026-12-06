@@ -14,7 +14,7 @@ import { when } from "./when.js";
 import { archived } from "./threadmeta.js";
 
 const UNDO_DAYS = 7;
-const MV = () => (S.foci && S.foci.moves) || { merged: {}, old_names: {}, history: {} };
+const MV = () => { const m = (S.foci && S.foci.moves) || {}; return { merged: m.merged || {}, old_names: m.old_names || {}, history: m.history || {} }; };
 const others = f => foci().filter(x => x.id !== f.id);
 /** The old names a live project went by (renamed away from), newest last; for search and the page's History. */
 export const oldNames = id => MV().old_names[id] || [];

@@ -113,6 +113,8 @@ export default {
   "Full name": "पूरा नाम",
   "Green": "हरा",
   "Hide drawings on messages": "संदेशों पर बनी ड्रॉइंग छिपाएँ",
+  "Write text: handwriting goes in the Reply box": "टेक्स्ट लिखें: हाथ से लिखा जवाब वाले बॉक्स में जाता है",
+  "Write here with the Pencil: it goes in the Reply box": "यहाँ Pencil से लिखें: यह जवाब वाले बॉक्स में जाएगा",
   "Show drawings on messages": "संदेशों पर बनी ड्रॉइंग दिखाएँ",
   "Highlighter": "हाइलाइटर",
   "Home": "होम",

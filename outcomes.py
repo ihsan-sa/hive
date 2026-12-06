@@ -59,6 +59,7 @@ ORDERS = set("add answer apply ask build change check commit continue do find fi
 RESULT_LAST = re.compile(r"(done:|landed|committed)", re.I)
 DRAFTS, DRAFT_LOG = HOME / "kb" / "_drafts", STATE / "drafts.jsonl"   # kbuse.py reads the log: the measure is the share of these read in 14 days
 DRAFT_LINES = (3, 10)      # a draft's body, in lines
+GRADER_DRAFTS = os.environ.get("HIVE_GRADER_DRAFTS") == "1"   # off since hive-meta K152: 0 of 76 drafts old enough were read in 14 d; write_draft stays for a rerun
 DAY_BOUND = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|\b20\d\d-\d\d-\d\d\b|\b(?:today|tonight|yesterday|this morning)\b|\b(?:fixed|landed|merged|committed) (?:in|as|at)\b", re.I)   # a commit id, a date, a day word, "fixed in"
 OWN_WORDS = 0.7            # share of a draft's words that must be in its source post: it quotes, it doesn't summarise
 GRADE_RE = re.compile(r'"run"\s*:\s*"([^"]+)"\s*,\s*"grade"\s*:\s*"(\w+)"\s*,\s*"why"\s*:\s*"((?:[^"\\]|\\.)*)"')
@@ -761,7 +762,7 @@ def cmd_grade(a):
                 # against $2568 of run spend; per-run spend is in projects/improve-survey/grade_spend.py)
                 append(LEDGER, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
                                 "draws": [x["grade"] for x in got], **cause_of(g)}); graded += 1
-                try: drafts += bool(write_draft(g, r, mine))
+                try: drafts += bool(GRADER_DRAFTS and write_draft(g, r, mine))
                 except OSError as e: print(f"outcomes: draft not written: {e}", file=sys.stderr)
         return True
     closers = []
@@ -888,13 +889,15 @@ def handoff_stats(rows, t=None):
     """The second read as its own share (never folded into delivered_pct): hand-off partials read 24 h on, and how many of them landed.
     Only runs that ended 25 h or more before `t` count (newer ones haven't been read yet). Hand-offs to the person are counted on their
     own and left out of handoff_landed_pct, which covers only what the model judged. delivered_pct_with_landed is what the delivered
-    share of those settled runs would be if each landed hand-off counted as delivered, a side reading only."""
-    cut = iso((t or now()) - dt.timedelta(hours=REREAD_H + 1))
-    rows = [r for r in rows if not r.get("closer") and str(r.get("ended") or "") <= cut]
+    share of those settled runs would be if each landed hand-off counted as delivered, a side reading only. waiting_partials counts every
+    partial in `rows` (settled or not) that handoff_partial() takes as a hand-off or wait, read again or not yet (12-06 ruling)."""
+    cut = iso((t or now()) - dt.timedelta(hours=REREAD_H + 1)); rows_all = [r for r in rows if not r.get("closer")]
+    rows = [r for r in rows_all if str(r.get("ended") or "") <= cut]
     read = [r for r in rows if r.get("reread") and r.get("grade") == "partial"]; landed = sum(1 for r in read if r.get("landed_after"))
     person = sum(1 for r in read if (r.get("reread") or {}).get("why") == "handed to the person"); judged = len(read) - person
     den = sum(1 for r in rows if r.get("grade") in GRADED); d = sum(1 for r in rows if r.get("grade") == "delivered")
     return {"handoffs_read": len(read), "handoffs_to_person": person, "handoffs_landed": landed, "handoff_landed_pct": round(100.0 * landed / judged, 1) if judged else None,
+            "waiting_partials": sum(1 for r in rows_all if r.get("grade") == "partial" and r.get("by") != "rule" and _handoff_why(str(r.get("why") or ""))),
             "delivered_pct_settled": round(100.0 * d / den, 1) if den else None, "delivered_pct_with_landed": round(100.0 * (d + landed) / den, 1) if den else None}
 
 # R39 (ae868, 2026-11-14; from projects/hive-meta/followups.py, R37): a run that hands work on, promises it or starts a long job
@@ -1003,13 +1006,17 @@ def could_close(rows, cands, posted, hours=FOLLOW_H):
 # mark, and a landed one `landed_after: POST`. `handoff_stats` reads them as their own share; delivered_pct stays what the first read said.
 HANDOFF = re.compile(r"hand|handed|waiting|wait on|awaits|not yet|pending|delegat|passed (it )?to|briefed|started (a|an) |spawned|nothing (landed|built)|left to|for (a|the) (builder|reviewer|helper)|queued"
                      r"|reminder|\bre-?ran\b|rerun (is )?(under way|scheduled|started|running)|restarted|re-?measure started|started the (run|job|build|re)|\bwaits\b"
-                     r"|\bpass(ed|ing)\b[^.;]{0,40}?\bto (builder|rootwarden|root\b|warden|@?[a-z][0-9a-f]{4}\b|an? (new |fresh )?(agent|builder|helper|reviewer)|the (builder|dash lead|lead|owner|agent|helper|reviewer|warden))", re.I)
+                     r"|\bpass(ed|ing)\b[^.;]{0,40}?\bto (builder|rootwarden|root\b|warden|@?[a-z][0-9a-f]{4}\b|an? (new |fresh )?(agent|builder|helper|reviewer)|the (builder|dash lead|lead|owner|agent|helper|reviewer|warden))"
+                     r"|\b(re)?launched\b|\bafter\b.{0,40} (finish|finishes|done|lands)\b", re.I)
 # first line as projects/rsi-lab/handoff_sample.py; the second (abea9, 11-29): a rerun or CI restarted with a reminder set is a hand-off to
 # that reminder, and 7 of the 9 remind-wake partials 11-26..28 read so, but 5 of the 7 had no word the first line knew, so none was read
 # again (projects/rsi-lab/REPORT.md, "Remind wakes graded partial"). Over partials 11-22..29 it adds 15 to the 95 the first line caught.
 # The third (aceaa, 12-01, R100c): "passed the approval to builder afaaf", not only "passed it to". ONGOING (work still running, or left
 # outstanding) counts too unless the run was paused: of 24 misses on the person's asks hand-sorted 11-24..12-01, 6 were hand-offs no word
 # here knew (projects/hive-meta/continuity.md, "R100b"). Over partials 11-22..30 they add 8 to the 128 already caught, all 8 read by hand as hand-offs; 2 paused ones kept out.
+# The fourth (12-06 ruling, a8923 120520239f68; built by a4943): "(re)launched" and "after ... finish/done/lands", which the 12-05 rows of
+# adc45 and adfbe used ("relaunched go3", "launched the D7 review via @new", "to be cleared after D6 bench and D8 rerun finish"). Over
+# partials ended 11-22..12-05 (Toronto) it takes the count from 215 to 220 of 352; all 5 new ones read by hand as waits or relaunches.
 ONGOING = re.compile(r"\bstill (going|running|building|in progress|under ?way)\b|\bin progress\b|\boutstanding\b", re.I)
 PAUSED = re.compile(r"\bpaus(e|ed|ing)\b", re.I)
 REREAD_H = 24              # hours after a run ends that its hand-off is read again
@@ -1253,6 +1260,7 @@ def cmd_stats(a):
     if a.json: print(json.dumps({**s, **h, "completion_wakes": done, "self_wakes": own, "agent_code_wakes": wakes, "completion_wake_pct": share, "self_wake_pct": own_share})); return
     print(f"{s['outcomes_graded']} runs graded in the last {a.since}: delivered {s['outcome_delivered_pct']}% of the {sum(s['outcomes_' + g] for g in GRADED)} that were asked something "
           f"(delivered {s['outcomes_delivered']}, partial {s['outcomes_partial']}, nothing {s['outcomes_nothing']}, silent {s['outcomes_silent']}); quiet {s['outcomes_quiet']}, not asked {s['outcomes_not_asked']}, not run (limit) {s['outcomes_not_run']}")
+    print(f"waiting partials (hand-offs or waits, read again 24 h on): {h['waiting_partials']}")
     if h["handoffs_read"]: print(f"hand-offs read again 24 h on: {h['handoffs_landed']} of {h['handoffs_read'] - h['handoffs_to_person']} judged landed ({h['handoff_landed_pct']}%), {h['handoffs_to_person']} handed to the person; over runs ended 25 h+ ago delivered is {h['delivered_pct_settled']}%, {h['delivered_pct_with_landed']}% counting them (a side reading: the grades are not changed)")
     print(f"completion wakes: {done} of {wakes} agent-code wakes ended in the span ({share}%); self-wakes: {own} ({own_share}%). Counts only, no grade follows from them")
 

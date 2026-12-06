@@ -7,8 +7,23 @@ import { agentLabel, capFirst } from "../core/model.js";
 import { wordsIn } from "../ui/sidechat.js";
 import { W, LINE } from "./grammar.js";
 import * as K from "./store.js";
-import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect } from "./sheet.js";
+import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect, focusSheet } from "./sheet.js";
+
+// The picture for the agent is built in short pieces with the page free in between, and only while the Pencil rests: built in one
+// go it held the page 0.5 to 0.7 s on a desktop, 2 s and more on the person's iPad, right after Send while they wrote on (live log
+// 22:46:29). breathe(): give the pen its turn, and wait while it is writing (at most 4 s in all).
+let RESTED = 0, FRAMED = 0;
+async function breathe(first = false) {
+  // a timeout alone let the browser run the next piece straight after, with no frame drawn between (two pieces of 190 and 140 ms
+  // made one 0.5 s freeze at 4x CPU): after 30 ms of work, wait for a frame (or 50 ms, when the tab is hidden and frames stop)
+  if (performance.now() - FRAMED > 30) { await new Promise(r => { let t = 0; const go = () => { clearTimeout(t); r(); }; t = setTimeout(go, 50); requestAnimationFrame(() => setTimeout(go, 0)); }); FRAMED = performance.now(); }
+  else await new Promise(r => setTimeout(r, 0));
+  const fs = focusSheet(); if (!fs) return;
+  if (first) RESTED = performance.now() + 4000;
+  while (performance.now() < RESTED && (fs.penBusy() || fs.cur)) await new Promise(r => setTimeout(r, 120));
+}
 import { bbox, isLoop } from "./draw.js";
+import { take as stallsTaken, mark, span } from "./stall.js";
 
 const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;   // the frame round the content, in units
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -17,6 +32,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
  *  Each sheet is copied before its snapshot is awaited, so ink drawn meanwhile stays pending for the next message. */
 export async function inkPack(th, sids) {
   const v = K.pend(th), files = [], lines = [], packed = {};
+  mark("send"); let stalls = stallsTaken();
   for (const sid of sids || Object.keys(v.sheets)) {
     const q = Object.hasOwn(v.sheets, sid) && v.sheets[sid]; if (!q || (!q.strokes.length && !q.erase.length)) continue;
     const p = { ...q, strokes: q.strokes.slice(), erase: q.erase.slice() };
@@ -25,6 +41,7 @@ export async function inkPack(th, sids) {
     try { shot = /^m-/.test(sid) ? await msgShot(th, sid, p) : sid === "board" ? await boardShot(th, sid, p) : await sheetShot(th, sid, p); }
     catch (e) { console.warn("ink snapshot", sid, e); }
     const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, strokes: p.strokes.map(({ at, ...x }) => x), erase: p.erase };   // at: over.js, this page only
+    if (stalls.length) { json.stalls = stalls; stalls = []; }   // the board's stall notes (stall.js), for whoever is fixing it
     files.push(new File([JSON.stringify(json)], `ink-${sid}.json`, { type: "application/json" }));
     if (shot && shot.png) files.push(new File([shot.png], `ink-${sid}.png`, { type: "image/png" }));
     lines.push(shot ? shot.line : `✎ Drew on ${sid} (${plural(p.strokes.length, "stroke")}).`);
@@ -34,29 +51,63 @@ export async function inkPack(th, sids) {
 
 // ---------- the three kinds ----------
 async function sheetShot(th, sid, p) {
-  const live = liveSheet(th, sid), lw = live && live.c.clientWidth;
+  // under the whiteboard the chat's copy of the sheet isn't drawn: reading its width laid out the whole hidden chat (151 ms on a
+  // desktop, inside the 2 s pause after Send the person's iPad logged); the picture is then 800 wide, as on a wide screen
+  const live = liveSheet(th, sid), lw = live && !K.writePage() && live.c.clientWidth;
   const host = document.createElement("div");
   host.setAttribute("data-theme", "light");
   host.style.cssText = `color-scheme:light;position:fixed;left:-10000px;top:0;width:${lw && lw <= 520 ? lw : W}px;pointer-events:none`;
   document.body.append(host);
-  const sh = new Sheet(th, sid, { mode: "snap", offer: live ? live.offer : null });
+  // On the whiteboard the sheet is already built and laid out: the picture is taken of a copy of it (a clone, no layers worked out
+  // again). Building a second sheet from scratch was the longest piece of the pause after Send (470 ms at an iPad's pace).
+  const fs = focusSheet(), same = fs && fs.th === th && fs.sid === sid && !fs.zl;
+  const sh = same ? cloneSheet(fs) : new Sheet(th, sid, { mode: "snap", offer: live ? live.offer : null });
   try {
-    host.append(sh.el); sh.measure(); sh.paint();
+    await breathe(true);
+    span("snap-sheet", () => { if (same) { host.append(sh.el); sh.c.getBoundingClientRect(); } else { host.append(sh.el); sh.measure(); sh.paint(); } });
     for (const e of sh.el.querySelectorAll("[data-pending]")) e.removeAttribute("data-pending");
+    await breathe();
     await fontsIn();
+    await breathe();
     const M = sh.model(), H = sh.H, r = sh.c.getBoundingClientRect(), k = W / r.width;
     // ink from the Write page's endless paper widens the picture past the sheet's sides and top
     const [x0, y0, x1] = inkBox(K.ownStrokes(th, sid), H);
-    const png = await render({ x0, x1, y0, y1: H, what: "sheet", title: `${M.title} · sheet ${sid}`, on: sid, paint: (ctx, base) => {
-      paper(ctx, base, M.info.paper || "ruled", H, host, y0, x0, x1);
+    const png = await render({ x0, x1, y0, y1: H, what: "sheet", title: `${M.title} · sheet ${sid}`, on: sid, paint: async (ctx, base) => {
+      span("snap-paper", () => paper(ctx, base, M.info.paper || "dot", H, host, y0, x0, x1));
+      await breathe();
       const T = base.multiply(new DOMMatrix([k, 0, 0, k, -r.left * k, -r.top * k]));
-      paintHtml(ctx, sh.p, T, base);
-      paintSvg(ctx, sh.svg, T);
+      span("snap-html", () => paintHtml(ctx, sh.p, T, base));
+      await breathe();
+      await paintSvg(ctx, sh.svg, T, breathe);
+      // the pictures and live plots on the sheet, painted from the board itself (the copy leaves them out): the agent sees the
+      // curve it placed, not a dashed box
+      if (same && fs.embWrap && fs.embWrap.isConnected) {
+        await breathe();
+        const lr = fs.c.getBoundingClientRect(), k2 = W / lr.width;
+        span("snap-embeds", () => paintHtml(ctx, fs.embWrap, base.multiply(new DOMMatrix([k2, 0, 0, k2, -lr.left * k2, -lr.top * k2])), base));
+      }
     } });
     const n = p.strokes.length, er = p.erase.length;
-    const what = [n ? plural(n, "stroke") : null, er ? plural(er, "erased stroke") : null].filter(Boolean).join(", ");
+    const ag = p.erase.filter(e => String(e).startsWith("a:")).length, mine = er - ag;
+    const what = [n ? plural(n, "stroke") : null, mine ? plural(mine, "erased stroke") : null, ag ? (ag === 1 ? "erased 1 agent mark" : `erased ${ag} agent marks`) : null].filter(Boolean).join(", ");
     return { png, h: H, title: M.title, line: `✎ Wrote on sheet ${sid} "${M.title}" (${what}).` };
-  } finally { sh.ac.abort(); host.remove(); }
+  } finally { if (sh.ac) sh.ac.abort(); host.remove(); }
+}
+/** A still copy of the Write page's sheet, laid out at the picture's width: its printed text, paper and ink (with this send's
+ *  pending strokes), without the live parts (the selection, the stroke under the pen, pictures and live blocks). */
+function cloneSheet(fs) {
+  const el = fs.el.cloneNode(true);
+  el.removeAttribute("style"); el.setAttribute("data-mode", "snap");
+  for (const x of el.querySelectorAll(".ink-embs, .ink-selm, .ink-sel, .ink-live, .ink-draft, .ink-hover")) x.remove();
+  for (const x of el.querySelectorAll("[data-new], [data-pending]")) { x.removeAttribute("data-new"); x.removeAttribute("data-pending"); }
+  const c = el.querySelector(".ink-sheet-c"), svg = el.querySelector("svg.ink-svg"), p = el.querySelector(".ink-sheet-p");
+  // the copy shows the sheet itself (0..800 wide, H high), not the Write page's wider endless paper: ink past it is still in the
+  // picture, which takes its own bounds from the strokes (inkBox)
+  c.style.transform = ""; c.style.marginBottom = "";
+  for (const x of [svg, el.querySelector(".ink-paper")]) if (x) Object.assign(x.style, { left: "", top: "", width: "", height: "" });
+  svg.setAttribute("viewBox", `0 0 ${W} ${Math.max(1, fs.H)}`);
+  svg.style.overflow = "visible";
+  return { el, c, svg, p, H: fs.H, model: () => fs.model(), ac: null };
 }
 
 async function msgShot(th, sid, p) {
@@ -94,18 +145,34 @@ async function msgShot(th, sid, p) {
 }
 
 async function boardShot(th, sid, p) {
+  // in pieces with the page free in between, as sheetShot: built in one go it held the person's iPad 0.4 to 1 s after each Send,
+  // more as the board filled (live log 3 Dec 21:06 to 21:24; 1.0 s at 4x CPU in tboard.mjs)
+  await breathe(true);
   const own = K.ownStrokes(th, sid), all = own.flatMap(st => st.p);
   const b = all.length ? bbox(all) : { x: 0, y: 0, w: W, h: 400 };
   const y0 = Math.max(0, Math.floor(b.y - 40)), y1 = Math.ceil(b.y + b.h + 40), H = y1 + 10;
+  // the board runs past 0..800 (agents write at x -600): the picture widens to the person's ink rather than cutting it off
+  const x0 = Math.min(0, Math.floor(b.x - 40)), x1 = Math.max(W, Math.ceil(b.x + b.w + 40));
   const wrap = document.createElement("div");
   wrap.setAttribute("data-theme", "light");
   wrap.style.cssText = `color-scheme:light;position:fixed;left:0;top:0;width:${W}px;height:${H}px;opacity:0;pointer-events:none`;
-  const svg = inkLayerSvg(th, sid, H); wrap.append(svg); document.body.append(wrap);
+  const svg = span("snap-board-svg", () => inkLayerSvg(th, sid, H)); wrap.append(svg); document.body.append(wrap);
   try {
-    const png = await render({ y0, y1, title: `Whiteboard · ink board`, on: "wb", paint: (ctx, base) => {
-      paper(ctx, base, "dot", y1, wrap, y0);
+    await breathe();
+    const png = await render({ x0, x1, y0, y1, title: `Whiteboard · ink board`, on: "wb", what: "board", paint: async (ctx, base) => {
+      span("snap-paper", () => paper(ctx, base, "dot", y1, wrap, y0, x0, x1));
+      // the pictures on the board (a workbook's pages), under the ink as on screen, painted from the open whiteboard: left out, the
+      // agent never saw the printed question and wrote its answer over it (thread 12031137a5d1, 3 Dec 21:20)
+      const fs = focusSheet();
+      if (fs && fs.th === th && fs.sid === sid && !fs.zl && fs.embWrap && fs.embWrap.isConnected) {
+        await breathe();
+        const lr = fs.c.getBoundingClientRect(), k2 = W / lr.width, T2 = base.multiply(new DOMMatrix([k2, 0, 0, k2, -lr.left * k2, -lr.top * k2]));
+        // one picture a piece: all of a full board's (67 workbook pages and plots) in one go held the page 0.5 s at 4x CPU
+        for (const el of [...fs.embWrap.children]) { span("snap-embeds", () => paintHtml(ctx, el, T2, base)); await breathe(); }
+      }
+      await breathe();
       const wr = svg.getBoundingClientRect(), k = W / wr.width;
-      paintSvg(ctx, svg, base.multiply(new DOMMatrix([k, 0, 0, k, -wr.left * k, -wr.top * k])));
+      await paintSvg(ctx, svg, base.multiply(new DOMMatrix([k, 0, 0, k, -wr.left * k, -wr.top * k])), breathe);
     } });
     return { png, h: H, title: "Whiteboard", line: `✎ Drew on the whiteboard (${plural(p.strokes.length, "stroke")}).` };
   } finally { wrap.remove(); }
@@ -144,19 +211,20 @@ function bgOf(el) {
 async function render({ x0 = 0, x1 = W, y0, y1, title, on, paint, what = "message" }) {
   const cw = x1 - x0, CW = RL + cw + RP, ch = Math.max(LINE, y1 - y0), total = TOP + ch + FT, S = Math.min(1.5, 2400 / total, 2400 / CW);
   const cv = document.createElement("canvas"); cv.width = Math.ceil(CW * S); cv.height = Math.ceil(total * S);
-  const draw = safe => {
+  const draw = async safe => {
     const ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
     const base = new DOMMatrix([S, 0, 0, S, S * RL - S * x0, S * TOP - S * y0]);
     ctx.save(); ctx.beginPath(); ctx.rect(S * RL, S * TOP, S * cw, S * ch); ctx.clip();
-    try { paint(ctx, base, safe); } catch (e) { console.warn("ink paint", e); }
+    try { await paint(ctx, base, safe); } catch (e) { console.warn("ink paint", e); }
     ctx.restore();
     frame(ctx, S, x0, x1, y0, ch, title, on, what);
     return ctx;
   };
-  draw(false);
-  try { return await blob(cv); }
-  catch (e) { SAFE = true; try { draw(true); return await blob(cv); } finally { SAFE = false; } }
+  await draw(false);
+  await breathe();
+  try { return await span("snap-png", () => blob(cv)); }
+  catch (e) { SAFE = true; try { await draw(true); return await blob(cv); } finally { SAFE = false; } }
 }
 let SAFE = false;   // a picture from elsewhere tainted the canvas: draw images as labelled boxes instead
 const blob = cv => new Promise((res, rej) => { try { cv.toBlob(b => b ? res(b) : rej(new Error("toBlob")), "image/png"); } catch (e) { rej(e); } });
@@ -208,7 +276,13 @@ function paper(ctx, base, kind, H, el, from = 0, x0 = 0, x1 = W) {
     for (let x = first(LINE, 0, x0); x <= x1; x += LINE) ctx.fillRect(x, from, 1, H - from);
   } else if (kind === "dot") {
     ctx.fillStyle = cols.dot || "#c4c8cf";
-    for (let y = first(24, 12); y <= H; y += 24) for (let x = first(24, 12, x0); x <= x1; x += 24) { ctx.beginPath(); ctx.arc(x, y, 1.1, 0, 7); ctx.fill(); }
+    // one tile with one dot, repeated: a dot each drawn took 136 ms at 4x CPU on a filled whiteboard (14,000 dots). Under 6 px
+    // apart (a tall board scaled to 2400 px) the tiled dots alias into blotches and tell the agent nothing: plain paper then
+    if (24 * Math.hypot(base.a, base.b) < 6) { ctx.restore(); return; }
+    const q = 4, tile = document.createElement("canvas"); tile.width = tile.height = 24 * q;
+    const tc = tile.getContext("2d"); tc.fillStyle = ctx.fillStyle; tc.beginPath(); tc.arc(12 * q, 12 * q, 1.1 * q, 0, 7); tc.fill();
+    const pat = ctx.createPattern(tile, "repeat"); pat.setTransform(new DOMMatrix([1 / q, 0, 0, 1 / q, 0, 0]));
+    ctx.fillStyle = pat; ctx.fillRect(x0, from, w, H - from);
   }
   ctx.restore();
 }
@@ -298,21 +372,30 @@ function picture(ctx, el, r, cs) {
 // ---------- SVG: shapes as Path2D, text by its glyph positions ----------
 const SHAPES = new Set(["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text"]);
 /** Paint an <svg>'s visible shapes. T maps screen px to canvas px. */
-export function paintSvg(ctx, svg, T) {
-  const vis = el => { for (let e = el; e && e !== svg.parentElement; e = e.parentElement) { const c = getComputedStyle(e); if (c.display === "none" || c.visibility === "hidden") return false; } return true; };
-  const alpha = el => { let a = 1; for (let e = el; e; e = e.parentElement) { a *= parseFloat(getComputedStyle(e).opacity); if (e === svg) break; } let o = svg.parentElement; while (o) { a *= parseFloat(getComputedStyle(o).opacity) || 1; o = o.parentElement; if (o && o.style && o.style.opacity === "0") break; } return a; };
-  for (const el of svg.querySelectorAll("*")) {
-    const tag = el.tagName.toLowerCase(); if (!SHAPES.has(tag) || el.closest("defs,clipPath,mask,marker,pattern,symbol")) continue;
-    if (tag !== "text" && el.closest("text")) continue;
-    if (!vis(el)) continue;
-    const M = el.getScreenCTM(); if (!M) continue;
-    const cs = getComputedStyle(el), a = alpha(el);
+/** Paint svg's shapes onto ctx. With pause (an async function), it stops every 8 ms to let the page breathe and returns a promise. */
+export function paintSvg(ctx, svg, T, pause = null) {
+  // each element's style read once: walking up the parents for every shape read the same styles hundreds of times
+  const CS = new Map(), cs1 = e => { let c = CS.get(e); if (!c) CS.set(e, c = getComputedStyle(e)); return c; };
+  const VIS = new Map(), vis = el => { if (!el || el === svg.parentElement) return true; let v = VIS.get(el); if (v === undefined) { const c = cs1(el); v = c.display !== "none" && c.visibility !== "hidden" && vis(el.parentElement); VIS.set(el, v); } return v; };
+  let outer = null;
+  const AL = new Map(), alpha = el => {
+    if (outer === null) { outer = 1; let o = svg.parentElement; while (o) { outer *= parseFloat(cs1(o).opacity) || 1; o = o.parentElement; if (o && o.style && o.style.opacity === "0") break; } }
+    if (!el || el === svg.parentElement) return outer;
+    let a = AL.get(el); if (a === undefined) { a = parseFloat(cs1(el).opacity) * (el === svg ? outer : alpha(el.parentElement)); AL.set(el, a); } return a;
+  };
+  const els = [...svg.querySelectorAll("*")];
+  const one = el => {
+    const tag = el.tagName.toLowerCase(); if (!SHAPES.has(tag) || el.closest("defs,clipPath,mask,marker,pattern,symbol")) return;
+    if (tag !== "text" && el.closest("text")) return;
+    if (!vis(el)) return;
+    const M = el.getScreenCTM(); if (!M) return;
+    const cs = cs1(el), a = alpha(el);
     ctx.save();
     ctx.setTransform(T.multiply(DOMMatrix.fromMatrix(M)));
     ctx.globalAlpha = Math.max(0, Math.min(1, a));
     const blend = cs.mixBlendMode; if (blend && blend !== "normal") ctx.globalCompositeOperation = blend;
-    if (tag === "text") { svgText(ctx, el, cs); ctx.restore(); continue; }
-    const p = shape(el, tag); if (!p) { ctx.restore(); continue; }
+    if (tag === "text") { svgText(ctx, el, cs); ctx.restore(); return; }
+    const p = shape(el, tag); if (!p) { ctx.restore(); return; }
     if (!CLEAR(cs.fill) && cs.fill !== "none" && !/^url/.test(cs.fill) && tag !== "line") {
       ctx.fillStyle = cs.fill; const fa = parseFloat(cs.fillOpacity); ctx.globalAlpha *= isNaN(fa) ? 1 : fa;
       ctx.fill(p, cs.fillRule === "evenodd" ? "evenodd" : "nonzero"); ctx.globalAlpha = Math.max(0, Math.min(1, a));
@@ -325,7 +408,9 @@ export function paintSvg(ctx, svg, T) {
       ctx.stroke(p);
     }
     ctx.restore();
-  }
+  };
+  if (!pause) { for (const el of els) one(el); return; }
+  return (async () => { let t = performance.now(); for (const el of els) { one(el); if (performance.now() - t > 8) { await pause(); t = performance.now(); } } })();
 }
 const num = (el, k) => { const v = el[k]; return v && v.baseVal ? v.baseVal.value : parseFloat(el.getAttribute(k)) || 0; };
 function shape(el, tag) {

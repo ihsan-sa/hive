@@ -490,6 +490,20 @@ def titles_on_page(text, name):
 NAV_AI = re.compile(r"\b(?:skip to )?ai search\b|\bask ai\b|\bai chat\b|\bai assistant\b", re.I)
 ASIDE = re.compile(r"\b(?:as in|such as|e\.g\.,?)\s+[^,;:()\u2013\u2014.!?\"\u201c\u201d]{0,60}", re.I)  # "as technology continues to change, as in AI innovation, we ...": an example dropped in passing; the sentence is about something else (Lance's AWS partnership line, fnwords114 review)
 DATE_LINE = re.compile(r"(?im)^[ \t|]*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?" + extract._TEXT_DATE.pattern + r"[ \t|]*$")
+INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:books?|packets?|minutes|agendas?|meeting minutes)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (Pappageorge) and Oakton's September 2026 board book (Rodriguez), both WEAK in the deans3-1r5 review (6z12zzzzzzb)
+def institution_doc(url, title=""):
+    """The words that make a page a whole-institution document (INSTITUTION_DOC, read in its title and its address), or ''."""
+    m = INSTITUTION_DOC.search(" ".join(re.findall(r"[a-z]+", fold(f"{title} {urllib.parse.unquote(urllib.parse.urlsplit(url or '').path)}"))))
+    return m.group(0) if m else ""
+PRINTED_DATE = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:(\d{1,2}),?\s+)?(20\d\d)\b", re.I)
+def printed_date(text):
+    """The first past date a document prints in its text, its cover's ("September 15, 2026", "June 2024" as its 1st), or ''. Not the latest: Oakton's September 2026 board book prints a later November date in an item. A plan or board book is dated by what it prints, not its upload folder: Moraine Valley's plan, "approved at the June 2024 board meeting", sat under wp-content/uploads/2026/03 and was taken as a signal of 2026-03-24 (deans3-1r5 review, 6z12zzzzzzb)."""
+    today = dt.date.today()
+    for m in PRINTED_DATE.finditer(text or ""):
+        try: x = dt.date(int(m.group(3)), extract.MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2) or 1))
+        except ValueError: continue
+        if x <= today: return x.isoformat()
+    return ""
 
 
 def strip_speaker(sig, name):
@@ -541,6 +555,7 @@ def signal_page_date(page, url):
     today = dt.date.today()
     pub = (page or {}).get("published") or ""
     if pub and pub <= today.isoformat() and not extract.PEOPLE_PAGE.search(url or ""): return pub   # first put up, not last edited: Glover's unit page (UF's AI in Careers, published 2022-11-17) was dated by its edit of 2026-01-28 (fnwords133-134 reviews). Not a staff list's: it is kept current, so its last edit is when its lines were last true
+    if not (page or {}).get("date") and institution_doc(url, (page or {}).get("title", "")) and (d := printed_date((page or {}).get("text", ""))): return d   # not its upload folder
     d = (page or {}).get("date") or extract.url_date(url or "")
     if d: return d
     for m in DATE_LINE.finditer((page or {}).get("text", "")):
@@ -2385,6 +2400,7 @@ class Hunt:
     UNIT_STORY = "the organisation's signal is a story of one academic unit that names neither this person nor a unit of theirs"
     GOV_TEACH = "the organisation's signal is a governance or teaching page"
     HOWTO = "the organisation's signal is a generic AI how-to page"
+    WIDE_DOC = "the organisation's signal is a whole-institution document whose AI passage names neither this person nor their unit"
 
     HOME_PATH = re.compile(r"/?(?:(?:index|default|home)\.\w+)?", re.I)   # a home page: the date printed on it is one of the news items it lists, not its AI blurb's (deans3-1qu: Corum, pueblocc.edu/, Opus review WRONG)
     DATED_ORG = "its organisation signal had no date or was over a year old; another page of the organisation's, dated"
@@ -2433,6 +2449,8 @@ class Hunt:
         url, excerpt = m.groups()
         sp = self.case.page_at(url)
         if not sp: return ""
+        if (k := institution_doc(url, sp.get("title", ""))) and not self.doc_passage_names(row, sp.get("text", ""), excerpt):
+            return f"{self.WIDE_DOC} ('{k}'; {url})"
         src = src or self.case.page_at(row.get("source_url", "")) or {}
         schools = person_schools(src.get("title", ""), src.get("text", ""), row["name"], row.get("organisation", ""))
         for unit in schools:
@@ -2454,9 +2472,28 @@ class Hunt:
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
         if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
-        if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, row)):
+        if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, row)) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
             return f"{self.NOT_OWN} ({w}; {url})"
         return ""
+
+    DOC_LINES = 8
+    def doc_passage_names(self, row, text, excerpt):
+        """Whether the passage of a whole-institution document that holds the excerpt's signal word (the line and DOC_LINES lines either side) names the person or a careers or workforce unit of their title. Being named somewhere in a board book or a plan is not being in its AI passage: Oakton's board book names Rodriguez in her adult-education item, and its AI word is in a work-study grant item run by Workforce and Career Development; Moraine Valley's plan lists Pappageorge under an old title, and its AI lines are college-wide trends and goals (deans3-1r5 review, 6z12zzzzzzb). True when the line can't be found."""
+        lines = (text or "").split("\n")
+        e = " ".join(fold(excerpt).split())
+        hits = [m.start() for t in self.must for m in [people.term_regex(t).search(e)] if m]
+        if not hits: return True
+        hs = min(hits); key = e[hs:hs + 30]
+        folded = [" ".join(fold(x).split()) for x in lines]
+        at = next((i for i, x in enumerate(folded) if key and key in x), None)
+        if at is None:   # the excerpt's words run across a line break: the line that starts its signal word
+            word = re.findall(r"[a-z0-9]+", key)[:2]
+            at = next((i for i, x in enumerate(folded) if word and " ".join(word) in x), None)
+        if at is None: return True
+        win = "\n".join(lines[max(0, at - self.DOC_LINES):at + self.DOC_LINES + 1])
+        if people.name_regex(row["name"]).search(fold(win)): return True
+        t = row.get("title", "")
+        return unit_named(t, win, "", news_units(t)) or unit_named(t, win, "", news_units(re.sub(r"\s+and\s+", ", ", t)))   # "Adult and Continuing Education" names its Continuing Education part
 
     LEADER_PAGE = re.compile(r"/(?:[\w-]*-)?(?:leadership|cabinet|administration|directory|staff|personnel|people|team|org-?chart)(?:-[\w-]+)?(?:[/.]|$)", re.I)
     def unit_carry(self, row, url, sp):
@@ -2657,6 +2694,15 @@ class Hunt:
     def room_for_verified(self):
         """The list can still take a verified head: it is short of its target, or one of its rows isn't verified and would give its place (place_to_give)."""
         return len(self.leads) < self.target or self.place_to_give("verified") is not None
+
+    def places_freeing(self):
+        """The listed rows the end of the run takes off the list (hold_thin's thin or off-group signal, or the same person a second time, as merge_same_site files a discovered name under the spec's): a full list holding one has room for a held head after all. deans3-1r6 ended its loop with 16 rows, all verified, among them Santanam (a university), Kostenbauder twice and an upgraded Smith; held_signals was skipped as the list was full, the end left 14, and Phillips (ACCS), whose own signal the held search had found in 1r5 and 1r7, stayed a near miss."""
+        seen, n = set(), 0
+        for r in self.leads.values():
+            key = fold(people.clean_name(r.get("name", "")))
+            if key in seen or self.thin_why(r): n += 1
+            seen.add(key)
+        return n
 
     def give_place(self, name):
         """Make one place on a full list for the verified head `name`: its least wanted unverified lead becomes a near miss, 'the list reached its target first'. A slot make_room already freed needs none."""
@@ -3712,7 +3758,7 @@ class Hunt:
         """Opens, for the organisations of these held heads, the hits their own searches returned down to #UNREAD_UPTO that nothing read: a hit on the organisation's own site, or one of a search that names the organisation (quoted, or by site:), those whose title or snippet says a must word first, then those whose address reads as news, then official ones, then by rank, UNREAD_PER_ORG an organisation taken in turns, on a clock of its own (UNREAD_SECONDS). The pages go into the case, so held_saved weighs each head on them. Berry's quote page was hit #8 of `site:spcollege.edu "artificial intelligence" workforce development`, past the 3 that search read, and Phillips's govtech story hit #7 of `"Alabama Community College" dean ...`; neither snippet names them, and their name searches never returned either page (1po and 1pp, rung 6z12zzzzn). Returns how many pages it opened."""
         if not self.case or not todo or not self.returned: return 0
         with self.tally_lock: returned = list(self.returned.items())
-        lists = []
+        lists, src = [], {}
         for org in dict.fromkeys(r["organisation"] for _, r in todo):
             d = self.domains.get(org) or self.domains.get(people.org_core(org)) or self.learned.get(org)
             d = d[0] if isinstance(d, (list, tuple)) and d else d
@@ -3729,19 +3775,25 @@ class Hunt:
                     said = fold(f"{h.get('title', '')} {h.get('snippet', '')}")
                     talk = 0 if any(people.term_regex(w).search(said) for w in self.must) else 1 if self.NEWSY_URL.search(u) else 2   # a hit that says the must word before one whose address only reads as news: in deans3-1qg the Alabama Community College turn went to a news.google.com redirect about another college, tied with GovTech's "...Launch New AI Training Partnership" (the page quoting Phillips), and the clock ran out before the second turn (6z12zzzzzd)
                     got[u] = min(got.get(u, (9, 9, 99)), (talk, 0 if off else 1, i))
+                    src.setdefault(u, (org, q))
             fresh = [u for u, _ in sorted(got.items(), key=lambda x: x[1]) if self.case.page(u) is None and self.case.page_at(u) is None]
             lists.append(fresh[:self.UNREAD_PER_ORG])
         want = [u for row in itertools.zip_longest(*lists) for u in row if u]   # one an organisation a turn, so the clock doesn't go to the first few
         if not want: return 0
         until = min(self.deadline, time.monotonic() + self.UNREAD_SECONDS) if self.deadline else time.monotonic() + self.UNREAD_SECONDS
+        found = []
         def read(u):
             if time.monotonic() >= until: return 0
-            try: fetcher.fetch(u, self.case)
+            try: p = fetcher.fetch(u, self.case)
             except Exception: return 0
+            org, q = src[u]
+            if p and p.get("status") == "ok" and self.wants_more(org):   # weighed as its search's own hits are: a person the page names is listed or held, not only the held heads looked up on it. In deans3-1r9 the GovTech story naming ACCS's Phillips was opened here, its search having read 4 of its 8 hits, and he was never weighed (6z12zzzzzzi)
+                try: found.append(self.weigh(org, p, q) or 0)
+                except Exception as e: self.log(f"  held unread: weighing {u} failed: {e}")   # one bad page never ends a run
             return 1
         with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: n = sum(ex.map(read, want))
         self.unread_reads += n
-        self.log(f"held unread: opened {n} of {len(want)} returned but unread hits at {len({r['organisation'] for _, r in todo})} organisations with held heads")
+        self.log(f"held unread: opened {n} of {len(want)} returned but unread hits at {len({r['organisation'] for _, r in todo})} organisations with held heads, {sum(found)} rows from them")
         return n
 
     def held_signals(self, search=True):
@@ -4443,9 +4495,10 @@ class Hunt:
         """Rows from the staff pages an official page holds back, while the organisation has no lead: a staff directory's own GET form, asked for the spec's first two role_focus words (with the result pages it links, up to FORM_PAGES), and a same-site link whose words name a senior-management team or cabinet. The case stored Madison College's and Houston CC's directories as their empty forms, and Broward's leadership page without its "Senior Management Team" page, where its VP for Workforce Education is (fnwords157, 6z12x)."""
         if getattr(self, "_in_staff", False) or self.org_count(org) or not self.wants_more(org) or time.monotonic() >= self.deadline: return 0
         here = page.get("final_url") or page["url"]
-        done = self.__dict__.setdefault("_held_read", set())
-        if here in done: return 0
-        done.add(here)
+        done = self.__dict__.setdefault("_held_read", set())   # links read, each once a case
+        followed = self.__dict__.setdefault("_held_from", set())   # pages followed from: a page weighed before its organisation's signal is still a link to read once the signal comes (VPCC's leadership page in deans3-1r8, 6z12zzzzzzg)
+        if here in followed: return 0
+        followed.add(here)
         urls = []
         site = registrable(domain_of(here))
         for u, t in page.get("links") or []:
@@ -5293,7 +5346,7 @@ class Hunt:
                     early.update(self.orgs[before:])
         rest = [o for o in self.orgs if fold(o) not in self.first]
         found, own = [o for o in rest if o in early], [o for o in rest if o not in early]
-        turn = {o: n for n, o in enumerate(o for pair in itertools.zip_longest(found, own) for o in pair if o is not None)}  # one of each in turn, a discovered college first: put first, deans3-1pe's and -1pf's ~58 discovered colleges kept round 1 from 23 and 33 of the spec's 91, Middlesex (Nahabedian) among them (6z12zzzzi)
+        turn = {o: n for n, o in enumerate(o for trio in itertools.zip_longest(found, own[0::2], own[1::2]) for o in trio if o is not None)}  # a discovered college, then two of the spec's, in turn: put first, deans3-1pe's and -1pf's ~58 discovered colleges kept round 1 from 23 and 33 of the spec's 91, Middlesex (Nahabedian) among them (6z12zzzzi); one for one, deans3-1r4's 76 discovered colleges and slow searches left the spec's last 23 unsearched when its time ran out inside round 1, Middlesex again among them. Two for one, a round that reaches 137 colleges has every one of the spec's 91 (6z12zzzzzzb)
         t_disc, busy, rounds, busy_lock = time.monotonic(), [0.0], 0, threading.Lock()
         def timed(o, upto):
             t = time.monotonic()
@@ -5313,7 +5366,7 @@ class Hunt:
         self.log(self.time_spent(engine_secs0, rows0, side0))
         t_loop = time.monotonic()
         self.log(phase_line(t_carry - t_start, t_disc - t_carry, t_loop - t_disc, busy[0], workers, rounds))
-        if self.room_for_verified():   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
+        if self.room_for_verified() or self.places_freeing():   # before the rechecks, with a floor of its own: run after them, the sweep found the reserve spent (6z12zp)
             self.deadline = max(end - unit_floor, time.monotonic() + min(reserve, 120.0))   # the unit search's share stays its own
             self.held_signals()
             self.deadline = end

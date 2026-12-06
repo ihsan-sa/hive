@@ -673,6 +673,40 @@ def thread_posts(posts):
     for p in posts: by.setdefault(p.get("thread") or p.get("id"), []).append(p)
     return by
 
+def post_line(p):
+    return f"  {p['id']} {p['at'][:16]} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p)}"
+
+def ask_windows(es, posts, chars, per=6, head=10, tail=6):
+    """The posts reconcile shows for a thread's open asks, as (asks, posts) pairs. One window per thread, read from its oldest open ask,
+    showed a busy thread's posts of days ago and its last few: the 9000-char cut left about five at each end. In the dash thread
+    (11-30..12-02, up to 79 open asks) the post that delivered an ask was in view in 0 to 4 of its ~34 hourly reads, and 23 delivered
+    asks stayed open a median 31 h, until their owner closed them by hand (R-1205-d, thread 11281131e5a7). So the asks are cut into
+    runs of up to `per` made close together, and each run reads, within `chars` and in this order of need: the posts that name one of
+    its asks, the first `head` posts after it, its owners' posts that end Done:, the thread's last `tail`, its owners' other posts.
+    They are shown in board order."""
+    es = sorted(es, key=lambda e: e.get("when") or "")
+    runs = []
+    for e in es:
+        if runs and len(runs[-1]) < per:
+            near = [p for p in posts if p.get("at", "") > (runs[-1][0].get("when") or "")][:per]
+            if not near or (e.get("when") or "") <= near[-1].get("at", ""): runs[-1].append(e); continue
+        runs.append([e])
+    for run in runs:
+        first = run[0].get("when") or ""
+        after = [p for p in posts if p.get("at", "") > first]
+        if not after: continue
+        ids = [e["id"] for e in run]; owners = {str(e.get("owner") or "").lower() for e in run} - {""}
+        named = [p for p in after if any(re.search(rf"\b{i}\b", str(p.get("text", "")) + " " + str(p.get("reason") or "")) for i in ids)]
+        mine = [p for p in after if str(p.get("from", "")).lower() in owners]
+        ends = [p for p in mine if str(p.get("reason") or "").startswith("Done")]
+        want, n = {}, 0
+        for p in named + after[:head] + ends + after[-tail:][::-1] + mine:
+            if p["id"] in want: continue
+            k = len(post_line(p)) + 1
+            if want and n + k > chars: continue
+            want[p["id"]] = p; n += k
+        yield run, [p for p in after if p["id"] in want]
+
 def split_wait(items, e, wait, post, by):
     """A question closes on its first answer; a step it leaves for the person goes on its own row, so the wait isn't lost with the question (review D3)."""
     rec = {"id": next_id(items), "at": iso(), "by": by, "post": post, "when": e.get("when") or iso(), "thread": e.get("thread") or e.get("post"),
@@ -715,17 +749,13 @@ def cmd_reconcile(a):
     for e in todo: groups.setdefault(e.get("thread") or e.get("post"), []).append(e)
     blocks = []
     for th, es in groups.items():
-        first = min(e.get("when") or "" for e in es)
-        after = [p for p in by.get(th, []) if p.get("at", "") > first]
-        if not after: continue
-        # Both ends of the thread: the answer to an old ask sits right after it, and a busy thread (keeper, hive) has hundreds of posts since.
-        if len(after) > 40: after = after[:20] + after[-20:]
-        lines = [f"  {p['id']} {p['at'][:16]} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p)}" for p in after]
-        txt = "\n".join(lines)
-        if len(txt) > a.chars: txt = txt[:a.chars // 2] + "\n  [...]\n" + txt[-a.chars // 2:]
-        head = "\n".join(f"- {e['id']} ({e.get('when','')[:16]}){' [put to the person ' + (e.get('status_at') or '')[:16] + ': ' + str(e.get('why') or '')[:200] + ']' if e.get('status') == 'person' else ''}: {e['ask']}" for e in es)
-        blocks.append((es, f"## thread {th}, asks:\n{head}\nposts after them:\n{txt}"))
-    print(f"{len(todo)} open in {len(groups)} threads, {len(blocks)} threads with posts after them")
+        for ch, after in ask_windows(es, by.get(th, []), a.chars):
+            lines = [post_line(p) for p in after]
+            txt = "\n".join(lines)
+            if len(txt) > a.chars: txt = txt[:a.chars // 2] + "\n  [...]\n" + txt[-a.chars // 2:]
+            head = "\n".join(f"- {e['id']} ({e.get('when','')[:16]}){' [put to the person ' + (e.get('status_at') or '')[:16] + ': ' + str(e.get('why') or '')[:200] + ']' if e.get('status') == 'person' else ''}: {e['ask']}" for e in ch)
+            blocks.append((ch, f"## thread {th}, asks:\n{head}\nposts after them:\n{txt}"))
+    print(f"{len(todo)} open in {len(groups)} threads, {len(blocks)} blocks with posts after them")
     changed = 0; cost = 0.0
     batch, n = [], 0
     def flush():

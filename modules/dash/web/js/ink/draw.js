@@ -1,7 +1,7 @@
 // Ink geometry (thread 112515205dbf): the person's strokes as filled outlines whose width follows the pressure, the agents'
 // marks in a hand-drawn pen (recipes from ~/designs/ink-chat/mock/hand.py, seeded so a mark looks the same on every load),
 // hold-to-snap shapes, and the closed-loop test that offers Ask / Side chat. Pure functions of numbers: no DOM here.
-import { W } from "./grammar.js";
+import { W, compileExpr } from "./grammar.js";
 
 // A small seeded random: the same mark draws the same wobble everywhere.
 export function rnd(seed) {
@@ -35,9 +35,14 @@ export function plen(d) {
 /** outline() of a finished stroke, worked out once: its points array is never changed in place (a move makes a new one). A page of
  *  hundreds of strokes was outlined again, all of it, at every pen lift, and writing lagged (the person, 112720500c2d). */
 const DONE = new WeakMap();
+const BYID = new Map();   // the same stroke come back as new arrays (sent, then fetched): its outline is not worked out again
 export function outlineOf(st) {
   if (!st.p) return "";
-  let d = DONE.get(st.p); if (d === undefined) DONE.set(st.p, d = outline(st));
+  let d = DONE.get(st.p); if (d !== undefined) return d;
+  const k = st.id && st.id + ":" + st.p.length + ":" + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] + "," + st.p.at(-1)[0] : "") + ":" + (st.w || "") + (st.t || "");
+  d = k && BYID.get(k);
+  if (d === undefined) { d = outline(st); if (k) { BYID.set(k, d); if (BYID.size > 6000) BYID.delete(BYID.keys().next().value); } }
+  DONE.set(st.p, d);
   return d;
 }
 /** A stroke's outline: a closed path to fill, width from pressure (a pen) or from speed (a mouse, whose pressure is flat). */
@@ -149,25 +154,203 @@ const checkP = (x, y, s = 1.25) => [`M${P(x - 9 * s, y - 2 * s)} Q${P(x - 5 * s,
 const crossP = (x, y, s = 1.15) => [`M${P(x - 8 * s, y - 8 * s)} Q${P(x, y - 1)} ${P(x + 8 * s, y + 9 * s)}`, `M${P(x + 8 * s, y - 9 * s)} Q${P(x + 1, y)} ${P(x - 8 * s, y + 8 * s)}`];
 const underP = (x1, y, x2, r, wob = 1.6) => { const pts = []; for (let i = 0; i < 7; i++) pts.push([x1 + (x2 - x1) * i / 6, y + r.u(-wob, wob) + i / 6 * 1.5]); return [smooth(pts)]; };
 
-/** A note in the agent's hand: wrapped at 60 characters, three lines at most (the rest belongs in the post's prose). */
-export function wrapNote(s, n = 60) {
-  const words = String(s || "").split(/\s+/).filter(Boolean), out = [];
-  let cur = "";
-  for (const w of words) { if (cur && (cur + " " + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
+// How wide a note's words are, in sheet units at size n: measured in the hand font by the page (sheet.js setMeasure), so wrapping
+// and the room kept round a note fit what is drawn; half the size per letter until then.
+let MEASURE = null;
+export function setMeasure(f) { MEASURE = f; }
+const noteW = (s, n = NOTE) => { if (MEASURE) { const v = MEASURE(s, n); if (v > 0) return v; } return s.length * n * .5; };
+// ---------- maths in a note: simple TeX as the characters it stands for (z^{-1} as z⁻¹, \frac{1}{2} as ½ or 1/2, \pi as π) ----------
+const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", k: "ᵏ", t: "ᵗ", x: "ˣ", j: "ʲ", m: "ᵐ", a: "ᵃ", b: "ᵇ", c: "ᶜ", d: "ᵈ", e: "ᵉ", T: "ᵀ", N: "ᴺ", "*": "*", " ": " " };
+const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", n: "ₙ", i: "ᵢ", k: "ₖ", t: "ₜ", x: "ₓ", j: "ⱼ", m: "ₘ", a: "ₐ", e: "ₑ", o: "ₒ", p: "ₚ", s: "ₛ", r: "ᵣ", " ": " " };
+const SYM = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω", infty: "∞", cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+  approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", iff: "⇔", implies: "⇒", mapsto: "↦", sum: "Σ", prod: "Π", int: "∫", oint: "∮", partial: "∂", nabla: "∇",
+  in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", forall: "∀", exists: "∃", emptyset: "∅", ldots: "…", cdots: "⋯", dots: "…", angle: "∠", circ: "∘", degree: "°", star: "⋆", ast: "∗", quad: "  ", qquad: "    ", Re: "Re", Im: "Im",
+  sin: "sin", cos: "cos", tan: "tan", log: "log", ln: "ln", exp: "exp", lim: "lim", max: "max", min: "min" };
+const BB = { R: "ℝ", C: "ℂ", N: "ℕ", Z: "ℤ", Q: "ℚ" };
+const FRAC = { "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/8": "⅛" };
+const ARG = String.raw`\{((?:[^{}]|\{[^{}]*\})*)\}`;
+const script = (body, map, mark) => { const t = body.trim(); return [...t].every(c => map[c]) ? [...t].map(c => map[c]).join("") : mark + (t.length > 1 ? "(" + t + ")" : t); };
+const atom = s => /^[\w.]+$|^\(.*\)$/.test(s) ? s : "(" + s + ")";
+/** TeX in a note (inside $…$, or bare commands and scripts) as plain characters; words without TeX come back as they were. */
+export function texText(src) {
+  let s = String(src || "");
+  if (!/[\\^_$]/.test(s)) return s;
+  s = s.replace(/\$\$?/g, "");
+  for (let i = 0; i < 4; i++) {
+    const was = s;
+    s = s.replace(new RegExp(String.raw`\\[dt]?frac\s*${ARG}\s*${ARG}`, "g"), (_, a, b) => FRAC[a.trim() + "/" + b.trim()] || atom(a.trim()) + "/" + atom(b.trim()))
+      .replace(new RegExp(String.raw`\\sqrt\s*${ARG}`, "g"), (_, a) => "√" + atom(a.trim()))
+      .replace(new RegExp(String.raw`\\(?:mathbb|Bbb)\s*${ARG}`, "g"), (_, a) => BB[a.trim()] || a)
+      .replace(new RegExp(String.raw`\\(?:mathrm|text|mathbf|mathit|operatorname|textrm|textbf|mathcal)\s*${ARG}`, "g"), (_, a) => a)
+      .replace(new RegExp(String.raw`\\hat\s*${ARG}`, "g"), (_, a) => a.trim() + "\u0302").replace(new RegExp(String.raw`\\(?:bar|overline)\s*${ARG}`, "g"), (_, a) => a.trim() + "\u0304").replace(new RegExp(String.raw`\\vec\s*${ARG}`, "g"), (_, a) => a.trim() + "\u20D7")
+      .replace(new RegExp(String.raw`\^\s*${ARG}`, "g"), (_, a) => script(a, SUP, "^")).replace(new RegExp(String.raw`_\s*${ARG}`, "g"), (_, a) => script(a, SUB, "_"));
+    if (s === was) break;
+  }
+  return s.replace(/\^([\w+\-−])/g, (m, c) => SUP[c] || m).replace(/_([\w])/g, (m, c) => SUB[c] || m)
+    .replace(/\\(left|right|big|Big|bigg|Bigg)\b\s*/g, "").replace(/\\([{}%#&])/g, "$1").replace(/\\,|\\;|\\!|\\ /g, " ")
+    .replace(/\\([A-Za-z]+)/g, (m, w) => SYM[w] ?? m);
+}
+
+// ---------- maths in the agent's hand (the person, 1201165434bb: "render latex in a handwritten font") ----------
+// A note's TeX ($…$, or bare: z^{-1}, \frac{a}{b}, \sqrt{x}) is laid out as handwriting rather than turned into tiny Unicode:
+// exponents raised at 70% of the size with a real minus, fractions stacked over a drawn bar, roots with a drawn sign. The result
+// is text pieces at their own x, y and size (tspans of one <text>, so the agent's PNG paints them too) and pen paths.
+const MINUS = s => s.replace(/-/g, "−");
+/** TeX to a tree: a row is [atom]; an atom is {t: "s", s} | {t: "frac", a, b} | {t: "sqrt", a} | {t: "sc", base, sup, sub}. */
+function texTree(src) {
+  const s = String(src).replace(/\$/g, ""); let i = 0;
+  const group = () => { // {…} or one token
+    while (s[i] === " ") i++;
+    if (s[i] === "{") { i++; const r = row("}"); i++; return r; }
+    if (s[i] === "\\") { const r = []; atom(r); return r; }
+    return i < s.length ? [{ t: "s", s: s[i++] }] : [];
+  };
+  const atom = out => {
+    const c = s[i];
+    if (c === "\\") {
+      const m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); i += m[0].length; const w = m[1];
+      if (w === "frac" || w === "dfrac" || w === "tfrac") { const a = group(), b = group(); out.push({ t: "frac", a, b }); return; }
+      if (w === "sqrt") { while (s[i] === " ") i++; if (s[i] === "[") { const j = s.indexOf("]", i); if (j > 0) i = j + 1; } out.push({ t: "sqrt", a: group() }); return; }
+      if (["text", "mathrm", "mathbf", "mathit", "operatorname", "textrm", "textbf", "mathcal", "boldsymbol"].includes(w)) { out.push(...group()); return; }
+      if (w === "mathbb" || w === "Bbb") { const g = group(); out.push({ t: "s", s: g.map(x => BB[x.s] || x.s || "").join("") }); return; }
+      if (["left", "right", "big", "Big", "bigg", "Bigg", "displaystyle", "limits"].includes(w)) return;
+      if (w === "hat" || w === "bar" || w === "overline" || w === "vec" || w === "tilde") { const g = group(); const mk = { hat: "̂", bar: "̄", overline: "̄", vec: "⃗", tilde: "̃" }[w]; out.push({ t: "s", s: g.map(x => x.s || "").join("") + mk }); return; }
+      if (w === "," || w === ";" || w === "!" || w === " " || w === "quad") { out.push({ t: "s", s: " " }); return; }
+      if ("{}%#&$_".includes(w)) { out.push({ t: "s", s: w }); return; }
+      out.push({ t: "s", s: SYM[w] ?? "\\" + w }); return;
+    }
+    if (c === "_" && (s[i + 1] === "_" || /[A-Za-z]{2}/.test(s.slice(i + 1, i + 3)))) { if (s[i + 1] !== "_") { out.push({ t: "s", s: "_" }); i++; return; } }
+    if (c === "_" && s[i + 1] === "_") { let j = i; while (s[j] === "_") j++; out.push({ t: "s", s: s.slice(i, j) }); i = j; return; }   // a blank: ____
+    if (c === "^" || c === "_") {
+      i++; const g = group(); let last = out.at(-1);
+      if (!last || last.t === "frac") { last = { t: "sc", base: last ? [out.pop()] : [], sup: null, sub: null }; out.push(last); }
+      else if (last.t !== "sc") { out.pop(); last = { t: "sc", base: [last], sup: null, sub: null }; out.push(last); }
+      last[c === "^" ? "sup" : "sub"] = g; return;
+    }
+    if (c === "{") { i++; out.push(...row("}")); i++; return; }
+    out.push({ t: "s", s: c }); i++;
+  };
+  const row = end => { const out = []; while (i < s.length && s[i] !== end) atom(out); return out; };
+  // a script binds to the last character only (2z^{-1}: the z), as TeX does
+  const r = row(null);
+  return r;
+}
+const ASC = .74, DESC = .28;
+/** Lay out a row at size n: {w, asc, desc, items: [{x, y, n, s}], paths: [d]} with y the baseline offset (down is +). */
+function layRow(r, n) {
+  let x = 0, asc = n * ASC, desc = n * DESC; const items = [], paths = [];
+  const put = (b, dy = 0) => { for (const it of b.items) items.push({ ...it, x: it.x + x, y: it.y + dy }); for (const p of b.paths) paths.push({ d: p.d, x: p.x + x, y: p.y + dy }); asc = Math.max(asc, b.asc - dy); desc = Math.max(desc, b.desc + dy); x += b.w; };
+  let run = "";
+  const flush = () => { if (!run) return; const w = noteW(run, n) - n * .08; items.push({ x, y: 0, n, s: run }); x += w; run = ""; };   // less the measure's margin: runs inside a formula sit close
+  for (const a of r) {
+    if (a.t === "s") { run += a.s; continue; }
+    flush();
+    if (a.t === "sc") {
+      const base = layRow(a.base, n); put(base);
+      const m = n * .7, sup = a.sup && layRow(a.sup.map(q => q.t === "s" ? { ...q, s: MINUS(q.s) } : q), m), sub = a.sub && layRow(a.sub, m);
+      const x0 = x + n * .04; let w = 0;
+      if (sup) { const dy = -n * .48 - Math.max(0, sup.desc - m * DESC); for (const it of sup.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sup.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); asc = Math.max(asc, sup.asc - dy); w = sup.w; }
+      if (sub) { const dy = n * .26; for (const it of sub.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sub.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); desc = Math.max(desc, sub.desc + dy); w = Math.max(w, sub.w); }
+      x = x0 + w + n * .02; continue;
+    }
+    if (a.t === "frac") {
+      const m = n * .82, A = layRow(a.a, m), B = layRow(a.b, m), w = Math.max(A.w, B.w) + n * .3, axis = -n * .3, gap = n * .12;
+      const ay = axis - gap - A.desc, by = axis + gap + B.asc;
+      for (const it of A.items) items.push({ ...it, x: it.x + x + (w - A.w) / 2, y: it.y + ay });
+      for (const p of A.paths) paths.push({ ...p, x: p.x + x + (w - A.w) / 2, y: p.y + ay });
+      for (const it of B.items) items.push({ ...it, x: it.x + x + (w - B.w) / 2, y: it.y + by });
+      for (const p of B.paths) paths.push({ ...p, x: p.x + x + (w - B.w) / 2, y: p.y + by });
+      paths.push({ d: `M0,0 Q${f1(w / 2)},${f1(n * .03)} ${f1(w - n * .06)},${f1(-n * .02)}`, x: x + n * .03, y: axis });
+      asc = Math.max(asc, A.asc - ay); desc = Math.max(desc, B.desc + by); x += w + n * .08; continue;
+    }
+    if (a.t === "sqrt") {
+      const A = layRow(a.a, n), lead = n * .55, top = -A.asc - n * .1;
+      paths.push({ d: `M0,${f1(-n * .25)} L${f1(n * .14)},${f1(-n * .32)} L${f1(n * .3)},${f1(A.desc * .6)} L${f1(lead - n * .05)},${f1(top)} L${f1(lead + A.w + n * .08)},${f1(top - n * .02)}`, x, y: 0 });
+      for (const it of A.items) items.push({ ...it, x: it.x + x + lead, y: it.y }); for (const p of A.paths) paths.push({ ...p, x: p.x + x + lead, y: p.y });
+      asc = Math.max(asc, -top + n * .08); desc = Math.max(desc, A.desc); x += lead + A.w + n * .14; continue;
+    }
+  }
+  flush();
+  return { w: x, asc, desc, items, paths };
+}
+// Unicode exponents and indices an agent typed (z⁻¹, xₙ) are laid out as scripts too: as typed they are a third of the size and
+// hard to read on the board (the person, 1201165484b6: "exponents arent easily visible at all like the negatives")
+const USUP = Object.fromEntries(Object.entries(SUP).filter(([k]) => k !== " " && k !== "*" && k !== "−").map(([k, v]) => [v, k])), USUB = Object.fromEntries(Object.entries(SUB).filter(([k]) => k !== " " && k !== "−").map(([k, v]) => [v, k]));
+const SUPRE = new RegExp(`[${Object.keys(USUP).join("").replace(/[-\\\]^]/g, "\\$&")}]+`, "g"), SUBRE = new RegExp(`[${Object.keys(USUB).join("").replace(/[-\\\]^]/g, "\\$&")}]+`, "g");
+const unscript = w => w.replace(SUPRE, m => "^{" + [...m].map(c => USUP[c]).join("") + "}").replace(SUBRE, m => "_{" + [...m].map(c => USUB[c]).join("") + "}");
+// a run of underscores is a blank to fill in, not a subscript
+const hasScript = w => { SUPRE.lastIndex = SUBRE.lastIndex = 0; const r = SUPRE.test(w) || SUBRE.test(w); SUPRE.lastIndex = SUBRE.lastIndex = 0; return r; };
+// _ is a subscript before { or before one letter or a number that ends the word (a_n, x_10); snake_case is a word
+const isTex = w => /[\\^]|\$|_(?:\{|[A-Za-z0-9](?![A-Za-z])|\d+(?![A-Za-z]))/.test(w.replace(/_{2,}/g, "")) || hasScript(w);
+/** The words of a paragraph, a $…$ span or a {…} group kept whole. */
+function texWords(p) {
+  const out = []; let cur = "", depth = 0, dollar = false;
+  for (const c of p) {
+    if (c === "$") dollar = !dollar; else if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1);
+    if (/\s/.test(c) && !depth && !dollar) { if (cur) out.push(cur); cur = ""; } else cur += c;
+  }
   if (cur) out.push(cur);
-  if (out.length > 3) { out.length = 3; out[2] = out[2].replace(/\s*\S*$/, "") + "…"; }
+  return out;
+}
+/** A note laid out: {lines: [plain text], rich: [{items, paths, w, asc, desc, base}], w, top, h}; base: each line's baseline
+ *  below the first's. Words wrap at maxW; at most `most` lines. */
+export function layNote(src, maxW = 660, n = NOTE, most = 4) {
+  const paras = String(src || "").replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n");
+  const sp = noteW("a a", n) - noteW("aa", n), lines = [];
+  for (const para of paras) {
+    let cur = null;
+    for (let w of texWords(para)) {
+      SUPRE.lastIndex = SUBRE.lastIndex = 0;
+      // a short name with a short index (v_in, R_L, V_cc, x_n) is a subscript; a longer word with an underscore is just a word
+      w = w.replace(/^([(\[]?[A-Za-z]{1,2})_([A-Za-z0-9]{1,4})(?![A-Za-z0-9_{])/, "$1_{$2}");
+      const b = isTex(w) ? layRow(texTree(unscript(w)), n) : { w: noteW(w, n), asc: n * ASC, desc: n * DESC, items: [{ x: 0, y: 0, n, s: w }], paths: [] };
+      b.text = isTex(w) ? texText(w) : w;
+      if (cur && cur.w + sp + b.w > maxW) { lines.push(cur); cur = null; }
+      if (!cur) cur = { w: 0, asc: n * ASC, desc: n * DESC, items: [], paths: [], text: "" };
+      const x = cur.items.length ? cur.w + sp : 0, last = cur.items.at(-1);
+      // plain words run on in one piece, spaces and all (the text reads whole: copy, the eraser's tests, screen readers)
+      const merged = !isTex(w) && last && last.plain && cur.lastPlain;
+      if (merged) last.s += " " + w;
+      else { for (const it of b.items) cur.items.push({ ...it, x: it.x + x, plain: !isTex(w) }); for (const p of b.paths) cur.paths.push({ ...p, x: p.x + x }); }
+      cur.lastPlain = !isTex(w);
+      // a run of plain words measured as the one piece it is drawn as (word by word, each word's margin added up into a gap)
+      cur.w = merged ? last.x + noteW(last.s, n) : x + b.w; cur.asc = Math.max(cur.asc, b.asc); cur.desc = Math.max(cur.desc, b.desc); cur.text += (cur.text ? " " : "") + b.text;
+    }
+    lines.push(cur || { w: 0, asc: n * ASC, desc: n * DESC, items: [], paths: [], text: "" });
+  }
+  while (lines.length > 1 && !lines.at(-1).items.length) lines.pop();
+  if (lines.length > most) { lines.length = most; const l = lines[most - 1]; l.items.push({ x: l.w, y: 0, n, s: "…" }); l.w += noteW("…", n); l.text += "…"; }
+  let base = 0;
+  lines.forEach((l, k) => { if (k) base += lines[k - 1].desc + l.asc + n * .13; l.base = base; });
+  const w = Math.max(0, ...lines.map(l => l.w)), top = lines[0].asc, h = top + base + lines.at(-1).desc;
+  return { lines: lines.map(l => l.text), rich: lines, w, top, h };
+}
+/** A note in the agent's hand, wrapped to maxW units: at most `most` lines (a text mark may run to 12; a label on a mark to 4).
+ *  A break the agent wrote (\n, or a literal backslash n) starts a new line. */
+export function wrapNote(s, maxW = 660, n = NOTE, most = 4) {
+  const out = [];
+  for (const para of texText(String(s || "").replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n")).split("\n")) {
+    const words = para.split(/\s+/).filter(Boolean);
+    let cur = "";
+    for (const w of words) { if (cur && noteW(cur + " " + w, n) > maxW) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
+    out.push(cur);
+  }
+  while (out.length > 1 && !out.at(-1)) out.pop();
+  if (out.length > most) { out.length = most; out[most - 1] = out[most - 1].replace(/\s*\S*$/, "") + "…"; }
   return out;
 }
 export const FAR = 20000;   // the Write page's paper has no sides: how far from the sheet ink or a mark may be, in sheet units
 export const NOTE = 22;   // a note's size in sheet units
-const noteW = (s, n = NOTE) => s.length * n * .5;
 
 /** An agent mark as drawable parts: {k, paths:[d], note?:{x,y,lines}, box:{x,y,w,h}, hl?: band height}.
  *  own: the person's stroke boxes on this sheet (rough aim snaps to them within 24 units unless `exact`);
  *  find(words): the rect of printed words in sheet units, or null. h: the sheet's height (marks may reach 400 below it, or y 4000, so they can follow the person's ink past the text). */
 /** z: notes drawn that much bigger (ink over a narrow message, snap.js zoomOf), so they are placed at that size. */
+// marks that place their own words (a chart's caption, a part's value, a block's name): the generic label beside the mark is not added
+const OWN_LABEL = new Set(["text", "graph", "stems", "axes", "resistor", "capacitor", "inductor", "diode", "vsource", "isource", "wire", "brace", "block", "table"]);
 export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
-  const r = rnd(seed), k = m.k, N = NOTE * z;
+  const r = rnd(seed), k = m.k, N = (m.size ? Math.max(12, Math.min(72, m.size)) : NOTE) * z;
   let pts = (m.pts || []).map(p => [Math.max(-FAR, Math.min(W + FAR, p[0])), Math.max(-FAR, Math.min(Math.max(h + 400, 4000), p[1]))]);
   let rect = null;
   if (m.anchor && find) rect = find(m.anchor);
@@ -188,7 +371,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written
     }
   }
-  let paths = [], box = rect, hl = 0, note = null;
+  let paths = [], box = rect, hl = 0, note = null, texts = null;
   switch (k) {
     case "circle": { const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
     case "box": { const p = fit ? 6 : 0; box = { x: rect.x - p, y: rect.y - p, w: rect.w + 2 * p, h: rect.h + 2 * p }; paths = boxP(box.x, box.y, box.w, box.h, r); break; }
@@ -198,27 +381,187 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     case "arrow": case "line": {
       if (!rect && pts.length < 2) return null;
       if (m.anchor && rect) { const to = [rect.x - 6, rect.y + rect.h / 2]; pts = pts.length ? [pts[0], to] : [[rect.x - 90, rect.y + rect.h / 2 + 40], to]; }
-      paths = k === "arrow" ? arrowP(pts) : [pts.length > 2 ? smooth(pts) : `M${P(...pts[0])} L${P(...pts[1])}`]; box = bbox(pts); break;
+      paths = k === "arrow" ? arrowP(pts, m.straight ? 0 : .12) : [pts.length > 2 ? smooth(pts) : `M${P(...pts[0])} L${P(...pts[1])}`]; box = bbox(pts); break;
     }
     case "check": case "cross": { const [x, y] = rect ? [rect.x + rect.w + 16, rect.y + rect.h / 2] : pts[0] || [0, 0]; paths = (k === "check" ? checkP : crossP)(x, y); box = { x: x - 12, y: y - 20, w: 34, h: 32 }; break; }
     case "path": { if (pts.length < 2) return null; paths = [smooth(pts)]; box = bbox(pts); break; }
+    case "resistor": case "capacitor": case "inductor": case "diode": case "vsource": case "isource": case "wire": case "brace": {
+      const g = part(k, pts, r, N, m); if (!g) return null; paths = g.paths; box = g.box; texts = g.texts; break;
+    }
+    case "ground": { const [x, y] = pts[0]; paths = [`M${P(x, y)} L${P(x, y + 12)}`, `M${P(x - 14, y + 12)} L${P(x + 14, y + 12)}`, `M${P(x - 9, y + 18)} L${P(x + 9, y + 18)}`, `M${P(x - 4, y + 24)} L${P(x + 4, y + 24)}`]; box = { x: x - 14, y, w: 28, h: 26 }; break; }
+    case "node": { const [x, y] = pts[0], rr = 3.5; paths = [{ d: `M${P(x - rr, y)} a${rr},${rr} 0 1,0 ${2 * rr},0 a${rr},${rr} 0 1,0 ${-2 * rr},0Z`, fill: true, solid: true }]; box = { x: x - rr, y: y - rr, w: 2 * rr, h: 2 * rr }; break; }
+    case "opamp": {   // x,y the middle of its body, pointing right: inputs on the left at y ∓ 16 (− on top), output on the right
+      const [x, y] = pts[0], s = (m.w || 80) / 80, L = 40 * s, X = x - L, Y = 44 * s;
+      paths = [`M${P(X, y - Y)} L${P(x + L, y + r.u(-.6, .6))} L${P(X, y + Y)} Z`, `M${P(X - 20 * s, y - 16 * s)} L${P(X, y - 16 * s)}`, `M${P(X - 20 * s, y + 16 * s)} L${P(X, y + 16 * s)}`, `M${P(x + L, y)} L${P(x + L + 20 * s, y)}`,
+        `M${P(X + 12 * s, y - 16 * s)} L${P(X + 22 * s, y - 16 * s)}`, `M${P(X + 12 * s, y + 16 * s)} L${P(X + 22 * s, y + 16 * s)} M${P(X + 17 * s, y + 11 * s)} L${P(X + 17 * s, y + 21 * s)}`];   // − and + inside the body, clear of the input wires
+      box = { x: X - 20 * s, y: y - Y, w: 2 * L + 40 * s, h: 2 * Y }; break;
+    }
+    case "block": {   // a box with its words inside, in the middle: one block of a block diagram
+      const [x, y] = pts[0], L = m.label ? layNote(m.label, (m.w || 140) - 16, N, 3) : null, w = Math.max(m.w || 0, L ? L.w + 28 : 80), hh = Math.max(m.h || 0, L ? L.h + 22 : 50);
+      paths = boxP(x, y, w, hh, r); box = { x, y, w, h: hh };
+      if (L) { const tx = x + (w - L.w) / 2, ty = y + (hh - L.h) / 2 + L.top; note = { x: tx, y: ty, ...L }; }
+      m = { ...m, label: null }; break;
+    }
+    case "table": { const g = table(m, pts[0], r, N); paths = g.paths; box = g.box; texts = g.texts; break; }
+    case "dot": { const [x, y] = pts[0], rr = m.r || 4.5; paths = [{ d: `M${P(x - rr, y)} a${f1(rr)},${f1(rr)} 0 1,0 ${f1(2 * rr)},0 a${f1(rr)},${f1(rr)} 0 1,0 ${f1(-2 * rr)},0Z`, fill: true, solid: true }]; box = { x: x - rr, y: y - rr, w: 2 * rr, h: 2 * rr }; break; }
+    case "image": case "embed": {   // a picture, or another block of the post (a plot, a page): drawn as HTML over the sheet (sheet.js paintEmbeds)
+      const [x, y] = pts[0]; box = { x, y, w: Math.max(80, Math.min(W, m.w || (k === "image" ? 360 : 480))), h: Math.max(60, m.h || (k === "image" ? 240 : 300)) };
+      return { k, paths: [], note: null, box, hl: 0, texts: null, embed: { kind: k, ref: m.label || "" } };
+    }
+    case "axes": case "graph": case "stems": { const g = chart(m, pts[0], r, N); if (!g) return null; paths = g.paths; box = g.box; texts = g.texts; break; }
     case "text": {   // wrapped to the room right of x (notes grow on a narrow sheet); still too wide, moved left to fit
-      let [x, y] = pts[0] || (rect ? [rect.x, rect.y + rect.h + N] : [0, 0]); const lines = wrapNote(m.label, Math.min(60, Math.max(12, Math.floor((W - 4 - x) / (N * .5)))));
-      const w = Math.max(...lines.map(l => noteW(l, N))); if (x + w > W - 4) x = Math.max(4, W - 4 - w);
-      note = { x, y, lines }; box = { x, y: y - N, w, h: lines.length * N * 1.15 }; break;
+      let [x, y] = pts[0] || (rect ? [rect.x, rect.y + rect.h + N] : [0, 0]);
+      // wrapped to the room right of x (m.w sets a narrower column), never narrower than a third of the sheet
+      const room = m.w ? Math.max(N * 4, m.w) : Math.max(W / 3, W - 4 - x);
+      const L = layNote(m.label, room, N, 12), w = L.w;
+      if (m.align === "center") x -= w / 2; else if (m.align === "right") x -= w;
+      if (x + w > W - 4 && x < W) x = Math.max(4, W - 4 - w);
+      note = { x, y, ...L }; box = { x, y: y - L.top, w, h: L.h }; break;
     }
     default: return null;
   }
-  if (m.label && k !== "text") {
-    const lines = wrapNote(m.label), lw = Math.max(...lines.map(l => noteW(l, N)));
+  if (m.label && !OWN_LABEL.has(k)) {
+    const L = layNote(m.label, 320, N, 4), lw = L.w;
     let x = box.x + box.w + 10, y = box.y + Math.min(box.h, 40) / 2 + 7;
     if (m.anchor && k !== "arrow" && k !== "line") { x = box.x; y = box.y + box.h + N; }   // on printed words: under them, not over the words after
-    if (k === "arrow" || k === "line") { const s = pts[0]; x = s[0] + (pts.at(-1)[0] >= s[0] ? -lw - 8 : 8); y = s[1] + 7; if (x < 4) { x = s[0] - 4; y = s[1] + 26; } }
+    if (k === "arrow" && !m.straight) { const s = pts[0]; x = s[0] + (pts.at(-1)[0] >= s[0] ? -lw - 8 : 8); y = s[1] + 7; if (x < 4) { x = s[0] - 4; y = s[1] + 26; } }
+    else if (k === "line" || k === "arrow") {   // a line's (or a vector's) label beside its middle, above it, not on it (a tree's branch labels sat on the branches)
+      const a = pts[0], b = pts.at(-1), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      let nx = dy / L, ny = -dx / L; if (ny > 0 || (Math.abs(ny) < .2 && nx < 0)) { nx = -nx; ny = -ny; }   // the side that is up (or right)
+      x = mx + nx * 12 - (nx < -.2 ? lw : nx > .2 ? 0 : lw / 2); y = my + ny * 12 + (ny > .2 ? N : 0) - 2;
+    }
     if (x + lw > W - 4) { x = Math.max(4, box.x + box.w - lw); y = box.y + box.h + N + 2; }
-    note = { x, y, lines };
+    note = { x, y: y + (m.ldy || 0), ...L };   // ldy: moved down to keep clear of other notes (sheet.js layLayer)
   }
   if (note) note.n = N;
-  return { k, paths, note, box, hl };
+  // the line styles: dashed, and a light fill inside a ring or a box
+  if (m.dash) paths = paths.map(d => typeof d === "string" ? { d, dash: true } : { ...d, dash: true });
+  if (m.fill && (k === "circle" || k === "box")) paths = [{ d: paths[0].d || paths[0], fill: true }, ...paths];
+  if (m.both && k === "arrow" && pts.length >= 2) { const a = pts[0], b = pts[1]; paths.push(headP(a[0], a[1], Math.atan2(a[1] - b[1], a[0] - b[0]))); }
+  return { k, paths, note, box, hl, texts };
+}
+
+// ---------- circuits and the like: a part drawn between two points, along the line between them ----------
+/** The part's own frame: u along a -> b, v across it. at(s, t) is the point s units along and t across from a. */
+function frame2(a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, u = [dx / L, dy / L], v = [-u[1], u[0]]; return { L, u, v, at: (s, t) => [a[0] + u[0] * s + v[0] * t, a[1] + u[1] * s + v[1] * t] }; }
+const poly = (F, pts) => "M" + pts.map(([s, t]) => P(...F.at(s, t))).join(" L");
+function part(k, pts, r, N, m) {
+  if (k === "wire") return { paths: ["M" + pts.map(p => P(p[0] + r.u(-.4, .4), p[1] + r.u(-.4, .4))).join(" L")], box: bbox(pts) };
+  const [a, b] = pts, F = frame2(a, b), L = F.L, B = Math.min(L - 8, k === "capacitor" ? 12 : k === "vsource" || k === "isource" ? 36 : 48), s0 = (L - B) / 2, s1 = s0 + B;
+  const leads = [poly(F, [[0, 0], [s0, 0]]), poly(F, [[s1, 0], [L, 0]])], paths = [];
+  let lab = 22;
+  if (k === "resistor") { const z = [[s0, 0]]; for (let i = 1; i < 7; i++) z.push([s0 + B * i / 7, i % 2 ? -8 : 8]); z.push([s1, 0]); paths.push(poly(F, z), ...leads); }
+  else if (k === "capacitor") { paths.push(...leads, poly(F, [[s0, -14], [s0, 14]]), poly(F, [[s1, -14], [s1, 14]])); lab = 26; }
+  else if (k === "inductor") { let d = "M" + P(...F.at(s0, 0)); const n = 4, w = B / n; for (let i = 0; i < n; i++) { const c1 = F.at(s0 + w * i, -12), c2 = F.at(s0 + w * (i + 1), -12), e = F.at(s0 + w * (i + 1), 0); d += ` C${P(...c1)} ${P(...c2)} ${P(...e)}`; } paths.push(d, ...leads); }
+  else if (k === "diode") { paths.push(...leads, poly(F, [[s0, -12], [s1, 0], [s0, 12]]) + " Z", poly(F, [[s1, -12], [s1, 12]])); }
+  else if (k === "vsource" || k === "isource") {
+    const c = F.at(L / 2, 0), R = B / 2; paths.push(...leads, `M${P(c[0] + R, c[1])} A${R},${R} 0 1,1 ${P(c[0] - R, c[1])} A${R},${R} 0 1,1 ${P(c[0] + R, c[1])}`);
+    if (k === "vsource") paths.push(poly(F, [[L / 2 - 11, -5], [L / 2 - 11, 5]]), poly(F, [[L / 2 - 16, 0], [L / 2 - 6, 0]]), poly(F, [[L / 2 + 6, -5], [L / 2 + 6, 5]]));   // + near a, − near b
+    else { paths.push(poly(F, [[L / 2 - 10, 0], [L / 2 + 10, 0]]), poly(F, [[L / 2 + 4, -5], [L / 2 + 10, 0], [L / 2 + 4, 5]])); }   // the arrow points a -> b
+    lab = R + 12;
+  }
+  else if (k === "brace") {   // a curly brace along a -> b, its point to the right of a -> b on the page (left to right: down), the label past it
+    const h = 10, q = L / 2; paths.push("M" + P(...F.at(0, 0)) + ` Q${P(...F.at(0, h))} ${P(...F.at(h, h))} L${P(...F.at(q - h, h))} Q${P(...F.at(q, h))} ${P(...F.at(q, 2 * h))} Q${P(...F.at(q, h))} ${P(...F.at(q + h, h))} L${P(...F.at(L - h, h))} Q${P(...F.at(L, h))} ${P(...F.at(L, 0))}`);
+    lab = 2 * h + 8;
+  }
+  // the label beside the middle, on the side away from the line (above a level part, right of an upright one)
+  let texts = null;
+  const side = k === "brace" ? 1 : F.v[1] > .2 || (Math.abs(F.v[1]) <= .2 && F.v[0] < 0) ? -1 : 1, mid = F.at(L / 2, side * lab);
+  if (m.label) { const L2 = layNote(m.label, 240, N * .85, 2), up = Math.abs(F.u[0]) > .7; texts = []; const tx = up ? mid[0] - L2.w / 2 : mid[0] + (mid[0] >= F.at(L / 2, 0)[0] ? 4 : -L2.w - 4), ty = up ? (mid[1] < F.at(L / 2, 0)[1] ? mid[1] - 4 : mid[1] + L2.top) : mid[1] + L2.top / 2; for (const l of L2.lines) texts.push({ x: tx, y: ty, lines: [l], n: N * .85 }); }
+  const ext = [a, b, F.at(L / 2, -20), F.at(L / 2, 20)];
+  for (const t of texts || []) ext.push([t.x, t.y - t.n], [t.x + noteW(t.lines[0], t.n), t.y + t.n * .3]);   // its label too: notes keep clear of it
+  return { paths, box: bbox(ext), texts };
+}
+/** A table: rows of cells (split at |), columns as wide as their widest cell, a line under the first row. */
+function table(m, at, r, N) {
+  // each cell laid out as a note is (raised exponents, stacked fractions): as plain characters a cell's z⁻¹ was a third of the size
+  const [x, y] = at, n = N * .85, rows = m.rows, nc = Math.max(...rows.map(q => q.length)), pad = 12;
+  const cells = rows.map(q => q.map(v => v ? layNote(v, 100000, n, 1) : null));
+  const cw = []; for (let c = 0; c < nc; c++) cw.push(Math.max(30, ...cells.map(q => q[c] ? q[c].w : 0)) + 2 * pad);
+  // a row is as tall as its tallest cell (a stacked fraction is taller than a word)
+  const rhs = cells.map(q => Math.max(n * 1.6, ...q.map(L => L ? L.h + n * .55 : 0))), tops = []; let acc = 0; for (const v of rhs) { tops.push(acc); acc += v; }
+  const WT = cw.reduce((s, v) => s + v, 0), HT = acc, texts = [], paths = [];
+  paths.push(`M${P(x, y + rhs[0])} L${P(x + WT, y + rhs[0] + r.u(-.6, .6))}`);   // under the heading row
+  let cx = x; for (let c = 0; c < nc - 1; c++) { cx += cw[c]; paths.push(`M${P(cx, y + 4)} L${P(cx + r.u(-.6, .6), y + HT - 4)}`); }
+  if (m.box !== false) paths.push(...boxP(x, y, WT, HT, r));
+  // row=2: a light band over that row (the heading row is 0), so a table's row is marked where it really is
+  for (const k of m.rowsHl || []) if (k >= 0 && k < rows.length) paths.unshift({ d: `M${P(x + 3, y + tops[k] + 3)} L${P(x + WT - 3, y + tops[k] + 3)} L${P(x + WT - 3, y + tops[k] + rhs[k] - 3)} L${P(x + 3, y + tops[k] + rhs[k] - 3)} Z`, fill: true });
+  cells.forEach((q, i) => { let tx = x; q.forEach((L, c) => { if (L) texts.push({ x: tx + pad, y: y + tops[i] + (rhs[i] - L.h) / 2 + L.top, lines: L.lines, rich: L.rich, n }); tx += cw[c]; }); });
+  return { paths, box: { x, y, w: WT, h: HT }, texts };
+}
+
+// ---------- charts: axes, a function's graph, a stem plot ----------
+/** A number as a tick label: short, with π for multiples of it. */
+function tickLabel(v, pi) {
+  if (Math.abs(v) < 1e-9) return "0";
+  if (pi) { const q = Math.round(v / Math.PI * 2) / 2; if (Math.abs(q * Math.PI - v) < 1e-6) return (q === 1 ? "" : q === -1 ? "-" : String(q)) + "π"; }
+  return String(Math.round(v * 100) / 100);
+}
+/** About 5 ticks a range: steps of 1, 2 or 5 times a power of ten, or of π/2 when the range is in π. */
+function ticks(a, b, want = 5) {
+  const span = b - a, pi = Math.abs(span / Math.PI - Math.round(span / Math.PI)) < 1e-6 && span >= Math.PI;
+  let st;
+  if (pi) st = Math.PI * (span / Math.PI > 6 ? 2 : span / Math.PI > 3 ? 1 : .5);
+  else { const raw = span / want, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; st = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
+  const out = []; for (let v = Math.ceil(a / st) * st; v <= b + st * 1e-6 && out.length < 14; v += st) out.push(v);
+  return { vs: out, pi };
+}
+/** axes, graph and stems in the box (x, y) w×h, hand-drawn like the rest: the axes cross at 0 where 0 is in range. */
+function chart(m, at, r, N) {
+  const [x, y] = at, k = m.k, n = Math.max(12, N * .62);
+  let xr = m.xr, yr = m.yr, f = null, vals = null;
+  if (k === "graph") { f = compileExpr(m.expr); if (!f) return null; xr ||= [-5, 5]; }
+  if (k === "stems") { vals = m.vals; const n0 = m.from || 0; xr = [n0 - .5, n0 + vals.length - .5]; }
+  xr ||= [0, 10];
+  const w = m.w || (k === "stems" ? Math.min(640, 44 * (xr[1] - xr[0]) + 40) : 320), h = m.h || (k === "stems" ? 140 : 180);
+  // sample the function, and set the y range from what it does when none was given
+  let samp = null;
+  if (f) { samp = []; for (let i = 0; i <= 160; i++) { const X = xr[0] + (xr[1] - xr[0]) * i / 160, Y = f(X); samp.push([X, Number.isFinite(Y) ? Y : NaN]); } }
+  if (!yr) {
+    const ys = (samp ? samp.map(q => q[1]).filter(Number.isFinite) : vals || [0]).concat([0]);
+    let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * .12; yr = [lo - (lo < 0 ? pad : 0), hi + pad];
+    if (samp) { const s = ys.slice().sort((a, b) => a - b), q1 = s[Math.floor(s.length * .03)], q9 = s[Math.ceil(s.length * .97) - 1]; if (hi - lo > 8 * (q9 - q1 + 1e-9)) yr = [Math.min(0, q1) - (q9 - q1) * .15, Math.max(0, q9) + (q9 - q1) * .15]; }   // a pole: keep the rest readable
+  }
+  const X = v => x + (v - xr[0]) / (xr[1] - xr[0]) * w, Y = v => y + h - (v - yr[0]) / (yr[1] - yr[0]) * h;
+  const ax0 = yr[0] <= 0 && yr[1] >= 0 ? Y(0) : y + h, ay0 = xr[0] <= 0 && xr[1] >= 0 && k !== "stems" ? X(0) : x;
+  const paths = [], texts = [];
+  const axis = (x1, y1, x2, y2) => { paths.push(`M${P(x1 + r.u(-.6, .6), y1 + r.u(-.6, .6))} L${P(x2, y2)}`, headP(x2, y2, Math.atan2(y2 - y1, x2 - x1), 9)); };
+  axis(x - 6, ax0, x + w + 14, ax0);
+  if (k !== "stems") axis(ay0, y + h + 6, ay0, y - 12);
+  const lab = (s, tx, ty, size = n) => texts.push({ x: tx, y: ty, lines: [s], n: size, small: true });
+  // the formula's own variable names the axis (it read "t" for any t in the formula, sqrt included)
+  const xv = ((String(m.expr || "").replace(/^[^=]*=/, "").match(/(?<![A-Za-z])(t|n|r|s|f|k|θ|ω|x)(?![A-Za-z(])/) || [])[1]) || "x";
+  lab(k === "stems" ? "n" : m.xname || xv, x + w + 18, ax0 + n * .35);
+  if (k === "stems") {
+    const n0 = m.from || 0;
+    vals.forEach((v, i) => {
+      const cx = X(n0 + i), cy = Y(v), rr = Math.max(3.5, Math.min(6, w / vals.length / 7));
+      if (Math.abs(cy - ax0) > rr) paths.push(`M${P(cx, ax0)} L${P(cx + r.u(-.5, .5), cy + (cy < ax0 ? rr : -rr))}`);
+      paths.push(`M${P(cx - rr, cy)} a${f1(rr)},${f1(rr)} 0 1,0 ${f1(2 * rr)},0 a${f1(rr)},${f1(rr)} 0 1,0 ${f1(-2 * rr)},0`);
+      lab(String(n0 + i), cx - noteW(String(n0 + i), n) / 2, ax0 + n * 1.25 + (v < 0 ? 0 : 0));
+      if (m.values) lab(String(Math.round(v * 100) / 100), cx - noteW(String(Math.round(v * 100) / 100), n) / 2, cy + (v >= 0 ? -rr - 6 : rr + n + 2));
+    });
+  } else {
+    const tx = ticks(xr[0], xr[1]), ty = ticks(yr[0], yr[1], h < 220 ? 3 : 4);   // fewer on the y axis: its numbers sit beside the curve
+    for (const v of tx.vs) { if (Math.abs(v) < 1e-9 && ay0 !== x) continue; const px = X(v); paths.push(`M${P(px, ax0 - 4)} L${P(px, ax0 + 4)}`); const s = tickLabel(v, tx.pi); lab(s, px - noteW(s, n) / 2, ax0 + n * 1.3); }
+    for (const v of ty.vs) { if (Math.abs(v) < 1e-9) continue; const py = Y(v); paths.push(`M${P(ay0 - 4, py)} L${P(ay0 + 4, py)}`); const s = tickLabel(v, ty.pi); lab(s, ay0 - 8 - noteW(s, n), py + n * .35); }
+  }
+  if (samp) {
+    // the curve, broken where it leaves the box or jumps (a pole, a step)
+    let run = [];
+    const flush = () => { if (run.length > 1) paths.push({ d: smooth(run), main: true }); run = []; };
+    for (let i = 0; i < samp.length; i++) {
+      const [sx, sy] = samp[i];
+      if (!Number.isFinite(sy) || sy < yr[0] - (yr[1] - yr[0]) * .02 || sy > yr[1] + (yr[1] - yr[0]) * .02) { flush(); continue; }
+      const p = [X(sx), Y(sy)];
+      if (run.length && Math.abs(p[1] - run.at(-1)[1]) > h * .45) flush();
+      run.push(p);
+    }
+    flush();
+    if (m.expr && !m.nolabel) lab(m.label || (/=/.test(m.expr) ? m.expr : "y = " + m.expr), x + w * .55, y + n * .2, n * 1.15);
+  } else if (m.label) lab(m.label, x, y - 8, n * 1.15);
+  return { paths, texts, box: { x: x - 30, y: y - 16, w: w + 50, h: h + 16 + n * 1.6 } };
 }
 
 /** Write-on timing: the duration of one part in ms (900 per 600 units of path, capped at 1.6 s; a note by its letters). */

@@ -85,7 +85,7 @@ export function askPause(U, l) {
       null,
       !others.length ? "This is the last account not paused. Nothing can start until you resume one, not even runs you ask for." : null]
       : [`The starter can use ${l.name} again. New runs go to whichever account has the most weekly room.`],
-    onOk: async () => { await post("/api/login-pause", { name: l.name, paused: on }); await pollUsage(); },
+    onOk: async () => { await post("/api/login-pause", { name: l.name, paused: on }); await pollUsage(true); },
   });
 }
 
@@ -104,7 +104,7 @@ export function askLimits(U, l) {
     body: [`The starter stops giving ${l.name} new runs once it passes either line. Runs already on it finish. Your own posts still start runs past the lines, up to the real limit.`,
       field("Weekly, %", w, `Empty: the global line, ${g}%.`),
       l.no_five_hour ? null : field("5-hour, %", f, "Empty: no 5-hour stop. Running sessions report it every turn; the usage API is read every 30 s at best, slower when it rate-limits.")],
-    onOk: async () => { await post("/api/login-limit", { name: l.name, weekly: val(w, 100), five_hour: l.no_five_hour ? st.five_hour ?? null : val(f, 100) }); await pollUsage(); },
+    onOk: async () => { await post("/api/login-limit", { name: l.name, weekly: val(w, 100), five_hour: l.no_five_hour ? st.five_hour ?? null : val(f, 100) }); await pollUsage(true); },
   });
 }
 
@@ -115,7 +115,7 @@ export function askStopLine(U) {
     title: "Where new agents stop", ok: "Save",
     body: ["Past this share of its weekly limit, an account gets no new agents unless you ask for them. An account with its own line uses that instead. At 100, agents run right up to the account's real limit, which leaves no reserve for your own messages once every account is out. Subscriptions only.",
       field("Weekly, %", i)],
-    onOk: async () => { const v = val(i, 100, 1); if (v == null) { markBad(i, "Give a number from 1 to 100."); throw Error("Give a number from 1 to 100"); } await post("/api/config", { usage_stop_pct: v }); await pollUsage(); },
+    onOk: async () => { const v = val(i, 100, 1); if (v == null) { markBad(i, "Give a number from 1 to 100."); throw Error("Give a number from 1 to 100"); } await post("/api/config", { usage_stop_pct: v }); await pollUsage(true); },
   });
 }
 
@@ -128,7 +128,7 @@ export function askProviderLine(name, p) {
     body: [cx ? `The starter sends no new runs to ${name} once any of its windows (5-hour, weekly) passes this line. Runs already on it finish.`
       : `The starter sends no new runs to ${name} once this month's cost (UTC) reaches this many dollars. It is real money: raising it lets the hive spend more.`,
       field(cx ? "Stop at, %" : "Limit, $", i, "Empty: back to the value in config.json.")],
-    onOk: async () => { await post("/api/provider-limit", { name, key: cx ? "stop_pct" : "monthly_usd", value: val(i, cx ? 100 : 1000) }); setTimeout(pollUsage, 2500); },
+    onOk: async () => { await post("/api/provider-limit", { name, key: cx ? "stop_pct" : "monthly_usd", value: val(i, cx ? 100 : 1000) }); setTimeout(() => pollUsage(true), 2500); },
   });
 }
 

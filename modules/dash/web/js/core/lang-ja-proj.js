@@ -47,7 +47,20 @@ const E = [
 const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
+  "New track": "新しいトラック",
+  "Add track": "トラックを追加",
+  "Agents on it": "担当エージェント",
+  "Working now": "作業中",
+  "Not running now": "現在は停止中",
+  "No chats yet. Start one with +.": "まだチャットはありません。+ で始めましょう。",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "トラックはこのプロジェクトの作業の一部です。ここではレーンとして表示されます。最初のチャットはその + から始めます。",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `${n} の新しいトラック`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `${n} にトラックを追加：作業の一部のためのレーン。チャットが始まるまでチャットはありません`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `このプロジェクトには ${n} という名前のトラックがすでにあります。別の名前を選んでください`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `担当エージェント ${a} 人、うち ${b} 人が作業中`],
+    [/^(\d+) agents? on it$/, (_, a) => `担当エージェント ${a} 人`],
     [/^Exporting (.+?)(…?)$/, (_, n, d) => `${n} をエクスポート中` + d],
     [/^Bringing in (.+?)(…?)$/, (_, n, d) => `${n} を取り込み中` + d],
     [/^(.+) is downloading\. Bring it in on the other Hive with "Bring in a project", here in its Settings\.$/, (_, f) => `${f} をダウンロードしています。もう一方の Hive の設定で「プロジェクトを取り込む」から取り込んでください。`],

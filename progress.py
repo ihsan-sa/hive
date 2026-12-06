@@ -809,9 +809,11 @@ def cmd_show(a):
 
 # ---------- scoreboard ----------
 
+DELIBERATE_END = ("finished", "woken", "moved", "reaped", "person_killed", "pause_stopped")  # "limit" ends count apart as runs_limited
+
 def runs_in(log, t0, t1):
     starts = {r["session"]: r for r in log if r.get("event") == "start" and t0 <= r.get("at", "") <= t1 and r.get("session")}
-    ends = [r for r in log if r.get("event") == "end" and r.get("session") in starts]
+    ends = [r for r in log if r.get("event") == "end" and r.get("session") in starts and t0 <= r.get("at", "") <= t1]
     # The starter's own kill-and-resume (a parked run woken for a post, or a run moved to a model) ends with -9/143 and
     # starts the same name again within moments: that is not a failure, so an end with a "woken" event on its session,
     # or a start for the same name within 3 min after it, doesn't count.
@@ -819,8 +821,13 @@ def runs_in(log, t0, t1):
     by_name = {}
     for r in log:
         if r.get("event") == "start" and r.get("name"): by_name.setdefault(r["name"], []).append(r.get("at", ""))
+    # Since late Nov the starter writes why a run ended ("by") on its end event; when it is there it decides, because the
+    # woken set above never expires: one wake excused every later kill of that session, so fail_pct read 0.0 every week since 11-06
+    # while 8 runs died on a rejected login and 1 on an unexplained SIGTERM (improve-survey 12-05). A kill the starter
+    # meant (woken, moved, reaped: counted as runs_reaped, person_killed, pause_stopped) is no failure; login_rejected,
+    # signal_N and any cause not listed are.
     def resumed(e):
-        if e.get("session") in woken: return True
+        if e.get("by"): return e["by"] in DELIBERATE_END
         t = e.get("at", "")
         try: te = dt.datetime.fromisoformat(t).timestamp()
         except ValueError: return False
@@ -837,6 +844,7 @@ def runs_in(log, t0, t1):
     for r in log:
         if r.get("event") == "limited" and r.get("name"): lim.setdefault(r["name"], []).append(r.get("at", ""))
     def limited(e):
+        if e.get("by"): return e["by"] == "limit"
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
         except ValueError: return False
         for a in lim.get(e.get("name"), []):

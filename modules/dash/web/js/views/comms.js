@@ -8,7 +8,7 @@
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, replaceKeep } from "../core/dom.js";
-import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget, emit } from "../core/store.js";
+import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget, emit, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
@@ -32,7 +32,7 @@ import { chatView } from "../rich/artifact.js";
 import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
 import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
-import { TOOL as INK } from "../ink/store.js";
+import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
 import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
 import { pickBar, onPick } from "../ui/pick.js";
 import { when } from "../ui/when.js";
@@ -600,6 +600,10 @@ const toAgents = a => ((String(a.draft.text || "").match(/^\s*((?:@[\w.-]+[\s,:]
 const HOLD = 5000;
 function syncDrafts(c, box) {
   const th = c.thread; if (!th || !L.drafts) return;
+  // Under the whiteboard (the Write page) the chat is covered: retyping a growing reply there (markdown, maths, its ink cards) every
+  // 0.2 s stole the frames the pen needed, and writing froze for seconds while an agent answered (the person, 120116155d82). The
+  // Write page draws the reply's ink itself; the chat catches up when it closes (closeFocus sends ink:change, which redraws).
+  if (inkPage()) return;
   const posted = a => a.draft && (S.threads.get(th)?.posts || []).some(p => p.from === a.name && p.t > now() - 10 * MIN && String(p.text || "").includes(a.draft.text.trim().slice(0, 60)));
   // a post of its written after the draft last changed, even worded otherwise than the draft (posted needs the draft's opening words)
   const later = (n, a) => a.draft && a.draft.at && (S.threads.get(th)?.posts || []).some(p => p.from === n && p.t >= a.draft.at * 1000 - 1000);
@@ -680,7 +684,7 @@ function fastDrafts(th) {
     if (L.fastTh !== th) return;
     if (!L.box || !L.box.isConnected) { L.fastTh = null; return; }
     if (L.th !== th) { L.fast = null; L.fastTh = null; return; }   // the person opened another conversation: this one's reply must not be typed out there (person 11131127c75f)
-    try { const ds = await jget("/api/drafts?steps=1&thread=" + encodeURIComponent(th)); if (L.fastTh === th && L.th === th) { L.fast = { th, ds: Array.isArray(ds) ? ds : [] }; syncDrafts({ thread: th }, L.box); } } catch (e) { /* the 1.5 s poll still carries drafts */ }
+    try { const sd = streamDrafts(th), ds = sd !== undefined ? sd : await jget("/api/drafts?steps=1&thread=" + encodeURIComponent(th)); if (L.fastTh === th && L.th === th) { L.fast = { th, ds: Array.isArray(ds) ? ds : [] }; syncDrafts({ thread: th }, L.box); } } catch (e) { /* the 1.5 s poll still carries drafts */ }
     if (L.fastTh !== th) return;   // another thread opened: its own loop runs
     if (waitingReply(th)) L.fastTimer = setTimeout(tick, 100);   // E11d: 0.1 s, not 0.3: only while a chat waits for its first reply (a few seconds), and the read is cached per out file
     else if (draftLive(th)) L.fastTimer = setTimeout(tick, 200);   // E41: 0.2 s while a draft grows (the model's text arrives every 0.2 s or less; a read costs under 1 ms)
@@ -739,7 +743,9 @@ function sync(c, ctx) {
       const moved = [[V.edit, "edit"], [V.retry, "retry"]].some(([id, k]) => id && !L.pend.some(p => p.id === id) && !box.querySelector(`[data-key="${CSS.escape(id)}"] .msg-${k}`));
       if (moved || V.info.size || V.wait || L.pend.some(p => p.edit_of || p.retry_of || L.fold.has(p.id))) { L.rebuild = true; L.keep = !L.stuck && !atEnd(box); }
     }
-    if (L.rebuild) {
+    // under the Write page a full redraw waits until it closes (the person, 120117330a61: the first Pencil stroke redrew all of this, ~0.5 s)
+    if (L.rebuild && inkPage()) { /* drawn on close: ink:change below */ }
+    else if (L.rebuild) {
       const fromEnd = L.keep ? box.scrollHeight - box.scrollTop : isNew && L.saved && L.saved.key === L.key ? L.saved.fromEnd : null, at = L.keep ? readAt(box) : null;
       paint(box, ctx);
       L.rebuild = false; L.keep = false;
@@ -2589,6 +2595,7 @@ export function laFramed(ctx, place, page) {
   return f;
 }
 // Functions, not consts: focus.js reads them while this module, which imports it, is still loading.
+addEventListener("ink:change", e => { if (e.detail && e.detail.pendOnly && L.rebuild && L.ctx && L.ctx.update && !inkPage()) L.ctx.update(); });   // the redraw that waited under the Write page
 export function chatEscape() { if (closeQuick()) return; if (C.menu || C.more) { C.menu = null; C.more = null; L.ctx && L.ctx.update(); } }
 export function chatLeave() { clearTimeout(qTimer); C.menu = null; C.more = null; C.find = false; L.newTh = undefined; seenLeave(); }
 

@@ -216,6 +216,7 @@ if [ "$(id -u)" = 0 ]; then
   P="HIVE_PORT=$PORT "; [ -z "${HIVE_PLAIN:-}" ] || P="${P}HIVE_PLAIN=1 "
   case "${HIVE_SERVER:-}" in 0|1) P="${P}HIVE_SERVER=$HIVE_SERVER ";; esac
   [ "${HIVE_VOICE:-}" != 0 ] || P="${P}HIVE_VOICE=0 "   # su - clears the environment, and the Mac rig skips the voice build with this
+  case "${HIVE_SETUP_CHECKIN:-}" in 0|1) P="${P}HIVE_SETUP_CHECKIN=$HIVE_SETUP_CHECKIN ";; esac
   su - "$U" -c "$P"'PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u) ~/core/install.sh' \
     || die "the install as $U failed; fix the error above and rerun this"
   [ -n "${HIVE_PLAIN:-}" ] || { echo; echo "To print that address again:  sudo -iu $U hive web"; }
@@ -340,6 +341,16 @@ if [ -n "${HIVE_PLAIN:-}" ]; then "$CORE/hive" web --setup >/dev/null; else "$CO
 if [ ! -e "$HOME/.hive-installed" ] && [ ! -e "$HOME/settings.json" ]; then
   (umask 077; printf '{"power":3,"sandbox":"on","share":{"failures":true,"usage":false},"share_defaults":1,"setup_done":false}\n' > "$HOME/settings.json")
 fi
+# The setup check-in (projects/hive-app/SETUP-STARTED.md): the app's first-screen box comes as HIVE_SETUP_CHECKIN=1 or 0, on a fresh install or a Repair
+# before Finish. Unset (a terminal install, which never showed the box) writes nothing, and absent means off.
+case "${HIVE_SETUP_CHECKIN:-}" in 0|1) [ ! -e "$HOME/settings.json" ] || python3 -c 'import json, os, sys
+f, on = sys.argv[1], sys.argv[2] == "1"
+v = json.load(open(f))
+if isinstance(v, dict) and v.get("setup_done") is False:
+    v["setup_checkin"] = on
+    if on and v.get("setup_seen") not in ("installed", "account", "signin", "share", "power", "finish"): v["setup_seen"] = "installed"
+    if not on: v.pop("setup_seen", None)
+    t = f + ".part"; fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.write(fd, (json.dumps(v) + "\n").encode()); os.close(fd); os.replace(t, f)' "$HOME/settings.json" "$HIVE_SETUP_CHECKIN" || true ;; esac
 # Every Hive takes each release as soon as it's out (the person, post 11081812ac64). New installs used to be written "update_pace": "daily" here; that goes, unless
 # someone picked it in Settings, which also saves "update_pace_chosen".
 python3 -c 'import json, sys
@@ -442,6 +453,8 @@ if [ -z "$vskip" ]; then
 fi
 case "$vskip" in ""|-) ;; *) mkdir -p "$HOME/.hive" && echo "$vskip" >"$HOME/.hive/voice-skipped" ;; esac
 touch "$HOME/.hive-installed"  # only now: a failure above can be rerun
+# Tell the makers the install finished, only with the box ticked (report.py checks setup_checkin itself). Never fatal or long.
+[ "${HIVE_SETUP_CHECKIN:-}" != 1 ] || [ ! -e "$HOME/modules/report/report.py" ] || timeout 30 python3 -I "$HOME/modules/report/report.py" send-setup >/dev/null 2>&1 </dev/null || true
 
 # get.sh is around this, and says all of this itself.
 [ -z "${HIVE_PLAIN:-}" ] || exit 0

@@ -114,6 +114,8 @@ export default {
   "Full name": "Nama lengkap",
   "Green": "Hijau",
   "Hide drawings on messages": "Sembunyikan gambar pada pesan",
+  "Write text: handwriting goes in the Reply box": "Tulis teks: tulisan tangan masuk ke kotak balasan",
+  "Write here with the Pencil: it goes in the Reply box": "Tulis di sini dengan Pencil: masuk ke kotak balasan",
   "Show drawings on messages": "Tampilkan gambar pada pesan",
   "Highlighter": "Stabilo",
   "Home": "Beranda",

@@ -151,6 +151,7 @@ export function sideFoot(ctx) {
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
 const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX with every version kept, and the library's PDFs", () => can("files")],
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
+  ["files", "Files", "folder", "Every file the Hive keeps, to read or download: projects, notes, attachments and the system", () => can("files")],
   ["made", "Outputs", "file", "Files and links agents made for you"]];
 const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings
 const PAGES = [["now", "Agents"], ["now/usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];

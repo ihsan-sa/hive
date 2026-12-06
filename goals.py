@@ -89,6 +89,7 @@ def section(txt, m, heading, t=None):
         if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
                 and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
+        if c and r["state"] == " " and gate_lint(c.group(1)): r["gate_bad"] = gate_lint(c.group(1))
         if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
             if not when_ok(c.group(1)): r["watch"] = "when"; r["waiting"] = True
     due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
@@ -98,7 +99,7 @@ def section(txt, m, heading, t=None):
     p = max(live, key=lambda m: m.group(1), default=None); parked = {"until": p.group(1), "why": p.group(2).strip()} if p else None
     fin = FINISHED.search(body); finished = {"why": fin.group(1).strip(), "posts": POST_ID.findall(fin.group(1))} if fin else None
     return {"thread": th.group(1).lower() if th else None, "rungs": rungs, "next": nxt, "parked": parked, "finished": finished, "done": sum(r["state"] == "x" for r in rungs),
-            "due_more": [r["text"] for r in due[1:]], "blocked": [r["text"] for r in rungs if r["state"] == "!"][:5], "left": sum(r["state"] == " " for r in rungs), "no_check": sum(r["state"] == " " and not r["checked"] for r in rungs)}
+            "due_more": [r["text"] for r in due[1:]], "blocked": [r["text"] for r in rungs if r["state"] == "!"][:5], "left": sum(r["state"] == " " for r in rungs), "bad_gates": [(r["text"], r["gate_bad"]) for r in rungs if r.get("gate_bad")], "no_check": sum(r["state"] == " " and not r["checked"] for r in rungs)}
 
 _WATCH_BOARD = {}
 _WHEN = {}   # CHECK -> (time.time() when run, passed)
@@ -140,6 +141,20 @@ def when_ok(cmd):
                 except Exception: pass
         _WHEN[cmd] = (time.time(), ok); _when_write()
     return _WHEN[cmd][1]
+# a `pgrep -f PAT` (or `pkill -f`, `ps ... | grep PAT`) gate whose PAT matches its own text matches the `bash -c` line that runs it, so the process
+# always looks alive: L195's `! pgrep -f "python3 sc_resume.py"` on meta-load could never open (a0a5b's not-due-wakes replay, 12-05). `[p]ython3` does not match itself.
+_PG = re.compile(r"\b(?:pgrep|pkill)\s+(?:-\w*\s+)*?-\w*f\w*\s+(?:-\w+\s+)*(\"[^\"]+\"|'[^']+'|\S+)|\bps\b[^|]*\|\s*grep\s+(?:-\w+\s+)*(\"[^\"]+\"|'[^']+'|\S+)")
+def gate_lint(cmd):
+    """Why a gate CHECK can never give the answer its author meant, or "" if no known shape: today, a process match that matches its own command line."""
+    for m in _PG.finditer(cmd or ""):
+        pat = (m.group(1) or m.group(2)).strip("\"'")
+        try: hit = re.search(pat, cmd)
+        except re.error: hit = pat in cmd
+        if hit:
+            alt = re.sub(r"^(\w)", r"[\1]", pat)
+            return (f"`{m.group(0).strip()}` matches the bash -c line that runs the check, so the process always looks alive and the gate never changes; "
+                    f"write the pattern so it can't match itself (`{alt}`)")
+    return ""
 def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
 def watch_fresh(watched, rung_text, board=None):
     """An `on-post:THREAD` rung is due when the person has posted in THREAD after the last keeper brief that handed this rung
@@ -187,6 +202,15 @@ def jsonl(path):
 
 def asks_module():
     spec = importlib.util.spec_from_file_location("asks", CORE / "asks.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+def rung_claimed(row, text, alive=None):
+    """The agent that took the row's rung in a recent post or continue intent (continuation.claimed), or None; any error is no hold.
+    afa1c's keeper round for a7d0d on "App layer release" (12-02 02:04) came 2.5 h after a884d's "I'm fixing ... Rung: "App layer release"" heads-up."""
+    try:
+        import continuation as C
+        to = str(text).split()[0].lstrip("@") if text else ""
+        return C.claimed({"name": "" if to == "new" else to, "thread": row["thread"], "line": row["rung"]}, alive)
+    except Exception: return None
 
 def recent_round(thread, secs=300, board=None):
     """The id of a `Keeper round on` brief posted in `thread` within `secs`, else None. Read from the board's tail just before a
@@ -480,12 +504,16 @@ def with_ladder(row, g, t=None):
                    **({"section": lad["section"]} if lad.get("section") else {}))
         return row
     if lad:
-        row.update(rung=lad["next"]["text"] if lad["next"] else None, due_more=lad.get("due_more", []), blocked=lad.get("blocked", []), rungs_left=lad["left"], rungs_done=lad["done"], rungs_no_check=lad["no_check"], parked=lad["parked"], **({"section": lad["section"]} if lad.get("section") else {}))
+        row.update(rung=lad["next"]["text"] if lad["next"] else None, due_more=lad.get("due_more", []), blocked=lad.get("blocked", []), rungs_left=lad["left"], rungs_done=lad["done"], rungs_no_check=lad["no_check"], bad_gates=lad.get("bad_gates", []), parked=lad["parked"], **({"section": lad["section"]} if lad.get("section") else {}))
         if lad["parked"]: row["idle"] = False
         # every open rung carries a future after: gate and none is open now: a round could only write more rungs, so hold the keeper until the earliest gate (ae5ec, 2026-11-15: 18 idle rounds a day on improve-survey)
         open_ = [r for r in lad["rungs"] if r["state"] == " " and not r.get("waiting")]   # a watch with no new person post waits like a date, but with no date to name
         if not lad["next"] and not open_ and any(r.get("waiting") for r in lad["rungs"]) and not lad["parked"]: row["idle"] = False; row["watching"] = sorted({r["watch"] for r in lad["rungs"] if r.get("waiting")})
-        if not lad["next"] and open_ and all(r["after"] and r["checked"] for r in open_):
+        # an open rung with no check: is never taken (ladder() skips it), so it must not stop the hold either: one such rung beside dated ones gave meta-load the plain "write rungs" brief
+        # at 00:03, 00:22 and 01:00 on 12-02 (abb6d; a0a5b's not-due-wakes replay, 12-05). The once-a-day ask round names it so a check gets written.
+        dated = [r for r in open_ if r["checked"]]
+        if not lad["next"] and dated and all(r["after"] for r in dated):
+            open_ = dated
             row["gated_until"] = min(r["after"] for r in open_)  # UTC "YYYY-MM-DD[THH:MM]"; the floor starts nobody before it (ae5ec 11-16: a Waiting: cap of 2 h let a keeper in every 2 h on a ladder gated 11 h)
             # a date is when a reading can be taken, not a reason for the goal to stand still until then: once a day such a ladder gets one round that is asked what else
             # would move its measure (ae49e, 2026-11-18: 17 of 28 ladders with an open rung had only dated ones, and nothing in the hive asked any of them for more)
@@ -676,9 +704,14 @@ def brief(row):
                 "write the next 3 to 5 rungs from that, each with a `check:`, and do the first one. If you weigh real candidates and none would move it, write one line under the rungs, in place of any older one, "
                 "`Weighed YYYY-MM-DD: what you considered and why each would not move the Measure`, so tomorrow's round starts from there. \"The rungs are dated\" is not a finding.")
         # a `[!]` whose block lifted is a rung nobody is shown: 2 of the focus lanes' 24 `[!]` rungs were stale on 11-24 (fund-rsi sealed rows, its nightly back on; ui-redesign `hive me` count, blocked only by a past date) (ad388, meta-moving)
+        if row.get("rungs_no_check"):
+            rung += (f"\n\n**{row['rungs_no_check']} open rung{'s have' if row['rungs_no_check'] != 1 else ' has'} no `check:`**, so no round takes {'them' if row['rungs_no_check'] != 1 else 'it'}: "
+                     "give each a check that can run, or strike it.")
         if row.get("blocked"):
             rung += (f"\n\n**Blocked rungs on this ladder ({len(row['blocked'])}):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:100] + '"' for x in row["blocked"][:3]) +
                      ". Check whether each block still holds (a date passed, a job back on, a fix landed); reopen any that no longer does as `- [ ]` and take it before writing new rungs.")
+    for txt_, why_ in (row.get("bad_gates") or [])[:2]:
+        rung += f"\n\n**A `when:` gate on this ladder never changes its answer:** \"{re.sub(r'\\s+', ' ', txt_.replace('`', ''))[:90]}\": {why_}. Rewrite the gate in this run."
     more = row.get("due_more") or []   # hive-meta Moving ladder, ad388 11-17: rounds took one rung and ended `Waiting:` while more were due (rsi-loop a0efb 10:04, 4 due since 08:00Z; rsi-lab a12a7 13:04, 2 due since 12:00Z): Goal 1 ran 7.1% of the day
     if more and row.get("rung"):
         rung += (f"\n\n**Also due now on this ladder ({len(more)} more):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:110] + '"' for x in more[:3]) +
@@ -706,7 +739,7 @@ Rules for the round:
 - Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
-- A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed.
+- A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed. A gate tests that the thing the rung reads exists (the first nightly's output after the patch, the result file itself, the day the tool takes the reading), not that what comes before it has happened: a gate that passes on the patch landing, on any new file in the folder, or on a date before the tool accepts it wakes a round with nothing to read. Run the gate once yourself and say what it printed.
 - You landed a fix but its check needs time to show (a later count, a second daily reading): add the fix as its own `- [x]` rung with your post id, and turn the open rung into the reading with an `after:` tag. Left open with "waiting", it wakes a round every hour that can only re-read the same number.
 - When what is left waits on the person or a date, ask whether the goal or its Measure is still right; then either write a step that moves the Measure, with a `check:`, or end with the wait.
 - Park only when the measure is at target, or every way left to move it needs the person (name which): add a line `Parked until YYYY-MM-DD: why` to the section (at most 3 days out, later dates are ignored) and say so. The keeper skips it until then. Waiting on a date or a later reading is no reason to park: write a rung that moves the measure today, or if the measure has stopped saying anything, rewrite it and keep the old one and the reason beside it.
@@ -799,6 +832,7 @@ def edit_rung(txt, words, op, arg="", date=None):
         if not arg: raise ValueError("--add-after needs the new rung's text")
         new = arg if RUNG_LINE.match(arg) else "- [ ] " + arg
         if "check:" not in new: raise ValueError("a new rung needs a `check:`")
+        if (w := WHEN.search(new)) and (why := gate_lint(w.group(1))): raise ValueError("its when: gate " + why)
         j = i + 1
         while j < len(lines) and lines[j].startswith("  ") and lines[j].strip(): j += 1   # keep a rung's indented notes with it
         lines.insert(j, new); return "\n".join(lines), new
@@ -1070,6 +1104,8 @@ def main():
             sys.exit(f"{th}: {why}. No round posted; --force posts one anyway (only once the person has said to go on).")
         if not a.force and (dup := recent_round(th)):
             sys.exit(f"{th}: a round was posted there under 5 min ago ({dup}), so a second would start a second agent on the same brief. No round posted; --force posts one anyway.")
+        if not a.force and r.get("rung") and (who := rung_claimed(r, b)):
+            sys.exit(f"{th}: `{who}` took this rung within the last few hours and hasn't posted Done: or Blocked: on it, so a round would wake a second agent on it. No round posted; --force posts one anyway.")
         model, _ = no_rung_model(r, b, a.model)
         cmd = ["hive", "post", "--thread", th] + post_model_args(b, model)
         sys.exit(subprocess.run(cmd, input=b, text=True).returncode)

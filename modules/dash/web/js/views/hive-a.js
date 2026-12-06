@@ -130,22 +130,27 @@ function stopWord(name) {
 }
 
 // Agents grouped by the work, not by the chat they were started in (the person, 113015135e2a): each under the project, then the track, it has put
-// itself on (focus track F ID --join), else the track or project of its conversation. One on several tracks shows under the first, "also on" the rest.
-function placeOf(a) {
+// itself on (focus track F ID --join), else the track or project of its conversation. One on several tracks shows under each of them (R-1205-f),
+// counted once in each project; "also on" names its tracks in other projects.
+function placesOf(a) {
   const fs = (S.foci && S.foci.agent_tracks && S.foci.agent_tracks[a.name]) || [];
-  const named = fs.map(k => { const [f, id] = k.split("/"), t = ((focusById(f) || {}).tracks || []).find(x => x.id === id); return t ? { key: k, focus: f, name: t.name || id } : null; }).filter(Boolean);
-  if (!named.length && a.thread) { const t = trackOf(a.thread); if (t) named.push(t); }
-  const f = named.length ? named[0].focus : a.thread ? focusOf(a.thread) : null;
-  return { focus: f && focusById(f) ? f : null, track: named[0] || null, also: named.slice(1).map(x => x.name) };
+  const named = fs.map(k => { const [f, id] = k.split("/"), t = ((focusById(f) || {}).tracks || []).find(x => x.id === id); return t && focusById(f) ? { key: k, focus: f, name: t.name || id } : null; }).filter(Boolean);
+  if (!named.length && a.thread) { const t = trackOf(a.thread); if (t && focusById(t.focus)) named.push(t); }
+  if (!named.length) { const f = a.thread ? focusOf(a.thread) : null; return [{ focus: f && focusById(f) ? f : null, track: null, also: [] }]; }
+  return named.map(t => ({ focus: t.focus, track: t, also: named.filter(x => x.focus !== t.focus).map(x => x.name) }));
 }
 function groups(L) {
   const P = new Map();
   for (const a of L.rows) {
-    const pl = placeOf(a), pk = pl.focus || "", tk = pl.track ? pl.track.key : "";
-    if (!P.has(pk)) P.set(pk, { focus: pl.focus, tracks: new Map(), asks: 0, n: 0 });
-    const g = P.get(pk); g.n++; g.asks += L.waits.has(a.thread);
-    if (!g.tracks.has(tk)) g.tracks.set(tk, { track: pl.track, rows: [], asks: 0 });
-    const tr = g.tracks.get(tk); tr.rows.push({ a, also: pl.also }); tr.asks += L.waits.has(a.thread);
+    const counted = new Set(), w = L.waits.has(a.thread);
+    for (const pl of placesOf(a)) {
+      const pk = pl.focus || "", tk = pl.track ? pl.track.key : "";
+      if (!P.has(pk)) P.set(pk, { focus: pl.focus, tracks: new Map(), asks: 0, n: 0 });
+      const g = P.get(pk);
+      if (!counted.has(pk)) { counted.add(pk); g.n++; g.asks += w; }
+      if (!g.tracks.has(tk)) g.tracks.set(tk, { track: pl.track, rows: [], asks: 0 });
+      const tr = g.tracks.get(tk); tr.rows.push({ a, also: pl.also }); tr.asks += w;
+    }
   }
   // projects with an agent waiting on the person first, then the busiest; agents on no project last. Inside one, the same for its tracks
   // (a big quiet track sat above the one waiting on the person: drive_hive_a); the rows in a track keep runList's order, waiting first.

@@ -4,7 +4,7 @@
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
 import { h, copyText, tr, morph } from "../core/dom.js";
-import { S, can, jget, SYS, OUTSIDE, post as apiPost } from "../core/store.js";
+import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
@@ -29,24 +29,29 @@ import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
 // Has this post reached the agent it names? Read: handed to it mid-run (the inbox hook's record, /api/delivered),
 // or a session of it began after the post, whose prompt carries it. The hook writes "@<unix seconds>" after each batch it hands over,
 // so the ids before such a token reached the agent at that time (DELIV.at).
-const DELIV = { sets: {}, at: {}, sig: "" };
+const DELIV = { sets: {}, at: {}, sig: "", told: "" };
 function deliveredAt(x) {
   const at = new Map(); let open = [];
   for (const w of x) { const t = /^@(\d+(?:\.\d+)?)$/.exec(w); if (t) { for (const id of open) at.set(id, +t[1] * 1e3); open = []; } else open.push(w); }
   return at;
 }
 
-/** Fetch /api/delivered. Resolves true when the marks changed: call it from a view's poll, every 3 s, and update if true. */
+/** Fetch /api/delivered (while the event stream is up it brings them, 5c, and this only looks). Resolves true when the marks
+ *  changed since the last call: call it from a view's poll, every 3 s, and update if true. */
 export async function pollDelivered() {
   const signedMoved = await pollSigned();
-  try {
-    const v = await jget("/api/delivered"), sig = JSON.stringify(v);
-    if (sig === DELIV.sig) return signedMoved;
-    DELIV.sig = sig; DELIV.sets = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, new Set(x)]));
-    DELIV.at = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deliveredAt(x)]));
-    return true;
-  } catch (e) { return signedMoved; }
+  if (!streamUp()) try { applyDelivered(await jget("/api/delivered")); } catch (e) {}
+  if (DELIV.sig === DELIV.told) return signedMoved;
+  DELIV.told = DELIV.sig; return true;
 }
+function applyDelivered(v) {
+  if (!v || typeof v !== "object") return;
+  const sig = JSON.stringify(v);
+  if (sig === DELIV.sig) return;
+  DELIV.sig = sig; DELIV.sets = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, new Set(x)]));
+  DELIV.at = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deliveredAt(x)]));
+}
+onStream("delivered", applyDelivered);
 // ---- signed marks ----
 // /api/signed (signed_marks.py): {post id: "pinned" | "revoked" | "bad"}, from the same check in core/signed.py that reading the board uses. The chat draws ✓
 // only for "pinned", a key root pinned; an unpinned key proves nothing, so it draws nothing (projects/dash-rethink/goals.md rung 12).

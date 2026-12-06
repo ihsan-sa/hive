@@ -460,6 +460,84 @@ def limits(c):
     k = (c or {}).get("continue_pilot") or {}
     return k.get("hops_per_chain_day", 48), k.get("per_day")
 
+CLAIM_S = 3 * 3600          # a taking post or an intent this recent holds the step for its agent
+CLAIM_ALIVE_S = 12 * 3600   # ... and this long while that agent is still running
+TAKING = re.compile(r"\b(?:start(?:ing|ed)|taking|took|i'?m on|i am on|working on|picking up|releasing|on it)\b", re.I)
+RUNG_ID = re.compile(r"^\W*([A-Z][A-Za-z]{0,3}(?:-\d+(?:-[a-z]+)?|\d+[a-z]?(?:\.\d+)?))(?=[\s:.,)]|$)")   # G6, C12m, 8.4-style, R-1205-f
+STOP_NOT_WAIT = re.compile(r"^(done|blocked|needs the person|told to stop):", re.I)
+def step_head(line):
+    """(head, is_id) of a Next line: its leading rung id ("G6", "R30", "C12m") or its words up to the first bracket, colon, semicolon or full stop
+    ("Many Hives, step 8", "App layer, step 1"), or None when that is too short or too long to name one step."""
+    s = re.sub(r"^\W*next:\s*", "", str(line), flags=re.I).replace("`", "").replace("**", "").strip()
+    if (m := RUNG_ID.match(s)): return m.group(1), True
+    head = re.split(r"\s*[(:;]|\.(?!\d)", s, maxsplit=1)[0].strip()
+    return (head, False) if 8 <= len(head) <= 60 and len(head.split()) >= 2 else None   # one word ("Reading", "Bluetooth") names no one step
+
+def head_re(head, is_id):
+    """The head, or a sub-step of it ("step 8" -> "step 8.4", "G6" -> "G6e"), as a whole word: not "step 80", not "G60"."""
+    return re.compile(r"(?<![\w.])" + re.escape(head) + r"(?:\.\d+|[a-z])?(?![\w])", 0 if is_id else re.I)
+
+def recent_posts(since):
+    """The board tail's posts from `since` (seconds) on, oldest first."""
+    try:
+        with BOARD.open("rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL)); data = fh.read()
+    except OSError: return []
+    out = []
+    for ln in data.decode(errors="replace").splitlines():
+        try: p = json.loads(ln)
+        except ValueError: continue
+        if isinstance(p, dict) and (epoch(p.get("at")) or 0) >= since: out.append(p)
+    return out
+
+def claims_in(text, rx, n):
+    """Whether a post takes the step: the head (or a sub-step) opening it, in a sentence with a taking word or opening `Rung:`, or in its Next:/Waiting: line;
+    not where the sentence hands the step to n ("is a884d's", "for a884d")."""
+    lines = [clean(l) for l in str(text).splitlines() if l.strip()]
+    if not lines: return False
+    sents = [s for s in re.split(r"(?<=[.!?])\s+|\n", str(text)) if s.strip()]
+    def ok(s): return rx.search(s.replace("`", "").replace("**", "")) and not re.search(r"\b" + re.escape(n) + r"\b", s)
+    if ok(sents[0]) and rx.match(re.sub(r"^\W+", "", sents[0].replace("`", "").replace("**", ""))): return True   # a post that opens on the step ("G6e go18: FAIL")
+    if any((TAKING.search(s) or re.match(r"\W*rung:", s, re.I)) and ok(s) for s in sents): return True
+    return "line" if any(re.match(r"(next|waiting):", l, re.I) and ok(l) for l in lines) else False
+
+def claimed(intent, alive=None, t=None, posts=None, ev=None):
+    """The agent that already took the step this intent would wake n for, or None (meta-moving 12-05, 4 of 5 owner-on wakes 11-29..12-05).
+    The per-thread checks miss it when the taker is in another thread (a884d's "Starting App layer, step 1 now" 2 min before a7d0d's hop), or names a
+    sub-step (a4698 on "Many Hives, step 8.4" when a884d hopped on step 8; adfbe on G6e when ab034 hopped on G6). A claim is another agent's continue
+    intent or board post on the head within CLAIM_S (CLAIM_ALIVE_S while it runs), until its own later post on the head ends Done: or Blocked:. A post that
+    names the head only in its Next line holds nothing when the starter dropped that Next as left in another thread (a884d's step 9 for a7d0d 12-01).
+    A bare rung id like G6 counts only in the intent's own thread, since another ladder may use the same id."""
+    n, thread = str(intent.get("name", "")).lower(), intent.get("thread")
+    got = step_head(intent.get("line", ""))
+    if not got: return None
+    head, is_id = got; rx = head_re(head, is_id)
+    t = now().timestamp() if t is None else t
+    since = t - CLAIM_ALIVE_S
+    posts = recent_posts(since) if posts is None else posts
+    ev = events() if ev is None else ev
+    found = {}   # agent -> newest claim time
+    for e in ev:
+        who, at = str(e.get("name") or "").lower(), epoch(e.get("at")) or 0
+        if e.get("event") != "intent" or who == n or not AGENT.match(who) or not since <= at <= t: continue
+        if is_id and e.get("thread") != thread: continue
+        if (h := step_head(e.get("line", ""))) and rx.fullmatch(h[0]): found[who] = max(found.get(who, 0), at)
+    unwoken = {e.get("post") for e in ev if e.get("event") == "drop" and e.get("reason") in ("other_thread", "off", "stop_line")}
+    ended = {}
+    for p in posts:
+        who, at = str(p.get("from") or "").lower(), epoch(p.get("at")) or 0
+        if who == n or not AGENT.match(who) or not since <= at <= t or p.get("id") == intent.get("post"): continue
+        if is_id and (p.get("thread") or p.get("id")) != thread: continue
+        if not (how := claims_in(p.get("text") or "", rx, n)): continue
+        if how == "line" and p.get("id") in unwoken: continue   # a Next its writer's run left in another thread: the starter hands it on, so it holds nothing
+        lines = [clean(l) for l in str(p.get("text", "")).splitlines() if l.strip()]
+        if lines and STOP_NOT_WAIT.match(lines[-1]): ended[who] = max(ended.get(who, 0), at)
+        else: found[who] = max(found.get(who, 0), at)
+    for who, at in sorted(found.items(), key=lambda x: -x[1]):
+        if ended.get(who, 0) > at: continue
+        if at >= t - CLAIM_S or who in (alive or {}): return who
+    return None
+
 def check(intent, st, c, alive):
     """Why this continuation must not go ahead, or None. Asked before the intent is written and again right before launch."""
     n, thread = intent["name"], intent["thread"]
@@ -474,6 +552,7 @@ def check(intent, st, c, alive):
         if p.get("id") != intent["post"] and at > intent.get("since", 0) and AGENT.match(str(p.get("from", ""))) and \
                 not (str(p.get("from", "")).lower() == n and at <= (epoch(intent.get("at", "")) or 0)): return "superseded"
     if PERSON_LINE.search(re.sub(r"`[^`]*`", "", intent["line"]).split("check:")[0]): return "person_line"
+    if (who := claimed(intent, alive)): return f"claimed:{who}"
     ev = [e for e in events() if e.get("event") == "launch" and e.get("post") != intent["post"]]
     mine = [e for e in ev if e.get("chain") == intent["chain"]]
     if any(overlap(intent["line"], str(e.get("line", ""))) > OVERLAP for e in mine[-3:]): return "overlap"
@@ -551,6 +630,7 @@ JOB_CAP = 4 * 3600   # a marker that never comes holds the step this long after 
 # (JOB_CAP after the post at most), as a step on a job marker does: hive-meta moving.md 16, aed97 hive-demo 12-03 18:14 was woken
 # while its re-stage still sat behind the memory gate and could only say so (graded nothing). None (tests, no starter): no hold.
 HEAVY = None
+HEAVY_CAP = 12 * 3600   # a job still queued or running in `heavy` holds the hop this long after the post: it ends under its own timeout, and `heavy --notify` wakes the agent then. JOB_CAP (4 h) let a12a5's 7.8 h V19 retrain (12-04) wake it at 4 h with nothing to read
 def job_marker(line):
     """The `finished` file a Next waits on, as a path that does not exist yet, or None. Read from the step's words only: "when `lead-list-deans2` finishes",
     "read `lead-list-deans3/` once `finished` exists", "when `x/finished` exists". The job dir is looked up as written, under ~ and under projects/ (one level of
@@ -569,7 +649,10 @@ def job_marker(line):
                 return None if f.exists() or not said else str(f)
     return None
 
-JOB_ETA = re.compile(r"\b(?:about|around|near|by|ends? (?:at|near|about|by))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+JOB_ETA = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+# The same estimate in the person's clock, as agents now write it to the person: "likely before 1 am Toronto time", "around 6:30 pm Toronto"
+# (a12a5 12-04 02:57Z, hive-meta moving.md 11: the only job-class early hop of 11-29..12-05 had its end that way).
+JOB_ETA_TO = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s+Toronto\b", re.I)
 JOB_ETA_MAX = 12 * 3600   # an estimate further off than this is not read as the next one (it may be a time already past today)
 def job_eta(line, t=None):
     """The time a job named by no path should end, when the step gives it: "palace_via.py report once the four vias finish, about 01:00Z". job_marker
@@ -577,11 +660,21 @@ def job_eta(line, t=None):
     tomorrow, JOB_ETA_MAX at most). a12a5 on 11-26 19:35Z woke on that line and could only say nothing had finished (hive-meta early-wake table 2026-11-29)."""
     t = t or now().timestamp()
     step = re.split(r"check:", line, maxsplit=1, flags=re.I)[0]
-    if not (g := JOB_GATE.search(step)) or JOB_TICK.search(step[:g.end()]) or not (m := JOB_ETA.search(step)): return None
-    h, mi = int(m.group(1)), int(m.group(2))
+    if not (g := JOB_GATE.search(step)) or JOB_TICK.search(step[:g.end()]): return None
+    if (m := JOB_ETA.search(step)): h, mi, tz = int(m.group(1)), int(m.group(2)), dt.timezone.utc
+    elif (m := JOB_ETA_TO.search(step)):
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if not 1 <= h <= 12: return None
+        h = h % 12 + (12 if m.group(3).lower() == "p" else 0)
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("America/Toronto")
+        except Exception: return None
+    else: return None
     if h > 23 or mi > 59: return None
-    when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
-    if when <= t: when += 86400
+    day = dt.datetime.fromtimestamp(t, tz)
+    when = day.replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
+    if when <= t: when = (day + dt.timedelta(days=1)).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
     return when if when - t <= JOB_ETA_MAX else None
 
 CI_RUN = re.compile(r"(?:actions/runs/|\brun (?:view |watch )?(?:id )?#?)(\d{10,12})\b", re.I)
@@ -742,7 +835,7 @@ def enqueue(st, c, alive, stays_on):
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
         if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
         if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
-        if HEAVY and now().timestamp() < (k.get("since") or 0) + JOB_CAP and HEAVY(k["name"]): continue
+        if HEAVY and now().timestamp() < (k.get("since") or 0) + HEAVY_CAP and HEAVY(k["name"]): continue
         if k.get("judge") and not judge_acts():
             claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
         if (why := check(k, st, c, alive)):
@@ -843,7 +936,7 @@ def ask_judge(r, c, st, alive, held=False, skip=False):
     Not for a warden or free agent (skip), a thread its tier holds (held), a system thread, or a step on_run_end dropped because a stop or another agent has it."""
     name, thread = str(r.get("name") or "").lower(), r.get("thread")
     if skip or held or not name or not thread or thread in SYSTEM_THREADS or not judge_trial(): return None
-    if set(_why) & JUDGE_SKIP or set_off(thread): return None
+    if set(_why) & JUDGE_SKIP or any(w.startswith("claimed:") for w in _why) or set_off(thread): return None
     pending = {n: sorted({q.get("thread") or q.get("id") for q in ps if not q.get("continue")}) for n, ps in (st.get("pending") or {}).items()}
     snap = {"run": {k: r.get(k) for k in ("name", "session", "at", "post", "thread", "from", "model")}, "alive": {n: x.get("thread") for n, x in (alive or {}).items()},
             "pending": {n: ts for n, ts in pending.items() if ts}, "reasons": list(_why)}

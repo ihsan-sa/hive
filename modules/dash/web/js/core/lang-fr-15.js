@@ -39,6 +39,8 @@ const SELF = {
   "Eraser": "Gomme",
   "Erasing, not sent yet": "Effacement, pas encore envoyé",
   "Hide drawings on messages": "Masquer les dessins sur les messages",
+  "Write text: handwriting goes in the Reply box": "Écrire du texte : l’écriture manuscrite va dans la zone de réponse",
+  "Write here with the Pencil: it goes in the Reply box": "Écrivez ici avec le Pencil : cela va dans la zone de réponse",
   "Show drawings on messages": "Afficher les dessins sur les messages",
   "Highlighter": "Surligneur",
   "Ink discarded": "Encre effacée",

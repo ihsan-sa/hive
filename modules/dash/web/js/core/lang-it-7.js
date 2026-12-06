@@ -373,6 +373,11 @@ export default {
   "If it shows a code, paste it here.": "Se mostra un codice, incollalo qui.",
   "Paste the code here": "Incolla qui il codice",
   "Or in a terminal, as this account:": "Oppure in un terminale, con questo account:",
+  "Doesn't work here? On your Mac, open the Terminal app and type:": "Non funziona qui? Sul tuo Mac, apri l’app Terminale e digita:",
+  "Or on your Mac, open the Terminal app and type:": "Oppure sul tuo Mac, apri l’app Terminale e digita:",
+  "Doesn't work here? On your PC, open PowerShell and type:": "Non funziona qui? Sul tuo PC, apri PowerShell e digita:",
+  "Or on your PC, open PowerShell and type:": "Oppure sul tuo PC, apri PowerShell e digita:",
+  "Then, in that window:": "Poi, in quella finestra:",
   "claude auth login": "claude auth login",
 
   // ui/rootword.js

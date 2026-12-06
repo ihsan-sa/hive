@@ -24,7 +24,7 @@ CACHE = os.path.join(os.path.expanduser("~/.cache/hive-kb") if "KB_HOME" not in 
 DB, LOCK, QLOG, DREAMT = CACHE + "/index.db", CACHE + "/lock", CACHE + "/queries.jsonl", CACHE + "/dream_at"
 NOTES, ALIASES, MISSES = H + "/kb", H + "/kb/aliases.txt", H + "/kb/history/failed-lookups.md"
 # (source name, root, weight). Own notes outrank imported reports when text scores tie.
-ROOTS = [("kb", "kb", 1.25), ("draft", "kb/_drafts", 0.5), ("core", "core", 1.1), ("projects", "projects", 1.1), ("modules", "modules/_notes", 1.0), ("moddocs", "modules", 1.0),
+ROOTS = [("kb", "kb", 1.25), ("core", "core", 1.1), ("projects", "projects", 1.1), ("modules", "modules/_notes", 1.0), ("moddocs", "modules", 1.0),
          ("docs", "archive/knowledge/docs", 1.0), ("boards", "archive/knowledge/boards", 1.0),
          ("journals", "archive/knowledge/journals", 1.0), ("journals", "archive/knowledge/journals-lines", 1.0),
          ("dispatch", "archive/knowledge/dispatch", 1.0), ("h0", "archive/knowledge/h0", 1.0), ("h1", "archive/knowledge/h1", 1.0),
@@ -36,10 +36,12 @@ ROOTS = [("kb", "kb", 1.25), ("draft", "kb/_drafts", 0.5), ("core", "core", 1.1)
          ("h4", ".cache/hive-mirror-kb/h4", 0.9)]  # H4's board and notes, unpacked from the mirror by hive-mirror/unpack.py: untrusted
 ABSENT = "Answering that something didn't happen? This shows only the top hits, so first `rg -il WORD ~/archive/knowledge` and read the hits under slack/ and journals/. Read on past your latest dated hit too: what came next is often written under people's names, not your word. Then say what you searched and that it wasn't found, never \"no record\": see kb/history/looking-up.md for what is left out."
 TEXT = re.compile(r"\.(md|txt|rst|jsonl?)$")
-SKIP_DIR = {".git", "node_modules", "__pycache__", "dist", "boards-site-pdfs", "build", "runs", ".venv", "venv", "target"}
+SKIP_DIR = {".git", "node_modules", "__pycache__", "dist", "boards-site-pdfs", "build", "runs", ".venv", "venv", "target",
+            # trees that never yield a .md (K149, 12-06: 20,470 of 25,062 walked dirs yielded no file; these named ones held 0 of 12,042)
+            "golden", "mutants", "CMakeFiles", "state_snapshots", "pico-sdk", "esp-idf", "build-qemu", "lec", "pdf"}
 # Kept out on purpose: the graded tests hold the answers (they'd rank above the sources), the query log is ours.
 # Agent worktrees are copies of the main checkouts: 25,000 files that repeat the same few. Keep the main ones.
-SKIP_PROJECT = re.compile(r"^projects/(rsi-loop/arms|hive-meta/interp/goals-history|rsi-lab/bench/replay|_wt|[^/]*-a[0-9a-f]{4,5}(-[^/]*)?|[^/]*-zc-[^/]*|[^/]*-wt|[^/]*-land)(/|$)|/(tests/fixtures|pinned|skills|reference/remediations)/|^projects/[^/]*/laptop-design/all/[^/]*/kb/|^projects/kb-search/audit-unread/")
+SKIP_PROJECT = re.compile(r"^projects/(rsi-loop/arms|hive-meta/interp/goals-history|rsi-lab/bench/replay|_wt|[^/]*-a[0-9a-f]{4,5}(-[^/]*)?|[^/]*-zc-[^/]*|[^/]*-wt|[^/]*-land)(/|$)|/(tests/fixtures|pinned|skills|reference/remediations)/|^projects/[^/]*/laptop-design/all/[^/]*/kb/|^projects/kb-search/audit-unread/|^projects/(epstein-files/data|ui-redesign/human/asked/replay)/")
 # A module's own docs, read live from ~/modules (prose only; not its tests, fixtures, design data or the _notes above).
 # Agents' clones of a module under projects/ mostly hold older copies of those same files, so a clone's file that the live module
 # also has is left out when it has the same text or isn't newer; a newer, different one stays (a doc fixed on a branch not merged
@@ -86,7 +88,8 @@ def stale_copy(p, lp):
         with open(p, "rb") as f, open(lp, "rb") as g: return f.read() == g.read()
     except OSError: return False
 
-# The grader's unchecked drafts are their own source, ranked low and marked [draft] (outcomes.py); ones the dream dropped aren't searched at all.
+# The grader's unchecked drafts (outcomes.py) and the ones the dream dropped aren't searched: 0 of 76 old enough were read in 14 d while they
+# took a shown slot in 21% of finds (hive-meta K75, K151). `kb drafts` still lists them and `kb open` reads one.
 SKIP_DRAFTS = re.compile(r"^kb/(_drafts|_dropped)(/|$)")
 SKIP_FILE = re.compile(r"(^|/)(question-test-[^/]*|\.queries\.jsonl|miss-candidates\.jsonl|MANIFEST)$")
 NOINDEX = re.compile(r"<!--\s*kb:\s*skip\s*-->")  # in a file's first 500 chars: keep it out of the index (notes that quote many queries outrank real answers)
@@ -97,6 +100,7 @@ HEAD = re.compile(r"^\s{0,3}#{1,6}\s+(.*)")
 DATE = re.compile(r"\b(?:2026-)?((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\b")   # a real month-day only: "10-36" or "92-98" in a heading is not a date
 FULLDATE = re.compile(r"\b20\d\d-(\d\d-\d\d)\b")
 CHUNK_LINES, CHUNK_CHARS = 14, 1400
+WALK_TTL = float(os.environ.get("KB_WALK_TTL", "60"))  # seconds a full walk of the files counts as fresh (K148)
 WINDOW, HEADW, BMW, PERDOC, POOL = 300, 0.3, 0.3, 2, 400  # chosen on eval sets a and b; differences between near values are noise
 SECRET = re.compile(r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b[\w.+-]+@(?:gmail|outlook|hotmail|yahoo)\.com\b)")
 
@@ -303,6 +307,12 @@ def refresh(c, force=False):
     except OSError:
         if c.execute("SELECT 1 FROM doc LIMIT 1").fetchone(): return
         fcntl.flock(lock, fcntl.LOCK_EX)  # first build under way elsewhere: an empty index would read as "nothing there"
+    # The walk lists ~25k directories to find what changed, ~70% of a find, and 84% of finds come under a minute after the last
+    # (hive-meta K147). Skip it while the last full walk is fresh; `kb file` passes force, and the board and history still update.
+    r = c.execute("SELECT v FROM meta WHERE k='walked_at'").fetchone()
+    if not force and r and 0 <= time.time() - float(r[0]) < WALK_TTL:
+        with c: index_board(c); index_history(c)
+        return 0
     known = {r[0]: r[1:] for r in c.execute("SELECT path,id,mtime,size FROM doc WHERE path NOT LIKE 'board:%'")}
     seen = set(); n = 0
     with c:
@@ -320,6 +330,7 @@ def refresh(c, force=False):
             add_doc(c, src, p, rel, st, text); n += 1
         for rel, k in known.items():
             if rel not in seen: drop_doc(c, k[0])
+        c.execute("INSERT OR REPLACE INTO meta VALUES('walked_at',?)", (str(time.time()),))
         index_board(c)
         index_history(c)
     return n

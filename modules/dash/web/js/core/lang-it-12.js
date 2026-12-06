@@ -161,6 +161,8 @@ const SELF = {
   "Eraser": "Gomma",
   "Erasing, not sent yet": "Cancellazione, non ancora inviata",
   "Hide drawings on messages": "Nascondi i disegni sui messaggi",
+  "Write text: handwriting goes in the Reply box": "Scrivi testo: la scrittura a mano va nella casella di risposta",
+  "Write here with the Pencil: it goes in the Reply box": "Scrivi qui con la Pencil: va nella casella di risposta",
   "Show drawings on messages": "Mostra i disegni sui messaggi",
   "Highlighter": "Evidenziatore",
   "Ink discarded": "Inchiostro scartato",

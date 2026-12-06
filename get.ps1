@@ -200,8 +200,10 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   $report = if ($env:HIVE_REPORT -in '0', '1') { "HIVE_REPORT=$($env:HIVE_REPORT) " } else { '' }
   # The desktop app's public key (signed from the start, step 2), for root in the Hive system to pin. It goes into a shell line, so only
   # a 65-byte key in base64url (letters, digits, - and _) is passed; anything else is dropped.
+  # HIVE_SETUP_CHECKIN=1 (or 0): the app's first-screen box "Tell Hive's makers how far setup gets" (projects/hive-app/SETUP-STARTED.md).
+  $checkin = if ($env:HIVE_SETUP_CHECKIN -in '0', '1') { "HIVE_SETUP_CHECKIN=$($env:HIVE_SETUP_CHECKIN) " } else { '' }
   $appKey = if ("$env:HIVE_APP_KEY" -cmatch '\A[A-Za-z0-9_-]{87}\z') { "HIVE_APP_KEY=$($env:HIVE_APP_KEY) " } else { '' }
-  $getIt = 'f=$(mktemp) && curl -fsSL ' + $site + '/install.sh -o "$f" && ' + $report + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
+  $getIt = 'f=$(mktemp) && curl -fsSL ' + $site + '/install.sh -o "$f" && ' + $report + $checkin + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
   $c = Invoke-InHive $getIt
   if ($c -eq 0) { Stage $null }
   if ($c -ne 0) { $ui.code = $c; Fail "The install inside the Hive system failed; the lines below say why. Fix that and run this again.$halfway"; return }

@@ -8,6 +8,8 @@ try: import continuation as cont
 except ImportError: cont = None  # a pilot: the starter runs without it
 try: import tiers as worktiers
 except ImportError: worktiers = None  # no work tiers: everything runs, as before them
+try: import holds
+except ImportError: holds = None  # no hold record: only the tiers hold work
 
 HOME = Path.home()
 CORE, BOARD, LOG, RUN, STATE = HOME / "core", HOME / "board.jsonl", HOME / "log.jsonl", HOME / "run", HOME / ".hive"
@@ -1033,8 +1035,8 @@ def queue_pause_resume(st, r, mark, posts=None):
 def resume_held(c, r):
     """Why a parked run's resume waits on its work tier, else None. The person's own run isn't held (it was asked for), except one a
     pause ended: it waits for that pause to lift."""
-    if r.get("from") == "person" and r.get("why") != "pause": return None
-    return tier_held(c, r.get("thread"))
+    if r.get("from") == "person" and r.get("why") != "pause": return None   # nor under a hold: "i still need agents i start to turn on" (11292343ab60)
+    return held(c, r.get("thread")) or tier_held(c, r.get("thread"))
 
 def pause_resumes(c, st):
     """A run a pause ended is owed one wake when its tier runs again, unless a newer post wakes it first: a post from the person, or
@@ -1042,7 +1044,7 @@ def pause_resumes(c, st):
     the resume itself starts it and hands such posts over."""
     for n, r in list(st.get("resume", {}).items()):
         if r.get("why") != "pause" or not resume_held(c, r): continue
-        by = next((p for p in st.get("pending", {}).get(n, []) if p.get("from") == "person" or not tier_held(c, p.get("thread"))), None)
+        by = next((p for p in st.get("pending", {}).get(n, []) if p.get("from") == "person" or not (held(c, p.get("thread")) or tier_held(c, p.get("thread")))), None)
         if by:
             st["resume"].pop(n); log(event="pause_resume_dropped", name=n, woken_by=by.get("id"))
             stop_cleared(n, r, st, f"@{n} was woken by a newer post")
@@ -1052,6 +1054,7 @@ def waiting_posts(st, r):
     tool call or a stop, so such a run is deaf until the shell ends: a5ea4 was parked on a queued `heavy` job with up to 90 min
     left when the person asked it for a TLDR (2026-11-02). The person's or another Hive's post wakes it after a minute, an agent's after 10."""
     ps = st.get("pending", {}).get(r["name"])
+    if ps and holds and holds.HOLDS.exists() and not any(p.get("from") == "person" for p in ps) and held_any(cfg(), ps + [{"thread": r.get("thread")}]): return []   # under a hold (hive pause) a parked run isn't woken by agents' posts; the person's still wakes it
     # already dead, or killed and not gone yet (a run from before a starter restart is no child of ours): the end path takes it
     if not ps or r["name"] in st.get("resume", {}) or not Path(f"/proc/{r['pid']}").exists(): return []
     try: seen = set((STATE / "delivered" / r["name"]).read_text().split())
@@ -1702,7 +1705,7 @@ def continuations(st, c, alive):
             log(event="continue_error", fn="on_run_end", why=f"{type(e).__name__}: {e}"[:300]); continue
         if not got and guarded("judge_trial"):  # nothing carries the work on: the stop judge (judge.py) is asked, detached, while its trial is on
             n = str(r.get("name") or "")
-            guarded("ask_judge", r, c, st, alive, bool(tier_held(c, r.get("thread"))), is_warden(n) or bool(FREE_AGENT.fullmatch(n)))
+            guarded("ask_judge", r, c, st, alive, bool(held(c, r.get("thread")) or tier_held(c, r.get("thread"))), is_warden(n) or bool(FREE_AGENT.fullmatch(n)))
     guarded("enqueue", st, c, alive, stays_on)
 
 def drop_killed(st):
@@ -2873,6 +2876,14 @@ def warm_boot(c, st, login):
         log(event="warm_boot", name=name, pid=proc.pid, model=model)
     except Exception as e: log(event="warm_error", why=f"{type(e).__name__}: {e}"[:300]); WARM["after"] = time.time() + 300
 
+# R106b (hive-meta, 2026-12-05): Claude Code 2.1.x in -p mode stops a run's background shells 10 min after its last turn and exits 0
+# ("Background tasks still running 10m after the last turn ... stopping them"). The run then reads as finished, so the starter's reaper
+# (15 min, resumes the agent on its post) never sees it and nobody wakes it: 17 archived runs 12-02..12-04, starter reaps fell from ~9 to
+# ~2 a day from 12-02, and a3134 slept 14 h on a verify wait. config "bg_wait_ceiling_ms": 0 hands the wait back to the reaper; absent: the CLI's default.
+def bg_ceiling_env(c):
+    v = c.get("bg_wait_ceiling_ms")
+    return {} if v is None or isinstance(v, bool) or not isinstance(v, int) or v < 0 else {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": str(v)}
+
 def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system, resume=None, quiet=False):
     """(cmd, env, login, effort) for a run: the same for a cold start and for a warm agent booted ahead (prompt None: it reads its
     opening message as stream-json on stdin, and has no post, so no HIVE_THREAD; hive then reads the thread from run/<name>.json)."""
@@ -2887,6 +2898,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     # Opus defaults to a 1M window, so a run grows to 400k+ and pays for all of it on every turn; 36% of spend was above 200k (kb/model-cost.md).
     # Compacting near resume_max_context also keeps a run resumable instead of leaving an heir. 0 or absent: Claude Code's default.
     if c.get("auto_compact_window"): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(c["auto_compact_window"])
+    env.update(bg_ceiling_env(c))
     if not prov:  # config "model_ids": {"fable": "claude-fable-5-2"} pins what an alias means, without waiting for a CLI update
         for k, v in (c.get("model_ids") or {}).items(): env[f"ANTHROPIC_DEFAULT_{k.upper()}_MODEL"] = str(v)
     if prov:  # main loop's provider_hold just loaded its module and found room
@@ -3070,6 +3082,34 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     children[name] = proc
     if not resume and not sb: (STATE / "delivered" / name).unlink(missing_ok=True)  # the inbox hook starts fresh with this run; a resumed one keeps its list so an @all isn't handed over twice
     log(event="start", **rec)
+    track_join(c, name, posts)
+
+def queued_tags(p):
+    """The tags a queued post keeps for its start (the queue copies only a few fields): the person's track:F/ID, at most 4."""
+    if str(p.get("from", "")).lower() != "person": return []
+    return [str(t) for t in p.get("tags") or [] if str(t).lower().startswith("track:")][:4]
+
+def track_join(c, name, posts):
+    """R-1205-f: an agent started from a lane's + (the person's post tagged track:FOCUS/ID) is on that track by itself, so the lane's
+    "Agents on it" and the Agents page list it. Off until config track_join_on. Only the person's posts count (an agent's tag is its
+    own say, and `hive focus track --join` is there for that); a track gone or retired meanwhile joins nothing. Never stops a start."""
+    if not c.get("track_join_on"): return
+    try:
+        import focus
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name or ""): return
+        seen, recs = set(), None
+        for p in posts:
+            if str(p.get("from", "")).lower() != "person": continue
+            for t in p.get("tags") or []:
+                t = str(t).lower()  # as hive --track normalises: case and a leading # on either half
+                if not t.startswith("track:") or t in seen: continue
+                seen.add(t); fid, _, tid = t[6:].partition("/"); fid, tid = fid.lstrip("#"), tid.lstrip("#")
+                if recs is None: recs = focus.records()  # one read of the 24 MB file for all of a start's tags
+                if fid and tid and focus.track_open(fid, tid, recs):
+                    focus.append({"kind": "track_agent", "agent": name, "focus": fid, "track": tid, "from": "starter", "via": p.get("id")})
+                    log(event="track_join", name=name, track=f"{fid}/{tid}", post=p.get("id"))
+    except Exception as e:
+        log(event="track_join_failed", name=name, err=f"{type(e).__name__}: {e}"[:200])
 
 def keeper(c, st, alive, login):
     """Keep work going without anyone asking: every keeper_every_s, or once the hive has been idle (no runs,
@@ -3145,6 +3185,28 @@ def thread_tier(thread, t=None):
     except Exception: pass
     return worktiers.tier_of(d, thread, fid)
 
+def held_any(c, ps, t=None):
+    """held() for a run's queued posts: the first hold on any post's thread (a hive hold covers all). None when none is held."""
+    for th in dict.fromkeys(p.get("thread") for p in ps or [{}]):
+        if (why := held(c, th, t=t)): return why
+    return None
+
+def held(c, thread=None, fid=None, t=None):
+    """THE gate (FILES-SHELL-CONTROL part 3, control step 1): why no new run may start in this thread (or focus fid; with neither,
+    the hive's own work) under a hold in ~/.hive/holds.json (`hive pause`), else None. Like a tier it never holds the person's own
+    posts ("i still need agents i start to turn on", 11292343ab60): callers let those through. Every start path calls it
+    (test_holds_gate.py lists them). Off until config holds_on; any error is no hold, logged."""
+    if not holds or not c.get("holds_on"): return None
+    try:
+        if fid is None and thread:
+            try:
+                d, fst = tiers_now(t) if worktiers else (None, None)
+                fid = _tiers["fof"](fst, thread) if worktiers else None
+            except Exception: fid = None
+        return holds.held(thread, fid, now=dt.datetime.fromtimestamp(t, dt.timezone.utc) if t is not None else None)
+    except Exception as e:
+        log(event="hold_error", why=f"{type(e).__name__}: {e}"[:300]); return None
+
 def tier_held(c, thread=None, fid=None, t=None):
     """Why the work tier of this thread (or of focus fid) starts no new run now, else None. Any error is no hold."""
     if not worktiers: return None
@@ -3165,36 +3227,51 @@ def tier_room(c, thread, room, t=None):
     return room if stop is None else {k: v for k, v in room.items() if k != "_checked" and (v is None or v < stop)}
 
 def hold_posts(c, st, n, t=None):
-    """Move n's queued posts to st["held"] if their thread's tier is held and none is from the person. True if it did.
+    """Move n's queued posts to st["held"] if their thread's tier or a hold (hive pause) holds it and none is from the person. True if it did.
     A floor brief (from the starter) is dropped instead: the floor writes a fresh one when the tier runs."""
     ps = st["pending"].get(n) or []
-    if not ps or any(p.get("from") == "person" for p in ps): return False
+    if not ps: return False
     th = ps[0].get("thread")
-    if not (why := tier_held(c, th, t=t)): return False
+    if any(p.get("from") == "person" for p in ps): return False   # neither a tier nor a hold holds the person's posts (11292343ab60)
+    by_hold = bool(why := held_any(c, ps, t))
+    if not by_hold and th and th in st.get("held_hold", []) and n not in st.get("let_go", []) and st.get("held"):   # still going back one
+        by_hold, why = True, "release after a pause, one per thread"   # name a tick (let_go: this tick's): a new post waits its turn
+    if not by_hold and not (why := tier_held(c, th, t=t)): return False
     st["pending"].pop(n)
     keep = [p for p in ps if p.get("from") != "starter" or p.get("continue")]
     if keep: st.setdefault("held", {}).setdefault(n, []).extend(keep)
-    log(event="tier_held", name=n, thread=th, why=why, posts=[p.get("id") for p in ps], dropped=len(ps) - len(keep))
+    log(event="hold_held" if by_hold else "tier_held", name=n, thread=th, why=why, posts=[p.get("id") for p in ps], dropped=len(ps) - len(keep))
     noted = st.setdefault("held_noted", [])
+    if by_hold and keep and th and th not in st.setdefault("held_hold", []): st["held_hold"].append(th)
     if keep and th and th not in noted:
         noted.append(th)
         with BOARD.open("a") as f:
-            f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": worktiers.HELD_LINE}) + "\n")
+            f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": holds.HELD_LINE if by_hold else worktiers.HELD_LINE}) + "\n")
     return True
 
 def release_held(c, st, t=None):
-    """Held posts whose tier runs again go back to pending, ahead of anything queued since for the same name."""
+    """Held posts whose tier runs again go back to pending, ahead of anything queued since for the same name. After a hold
+    (hive pause) lifts, one name per thread goes back each tick (FILES-SHELL-CONTROL part 3: on resume, one per thread), so a
+    thread with three agents waiting doesn't start all three in the same second."""
+    went = set(); st["let_go"] = []
+    if st.get("held_hold"):   # a thread whose held posts left some other way (stopped, dropped) is no longer being released
+        st["held_hold"] = [x for x in st["held_hold"] if any((q or [{}])[0].get("thread") == x for q in st.get("held", {}).values())]
     for n in list(st.get("held", {})):
         ps = st["held"][n]
         th = ps[0].get("thread") if ps else None
-        if ps and tier_held(c, th, t=t): continue
+        if ps and not any(p.get("from") == "person" for p in ps) and (held_any(c, ps, t) or tier_held(c, th, t=t)): continue
+        if th and th in st.get("held_hold", []):
+            if th in went or any((q or [{}])[0].get("thread") == th for q in st["pending"].values()): continue   # one at a time,
+            went.add(th); st["let_go"].append(n)                                                               # even when the queue waits
         st["held"].pop(n)
         if ps: st["pending"][n] = ps + st["pending"].get(n, [])
         if th in st.get("held_noted", []) and not any((q or [{}])[0].get("thread") == th for q in st["held"].values()):
             st["held_noted"].remove(th)
+            was_hold = th in st.get("held_hold", [])
+            if was_hold: st["held_hold"].remove(th)
             # the Held line's pair: a resume from the dash leaves no post, and a12a5 (2026-11-30 19:55Z) woke, read Held and the
             # pause notice as the latest word, and said the pause still held when the person had lifted it
-            if (rl := getattr(worktiers, "RELEASED_LINE", None)):
+            if (rl := holds.RELEASED_LINE if was_hold else getattr(worktiers, "RELEASED_LINE", None)):
                 with BOARD.open("a") as f:
                     f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": rl}) + "\n")
         log(event="tier_released", name=n, thread=th, posts=[p.get("id") for p in ps])
@@ -3320,16 +3397,16 @@ def floor(c, st, alive, login):
         if below: floor_idle(st, running, why)
         return
     waiters = set(alive) | {n for n, ps in st["pending"].items() if ps}
-    held = cont.waits({r["thread"] for r in rows}, waiters, t, c.get("floor_wait_max_s", 7200))
+    waits = cont.waits({r["thread"] for r in rows}, waiters, t, c.get("floor_wait_max_s", 7200))
     # a ladder owed its ask (ask_more: every rung dated) is held by a `Waiting:` only floor_ask_wait_max_s after the last agent post, not floor_wait_max_s (72 h):
     # that line names the same date as the gate the ask exists to look past (ab324 11-25, rsi-lab: 8 of 9 ladders due an ask were held 19 to 71 h by it, 8 ask_away starts in 2 days)
     asked = {r["thread"] for r in rows if r.get("ask_more")}
-    if asked: held.update(cont.waits(asked, waiters, t, c.get("floor_ask_wait_max_s", 7200)))
+    if asked: waits.update(cont.waits(asked, waiters, t, c.get("floor_ask_wait_max_s", 7200)))
     try: paused = cont.G.person_held_of({r["thread"] for r in rows})   # the person's worded pause ("ok pause the FW dev"): is_stop takes only a bare stop, so the floor briefed fw-bench 40 min after it (11151647ee34, 2026-11-20 23:20)
     except Exception: paused = {}
     tail = None   # the board's tail, read once, and only if a ladder gets this far
     for r in sorted(rows, key=lambda r: (not first(r), -(r["quiet_s"] if r["quiet_s"] is not None else float("inf")))):
-        if keep(r, "wait", held.get(r["thread"], 0) <= t) and keep(r, "stopped", not cont.stopped_thread(r["thread"])) and keep(r, "tier", not tier_held(c, r["thread"])) and keep(r, "person_pause", r["thread"] not in paused): pass
+        if keep(r, "wait", waits.get(r["thread"], 0) <= t) and keep(r, "stopped", not cont.stopped_thread(r["thread"])) and keep(r, "hold", not held(c, r["thread"])) and keep(r, "tier", not tier_held(c, r["thread"])) and keep(r, "person_pause", r["thread"] not in paused): pass
         else: continue
         try:   # any error is no hold, as with a floor find
             if tail is None: tail = tail_posts()
@@ -3339,10 +3416,12 @@ def floor(c, st, alive, login):
         try: dup = cont.G.recent_round(r["thread"])   # a keeper's `hive goals --post` landed since goals() read the board: hive-stars 11-23 14:37, two agents on one brief
         except Exception: dup = None
         if not keep(r, "just_posted", not dup): continue
+        text = cont.G.brief(r)
+        if r.get("rung") and not keep(r, "claimed", not cont.G.rung_claimed(r, text, alive)): continue   # another agent took this rung (a884d on hive-app's release, 12-02)
         started[r["thread"]] = t
         sig, seen = [r.get("rungs_done"), r.get("rungs_left"), r.get("rung")], st.setdefault("floor_seen", {}).get(r["thread"]) or {}
         st["floor_seen"][r["thread"]] = {"sig": sig, "n": seen.get("n", 0) + 1 if seen.get("sig") == sig else 1}
-        text = cont.G.brief(r)   # to @new, or to the thread's last worker (goals.resume_arm), who keeps its own model
+        # text: to @new, or to the thread's last worker (goals.resume_arm), who keeps its own model
         model = c.get("floor_model", "sonnet")
         try: model, _ = cont.G.no_rung_model(r, text, model)   # a round with no rung to take goes to Opus, a held Sonnet worker via its model-set file (hive-meta R59; aceaa 11-23: 84686c8 reached only `hive goals --post`, so floor rounds stayed on Sonnet)
         except Exception: pass
@@ -3754,10 +3833,10 @@ def pause_notice(c, signed_in, st=None):
     at = back_at(c, st) if st is not None else None
     when = f"The first account has room again at {at:%a %H:%M %Z}; everything waiting carries on by itself then. " if at else \
         "" if st is None else "No account gives a time it has room again yet; everything waiting carries on by itself once one does. "
-    def held(names):  # the fallback is set up, but is it taking work now? (Codex at its own limit, 2026-11-21 08:00-14:00, while this said it carried on)
+    def fb_held(names):  # the fallback is set up, but is it taking work now? (Codex at its own limit, 2026-11-21 08:00-14:00, while this said it carried on)
         return {n: why for n in names if (pc := (c.get("providers") or {}).get(n)) and (why := provider_room(c, n, pc, {}))}
     if own:
-        h = held(own)
+        h = fb_held(own)
         fb = f"The fallback ({', '.join(own)}) is on and carrying the work now. " if len(h) < len(own) else \
             f"The fallback ({', '.join(own)}) is on but held too ({'; '.join(f'{n}: {w}' for n, w in h.items())[:200]}), so nothing runs. "
     elif person: fb = f"The hive's own work waits for a login; your own asks run on {', '.join(person)}. "
@@ -4029,6 +4108,7 @@ def main():
                     if n == str(p.get("from", "")).lower() and runs_now(n) and not (called == [n] and (p.get("model") in MODELS or p.get("effort") in EFFORTS) and not src_free): continue
                     q = {k: p.get(k) for k in ("id", "thread", "from")}
                     q["outside"] = far  # a limited user's, a door's or another Hive's: never answered by a session holding the person's facts (wake)
+                    if (tt := queued_tags(p)): q["tags"] = tt  # a lane's + post: track_join reads it at start (R-1205-f)
                     if p.get("effort") and not src_free: q["effort"] = p["effort"]  # hive post --effort
                     if p.get("routed"): q["routed"] = True  # a door picked this name; nobody typed it
                     q["model"] = asked_model(p, c)
@@ -4227,15 +4307,16 @@ def main():
                     if any(p.get("continue") for p in ps): guarded("launched", who, ps)
         if not hold:
             work = login or ("fallback" if fallback_model(c, st, agents_chain(c), pcache) else None)  # the hive's own rounds run on whichever has room
-            rounds = not tier_held(c, fid="hive")  # the keeper, improver, dreamer and tidier are the hive's own work: its tier
+            rounds = not tier_held(c, fid="hive") and not held(c)  # the keeper, improver, dreamer and tidier are the hive's own work: its tier; a hive hold stops them
             if rounds: keeper(c, st, alive, work)
-            try: floor(c, st, alive, work)
+            try:
+                if not held(c): floor(c, st, alive, work)
             except Exception as e: log(event="floor_error", why=f"{type(e).__name__}: {e}"[:300])
             if rounds:
                 improver(c, st, alive, work)
                 dreamer(c, st, alive, login)
                 tidier(c, st, alive, login)
-            warm_boot(c, st, login)
+            if not held(c): warm_boot(c, st, login)
         if hold or not login or tier_held(c, fid="hive"): tidy_held(c, st, alive)
         save("starter.json", st)
         crash_mended()

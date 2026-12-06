@@ -9,6 +9,8 @@ const SELF = {
   "Eraser": "Borrador",
   "Erasing, not sent yet": "Borrando, aún no se ha enviado",
   "Hide drawings on messages": "Ocultar los dibujos de los mensajes",
+  "Write text: handwriting goes in the Reply box": "Escribir texto: la letra a mano va al cuadro de respuesta",
+  "Write here with the Pencil: it goes in the Reply box": "Escribe aquí con el Pencil: va al cuadro de respuesta",
   "Show drawings on messages": "Mostrar los dibujos de los mensajes",
   "Highlighter": "Resaltador",
   "Ink discarded": "Tinta descartada",

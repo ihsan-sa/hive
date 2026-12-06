@@ -6,13 +6,27 @@
 import { h, s, tr } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
-import { chatCtx } from "../rich/artifact.js";
-import { printedNodes } from "./printed.js";
+import { chatCtx, chatView, inChat } from "../rich/artifact.js";
+import { printedNodes, picSrc } from "./printed.js";
 import { button } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { parseInk, W, LINE } from "./grammar.js";
+import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
-import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR } from "./draw.js";
+import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure } from "./draw.js";
+
+// Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
+// 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
+let MCTX = null, MFONT = null, HANDOK = 0; const MW = new Map();
+if (typeof document !== "undefined") setMeasure((str, n) => {
+  if (!MFONT) { try { MFONT = getComputedStyle(document.documentElement).getPropertyValue("--hand").trim() || "cursive"; MCTX = document.createElement("canvas").getContext("2d"); } catch (e) { return 0; } }
+  if (!MCTX) return 0;
+  // the bundled face may still be loading: widths taken in a fallback are dropped once it lands, and the sheets lay out again
+  if (!HANDOK && document.fonts) { HANDOK = 1; document.fonts.load('22px "Hive Hand"').then(() => { MW.clear(); dispatchEvent(new CustomEvent("ink:change", { detail: { font: true } })); }).catch(() => {}); }
+  const k = n + "\0" + str; let v = MW.get(k);
+  if (v === undefined) { MCTX.font = `${n}px ${MFONT}`; v = MCTX.measureText(str).width * 1.02 + n * .1; if (MW.size > 5000) MW.clear(); MW.set(k, v); }
+  return v;
+});
 
 const LIVE = new Map();   // th \0 sid -> {el, ghost, sheet}
 const COLORS = { red: "var(--ag-1)", violet: "var(--ag-2)", purple: "var(--ag-2)", teal: "var(--ag-3)", orange: "var(--ag-4)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
@@ -29,7 +43,7 @@ export const PAPERS = [["ruled", "Ruled"], ["grid", "Grid"], ["dot", "Dots"], ["
 export const TONES = [["", "Theme"], ["light", "Light"], ["soft", "Soft"]];
 export const toneOf = (th, sid) => kept(TONE)[th + "\0" + sid] || "";
 /** The paper of a sheet as shown here: the person's pick, else what the agent asked for, else ruled. */
-export const paperOf = (th, sid, asked) => papers()[th + "\0" + sid] || asked || "ruled";
+export const paperOf = (th, sid, asked) => papers()[th + "\0" + sid] || asked || "dot";
 export function setPaper(th, sid, v, key = PAPER) {
   const all = kept(key), k = th + "\0" + sid;
   if (v) all[k] = v; else delete all[k];
@@ -90,21 +104,113 @@ export function wordsRect(root, words, skip = ".katex-mathml") {
 
 // ---------- an agent's layer as SVG ----------
 /** One mark as a <g class=ink-ag>: paths in its pen and its note, with write-on timing from `at` (ms). Returns {g, at} or null. */
-function markG(m, seed, own, find, H, at, pen, z = 1) {
+function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
   let p; try { p = markParts(m, seed, own, find, H, z); } catch (e) { console.warn("ink mark", m, e); return null; } if (!p) return null;
-  const g = s("g", { class: "ink-ag", "data-k": p.k, style: m.color && COLORS[m.color] ? `--ag:${COLORS[m.color]}` : pen ? `--ag:${pen}` : null });
-  for (const d of p.paths) {
-    const len = plen(d), dur = writeMs(d);
-    const a = s("path", { d, style: `--len:${len};--at:${at}ms;--dur-w:${dur}ms` + (p.hl ? `;stroke-width:calc(${p.hl}px * var(--z, 1))` : "") });
-    g.append(a); at += Math.round(dur * .85);
-    if (p.k !== "hl") { const second = s("path", { d, transform: "translate(.7 .5)", style: `--len:${len};--at:${at - Math.round(dur * .85)}ms;--dur-w:${dur}ms` }); g.append(second); }
+  const g = s("g", { class: "ink-ag", "data-k": p.k, "data-id": id, style: [m.color && COLORS[m.color] ? `--ag:${COLORS[m.color]}` : pen ? `--ag:${pen}` : "", m.weight ? `--wt:${m.weight}` : ""].filter(Boolean).join(";") || null });
+  for (const raw of p.paths) {
+    // a part is a path, or {d, fill, solid, dash}: a light fill inside a ring or box, a filled dot, a dashed line
+    const q = typeof raw === "string" ? { d: raw } : raw, d = q.d, len = plen(d), dur = q.fill ? 260 : writeMs(d);
+    const cls = [q.fill ? "f" : "", q.solid ? "s" : "", q.dash ? "dash" : ""].filter(Boolean).join(" ") || null;
+    const a = s("path", { d, class: cls, style: `--len:${len};--at:${at}ms;--dur-w:${dur}ms` + (p.hl ? `;stroke-width:calc(${p.hl}px * var(--z, 1))` : "") });
+    g.append(a); at += q.fill && !q.solid ? 0 : Math.round(dur * .85);
+    // the pen's second, fainter pass a hair off the first: what makes it read as ink
+    if (p.k !== "hl" && !q.fill && !q.dash) g.append(s("path", { d, class: "sh", transform: "translate(.7 .5)", style: `--len:${len};--at:${at - Math.round(dur * .85)}ms;--dur-w:${dur}ms` }));
+  }
+  // a chart's small words: its tick numbers, the axis names, the formula
+  for (const t of p.texts || []) {
+    const e = s("text", { class: "ink-note ink-tick", x: t.x, y: t.y, style: `--at:${at}ms;--dur-w:120ms;font-size:${t.n}px` });
+    if (t.rich) {   // a table cell: its maths laid out as a note's is
+      const r1 = v => Math.round(v * 10) / 10;
+      for (const l of t.rich) {
+        for (const it of l.items) e.append(s("tspan", { x: r1(t.x + it.x), y: r1(t.y + l.base + it.y), style: it.n !== t.n ? `font-size:${r1(it.n)}px` : null }, it.s));
+        for (const q of l.paths) g.append(s("path", { class: "mb", d: q.d, transform: `translate(${r1(t.x + q.x)} ${r1(t.y + l.base + q.y)})` }));
+      }
+    } else e.append(t.lines[0]);
+    g.append(e); at += 40;
   }
   if (p.note) {
-    const t = s("text", { class: "ink-note", x: p.note.x, y: p.note.y, style: `--at:${at}ms;--dur-w:${noteMs(p.note.lines)}ms;font-size:${p.note.n}px` });
-    p.note.lines.forEach((l, i) => t.append(s("tspan", { x: p.note.x, dy: i ? p.note.n * 1.15 : 0 }, l)));
-    g.append(t); at += noteMs(p.note.lines);
+    const N = p.note, t = s("text", { class: "ink-note", x: N.x, y: N.y, style: `--at:${at}ms;--dur-w:${noteMs(N.lines)}ms;font-size:${N.n}px` });
+    const r1 = v => Math.round(v * 10) / 10, signs = [];
+    // each piece at its own place and size: an exponent raised and smaller, a fraction's parts over and under its bar (draw.js layNote)
+    if (N.rich) for (const l of N.rich) {
+      for (const it of l.items) t.append(s("tspan", { x: r1(N.x + it.x), y: r1(N.y + l.base + it.y), style: it.n !== N.n ? `font-size:${r1(it.n)}px` : null }, it.s));
+      for (const q of l.paths) signs.push(s("path", { class: "mb", d: q.d, transform: `translate(${r1(N.x + q.x)} ${r1(N.y + l.base + q.y)})`, style: `--len:${plen(q.d)};--at:${at + 200}ms;--dur-w:300ms` }));
+    } else N.lines.forEach((l, i) => t.append(s("tspan", { x: N.x, dy: i ? N.n * 1.15 : 0 }, l)));
+    g.append(t, ...signs); at += noteMs(N.lines);
   }
-  return { g, at: at + 120, box: p.box };
+  if (p.embed) { g._emb = { ...p.embed, box: p.box }; g.append(s("rect", { class: "ink-embox", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h })); g._nb = p.box; return { g, at, box: p.box, nb: p.box }; }
+  const nb = p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
+    : p.texts ? p.box : null;   // a chart: its whole box, so notes keep off it and the eraser takes it from anywhere on it
+  if (nb) g._nb = nb;
+  return { g, at: at + 120, box: p.box, nb };
+}
+
+// ---------- laying out a layer: notes keep clear of each other and of the person's writing ----------
+const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+/** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
+ *  (a point of the stroke inside the box, not just its corners). null: nothing there. */
+function blocked(b, notes, ink) {
+  let low = null;
+  for (const o of notes) if (hitBox(b, o)) low = Math.max(low ?? -Infinity, o.y + o.h);
+  for (const st of ink) {
+    if (!hitBox(b, st.b, 0)) continue;
+    if (st.p.some(q => q[0] > b.x - 2 && q[0] < b.x + b.w + 2 && q[1] > b.y - 2 && q[1] < b.y + b.h + 2)) low = Math.max(low ?? -Infinity, st.b.y + st.b.h);
+  }
+  return low;
+}
+/** A mark with its points moved down by f(y) (f from the notes pushed down above them, so what an agent laid out under a note
+ *  moves with it: the arrows to it, the next lines). */
+const shifted = (m, f) => ({ ...m, pts: (m.pts || []).map(([x, y]) => [x, y + f(y)]) });
+/** All an agent layer's marks as <g>s in g, laid out: a note (text) that would run into an earlier note or the person's ink
+ *  moves down until it is clear, and everything the layer drew below it moves down as much. A mark tied to printed words, or
+ *  marked exact, stays where it was put. notes: the note boxes already on the sheet (added to); ink: the person's strokes sent
+ *  before this layer, with their boxes ({p, b}). Returns the write-on time used. */
+/** The id of mark i of a layer: a:<post>:<i>, and a:<post>.<n>:<i> for the nth fence on this sheet in one post (n > 1). */
+const markId = (l, nth, i) => "a:" + l.post + (nth > 1 ? "." + nth : "") + ":" + i;
+function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, seed = l.who, nth = 1, idOf = i => markId(l, nth, i) }) {
+  const steps = [];   // [y, d]: from y down, d units lower
+  const f = y => { let d = 0; for (const [y0, dd] of steps) if (y >= y0) d += dd; return d; };
+  l.marks.forEach((m, i) => {
+    const fixed = m.anchor || m.exact;
+    let mm = !fixed && steps.length ? shifted(m, f) : m;
+    let r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+    if (r && r.nb && m.k === "text" && !fixed) {
+      let push = 0, b = r.nb;
+      for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
+      if (push > 0 && push < 4000) { steps.push([m.pts[0][1], push]); mm = shifted(m, f); r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i)); }
+    } else if (r && r.nb && m.label && !["graph", "stems", "axes"].includes(m.k)) {
+      // a mark's label ("right!" by a tick, a word under a ring): the mark stays where it was put, its words move down until clear
+      // of other notes (the person, 12011654b6e6: a tick's label ran through a circle's); the person's ink doesn't move it
+      let push = 0, b = r.nb;
+      // clear of the person's writing too: a tick's label ran through the answer it was ticking (the person's ZX1, 22:10)
+      for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
+      if (push > 0 && push < 2000) r = markG({ ...mm, ldy: push }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+    }
+    if (!r) return;
+    if (r.g._emb) { r.g._emb.post = l.post; g.dataset.emb = ""; }   // paintEmbeds looks only in layers that have one
+    g.append(r.g);
+    if (r.nb) notes.push(r.nb);
+    if (i >= skip) at = r.at; else r.g.dataset.drawn = "";
+  });
+  // a long answer writes itself on in about 4 s at most, every part sped up alike: 19 marks took over 14 s, and the person waited
+  // for the end of a drawing to read it
+  const T = 4000;
+  if (at > T) { const f = T / at; for (const e of g.querySelectorAll("[style*='--at']")) e.setAttribute("style", e.getAttribute("style").replace(/--at:(\d+(?:\.\d+)?)ms/, (m0, v) => `--at:${Math.round(v * f)}ms`).replace(/--dur-w:(\d+(?:\.\d+)?)ms/, (m0, v) => `--dur-w:${Math.max(120, Math.round(v * f))}ms`)); at = T; }
+  return at;
+}
+/** Does the eraser at (x, y), radius r, touch agent mark g? Its note's box, or a point along its lines (sampled once, every 5 units). */
+export function agHit(g, x, y, r) {
+  const nb = g._nb;
+  if (nb && x > nb.x - r && x < nb.x + nb.w + r && y > nb.y - r && y < nb.y + nb.h + r) return true;
+  // the mark's box first: sampling every mark's lines on the first rub took 3 s on the person's iPad (zx1, 21:13, a long sheet)
+  if (!g._bb) { try { const b = g.getBBox(); g._bb = { x: b.x - 8, y: b.y - 8, w: b.width + 16, h: b.height + 16 }; } catch (e) { g._bb = { x: -1e9, y: -1e9, w: 2e9, h: 2e9 }; } }
+  const bb = g._bb; if (x < bb.x - r || x > bb.x + bb.w + r || y < bb.y - r || y > bb.y + bb.h + r) return false;
+  if (!g._pts) {
+    g._pts = [];
+    for (const p of g.querySelectorAll("path")) { try { const L = p.getTotalLength(); for (let t = 0; t <= L; t += 5) { const q = p.getPointAtLength(t); g._pts.push([q.x, q.y]); } } catch (e) {} }
+  }
+  const rr = (g.dataset.k === "hl" ? r + 7 : r + 2) ** 2;
+  return g._pts.some(q => (q[0] - x) ** 2 + (q[1] - y) ** 2 <= rr);
 }
 const strokeP = (st, pend) => s("path", { class: "ink-s", d: outlineOf(st), "data-tool": st.t === "hl" ? "hl" : null, "data-pending": pend ? "" : null, "data-id": st.id, style: st.t === "hl" ? null : `color:${K.PENS[st.c] || K.PENS.ink}` });
 
@@ -114,11 +220,16 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
   const gL = s("g", { class: "ink-layers" }), gO = s("g", { class: "ink-own" }), hid = K.hidden(th, sid);
   const sh = K.fold(th).sheets.get(sid), own = K.ownStrokes(th, sid), sent = [];
   const gone = new Set(); if (sh) for (const l of sh.layers) if (l.own) for (const e of l.erase) gone.add(e);
+  const erased = K.erasedIds(th, sid), notes = [], ink = [], nIn = new Map();
+  const sentAt = new Map(); if (sh) for (const l of sh.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
   if (sh) for (const l of sh.layers) {
-    if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) sent.push(bbox(st.p)); continue; }
-    if (l.cleared || hid.has(l.who)) continue;
-    const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }), pen = K.agentPen(th, l.who), boxes = sent.slice(); let at = 0;
-    l.marks.forEach((m, i) => { const r = markG(m, l.post + ":" + i, boxes, find, H, at, pen, z); if (r) { g.append(r.g); at = r.at; } });
+    if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sent.push(bbox(st.p)); ink.push({ p: st.p, b: sent.at(-1) }); } continue; }
+    if (l.cleared) continue;
+    const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }), pen = K.agentPen(th, l.who);
+    const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
+    layLayer(g, l, { own: sent.slice(), ink: inkBefore(own.map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || Date.now()) })), l.t), notes, find, H, pen, z, nth });
+    for (const c of g.children) if (erased.has(c.dataset.id)) c.setAttribute("data-erased", "");
+    if (hid.has(l.who)) continue;
     if (play && K.shouldPlay(l.post)) { K.markPlayed(l.post); for (const c of g.children) c.setAttribute("data-new", ""); }
     gL.append(g);
   }
@@ -127,15 +238,76 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
   return s("svg", { class: "ink-svg" + (z > 1 ? " ink-z" : ""), viewBox: `0 0 ${W} ${Math.max(1, H)}`, "aria-hidden": "true", style: z > 1 ? `--z:${z}` : null }, gL, gO);
 }
 
+// what makes printed text worth the chat's renderer: maths in $…$ or \(…\), bold, a list or heading line, or a blank line between paragraphs
+const RICH = /\$[^$\n]+\$|\\\(|\*\*[^*\n]+\*\*|^\s*(?:[-*] |\d+[.)] |#{1,4} )|\n\s*\n/m;
+// When a stroke was drawn, read from its id (5 base-36 digits of Date.now(), K.sid), unwrapped near ref: is it from before ref?
+// An agent's answer keeps clear of all the ink the person had drawn by the time it was posted, sent or not: written while the
+// answer was on its way, it was covered (the person, 12051528ae24: "it writes over new stuff i just wrote"). Ink drawn later never
+// moves an answer already there. The same on every device and after a reload.
+const M36 = 36 ** 5;
+/** When stroke id was drawn: its 5 digits unwrapped to the last time at or before ref, ref being when it was sent (or now, unsent).
+ *  A stroke is always drawn before it is sent, so this is never ambiguous (unwrapped near the answer's time instead, a stroke drawn
+ *  now looked older than an answer of 6 to 17 hours ago, and every stroke laid those answers out again). */
+const drawnAt = (id, ref) => { const v = parseInt(String(id).slice(0, 5), 36); if (!Number.isFinite(v)) return 0; let t = ref - (ref % M36) + v; if (t > ref + 60e3) t -= M36; return t; };
+/** The person's ink an answer posted at time t keeps clear of: every stroke drawn before t. */
+const inkBefore = (all, t) => all.filter(x => x.tm < t);
+const BB = new WeakMap(), bboxOf = p => { let b = BB.get(p); if (!b) BB.set(p, b = bbox(p)); return b; };   // a stroke's box, worked out once
+const strokeKey = st => st.id + ":" + st.p.length + ":" + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] : "");
+const polyD = pts => pts.length ? "M" + pts.map(q => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z" : "";
+/** Is (x, y) inside the polygon? (even-odd rule) */
+function inPoly(x, y, P) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+  return c;
+}
+// ---------- what an image or embed mark shows ----------
+const FENCE_ANY = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\n]*)\n([\s\S]*?)\n {0,3}\1[ \t]*$/gm;
+/** The other blocks of a post, in order: {info, lang, title, code}. */
+function blocksOf(text) {
+  const out = []; let m; FENCE_ANY.lastIndex = 0;
+  while ((m = FENCE_ANY.exec(String(text || "")))) {
+    const info = m[2].trim(), lang = (info.match(/^[^\s=]+/) || [""])[0].toLowerCase();
+    if (lang === "ink") continue;
+    const t = info.match(/(?:^|\s)title=(?:"([^"]*)"|(\S+))/);
+    out.push({ info, lang, title: t ? (t[1] ?? t[2]) : "", code: m[3] });
+  }
+  return out;
+}
+/** Fill el with the picture or the block an embed mark names: a file of the post or on the board for image; for embed, the
+ *  post's block with that title, its kind (plot, html, chart, mermaid, svg), or its number (1 = first). Built by the chat's own
+ *  renderers, so a page runs in the same sealed frame as in the chat. */
+function fillEmbed(el, e) {
+  const post = S.byId[e.post], say = t => el.replaceChildren(h("div", { class: "ink-emb-x" }, t));
+  if (e.kind === "image") {
+    const src = picSrc(e.ref, post);
+    if (!src) { say(`No picture "${e.ref}" here`); return; }
+    el.append(h("img", { src, alt: e.ref, draggable: "false", loading: "lazy" }));
+    return;
+  }
+  const bs = blocksOf(post && post.text), ref = String(e.ref || "").trim().toLowerCase();
+  const b = !ref ? bs[0] : bs.find(x => x.title.toLowerCase() === ref) || bs.find(x => x.lang === ref) || (/^\d+$/.test(ref) ? bs[+ref - 1] : null) || bs.find(x => x.title.toLowerCase().includes(ref));
+  if (!b) { say(`No block "${e.ref}" in this answer`); return; }
+  import("../rich/blocks.js").then(m => { try { const f = chatView(null, () => inChat(post.th, post.id, () => m.fenceBlock(b.info, b.code))); el.replaceChildren(f); } catch (err) { say("This block couldn't be drawn"); } }).catch(() => say("This block couldn't be drawn"));
+}
+
 // ---------- thumbnails (cards, chips) ----------
 /** A small picture of part of a sheet: own strokes and the given marks, cropped to them. */
 /** Marks tied to words (`underline @"cos(x²)"`) have no words to find in a thumbnail, so each gets a stand-in word box,
  *  one under the other: the card shows the mark's shape rather than an empty picture (R-1125-s). */
+const THUMBS = new Map();   // th\0sid -> {key, by: pen -> {d: outlines, b: boxes}}: the same sheet's strokes, outlined once for all its cards
 export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = {}) {
   let row = 0; const stand = a => ({ x: 40, y: 40 + 70 * row++, w: Math.min(W - 80, 16 * String(a).length + 24), h: 26 });
   const sv = s("svg", { class: "ink-thumb", "aria-hidden": "true" }), sh = th ? K.fold(th).sheets.get(sid) : null;
   const own = th ? K.ownStrokes(th, sid) : [], boxes = [];
-  for (const st of own) { sv.append(strokeP(st)); boxes.push(bbox(st.p)); }
+  // one path per pen, not per stroke: a card shows its whole sheet, and 25 cards of a 1,500-stroke sheet put 38,000 paths in one
+  // chat, which took seconds to open on an iPad (3 Dec). At 72 px wide, where strokes cross can't be told from one path or many.
+  const key = own.length + "|" + own.reduce((a, st) => a + st.id + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] : "") + st.p.length + (st.c || "") + (st.t || "") + ";", ""), got = th && THUMBS.get(th + "\0" + sid);
+  const by = got && got.key === key ? got.by : new Map();
+  if (by !== (got && got.by)) {
+    for (const st of own) { const k = st.t === "hl" ? "hl" : st.c || "ink", e = by.get(k) || by.set(k, { d: [], b: [] }).get(k); e.d.push(outlineOf(st)); e.b.push(bbox(st.p)); }
+    if (th) THUMBS.set(th + "\0" + sid, { key, by });
+  }
+  for (const [k, e] of by) { sv.append(s("path", { class: "ink-s", d: e.d.join(""), "data-tool": k === "hl" ? "hl" : null, style: k === "hl" ? null : `color:${K.PENS[k] || K.PENS.ink}` })); boxes.push(...e.b); }
   if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, stand, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { sv.append(r.g); boxes.push(r.box); } } }
   let bb = boxes.length ? boxes.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 }) : { x: 0, y: 0, x1: W, y1: 160 };
   let bw = Math.max(80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
@@ -181,19 +353,29 @@ export class Sheet {
     this.head = h("div", { class: "ink-sheet-h" }, this.title, this.who, ...tools);
     this.p = h("div", { class: "ink-sheet-p" });
     this.gPrint = s("g", { class: "ink-printed" }); this.gOwn = s("g", { class: "ink-own" }); this.gLayers = s("g", { class: "ink-layers" }); this.gLive = s("g", { class: "ink-live" });
-    this.svg = s("svg", { class: "ink-svg", viewBox: `0 0 ${W} ${6 * LINE}`, "aria-hidden": "true" }, this.gPrint, this.gLayers, this.gOwn, this.gLive);
+    this.gSel = s("g", { class: "ink-sel" });
+    this.svg = s("svg", { class: "ink-svg", viewBox: `0 0 ${W} ${6 * LINE}`, "aria-hidden": "true" }, this.gPrint, this.gLayers, this.gOwn);
+    // the stroke under the pen (and the selection, the eraser's ring) on a layer of its own: in the same picture as the rest, every
+    // move of the Pencil repainted the whole sheet, 2,700 shapes on the person's ZX1, and writing lagged as it filled (the person, 120216254323)
+    this.svgLive = s("svg", { class: "ink-svg ink-svg-live", viewBox: `0 0 ${W} ${6 * LINE}`, "aria-hidden": "true" }, this.gSel, this.gLive);
+    // The page's own :has() rules make every element added anywhere cost a walk of the whole page (29 ms a stroke on a desktop with
+    // the person's 2,700-shape ZX1, ~0.15 s on the iPad; 0.2 ms without them): while the hand writes, the board adds no elements.
+    // The stroke under the pen and the eraser's ring are made once and only change shape.
+    this.livePath = s("path", { class: "ink-s" }); this.hoverEl = s("circle", { class: "ink-hover", r: 0, display: "none" });
+    this.gLive.append(this.livePath, this.hoverEl);
     this.paper = h("div", { class: "ink-paper" });
-    this.c = h("div", { class: "ink-sheet-c", "data-paper": "ruled" }, this.paper, this.p, this.svg, h("div", { class: "ink-grow" }));
+    this.c = h("div", { class: "ink-sheet-c", "data-paper": "dot" }, this.paper, this.p, this.svg, this.svgLive, h("div", { class: "ink-grow" }));
     this.wrap = h("div", { class: "ink-sheet-w" }, this.c);   // what a collapsed sheet clips to a strip
     this.f = h("div", { class: "ink-sheet-f" });
     this.el = h("div", { class: "ink-sheet", "data-mode": mode, "data-own": "", "data-sig": sid, "data-key": "ink-" + sid, "data-sheet": sid, "data-empty": "" }, this.head, this.wrap, this.f);
     this.el._sheet = this;
     if (mode === "msg" || mode === "focus") {
       const c = this.c;
-      c.addEventListener("pointerdown", e => this.down(e), sig);
+      // the live log (stall.js): a Pencil press that started no stroke, and why the board was in that state
+      c.addEventListener("pointerdown", e => { try { this.down(e); } finally { if (e.pointerType === "pen" && !(this.cur && this.pid === e.pointerId) && !this.drag) slog("pen-ignored", { target: String(e.target && e.target.getAttribute && e.target.getAttribute("class") || e.target && e.target.tagName).slice(0, 40), btn: e.button }); } }, sig);
       c.addEventListener("pointermove", e => this.move(e), sig);
       c.addEventListener("pointerup", e => this.up(e), sig);
-      c.addEventListener("pointercancel", e => this.up(e, true), sig);
+      c.addEventListener("pointercancel", e => { slog("cancel", { ptr: e.pointerType, mine: e.pointerId === this.pid }); this.up(e, true); }, sig);
       c.addEventListener("pointerleave", () => this.unhover(), sig);
       // A tap or a plain click on the sheet (or its title line) opens its page (the person, 112720497dfd); a scroll sends no click, a drag still draws.
       if (mode === "msg") this.el.addEventListener("click", e => {
@@ -203,11 +385,15 @@ export class Sheet {
         if (tap || (this.head.contains(e.target) && !getSelection().toString())) openFocus(th, sid);
       }, sig);
       // iPad Safari: a Pencil on a pan-y surface would scroll; claiming its touch keeps the stroke (a finger still scrolls)
-      const stylus = e => { if ([...e.touches].some(t => t.touchType === "stylus")) e.preventDefault(); };
+      // and a palm on the sheet while the Pencil writes (or just lifted) must not scroll the chat under it (the person, 120116155d82)
+      const stylus = e => { if ([...e.touches].some(t => t.touchType === "stylus") || (e.cancelable && this.penBusy())) e.preventDefault(); };
       c.addEventListener("touchstart", stylus, { passive: false, signal: this.ac.signal });
       c.addEventListener("touchmove", stylus, { passive: false, signal: this.ac.signal });
       // under the Write page the chat's copy waits until it closes (closeFocus says so again)
-      addEventListener("ink:change", e => { if ((!e.detail || e.detail.th === th) && !(mode === "msg" && K.writePage())) this.paint(); }, sig);
+      addEventListener("ink:change", e => {
+        if (e.detail && e.detail.font) { for (const c of this.lg.values()) c.g.remove(); this.lg.clear(); this.paint(); return; }   // the hand font landed: notes laid out again in it
+        if ((!e.detail || e.detail.th === th) && !(mode === "msg" && K.writePage())) this.paint();
+      }, sig);
       addEventListener("ink:tool", () => this.toolAttr(), sig);
       this.toolAttr();
       // a pointer whose capture went while still down (a redraw moved the sheet in the page) takes it back and keeps writing: ending
@@ -216,7 +402,7 @@ export class Sheet {
       c.addEventListener("lostpointercapture", e => {
         if (!this.cur || e.pointerId !== this.pid) return;
         try { if (c.isConnected) { c.setPointerCapture(e.pointerId); if (c.hasPointerCapture(e.pointerId)) return; } } catch (er) {}
-        this.up(e, false);
+        slog("lost-capture", { ptr: e.pointerType }); this.up(e, false);
       }, sig);
     }
     if (mode !== "static") addEventListener("ink:paper", e => { if (!e.detail || (e.detail.th === th && e.detail.sid === sid)) this.paint(); }, sig);
@@ -225,7 +411,9 @@ export class Sheet {
       this.foldAttr();
       addEventListener("resize", () => { if (this.fold === "wide") this.widen(); }, sig);
     }
-    this.ro = new ResizeObserver(() => this.measure()); this.ro.observe(this.c); this.ro.observe(this.p);   // maths and pictures arrive late
+    // maths and pictures arrive late; measured on the next frame: measured inside the observer, the repaint changed the size again and
+    // looped ("ResizeObserver loop", six times in the person's log at 20:42 while they zoomed)
+    this.ro = new ResizeObserver(() => { if (this.roRaf) return; this.roRaf = requestAnimationFrame(() => { this.roRaf = 0; if (!this.ac.signal.aborted) this.measure(); }); }); this.ro.observe(this.c); this.ro.observe(this.p);
     this.io = new IntersectionObserver(es => { for (const e of es) { this.seen = e.isIntersecting && mode !== "snap"; if (this.seen) this.play(); } }, { threshold: .25 }); this.io.observe(this.el);
     this.ac.signal.addEventListener("abort", () => { this.ro.disconnect(); this.io.disconnect(); });
     this.paint();
@@ -271,7 +459,7 @@ export class Sheet {
   model() {
     const f = this.th ? K.fold(this.th) : null, sh = f && f.sheets.get(this.sid);
     const o = this.offer || (sh && sh.offers.length ? sh.offers.at(-1).parsed : null);
-    const info = o ? o.info : { paper: this.sid === "board" ? "dot" : "blank", h: 6 * LINE };
+    const info = o ? o.info : { paper: "dot", h: 6 * LINE };
     return { sh, info, printed: o ? o.printed : "", figure: o ? o.marks : [], layers: sh ? sh.layers : [], by: sh && sh.by, title: sheetTitle(sh || (o && { title: o.info.title }), this.sid) };
   }
   measure() {
@@ -299,10 +487,17 @@ export class Sheet {
     const H = this.H, box = inkBox(this.th ? K.ownStrokes(this.th, this.sid) : [], H);
     const focus = this.mode === "focus" && this.sc, was = this.view;
     this.box = box;
-    const v = focus ? (this.view = union(union(box, was), more)) : box, [x0, y0, x1, y1] = v, w = x1 - x0, hh = y1 - y0;
+    // the Write page's paper: what was laid and what is asked, but never past reach() (a view grown while zoomed out shrinks back)
+    const clip = (a, R) => [Math.max(a[0], Math.min(R[0], box[0])), Math.max(a[1], Math.min(R[1], box[1])), Math.min(a[2], Math.max(R[2], box[2])), Math.min(a[3], Math.max(R[3], box[3]))];
+    const v = focus ? (this.view = clip(union(union(box, was), more), this.reach())) : box, [x0, y0, x1, y1] = v, w = x1 - x0, hh = y1 - y0;
+    // nothing moved (most pen lifts): no writes, and above all no scroll read, which forced a layout of the whole sheet (~40 ms a
+    // lift on a desktop, the person's ~290 ms pen-lift stalls on the iPad)
+    const lkey = v.join() + ":" + H + ":" + this.mode + ":" + (focus ? this.base : "");
+    if (lkey === this.lkey && !more) return;
+    this.lkey = lkey;
     const plain = !x0 && !y0 && x1 === W && y1 === H, pc = n => n * 100 + "%";
-    this.svg.setAttribute("viewBox", `${x0} ${y0} ${w} ${hh}`);
-    for (const el of [this.svg, this.paper]) Object.assign(el.style, plain ? { left: "", top: "", width: "", height: "" } : { left: pc(x0 / W), top: pc(y0 / H), width: pc(w / W), height: pc(hh / H) });
+    this.svg.setAttribute("viewBox", `${x0} ${y0} ${w} ${hh}`); this.svgLive.setAttribute("viewBox", `${x0} ${y0} ${w} ${hh}`);
+    for (const el of [this.svg, this.svgLive, this.paper]) Object.assign(el.style, plain ? { left: "", top: "", width: "", height: "" } : { left: pc(x0 / W), top: pc(y0 / H), width: pc(w / W), height: pc(hh / H) });
     if (this.mode === "msg") {
       const f = W / w;
       Object.assign(this.c.style, plain ? { transform: "", transformOrigin: "", marginBottom: "" } : { transform: `scale(${f}) translate(${pc(-x0 / W)}, ${pc(-y0 / H)})`, transformOrigin: "0 0", marginBottom: pc((hh * f - H) / W) });
@@ -311,8 +506,8 @@ export class Sheet {
     const s = this.base / W, sc = this.sc, at = [sc.scrollLeft, sc.scrollTop];
     Object.assign(sc.firstChild.style, { width: w * s + "px", height: hh * s + "px" });
     Object.assign(this.el.style, { width: this.base + "px", left: -x0 * s + "px", top: -y0 * s + "px" });
-    if (was && x0 < was[0]) sc.scrollLeft = at[0] + (was[0] - x0) * s;
-    if (was && y0 < was[1]) sc.scrollTop = at[1] + (was[1] - y0) * s;
+    if (was && x0 !== was[0]) sc.scrollLeft = at[0] + (was[0] - x0) * s;
+    if (was && y0 !== was[1]) sc.scrollTop = at[1] + (was[1] - y0) * s;
   }
   /** The Write page opens in scroller sc: the sheet at its width, a screen of paper on every side of it. */
   open(sc) {
@@ -321,13 +516,15 @@ export class Sheet {
     this.view = union(this.view, [-sw, -sh, W + sw, this.H + sh]); this.lay();
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
-    sc.addEventListener("scroll", () => this.roam(), { passive: true, signal: this.ac.signal });
+    sc.addEventListener("scroll", () => { this.rc = null; this.roam(); }, { passive: true, signal: this.ac.signal });
+    addEventListener("resize", () => { this.rc = null; }, { signal: this.ac.signal });
     // the scroller's own size, not the window's: on a phone the bars around it settle after the resize event
     const ro = new ResizeObserver(() => this.turn()); ro.observe(sc); this.ac.signal.addEventListener("abort", () => ro.disconnect());
   }
-  fit() { this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)) * (this.zoom || 1); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
+  fit() { this.lkey = null; this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)) * (this.zoom || 1); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
   /** A turned iPad or a resized window: what was in the middle of the view stays there. */
   turn() {
+    this.lkey = null;   // lay() writes the page again
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
     if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
     if (this.zl) this.liveEnd();
@@ -346,6 +543,7 @@ export class Sheet {
   /** The paper point under (cx, cy), a point in the scroller's box. */
   paperAt(cx, cy) { const sc = this.sc, v = this.view, s = this.base / W; return [v[0] + (sc.scrollLeft + cx) / s, v[1] + (sc.scrollTop + cy) / s]; }
   zoomAt(f, cx, cy) {
+    this.lkey = null;   // lay() writes the page again
     const sc = this.sc, v = this.view; if (!sc || !v) return;
     if (this.zl) this.liveEnd();
     const [x, y] = this.paperAt(cx, cy); this.zoomTo((this.zoom || 1) * f, x, y, cx, cy);
@@ -356,8 +554,8 @@ export class Sheet {
     const z0 = this.zoom || 1; z = Math.max(ZMIN, Math.min(ZMAX, z));
     if (Math.abs(z - z0) >= 1e-3) { this.zoom = z; this.fit(); }
     // paper for a screen past every side of what will show, before the scroll is set, so the point can stay under the fingers
-    const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, cl = n => Math.max(-FAR, Math.min(FAR, n));
-    this.lay([cl(x - (cx + cw) / s2), cl(y - (cy + ch) / s2), cl(x + (2 * cw - cx) / s2), cl(y + (2 * ch - cy) / s2)]);
+    const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, R = this.reach(), cl = (n, i) => Math.max(R[i & 1], Math.min(R[2 + (i & 1)], n));
+    this.lay([cl(x - (cx + cw) / s2, 0), cl(y - (cy + ch) / s2, 1), cl(x + (2 * cw - cx) / s2, 0), cl(y + (2 * ch - cy) / s2, 1)]);
     const v2 = this.view; sc.scrollLeft = (x - v2[0]) * s2 - cx; sc.scrollTop = (y - v2[1]) * s2 - cy;
     this.roam();
     if (this.onzoom) this.onzoom(z);
@@ -386,6 +584,7 @@ export class Sheet {
   }
   /** Lay the sheet out at the zoom that shows, the same point under the same place. */
   liveEnd() {
+    this.lkey = null;   // lay() writes the page again
     const zl = this.zl; if (!zl) return;
     clearTimeout(this.zlT);
     const sc = this.sc, L = parseFloat(this.el.style.left) || 0, T = parseFloat(this.el.style.top) || 0;
@@ -398,25 +597,47 @@ export class Sheet {
     this.liveSet(this.liveZ() * f, this.elAt(cx, cy), cx, cy);
     clearTimeout(this.zlT); this.zlT = setTimeout(() => this.liveEnd(), 160);
   }
+  /** How far the paper may reach: the sheet and everything on it, and a screen past that on every side (at the zoom that
+   *  shows). Endless paper let a stray pinch or fling carry the view far into blank paper, and the work seemed gone (the person,
+   *  12011652739a: "i pinched in a weird way and suddenly my work disappeared"). Writing out there moves the edge with it. */
+  reach() {
+    const sc = this.sc, s = this.base / W, b = this.box || [0, 0, W, this.H || 0];
+    const [cw, ch] = this.size || (sc ? [sc.clientWidth, sc.clientHeight] : [800, 800]);   // as last measured: no layout read per lift
+    const mx = Math.ceil(cw / s / G) * G, my = Math.ceil(ch / s / G) * G;
+    return [Math.max(-FAR, b[0] - mx), Math.max(-FAR, b[1] - my), Math.min(FAR, b[2] + mx), Math.min(FAR, b[3] + my)];
+  }
+  /** Home: everything on the sheet in view, at most at the sheet's width, its top at the top when it is taller than the screen. */
+  home() {
+    this.lkey = null;   // lay() writes the page again
+    const sc = this.sc; if (!sc || !this.view) return;
+    if (this.zl) { this.zl = null; this.el.style.transform = this.el.style.transformOrigin = ""; this.el.removeAttribute("data-zooming"); }
+    this.pinch = null;
+    const b = union(inkBox(this.th ? K.ownStrokes(this.th, this.sid) : [], this.H || 0), [0, 0, W, this.H || 0]);
+    const base1 = this.base / (this.zoom || 1), cw = sc.clientWidth, ch = sc.clientHeight, bw = b[2] - b[0], bh = b[3] - b[1];
+    const z = Math.max(ZMIN, Math.min(1, (cw - 32) * W / (base1 * bw)));
+    const s = base1 * z / W, tall = bh * s > ch - 32;
+    this.zoomTo(z, (b[0] + b[2]) / 2, tall ? b[1] : (b[1] + b[3]) / 2, cw / 2, tall ? 16 : ch / 2);
+  }
   /** Endless paper: whenever the view comes within half a screen of an edge, a screen more is laid there. */
   roam() {
     const sc = this.sc, v = this.view; if (!sc || !v || !sc.clientWidth || this.zl) return;
     const s = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, sw = Math.ceil(cw / s / G) * G, sh = Math.ceil(ch / s / G) * G;
-    const n = v.slice();
-    if (sc.scrollLeft < cw / 2 && v[0] > -FAR) n[0] -= sw;
-    if (sc.scrollTop < ch / 2 && v[1] > -FAR) n[1] -= sh;
-    if (sc.scrollWidth - sc.scrollLeft - cw < cw / 2 && v[2] < FAR) n[2] += sw;
-    if (sc.scrollHeight - sc.scrollTop - ch < ch / 2 && v[3] < FAR) n[3] += sh;
+    const n = v.slice(), R = this.reach();
+    if (sc.scrollLeft < cw / 2 && v[0] > R[0]) n[0] -= sw;
+    if (sc.scrollTop < ch / 2 && v[1] > R[1]) n[1] -= sh;
+    if (sc.scrollWidth - sc.scrollLeft - cw < cw / 2 && v[2] < R[2]) n[2] += sw;
+    if (sc.scrollHeight - sc.scrollTop - ch < ch / 2 && v[3] < R[3]) n[3] += sh;
     if (n.every((x, i) => x === v[i])) return;
     this.lay(n);
   }
-  paint() {
+  paint() { return span("paint", () => this.paintNow()); }
+  paintNow() {
     const M = this.model(), th = this.th, sid = this.sid;
-    this.title.replaceChildren(M.title);
-    const paper = this.c.dataset.paper = this.mode === "static" || !this.th ? M.info.paper || "ruled" : paperOf(this.th, this.sid, M.info.paper);
+    if (this.titleT !== M.title) { this.titleT = M.title; this.title.replaceChildren(M.title); }   // only when it changed: each element put in costs a walk of the page (svgLive)
+    const paper = this.c.dataset.paper = this.mode === "static" || !this.th ? M.info.paper || "dot" : paperOf(this.th, this.sid, M.info.paper);
     const tone = this.mode === "static" || !this.th ? "" : toneOf(this.th, this.sid);
     for (const t of this.mode === "focus" && this.sc ? [this.c, this.sc] : [this.c]) if (tone) t.dataset.tone = tone; else delete t.dataset.tone;   // the Write page's paper runs past the sheet
-    for (const pp of [...this.el.querySelectorAll(".ink-pp"), ...(this.ppx || [])]) pp.dataset.cur = M.info.paper || "ruled";   // the paper the sheet asked for, under the person's pick
+    for (const pp of [...this.el.querySelectorAll(".ink-pp"), ...(this.ppx || [])]) pp.dataset.cur = M.info.paper || "dot";   // the paper the sheet asked for, under the person's pick
     if (this.fold === "wide" && this.el.isConnected && !this.wided) { this.wided = true; this.widen(); }   // a sheet built off the page widens once it is on it
     // printed text and figure: rebuilt only when the offer changes
     const psig = M.printed + "\0" + JSON.stringify(M.figure);
@@ -424,16 +645,32 @@ export class Sheet {
       this.psig = psig; this.figDone = false;
       const at = M.sh && M.sh.offers.findLast(o => o.parsed.printed === M.printed), post = at && S.byId[at.post];
       this.p.replaceChildren(...(M.printed ? printedNodes(M.printed, post) : []));
+      delete this.p.dataset.md;
+      // Printed text with maths or formatting in it ($…$, **bold**, a list, paragraphs) is drawn as the chat draws a message: KaTeX,
+      // bold, lists. Line by line in plain characters, a worked page of maths was "impossible to read" (the person, 12031225fd75).
+      if (M.printed && RICH.test(M.printed)) {
+        const want = psig;
+        import("../ui/markdown.js").then(m => {
+          if (this.psig !== want) return;
+          let el; try { el = m.markdown(M.printed, (post && post.files) || [], post); } catch (e) { return; }
+          this.p.replaceChildren(el); this.p.dataset.md = ""; this.measured = false; this.measure();
+        }).catch(() => {});
+      }
     }
     const top = this.rows * LINE, own = th ? K.ownStrokes(th, sid) : [], pend = th && Object.hasOwn(K.pend(th).sheets, sid) ? K.pend(th).sheets[sid] : null;
     // height: the rows the problem takes, the writing lines asked for, and room for everything drawn
     let H = top + (M.info.h || 6 * LINE), low = 0;
     for (const st of own) for (const p of st.p) if (p[1] > low) low = p[1];
     for (const l of M.layers) if (l.h && l.h > H) H = l.h;
+    // and room for the agents' marks: a mark is drawn at most 400 below the paper (draw.js markParts), so paper that only reached
+    // the person's ink pulled an answer written under it up onto one line (the person's zx1, 120116155d82: three notes stacked)
+    for (const l of M.layers) if (!l.own && !l.cleared) for (const m of l.marks || []) for (const p of m.pts || []) if (p[1] < FAR) low = Math.max(low, p[1] + (m.k === "text" ? 80 : 0));
     if (pend && pend.h > H) H = pend.h;
     H = Math.max(H, Math.ceil((low + 40) / LINE) * LINE) + this.extra;
     if (this.mode === "focus") {   // the Write page: at least the screen's height of paper (from the scroller, so it can't feed on itself)
-      const sc = this.c.closest(".ink-focus-s"), room = sc ? sc.clientHeight - this.head.offsetHeight - this.f.offsetHeight : 0;
+      // the scroller's height as last measured (fit, turn): reading it here forced a layout at every pen lift (14 ms a stroke on a
+      // desktop); on the Write page the sheet's own head and foot are not shown
+      const sc = this.sc || this.c.closest(".ink-focus-s"), room = sc ? (this.size ? this.size[1] : sc.clientHeight) : 0;
       if (room > 0) H = Math.max(H, Math.floor((room * (this.k || 1)) / LINE) * LINE);
     }
     this.H = H;
@@ -448,65 +685,246 @@ export class Sheet {
     this.paintOwn(own);
     this.gOwn.toggleAttribute("data-hidden", hid.has("person"));
     // the agents' layers: each built once (its own snap boxes are the person's ink sent before it), then kept
-    const keep = new Set(), sentBefore = [];
-    const ownSent = new Map(); for (const l of M.layers) if (l.own) ownSent.set(l.post, l);
+    const keep = new Set(), sentBefore = [], ink = [], notes = [];
+    // sent and unsent, erased left out, each with when it was drawn (from the post that sent it, or now), in time order; worked out
+    // again only when the ink changes (each paint redid it for every answer: 40 ms a stroke at an iPad's pace on ZX1)
+    const inkKey = own.length + ":" + (own[0] && own[0].id) + ":" + (own.at(-1) && own.at(-1).id) + ":" + M.layers.length;
+    if (this.inkKey !== inkKey) {
+      const sentAt = new Map(); for (const l of M.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
+      const nowT = Date.now();
+      this.allInk = own.map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || nowT) })).sort((a, b) => a.tm - b.tm);
+      this.inkKey = inkKey;
+    }
+    const allInk = this.allInk, upTo = t => { let lo = 0, hi = allInk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (allInk[mid].tm < t) lo = mid + 1; else hi = mid; } return lo; };
     const gone = new Set(); for (const l of M.layers) if (l.own) for (const e of l.erase) gone.add(e);
-    let at = 0; const nIn = new Map();
+    const erased = th ? K.erasedIds(th, sid) : new Set();
+    const nIn = new Map();
     for (const l of M.layers) {
-      if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) sentBefore.push(bbox(st.p)); continue; }
+      if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sentBefore.push(bbox(st.p)); ink.push({ p: st.p, b: sentBefore.at(-1) }); } continue; }
       if (l.cleared) continue;
       const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
-      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + ":" + (this.w || 0) + ":" + l.code.length;
+      // a layer is laid out again when what it keeps clear of changed: the person's ink before it, the notes before it, the width
+      const nsig = notes.length + ":" + Math.round(notes.reduce((a, b) => a + b.y + b.h + b.x * .01, 0));
+      const nInk = upTo(l.t);
+      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + nInk + ":" + nsig + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + ":" + (l.code.includes("@") ? this.w || 0 : "") + ":" + l.code.length;   // width matters only to marks on printed words (@"…"): every zoom step laid out every answer again
       keep.add(key);
       let c = this.lg.get(key);
       if (!c || c.sig !== sig) {
-        const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }); at = 0;
-        const pen = K.agentPen(th, l.who), boxes = sentBefore.slice();
-        l.marks.forEach((m, i) => { const r = markG(m, l.post + ":" + i, boxes, w => this.find(w), H, at, pen, this.z || 1); if (r) { g.append(r.g); at = r.at; } });
-        if (c) c.g.replaceWith(g); else this.gLayers.append(g);
+        const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post });
+        const pen = K.agentPen(th, l.who), mark0 = notes.length;
         const fresh = !c && this.mode !== "snap" && K.shouldPlay(l.post);
-        c = { g, sig, post: l.post, pend: fresh || (c && c.pend) };
+        // the marks the whiteboard already drew while this post was being written don't write themselves on a second time
+        const skip = fresh ? K.streamedTake(l.who, th, sid) : 0;
+        if (skip && this.drafts && this.drafts.has(l.who)) this.setDraft(l.who, null);
+        layLayer(g, l, { own: sentBefore.slice(), ink: allInk.slice(0, nInk), notes, find: w => this.find(w), H, pen, z: this.z || 1, skip, nth });
+        if (c) c.g.replaceWith(g); else this.gLayers.append(g);
+        c = { g, sig, post: l.post, pend: fresh || (c && c.pend), notes: notes.slice(mark0) };
+        if (fresh) (this.fresh ||= []).push(g);
         this.lg.set(key, c);
-      }
+      } else notes.push(...c.notes);
       c.g.toggleAttribute("data-hidden", hid.has(l.who));
+      for (const e of c.g.children) e.toggleAttribute("data-erased", erased.has(e.dataset.id));
     }
     for (const [k, c] of this.lg) if (!keep.has(k)) { c.g.remove(); this.lg.delete(k); }
+    this.laid = { notes, ink, own: sentBefore };
+    if (this.mode !== "snap") this.paintEmbeds();
+    if (this.sel) this.selShow();   // what a reply still being written keeps clear of (setDraft)
     if (this.seen) this.play();
     // header: who has written here (only when more than one hand has)
     const authors = [];
     if (own.length) authors.push(["person", "var(--pen-ink)", "You"]);
     for (const l of M.layers) if (!l.own && !l.cleared && !authors.some(a => a[0] === l.who)) authors.push([l.who, K.agentPen(th, l.who), capFirst(agentLabel(l.who) || l.who)]);
-    this.who.replaceChildren(...(authors.length > 1 ? authors.map(([w, c, n]) => h("button", { type: "button", style: `--c:${c}`, "aria-pressed": String(!hid.has(w)), title: hid.has(w) ? `Show ${n}'s ink` : `Hide ${n}'s ink`, onclick: () => K.toggleHidden(th, sid, w) }, n)) : []));
+    const whoK = authors.map(a => a[0] + (hid.has(a[0]) ? "-" : "")).join(",");
+    if (this.whoK !== whoK) this.whoK = whoK, this.who.replaceChildren(...(authors.length > 1 ? authors.map(([w, c, n]) => h("button", { type: "button", style: `--c:${c}`, "aria-pressed": String(!hid.has(w)), title: hid.has(w) ? `Show ${n}'s ink` : `Hide ${n}'s ink`, onclick: () => K.toggleHidden(th, sid, w) }, n)) : []));
     // state and footer
     const n = pend ? pend.strokes.length : 0, er = pend ? pend.erase.length : 0;
     this.el.toggleAttribute("data-empty", !own.length && !M.layers.some(l => !l.own && !l.cleared && l.marks.length) && !er);
     this.el.toggleAttribute("data-pending", !!(n || er));
-    if (n || er) {
-      const what = [n ? plural(n, "stroke") : null, er ? plural(er, "erased stroke") : null].filter(Boolean).join(", ");
-      this.f.replaceChildren(h("span", {}, `${what}, not sent yet`),
+    const footK = n + "," + er;
+    if (this.footK === footK) {} else if (this.footK = footK, n || er) {
+      const what = [n ? plural(n, "stroke") : null, er ? plural(er, "erased mark") : null].filter(Boolean).join(", ") + ", not sent yet";
+      // the count changes with every stroke: only its words change, the buttons stay (a rebuilt footer was a page-wide walk a stroke)
+      if (this.fSay && this.fSay.isConnected) this.fSay.firstChild.nodeValue = tr(what);
+      else this.f.replaceChildren(this.fSay = h("span", {}, what),
         button("Undo", () => K.undo(th), { kind: "quiet", size: "s", icon: "undo" }),
         button("Send work", () => dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid] } })), { kind: "primary", size: "s" }));
-    } else this.f.replaceChildren();
-    if (this.send) this.send.disabled = !(n || er);
+    } else { this.f.replaceChildren(); this.fSay = null; }
+    if (this.send) {
+      this.send.disabled = !!this.sending || !(n || er);
+      if ((n || er) && !this.sending && this.send.dataset.state === "sent") { this.send.textContent = tr("Send"); delete this.send.dataset.state; }
+    }
+  }
+  // ---------- the lasso's selection ----------
+  /** The person's strokes the loop goes round: most of a stroke's points inside it. */
+  inLoop(poly) {
+    if (!this.th || poly.length < 6) return [];
+    const b = bbox(poly), out = [];
+    for (const st of K.ownStrokes(this.th, this.sid)) {
+      const sb = bbox(st.p); if (sb.x > b.x + b.w || sb.x + sb.w < b.x || sb.y > b.y + b.h || sb.y + sb.h < b.y) continue;
+      let n = 0; for (const q of st.p) if (inPoly(q[0], q[1], poly)) n++;
+      if (n >= st.p.length * .6) out.push(st.id);
+    }
+    return out;
+  }
+  select(ids, poly) { this.sel = { ids: new Set(ids), poly: poly.map(q => [q[0], q[1]]) }; this.selShow(); }
+  unselect() { if (!this.sel) return; this.sel = null; if (K.TOOL.t === "lasso") K.setTool("t", "pen"); this.gSel.replaceChildren(); if (this.ownAll) this.paintOwn(this.ownAll); if (this.selM) { this.selM.remove(); this.selM = null; } }
+  /** Draw the selection: its loop, dashed, the strokes in it tinted, and its menu above it. */
+  selShow() {
+    const sel = this.sel; if (!sel) return;
+    const own = K.ownStrokes(this.th, this.sid).filter(st => sel.ids.has(st.id));
+    if (!own.length) { this.unselect(); return; }
+    const b = bbox(own.flatMap(st => st.p)); sel.box = { x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 };
+    // the selected strokes ride with the selection (drawn here, left out of the sheet's own paths), so a drag moves one small layer
+    this.gSel.replaceChildren(s("rect", { class: "ink-selbox", x: sel.box.x, y: sel.box.y, width: sel.box.w, height: sel.box.h, rx: 6 }), ...own.map(st => strokeP(st, false)), s("path", { class: "ink-lasso", d: polyD(sel.poly) }));
+    if (this.ownAll) this.paintOwn(this.ownAll);
+    this.gSel.removeAttribute("transform");
+    if (!this.selM) {
+      const del = () => { const ids = [...this.sel.ids]; this.unselect(); K.eraseStrokes(this.th, this.sid, ids); };
+      const ask = () => { const poly = this.sel.poly; this.unselect(); import("./over.js").then(m => m.bubble({ th: this.th, sid: this.sid, sheet: this, stroke: { id: K.sid(), t: "pen", c: "ink", w: 2, p: poly.map(q => [q[0], q[1], .5]) } })); };
+      this.selM = h("div", { class: "ink-selm", role: "toolbar", "aria-label": "Selection" },
+        h("span", {}, "Drag to move"), button("Delete", del, { kind: "quiet", size: "s" }), button("Ask about it", ask, { kind: "quiet", size: "s" }), button("Done", () => this.unselect(), { kind: "quiet", size: "s" }));
+      this.c.append(this.selM);
+    }
+    const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
+    Object.assign(this.selM.style, { left: pc(sel.box.x / W), top: pc(Math.max(sel.box.y - 46, -2000) / H), translate: "" });
+  }
+  /** While dragging: the selection drawn moved by (dx, dy), committed when the hand lifts. */
+  selShift(dx, dy) {
+    const t = dx || dy ? `translate(${dx.toFixed(1)} ${dy.toFixed(1)})` : null;
+    t ? this.gSel.setAttribute("transform", t) : this.gSel.removeAttribute("transform");
+    if (this.selM) this.selM.style.translate = t ? `${(dx / W) * this.c.clientWidth}px ${(dy / W) * this.c.clientWidth}px` : "";
+  }
+  /** Pictures and live blocks an agent placed on the sheet (`image`, `embed` marks): HTML over the ink, at the mark's place in
+   *  sheet units, so they scroll and zoom with the paper. Each is built once and kept; an erased or hidden one goes. */
+  paintEmbeds() {
+    const want = new Map();
+    // only layers marked as holding one are searched: the search over every mark ran on each repaint of a full sheet
+    for (const L of this.gLayers.querySelectorAll(":scope > .ink-layer[data-emb]:not([data-hidden])")) for (const g of L.children) if (g._emb && g._emb.post && !g.hasAttribute("data-erased")) want.set(g.dataset.id, g._emb);
+    if (!want.size && !this.embs) return;
+    const had = this.embs || new Map(); this.embs = new Map();
+    if (want.size && !this.embWrap) { this.embWrap = h("div", { class: "ink-embs" }); this.svg.before(this.embWrap); }   // under the ink: a page picture is paper to write on (the person, 12031444625c)
+    const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
+    for (const [id, e] of want) {
+      let el = had.get(id);
+      if (!el) { el = h("div", { class: "ink-emb", "data-k": e.kind }); fillEmbed(el, e); this.embWrap.append(el); }
+      Object.assign(el.style, { left: pc(e.box.x / W), top: pc(e.box.y / H), width: pc(e.box.w / W), minHeight: e.kind === "image" ? "" : pc(e.box.h / H) });
+      this.embs.set(id, el); had.delete(id);
+    }
+    for (const el of had.values()) el.remove();
   }
   /** The person's strokes, one path each, kept from paint to paint: only what changed touches the page. */
   paintOwn(own) {
-    const had = this.own || new Map(), now = this.own = new Map(), g = this.gOwn;
-    let at = g.firstChild;
+    // The person's strokes as a few long paths, each holding up to 40 strokes of one pen (colour, highlighter, sent or not), not one
+    // element a stroke: a new stroke extends the last path's shape, and the page's :has() rules never see an element come or go (see
+    // svgLive). A path is rebuilt only when the strokes in it change; erased strokes and the selection are left out of them.
+    this.ownAll = own;
+    const hide = new Set([...(this.erasing || []), ...(this.sel ? this.sel.ids : [])]);
+    const CH = 40, chunks = (this.chunks ||= new Map()), want = new Map(), counts = new Map();
     for (const st of own) {
-      let el = had.get(st.p);
-      if (!el || now.has(st.p)) el = strokeP(st, st.pending); else el.toggleAttribute("data-pending", !!st.pending);
-      now.set(st.p, el);
-      if (el === at) at = at.nextSibling; else g.insertBefore(el, at);
+      const g = (st.t === "hl" ? "hl" : "pen") + "|" + (st.c || "ink") + "|" + (st.pending ? 1 : 0), i = counts.get(g) || 0; counts.set(g, i + 1);
+      const key = g + "|" + Math.floor(i / CH);
+      let w = want.get(key); if (!w) want.set(key, w = { g, sts: [], sig: "" });
+      if (!hide.has(st.id)) { w.sts.push(st); w.sig += strokeKey(st) + ";"; }
     }
-    while (at) { const next = at.nextSibling; at.remove(); at = next; }
+    for (const [key, w] of want) {
+      let c = chunks.get(key);
+      if (!c) {
+        const [t, col, pend] = w.g.split("|");
+        c = { el: s("path", { class: "ink-s", "data-tool": t === "hl" ? "hl" : null, "data-pending": pend === "1" ? "" : null, style: t === "hl" ? null : `color:${K.PENS[col] || K.PENS.ink}` }), sig: null };
+        chunks.set(key, c); this.gOwn.append(c.el);
+      }
+      if (c.sig !== w.sig) { c.el.setAttribute("d", w.sts.map(outlineOf).join(" ")); c.sig = w.sig; }
+    }
+    for (const [key, c] of chunks) if (!want.has(key)) { c.el.remove(); chunks.delete(key); }
   }
+  /** A scribble over ink: the strokes it covers (and an agent's notes under it) are erased, as one undo step. True when it was one.
+   *  It must go back and forth at least 5 times, be at least 4 times as long as it is wide or high, and lie over ink, so writing an
+   *  m or a w over nothing never erases anything. */
+  scratch(st) {
+    const p = st.p; if (p.length < 12) return false;
+    const b = bbox(p), span = Math.max(b.w, b.h), L = p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0);
+    if (span < 14 || L < span * 4) return false;
+    // reversals along the scribble's long side
+    // a reversal counts only after a real sweep, 30% of the scribble's width one way: a hand's jitter never adds up to one
+    const ax = b.w >= b.h ? 0 : 1, sweep = (ax ? b.h : b.w) * .3; let rev = 0, dir = 0, from = p[0][ax];
+    for (let i = 1; i < p.length; i++) {
+      const v = p[i][ax], d = v - p[i - 1][ax]; if (Math.abs(d) < .5) continue;
+      const sg = Math.sign(d);
+      if (dir && sg !== dir) { if (Math.abs(p[i - 1][ax] - from) >= sweep) rev++; from = p[i - 1][ax]; }
+      dir = sg;
+    }
+    if (rev < 5) return false;
+    const pad = 4, inside = q => q[0] > b.x - pad && q[0] < b.x + b.w + pad && q[1] > b.y - pad && q[1] < b.y + b.h + pad;
+    const own = K.ownStrokes(this.th, this.sid).filter(o => o.p.length && o.p.filter(inside).length >= o.p.length * .6);
+    const ag = [...this.gLayers.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])")].filter(g => {
+      const n = g._nb; return n && n.x + n.w / 2 > b.x - pad && n.x + n.w / 2 < b.x + b.w + pad && n.y + n.h / 2 > b.y - pad && n.y + n.h / 2 < b.y + b.h + pad;
+    });
+    if (!own.length && !ag.length) return false;   // a zigzag over nothing is just ink
+    K.eraseStrokes(this.th, this.sid, [...own.map(o => o.id), ...ag.map(g => g.dataset.id)]);
+    return true;
+  }
+  /** Repaint the person's strokes on the next frame (the eraser rubbing, the selection changing). */
+  ownSoon() { this.ownRaf ||= requestAnimationFrame(() => { this.ownRaf = 0; if (this.ownAll) this.paintOwn(this.ownAll); }); }
   /** Start the write-on of layers that are fresh, once the sheet is on screen. */
   play() {
     for (const c of this.lg.values()) if (c.pend) {
       c.pend = false; K.markPlayed(c.post);
-      for (const g of c.g.children) g.setAttribute("data-new", "");
+      for (const g of c.g.children) if (!g.hasAttribute("data-drawn")) g.setAttribute("data-new", "");
     }
+  }
+  /** A reply still being written: its marks on this sheet so far, in that agent's pen (live.js). Each mark writes itself on as it
+   *  arrives; marks = null takes the draft away (its post has landed, or the run stopped). */
+  setDraft(who, marks) {
+    const all = (this.drafts ||= new Map());
+    let d = all.get(who);
+    if (!marks || !marks.length) { if (d) { d.g.remove(); all.delete(who); } return; }
+    if (!this.gDraft) { this.gDraft = s("g", { class: "ink-draft" }); this.gLayers.after(this.gDraft); }
+    const key = JSON.stringify(marks);
+    if (d && d.key === key) { d.at = Date.now(); return; }
+    // laid out as its post will be (the same seeds, clear of the same notes and ink), so nothing moves when the post lands; only
+    // the marks that are new since the last read write themselves on
+    const L = this.laid || { notes: [], ink: [], own: [] }, had = d ? d.n : 0;
+    // an answer still being written keeps clear of all the ink on the sheet now
+    L.ink = this.th ? K.ownStrokes(this.th, this.sid).map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p) })) : L.ink;
+    const g = s("g", { class: "ink-layer", "data-who": who });
+    const others = [...all].filter(([w]) => w !== who).flatMap(([, x]) => x.notes || []), notes = [...L.notes, ...others], n0 = notes.length;
+    layLayer(g, { who, post: "draft", marks }, { own: L.own.slice(), ink: L.ink.slice(), notes, find: w => this.find(w), H: Math.max(this.H, ...marks.flatMap(m => (m.pts || []).map(p => p[1] < FAR ? p[1] : 0))), pen: K.agentPen(this.th, who), z: this.z || 1, skip: had, idOf: () => null });   // marks below the paper drawn where written, not pulled up (paint gives them paper when the post lands)
+    let added = null;
+    [...g.children].forEach((e, i) => { if (i >= had) { e.setAttribute("data-new", ""); added = e; } });
+    if (d) d.g.replaceWith(g); else this.gDraft.append(g);
+    all.set(who, { g, key, n: marks.length, at: Date.now(), notes: notes.slice(n0) });
+    K.streamedSet(who, this.th, this.sid, marks.length);
+    if (added) { (this.fresh ||= []).push(added); this.reveal(); }
+  }
+  /** On the whiteboard: new agent ink below or beside what shows slides into view (unless the person is writing). */
+  reveal() {
+    const gs = (this.fresh || []).filter(g => g.isConnected); this.fresh = [];
+    const sc = this.sc; if (!sc || !gs.length || this.penBusy() || this.zl) return;
+    const v = sc.getBoundingClientRect(); let r = null;
+    for (const g of gs) { const b = g.getBoundingClientRect(); if (!b.width && !b.height) continue; r = r ? { top: Math.min(r.top, b.top), bottom: Math.max(r.bottom, b.bottom), left: Math.min(r.left, b.left), right: Math.max(r.right, b.right) } : { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }
+    if (!r) return;
+    const pad = 72, inView = r.top >= v.top + 8 && r.bottom <= v.bottom - pad && r.left >= v.left && r.right <= v.right;
+    if (inView) return;
+    // the top of the new ink a third of the way down, unless all of it fits under what was in view
+    let dy = r.bottom > v.bottom - pad ? Math.min(r.bottom - (v.bottom - pad), r.top - (v.top + v.height / 3)) : r.top < v.top + 8 ? r.top - v.top - v.height / 3 : 0;
+    let dx = r.right > v.right ? r.right - v.right + 24 : r.left < v.left ? r.left - v.left - 24 : 0;
+    if (!dy && !dx) return;
+    // Far away (more than about a screen): the board stays where the person is, and a small button offers the way there. Scrolled
+    // there by itself, the view lurched across the sheet in the middle of a tap (the person, 1205154232b3: "clicking somewhere makes
+    // it jump elsewhere"; on ZX1 the answers sit 4,000 units to the right of where they write).
+    if (Math.abs(dy) > v.height * .75 || Math.abs(dx) > v.width * .75) { this.newInk(dx, dy); return; }
+    sc.scrollBy({ top: dy, left: dx, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  /** "New ink" with an arrow toward it, on the Write page: a tap goes there. Gone once used, or after 30 s. */
+  newInk(dx, dy) {
+    const page = this.sc && this.sc.closest(".ink-focus"); if (!page) return;
+    const at = [this.sc.scrollLeft + dx, this.sc.scrollTop + dy];
+    const arrow = Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? "↓" : "↑") : (dx > 0 ? "→" : "←");
+    let b = page.querySelector(".ink-newink");
+    if (!b) { b = h("button", { type: "button", class: "ink-newink" }); page.append(b); }
+    b.textContent = tr("New ink") + " " + arrow;
+    b.onclick = () => { this.sc.scrollTo({ left: at[0], top: at[1], behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); b.remove(); };
+    clearTimeout(this.newInkT); this.newInkT = setTimeout(() => b.remove(), 30000);
   }
   /** Play a layer again (its card was clicked). */
   replay(post) {
@@ -514,7 +932,14 @@ export class Sheet {
   }
 
   // ---------- input ----------
-  pt(e, r = this.c.getBoundingClientRect()) {
+  /** Where the sheet is on screen. On the Write page it is kept until a scroll, a zoom or a resize moves it: read at every press, it
+   *  made the browser lay out the whole sheet again after each stroke (150 ms a press on a full sheet at an iPad's pace). */
+  rect() {
+    if (this.mode !== "focus") return this.c.getBoundingClientRect();
+    if (!this.rc || this.zl) this.rc = this.c.getBoundingClientRect();
+    return this.rc;
+  }
+  pt(e, r = this.rect()) {
     const k = W / r.width; let x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     // in a message a stroke stops at the sheet's edges (more paper is on the Write page)
     if (this.mode !== "focus" && this.box) { x = Math.max(this.box[0], Math.min(this.box[2], x)); y = Math.max(this.box[1], y); }
@@ -522,7 +947,21 @@ export class Sheet {
   }
   down(e) {
     if (!this.th) return;
+    lag(e, "down"); mark("down " + e.pointerType);
     K.handMoved();
+    if (this.sel && !this.cur && !this.drag) {   // the lasso's selection: pressed inside it, it moves with the hand; anywhere else lets it go
+      if (e.target.closest && e.target.closest(".ink-selm")) return;
+      const p = this.pt(e), b = this.sel.box, pad = 14;
+      if (p[0] > b.x - pad && p[0] < b.x + b.w + pad && p[1] > b.y - pad && p[1] < b.y + b.h + pad && (e.pointerType !== "mouse" || e.button === 0)) {
+        e.preventDefault(); e.stopPropagation();
+        try { this.c.setPointerCapture(e.pointerId); } catch (err) {}
+        this.drag = { id: e.pointerId, x: p[0], y: p[1], dx: 0, dy: 0 }; this.el.setAttribute("data-dragging", "");
+        return;
+      }
+      // a press outside lets the selection go and draws nothing; the Pencil is a pen again (the lasso is one-shot). With the lasso
+      // left on, the next presses drew more loops instead of ink, and writing seemed frozen (the person, 1202131378b1, 18:13)
+      if (e.pointerType !== "touch") { this.unselect(); e.preventDefault(); return; }
+    }
     // The Pencil always writes: a stroke whose lift never arrived is finished here, and a palm that started one is dropped. Waiting
     // for that lift left the sheet deaf to the pen.
     // The same holds for a mouse (it has one button to press): a press while a stroke is open means its release was lost.
@@ -532,37 +971,50 @@ export class Sheet {
     if (e.isPrimary) this.tap = false;
     // where a press began, to tell a tap from a stroke; a palm resting while (or just after) the Pencil writes is not a tap
     if (this.mode === "msg") this.press = e.isPrimary && !this.cur && !(e.pointerType === "touch" && Date.now() - (this.penAt || 0) < 1500) ? { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 } : null;
+    if (e.pointerType === "touch" && this.mode === "focus") this.touchDown(e);
     if (this.cur && (e.pointerType !== "touch" || this.curType !== "touch")) return;   // a palm or a second pointer while writing
     if (e.pointerType === "touch") {
       if (this.mode !== "focus") return;   // a finger scrolls, except on the Write page
-      (this.touches ||= new Map()).set(e.pointerId, [e.clientX, e.clientY]);
-      if (K.TOOL.pencil || this.touches.size > 1) { this.cancel(); this.pan = true; return; }   // two fingers (or one, once a Pencil writes) move the page
+      // two fingers (or any touch, once a Pencil writes) move the page; a finger that was drawing stops
+      if (K.TOOL.pencil || this.touches.size > 1) { if (this.cur && this.curType === "touch") this.cancel(); this.pan = true; return; }
     } else if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest && e.target.closest("a, button, .rc-im, input")) return;
-    if (e.pointerType === "pen" && !K.TOOL.pencil) K.setTool("pencil", true);
+    if (e.target.closest && e.target.closest("a, button, .rc-im, input, .ink-emb")) return;   // a picture or live block on the sheet works as itself
+    if (e.pointerType === "pen") { if (!K.TOOL.pencil) K.setTool("pencil", true); else K.penciled(); }
+    if (e.pointerType === "pen" && this.touches) { for (const id of this.touches.keys()) this.palms.add(id); this.endPinch(); }
     e.preventDefault();
     const at = this.pt(e), t = K.TOOL.t;
     try { this.c.setPointerCapture(e.pointerId); } catch (err) {}   // a pointer that already lifted can't be captured; the stroke still starts
     this.pid = e.pointerId; this.curType = e.pointerType;
-    this.el.setAttribute("data-writing", "");
+    if (this.mode !== "focus") this.el.setAttribute("data-writing", "");   // on the Write page nothing shows it, and setting it restyled every shape on the sheet
     const bx = this.el.closest(".cm-msgs"); if (bx) bx.dispatchEvent(new Event("rc-hand"));   // writing up the chat lets go of its end (goSheet letGo)
     if (t === "eraser") { this.cur = { erase: true, gone: new Set() }; this.hover(e); this.erase(at); return; }
     this.unhover();
     this.cur = { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: t === "hl" ? 16 : 2.8, p: [at], lasso: t === "lasso" };
-    this.livePath = s("path", { class: "ink-s", "data-tool": this.cur.t === "hl" ? "hl" : null, style: this.cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[this.cur.c] || K.PENS.ink}` });
-    this.gLive.replaceChildren(this.livePath);
+    const lp = this.livePath;
+    lp.setAttribute("class", this.cur.lasso ? "ink-lasso" : "ink-s");
+    if (this.cur.t === "hl") lp.setAttribute("data-tool", "hl"); else lp.removeAttribute("data-tool");
+    if (this.cur.lasso) lp.removeAttribute("style"); else lp.setAttribute("style", `color:${K.PENS[this.cur.c] || K.PENS.ink}`);
+    lp.setAttribute("d", "");
     this.hold(at);
   }
   move(e) {
+    if (this.drag && e.pointerId === this.drag.id) {
+      const p = this.pt(e), d = this.drag; d.dx = p[0] - d.x; d.dy = p[1] - d.y;
+      this.dragRaf ||= requestAnimationFrame(() => { this.dragRaf = 0; if (this.drag) this.selShift(this.drag.dx, this.drag.dy); });
+      return;
+    }
     // the eraser's ring shows where it will rub, under a Pencil held above the glass or a mouse; a pen shows no dot (the person,
     // 113021176091: "remove the little dot that follows the pencil tip")
-    if (!this.cur && (e.pointerType === "pen" || e.pointerType === "mouse") && !e.buttons) { if (K.TOOL.t === "eraser" || this.hoverEl) this.hover(e); if (e.pointerType === "pen") return; }
+    if (e.pointerType === "pen" && !e.buttons) this.penNear = Date.now();   // a Pencil hovering over the glass: the hand on it is a palm
+    if (!this.cur && (e.pointerType === "pen" || e.pointerType === "mouse") && !e.buttons) { if (K.TOOL.t === "eraser" || !this.hoverEl.hasAttribute("display")) this.hover(e); if (e.pointerType === "pen") return; }
+    if (this.touches && this.touches.has(e.pointerId)) { this.tSeen.set(e.pointerId, Date.now()); this.touchAt = Date.now(); }
     if (this.pan && this.touches && this.touches.has(e.pointerId)) {
-      if (this.curType === "pen" && (this.cur || Date.now() - (this.penAt || 0) < 600)) { this.touches.set(e.pointerId, [e.clientX, e.clientY]); return; }   // a palm moving as the Pencil writes must not slide the paper
       const was = this.touches.get(e.pointerId), sc = this.c.closest(".ink-focus-s");
+      if (!this.mover(e)) { this.touches.set(e.pointerId, [e.clientX, e.clientY]); return; }   // a palm: the paper stays put
+      const live = this.movers();
       // two fingers: the paper under the point between them stays under it as they move, spread (zoom in) or close (zoom out)
-      const two = () => { const [a, b] = this.touches.values(); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
-      const m0 = this.touches.size === 2 ? two() : null;
+      const two = () => { const [a, b] = live.map(id => this.touches.get(id)); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+      const m0 = live.length === 2 ? two() : null;
       this.touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (sc && m0 && m0[2] > 40) {
         // measured from where the pinch began, so the small steps of each finger don't add up to drift; the point between the
@@ -571,13 +1023,15 @@ export class Sheet {
         if (!this.pinch) this.pinch = { z: this.liveZ(), d: m0[2], E: this.elAt(m0[0] - r.left, m0[1] - r.top) };
         const m1 = two(), P = this.pinch;
         this.liveSet(P.z * m1[2] / P.d, P.E, m1[0] - r.left, m1[1] - r.top);
-      } else if (sc) { sc.scrollTop -= (e.clientY - was[1]) / this.touches.size; sc.scrollLeft -= (e.clientX - was[0]) / this.touches.size; }
+      } else if (sc) { sc.scrollTop -= (e.clientY - was[1]) / live.length; sc.scrollLeft -= (e.clientX - was[0]) / live.length; }
       return;
     }
     this.moved(e);
+    if (e.pointerType === "pen" && e.buttons && !this.drag && (!this.cur || e.pointerId !== this.pid)) { this.ghost = (this.ghost || 0) + 1; if (this.ghost === 4) slog("pen-moving-no-stroke", { other: !!this.cur && e.pointerId !== this.pid }); } else this.ghost = 0;
     if (!this.cur || e.pointerId !== this.pid) return;
+    lag(e, "move");
     K.handMoved();
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], r = this.c.getBoundingClientRect();
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], r = this.rect();
     for (const ev of evs.length ? evs : [e]) {
       const p = this.pt(ev, r);
       if (this.cur.erase) { this.erase(p); continue; }
@@ -587,17 +1041,62 @@ export class Sheet {
     }
     if (this.cur.erase) { this.hover(e); return; }   // the eraser's ring moves with it as it rubs (person, thread 11281131e5a7)
     // the line under the pen is drawn once a frame, however many points arrive in it
-    this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; if (this.cur && !this.cur.erase) this.livePath.setAttribute("d", outline(this.cur)); });
+    this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; if (this.cur && !this.cur.erase) this.livePath.setAttribute("d", this.cur.lasso ? polyD(this.cur.p) : outline(this.cur)); });
   }
   hover(e) {
     if (!this.th || K.TOOL.t !== "eraser") { this.unhover(); return; }
     const [x, y] = this.pt(e), t = K.TOOL.t;
-    let d = this.hoverEl;
-    if (!d || !d.isConnected) { d = this.hoverEl = s("circle", { class: "ink-hover" }); this.gLive.append(d); }
+    const d = this.hoverEl; d.removeAttribute("display");
     d.setAttribute("cx", x); d.setAttribute("cy", y); d.setAttribute("r", t === "eraser" || t === "hl" ? 8 : 2);
     d.setAttribute("data-t", t); d.style.color = t === "hl" ? "var(--pen-hl)" : K.PENS[K.TOOL.c] || K.PENS.ink;
   }
-  unhover() { if (this.hoverEl) { this.hoverEl.remove(); this.hoverEl = null; } }
+  unhover() { if (this.hoverEl && !this.hoverEl.hasAttribute("display")) this.hoverEl.setAttribute("display", "none"); }
+  /** The stroke under the pen gone from view (its element stays, for the next one). */
+  clearLive() { this.livePath.setAttribute("d", ""); }
+  // ---------- palm rejection (the person, 120116155d82: "the page moves when my palm is on it") ----------
+  // On the Write page a touch is a palm when it is broad, lands while the Pencil writes or just after it lifted, or is on the glass
+  // when the Pencil comes down; a palm never moves the paper until it lifts. Once a Pencil has written, a finger never draws: one
+  // finger scrolls once it has moved 12 px, two fingers pan and pinch, and of two that landed apart the first is taken for a palm.
+  touchDown(e) {
+    this.touchAt = Date.now();
+    const now = Date.now(), t = (this.touches ||= new Map()), seen = (this.tSeen ||= new Map()), at = (this.tAt ||= new Map()), palms = (this.palms ||= new Set());
+    // a touch whose lift never came (the hand left the glass off the page, the browser took it) would hold the page in "two
+    // fingers" for good, and a finger could never draw again: drop any that has said nothing for 4 s
+    for (const [id, ts] of seen) if (now - ts > 4000) { t.delete(id); seen.delete(id); at.delete(id); palms.delete(id); if (this.tStart) this.tStart.delete(id); }
+    if (!t.size) this.pan = false;
+    t.set(e.pointerId, [e.clientX, e.clientY]); seen.set(e.pointerId, now); at.set(e.pointerId, now);
+    (this.tStart ||= new Map()).set(e.pointerId, { x: e.clientX, y: e.clientY, go: false });
+    // broad as a palm: iPad Safari reports a fingertip 40-70 px across, so only a contact both ways wider than that counts (a
+    // 56 px cut marked fingers as palms and the page would not move: the person, 1201164636d0)
+    if (this.penBusy() || Math.min(e.width || 0, e.height || 0) > 110) palms.add(e.pointerId);
+  }
+  /** The Pencil is writing, or lifted less than 0.7 s ago (between words). */
+  penBusy() { const t = Date.now(); return (this.cur && this.curType === "pen") || t - (this.penAt || 0) < 700 || t - (this.penNear || 0) < 300; }
+  /** The touches that may move the page: not palms, at most two. */
+  movers() {
+    if (!this.touches) return [];
+    let ids = [...this.touches.keys()].filter(id => !this.palms.has(id));
+    if (ids.length > 2) return [];   // three or more: a hand
+    // two that landed apart: the first was a hand resting, the second a finger come to scroll
+    if (K.TOOL.pencil && ids.length === 2 && Math.abs(this.tAt.get(ids[0]) - this.tAt.get(ids[1])) > 350) {
+      const old = this.tAt.get(ids[0]) < this.tAt.get(ids[1]) ? ids[0] : ids[1]; this.palms.add(old); ids = ids.filter(id => id !== old);
+    }
+    return ids;
+  }
+  /** May this touch's move move the page? The Pencil busy turns every touch on the glass into a palm and ends a pinch. */
+  mover(e) {
+    if (this.penBusy()) { for (const id of this.touches.keys()) this.palms.add(id); this.endPinch(); return false; }
+    // once a Pencil writes, one finger scrolls the page (the person, 120116155d82: "make finger gestures and strokes just move the
+    // page"), but only after it has really moved: a palm resting on the glass shifts a few pixels and must not drag the page
+    const st = this.tStart && this.tStart.get(e.pointerId);
+    if (st && !st.go) { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 12) return false; st.go = performance.now(); }
+    // of two contacts, one that stays still while the other moves is a hand resting: it neither pinches nor slows the scroll
+    for (const id of this.movers()) { const o = this.tStart.get(id); if (id !== e.pointerId && o && !o.go && st && st.go && performance.now() - st.go > 200) this.palms.add(id); }
+    const ok = this.movers().includes(e.pointerId);
+    if (!ok) this.endPinch();
+    return ok;
+  }
+  endPinch() { if (this.pinch) { this.pinch = null; this.liveEnd(); } }
   moved(e) { const q = this.press; if (q && e.pointerId === q.id) q.far = Math.max(q.far, Math.hypot(e.clientX - q.x, e.clientY - q.y)); }
   hold(p) {
     this.holdAt = p; clearTimeout(this.holdT);
@@ -612,13 +1111,35 @@ export class Sheet {
   erase(p) {
     const gone = this.cur.gone;
     for (const st of K.ownStrokes(this.th, this.sid)) if (!gone.has(st.id) && nearStroke(st, p[0], p[1], 8)) {
-      gone.add(st.id);
-      const el = this.gOwn.querySelector(`path[data-id="${CSS.escape(st.id)}"]`); if (el) el.style.display = "none";
+      gone.add(st.id); (this.erasing ||= new Set()).add(st.id); this.ownSoon();
+    }
+    // an agent's mark goes too, whole: a note when the eraser passes over its words, a line or a ring when it touches it
+    this.cur.ag ||= [...this.gLayers.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])")];
+    for (const g of this.cur.ag) {
+      const id = g.dataset.id; if (gone.has(id) || !agHit(g, p[0], p[1], 9)) continue;
+      gone.add(id); g.setAttribute("data-erased", "");
     }
   }
-  unerase(cur) { if (cur && cur.gone) for (const id of cur.gone) { const el = this.gOwn.querySelector(`path[data-id="${CSS.escape(id)}"]`); if (el) el.style.display = ""; } }
-  cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.gLive.replaceChildren(); this.el.removeAttribute("data-writing"); }
+  unerase(cur) {
+    if (!cur || !cur.gone) return;
+    if (this.erasing) { for (const id of cur.gone) this.erasing.delete(id); this.ownSoon(); }
+    for (const id of cur.gone) {
+      if (id.startsWith("a:")) for (const g of this.gLayers.querySelectorAll(`g.ink-ag[data-id="${CSS.escape(id)}"]`)) g.removeAttribute("data-erased");
+    }
+  }
+  cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.clearLive(); this.el.removeAttribute("data-writing"); }
   up(e, cancelled) {
+    mark((cancelled ? "cancel " : "up ") + (e.pointerType || ""));
+    if (this.drag && e.pointerId === this.drag.id) {
+      const d = this.drag; this.drag = null; this.el.removeAttribute("data-dragging");
+      if (cancelled || Math.hypot(d.dx, d.dy) < 1) { this.selShift(0, 0); return; }
+      // the move repaints the sheet as it lands, and the old ids are gone by then: the selection follows to the new ones after
+      const was = this.sel; this.sel = null;
+      const ids = K.moveStrokes(this.th, this.sid, [...was.ids], d.dx, d.dy);
+      this.sel = { ...was, ids: new Set(ids), poly: was.poly.map(q => [q[0] + d.dx, q[1] + d.dy]) };
+      this.selShow();
+      return;
+    }
     this.moved(e);
     K.handMoved();
     if (e.pointerType === "pen") this.penAt = Date.now();
@@ -627,24 +1148,35 @@ export class Sheet {
     if (mine) this.press = null;
     const tap = !!mine && !cancelled && q.far < (e.pointerType === "mouse" ? 4 : 10) && (e.pointerType === "touch" || (!K.TOOL.pen && K.TOOL.t !== "eraser" && (e.pointerType !== "pen" || !K.ownStrokes(this.th, this.sid).length)));
     if (tap) this.tap = true;
-    if (this.touches) { this.touches.delete(e.pointerId); if (this.touches.size < 2 && this.pinch) { this.pinch = null; this.liveEnd(); } if (!this.touches.size) this.pan = false; }
+    if (this.touches && this.touches.has(e.pointerId)) {
+      this.touches.delete(e.pointerId); this.tSeen.delete(e.pointerId); this.tAt.delete(e.pointerId); this.palms.delete(e.pointerId); if (this.tStart) this.tStart.delete(e.pointerId);
+      if (this.movers().length < 2) this.endPinch();
+      if (!this.touches.size) this.pan = false;
+    }
     if (!this.cur || e.pointerId !== this.pid) return;
     clearTimeout(this.holdT);
     const cur = this.cur; this.cur = null; this.el.removeAttribute("data-writing");
-    if (cur.erase) { if (cancelled) this.unerase(cur); else if (cur.gone.size) K.eraseStrokes(this.th, this.sid, [...cur.gone]); return; }
-    if (tap) { this.gLive.replaceChildren(); return; }   // it opens the page, so it leaves no dot
-    if (cancelled && cur.p.length < 3) { this.gLive.replaceChildren(); return; }
+    if (cur.erase) { if (cancelled) this.unerase(cur); else if (cur.gone.size) { K.eraseStrokes(this.th, this.sid, [...cur.gone]); this.erasing = null; } return; }
+    if (tap) { this.clearLive(); return; }   // it opens the page, so it leaves no dot
+    if (cancelled && cur.p.length < 3) { this.clearLive(); return; }
     if (cur.lasso) {
+      // like Notability: what the loop goes round is selected, to move or delete; a loop round nothing (printed words, an agent's
+      // marks) still asks about what it circled
+      const ids = this.inLoop(cur.p);
+      if (ids.length && !cancelled) { this.clearLive(); this.select(ids, cur.p); return; }
       const b = isLoop(cur.p, 10) || bbox(cur.p), r = this.c.getBoundingClientRect(), k = r.width / W;
       const R = new DOMRect(r.left + b.x * k, r.top + b.y * k, b.w * k, b.h * k);
       const st = { id: cur.id, t: "pen", c: "ink", w: 2, p: cur.p };
-      this.gLive.replaceChildren();
+      this.clearLive();
       import("./over.js").then(m => m.bubble({ th: this.th, sid: this.sid, R, sheet: this, stroke: st }));
+      if (K.TOOL.t === "lasso") K.setTool("t", "pen");   // one-shot, as a selection is: the next stroke is ink
       return;
     }
     const st = { id: cur.id, t: cur.t, c: cur.c, w: cur.w, p: cur.p.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100]) };
     if (cur.snap) st.snap = cur.snap;
-    this.gLive.replaceChildren();
+    this.clearLive();
+    // scratch out: a tight zigzag over ink erases what it covers, as on paper (the person, 12051524d374: new ways of writing)
+    if (st.t === "pen" && !cur.snap && this.scratch(st)) return;
     // writing near the bottom grows the paper two lines, once the pen lifts: growing under a moving pen shifted the chat as it wrote
     if (this.mode !== "focus" && Math.max(...st.p.map(q => q[1])) > this.H - LINE * 1.2) this.extra += 2 * LINE;
     K.addStroke(this.th, this.sid, st, { title: this.model().title, h: this.H });
@@ -727,20 +1259,32 @@ function markCard(th, post, r) {
   const name = sheetTitle(sh, sid);
   const meta = missing ? `No sheet "${sid}" in this chat` : [plural(n, "mark"), what, k ? `${plural(k, "line")} skipped` : null].filter(Boolean).join(" · ");
   return h("a", { class: "ink-card", href: "#", "data-err": missing || k ? "" : null, style: `--ag:${K.agentPen(th, post.from)}`,
-    title: k ? "Skipped: " + r.skipped.map(x => x.raw.trim()).join(" | ") : `Go to ${name}`,
-    onclick: e => { e.preventDefault(); goSheet(th, sid, post.id); } },
+    title: k ? "Skipped: " + r.skipped.map(x => x.raw.trim()).join(" | ") : missing ? `Go to ${name}` : `Go to ${name} · double-click to open the whiteboard`,
+    onclick: e => { e.preventDefault(); twice(post.id + sid, () => goSheet(th, sid, post.id), missing || /^m-/.test(sid) ? null : () => openFocus(th, sid, post.id)); } },
     thumb(th, sid, { marks: r.marks, who: post.from }),
     h("span", {}, h("b", {}, r.marks.some(m => m.k === "clear") && !n ? `Cleared its marks on ${name}` : `Marked up ${name}`), h("span", { class: "meta" }, meta)));
 }
+/** A card's click goes to its sheet; a second click (or tap) within 0.4 s opens the whiteboard on it (the person, 120116155d82).
+ *  Counted by time rather than dblclick, which a double tap on an iPad does not always send. */
+let LASTC = null;
+function twice(key, one, two) {   // key: which card (not the element: the chat may redraw it between the taps)
+  if (!two) { one(); return; }
+  // the first click waits a moment: going to the sheet scrolls the chat, and the second click would land on something else
+  if (LASTC && LASTC.key === key) { clearTimeout(LASTC.timer); LASTC = null; two(); return; }
+  if (LASTC) { clearTimeout(LASTC.timer); LASTC.one(); }
+  LASTC = { key, one, timer: setTimeout(() => { const c = LASTC; LASTC = null; if (c) c.one(); }, 320) };
+}
 function homeCard(th, sid, sh) {
-  return h("a", { class: "ink-card", href: "#", "data-home": "", onclick: e => { e.preventDefault(); goSheet(th, sid); } },
+  return h("a", { class: "ink-card", href: "#", "data-home": "", title: "Go to the sheet · double-click to open the whiteboard", onclick: e => { e.preventDefault(); twice("home" + sid, () => goSheet(th, sid), () => openFocus(th, sid)); } },
     thumb(th, sid), h("span", {}, h("b", {}, sheetTitle(sh, sid)), h("span", { class: "meta" }, "Offered again further down: write there")));
 }
 
 // ---------- the Write page (a phone, or anyone who wants a finger to draw) ----------
 let FOCUS = null;
+/** The Write page's sheet, if it is open (snap.js waits for its Pencil to rest before taking a picture). */
+export const focusSheet = () => FOCUS && FOCUS.sheet;
 const typing = e => { const t = e.target; return t && t.closest && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])"); };
-export function openFocus(th, sid) {
+export function openFocus(th, sid, post = null) {
   closeFocus();
   const sheet = new Sheet(th, sid, { mode: "focus" });
   const done = () => closeFocus();
@@ -750,8 +1294,21 @@ export function openFocus(th, sid) {
   const page = h("div", { class: "ink-focus", role: "dialog", "aria-modal": "true", tabindex: "-1", "data-th": th, "aria-label": "Write on " + sheet.model().title },
     h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), button("Done", done, { kind: "primary", size: "s", cls: "ink-done" })),
     sc, bar);
-  const send = sheet.send = button("Send", () => { closeFocus(); dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid] } })); }, { kind: "primary", size: "s", cls: "ink-send", title: "Send what you wrote" });
+  // Send keeps the board open: the answer writes itself on here (live.js), with its words in a card under the header (the person,
+  // 120116155d82). Done or Close goes back to the chat.
+  const send = sheet.send = button("Send", () => {
+    if (send.disabled) return;
+    sheet.sending = true; send.disabled = true; send.dataset.state = "sending"; send.textContent = tr("Sending…");
+    clearTimeout(sheet.sendT); sheet.sendT = setTimeout(() => { if (!sheet.sending || !send.isConnected) return; sheet.sending = false; sendSay("Send", "", 0); delete send.dataset.state; sheet.paint(); }, 20000);   // never stuck: whatever became of it, Send works again
+    dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid], stay: true } }));
+  }, { kind: "primary", size: "s", cls: "ink-send", title: "Send what you wrote; the board stays open for the answer" });
   send.disabled = !(K.inkPending(th)?.sheets || []).includes(sid);
+  const sendSay = (word, state, ms) => { send.textContent = tr(word); send.dataset.state = state; clearTimeout(send._t); if (ms) send._t = setTimeout(() => { if (send.isConnected) { send.textContent = tr("Send"); delete send.dataset.state; } }, ms); };
+  addEventListener("ink:change", e => {
+    if (!sheet.sending || (e.detail && e.detail.th && e.detail.th !== th)) return;
+    if (!(K.inkPending(th)?.sheets || []).includes(sid)) { sheet.sending = false; sendSay("Sent ✓", "sent", 2200); }
+  }, { signal: sheet.ac.signal });
+  addEventListener("ink:senderr", e => { if (!e.detail || e.detail.th !== th) return; sheet.sending = false; sendSay("Not sent: try again", "err", 4000); send.disabled = false; send.title = e.detail.msg || ""; }, { signal: sheet.ac.signal });
   const place = movable(bar, page, sheet.ac.signal);
   // a way out that is always on screen, wherever the header ends up
   const shut = button("Close", done, { kind: "icon", size: "s", icon: "close", cls: "ink-close", title: "Close the Write page (what you wrote stays)" });
@@ -762,6 +1319,11 @@ export function openFocus(th, sid) {
   FOCUS = { page, sheet, back };
   document.documentElement.setAttribute("data-ink-focus", "");
   sheet.open(sc);
+  watchStalls(sheet, sheet.ac.signal);
+  import("./tutor.js").then(m => { if (!sheet.ac.signal.aborted) m.tutorBar(sheet, page, th, sid); }).catch(e => console.warn("ink tutor", e));   // Tutor, Hint, Check, Next, Show, Auto   // notes what ran when the board stalls (stall.js); sent with the next ink
+  import("./live.js").then(m => { if (!sheet.ac.signal.aborted) m.liveBoard(sheet, page, th, sid); }).catch(e => console.warn("ink live", e));
+  // opened from an agent's card: its marks in view, writing themselves on again
+  if (post) setTimeout(() => { if (sheet.ac.signal.aborted) return; for (const c of sheet.lg.values()) if (c.post === post) (sheet.fresh ||= []).push(c.g); sheet.reveal(); sheet.replay(post); }, 120);
   // zoom: − and + by the title (the % between them goes back to the sheet's width), a pinch, Ctrl/⌘ and the wheel (a trackpad's
   // pinch), and Ctrl/⌘ with + − 0
   const mid = () => [sc.clientWidth / 2, sc.clientHeight / 2];
@@ -770,7 +1332,9 @@ export function openFocus(th, sid) {
   const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
   zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
   sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", tr(`Zoom ${n}%, back to the sheet's width`)); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
-  const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin);
+  const homeB = zb("Home: all your work in view", "home"); homeB.onclick = () => sheet.home();
+  // Home at the far end, apart from −: next to −, a slightly wide tap on zoom-out sent the person to the top (1205154232b3)
+  const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin, h("span", { class: "ink-zoom-gap", "aria-hidden": "true" }), homeB);
   page.firstElementChild.insertBefore(zg, page.firstElementChild.lastElementChild);
   const pp = paperPick(th, sid); sheet.ppx = [pp]; page.firstElementChild.insertBefore(pp, zg); sheet.paint();
   sc.addEventListener("wheel", e => {
@@ -781,14 +1345,18 @@ export function openFocus(th, sid) {
   // Safari on a Mac pinches with gesture events, not the wheel; on an iPad the fingers' own pointers do it (Sheet.move)
   let gz = null;
   const gp = e => { const r = sc.getBoundingClientRect(); return [(e.clientX ?? r.left + r.width / 2) - r.left, (e.clientY ?? r.top + r.height / 2) - r.top]; };
-  sc.addEventListener("gesturestart", e => { e.preventDefault(); if (sheet.touches && sheet.touches.size) return; const p = gp(e); gz = { z: sheet.liveZ(), E: sheet.elAt(...p) }; }, { signal: sheet.ac.signal });
-  sc.addEventListener("gesturechange", e => { e.preventDefault(); if (gz && e.scale > 0) sheet.liveSet(gz.z * e.scale, gz.E, ...gp(e)); }, { signal: sheet.ac.signal });
+  // On an iPad Safari sends these alongside the fingers' pointers: two pinches fighting over one sheet could fling it far from the
+  // work (the person, 12011652739a). They count only where no touch pointer has been seen for a second (a Mac's trackpad).
+  const fingersNow = () => (sheet.touches && sheet.touches.size) || Date.now() - (sheet.touchAt || 0) < 1000;
+  sc.addEventListener("gesturestart", e => { e.preventDefault(); gz = null; if (fingersNow()) return; const p = gp(e); gz = { z: sheet.liveZ(), E: sheet.elAt(...p) }; }, { signal: sheet.ac.signal });
+  sc.addEventListener("gesturechange", e => { e.preventDefault(); if (gz && fingersNow()) { gz = null; sheet.liveEnd(); return; } if (gz && e.scale > 0) sheet.liveSet(gz.z * e.scale, gz.E, ...gp(e)); }, { signal: sheet.ac.signal });
   sc.addEventListener("gestureend", e => { e.preventDefault(); if (gz) { gz = null; sheet.liveEnd(); } }, { signal: sheet.ac.signal });
   addEventListener("keydown", e => {
     if (e.altKey || typing(e)) return;
     // Ctrl/⌘ with + − 0; and, as in drawing apps, Shift+0 or Shift+1 back to 100% (the sheet's width)
     const f = e.ctrlKey || e.metaKey ? { "=": 1.25, "+": 1.25, "-": .8, "_": .8, "0": 1 / (sheet.zoom || 1) }[e.key]
       : e.shiftKey && e.code === "Digit0" ? 1 / (sheet.zoom || 1) : 0;
+    if (e.key === "Home" && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); sheet.home(); return; }
     if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "Digit1") {   // Fit: the whole sheet in view, never past its width
       e.preventDefault(); const z = sheet.zoom || 1, hh = sheet.c.offsetHeight / z;
       sheet.zoomAt(Math.max(ZMIN, Math.min(1, (sc.clientHeight - 16) / hh)) / z, sc.clientWidth / 2, 0);
@@ -908,5 +1476,6 @@ export function closeFocus() {
   const back = FOCUS.back, FOCUS_TH = FOCUS.sheet.th; FOCUS.sheet.ac.abort(); FOCUS.page.remove(); FOCUS = null;
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
   document.documentElement.removeAttribute("data-ink-focus");
+  import("../ui/sidechat.js").then(m => m.paint()).catch(() => {});   // the side-chat marks waited while the page was open
   dispatchEvent(new CustomEvent("ink:change", { detail: { th: FOCUS_TH, pendOnly: true } }));   // what waited under the page draws now
 }
