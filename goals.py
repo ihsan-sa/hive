@@ -711,7 +711,8 @@ def brief(row):
             rung += (f"\n\n**Blocked rungs on this ladder ({len(row['blocked'])}):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:100] + '"' for x in row["blocked"][:3]) +
                      ". Check whether each block still holds (a date passed, a job back on, a fix landed); reopen any that no longer does as `- [ ]` and take it before writing new rungs.")
     for txt_, why_ in (row.get("bad_gates") or [])[:2]:
-        rung += f"\n\n**A `when:` gate on this ladder never changes its answer:** \"{re.sub(r'\\s+', ' ', txt_.replace('`', ''))[:90]}\": {why_}. Rewrite the gate in this run."
+        gtxt_ = re.sub(r"\s+", " ", txt_.replace("`", ""))[:90]
+        rung += f"\n\n**A `when:` gate on this ladder never changes its answer:** \"{gtxt_}\": {why_}. Rewrite the gate in this run."
     more = row.get("due_more") or []   # hive-meta Moving ladder, ad388 11-17: rounds took one rung and ended `Waiting:` while more were due (rsi-loop a0efb 10:04, 4 due since 08:00Z; rsi-lab a12a7 13:04, 2 due since 12:00Z): Goal 1 ran 7.1% of the day
     if more and row.get("rung"):
         rung += (f"\n\n**Also due now on this ladder ({len(more)} more):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:110] + '"' for x in more[:3]) +
@@ -766,6 +767,35 @@ def focus_quiet(t=None, hours=4.0):
         s = st.get(f["thread"], {}); d = days(s.get("agent_at"), t)
         if not s.get("running") and (d is None or d >= hours / 24): out.append(f["thread"])
     return out
+
+MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+def quiet_held(text, t):
+    """Why a quiet focus waits on purpose, from its last agent post's end line, or None when it is free (nobody owes it a wait).
+    Held: Needs the person:, Waiting: or Blocked:, or a Next: whose after: date (or 'after Dec 8') is still ahead. 12-06: 4 of 4 quiet focuses were held
+    (2 on the person, 2 on dated readings), so focus_quiet rose 3 to 4 with nothing dropped (moving.md, Quiet focuses)."""
+    ends = [l.strip().lstrip("*").strip() for l in str(text or "").splitlines() if re.match(r"\s*\**(Next|Waiting|Blocked|Needs the person|Done)\b", l)]
+    if not ends: return None
+    e = ends[-1]
+    if re.match(r"(Needs the person|Waiting|Blocked)\b", e): return e.split(":")[0].lower()
+    if not e.startswith("Next"): return None
+    m = re.search(r"after:?\s*(\d{4}-\d\d-\d\d(?:T\d\d:\d\dZ)?)", e)
+    if m:
+        try: when = dt.datetime.fromisoformat(m[1].replace("Z", "+00:00") if "T" in m[1] else m[1] + "T05:00:00+00:00")
+        except ValueError: return None
+    else:
+        m = re.search(r"after\s+([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})\b", e)
+        if not m or m[1].lower() not in MON: return None
+        when = dt.datetime(t.year, MON[m[1].lower()], int(m[2]), tzinfo=dt.timezone.utc)
+        if when < t - dt.timedelta(days=180): when = when.replace(year=t.year + 1)
+    return "dated" if when > t else None
+
+def focus_quiet_free(t=None, hours=4.0):
+    """The quiet focuses (focus_quiet) that are not held by quiet_held: the ones the hive let go quiet. progress.py reports it beside focus_quiet."""
+    t = t or now(); quiet = set(focus_quiet(t, hours)); last = {}
+    for p in jsonl(BOARD):
+        th = p.get("thread") or p.get("id")
+        if th in quiet and str(p.get("from", "")).lower() not in NOT_AGENTS: last[th] = p.get("text", "")
+    return [th for th in sorted(quiet) if not quiet_held(last.get(th), t)]
 
 def render(g):
     lines = [f"Goals at {g['at'][:16]}: {g['directions']} standing directions (`hive asks directions`), {g['open_asks']} open asks, {g['loose_asks']} of them in threads no focus or project covers."]
@@ -830,11 +860,12 @@ def edit_rung(txt, words, op, arg="", date=None):
     if op == "add":
         i = pick_rung(lines, words, " x!-")
         if not arg: raise ValueError("--add-after needs the new rung's text")
-        new = arg if RUNG_LINE.match(arg) else "- [ ] " + arg
+        ind = lines[i][:len(lines[i]) - len(lines[i].lstrip())]   # a nested ladder keeps its indent
+        new = ind + (arg if RUNG_LINE.match(arg) else "- [ ] " + arg)
         if "check:" not in new: raise ValueError("a new rung needs a `check:`")
         if (w := WHEN.search(new)) and (why := gate_lint(w.group(1))): raise ValueError("its when: gate " + why)
         j = i + 1
-        while j < len(lines) and lines[j].startswith("  ") and lines[j].strip(): j += 1   # keep a rung's indented notes with it
+        while j < len(lines) and lines[j].startswith(ind + "  ") and lines[j].strip(): j += 1   # keep the rung's deeper notes with it, not its siblings
         lines.insert(j, new); return "\n".join(lines), new
     i = pick_rung(lines, words); l = lines[i].rstrip()
     if op != "redate" and not arg: raise ValueError(f"--{op} needs a why")

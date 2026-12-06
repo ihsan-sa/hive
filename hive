@@ -469,6 +469,10 @@ SHELL_BODY = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)|\$\{?[A-Za-z_]\w*\}?")
 
 
 REASON_LINE = re.compile(r"\s*[*_]*(?:Done|Blocked|Needs the person|Waiting|Told to stop)\s*:.*", re.I)
+# A reason tacked onto the end of the answer's last sentence: capitalised word, short, after a sentence end. Not re.I, so prose
+# like "...and then done: ..." stays.
+INLINE_REASON = re.compile(r"(.*\S[.!?)\"'*_])[ \t]+([*_]*(?:Done|Blocked|Needs the person|Waiting|Told to stop):[ \t]*[^\n]{1,120})")
+FOOTNOTE_DEF = re.compile(r"\s*\[\^[^\]]+\]:")
 
 def chat_reason(p):
     """A reply in a conversation the person started (its thread is the id of their own post) that ends on a reason line ("Done: ...",
@@ -479,7 +483,13 @@ def chat_reason(p):
     if not any(q.get("id") == th and q.get("from") == "person" for q in posts()): return None
     lines = p["text"].rstrip().split("\n")
     tail = []
-    while len(lines) > 1 and re.fullmatch(r"\s*(?:@[\w.-]+[\s,.]*)+", lines[-1]): tail.insert(0, lines.pop())
+    # Mention lines and footnote definitions after the reason stay: t140 wrote "Done: ..." above its [^1] note (E321).
+    while len(lines) > 1 and (re.fullmatch(r"\s*(?:@[\w.-]+[\s,.]*)+", lines[-1]) or FOOTNOTE_DEF.match(lines[-1]) or not lines[-1].strip() and tail):
+        tail.insert(0, lines.pop())
+    while tail and not tail[0].strip(): tail.pop(0)
+    if tail and FOOTNOTE_DEF.match(tail[0]): tail.insert(0, "")
+    if lines and not REASON_LINE.fullmatch(lines[-1]) and (m := INLINE_REASON.fullmatch(lines[-1])):
+        lines[-1:] = [m.group(1), m.group(2)]   # "...a long wait. Done: answered." on the answer's own last line (t107, E321)
     if len(lines) < 2 or not REASON_LINE.fullmatch(lines[-1]): return None
     line = lines.pop().strip().strip("*_ ").strip()
     while lines and not lines[-1].strip(): lines.pop()
@@ -1712,6 +1722,11 @@ def open_in(t, ps, asks, ext, last_post=None, known=None, seen=None):
     if asks.get(t): return f"open ask {' '.join(sorted(asks[t]))}"
     if frm in ("person", "hives"): return f"{frm} spoke last"
     if frm in ext: return None
+    if frm == "phone" and text.startswith("Phone call"):
+        # A call transcript: the call is over, so a question the agent asked on it waits on no one (12041346097d, the person said "Fine." and hung
+        # up on "Is there something you want me to work on?", counted stalled 1.5 days). Open only when the person had the last word on the call.
+        said = [l.strip() for l in text.strip().splitlines() if re.match(r"\s*[\w ]+:", l)]
+        return "person spoke last on the call" if said and said[-1].lower().startswith("person:") else None
     plain = CODE.sub(" ", text)
     # A For you line on the person is not a thread the hive dropped: the ball is theirs, `hive foryou list` holds it until they answer or it is
     # closed, and an open person ask is left out above for the same reason (R101d, 2026-12-01: applications-session, a732a's pick a or b, was the 0 to 1)
