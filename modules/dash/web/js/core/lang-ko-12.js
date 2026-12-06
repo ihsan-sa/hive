@@ -113,6 +113,8 @@ export default {
   "Full name": "전체 이름",
   "Green": "초록",
   "Hide drawings on messages": "메시지 위 그림 숨기기",
+  "Write text: handwriting goes in the Reply box": "텍스트 쓰기: 손글씨가 답장 칸에 들어갑니다",
+  "Write here with the Pencil: it goes in the Reply box": "여기에 Pencil로 쓰면 답장 칸에 들어갑니다",
   "Show drawings on messages": "메시지 위 그림 보기",
   "Highlighter": "형광펜",
   "Home": "홈",

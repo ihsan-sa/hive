@@ -364,6 +364,11 @@ export default {
   "If it shows a code, paste it here.": "コードが表示されたら、ここに貼り付けてください。",
   "Paste the code here": "コードをここに貼り付け",
   "Or in a terminal, as this account:": "またはこのアカウントでターミナルから:",
+  "Doesn't work here? On your Mac, open the Terminal app and type:": "ここでうまくいかない場合は、Mac で「ターミナル」アプリを開いて次を入力:",
+  "Or on your Mac, open the Terminal app and type:": "または Mac で「ターミナル」アプリを開いて次を入力:",
+  "Doesn't work here? On your PC, open PowerShell and type:": "ここでうまくいかない場合は、PC で PowerShell を開いて次を入力:",
+  "Or on your PC, open PowerShell and type:": "または PC で PowerShell を開いて次を入力:",
+  "Then, in that window:": "続けて、そのウィンドウで:",
   "claude auth login": "claude auth login",
 
   // ui/rootword.js

@@ -38,6 +38,13 @@ export function picSrc(src, post) {
 
 const display = (tex, src) => inlineMath("\\displaystyle " + tex.trim(), src);
 
+/** **bold** and *italic* in a problem's words (an agent writes "**Problem.**"; it showed with its stars). */
+const emph = t => {
+  const out = []; let at = 0, m; const re = /\*\*([^*\n]+)\*\*|(?<![\w*])\*([^*\n]+)\*(?![\w*])/g;
+  while ((m = re.exec(t))) { if (m.index > at) out.push(t.slice(at, m.index)); out.push(h(m[1] != null ? "b" : "i", {}, m[1] ?? m[2])); at = m.index + m[0].length; }
+  if (at < t.length) out.push(t.slice(at));
+  return out;
+};
 function printedLine(line, post) {
   const out = []; let at = 0, m;
   const re = new RegExp(TOKEN.source, "g");
@@ -48,10 +55,10 @@ function printedLine(line, post) {
     else if (m[5] != null || m[6] != null) node = inlineMath(m[5] ?? m[6], m[0]);
     else if (m[7] != null) node = inlineMath(m[7], m[0]);
     if (!node) continue;
-    if (m.index > at) out.push(line.slice(at, m.index));
+    if (m.index > at) out.push(...emph(line.slice(at, m.index)));
     out.push(node); at = m.index + m[0].length;
   }
-  if (at < line.length) out.push(line.slice(at));
+  if (at < line.length) out.push(...emph(line.slice(at)));
   return out.length ? out : [" "];
 }
 

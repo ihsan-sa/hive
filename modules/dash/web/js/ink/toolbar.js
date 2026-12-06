@@ -10,24 +10,25 @@ import { oneKey } from "../core/onekey.js";
 import { icon } from "../ui/icons.js";
 import * as K from "./store.js";
 
-const TOOLS = [["pen", "Pen", "pen", "P"], ["hl", "Highlighter", "highlighter", "H"], ["eraser", "Eraser", "eraser", "E"], ["lasso", "Select: circle something to ask about it", "lasso", "S"]];
+const TOOLS = [["text", "Write text: handwriting goes in the Reply box", "scribble", ""], ["pen", "Pen", "pen", "P"], ["hl", "Highlighter", "highlighter", "H"], ["eraser", "Eraser", "eraser", "E"], ["lasso", "Select: circle something to ask about it", "lasso", "S"]];
 const COLS = [["ink", "Black"], ["blue", "Blue"], ["red", "Red"]];
 const thNow = () => { const b = document.querySelector("#main .cm-msgs"), k = b && b.dataset.key || ""; return k.startsWith("m:") && k.length > 2 && can("post") ? k.slice(2) : null; };
 const focusTh = () => { const f = document.querySelector(".ink-focus"); return f && f.dataset.th; };
 const inkTh = () => focusTh() || thNow();
 
-/** The tool row: Pen, Highlighter, Eraser, Select | three colours | Undo, Redo. dock: "head", "float" or "focus". */
+/** The tool row: Write text (once a Pencil has been used), Pen, Highlighter, Eraser, Select | three colours | Undo, Redo. dock: "head", "float" or "focus". */
 export function toolRow(th, { dock = "head" } = {}) {
-  const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: `${label} (${key})`, "aria-pressed": String(K.TOOL.t === k),
+  const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: key ? `${label} (${key})` : label, "aria-pressed": String(K.TOOL.t === k),
     style: `--c:${K.PENS[K.TOOL.c]}`, onclick: () => pick(k) }, icon(ic));
   const c = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-c": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.c === k), style: `--c:${K.PENS[k]}`, onclick: () => colour(k) });
   const u = (k, label, ic, key) => h("button", { type: "button", class: "ink-t", "data-u": k, "aria-label": label, title: `${label} (${key})`, disabled: (k === "undo" ? K.canUndo(th) : K.canRedo(th)) ? null : "", onclick: () => { k === "undo" ? K.undo(inkTh() || th) : K.redo(inkTh() || th); } }, icon(ic));
-  return [...TOOLS.map(t), h("hr"), ...COLS.map(c), h("hr"), u("undo", "Undo", "undo", "⌘Z"), u("redo", "Redo", "redo", "⇧⌘Z")];
+  return [...TOOLS.filter(x => x[0] !== "text" || K.TOOL.pencil).map(t),   // Write text needs a Pencil (ink/type.js)
+    h("hr"), ...COLS.map(c), h("hr"), u("undo", "Undo", "undo", "⌘Z"), u("redo", "Redo", "redo", "⇧⌘Z")];
 }
 function pick(k) {
   // the eraser and select are one-shot from the colour's point of view; picking a tool turns the pen on (a mouse needs it to draw)
   K.setTool("t", k);
-  if (!K.TOOL.pen && !K.TOOL.pencil && !focusTh()) pen(true);
+  if (k !== "text" && !K.TOOL.pen && !K.TOOL.pencil && !focusTh()) pen(true);
   wake();
 }
 function colour(k) { K.setTool("c", k); if (K.TOOL.t !== "pen" && K.TOOL.t !== "hl") K.setTool("t", "pen"); wake(); }
@@ -36,6 +37,7 @@ function colour(k) { K.setTool("c", k); if (K.TOOL.t !== "pen" && K.TOOL.t !== "
 export function pen(on = !K.TOOL.pen) {
   if (on === K.TOOL.pen) return;
   if (on) K.setInkOff(false);   // nobody draws what they can't see
+  if (on && K.TOOL.t === "text") K.setTool("t", "pen");   // a mouse can't write text by hand: the pen is on to draw
   K.setTool("pen", on);
   if (on) document.body.setAttribute("data-ink-pen", ""); else document.body.removeAttribute("data-ink-pen");
 }
@@ -65,7 +67,7 @@ export function penStrip(th) {
 // Every toolbar on the page shows the same state: re-marked on each change rather than re-rendered.
 function mark() {
   const th = inkTh();
-  for (const b of document.querySelectorAll(".ink-t[data-t]")) { b.setAttribute("aria-pressed", String(K.TOOL.t === b.dataset.t)); b.style.setProperty("--c", K.TOOL.t === "eraser" || K.TOOL.t === "lasso" ? "var(--ink)" : K.PENS[K.TOOL.c]); }
+  for (const b of document.querySelectorAll(".ink-t[data-t]")) { b.setAttribute("aria-pressed", String(K.TOOL.t === b.dataset.t)); b.style.setProperty("--c", K.TOOL.t === "eraser" || K.TOOL.t === "lasso" || K.TOOL.t === "text" ? "var(--ink)" : K.PENS[K.TOOL.c]); }
   for (const b of document.querySelectorAll(".ink-sw[data-c]")) b.setAttribute("aria-pressed", String(K.TOOL.c === b.dataset.c));
   for (const b of document.querySelectorAll(".ink-t[data-u]")) b.disabled = !th || !(b.dataset.u === "undo" ? K.canUndo(th) : K.canRedo(th));
   for (const b of document.querySelectorAll(".ink-pen")) b.setAttribute("aria-pressed", String(K.TOOL.pen));

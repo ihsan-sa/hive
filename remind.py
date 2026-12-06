@@ -4,6 +4,7 @@
   hive remind every "M H DOM MON DOW" TEXT [--to NAME] [--thread T]     five-field cron: * , - / lists, ranges, steps; DOW 0-7
   hive remind list [--thread T]     hive remind rm ID     hive remind tick (what the hive-remind timer runs once a minute: posts what is due)
   --if "CMD" [--wait 24h]   (with at or every) post only once the shell check CMD exits 0: a reminder that waits on something outside
+                            CMD tests that the thing you will read exists (the result file itself, the first nightly after a patch), not that what comes before it happened
                             (a job's `finished` file, a printer back on line, a key pinned) wakes nobody to say "not yet". At the due time
                             and every 15 min after, CMD runs (20 s cap, in ~); a one-shot posts when it passes, or after --wait (default
                             24h, at most 7d) anyway, saying the check still failed. A schedule skips a firing whose check fails.
@@ -31,6 +32,12 @@ WAITS_ON = re.compile(r"\b(should be (done|free|finished|ready|back)|check (whet
                       r"|is (it|.{0,30}) (finished|done|free|back)\b|has .{0,40}(been|finished|pinned|landed)"
                       r"|if .{0,40}(is|are) (free|done|finished|ready|back|up)|(finished|done)[:,;] (start|read|run)"
                       r"|when .{0,30}(finishes|is done|is free|lands))", re.I)
+
+
+def gate_lint(cmd):
+    """goals.gate_lint: a process match in CMD that matches its own bash -c line (hive-meta, 12-05)."""
+    try: sys.path.insert(0, str(Path(__file__).resolve().parent)); import goals; return goals.gate_lint(cmd)
+    except Exception: return ""
 
 
 def if_hint(text, cond, by):
@@ -406,6 +413,7 @@ def main(argv):
         # on stderr (ae232's own-job wait of 2026-11-29 05:36; 14 of 115 --if reminders set 11-26..11-29 did one of the two)
         if (h := own_job_hint(it["text"], it["to"], by.lower(), mins) or if_job_hint(cond, it["to"], by.lower(), mins)): print(f"{h} (this reminder: {it['id']})", flush=True)
         elif not os.environ.get("HIVE_REMIND_NO_IF") and (h := if_hint(it["text"], cond, by)): print(h, file=sys.stderr)  # the sandbox can't set --if
+        if cond and (h := gate_lint(cond)): print(f"remind: this --if never changes its answer: {h} (this reminder: {it['id']}; hive remind rm it and set it again)", flush=True)
         if by != "person" and it["to"] == by.lower() and (h := heavy_hint(by.lower(), it["thread"])): print(f"{h} (this reminder: {it['id']})", flush=True)
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None

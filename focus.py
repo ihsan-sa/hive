@@ -451,6 +451,16 @@ def where(recs=None, pri=None):
     foci, order, tags = _foci_tags(recs, pri)
     return {"foci": [foci[i] for i in ordered(order, recs)], "tags": tags, "order": ordered(order, recs)}
 
+def track_open(fid, tid, recs=None):
+    """Whether track fid/tid is there and not retired, read cheaply (no state()): hive post --track checks it before posting."""
+    recs = records() if recs is None else recs
+    foci, _, _ = _foci_tags(recs, None)
+    if fid not in foci: return False
+    on = False
+    for r in recs:
+        if r["kind"] == "track" and r.get("focus") == fid and r.get("id") == tid: on = not r.get("off")
+    return on
+
 def _foci_tags(recs, pri):
     foci, order = {}, []
     for f in (priorities() if pri is None else pri):
@@ -562,13 +572,17 @@ def state(recs=None, pri=None, posts=None):
             elif r.get("what") in ("later", "moot"): later[r["key"]] = {k: r.get(k) for k in ("key", "th", "focus", "text", "t", "what", "from", "at")}
     return {"foci": [foci[i] for i in order], "tags": tags, "track_of": track_of, "agent_tracks": agent_tracks, "order": order, "later": sorted(later.values(), key=lambda x: -(x.get("at") or 0)), "moved": moved, "home_seen": seen.get(HOME_ID)}
 
+TRACK_POSTS = 20   # single posts a track keeps (hive post --track): the newest
+
 def _tracks(recs, foci, tags):
     """Named tracks (the person, 113015002146: "threads are just where users and agents communicate, not where work lives. Work lives
     in a track and project/focus"): {(focus, id): {id, focus, name, summary, made, at, threads}} in the order they were made, and
     {thread: "focus/id"}. A thread counts under a track only while it is in that track's focus (moved elsewhere, it leaves the track).
     Agents join tracks themselves, any number of them (the person, 113015135e2a: agents work in the whole Hive and "attribute themselves
-    to a or several projects and tracks"): each track's `agents`, and {agent: ["focus/id", ...]} newest join first."""
-    tracks, filed, joined = {}, {}, {}
+    to a or several projects and tracks"): each track's `agents`, and {agent: ["focus/id", ...]} newest join first.
+    Single posts filed under a track (`hive post --track F/ID`: an agent's result reads on the track without its chat moving): each
+    track's `posts`, [{post, from, at}] newest first, at most TRACK_POSTS."""
+    tracks, filed, joined, posted = {}, {}, {}, {}
     for r in recs:
         k = r["kind"]
         if k == "track" and r.get("focus") in foci and r.get("id"):
@@ -584,6 +598,9 @@ def _tracks(recs, foci, tags):
         elif k == "track_agent" and r.get("agent"):
             key = (r["agent"], r.get("focus"), r.get("track")); joined.pop(key, None)
             if not r.get("off"): joined[key] = r.get("at") or 0
+        elif k == "track_post" and r.get("post"):
+            key = (r["post"], r.get("focus"), r.get("track")); posted.pop(key, None)   # per track: --unpost on one track leaves the others
+            if not r.get("off"): posted[key] = r
     own = {f.get("thread"): fid for fid, f in foci.items() if f.get("thread")}
     track_of = {}
     for th, key in filed.items():
@@ -593,6 +610,10 @@ def _tracks(recs, foci, tags):
     for (ag, fid, tid), at in sorted(joined.items(), key=lambda x: -x[1]):
         if (fid, tid) in tracks:
             tracks[(fid, tid)]["agents"].append(ag); agent_tracks.setdefault(ag, []).append(f"{fid}/{tid}")
+    for t in tracks.values(): t["posts"] = []
+    for r in sorted(posted.values(), key=lambda r: -(r.get("at") or 0)):
+        t = tracks.get((r.get("focus"), r.get("track")))
+        if t is not None and len(t["posts"]) < TRACK_POSTS: t["posts"].append({"post": r["post"], "from": r.get("from"), "at": r.get("at")})
     return tracks, track_of, agent_tracks
 
 MOVED_FOR, MOVED_MAX, MOVED_MERGE = 7 * 86400, 80, 600
@@ -631,8 +652,10 @@ def ordered(ids, recs):
 def find(st, key):
     key = (key or "").strip().lstrip("#").lower()
     if not key: return None   # "" would match the first focus with no thread of its own
+    for f in st["foci"]:   # an exact id first: hive post --track checked that id, and its step must file under the same focus
+        if f["id"] == key: return f
     for f in st["foci"]:
-        if f["id"] == key or (f.get("thread") or "") == key or f["name"].lower() == key or (f.get("n") and key == str(f["n"])): return f
+        if (f.get("thread") or "") == key or f["name"].lower() == key or (f.get("n") and key == str(f["n"])): return f
     return None
 
 def focus_of(st, thread, posts=None):
@@ -1197,6 +1220,8 @@ def main(argv=None):
     p.add_argument("--say", metavar="TEXT", help="the track's summary: one or two plain lines on where the work stands"); p.add_argument("--off", action="store_true")
     p.add_argument("--join", nargs="?", const="", metavar="AGENT", help="put an agent on the track (you, without a name); an agent can be on several")
     p.add_argument("--leave", nargs="?", const="", metavar="AGENT", help="take an agent off the track (you, without a name)")
+    p.add_argument("--post", action="append", default=[], metavar="POST", help="file one post under the track (its chat stays where it is); hive post --track F/ID does this")
+    p.add_argument("--unpost", action="append", default=[], metavar="POST", help="take a filed post off the track")
     p = sp.add_parser("link"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--off", action="store_true")
     p = sp.add_parser("relate"); p.add_argument("focus"); p.add_argument("what", choices=RELATE); p.add_argument("target"); p.add_argument("--why", default=""); p.add_argument("--off", action="store_true")
     p = sp.add_parser("set"); p.add_argument("focus"); p.add_argument("--still", metavar="WHY", help="the card is still right after your result: stamp it as checked now without rewriting it, and say why (a keeper round that changed nothing on it)")
@@ -1270,6 +1295,8 @@ def main(argv=None):
         ths = [x.lstrip("#") for x in a.add]; drops = [x.lstrip("#") for x in a.drop]
         bad = [x for x in ths + drops if not THREAD.fullmatch(x)]
         if bad: sys.exit(f"hive focus track: not a thread name: {', '.join(bad)}")
+        bad = [x for x in a.post + a.unpost if not re.fullmatch(r"[0-9a-f]{12}", x.lstrip("#"))]
+        if bad: sys.exit(f"hive focus track: not a post id: {', '.join(bad)}")   # before any write: a bad id leaves nothing half done
         if not cur or name or a.say is not None:
             append({"kind": "track", "focus": f["id"], "id": tid, **({"name": name} if name else {}), **({"say": " ".join(a.say.split())[:400]} if a.say is not None else {})})
         for th in ths:
@@ -1277,6 +1304,8 @@ def main(argv=None):
             append({"kind": "track_thread", "thread": th, "focus": f["id"], "track": tid})
         for th in drops:
             if st["track_of"].get(th) == f"{f['id']}/{tid}": append({"kind": "track_thread", "thread": th, "off": True})
+        for pid in a.post: append({"kind": "track_post", "post": pid.lstrip("#"), "focus": f["id"], "track": tid})
+        for pid in a.unpost: append({"kind": "track_post", "post": pid.lstrip("#"), "focus": f["id"], "track": tid, "off": True})
         for ag, off in ((a.join, False), (a.leave, True)):
             if ag is None: continue
             ag = (ag or who()).lstrip("@").strip()
@@ -1285,7 +1314,7 @@ def main(argv=None):
         t = next(t for t in state()["foci"] if t["id"] == f["id"])["tracks"]
         t = next((x for x in t if x["id"] == tid), None)
         print(("new" if not cur else "track") + f" {f['id']}/{tid}: {t['name']}, {len(t['threads'])} threads" + (f" ({', '.join(t['threads'])})" if t["threads"] else "")
-              + (f", agents {' '.join(t['agents'])}" if t["agents"] else "")); return
+              + (f", agents {' '.join(t['agents'])}" if t["agents"] else "") + (f", {len(t['posts'])} posts filed" if t["posts"] else "")); return
     if a.cmd == "link":
         fa, fb = find(st, a.a), find(st, a.b)
         if not fa or not fb or fa is fb: sys.exit("hive focus link: give two different foci (hive focus list)")

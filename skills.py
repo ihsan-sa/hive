@@ -147,11 +147,16 @@ def ask_pointer_on(): return config().get("skill_ask_pointer") is True
 # 11-01 to 12-04, were their own notes to send (the 12-02 FIS thank-you among them), and the ask patterns above caught 1 (a9e49).
 LETTER = re.compile(r"(?m)^\s*(hi|hello|hey|dear) (?-i:[A-Z][a-z]+)[^\n]{0,40}\n(?s:.*)^\s*(kind regards|best regards|warm regards|regards|best|thanks|thank you|cheers|sincerely)\b[^\n]{0,20}$", re.I)
 
+# A long letter can come cut off before its sign-off (12041732c9fe, the Atopile note, ended mid-sentence; the whole text came as a
+# file 35 s later), and some end on a bare name ("Looking forward to speaking again!\nSam"). A named greeting alone on its line
+# is a letter too: with LETTER it matches 22 of the person's 4085 posts 11-01 to 12-05, all of them letters (a9e49).
+GREETING = re.compile(r"(?m)^\s*(hi|hello|hey|dear) (?-i:[A-Z][a-z]+)( (and|&) (?-i:[A-Z][a-z]+))?[ \t,!.\xa0]*$", re.I)
+
 def ask_match(text):
     """The app skills whose ask pattern matches the person's words (the web app's '@x (from ...)' prefix stripped first)."""
     t = ASK_HEAD.sub("", text or "")
     hits = [n for n, r in ASK.items() if re.search(r, t, re.I)]
-    if "outreach" not in hits and LETTER.search(t): hits.append("outreach")
+    if "outreach" not in hits and (LETTER.search(t) or GREETING.search(t)): hits.append("outreach")
     return hits
 
 def person_words(out):
@@ -162,15 +167,54 @@ def person_words(out):
         if mine: words.append(line.strip())
     return "\n".join(w for w in words if w and not w.startswith("✓ posted"))
 
-def ask_pointer(payload, seen_file):
+def attached(paths):
+    """The text of the person's attached .md and .txt files under ~/files (20 KB each): a letter too long for the post comes this way."""
+    out = []
+    for f in paths:
+        f = Path(str(f))
+        if f.suffix.lower() not in (".md", ".txt") or HOME / "files" not in f.parents: continue
+        try: out.append(f.read_text(errors="replace")[:20000])
+        except OSError: pass
+    return "\n".join(out)
+
+def thread_words(board, thread, since, tail=8 << 20):
+    """The person's posts in THREAD from SINCE on, with their attached text files, read from the board's last 8 MB. `hive read ... |
+    tail -40` cuts a long post's header off, so its words never count as the person's in the printed output (12041732c9fe, 12-04)."""
+    if not board or not thread or not since: return ""
+    try:
+        with open(board, "rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - tail)); data = fh.read().decode(errors="replace")
+    except OSError: return ""
+    words = []
+    for line in data.splitlines():
+        if '"person"' not in line or thread not in line: continue
+        try: p = json.loads(line)
+        except ValueError: continue
+        if not isinstance(p, dict) or p.get("from") != "person" or p.get("thread") != thread or str(p.get("at", "")) < since: continue
+        words.append(str(p.get("text", "")))
+        words.append(attached(f.get("path", "") for f in p.get("files") or [] if isinstance(f, dict)))
+    return "\n".join(w for w in words if w)
+
+def ask_pointer(payload, seen_file, rec=None, board=None):
     """The line core/inbox.py adds after an `hive read` whose output holds a post of the person's that reads like an app
-    skill's job: once per skill per run (seen_file, shared with pointer). Empty while config.json "skill_ask_pointer" is not true."""
+    skill's job: once per skill per run (seen_file, shared with pointer). Empty while config.json "skill_ask_pointer" is not true.
+    With the run's record and the board, the person's posts in the thread read (or the run's own) from an hour before the run
+    began count too, whatever the read's pipe kept of them."""
     if not ask_pointer_on() or payload.get("tool_name") != "Bash": return ""
     cmd = (payload.get("tool_input") or {}).get("command", "")
     if not re.search(r"\bh2 read\b", cmd): return ""
     resp = payload.get("tool_response") or {}
     out = resp.get("stdout", "") if isinstance(resp, dict) else str(resp)
-    hits = ask_match(person_words(out))
+    words = person_words(out)
+    if rec and board:
+        m = re.search(r"--thread[ =]([\w.-]+)", cmd)
+        thread = m.group(1) if m else rec.get("thread")
+        try:
+            import datetime as dt
+            since = (dt.datetime.fromisoformat(str(rec.get("at"))) - dt.timedelta(hours=1)).isoformat()
+        except (TypeError, ValueError): since = ""
+        words = "\n".join(x for x in (words, thread_words(board, thread, since)) if x)
+    hits = ask_match(words)
     if not hits: return ""
     Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
     try: seen = set(Path(seen_file).read_text().split())

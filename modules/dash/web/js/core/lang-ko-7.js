@@ -364,6 +364,11 @@ export default {
   "If it shows a code, paste it here.": "코드가 표시되면 여기에 붙여넣으세요.",
   "Paste the code here": "여기에 코드를 붙여넣으세요",
   "Or in a terminal, as this account:": "또는 이 계정으로 터미널에서:",
+  "Doesn't work here? On your Mac, open the Terminal app and type:": "여기서 작동하지 않나요? Mac에서 터미널 앱을 열고 입력하세요:",
+  "Or on your Mac, open the Terminal app and type:": "또는 Mac에서 터미널 앱을 열고 입력하세요:",
+  "Doesn't work here? On your PC, open PowerShell and type:": "여기서 작동하지 않나요? PC에서 PowerShell을 열고 입력하세요:",
+  "Or on your PC, open PowerShell and type:": "또는 PC에서 PowerShell을 열고 입력하세요:",
+  "Then, in that window:": "그런 다음 그 창에서:",
   "claude auth login": "claude auth login",
 
   // ui/rootword.js

@@ -62,6 +62,19 @@ def claude_update(st):
 
 SITE = os.environ.get("HIVE_SITE") or "https://hivelab.ca"
 LIMA = ("/usr/local/bin/lima-guestagent", "/mnt/lima-cidata")  # only the Mac line runs in Lima, the VM get-mac.sh makes
+def pin_id():
+    """' (i=<12 hex>)' for the pin fetch's User-Agent: a random id made once per install (~/.hive/pin-id), nothing from the machine or person.
+    The site counts Mac Hives from these fetches, and by address one laptop on three networks read as three Hives (2026-12-04/05);
+    Cloudflare's counts show the User-Agent but no other header. When the file can't be read or made, no id: the fetch goes on without it."""
+    f = STATE / "pin-id"
+    try: t = f.read_text()[:12].strip()
+    except OSError: t = ""
+    if not re.fullmatch(r"[0-9a-f]{12}", t):
+        t = os.urandom(6).hex()
+        try: STATE.mkdir(exist_ok=True); f.write_text(t + "\n")
+        except OSError: return ""
+    return f" (i={t})"
+
 def mac_pin(st):
     """On a Mac Hive (~/.hive-host from the installer, or Lima's guest agent for one from before the marker), the highest release it may take, or None for no ceiling.
     While the newest release went out without passing its macOS test, the release train names the last one that passed and
@@ -72,7 +85,7 @@ def mac_pin(st):
     except OSError: host = "mac" if any(os.path.exists(p) for p in LIMA) else ""  # a Mac Hive from before the marker, told apart as report.py's host_family does
     if host != "mac": return None
     try:
-        req = urllib.request.Request(SITE.rstrip("/") + "/mac-pin", headers={"User-Agent": "hive-update/1"})
+        req = urllib.request.Request(SITE.rstrip("/") + "/mac-pin", headers={"User-Agent": "hive-update/1" + pin_id()})
         with urllib.request.urlopen(req, timeout=15) as r: t = r.read(64).decode("utf-8", "replace").strip()
     except urllib.error.HTTPError as e: t = "" if e.code == 404 else st.get("mac_pin", "")
     except (OSError, ValueError): t = st.get("mac_pin", "")

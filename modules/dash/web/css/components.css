@@ -1,3 +1,4 @@
+@font-face{font-family:"Hive Hand";src:url("/vendor/comic-neue/comic-neue-regular.woff2") format("woff2");font-display:block}
 /* Components. One block per component, named after its JS factory in js/ui/. Views add no CSS. */
 
 /* Layout responds to the width it is given (container queries), so a view laid out in the side panel or a narrow frame
@@ -56,7 +57,7 @@ a.top-route[data-mode=limited]:hover{background:color-mix(in oklab,var(--warn) 3
   .tab{flex:1;justify-content:center;padding:0 8px}
 }
 /* inside a conversation on a phone the app bar folds away; the thread head carries back + title */
-@container (max-width:640px){body:has(.cm[data-in]:not([data-home])) .top:not(:has(.lost)){display:none}}
+@container (max-width:640px){html[data-has-cmin] body .top:not(:has(.lost)){display:none}}
 
 /* ===== More: an icon button with a menu — replaces the "---- More ----" block ===== */
 /* ---- menus (R7): one family, from the design. The old per-menu classes (more-m, rc-menu, pv-menu, cm-menu) stay on as hooks and keep only where they sit. The phone sheet is step 3 ---- */
@@ -1146,8 +1147,8 @@ a.msg-file .msg-open svg{width:14px;height:14px}
 /* the Files list: a small card floating at the right under the header; the page doesn't move over for it */
 @media (min-width:701px){
 .pv[data-kind=files]{top:72px;bottom:auto;right:16px;width:min(340px,calc(100% - 32px));max-height:min(460px,calc(100vh - 160px));box-shadow:var(--e2)}
-.pv[data-kind=files]~.pv-grip,body:has(.pv[data-kind=files]) .pv-grip{display:none}
-body[data-pv]:has(.pv[data-kind=files]) :is(#top,#main){margin-right:0}
+.pv[data-kind=files]~.pv-grip,html[data-has-pvfiles] body .pv-grip{display:none}
+html[data-has-pvfiles] body[data-pv] :is(#top,#main){margin-right:0}
 }
 /* A page full screen inside the app (views/page.js, #page/...): it covers the bars, a slim bar on top keeps the way back. */
 .pgv{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;background:var(--surface);color:var(--ink)}
@@ -1172,7 +1173,7 @@ body[data-pv-drag] .pv-frame{pointer-events:none}
 /* Expanded: the file takes the whole window, the chat waits under it (Expand in the header; again to go back to the side). */
 body[data-pv-full] .pv{left:8px;width:auto}
 body[data-pv-full] .pv-grip{display:none}
-body[data-pv-full]:not(:has(.pv[data-kind=files])) .pv-s>:not(.pv-frame,.pv-img,.pv-media,.pv-pg,.pv-ed){max-width:900px;margin-inline:auto}
+html:not([data-has-pvfiles]) body[data-pv-full] .pv-s>:not(.pv-frame,.pv-img,.pv-media,.pv-pg,.pv-ed){max-width:900px;margin-inline:auto}
 body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-full[aria-pressed=true]{background:var(--sunken);color:var(--ink)}
 .pv-link[data-ok]{color:var(--accent)}
@@ -2583,7 +2584,7 @@ dialog.rc-rail[open]{display:flex;flex-direction:column;gap:var(--s2)}
 .ph-rings{bottom:auto;top:calc(var(--bar-h,56px) + 12px);padding:0;border:0;background:none;box-shadow:none;display:grid;gap:8px}
 .ph-call[hidden],.ph-rings[hidden]{display:none}
 /* an open menu or popover sits in the top bar's or bottom nav's stacking context (z 30/50), below the card's 60: step the card and rings under it while one is open (UI test round 18) */
-body:has(.menu,.pv-menu,.cm-menu,.lr-menu,.la-menu) :is(.ph-call,.ph-rings){z-index:1}
+html[data-has-menu] body :is(.ph-call,.ph-rings){z-index:1}
 .ph-top,.ph-ring{display:flex;align-items:center;gap:12px}
 .ph-ring{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--e2);padding:12px 14px}
 .ph-ring>div{flex:1;min-width:0}
@@ -3255,7 +3256,7 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .qa-fa{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qa-open{text-decoration:none}
 .when{white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums}
-@media (min-width:1000px){body:has(.qa) :is(#top,#main){margin-right:calc(min(var(--pane-w),100% - 16px) + 16px)}}
+@media (min-width:1000px){html[data-has-qa] body :is(#top,#main){margin-right:calc(min(var(--pane-w),100% - 16px) + 16px)}}
 @media (max-width:699px){
   .qa-scrim{display:block;z-index:50}
   .qa{top:auto;left:0;right:0;bottom:0;width:100%;max-height:88dvh;border-bottom:0;border-radius:20px 20px 0 0;z-index:51;animation:mn-up .18s ease-out;padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -4284,8 +4285,9 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
   --ag-2:light-dark(oklch(52% .14 300),oklch(74% .12 300));
   --ag-3:light-dark(oklch(52% .12 195),oklch(74% .10 195));
   --ag-4:light-dark(oklch(55% .13 55),oklch(76% .12 60));
-  /* the agents' handwriting: system faces only, nothing downloaded */
-  --hand:"Bradley Hand","Noteworthy","Chalkboard SE","Chalkboard","Segoe Print","Comic Neue","Comic Sans MS",cursive;
+  /* the agents' handwriting: one face bundled with the app (Comic Neue, OFL, vendor/comic-neue), so notes look and wrap the same on
+     the iPad, a desktop and the agent's picture; the system faces stay as the fallback for glyphs it lacks (⁻, ₀, Greek) */
+  --hand:"Hive Hand","Bradley Hand","Noteworthy","Chalkboard SE","Chalkboard","Segoe Print","Comic Neue","Comic Sans MS",cursive;
   --paper:var(--surface);
   --paper-rule:light-dark(oklch(88% .02 245),oklch(32% .02 245));
   --paper-dot:light-dark(oklch(80% .006 265),oklch(38% .006 265));
@@ -4296,6 +4298,7 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 }
 /* strokes */
 .ink-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ink-svg-live{will-change:transform}   /* its own layer: the stroke being written repaints only itself (sheet.js svgLive) */
 .ink-svg path,.ink-mark path,.ink-thumb path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .ink-svg .ink-s,.ink-mark .ink-s,.ink-thumb .ink-s{fill:currentColor;stroke:none}
 .ink-s[data-tool=hl]{fill:var(--pen-hl);mix-blend-mode:multiply}
@@ -4305,14 +4308,22 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 .ink-hover{fill:currentColor;opacity:.45;pointer-events:none}
 .ink-hover[data-t=eraser]{fill:none;stroke:var(--ink-3);stroke-width:1.2;opacity:1}
 .ink-ag{color:var(--ag,var(--ag-1))}
-.ink-ag path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.ink-ag path+path{stroke-width:1.1;opacity:.45}
+.ink-ag path{fill:none;stroke:currentColor;stroke-width:calc(2.4 * var(--wt,1));stroke-linecap:round;stroke-linejoin:round}
+.ink-ag path.sh{stroke-width:1.1;opacity:.45}
+.ink-ag path.mb{stroke-width:1.7}   /* a fraction's bar, a root's sign: the weight of the handwriting beside them */
+.ink-ag path.f{fill:color-mix(in oklab,currentColor 15%,transparent);stroke:none}
+.ink-ag path.f.s{fill:currentColor}
+.ink-ag path.dash{stroke-dasharray:7 6}
+.ink-tick{opacity:.85}
 .ink-ag[data-k=hl] path{stroke:color-mix(in oklab,currentColor 30%,transparent);stroke-width:14;mix-blend-mode:multiply}
 .ink-note{fill:currentColor;font-family:var(--hand);font-size:22px;letter-spacing:.01em}
-.ink-ag[data-hidden],.ink-layer[data-hidden],.ink-own[data-hidden]{display:none}
+.ink-ag[data-hidden],.ink-layer[data-hidden],.ink-own[data-hidden],.ink-ag[data-erased]{display:none}
 .ink-ag[data-new] path{stroke-dasharray:var(--len) var(--len);stroke-dashoffset:var(--len);animation:ink-write var(--dur-w,var(--write-ms)) cubic-bezier(.4,.1,.3,1) var(--at,0ms) forwards}
 .ink-ag[data-new] .ink-note{clip-path:inset(-20% 100% -20% 0);animation:ink-reveal var(--dur-w,var(--write-ms)) steps(18,end) var(--at,0ms) forwards}
 @keyframes ink-write{to{stroke-dashoffset:0}}
+@keyframes ink-fade{from{opacity:0}}
+.ink-ag[data-new] path.dash,.ink-ag[data-new] path.f{stroke-dasharray:7 6;stroke-dashoffset:0;animation:ink-fade var(--dur-w,var(--write-ms)) ease-out var(--at,0ms) backwards}
+.ink-ag[data-new] path.f{stroke-dasharray:none}
 @keyframes ink-reveal{to{clip-path:inset(-20% -4% -20% 0)}}
 @media (prefers-reduced-motion:reduce){.ink-ag[data-new] path{animation:none;stroke-dashoffset:0}.ink-ag[data-new] .ink-note{animation:none;clip-path:none}}
 
@@ -4328,6 +4339,14 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 .ink-sheet-c,.ink-focus{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}   /* a resting palm or a slow stroke selected text or opened iOS's menu mid-writing */
 .ink-paper{position:absolute;inset:0}
 .ink-sheet-p{position:absolute;left:7cqw;top:0;right:3cqw;font-size:2.5cqw;line-height:4cqw;color:var(--ink);cursor:text}
+/* printed text drawn by the chat's renderer (sheet.js RICH): paragraphs, lists and display maths spaced on the sheet's lines */
+.ink-sheet-p[data-md]{line-height:4cqw}
+.ink-sheet-p[data-md] p,.ink-sheet-p[data-md] ul,.ink-sheet-p[data-md] ol{margin:0 0 1.6cqw}
+.ink-sheet-p[data-md] ul,.ink-sheet-p[data-md] ol{padding-left:3.2cqw}
+.ink-sheet-p[data-md] li{margin:0 0 .8cqw}
+.ink-sheet-p[data-md] .katex-display{margin:1.2cqw 0 2cqw;overflow-x:auto;overflow-y:hidden}
+.ink-sheet-p[data-md] .katex{font-size:1.12em}
+.ink-sheet-p[data-md] h1,.ink-sheet-p[data-md] h2,.ink-sheet-p[data-md] h3,.ink-sheet-p[data-md] h4{font-size:1.15em;margin:0 0 1.2cqw}
 .ink-sheet-p>*{margin:0}
 .ink-sheet-p .ink-pic{display:block;max-width:100%;max-height:48cqw;margin:1cqw 0;border-radius:var(--r-s);background:#fff;pointer-events:none}
 @container (max-width:520px){.ink-sheet-p{font-size:3.6cqw;line-height:8cqw}}
@@ -4390,6 +4409,9 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
    drawing listens on the document, so with it off reading, selecting and scrolling are exactly as before. */
 .ink-over{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:3}
 .ink-over:empty{display:none}
+/* Write text (ink/type.js): a clear text field over the messages for iPadOS Scribble; what it gets shows in the Reply box */
+.ink-type{position:absolute;z-index:4;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:transparent;caret-color:transparent;resize:none;outline:none;overflow:hidden;font:inherit}
+.ink-type[data-pass]{pointer-events:none}
 body[data-ink-pen] #main .cm-msgs{cursor:crosshair;user-select:none;-webkit-user-select:none}
 body[data-ink-pen][data-ink-tool=eraser] #main .cm-msgs{cursor:cell}
 body[data-ink-drawing]{user-select:none;-webkit-user-select:none}
@@ -4398,7 +4420,7 @@ svg.ink-live{will-change:transform}   /* the stroke being drawn on a layer of it
 /* ink over a message is measured in its body (snap.js frameOf), 800 units across a bubble maybe 290 px wide: --z keeps pen
    widths and notes about the size they have on a sheet */
 .ink-z .ink-ag path{stroke-width:calc(2.4 * var(--z,1))}
-.ink-z .ink-ag path+path{stroke-width:calc(1.1 * var(--z,1))}
+.ink-z .ink-ag path.sh{stroke-width:calc(1.1 * var(--z,1))}
 .ink-z .ink-ag[data-k=hl] path{stroke-width:calc(14 * var(--z,1))}
 /* the bubble after a closed loop: ask here, ask in a side chat, or clear; beside the loop, never over what was circled */
 .ink-bubble{position:fixed;z-index:65;display:flex;align-items:center;gap:2px;padding:3px;border-radius:var(--r-pill);background:var(--surface);box-shadow:var(--e2);font-size:var(--fs-small);animation:ink-pop .16s var(--ease)}
@@ -4407,7 +4429,7 @@ svg.ink-live{will-change:transform}   /* the stroke being drawn on a layer of it
 .ink-bubble kbd{margin-left:2px;padding:0 4px;border-radius:4px;background:color-mix(in oklab,currentColor 12%,transparent);font:10px/16px var(--font)}
 .ink-loop{position:fixed;inset:0;width:100%;height:100%;z-index:64;pointer-events:none;overflow:visible}
 .ink-loop path{fill:color-mix(in oklab,var(--accent) 6%,transparent);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 4;stroke-linejoin:round}
-body:has(.ink-bubble) .msg-tools{visibility:hidden}
+html[data-has-bubble] body .msg-tools{visibility:hidden}
 @keyframes ink-pop{from{opacity:0;transform:translateY(4px) scale(.97)}}
 
 /* the pen's tools: a row in the pen-on strip (desktop), a floating row once a Pencil has touched the chat (iPad, folds to one
@@ -4417,17 +4439,17 @@ body:has(.ink-bubble) .msg-tools{visibility:hidden}
 :root[data-ink-focus] .ink-tb[data-dock=float]{display:none}
 /* The top area put away (the person, 112720497dfd): no app bar, no conversation header or status line; one small button at the top brings them back.
    A lost connection keeps the bar, which says so. :has() ties it to an open conversation, so leaving it brings the bar back. */
-body:has(.cm[data-top=hidden]):not(:has(.top .lost)) #top,.cm[data-top=hidden] .cm-head{display:none}
-body:has(.cm[data-top=hidden]):not(:has(.top .lost)) #main{min-height:100dvh}
-body:not([data-kb=open]):not(:has(.top .lost)) #main .cm[data-top=hidden]{height:100dvh;padding-top:env(safe-area-inset-top,0px)}
+html[data-has-tophid]:not([data-has-lost]) body #top,.cm[data-top=hidden] .cm-head{display:none}
+html[data-has-tophid]:not([data-has-lost]) body #main{min-height:100dvh}
+html:not([data-has-lost]) body:not([data-kb=open]) #main .cm[data-top=hidden]{height:100dvh;padding-top:env(safe-area-inset-top,0px)}
 /* The on-screen keyboard on a tablet (the person, 112816552b55: the text box was cut off). Phones are in phone.css; from 700px wide the
    conversation still took the full screen height, so the composer sat under the keyboard. --vvh is the height the keyboard leaves (mobilenav.js). */
 @media (min-width:700px){
   body[data-kb=open] #main{min-height:0}
   body[data-kb=open] #main .cm{height:calc(var(--vvh,100dvh) - var(--bar-h))}
-  body[data-kb=open]:not(:has(.top .lost)) #main .cm[data-top=hidden]{height:var(--vvh,100dvh);padding-top:env(safe-area-inset-top,0px)}
+  html:not([data-has-lost]) body[data-kb=open] #main .cm[data-top=hidden]{height:var(--vvh,100dvh);padding-top:env(safe-area-inset-top,0px)}
 }
-body:has(.cm[data-top=hidden]):not(:has(.top .lost)) .ink-tb[data-dock=float]{top:calc(env(safe-area-inset-top,0px) + 56px)}
+html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:calc(env(safe-area-inset-top,0px) + 56px)}
 .cm .cm-convo>.cm-topshow{position:absolute;z-index:30;top:calc(env(safe-area-inset-top,0px) + 6px);left:50%;translate:-50% 0;background:var(--surface);border:1px solid var(--line-2);box-shadow:0 2px 8px rgb(0 0 0 / .14);width:44px;height:32px}
 .ink-tb[data-dock=head]{position:static;height:var(--ctl);padding:0 2px;gap:0;border-radius:var(--r-m);box-shadow:0 0 0 1px var(--line)}
 .ink-t{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--r-pill);background:none;color:var(--ink-2);cursor:pointer}
@@ -4494,6 +4516,10 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-card[data-err]{border-style:dashed}
 
 /* the Write page: the sheet fills the screen and a finger draws; Done returns to the chat with the ink pending */
+/* Under the whiteboard the app is not drawn at all: the chat beneath it went on laying out and painting replies, ink overlays
+   and thumbnails while the pen wrote, and the stall recorder caught it stalling the board (the person's iPad, 22:08-22:09,
+   ".cm-msgs 69", 542 ms after a send). content-visibility keeps its state (scroll places), only its rendering stops. */
+:root[data-ink-focus] #main,:root[data-ink-focus] #top{content-visibility:hidden}
 .ink-focus{position:fixed;inset:0;z-index:85;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg)}
 .ink-focus-h{display:flex;align-items:center;gap:var(--s2);height:52px;   /* its own height: --bar-h follows the top bar down to 0 when a look hides it, which folded this header and Done away (thread 112916208eee) */padding:0 var(--s2) 0 var(--s3);border-bottom:1px solid var(--line);background:var(--surface)}
 .ink-focus-h b{flex:1;min-width:0;font-size:var(--fs-title);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -4507,6 +4533,64 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-grip{align-self:stretch;width:28px;min-height:44px;border:0;border-radius:var(--r-s);background:radial-gradient(circle,var(--ink-3) 1.5px,transparent 2px) 50% 50%/8px 8px;background-clip:content-box;padding:10px 6px;cursor:grab;touch-action:none}
 .ink-grip:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-focus-tb .ink-send{height:36px;margin-left:4px}
+.ink-focus-tb .ink-send[data-state=sent]{background:var(--pen-green);border-color:transparent}
+.ink-focus-tb .ink-send[data-state=err]{background:var(--bad);border-color:transparent}
+/* the whiteboard live (ink/live.js): a dot in the agent's pen while it works, and the answer's words under the header */
+/* the Write page: "New ink" when an answer lands far from the view (sheet.js newInk), and the gap before Home */
+.ink-newink{position:absolute;z-index:4;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:8px 14px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font:inherit;font-size:var(--fs-meta);font-weight:600;box-shadow:var(--e2);cursor:pointer}
+.ink-zoom-gap{display:inline-block;width:10px}
+/* the lasso (sheet.js select): a dashed loop while drawing; then what it went round, boxed, to drag, with a small menu */
+.ink-lasso{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-dasharray:6 5;stroke-linejoin:round;opacity:.85}
+.ink-selbox{fill:color-mix(in oklab,var(--accent) 7%,transparent);stroke:none;cursor:move}
+.ink-sheet[data-dragging] .ink-sel .ink-lasso{opacity:.4}
+.ink-selm{position:absolute;z-index:2;display:flex;align-items:center;gap:2px;padding:3px 4px 3px 10px;border:1px solid var(--line-2);border-radius:999px;background:var(--surface);box-shadow:var(--e2);white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3);pointer-events:auto}
+.ink-selm>span{margin-right:4px}
+/* pictures and live blocks an agent places on a sheet (sheet.js paintEmbeds): HTML over the ink, sized in sheet units */
+.ink-embs{position:absolute;inset:0;pointer-events:none}
+.ink-emb{position:absolute;box-sizing:border-box;pointer-events:auto;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e1);overflow:hidden;cursor:auto;touch-action:pan-x pan-y;-webkit-user-select:text;user-select:text}
+.ink-emb[data-k=image]{background:none;border:0;box-shadow:none;pointer-events:none;-webkit-user-select:none;user-select:none;mix-blend-mode:multiply}
+.ink-emb img{display:block;width:100%;height:auto;border-radius:var(--r-m)}
+.ink-emb>figure,.ink-emb>div:not(.ink-emb-x){margin:0;max-width:none}
+.ink-emb-x{padding:12px;color:var(--ink-3);font-size:var(--fs-meta)}
+.ink-embox{fill:none;stroke:none}
+.ink-sheet[data-mode=snap] .ink-embox{stroke:#8a8a8a;stroke-dasharray:6 5;stroke-width:1.5}
+/* the tutor (ink/tutor.js): Tutor with its course picker, and Hint / Check / Next / Show me / Auto in the Write page's header */
+.ink-tutor{position:relative;display:flex;align-items:center;gap:6px;min-width:0}
+.ink-tq-row{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.ink-tq{height:30px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med,500);cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+.ink-tq:hover{background:var(--sunken);color:var(--ink)}
+.ink-tq[data-sent]{background:var(--pen-green);color:#fff}
+.ink-auto[aria-pressed=true]{background:color-mix(in oklab,var(--pen-green) 18%,transparent);color:var(--ink)}
+.ink-auto[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--pen-green);vertical-align:middle}
+.ink-tutor-m{position:absolute;z-index:6;top:calc(100% + 10px);left:0;width:min(420px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line-2);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2))}
+.ink-tutor-m[hidden]{display:none}
+.ink-tc-r{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.ink-tc{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.ink-tc small{color:var(--ink-3);font-size:var(--fs-micro)}
+.ink-tc[aria-pressed=true]{border-color:var(--pen-green);background:color-mix(in oklab,var(--pen-green) 10%,transparent)}
+.ink-tt{width:100%;box-sizing:border-box;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg);color:var(--ink);font:inherit}
+.ink-tm-f{display:flex;align-items:center;gap:10px}.ink-tm-f span{flex:1;color:var(--ink-3);font-size:var(--fs-micro)}
+@media (max-width:760px){.ink-tq{padding:0 7px}.ink-tq[data-q=show]{display:none}}
+.ink-live-dot{position:absolute;z-index:3;top:62px;right:14px;display:flex;align-items:center;gap:6px;max-width:min(260px,60vw);padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);box-shadow:var(--e1);font-size:var(--fs-meta);color:var(--ink-2);pointer-events:none}
+.ink-live-dot[hidden]{display:none}
+.ink-live-d{--go:light-dark(oklch(62% .17 150),oklch(74% .17 150));position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--go)}
+.ink-live-d::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--go);opacity:.5;animation:ink-ring 1.6s ease-out infinite;will-change:transform,opacity}
+@keyframes ink-ring{to{transform:scale(2.6);opacity:0}}
+.ink-live-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes ink-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--go) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.ink-live-d::after{animation:none;opacity:0}}
+.ink-reply{position:absolute;z-index:3;top:62px;left:14px;width:min(440px,calc(100% - 300px));min-width:min(280px,calc(100% - 28px));max-height:min(40vh,320px);display:flex;flex-direction:column;border:1px solid var(--line-2);border-left:3px solid var(--ag,var(--ag-1));border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2)}
+.ink-reply[hidden]{display:none}
+.ink-reply-h{display:flex;align-items:center;gap:8px;padding:6px 6px 4px 12px;font-size:var(--fs-meta);color:var(--ink-3)}
+.ink-reply-h b{color:var(--ink)}
+.ink-reply-h span{flex:1}
+.ink-reply[data-live] .ink-reply-h span::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--ag,var(--ag-1));vertical-align:middle;animation:ink-live 1.6s ease-out infinite}
+.ink-reply-x{flex:none;width:28px;height:28px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-3);font-size:18px;line-height:1;cursor:pointer}
+.ink-reply-x:hover{background:var(--hover,var(--sunken));color:var(--ink)}
+.ink-reply-b{overflow:auto;padding:0 12px 10px;font-size:var(--fs-body,15px);line-height:1.45;white-space:normal;overscroll-behavior:contain}
+.ink-reply[data-live] .ink-reply-b{white-space:pre-wrap}
+.ink-reply-b>:first-child{margin-top:0}.ink-reply-b>:last-child{margin-bottom:0}
+@media (max-width:640px){.ink-reply{width:calc(100% - 28px);top:100px}}
 .ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
 .ink-focus-tb .ink-t{width:44px;height:44px}
 /* settled on an edge (sheet.js movable): flat along the top or bottom, upright on a side; it glides there when let go */

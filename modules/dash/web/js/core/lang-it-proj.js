@@ -47,7 +47,20 @@ const E = [
 const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
+  "New track": "Nuova traccia",
+  "Add track": "Aggiungi traccia",
+  "Agents on it": "Agenti al lavoro",
+  "Working now": "Al lavoro ora",
+  "Not running now": "Non in esecuzione ora",
+  "No chats yet. Start one with +.": "Ancora nessuna chat. Iniziane una con +.",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "Una traccia è una parte del lavoro di questo progetto. Qui appare come una corsia; inizia la sua prima chat con il suo +.",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `Nuova traccia in ${n}`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `Aggiungi una traccia a ${n}: una corsia per una parte del lavoro, senza chat finché non ne inizia una`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `in questo progetto c'è già una traccia chiamata ${n}; scegli un altro nome`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `${a === "1" ? "1 agente al lavoro" : a + " agenti al lavoro"}, ${b === "1" ? "1 attivo ora" : b + " attivi ora"}`],
+    [/^(\d+) agents? on it$/, (_, a) => `${a === "1" ? "1 agente al lavoro" : a + " agenti al lavoro"}`],
     [/^Exporting (.+?)(…?)$/, (_, n, d) => `Esportazione di ${n}` + d],
     [/^Bringing in (.+?)(…?)$/, (_, n, d) => `Importazione di ${n}` + d],
     [/^(.+) is downloading\. Bring it in on the other Hive with "Bring in a project", here in its Settings\.$/, (_, f) => `${f} è in download. Importalo sull'altro Hive con «Importa un progetto», nelle sue Impostazioni.`],

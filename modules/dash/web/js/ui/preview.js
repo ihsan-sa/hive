@@ -225,12 +225,13 @@ function header(it, r) {
   const when = it.t ? stamp(it.t) : null;
   const meta = [tr(it.box ? "Python box" : typeOf(it.name)), fsize(it.size), it.kb ? it.kb.replace(/\/[^/]*$/, "") : who ? "from " + who + (when ? ", " + when : "") : when].filter(Boolean).join(" · ");
   // A project file downloads as its raw bytes only if it's an image or PDF; otherwise as the text shown, and Open goes to Knowledge.
-  const dl = !it.kb || kbRawOk(it) ? fileHref(it) : r && r.text != null ? URL.createObjectURL(new Blob([r.text], { type: "text/plain" })) : null;
+  // it.dl: the file's own bytes from a route that checks it (views/files.js: /api/files/get, which refuses a file holding a key).
+  const dl = it.dl || (!it.kb || kbRawOk(it) ? fileHref(it) : r && r.text != null ? URL.createObjectURL(new Blob([r.text], { type: "text/plain" })) : null);
   if (P.blob) URL.revokeObjectURL(P.blob); P.blob = dl && dl.startsWith("blob:") ? dl : null;
   // Preview (and Source when the file has one), then "All files here · N": this conversation's files, in the same panel.
   const here = it.kb ? 0 : threadFiles().length;
   // A note (Markdown) shows as pages, as flowing text, or (a note or project file this sign-in may change) in an editor: Page · Text · Edit.
-  const views = r && r.md ? [["", "Page"], ["text", "Text"], r.editable ? ["edit", "Edit"] : ["src", "Source"]] : r && r.source ? [["", "Preview"], ["src", "Source"]] : [["", "Preview"]];
+  const views = r && r.md ? [["", "Page"], ["text", "Text"], r.editable && !it.ro ? ["edit", "Edit"] : ["src", "Source"]] : r && r.source ? [["", "Preview"], ["src", "Source"]] : [["", "Preview"]];
   const cur = views.some(v => v[0] === (MODE.get(k) || "")) ? MODE.get(k) || "" : "";
   const tabs = r && r.source || here > 1 ? h("div", { class: "pv-tabs", role: "group", "aria-label": "Show" },
     views.map(([m, t]) => h("button", { type: "button", class: "pv-tab", "data-v": m || "page", "aria-pressed": String(m === cur), onclick: () => {
@@ -263,9 +264,21 @@ function header(it, r) {
       r && r.node && r.node._reload ? button("Reload page", () => { const pg = P.body.querySelector(".pv-page"); if (pg && pg._reload) pg._reload(); }, { kind: "icon", icon: "retry", size: "s", cls: "pv-reload" }) : null,   // a web page: start it again (render.js page())
       h("span", { class: "pv-sp" }), copy, saveAs(it, r),
       dl ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: dl, download: it.name, title: "Download " + it.name, onclick: (e, a) => {   // after an edit, the text as it stands now
+        if (it.dl) {   // a route that may refuse (a file holding a key): ask it to check first, so a refusal is said here, not saved as the file
+          e.preventDefault();
+          fetch(it.dl + "&check=1").then(async r => {
+            const live = () => P.head.querySelector(".pv-a a[download]");   // the head may have been drawn again since the click
+            if (r.ok) { it.dlno = null; const n = live()?.nextElementSibling; if (n && n.classList.contains("pv-dlno")) n.remove(); location.href = it.dl; return; }
+            const why = await r.json().then(j => j.error, () => "") || r.statusText;
+            it.dlno = why; const l = live();
+            if (l && !l.nextElementSibling?.classList.contains("pv-dlno")) l.after(h("span", { class: "meta pv-dlno", role: "status" }, why));
+          }, () => {});
+          return;
+        }
         const ed = P.body.querySelector(".pv-ed"); if (!ed || !ed._ed || !P.blob) return;
         URL.revokeObjectURL(P.blob); P.blob = a.href = URL.createObjectURL(new Blob([ed._ed.text()], { type: "text/plain" }));
       } }, "Download") : null,
+      dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
       it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: "#knowledge/" + encodeURIComponent(it.kb), title: "Open in Knowledge" }, "Open")   // a page opens running, like an attached one; Knowledge would show its code
         : null,
       it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "icon", href: location.pathname + "#knowledge/" + encodeURIComponent(it.kb), target: "_blank", rel: "noopener", title: "Open in a new tab", "aria-label": "Open in a new tab" }, icon("open"))   // the person asked for it (feedback 2026-11-25): Open above leaves the chat

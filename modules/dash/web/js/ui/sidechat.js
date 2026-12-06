@@ -7,7 +7,7 @@
 // Where a mark sits is kept in this browser (localStorage "sc.anchors": the post, the offset and the words), and the first
 // message of the side thread carries the quote too, so another browser still shows the pin and the quote, finding the words again.
 import { h, tr, morph } from "../core/dom.js";
-import { S, subscribe, emit, can, jget, OUTSIDE } from "../core/store.js";
+import { S, subscribe, emit, can, jget, OUTSIDE, streamDrafts } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { displayText, btwText, btwParent, threadTitle, postSource, inConversation } from "../core/model.js";
 import { ago, short, clock, dayName, now, MIN } from "../core/format.js";
@@ -304,7 +304,7 @@ function watchDrafts(th) {
   const tick = async () => {
     if (cur !== mine || mine.it.chat !== th) return;
     if (!mine.api.alive()) return stop();
-    try { const ds = await jget("/api/drafts?steps=1&thread=" + encodeURIComponent(th)); if (cur !== mine || mine.it.chat !== th) return; mine.drafts = { th, ds: Array.isArray(ds) ? ds : [] }; draw(); } catch (e) { /* the 1.5 s poll still carries drafts */ }
+    try { const sd = streamDrafts(th), ds = sd !== undefined ? sd : await jget("/api/drafts?steps=1&thread=" + encodeURIComponent(th)); if (cur !== mine || mine.it.chat !== th) return; mine.drafts = { th, ds: Array.isArray(ds) ? ds : [] }; draw(); } catch (e) { /* the 1.5 s poll still carries drafts */ }
     if (cur !== mine) return;
     const ms = wait();
     if (ms) mine.fast = setTimeout(tick, ms);
@@ -550,6 +550,9 @@ let ro = null;
 const sized = new Set();   // the articles with marks, watched for a change of size (an image loading, the column narrowing)
 function drawMarks() {
   raf = 0;
+  // under the whiteboard's Write page the chat isn't drawn (content-visibility): measuring it there forced a layout of the whole
+  // chat at every pen lift (about 27 ms a stroke on a desktop); the Write page draws them again as it closes (ink/sheet.js closeFocus)
+  if (document.documentElement.hasAttribute("data-ink-focus")) return;
   const box = document.querySelector("#main .cm-msgs"), main = here(), want = new Map();
   if (box && main && box.dataset.key === "m:" + main) {
     const pk = previewKey(), open = pk && pk.startsWith("chat:") ? pk.slice(5) : null;

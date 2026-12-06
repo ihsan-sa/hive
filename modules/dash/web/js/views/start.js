@@ -40,6 +40,23 @@ const noPlanLine = () => h("p", { class: "field-h", "data-key": "no-plan" }, sim
   ...(simpleOn() ? [". Sign in once you have it."] : [", ", ext("https://chatgpt.com/pricing", "ChatGPT Plus or Pro"), ", or an API key with credit from ",
     ext("https://console.anthropic.com", "Anthropic"), " or ", ext("https://openrouter.ai", "OpenRouter"), ". Any one of them is enough."]));
 
+// The setup check-in (projects/hive-app/SETUP-STARTED.md): with it on, each step shown (and a sign-in started) is kept, forward only; the dash tells
+// report.py. Quiet: no activity line, a refused one is dropped. Off (or absent, as on a terminal install) it sends nothing.
+const SEEN = ["installed", "account", "signin", "share", "power", "finish"];
+export function seenStep(pg, step) {
+  const c = pg && pg.checkin;
+  if (!c || !c.on || SEEN.indexOf(step) <= SEEN.indexOf(c.seen)) return false;
+  c.seen = step; post("/api/settings", { setup_seen: step }).catch(() => {});
+  return true;
+}
+const checkinLine = (pg, up) => {
+  const c = pg.checkin;
+  if (F.checkinOff) return h("p", { class: "meta", "data-key": "checkin" }, "Turned off: nothing more about how far setup gets is told.");
+  if (!c || !c.on) return null;
+  return h("p", { class: "meta", "data-key": "checkin" }, "Telling Hive's makers how far setup gets (only the step). ",
+    button("Turn off", async () => { if (await saveSettings({ setup_checkin: false }, up)) { c.on = false; F.checkinOff = true; up(); } }, { kind: "quiet", size: "s" }));
+};
+
 function walkthrough(ctx, s) {
   const pg = pageData(ctx.update), up = ctx.update, n = Math.min(Math.max(F.step || 1, 1), 3);
   const go = k => { F.step = k; up(); scrollTo(0, 0); };
@@ -47,13 +64,15 @@ function walkthrough(ctx, s) {
     h("div", { class: "ph" }, h("div", { class: "ph-t" }, h("span", { class: "ph-k" }, `Set up · step ${n} of 3`), h("h1", { class: "wt-h" }, STEPS[n][0]),
       h("p", { class: "wt-lead" }, n === 1 && simpleOn() ? SIMPLE_LEAD : STEPS[n][1]))),
     h("div", { class: "setup-steps", "aria-hidden": "true" }, [1, 2, 3].map(i => h("i", { "data-on": i <= n ? "" : null }))),
+    n === 1 && pg ? checkinLine(pg, up) : null,
     h("div", { class: "wt-g" }, h("div", { class: "wt-m" }, rows, stuckLine()), activityLog()));
   const card = (key, title, ...body) => h("section", { class: "wt-card", "data-key": key }, title ? h("h2", { class: "wt-t" }, title) : null, body);
   const foot = (next, back = true) => h("div", { class: "wt-foot btn-row" }, back && n > 1 ? button("Back", () => go(n - 1), { kind: "quiet" }) : null, h("span", { class: "wt-next" }, next));
   if (!local() && simpleOn()) return h("div", { class: "page wt", "data-key": "start" }, card("away", "Your Hive isn't ready yet", p("The person setting it up still has a step to finish. There's nothing for you to do here. Check back soon.")));
   if (!local()) return h("div", { class: "page wt", "data-key": "start" }, card("away", "Finish this on the Hive's computer", p("Setup is only done on this computer, because it decides what the Hive may do. Open the app there to finish it.")));
   if (!pg) return page(card("reading", "Getting ready", reading()));
-  const signIn = api => { F.chose = api ? "api" : "claude"; startSignin("start", null, api, up); };
+  seenStep(pg, [null, "account", "share", "power"][n]);
+  const signIn = api => { F.chose = api ? "api" : "claude"; seenStep(pg, "signin"); startSignin("start", null, api, up); };
   const logins = s.logins || [], sb = pg.sandbox_check && pg.sandbox_check.state, sbOk = pg.settings.sandbox === "on" && sb === "works";
   if (n === 2) {
     // The three choices are the first two of Settings' own (failure reports, usage reports); the rest stay in Settings.
@@ -63,7 +82,7 @@ function walkthrough(ctx, s) {
       pg.share_text ? h("div", { class: "share-text", "data-key": "share-text" }, pg.share_text.split(/\n+/).map(t => p(t)))
         : h("p", { "data-key": "share-text" }, "The report module isn't installed here, so nothing can be sent, whatever you choose."),
       h("div", { class: "setup-list", role: "radiogroup", "aria-label": "What to share" },
-        opt("share-none", cur === 0, pick(false, false), "Nothing", "Nothing goes to Hive's developer."),
+        opt("share-none", cur === 0, pick(false, false), "Nothing", "Nothing goes to Hive's developer." + (pg.checkin && pg.checkin.on ? " Setup's end was already told, if you allowed that on the first screen." : "")),
         opt("share-failures", cur === 1, pick(true, false), f[1], f[2]),
         opt("share-usage", cur === 2, pick(true, true), f[1] + ", and " + u[1].toLowerCase(), u[2])),
       h("p", { class: "field-h", "data-key": "defaults" },

@@ -22,7 +22,7 @@ import { offerTour } from "./ui/tour.js";
 import { initSwitcher } from "./ui/switcher.js";
 import { watchVersion } from "./ui/newversion.js";
 import { tellShell } from "./ui/rootword.js";
-import { inkWait } from "./ink/store.js";
+import { inkWait, writePage as inkPage } from "./ink/store.js";
 
 const byId = new Map(views.map(v => [v.id, v]));
 const top = document.getElementById("top"), main = document.getElementById("main");
@@ -52,7 +52,7 @@ function render(force) {
   if (framed) page = laFramed(ctx, cur.id, page);
   mount(main, page);
   tellShell();   // framed by the word shell: where its box goes on this page (nothing otherwise)
-  where();
+  whereSoon();
   // On a phone the page head's row (.subnav) scrolls sideways: bring the page you are on into view once, when you arrive. Sideways only, so it never moves the page.
   const here = main.querySelector(".subnav a[aria-current=page]"), row = here && here.parentNode;
   if (row && (centred !== cur.id || row !== centredRow)) { centred = cur.id; centredRow = row; centreTab(here, row); }
@@ -84,6 +84,11 @@ function where() {
   const own = [...main.querySelectorAll("h1")].some(shown);
   h1.hidden = own; const shownName = tr(name); if (!own && h1.textContent !== shownName) h1.textContent = shownName;
 }
+// After a pause in drawing, not on every draw: where() asks whether the page's own h1 is shown, which makes the browser work out
+// the whole page's styles there and then. A big chat opening draws dozens of times, and those reads cost 4.5 s of an iPad-speed
+// CPU (3 Dec). The tab's title and the hidden h1 now follow 150 ms after the drawing settles, at most 600 ms late.
+let whereT = 0, whereAt = 0;
+const whereSoon = () => { const t = performance.now(); if (!whereT) whereAt = t; clearTimeout(whereT); whereT = setTimeout(() => { whereT = 0; where(); }, t - whereAt > 450 ? 0 : 150); };
 addEventListener("resize", () => where());   // a phone layout can hide or show the page's own head
 const centreTab = (here, row) => { const a = here.getBoundingClientRect(), r = row.getBoundingClientRect(); let x = row.scrollLeft + a.left - r.left - (r.width - a.width) / 2;
   // Look A: start the row at a tab's edge, so it never opens on a cut word at the left ("ts Timeline Map History…"); a cut tab at the right reads as "more".
@@ -112,7 +117,12 @@ function crashPage(v, e) {
 const TYPE_HOLD = 600, TYPE_MAX = 10000;
 let typedAt = 0, heldSince = 0, heldT = 0, penT = 0;
 addEventListener("keydown", e => { if (e.target && e.target.closest && e.target.closest("textarea, input, [contenteditable]")) typedAt = performance.now(); }, { capture: true, passive: true });
+let penForce = false;
 function schedule(force) {
+  // Under the whiteboard the app is not shown: even a forced redraw (a Send refreshes the box and the chat) waits until it closes.
+  // A Send from the board redrew the hidden chat, 173 changes, and froze the pen for 2.2 s (the person's live log, 22:46:29).
+  if (inkPage()) { penForce ||= force; if (!penT) penT = setTimeout(() => { penT = 0; const f = penForce; penForce = false; schedule(f); }, 1000); return; }
+  if (penForce) { force = true; penForce = false; }
   if (!force) {
     const pen = inkWait();   // nor while the pen writes: a redraw under it stalled the stroke (the person, 112720500c2d)
     if (pen > 0) { if (!penT) penT = setTimeout(() => { penT = 0; schedule(false); }, pen); return; }

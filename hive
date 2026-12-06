@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.request, uuid
+import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -341,6 +341,9 @@ def remind_asks(pid, thread, text=""):
         if not mine: return
         for e in mine: print(f"{'You own open asks here' if e.get('owner') == me else 'An open ask here was made of you'}: {e['id']}: " + " ".join(str(e.get("ask")).split())[:100])
         print(f"If this post delivers one: hive asks done ID --evidence {pid}; next time hive post --done ID; or hive asks hold|person|drop ID --why ...", flush=True)
+        # One agent working a queue of asks in turn is where the hours went: dash asks of 11-30..12-05 that came with at most 1 ahead
+        # were delivered in 0.15 h (median), with 3 or more ahead in 1.44 h; 56 of 64 had one owner and 10 were open at a median arrival (R-1205-d).
+        if len(owned) >= 4: print(f"{len(owned)} open asks are yours here: hand the ones that touch other files to helpers (@new --model sonnet, one ask each, a brief naming the files and the test), and keep the restart and the check.", flush=True)
     except Exception: pass
 
 def remind_own(thread, now=None):
@@ -466,6 +469,10 @@ SHELL_BODY = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)|\$\{?[A-Za-z_]\w*\}?")
 
 
 REASON_LINE = re.compile(r"\s*[*_]*(?:Done|Blocked|Needs the person|Waiting|Told to stop)\s*:.*", re.I)
+# A reason tacked onto the end of the answer's last sentence: capitalised word, short, after a sentence end. Not re.I, so prose
+# like "...and then done: ..." stays.
+INLINE_REASON = re.compile(r"(.*\S[.!?)\"'*_])[ \t]+([*_]*(?:Done|Blocked|Needs the person|Waiting|Told to stop):[ \t]*[^\n]{1,120})")
+FOOTNOTE_DEF = re.compile(r"\s*\[\^[^\]]+\]:")
 
 def chat_reason(p):
     """A reply in a conversation the person started (its thread is the id of their own post) that ends on a reason line ("Done: ...",
@@ -476,7 +483,13 @@ def chat_reason(p):
     if not any(q.get("id") == th and q.get("from") == "person" for q in posts()): return None
     lines = p["text"].rstrip().split("\n")
     tail = []
-    while len(lines) > 1 and re.fullmatch(r"\s*(?:@[\w.-]+[\s,.]*)+", lines[-1]): tail.insert(0, lines.pop())
+    # Mention lines and footnote definitions after the reason stay: t140 wrote "Done: ..." above its [^1] note (E321).
+    while len(lines) > 1 and (re.fullmatch(r"\s*(?:@[\w.-]+[\s,.]*)+", lines[-1]) or FOOTNOTE_DEF.match(lines[-1]) or not lines[-1].strip() and tail):
+        tail.insert(0, lines.pop())
+    while tail and not tail[0].strip(): tail.pop(0)
+    if tail and FOOTNOTE_DEF.match(tail[0]): tail.insert(0, "")
+    if lines and not REASON_LINE.fullmatch(lines[-1]) and (m := INLINE_REASON.fullmatch(lines[-1])):
+        lines[-1:] = [m.group(1), m.group(2)]   # "...a long wait. Done: answered." on the answer's own last line (t107, E321)
     if len(lines) < 2 or not REASON_LINE.fullmatch(lines[-1]): return None
     line = lines.pop().strip().strip("*_ ").strip()
     while lines and not lines[-1].strip(): lines.pop()
@@ -539,7 +552,7 @@ def order_hint(p):
         return m.hint(p, BOARD)
     except Exception: return None
 
-UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "card_done", "status")
+UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "card_done", "status", "track")
 def upkeep_given(a): return any(getattr(a, k, None) for k in UPKEEP)
 
 def post_upkeep(a, p, pid):
@@ -559,6 +572,9 @@ def post_upkeep(a, p, pid):
         foc, _, txt = cl.partition(":")
         last = n == len(cards) - 1   # In short is rewritten once, with the last line
         steps.append((f"{flag} {cl!r}", py + [str(CORE / "focus.py"), "line", foc.strip(), txt.strip()] + extra + (["--lead", a.card_lead] if last and getattr(a, "card_lead", None) else []), None))
+    if (tr := getattr(a, "track", None)):   # R-1205-f: the post reads on the track, its chat stays where it is
+        foc, _, tid = tr.partition("/")
+        steps.append((f"--track {tr}", py + [str(CORE / "focus.py"), "track", foc, tid, "--post", pid], None, {**os.environ, "HIVE_NAME": str(p.get("from") or "")}))
     if (st := getattr(a, "status", None)):
         lines = [l.strip() for l in st.replace("\\n", "\n").splitlines() if l.strip()]
         stop = p.get("reason")   # the post's stop line stays the bar's last: split off in a person's chat, still in the text in a work thread
@@ -570,8 +586,8 @@ def post_upkeep(a, p, pid):
         if stop and (not lines or lines[-1] != stop): lines.append(stop)
         steps.append(("--status", py + [str(CORE / "hive"), "status", p["thread"]], "\n".join(lines) + "\n"))
     bad = 0
-    for what, cmd, inp in steps:
-        r = subprocess.run(cmd, input=inp, text=True, stdin=None if inp is not None else subprocess.DEVNULL)
+    for what, cmd, inp, *env in steps:
+        r = subprocess.run(cmd, input=inp, text=True, stdin=None if inp is not None else subprocess.DEVNULL, env=env[0] if env else None)
         if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone", file=sys.stderr, flush=True)
     return bad
 
@@ -594,10 +610,16 @@ def cmd_post(a):
               "so the person reads one message. Next time end the reply itself with the line." + (" --end has no post to end on: the run stops at its next Stop." if getattr(a, "end", False) else ""), file=sys.stderr, flush=True)
         return
     if os.environ.get("HIVE_BROKER") and upkeep_given(a):   # the box's goals.md, focus store and bar are not the ones outside
-        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done and --status don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line and hive status as their own commands.")
+        sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done, --status and --track don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line, hive status and hive focus track F ID --post POST as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "text": text}, a.file or [])
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
+    if (tr := getattr(a, "track", None)):
+        foc, _, tid = tr.strip().lstrip("#").lower().partition("/"); tid = tid.lstrip("#")
+        import focus
+        if not (foc and tid and focus.track_open(foc, tid)):
+            sys.exit(f"hive post: nothing posted. --track {tr!r}: no track like that (FOCUS/ID, as hive focus track FOCUS lists them)")
+        a.track = f"{foc}/{tid}"; given = list(dict.fromkeys(given + [f"track:{a.track}"]))
     try: c = read_cfg()
     except (OSError, ValueError): c = {}
     ext = set(c.get("external", []))
@@ -661,7 +683,7 @@ def cmd_post(a):
     # A root-word terminal line handed to the person sends them to a terminal for a word the dash could take with one press
     # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
     # A For you line that reads as more than a plain ask, refused before it lands: warned after, the agent's fix was a second post (5 of 9 re-asks within 2 min, meta-person 12-02).
-    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not a.as_written and (w := foryou.refusal(text)): sys.exit(w)
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not getattr(a, "as_written", False) and (w := foryou.refusal(text)): sys.exit(w)
     # goal-to-board G6c: the person's intake answers stay off the board; each run on their job, a helper woken in a thread opened from it
     # included, gets them in its brief (memory.profile()), so a post never needs the line itself. Behind config.json "profile-quiet".
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_:
@@ -737,7 +759,7 @@ def cmd_post(a):
     for n, v in where.items():
         if v["kind"] == "focus": print(f"hive post: for focus {n}" + (f", kept by {v['to']}" if v["to"] else ", which nobody keeps yet"), file=sys.stderr)
     # Agents only, and only a warning: the post is on the board already (hive-meta P3).
-    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and (w := foryou.warning(text)) and not (a.as_written and foryou.refusal(text)): print(w, file=sys.stderr, flush=True)
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and (w := foryou.warning(text)) and not (getattr(a, "as_written", False) and foryou.refusal(text)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_for_you", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_repeat", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
@@ -765,6 +787,16 @@ def cmd_post(a):
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := paused_untiered_note(text, p["thread"])): print(w, file=sys.stderr, flush=True)
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := unwoken_ask_note(text, list(dict.fromkeys(to)), me, p["thread"])): print(w, file=sys.stderr, flush=True)
     if (w := effort_hint(to, a)): print(w, file=sys.stderr)
+    # K145: an agent's question to another agent gets the kb's top 3 after it is posted, so the post never waits on the search
+    # (3-14 s, up to 50 under load). K143 found 3 of 20 such questions answered already. Off unless config ask_nudge is true.
+    if c.get("ask_nudge") and not a.as_ and HASH_NAME.fullmatch(me or "") and any(HASH_NAME.fullmatch(t) and t != me for t in to) and "?" in text:
+        try:
+            sys.path.insert(0, str(CORE)); import asknudge
+            q, hits, secs = asknudge.top(text, pid)
+            if q:
+                if (w := asknudge.say(hits)): print(w, file=sys.stderr, flush=True)
+                with open(STATE / "ask-nudge.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "to": [t for t in to if t != me], "q": q, "hits": [h.split()[0] for h in hits], "secs": secs}) + "\n")
+        except Exception: pass
     if upkeep_bad: sys.exit(1)
 
 def cmd_model(a):
@@ -1339,6 +1371,7 @@ def module_stop_units(d):
 
 FETCH = {"pcb-flow": ["bin/pcb-flow", "tools"]}  # a module's tool download when its module.json names none ("fetch": [cmd, args...]): pcb-flow's is 4 GB, KiCad 3.7 GB of it
 FETCH_S = int(os.environ.get("HIVE_FETCH_S") or 5400)  # one fetch's time limit: KiCad, freerouting, a JRE, uv and Xvfb on a slow line (the env is for tests)
+FETCH_FRESH_S = int(os.environ.get("HIVE_FETCH_FRESH_S") or 600)  # a fetch that ended rc 0 this recently is the answer to the next ask, not a reason to start another (goal-to-board go6: with the tools in place each fetch ended in a second, and a run that polled `hive module fetch` until it stopped saying "still running" restarted it for 15 min)
 
 def fetch_on():
     """goal-to-board G3d's flag, off by default: config.json "tool-fetch": "on" turns on `hive module fetch` and its line in the intake brief."""
@@ -1371,6 +1404,11 @@ def module_fetch(a, name, cat):
             try: t = log.read_text(errors="replace").splitlines()
             except OSError: t = []
             print(f"{name}'s tools are already being fetched ({t[0] if t else 'no log yet'}); ~/.hive/fetch/{name}.log, last lines:", *t[-3:], sep="\n"); return
+        try: last = log.read_text(errors="replace").splitlines()[-1].split()
+        except (OSError, IndexError): last = []
+        try: fresh = last[:3] == ["ended", "rc", "0"] and time.time() - dt.datetime.fromisoformat(last[3]).timestamp() < FETCH_FRESH_S
+        except (IndexError, ValueError): fresh = False
+        if fresh: print(f"{name}'s tools are fetched: the last fetch ended rc 0 at {last[3]} (~/.hive/fetch/{name}.log). Nothing is running and nothing to wait for."); return
         bx = os.environ.get("HIVE_FETCH_BOX") or ("fetch" if boxed() else None)  # a fetch asked outside a sandboxed Hive still fills the agents' tools
         env = {k: v for k, v in os.environ.items() if k not in ("HIVE_FETCH_BOX", "HIVE_MODULE_CLONE_S")}
         argv = ["timeout", "-k", "30", str(FETCH_S), str(exe), *cmd[1:]]  # inside the box: one outside it would stop bwrap but not the job in its own session
@@ -1384,7 +1422,7 @@ def module_fetch(a, name, cat):
                            stdout=out, stderr=out, env=env, cwd=str(HOME), pass_fds=(lock,), timeout=60, check=True)
     finally: os.close(lock)
     print(f"started fetching {name}'s tools in the background ({' '.join(cmd)}{', under heavy' if hv else ''}); it takes minutes. `hive module fetch {name}` "
-          f"again says whether it's still running; the log is ~/.hive/fetch/{name}.log")
+          f"again answers \"already being fetched\" while it runs and \"tools are fetched\" once it is done; the log is ~/.hive/fetch/{name}.log")
 
 def cmd_module(a):
     """Modules are optional folders in ~/modules with a module.json: commands, skills, docs. The core never uses them."""
@@ -1543,6 +1581,113 @@ def cmd_open(a):
         if shutil.which(b[0]): subprocess.Popen(b + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
     print(f"No browser to open. Open this yourself: {url}")
 
+def files_dash():
+    """(base url, headers) for the local web app, signed in with this account's secret the way `hive web`'s address signs a browser in."""
+    try: web = json.loads((STATE / "web.json").read_text())
+    except (OSError, ValueError): sys.exit("The web app isn't set up on this account (hive web --setup does that).")
+    base = f"http://127.0.0.1:{web.get('port', 8077)}"
+    if port_free(web.get("port", 8077)): sys.exit("The app isn't running. Start it: systemctl --user start hive-dash")
+    req = urllib.request.Request(base + "/login", data=json.dumps({"secret": web.get("secret", "")}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "X-Hive-Dash": "1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r: cookie = (r.headers.get("Set-Cookie") or "").split(";")[0]
+    except urllib.error.HTTPError as e: sys.exit(f"hive files: the app refused the sign-in ({e.code} {files_why(e)})")
+    except OSError as e: sys.exit(f"hive files: the app didn't answer ({e})")
+    if not cookie: sys.exit("hive files: the app signed in without a session")
+    return base, {"Cookie": cookie, "X-Hive-Dash": "1"}
+
+def files_why(e):
+    """The reason the app gave with a refusal (its JSON error), else the HTTP reason."""
+    try: return json.loads(e.read(4096)).get("error") or e.reason
+    except (ValueError, AttributeError, OSError): return e.reason
+
+def files_call(base, hdr, route, rel, **q):
+    """GET /api/files/ROUTE for one path; the open response, or exit 1 with the app's reason."""
+    url = f"{base}/api/files/{route}?" + urllib.parse.urlencode({"path": rel, **q})
+    try: return urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=600)
+    except urllib.error.HTTPError as e: sys.exit(f"hive files: {rel or '/'}: refused ({e.code}): {files_why(e)}")
+    except OSError as e: sys.exit(f"hive files: the app didn't answer ({e})")
+
+def cmd_files(a):
+    """The Files page from a terminal: the same /api/files routes and the same refusals (keys, refused names, links out, caps), signed in as `hive web` is."""
+    base, hdr = files_dash(); rel = (a.path or "").strip("/")
+    if a.op == "ls":
+        with files_call(base, hdr, "list", rel) as r: v = json.loads(r.read())
+        if not rel:
+            for pl in v.get("places", []):
+                print(f"{pl['place']}:"); [print(f"  {x['path']}/") for x in pl.get("roots", [])]
+            return
+        for x in v.get("entries", []):
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(x.get("mtime") or 0))
+            print(f"{'-' if x.get('dir') else x.get('size', 0):>12}  {when}  {x['name']}{'/' if x.get('dir') else ''}")
+        if v.get("more"): print("(more than shown: the app lists the first ones only)", file=sys.stderr)
+        return
+    if a.op == "put": return files_put(base, hdr, a)
+    if not rel: sys.exit("hive files get: name a file or folder (hive files ls shows them)")
+    # A folder comes down as its zip (the Files page's Download), a file as itself. Listing it tells which; a refusal there is a file's to explain.
+    folder = True
+    try: urllib.request.urlopen(urllib.request.Request(f"{base}/api/files/list?" + urllib.parse.urlencode({"path": rel}), headers=hdr), timeout=60).close()
+    except urllib.error.HTTPError: folder = False
+    except OSError as e: sys.exit(f"hive files: the app didn't answer ({e})")
+    with files_call(base, hdr, "zip" if folder else "get", rel) as r:
+        size = int(r.headers.get("Content-Length") or -1)
+        name = (re.search(r'filename="([^"]+)"', r.headers.get("Content-Disposition") or "") or [None, ""])[1] or Path(rel).name + (".zip" if folder else "")
+        if a.o == "-": out = None
+        else:
+            out = Path(a.o) if a.o else Path(name)
+            if out.is_dir(): out = out / name
+            if not a.o and out.exists(): sys.exit(f"hive files get: {out} is already here; pass -o to write over it or elsewhere")
+        tmp = out.with_name(f".{out.name}.part{os.getpid()}") if out else None
+        got = 0
+        try:
+            with (open(tmp, "wb") if tmp else os.fdopen(os.dup(1), "wb")) as f:
+                while b := r.read(1024 * 1024): f.write(b); got += len(b)
+        except (OSError, KeyboardInterrupt) as e:   # Ctrl-C too: no .NAME.partPID left behind
+            if tmp: tmp.unlink(missing_ok=True)
+            if isinstance(e, KeyboardInterrupt): print(f"hive files get: stopped; {'nothing was written' if tmp else f'{got} bytes had gone to the output'}", file=sys.stderr); sys.exit(130)
+            sys.exit(f"hive files get: {e}")
+    if got != size:   # the app drops a download that turned up a key mid-send (or a file that shrank): a short file is no file
+        if tmp: tmp.unlink(missing_ok=True)
+        sys.exit(f"hive files get: {rel}: the download stopped after {got} of {size} bytes (the file changed while it was sent, or now holds a key); "
+                 + ("nothing was written" if tmp else f"the {got} bytes already on the output are not the whole file"))
+    if tmp: tmp.replace(out); print(f"{out}  ({got} bytes)", file=sys.stderr)
+
+def files_is_dir(base, hdr, rel):
+    """Whether the app lists rel as a folder (a refusal or no such folder: False)."""
+    try: urllib.request.urlopen(urllib.request.Request(f"{base}/api/files/list?" + urllib.parse.urlencode({"path": rel}), headers=hdr), timeout=60).close(); return True
+    except urllib.error.HTTPError: return False
+    except OSError as e: sys.exit(f"hive files: the app didn't answer ({e})")
+
+def files_put(base, hdr, a):
+    """hive files put LOCAL PROJECT/PATH: the Files page's Upload. The file goes up in pieces to /api/upload?to=, which lands it in that Projects folder
+    and refuses another place, a ../, a key's name, a link out, and a file already there unless --replace: the app's reason, exit 1, nothing written."""
+    src = Path(a.path or ""); dest = (a.dest or "").strip()
+    if not a.path or not dest: sys.exit("hive files put: name the local file and where it goes (hive files put notes.txt demo/docs)")
+    if not src.is_file(): sys.exit(f"hive files put: {src}: no such file here")
+    # A bare PROJECT/PATH is in Projects; a path naming another place (kb/, files/, ...) is sent as it is, so the app says why it refuses it.
+    if dest.split("/")[0] not in ("projects", "kb", "files", "system", "", "..", "."): dest = "projects/" + dest
+    to, name = dest.rstrip("/"), src.name
+    if not dest.endswith("/"):   # PROJECT/PATH/NAME when that path isn't a folder already
+        if not files_is_dir(base, hdr, to): to, name = to.rpartition("/")[0], to.rpartition("/")[2]
+        # demo/docs with no folder docs there: a new name with no extension is far likelier a mistyped or refused folder than a file to call "docs"
+        if name != src.name and "." not in name and files_is_dir(base, hdr, to):
+            sys.exit(f"hive files put: {to}/{name} isn't a folder there. To upload into a folder, name one that exists; "
+                     f"to give the file a new name, give it its extension ({to}/{name}{src.suffix or '.txt'})")
+    total, off, uid, v, PIECE = src.stat().st_size, 0, "", {}, 8 * 2**20
+    with open(src, "rb") as f:
+        while True:
+            b = f.read(PIECE)
+            q = {"name": name, "to": to, "total": total, "off": off, **({"id": uid} if uid else {}), **({"replace": 1} if a.replace else {})}
+            req = urllib.request.Request(f"{base}/api/upload?" + urllib.parse.urlencode(q), data=b, method="POST", headers={**hdr, "Content-Type": "application/octet-stream"})
+            try:
+                with urllib.request.urlopen(req, timeout=600) as r: v = json.loads(r.read())
+            except urllib.error.HTTPError as e: sys.exit(f"hive files put: {to}/{name}: refused ({e.code}): {files_why(e)}")
+            except OSError as e: sys.exit(f"hive files: the app didn't answer ({e})")
+            uid, off = v.get("id") or uid, off + len(b)
+            if off >= total or not b: break
+    if not v.get("path"): sys.exit(f"hive files put: the app took {off} of {total} bytes but didn't say where it landed")
+    print(f"{v['path']}  ({total} bytes)", file=sys.stderr)
+
 def port_free(p):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -1577,6 +1722,11 @@ def open_in(t, ps, asks, ext, last_post=None, known=None, seen=None):
     if asks.get(t): return f"open ask {' '.join(sorted(asks[t]))}"
     if frm in ("person", "hives"): return f"{frm} spoke last"
     if frm in ext: return None
+    if frm == "phone" and text.startswith("Phone call"):
+        # A call transcript: the call is over, so a question the agent asked on it waits on no one (12041346097d, the person said "Fine." and hung
+        # up on "Is there something you want me to work on?", counted stalled 1.5 days). Open only when the person had the last word on the call.
+        said = [l.strip() for l in text.strip().splitlines() if re.match(r"\s*[\w ]+:", l)]
+        return "person spoke last on the call" if said and said[-1].lower().startswith("person:") else None
     plain = CODE.sub(" ", text)
     # A For you line on the person is not a thread the hive dropped: the ball is theirs, `hive foryou list` holds it until they answer or it is
     # closed, and an open person ask is left out above for the same reason (R101d, 2026-12-01: applications-session, a732a's pick a or b, was the 0 to 1)
@@ -2276,6 +2426,7 @@ p.add_argument("--focus-add", dest="focus_add", action="append", metavar="FOCUS:
 p.add_argument("--card-line", dest="card_line", action="append", metavar="FOCUS:TEXT", help="after posting, put one Now line on the focus card, as hive focus line FOCUS TEXT: TEXT is \"Topic (#thread): what is being done\" and replaces the Now line with that topic or #thread, else is added; no focus show or set needed (repeatable)")
 p.add_argument("--card-done", dest="card_done", action="append", metavar="FOCUS:TEXT", help="after posting, move the Now line with TEXT's topic or #thread to the top of Lately, as TEXT (\"Topic (#thread): what landed\"); Lately's oldest lines drop off if the card would be too long (repeatable)")
 p.add_argument("--card-lead", dest="card_lead", metavar="TEXT", help="with --card-line: also rewrite the card's In short")
+p.add_argument("--track", metavar="FOCUS/ID", help="after posting, file this one post under the track FOCUS/ID (hive focus track FOCUS lists them): it reads on the track's lane while its chat stays where it is; the post is tagged track:FOCUS/ID")
 p.add_argument("--status", metavar="TEXT", help="after posting, set the thread's status bar to TEXT (lines split on newlines or \\n), as hive status THREAD does; the post's stop line is put last by itself")
 p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop (it needs the stop line as last line; anything after it in the same command still runs)")
 p.add_argument("--tag", action="append", metavar="KIND:ID", help="tag the post (repeatable): focus:site, agent:a5c83, thread:release-train. The thread's focus and the agents and threads named are added by themselves; hive search tag:focus:site finds them")
@@ -2325,6 +2476,8 @@ p = sp.add_parser("share", help="hive share CONVERSATION [-o FILE] [--show] [--r
 p.add_argument("rest", nargs=argparse.REMAINDER); p.set_defaults(f=cmd_share)
 p = sp.add_parser("web", help="hive web: the address of the local web app, with its secret. --new-secret replaces the secret; --setup is install's")
 p.add_argument("--setup", action="store_true"); p.add_argument("--new-secret", action="store_true"); p.set_defaults(f=cmd_web)
+p = sp.add_parser("files", help="hive files ls [PATH] | hive files get PATH [-o OUT] | hive files put LOCAL PROJECT/PATH [--replace]: the web app's Files from a terminal, with its sign-in and its refusals (a file holding a key, a refused name, a link out). get writes a file as itself and a folder as its zip; -o - writes to stdout. put uploads into a Projects folder only, and onto a file already there only with --replace")
+p.add_argument("op", choices=["ls", "get", "put"]); p.add_argument("path", nargs="?", default=""); p.add_argument("dest", nargs="?", default=""); p.add_argument("-o", metavar="OUT"); p.add_argument("--replace", action="store_true"); p.set_defaults(f=cmd_files)
 p = sp.add_parser("setup", help="hive setup: the setup screen's three steps in the terminal (the account, what to share, how much power); a Hive sends nothing, not even failure reports, until setup is done")
 p.set_defaults(f=cmd_setup)
 p = sp.add_parser("open", help="hive open: start the web app if it's stopped, then open it in the browser (the launcher icon runs this). --print shows the address instead")
@@ -2383,12 +2536,15 @@ if sys.argv[1:2] == ["asks"]: cmd_asks(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("remember", help="hive remember \"fact\" [--asked] | --replace ID \"fact\" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)")
 sp.add_parser("forget", help="hive forget ID: remove a line from the person's memory when they ask (`hive remember --list` shows ids)")
 if sys.argv[1:2] in (["remember"], ["forget"]): cmd_memory(sys.argv[1], sys.argv[2:])
-sp.add_parser("remind", help="hive remind at +1h|09:00|\"2026-11-20 09:00\" TEXT | every \"0 8 * * *\" TEXT [--to NAME] [--thread T] | list [--thread T] | rm ID: a reminder or recurring post into the chat that asked (default the thread that woke you), as `remind`, to person by default; the hive-remind timer posts what is due each minute. Use it for any reminder or scheduled job: never write a systemd timer or cron line. Waiting on something outside (a job's finished file, a printer back on line, a key the person pins)? Add --if \"CMD\" [--wait 24h]: it posts only once that shell check exits 0 (rechecked every 15 min, posted anyway when the wait runs out), so nobody is woken to say not yet; on a schedule a failing check skips that firing. Not from the sandbox (core/remind.py)")
+sp.add_parser("remind", help="hive remind at +1h|09:00|\"2026-11-20 09:00\" TEXT | every \"0 8 * * *\" TEXT [--to NAME] [--thread T] | list [--thread T] | rm ID: a reminder or recurring post into the chat that asked (default the thread that woke you), as `remind`, to person by default; the hive-remind timer posts what is due each minute. Use it for any reminder or scheduled job: never write a systemd timer or cron line. Waiting on something outside (a job's finished file, a printer back on line, a key the person pins)? Add --if \"CMD\" [--wait 24h]: it posts only once that shell check exits 0 (make CMD test that the thing you will read exists, not that what comes before it happened; rechecked every 15 min, posted anyway when the wait runs out), so nobody is woken to say not yet; on a schedule a failing check skips that firing. Not from the sandbox (core/remind.py)")
 if sys.argv[1:2] == ["remind"]: cmd_remind(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("focus", help="hive focus list | tag THREAD FOCUS [--off] | new ID \"name\" | link A B | set FOCUS <<'X' | lead FOCUS \"On track: ...\" | show FOCUS | keeper FOCUS | aim FOCUS \"text\" | check add|list|done|untick | lint | order ID ID...: foci, the person's view of the work. A thread carries a focus label; each focus has a hand-written summary (## Now, ## Lately bullets, plain words, no ids or paths) that the home shows as a card, under its In short (lead: one or two sentences that open with the state, On track, At risk, Blocked, Needs you, Waiting, Paused or Done, and say the one thing that matters now; the person reads it first and often alone). The agent posting a result in a focus's thread updates its summary in the same run, and the In short when the result changes it. The card and the page mark what was written since the person last looked, so change a line only when it says something new (core/focus.py)")
 if sys.argv[1:2] == ["focus"]: cmd_focus(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("tier", help="hive tier [list|set X N|unset X|stop N PCT|pause N...|all [--except X...] --until WHEN|resume N...|all|new|rename|drop|default|jobs|why X|install]: work tiers, the person's settings for which work runs: each focus, thread and timer sits in a tier with a usage stop point and an optional pause that lifts by itself; the starter and a gate before each placed timer hold a tier's new work (core/tiers.py). An agent changes them only with --post (the person's post asking). When the person asks to pause everything (or everything but X), it is one command, `hive tier pause all --except X --until WHEN --post ID`, not a post to each agent; `hive tier resume all` undoes exactly that (friction D8)")
 if sys.argv[1:2] == ["tier"]: cmd_tier(argparse.Namespace(rest=sys.argv[2:]))
+sp.add_parser("pause", help="hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py)")
+sp.add_parser("resume", help="hive resume [hive|FOCUS|THREAD|all]: lift a hold `hive pause` made; the held posts start")
+if sys.argv[1:2] in (["pause"], ["resume"]): os.execv(sys.executable, [sys.executable, "-I", str(CORE / "holds.py")] + sys.argv[1:])
 sp.add_parser("away", help="hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief of what was made, decided, needs you and broke; --full for all of it")
 if sys.argv[1:2] == ["away"]: cmd_away(argparse.Namespace(rest=sys.argv[2:]))
 if sys.argv[1:2] == ["continue"]: cmd_continue(argparse.Namespace(rest=sys.argv[2:]))

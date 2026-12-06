@@ -220,35 +220,107 @@ async function signInLapsed() {
 export async function poll() {
   if (polling) return; polling = true;
   try {
+    if (streamUp()) {   // the stream carries the board and log: a read after an action (a stop, a post) asks only for who runs, so the offsets have one owner
+      const [l, a] = await Promise.all([named(jget("/api/live"), "agents"), jget("/api/approvals").catch(() => null)]);
+      applyRead(l, { offset: S.logOff, start: S.logStart, items: [] }, { offset: S.off, start: S.boardStart, items: [] }, a, null);
+      return;
+    }
     // All read together, then applied in one go: S.live set with a wait before the board is ingested let a page draw "No conversations yet" while they were still on their way.
     const [l, lg, b, a, d] = await Promise.all([named(jget("/api/live"), "agents"), named(jget("/api/log?from=" + S.logOff + (S.logOff || S.logStart != null ? "" : "&last=" + LOG_FIRST_BYTES)), "activity"), named(jget("/api/board?from=" + S.off + (S.off || S.boardStart != null ? "" : "&last=" + FIRST_BYTES)), "conversations"), jget("/api/approvals").catch(() => null), jget("/api/feedback-drafts").catch(() => null)]);
-    S.stCache.clear(); S.live = l;
-    if (typeof l.starter === "boolean" && S.app.setup && S.app.setup.starter !== l.starter) { S.app.setup.starter = l.starter; emit({ app: true }); }   // the Hive stopped or is back: from the live read, not /api/app's 15 s one
-    S.approvals = a === null ? S.approvals || [] : Array.isArray(a) ? a : [];
-    if (d && d.length) import("../ui/feedback.js").then(m => m.offerDraft(d[0]));   // an agent's drafted feedback: open the window prefilled
-    S.running = new Map(l.agents.filter(a => a.alive).map(a => [a.name, a]));
-    S.pending = Object.fromEntries(l.pending.map(p => [p.name, p]));
-    const runSig = [...S.running.keys()].sort().join();
-    const changed = b.items.length || lg.items.length || runSig !== S.runSig; S.runSig = runSig;
-    if (S.offline) leaveOffline();   // a read worked: the kept copy goes, and this first read (from=0) fills the board as on any first load
-    S.logOff = lg.offset; S.off = b.offset;
-    const older = S.boardStart == null && b.start > 0, olderLog = S.logStart == null && lg.start > 0; if (S.boardStart == null) S.boardStart = b.start || 0; if (S.logStart == null) S.logStart = lg.start || 0;
-    if (S.logStart && logHeld) logHeld.push(...lg.items);
-    ingestLog(lg.items); ingestBoard(b.items);
-    filling ||= older || olderLog;
-    S.history ||= !filling;
-    if (older || olderLog) setTimeout(() => backfill(older ? b.start : 0, olderLog ? lg.start : 0), 50);
-    if (changed) S.ver++;
-    // A read with nothing new skips the redraw (k3946): every 1.5 s redrew the whole page, which froze a phone or tablet. The clock-only fields
-    // (now, a job's waited seconds) don't count, and a redraw still comes every 15 s so times on the page move.
-    const sig = JSON.stringify(l, (k, v) => (k === "now" || k === "waited" ? undefined : v)) + JSON.stringify(S.approvals), t = now();
-    const quiet = !changed && !older && !olderLog && !S.failed && !S.signedOut && sig === lastSig && t - lastEmit < 15e3; lastSig = sig;
-    S.fresh = t; S.failed = false; S.failWhy = null; S.signedOut = false;
-    if (quiet) return;
-    lastEmit = t;
-    emit({ live: true, posts: b.items, log: lg.items });
+    applyRead(l, lg, b, a, d);
   } catch (e) { S.failed = true; S.failWhy = failWords(e); S.signedOut = !!e.unreached && await signInLapsed(); if (S.signedOut) forgetKept(); else if (e.unreached || [502, 503, 504, 530].includes(e.status)) enterOffline(); emit({ failed: true }); }   // 502/530 too: the tunnel answers but the Hive behind it doesn't
   finally { polling = false; }
+}
+/** One read applied: from poll() or a message on the stream. l, lg, b: /api/live, /api/log, /api/board's answers; a, d: approvals and feedback drafts (null: not read). */
+function applyRead(l, lg, b, a, d) {
+  S.stCache.clear(); S.live = l;
+  if (typeof l.starter === "boolean" && S.app.setup && S.app.setup.starter !== l.starter) { S.app.setup.starter = l.starter; emit({ app: true }); }   // the Hive stopped or is back: from the live read, not /api/app's 15 s one
+  S.approvals = a == null ? S.approvals || [] : Array.isArray(a) ? a : [];
+  if (d && d.length) import("../ui/feedback.js").then(m => m.offerDraft(d[0]));   // an agent's drafted feedback: open the window prefilled
+  S.running = new Map(l.agents.filter(a => a.alive).map(a => [a.name, a]));
+  S.pending = Object.fromEntries(l.pending.map(p => [p.name, p]));
+  const runSig = [...S.running.keys()].sort().join();
+  const changed = b.items.length || lg.items.length || runSig !== S.runSig; S.runSig = runSig;
+  if (S.offline) leaveOffline();   // a read worked: the kept copy goes, and this first read (from=0) fills the board as on any first load
+  S.logOff = lg.offset; S.off = b.offset;
+  const older = S.boardStart == null && b.start > 0, olderLog = S.logStart == null && lg.start > 0; if (S.boardStart == null) S.boardStart = b.start || 0; if (S.logStart == null) S.logStart = lg.start || 0;
+  if (S.logStart && logHeld) logHeld.push(...lg.items);
+  ingestLog(lg.items); ingestBoard(b.items);
+  filling ||= older || olderLog;
+  S.history ||= !filling;
+  if (older || olderLog) setTimeout(() => backfill(older ? b.start : 0, olderLog ? lg.start : 0), 50);
+  if (changed) S.ver++;
+  // A read with nothing new skips the redraw (k3946): every 1.5 s redrew the whole page, which froze a phone or tablet. The clock-only fields
+  // (now, a job's waited seconds) don't count, and a redraw still comes every 15 s so times on the page move.
+  const sig = JSON.stringify(l, (k, v) => (k === "now" || k === "waited" ? undefined : v)) + JSON.stringify(S.approvals), t = now();
+  const quiet = !changed && !older && !olderLog && !S.failed && !S.signedOut && sig === lastSig && t - lastEmit < 15e3; lastSig = sig;
+  S.fresh = t; S.failed = false; S.failWhy = null; S.signedOut = false;
+  if (quiet) return false;
+  lastEmit = t;
+  emit({ live: true, posts: b.items, log: lg.items });
+  return true;
+}
+
+// ---- one event stream (dash-rethink 5b): /api/events carries the board, the log, who runs, approvals and the drafts of the threads
+// being watched, as they change, in place of the 1.5 s poll and the draft loops' 0.1-0.5 s reads. The stream starts from this page's
+// offsets, so poll() and the stream never both move them. It ends every few minutes (the server's "bye") and opens again from where
+// it left off; on an error the page reads once by poll() (which tells a lapsed sign-in or no network apart), and after three errors
+// in a row it goes back to the 1.5 s poll and tries the stream again a minute later. No EventSource (old browsers): the poll as before.
+// 5c: it also carries usage (a delta from the version this page holds, ?usage=&uepoch=), the threads brought up (shown), the inbox and
+// the delivered marks, on a change; while it is up their 3-5 s polls skip their reads. inbox.js and message.js take theirs by onStream().
+const ES = { es: null, up: false, fails: 0, next: 0, opened: 0, last: 0, want: new Map(), drafts: new Map(), threads: "", reopen: 0, defer: 0, off: false };
+export const streamUp = () => !!(ES.es && ES.up);
+const ON = new Map([["usage", v => applyUsage(v)], ["shown", v => applyShown(v)]]);
+/** fn(value) gets each stream message's `key` (inbox, delivered): the module that polls it keeps it, and skips its poll while streamUp(). */
+export function onStream(key, fn) { ON.set(key, fn); }
+/** This tab reads by the 1.5 s poll from now on: for a drive that fakes a poll's answer (window.fetch on /api/live), which the stream would go around. */
+export function pollOnly() { ES.off = true; closeStream(); }
+function closeStream() { if (ES.es) ES.es.close(); ES.es = null; ES.up = false; }
+function openStream() {
+  clearTimeout(ES.defer); ES.defer = 0;
+  if (ES.off || typeof EventSource === "undefined" || document.hidden || S.offline || S.signedOut || S.failed) return closeStream();
+  if (polling) { ES.defer = setTimeout(openStream, 200); return; }   // a full read in flight would move the offsets after the stream took them
+  closeStream();
+  const t = Date.now(); for (const [th, w] of ES.want) if (t - w > 4000) { ES.want.delete(th); ES.drafts.delete(th); }
+  ES.threads = [...ES.want.keys()].sort().join(","); ES.opened = t;
+  const u = S.usage && S.usage.epoch && S.usage.ver != null ? `&usage=${S.usage.ver}&uepoch=${encodeURIComponent(S.usage.epoch)}` : "";
+  const es = ES.es = new EventSource(`/api/events?board=${S.off}&log=${S.logOff}` + u + (ES.threads ? "&threads=" + encodeURIComponent(ES.threads) : ""));
+  es.onmessage = e => {
+    if (ES.es !== es) return;
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    ES.up = true; ES.fails = 0; ES.last = Date.now();
+    for (const [th, ds] of Object.entries(m.drafts || {})) ES.drafts.set(th, Array.isArray(ds) ? ds : []);
+    for (const [k, fn] of ON) if (m[k] !== undefined) try { fn(m[k]); } catch (x) { console.warn(x); }
+    if ((m.board && m.board.start !== S.off) || (m.log && m.log.start !== S.logOff)) return openStream();   // out of step (should not happen): start again from this page's offsets
+    if (!m.live && !m.board && !m.log && m.approvals === undefined && !m.fdrafts) return;   // drafts only, or the 15 s keepalive
+    if (!m.live && !S.live) return;
+    applyRead(m.live || S.live, m.log || { offset: S.logOff, start: S.logStart, items: [] }, m.board || { offset: S.off, start: S.boardStart, items: [] }, m.approvals, m.fdrafts);
+  };
+  es.addEventListener("bye", () => { if (ES.es === es) openStream(); });
+  es.onerror = () => { if (ES.es === es) streamFailed(); };
+}
+function streamFailed() {   // the poll runs again at once (and tells a lapsed sign-in, no network or a stopped Hive apart); the stream is tried again 2 s, 4 s, then each minute later
+  closeStream(); ES.fails++; ES.next = Date.now() + (ES.fails >= 3 ? 60e3 : 2000 * ES.fails);
+  poll();
+}
+/** Every 1.5 s while the tab shows: the poll when there is no stream, a new stream when it is due, and a stream that went quiet replaced. */
+function streamTick() {
+  const t = Date.now();
+  if (ES.es) {
+    if (!ES.up ? t - ES.opened > 8000 : t - ES.last > 40e3) streamFailed();   // no first message, or no keepalive: something between holds the stream back
+    else if (!ES.reopen && [...ES.want.values()].some(w => t - w > 4000)) openStream();   // threads nobody watches any more: the server stops reading their drafts
+    return;
+  }
+  poll().then(() => { if (!ES.es && Date.now() >= ES.next) openStream(); });
+}
+/** The drafts the stream carries for thread th, or undefined when there is no stream (the caller reads /api/drafts itself). A thread the stream
+ *  doesn't carry yet gets [] until its reopen lands (about 0.1 s): a read of its own then was one more request each time a thread was opened.
+ *  Asking is what keeps th on the stream: a thread nobody asked about for 4 s drops off at the next reopen. */
+export function streamDrafts(th) {
+  if (!th || typeof EventSource === "undefined") return undefined;
+  const fresh = !ES.want.has(th); ES.want.set(th, Date.now());
+  if (fresh && ES.es && !ES.reopen) ES.reopen = setTimeout(() => { ES.reopen = 0; if (ES.es) openStream(); }, 50);
+  return streamUp() ? (ES.threads.split(",").includes(th) && ES.drafts.get(th)) || [] : undefined;
 }
 /** No answer at all and nothing read on this load (E207): draw the chats this device last read, from offline.js, read only. */
 function enterOffline() {
@@ -267,21 +339,27 @@ function drawKept(c) {
 function leaveOffline() {
   S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b); S.history = false; S.offline = 0; S.off = 0; S.boardStart = null;
 }
-export async function pollUsage() {
+export async function pollUsage(force) {
   // After the first read only the session files that changed come (?since=, delta: true; ~2 MB a read otherwise). The files object
   // is kept as it is when none changed, so what is cached on it stays good, and nothing redraws when nothing moved.
+  if (!force && streamUp()) return;   // the stream brings the same delta
   try {
     const was = S.usage, q = was && was.epoch && was.ver != null ? `?since=${was.ver}&epoch=${encodeURIComponent(was.epoch)}` : "";
-    const v = await jget("/api/usage" + q), fresh = S.usageFailed;
-    if (v.delta && was) {
-      const n = Object.keys(v.files).length;
-      v.files = n ? { ...was.files, ...v.files } : was.files; delete v.delta;
-      const rest = x => JSON.stringify([x.logins, x.scanning, x.stop_pct, x.providers]);
-      S.usage = v; S.usageFailed = false;
-      if (n || fresh || rest(v) !== rest(was)) { S.uver++; emit({ usage: true }); }
-    } else { S.usage = v; S.usageFailed = false; S.uver++; emit({ usage: true }); }
+    applyUsage(await jget("/api/usage" + q));
   }
   catch (e) { if (!S.usageFailed) { S.usageFailed = true; emit({ usage: true }); } }
+}
+function applyUsage(v) {
+  if (!v || typeof v !== "object" || !v.files) return;
+  const was = S.usage, fresh = S.usageFailed;
+  if (v.delta && was) {
+    if (v.epoch !== was.epoch) return;   // a delta from another run of the dash: the next full read puts it right
+    const n = Object.keys(v.files).length;
+    v.files = n ? { ...was.files, ...v.files } : was.files; delete v.delta;
+    const rest = x => JSON.stringify([x.logins, x.scanning, x.stop_pct, x.providers]);
+    S.usage = v; S.usageFailed = false;
+    if (n || fresh || rest(v) !== rest(was)) { S.uver++; emit({ usage: true }); }
+  } else if (!v.delta) { S.usage = v; S.usageFailed = false; S.uver++; emit({ usage: true }); }
 }
 /** Cost and tokens per agent from the transcripts. Asked for only while a page that shows them is open; the server refreshes at most every 5 minutes. */
 export async function loadAgentCosts() {
@@ -318,9 +396,11 @@ export async function loadThreadMeta() {
   answered("meta");
 }
 /** Threads an agent brought up for the person (/api/shown): `hive show THREAD --why ...`. The strip drops each at its end time. */
-export async function loadShown() {
-  try { const v = await jget("/api/shown"); if (JSON.stringify(v) !== JSON.stringify(S.shown)) { S.shown = Array.isArray(v) ? v : []; S.ver++; emit({ names: true }); } } catch (e) {}
+export async function loadShown(force) {
+  if (!force && streamUp()) return;   // the stream sends it on a change
+  try { applyShown(await jget("/api/shown")); } catch (e) {}
 }
+function applyShown(v) { if (JSON.stringify(v) !== JSON.stringify(S.shown)) { S.shown = Array.isArray(v) ? v : []; S.ver++; emit({ names: true }); } }
 /** The two-line status bar of each thread (/api/thread-status): `hive status THREAD`. */
 export async function loadThreadStatus() {
   try { const v = await jget("/api/thread-status"); if (JSON.stringify(v) !== JSON.stringify(S.threadStatus)) { S.threadStatus = v && typeof v === "object" ? v : {}; S.ver++; emit({ names: true }); } } catch (e) {}
@@ -337,7 +417,7 @@ export async function loadProjects() {
 }
 export function start() {
   const every = (ms, f) => setInterval(() => { if (!document.hidden) f(); }, ms);
-  every(1500, poll); every(3000, pollUsage); every(15000, loadApp); every(60000, loadThreadNames); every(15000, loadThreadMeta); every(5000, loadShown); every(20000, loadThreadStatus); every(20000, loadAgentStatus); every(20000, () => loadHelpers(true));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); pollUsage(); } });
-  return Promise.all([loadApp(), pollUsage(), poll(), loadThreadNames(), loadThreadMeta(), loadShown(), loadThreadStatus(), loadAgentStatus(), loadHelpers(true)]);
+  every(1500, streamTick); every(3000, () => pollUsage()); every(15000, loadApp); every(60000, loadThreadNames); every(15000, loadThreadMeta); every(5000, () => loadShown()); every(20000, loadThreadStatus); every(20000, loadAgentStatus); every(20000, () => loadHelpers(true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) closeStream(); else { ES.next = 0; streamTick(); pollUsage(true); } });   // a hidden tab holds no stream open on the server
+  return Promise.all([loadApp(), pollUsage(true), poll().then(() => openStream()), loadThreadNames(), loadThreadMeta(), loadShown(true), loadThreadStatus(), loadAgentStatus(), loadHelpers(true)]);
 }

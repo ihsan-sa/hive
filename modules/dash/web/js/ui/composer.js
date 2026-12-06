@@ -351,7 +351,8 @@ function prune() {
 // One post settles one bubble (CLAIMED), and only a post from at most 2 s before Send was pressed: the same words said twice don't take both.
 const CLAIMED = new Set();
 const boxLanded = it => { const ps = (S.threads.get(it.th) || {}).posts || [];
-  for (let i = ps.length - 1; i >= 0 && ps[i].t >= it.t - 2000; i--) {
+  const t0 = it.at || it.t;   // root's clock once the box said "sent" (rootbox.js sent): a device clock a few seconds fast left the bubble unmatched (120517407c69)
+  for (let i = ps.length - 1; i >= 0 && ps[i].t >= t0 - 2000; i--) {
     const p = ps[i]; if (p.from !== "person" || CLAIMED.has(p.id) || String(p.text || "").trim() !== it.text.trim()) continue;
     CLAIMED.add(p.id); it.id = p.id; return true;   // the id: rootbox.js reap attaches a Needs-you quote to it when the box's "posted" comes late
   }
@@ -421,7 +422,7 @@ function send(th) {
   if (int) CP.sent[th] = { who: r.who, it, at: Date.now(), seen: 0 };
   Object.assign(d, { text: "", files: [], reply: null, replyId: null, quote: null, to: null, name: "", naming: false, err: "", model: "", effort: "", focus: "" }); keep(d);   // the focus resets: a new conversation starts with no focus (the person, 2026-11-08)
   if (CP.th === th) { CP.ac = null; CP.menu = false; CP.hist = null; } if (!SB.open) SB.say = "";
-  const el = field(th); if (el) { el.value = ""; el.focus(); }   // morph leaves a focused field alone, so clear it here
+  const el = field(th); if (el) { el.value = ""; if (!writePage()) el.focus(); }   // morph leaves a focused field alone, so clear it here; under the whiteboard a focus would raise the keyboard
   refresh(); window.dispatchEvent(new CustomEvent("cp:sent", { detail: { th } }));
 }
 // Ink not sent yet (ink/store.js) goes with the message (thread 112515205dbf): per sheet a .json of the strokes and a .png of what
@@ -434,7 +435,7 @@ function packInk(th, d) {
     if (lines.length) d.text = (d.text.trim() ? d.text.replace(/\s+$/, "") + "\n\n" : "") + lines.join("\n");
     clearSent(th, packed);
     send(th); d.inking = false; refresh();
-  }).catch(e => { d.inking = false; d.err = "The ink couldn't be packed: " + (e && e.message || e); refresh(); });
+  }).catch(e => { d.inking = false; d.err = "The ink couldn't be packed: " + (e && e.message || e); refresh(); dispatchEvent(new CustomEvent("ink:senderr", { detail: { th, msg: d.err } })); });
 }
 /** The chip over the box while ink waits: what it is on, a thumbnail, and × (gone after a 10 s undo). */
 const INKX = new Map();   // th -> {sheets, t}: discarded ink, put back by Undo within 10 s
@@ -472,9 +473,18 @@ let inkT = 0;
 addEventListener("ink:change", e => { const th = e.detail && e.detail.th; if (!writePage() && (CP.update || CP.side) && document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || ""))}"]`)) { clearTimeout(inkT); inkT = setTimeout(refresh, 180); } });
 // Send work on a writing space (ink/sheet.js).
 addEventListener("ink:send", e => {
-  const { th } = e.detail || {}; if (!th) return;
-  if (!draft(th).text.trim()) { send(th); return; }   // Send work on a sheet: straight out, unless words wait in the box to go with it
+  const { th, stay } = e.detail || {}; if (!th) return;
+  // Send work on a sheet: straight out, unless words wait in the box to go with it. From the whiteboard (stay) it goes straight out
+  // with them, and the person stays on the board to watch the answer arrive (the person, 120116155d82)
+  if (stay || !draft(th).text.trim()) { send(th); return; }
   CP.focus = aim(th); refresh(); requestAnimationFrame(() => { const t = field(th); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } });
+});
+// A board button (ink/tutor.js: Tutor, Hint, Check, Next, Show, Auto): its words go first, then any words already in the box, with
+// the ink waiting on the board, and the person stays on the board.
+addEventListener("ink:ask", e => {
+  const { th, text } = e.detail || {}; if (!th || !text) return;
+  const d = draft(th); d.text = text + (d.text.trim() ? "\n\n" + d.text.trim() : ""); keep(d);
+  send(th);
 });
 // Lists carry on (the person, 11040216f6f2): Enter at the end of "1. x" or "- x" starts the next item,
 // Enter on an empty item ends the list, and Enter anywhere else sends as before.

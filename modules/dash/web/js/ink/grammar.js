@@ -10,14 +10,73 @@ const VERB = {
   box: "box", rect: "box", rectangle: "box", square: "box",
   underline: "underline", under: "underline",
   strike: "strike", strikethrough: "strike", cross_out: "strike",
-  arrow: "arrow", line: "line",
+  arrow: "arrow", line: "line", vector: "arrow", phasor: "arrow",
   check: "check", tick: "check", ok: "check", "✓": "check", "✔": "check",
   cross: "cross", x: "cross", wrong: "cross", "✗": "cross", "✘": "cross",
   text: "text", note: "text", write: "text", label: "text",
   highlight: "hl", hl: "hl",
-  path: "path", draw: "path",
+  path: "path", draw: "path", curve: "path",
+  dot: "dot", point: "dot",
+  graph: "graph", plot: "graph", function: "graph", fn: "graph",
+  stems: "stems", stem: "stems", sequence: "stems", samples: "stems",
+  axes: "axes", axis: "axes",
+  image: "image", picture: "image", img: "image", photo: "image",
+  embed: "embed", demo: "embed", widget: "embed", show: "embed",
+  // circuits: each part between two points, at any angle
+  resistor: "resistor", res: "resistor", capacitor: "capacitor", cap: "capacitor", inductor: "inductor", coil: "inductor",
+  diode: "diode", vsource: "vsource", battery: "vsource", source: "vsource", isource: "isource", current: "isource",
+  ground: "ground", gnd: "ground", wire: "wire", node: "node", junction: "node", opamp: "opamp",
+  block: "block", table: "table", brace: "brace",
   clear: "clear",
 };
+
+// ---------- a small formula reader for graph marks: no eval, only arithmetic and the usual functions of one variable ----------
+const FN = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10, log2: Math.log2, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  u: x => x >= 0 ? 1 : 0, step: x => x >= 0 ? 1 : 0, sinc: x => x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x), rect: x => Math.abs(x) <= .5 ? 1 : 0, tri: x => Math.max(0, 1 - Math.abs(x)) };
+const VARS = new Set(["x", "t", "n", "w", "θ", "theta", "omega", "ω", "k", "r", "s", "f", "v", "i", "q", "z"]);
+/** "y = 2sin(x) + x^2/4" -> a function of one number, or null when it can't be read. */
+export function compileExpr(src) {
+  let t = String(src || "").replace(/^\s*[a-zA-Z]\w*\s*(\(\s*\w+\s*\))?\s*=/, "").replace(/·|×/g, "*").replace(/−/g, "-").replace(/π/g, "pi").trim();
+  const toks = []; const re = /\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?|[A-Za-zθω_]\w*|\*\*|<=|>=|[-+*/^(),<>])/gy;
+  let m, at = 0;
+  while (at < t.length) { re.lastIndex = at; m = re.exec(t); if (!m) return null; toks.push(m[1]); at = re.lastIndex; while (t[at] === " ") at++; }
+  // 2x, 2(x+1), )( and x(…): an unwritten times
+  const out = [];
+  for (const k of toks) {
+    const a = out.at(-1), num = s => /^\d/.test(s), id = s => /^[A-Za-zθω_]/.test(s);
+    if (a && (num(a) || a === ")" || (id(a) && !FN[a.toLowerCase()] && !/^(if|min|max)$/i.test(a))) && (id(k) || k === "(" || num(k)) && !(num(a) && num(k))) out.push("*");
+    out.push(k === "**" ? "^" : k);
+  }
+  let i = 0;
+  const peek = () => out[i], take = () => out[i++];
+  const prim = () => {
+    const k = take(); if (k == null) throw 0;
+    if (/^\d/.test(k)) { const v = +k; return () => v; }
+    if (k === "(") { const e = cmp(); if (take() !== ")") throw 0; return e; }
+    if (k === "-") { const e = pow(); return x => -e(x); }
+    if (k === "+") return pow();
+    const name = k.toLowerCase();
+    if (FN[name] && peek() === "(") { take(); const e = sum(); if (take() !== ")") throw 0; const f = FN[name]; return x => f(e(x)); }
+    // piecewise: if(cond, a, b), and min / max of two
+    if ((name === "if" || name === "min" || name === "max") && peek() === "(") {
+      take(); const a = cmp(); if (take() !== ",") throw 0; const b = cmp(); let c = null; if (name === "if") { if (take() !== ",") throw 0; c = cmp(); } if (take() !== ")") throw 0;
+      return name === "if" ? x => (a(x) ? b(x) : c(x)) : name === "min" ? x => Math.min(a(x), b(x)) : x => Math.max(a(x), b(x));
+    }
+    if (name === "pi") return () => Math.PI;
+    if (name === "e") return () => Math.E;
+    if (VARS.has(name)) return x => x;
+    throw 0;
+  };
+  const pow = () => { const b = prim(); if (peek() === "^") { take(); const e = unary(); return x => Math.pow(b(x), e(x)); } return b; };
+  const unary = () => { if (peek() === "-") { take(); const e = unary(); return x => -e(x); } return pow(); };
+  const prod = () => { let a = unary(); while (peek() === "*" || peek() === "/") { const o = take(), b = unary(), l = a; a = o === "*" ? x => l(x) * b(x) : x => l(x) / b(x); } return a; };
+  const sum = () => { let a = prod(); while (peek() === "+" || peek() === "-") { const o = take(), b = prod(), l = a; a = o === "+" ? x => l(x) + b(x) : x => l(x) - b(x); } return a; };
+  // a comparison is 1 or 0, so r*(r<1) + (r>=1)/r^2 is a piecewise curve too
+  const cmp = () => { const a = sum(); const o = peek(); if (o === "<" || o === ">" || o === "<=" || o === ">=") { take(); const b = sum(); return o === "<" ? x => +(a(x) < b(x)) : o === ">" ? x => +(a(x) > b(x)) : o === "<=" ? x => +(a(x) <= b(x)) : x => +(a(x) >= b(x)); } return a; };
+  try { const f = cmp(); if (i !== out.length) return null; f(1); return f; } catch (e) { return null; }
+}
+const range = s => { const m = /^\s*(.+?)\s*\.\.\s*(.+?)\s*$/.exec(s || ""); if (!m) return null; const a = compileExpr(m[1]), b = compileExpr(m[2]); if (!a || !b) return null; const r = [a(0), b(0)]; return r.every(Number.isFinite) && r[0] < r[1] ? r : null; };
 const PAPER = new Set(["ruled", "grid", "dot", "blank"]);
 const NUM = String.raw`-?\d+(?:\.\d+)?`;
 const PT = new RegExp(String.raw`^\(?\s*(${NUM})(?:\s*,\s*|\s+)(${NUM})\s*\)?`);
@@ -37,7 +96,7 @@ export function inkInfo(s) {
   const a = {}, re = /(\w+)=(?:"([^"]*)"|“([^”]*)”|(\S+))/g;
   let m; while ((m = re.exec(s || ""))) a[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4];
   const paper = (a.paper || "").toLowerCase();
-  const out = { on: a.on ? target(a.on) : null, id: a.id ? cleanId(a.id) : null, title: a.title || null, paper: PAPER.has(paper) ? paper : "ruled" };
+  const out = { on: a.on ? target(a.on) : null, id: a.id ? cleanId(a.id) : null, title: a.title || null, paper: PAPER.has(paper) ? paper : "dot" };
   const n = parseInt(a.lines, 10); out.lines = n > 0 ? Math.min(n, 40) : null;
   const sz = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(a.size || a.height && ("800x" + a.height) || "");
   out.h = sz ? Math.max(LINE, Math.min(+sz[2], 4000)) : (out.lines || 6) * LINE;
@@ -48,19 +107,41 @@ export function inkInfo(s) {
 export function markLine(raw) {
   let s = raw.trim();
   if (!s || s.startsWith("#") || s.startsWith("//")) return null;
-  s = s.replace(/→|⟶|=>/g, "->").replace(/[“”]/g, '"');
+  // arrows in the mark's syntax read as ->, but only outside its quoted words: an arrow in a note stays an arrow (it was turned
+  // into "->" inside notes too, the person's ZX1, 5 Dec)
+  s = s.replace(/[“”]/g, '"').split('"').map((part, i) => i % 2 ? part : part.replace(/→|⟶|=>/g, "->")).join('"');
   // the first quoted words are the note, or after @ what to find; an anchored mark's second quoted words are its note
   const qs = [...s.matchAll(/"([^"]*)"/g)], label = qs.length ? qs[0][1] : null;
   const rest = qs.length ? s.replace(/"[^"]*"/g, " ").trim() : s;
-  const w = /^([^\s(]+)\s*(.*)$/.exec(rest); if (!w) return { print: raw };
+  // a style or colour written before the mark's name ("dashed line ...", "red circle ...") is read as if written after it
+  let rest2 = rest; const lead = [];
+  for (let k = 0; k < 3; k++) { const mm = /^(dashed|dotted|filled|fill|thick|thin|straight|red|blue|green|black|orange|purple|violet|teal)\s+(.*)$/i.exec(rest2); if (!mm) break; lead.push(mm[1]); rest2 = mm[2]; }
+  const w0 = /^([^\s(]+)\s*(.*)$/.exec(rest2); if (!w0) return { print: raw };
+  const w = [w0[0], w0[1], (w0[2] + " " + lead.join(" ")).trim()];
   let word = w[1].toLowerCase(), color = null;
   const verb = VERB[word];
   if (!verb) return { print: raw };
   if (verb === "clear") return { k: "clear" };
   const pts = [], opt = {};
   let args = w[2], left = "";
+  // a stem plot's values, [3, 1, 2]; a graph's ranges, x=-2pi..2pi y=-1.5..1.5; and the line styles
+  const vl = /\[([^\]]*)\]/.exec(args); if (vl) { opt.vals = vl[1].split(/[\s,;]+/).filter(Boolean).map(Number).filter(Number.isFinite).slice(0, 64); args = args.replace(vl[0], " "); }
+  for (const ax of ["x", "y", "n"]) { const rm = new RegExp(String.raw`\b${ax}\s*=\s*(\S+?\.\.\S+)`, "i").exec(args); if (rm) { const r = range(rm[1]); if (r) opt[ax === "n" ? "x" : ax + "r"] = ax === "n" ? r : r; if (ax === "n") { opt.xr = r; delete opt.x; } args = args.replace(rm[0], " "); } }
+  const fr = /\bfrom\s*=?\s*(-?\d+)/i.exec(args); if (fr) { opt.from = +fr[1]; args = args.replace(fr[0], " "); }
+  if (/\b(dashed|dotted)\b/i.test(args)) { opt.dash = true; args = args.replace(/\b(dashed|dotted)\b/ig, " "); }
+  if (/\b(filled|fill|solid)\b/i.test(args)) { opt.fill = true; args = args.replace(/\b(filled|fill|solid)\b/ig, " "); }
+  const rw = /\brows?\s*=\s*(\d+(?:\s*,\s*\d+)*)/i.exec(args); if (rw) { opt.rowsHl = rw[1].split(/\s*,\s*/).map(Number); args = args.replace(rw[0], " "); }
+  if (/\bstraight\b/i.test(args)) { opt.straight = true; args = args.replace(/\bstraight\b/ig, " "); }
+  if (/\b(thick|bold)\b/i.test(args)) { opt.weight = 1.6; args = args.replace(/\b(thick|bold)\b/ig, " "); }
+  if (/\bthin\b/i.test(args)) { opt.weight = .6; args = args.replace(/\bthin\b/ig, " "); }
+  if (/\b(both|double)\b/i.test(args)) { opt.both = true; args = args.replace(/\b(both|double)\b/ig, " "); }
+  if (/\b(values|labels)\b/i.test(args)) { opt.values = true; args = args.replace(/\b(values|labels)\b/ig, " "); }
   const cm = /\b(red|blue|green|black|orange|purple|violet|teal)\b/i.exec(args); if (cm) { color = cm[1].toLowerCase(); args = args.replace(cm[0], " "); }
   if (/\bexact\b/i.test(args)) { opt.exact = true; args = args.replace(/\bexact\b/ig, " "); }
+  // a note's size (size=30, or big / small / title) and where x is (left, center, right of the words)
+  const sz = /\bsize\s*=?\s*(\d+(?:\.\d+)?)/i.exec(args); if (sz) { opt.size = +sz[1]; args = args.replace(sz[0], " "); }
+  const named = /\b(title|heading|big|large|small|tiny)\b/i.exec(args); if (named) { opt.size ||= { title: 34, heading: 34, big: 30, large: 30, small: 17, tiny: 14 }[named[1].toLowerCase()]; args = args.replace(named[0], " "); }
+  const al = /\b(center|centre|centered|middle|right)\b/i.exec(args); if (al) { opt.align = /^r/i.test(al[1]) ? "right" : "center"; args = args.replace(al[0], " "); }
   const at = /^\s*@/.test(args) || /@\s*$/.test(args);
   for (const part of args.replace(/@/g, " ").split("->")) {
     let t = part.trim(), m;
@@ -74,7 +155,17 @@ export function markLine(raw) {
   }
   const mk = { k: verb, pts, label: at ? (qs[1] ? qs[1][1] : null) : label, anchor: at ? label : null, color, ...opt };
   if (/[a-z]{2,}/i.test(left)) mk.loose = true;   // words after the numbers: on an offer sheet that's prose ("Box 3, 4 apples into crates")
-  const need = { circle: 1, box: 1, underline: 1, strike: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2 }[verb];
+  const need = { circle: 1, box: 1, underline: 1, strike: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2, dot: 1, graph: 1, stems: 1, axes: 1, image: 1, embed: 1,
+    resistor: 2, capacitor: 2, inductor: 2, diode: 2, vsource: 2, isource: 2, ground: 1, wire: 2, node: 1, opamp: 1, block: 1, table: 1, brace: 2 }[verb];
+  if (verb === "table") { mk.rows = qs.map(q => q[1].split("|").map(c => c.trim())).slice(0, 20); mk.label = null; if (!mk.rows.length) return { bad: raw }; }
+  if (verb === "image" && !mk.label) return { bad: raw };
+  if (verb === "graph") {   // the formula is the first quoted words; a caption written first is forgiven when the second ones are the formula
+    mk.expr = mk.label; mk.label = qs[1] ? qs[1][1] : null;
+    if (!compileExpr(mk.expr) && mk.label && compileExpr(mk.label)) [mk.expr, mk.label] = [mk.label, mk.expr];
+    if (!compileExpr(mk.expr)) return { bad: raw };
+  }
+  if (word === "vector" || word === "phasor" || /\bstraight\b/i.test(w[2])) mk.straight = true;
+  if (verb === "stems" && !(opt.vals && opt.vals.length)) return { bad: raw };
   if (!mk.anchor && pts.length < need) return { bad: raw };
   if (verb === "text" && !mk.label) return { bad: raw };
   return mk;

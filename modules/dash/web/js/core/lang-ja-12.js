@@ -112,6 +112,8 @@ export default {
   "Full name": "氏名",
   "Green": "緑",
   "Hide drawings on messages": "メッセージ上の手書きを隠す",
+  "Write text: handwriting goes in the Reply box": "テキストを書く：手書きが返信欄に入ります",
+  "Write here with the Pencil: it goes in the Reply box": "ここに Pencil で書くと返信欄に入ります",
   "Show drawings on messages": "メッセージ上の手書きを表示",
   "Highlighter": "蛍光ペン",
   "Home": "ホーム",

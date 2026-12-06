@@ -203,18 +203,18 @@
 /* html and body: the room under the page for the bar, the keyboard, scroll padding. Same width as the query above. */
 @media (max-width:699px){
   body{--nav-h:calc(57px + env(safe-area-inset-bottom,0px));padding-bottom:var(--nav-h);overscroll-behavior-y:none}
-  body[data-view=thread],body[data-kb=open],body:has(.kb[data-in]){--nav-h:0px}
+  body[data-view=thread],body[data-kb=open],html[data-has-kbin] body{--nav-h:0px}
   html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;scroll-padding-bottom:calc(var(--nav-h,57px) + 16px)}
   html{scroll-padding-top:calc(var(--bar-h) + 8px)}   /* the sticky top bar: a control Tab scrolls to stays below it (drive_app_focus part=4) */
-  html:has(body[data-view=thread]){scroll-padding-bottom:16px;scroll-padding-top:16px}
-  html:has(.kb[data-in]){scroll-padding-top:16px}
+  html[data-has-thread]{scroll-padding-bottom:16px;scroll-padding-top:16px}
+  html[data-has-kbin]{scroll-padding-top:16px}
   #main{min-height:calc(100dvh - var(--bar-h) - var(--nav-h))}
   .cm,.kb,.cvp{height:calc(100dvh - var(--bar-h) - var(--nav-h))}
-  body[data-view=thread] .cm,body:has(.kb[data-in]) .kb{height:100dvh}
-  body:not([data-view=thread],[data-kb=open]):has(.cm[data-in]:not([data-home])) .cm{height:calc(100dvh - var(--nav-h))}   /* the top bar is hidden here, so its height is not taken off: it left a blank strip above the bottom bar on Files, Inbox, Mail, Needs and Yours */
-  body:not([data-kb=open]):has(.top .lost):has(.cm[data-in]:not([data-home])) .cm{height:calc(100dvh - var(--bar-h) - var(--nav-h))}   /* E207: the "Can't reach your Hive" band keeps the top bar showing (components.css), so its height comes off, or the composer or read-only line sat below the screen */
-  body[data-view=thread]:not([data-kb=open]):has(.top .lost) .cm{height:calc(100dvh - var(--bar-h))}
-  body:not([data-view=thread],[data-kb=open]):not(:has(.top .lost)) #main .cm[data-top=hidden][data-in]{height:calc(100dvh - var(--nav-h))}   /* top area put away: the bottom bar stays */
+  body[data-view=thread] .cm,html[data-has-kbin] body .kb{height:100dvh}
+  html[data-has-cmin] body:not([data-view=thread],[data-kb=open]) .cm{height:calc(100dvh - var(--nav-h))}   /* the top bar is hidden here, so its height is not taken off: it left a blank strip above the bottom bar on Files, Inbox, Mail, Needs and Yours */
+  html[data-has-lost][data-has-cmin] body:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h) - var(--nav-h))}   /* E207: the "Can't reach your Hive" band keeps the top bar showing (components.css), so its height comes off, or the composer or read-only line sat below the screen */
+  html[data-has-lost] body[data-view=thread]:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h))}
+  html:not([data-has-lost]) body:not([data-view=thread],[data-kb=open]) #main .cm[data-top=hidden][data-in]{height:calc(100dvh - var(--nav-h))}   /* top area put away: the bottom bar stays */
   body[data-kb=open] .cm,body[data-kb=open] .kb{height:var(--vvh,100dvh)}
   body[data-kb=open][data-pan] #main :is(.cm,.kb):not(:is(.cm,.kb) *){translate:0 var(--vvt,0px)}   /* iOS's pan with the keyboard up (mobilenav.js kb) */
   body[data-kb=open] #main{min-height:0}

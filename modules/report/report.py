@@ -4,7 +4,7 @@
 Reads `share` ({"failures": bool, "usage": bool}) from settings.json. failures, which also carries the check-in, is on by
 default and can be turned off. Both false (or no settings.json) means nothing is read, queued or sent. Every report that
 leaves is first written byte-for-byte to reports/sent/, and `hive-report show`
-prints it. Commands: status | send [--dry-run] | show [N] | question | bundle [--yes] | pack [--yes] | issue TITLE [--submit] <body on stdin> | feedback <JSON on stdin>
+prints it. Commands: status | send [--dry-run] | send-setup [--dry-run] | show [N] | question | bundle [--yes] | pack [--yes] | issue TITLE [--submit] <body on stdin> | feedback <JSON on stdin>
 | upstream draft --repo OWNER/NAME TITLE <gap on stdin> | contribute TITLE [--commit SHA | --diff FILE] <what and why on stdin> | drafts | github | approve ID | discard ID
 
 `share.github` (off unless the person ticks it, at setup or in Settings) lets this Hive use the person's own logged-in `gh`:
@@ -511,7 +511,41 @@ def installed_state():
         save_state(st)
     return st
 
+# ---- the setup check-in (projects/hive-app/SETUP-STARTED.md): how far setup got, only if the app's first screen was left ticked ----
+SETUP_STEPS = ["installed", "account", "signin", "share", "power", "finish"]
+
+def setup_step():
+    """The furthest setup step to tell, or "" when nothing may go: `setup_checkin` must be true in settings.json (the app's
+    first-screen box; an install that never showed it has none). Finish counts as `finish` even if the page never said so."""
+    try: c = json.load(open(settings_path()))
+    except (OSError, ValueError): return ""
+    if not isinstance(c, dict) or c.get("setup_checkin") is not True: return ""
+    if c.get("setup_done") is True: return "finish"
+    return c.get("setup_seen") if c.get("setup_seen") in SETUP_STEPS else ""
+
+def send_setup(dry=False):
+    """One record for the furthest step not yet told, whatever `share` says: the newcomer agreed to this on the first screen.
+    Each step goes once; `setup_sent` moves only on a 2xx, so a failed or refused send is tried again on the next run."""
+    step = setup_step()
+    if not step: return ""
+    st = installed_state()
+    if st.get("setup_sent") in SETUP_STEPS and SETUP_STEPS.index(st["setup_sent"]) >= SETUP_STEPS.index(step): return ""
+    r = base(st, "setup"); r["step"] = step; r["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if dry: return "would send setup step: " + json.dumps(r)
+    body = json.dumps(r, sort_keys=True).encode(); d = os.path.join(rdir(), "sent"); os.makedirs(d, exist_ok=True)
+    name = os.path.join(d, "%s-setup.json" % time.strftime("%y%m%d-%H%M%S"))
+    open(name, "wb").write(body)                          # the copy exists before the record leaves
+    code = post(body)
+    if 200 <= code < 300:
+        st = state(); st["setup_sent"] = step; save_state(st); return "setup step %s sent" % step
+    if code not in (400, 411, 413, 415): os.remove(name)  # not reached: no copy of what didn't leave
+    return "setup step %s not sent (%s); tried again next run" % (step, code or "no answer")
+
 def send(dry=False):
+    su = send_setup(dry)                                  # before the setup and sharing gates: its own consent
+    return (su + "\n" if su else "") + send_reports(dry)
+
+def send_reports(dry=False):
     if not dry: apply_defaults()
     if setup_pending(): return "setup isn't finished; nothing read or sent"
     wf, wu = load_share(); wg = want_github()
@@ -1049,6 +1083,7 @@ def main(a):
     cmd = a[0] if a else "status"
     if cmd == "question": print(question())
     elif cmd == "send": print(send("--dry-run" in a))
+    elif cmd == "send-setup": print(send_setup("--dry-run" in a) or "no setup step to tell")
     elif cmd == "bundle": print(bundle("--yes" in a))
     elif cmd == "pack": print(pack("--yes" in a))
     elif cmd == "feedback": print(feedback(sys.stdin.read()))

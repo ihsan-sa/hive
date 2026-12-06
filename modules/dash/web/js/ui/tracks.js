@@ -15,6 +15,9 @@ import { rowStand, lineText, flat } from "../views/comms.js";
 import { newSince, trackOf } from "../core/foci.js";
 import { draft, focusComposer } from "./composer.js";
 import { docsOf, docLink } from "./docs.js";
+import { post as apiPost } from "../core/store.js";
+import { loadFoci } from "../core/foci.js";
+import { confirm as askDialog } from "./dialog.js";
 
 const TRK_DOCS = 5;   // a track shows its five newest documents; the preview steps through the rest
 
@@ -162,16 +165,44 @@ const URGENT = RANK.waiting;
 
 /** One track's whole state from its conversation and its linked chats. */
 export function trackState(t, waitTh) {
+  if (!t.th) return emptyTrack(t);
   const all = [t.th, ...t.kids].map(th => standOf(th, waitTh)), root = all[0];
   // a linked chat shows through when it is more pressing than the track's own conversation: one that needs the person, runs, is blocked or waits.
   // So a track is finished only when its own conversation is and no chat on it is still any of those (a quiet or stopped helper doesn't hold it open).
   // A named track has no conversation of its own: its newest one stands for it, and any of them shows through.
   const urgent = (t.named ? all : all.slice(1)).filter(x => RANK[x.state] <= URGENT);
   const state = [root, ...urgent].sort((a, b) => RANK[a.state] - RANK[b.state])[0].state;
-  const last = Math.max(...all.map(x => x.last || 0));
-  const results = all.flatMap(x => x.rs.map(r => ({ ...r, th: x.th }))).sort((a, b) => b.t - a.t);
+  const own = all.flatMap(x => x.rs.map(r => ({ ...r, th: x.th })));
+  const results = (t.named ? [...own, ...filedOn(t.named.key, new Set(all.map(x => x.th)), own)] : own).sort((a, b) => b.t - a.t);
+  const last = Math.max(...all.map(x => x.last || 0), results.length ? results[0].t : 0);
   const key = t.named ? "n:" + t.named.key : t.th, title = t.named ? t.named.name : threadTitle(t.th);
   return { ...t, key, title, state, last, root, all, results, doneAt: state === "done" ? last : 0 };
+}
+
+/** Single posts filed under a named track (hive post --track FOCUS/ID, R-1205-f) as results, from the foci's track `posts` (dash.py adds each one's
+ *  thread, time and line): an agent's result reads on the lane while its chat stays where it is. Skips posts in the lane's own chats (`ths`) and
+ *  ones already among `have`. foci: S.foci's shape. */
+export function filedOn(key, ths = new Set(), have = [], foci = S.foci) {
+  const [fid, id] = String(key).split("/"), f = ((foci && foci.foci) || []).find(x => x.id === fid), t = f && (f.tracks || []).find(x => x.id === id);
+  const seen = new Set(have.map(r => r.id));
+  return ((t && t.posts) || []).filter(p => p && p.post && p.thread && !ths.has(p.thread) && !seen.has(p.post))
+    .map(p => { const reason = String(p.reason || p.line || "").trim(); return { id: p.post, t: p.t || (p.at || 0) * 1e3, reason, kind: p.reason ? kindOf(p.reason) : "done", th: p.thread, filed: true }; });
+}
+/** The agents on a named track (hive focus track --join), from the foci's agent_tracks; working: the ones alive now. */
+export function agentsOn(key, agentTracks = (S.foci && S.foci.agent_tracks) || {}, running = S.running) {
+  const on = Object.keys(agentTracks).filter(a => (agentTracks[a] || []).includes(key));
+  return { on, working: on.filter(a => running && running.has && running.has(a)) };
+}
+/** A named track with no chat filed under it yet (D25: a track is a lane in its project, it needs no lead thread): working while an agent on it runs, else quiet. */
+function emptyTrack(t) {
+  const ag = agentsOn(t.named.key), results = filedOn(t.named.key).sort((a, b) => b.t - a.t);
+  return { ...t, key: "n:" + t.named.key, title: t.named.name, state: ag.working.length ? "working" : "quiet", last: Math.max(t.named.made ? t.named.made * 1e3 : 0, results.length ? results[0].t : 0), root: { s: null }, all: [], results, doneAt: 0 };
+}
+/** Named tracks with no chat in `ths` yet join the groups as empty ones: tracks (the focus's live tracks, foci.js shape) minus those already grouped. */
+export function withEmpty(groups, tracks = [], focus = "") {
+  const have = new Set(groups.filter(g => g.named).map(g => g.named.key));
+  return [...groups, ...tracks.filter(t => t && t.id && !have.has((t.focus || focus) + "/" + t.id))
+    .map(t => ({ th: null, kids: [], named: { key: (t.focus || focus) + "/" + t.id, id: t.id, focus: t.focus || focus, name: t.name || t.id, summary: t.summary || null, made: t.made || 0 } }))];
 }
 
 const TK = { open: new Set(), old: new Set(), all: new Set() };   // this visit: which blocks Show more opened, which projects show their folded finished tracks, which blocks show every result
@@ -212,11 +243,11 @@ function block(x, since, update, move) {
   const docs = docsOf(x.all.map(k => k.th));   // the files given in this track's chats, newest first (ui/docs.js), under Show more
   const more = bar.length > 1 || x.results.length > 0 || chats.length > 0 || docs.length > 0 || !!move;
   const nw = newSince(x.last, since);
-  const chip = chipOf, deep = domId("deep:" + x.key);
+  const chip = chipOf, deep = domId("deep:" + x.key), ag = x.named ? agentsOn(x.named.key) : null;
   return h("li", { class: "trk", "data-key": "trk:" + x.key, "data-state": x.state, "data-new": nw ? "" : null, "data-named": x.named ? "" : null },
     h("div", { class: "trk-hd" },
       h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
-      h("a", { class: "trk-t", href: threadHref(x.th) }, x.title),
+      x.th ? h("a", { class: "trk-t", href: threadHref(x.th) }, x.title) : h("span", { class: "trk-t" }, x.title),
       h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null,
       // A + on every track (the person, 11301636e603): a named track starts a new chat filed under it; a track that is a chat and its helpers opens
@@ -227,6 +258,9 @@ function block(x, since, update, move) {
     sum ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, (() => { const ws = S.app && S.app.app && !(ns && ns.text) && bar[0] ? inConversation(x.th, () => threadStand(x.th)) : null; return ws && ws.lines && ws.lines[0] ? lineText(ws.lines[0]) : lineText(sum); /* the stand's line too goes through lineText, or a rung word and post ids show raw (look A nightly 12-01) */ })()), at ? when(at, "trk-time", "updated") : null) : null,
     bar[0] && r0 ? lastLine(r0, x.named ? null : x.th) : null,
     live.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), live.slice(0, 4).map(chip), live.length > 4 ? h("span", { class: "trk-lbl" }, `and ${live.length - 4} more`) : null) : null,
+    ag && ag.on.length && S.app && S.app.app ? h("p", { class: "trk-agents" }, h("span", { class: "trk-lbl" }, (ag.on.length === 1 ? "1 agent on it" : `${ag.on.length} agents on it`) + (ag.working.length ? `, ${ag.working.length} working now` : ""))) : /* the app shows no agent codes, so a count stands in for the names */
+    ag && ag.on.length ? h("p", { class: "trk-agents" }, h("span", { class: "trk-lbl" }, "Agents on it"), ag.on.slice(0, 6).map(a => h("a", { class: "trk-ag", href: "#agent/" + encodeURIComponent(a), "data-working": ag.working.includes(a) ? "" : null, title: ag.working.includes(a) ? "Working now" : "Not running now" }, a)), ag.on.length > 6 ? h("span", { class: "trk-lbl" }, `and ${ag.on.length - 6} more`) : null) : null,
+    !x.th && !sum ? h("p", { class: "trk-sum trk-empty" }, h("span", { class: "trk-sum-t" }, "No chats yet. Start one with +.")) : null,
     more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.title}` : `Show more of ${x.title}`, onclick: () => { open ? TK.open.delete(x.key) : TK.open.add(x.key); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },
       bar.length > 1 ? h("ul", { class: "trk-lines" }, bar.slice(1).map((l, i) => h("li", { "data-key": "l" + i }, lineText(l)))) : null,
@@ -239,8 +273,8 @@ function block(x, since, update, move) {
 
 /** A project's tracks as blocks. rows: the project's conversations (foci.js threadsOf), waitTh: the ones that wait on the person, since: the
  *  person's last look at the page before this visit (ms) or null. Finished tracks the person is done with fold under "Finished earlier". */
-export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "", move = null } = {}) {
-  const ts = groupTracks(rows.map(r => r.th), parentOf, trackOf).map(t => trackState(t, waitTh));
+export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "", move = null, named = [] } = {}) {
+  const ts = withEmpty(groupTracks(rows.map(r => r.th), parentOf, trackOf), named, key).map(t => trackState(t, waitTh));
   const shows = x => x.state !== "done" || doneShowsFor("t:" + x.key, x.doneAt, since, personTimes);
   const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
   return h("div", { class: "trk-list" },
@@ -298,4 +332,19 @@ export function projectBlocks(ps, { update = () => {}, parentOf, personTimes: pt
     up.length ? h("ul", { class: "trk-ul" }, up.map(x => pblock(x, update))) : h("p", { class: "pj-none" }, "Nothing is moving in your projects now."),
     rest.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(PB.old), onclick: () => { PB.old = !PB.old; update(); } }, PB.old ? "Hide quiet and finished" : `Quiet and finished (${rest.length})`) : null,
     rest.length && PB.old ? h("ul", { class: "trk-ul", "data-old": "" }, rest.map(x => pblock(x, update))) : null);
+}
+
+/** New track (D25, k3586/k3653): a name, and the project gets a lane for it with no chat of its own; the + on the lane starts the first one. */
+export function newTrackDialog(fid, pname, have, update) {
+  const field = h("input", { class: "input", maxlength: "80", "aria-label": "Name", autocomplete: "off" });
+  const dlg = askDialog({ title: `New track in ${pname}`, ok: "Add track", failText: "Not added",
+    body: [h("label", { class: "field" }, h("span", { class: "field-l" }, "Name"), field),
+      h("p", { class: "meta" }, "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.")],
+    onOk: async () => {
+      const name = field.value.trim().replace(/\s+/g, " "); if (!name) { field.focus(); throw new Error("give it a name first"); }
+      if (have.some(t => String(t.name || t.id).toLowerCase() === name.toLowerCase())) { field.focus(); field.select(); throw new Error(`a track called ${name} is already in this project; pick another name`); }
+      const j = await apiPost("/api/focus", { track: { focus: fid, name } }); if (j && j.ok === false) throw Error(j.error || "Not added"); await loadFoci(true); update();
+    } });
+  queueMicrotask(() => field.focus());
+  return dlg;
 }

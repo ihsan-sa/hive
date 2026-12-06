@@ -47,7 +47,20 @@ const E = [
 const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
+  "New track": "새 트랙",
+  "Add track": "트랙 추가",
+  "Agents on it": "맡은 에이전트",
+  "Working now": "지금 작업 중",
+  "Not running now": "지금은 멈춤",
+  "No chats yet. Start one with +.": "아직 채팅이 없습니다. +로 시작하세요.",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "트랙은 이 프로젝트 작업의 한 부분입니다. 여기에서는 레인으로 보입니다. 첫 채팅은 트랙의 +로 시작하세요.",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `${n}의 새 트랙`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `${n}에 트랙 추가: 작업 한 부분을 위한 레인이며, 채팅이 시작되기 전까지는 채팅이 없습니다`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `이 프로젝트에 ${n}이라는 트랙이 이미 있습니다. 다른 이름을 고르세요`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `맡은 에이전트 ${a}명, ${b}명 지금 작업 중`],
+    [/^(\d+) agents? on it$/, (_, a) => `맡은 에이전트 ${a}명`],
     [/^Exporting (.+?)(…?)$/, (_, n, d) => `${n} 내보내는 중` + d],
     [/^Bringing in (.+?)(…?)$/, (_, n, d) => `${n} 가져오는 중` + d],
     [/^(.+) is downloading\. Bring it in on the other Hive with "Bring in a project", here in its Settings\.$/, (_, f) => `${f} 다운로드 중입니다. 다른 Hive의 설정에서 "프로젝트 가져오기"로 가져오세요.`],

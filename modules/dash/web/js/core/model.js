@@ -595,6 +595,8 @@ export function displayText(p) {
   if (m) t = t.slice(m[0].length).replace(MENTIONS, "").replace(EDIT_NOTE, "");
   // An older post of only files carried "Attached: <their names>" as its text; the files show themselves, so it shows none.
   if (p.from === "person" && (p.files || []).length && t.trim() === "Attached: " + p.files.map(f => f.name).join(", ")) t = "";
+  // Root's box posts a files-only send as "A file." or "N files." (the board needs words; box.js send): the file card says it, so no bubble (120517407c69)
+  if (p.from === "person" && (p.files || []).length && /^(A file|\d+ files)\.$/.test(t.trim())) t = "";
   // an agent's "@person" on a line of its own words: the post already says "to you", so the bare handle is noise
   if (p.from !== "person") t = t.replace(/^([ \t]*)@person\b[,:]?[ \t]*/gm, "$1").replace(/[ \t]+@person[.!]?[ \t]*$/gm, "");
   // an ask id (k1812) means nothing to a person; the timer's note says "a request" instead

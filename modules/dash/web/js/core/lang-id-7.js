@@ -373,6 +373,11 @@ export default {
   "If it shows a code, paste it here.": "Jika menampilkan kode, tempel di sini.",
   "Paste the code here": "Tempel kode di sini",
   "Or in a terminal, as this account:": "Atau di terminal, sebagai akun ini:",
+  "Doesn't work here? On your Mac, open the Terminal app and type:": "Tidak berfungsi di sini? Di Mac Anda, buka aplikasi Terminal dan ketik:",
+  "Or on your Mac, open the Terminal app and type:": "Atau di Mac Anda, buka aplikasi Terminal dan ketik:",
+  "Doesn't work here? On your PC, open PowerShell and type:": "Tidak berfungsi di sini? Di PC Anda, buka PowerShell dan ketik:",
+  "Or on your PC, open PowerShell and type:": "Atau di PC Anda, buka PowerShell dan ketik:",
+  "Then, in that window:": "Lalu, di jendela itu:",
   "claude auth login": "claude auth login",
 
   // ui/rootword.js

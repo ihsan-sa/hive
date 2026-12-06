@@ -247,6 +247,7 @@ export function pauseOf(kind, id, fid) {
 export function allPaused() {
   if (!T.data) return null;
   const now = Date.now() / 1e3;
+  if (T.data.hold) return true;   // a hive hold (the pause command, core/holds.py): Resume lifts it too
   return tiers().some(t => t.paused && t.paused.all && (t.paused.until == null || t.paused.until > now));
 }
 const allRun = (op, what, done) => act("tiers-" + op, what, () => post("/api/work-tiers", { op, tier: "all" }), done, what).then(r => { if (r && r.tiers) { T.data = r; T.at = Date.now(); } done && done(); });

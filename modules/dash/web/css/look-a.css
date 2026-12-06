@@ -17,10 +17,10 @@ html[data-look=a] .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);l
 /* ---- the chat page has no top bar: the sidebar carries the wordmark, New chat, what waits, the Hive's state and every page ---- */
 /* the stopped line shows here too while the sidebar is hidden, since then its "Paused" pill can't be seen (a16c1, 113020414710) */
 @media (min-width:701px){
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #top{display:none}
-  html[data-look=a] body:not([data-kb=open]):has(#main .cm):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main{min-height:100dvh}
-  html[data-look=a] body:not([data-kb=open]):not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main .cm{height:100dvh}
-  html[data-look=a] body[data-kb=open]:not(:has(.top :is(.lost,.band:not([data-key="band.stopped"])))):not(:has(#main .cm[data-side=float]):has(.top .band[data-key="band.stopped"])) #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
+  html[data-look=a][data-has-maincm]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body #top{display:none}
+  html[data-look=a][data-has-maincm]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main{min-height:100dvh}
+  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main .cm{height:100dvh}
+  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body[data-kb=open] #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
   html[data-look=a] .cm{background:var(--bg)}
 
   /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
@@ -35,7 +35,7 @@ html[data-look=a] .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);l
     transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
   html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
   html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu),:has([data-tour])),
-  html[data-look=a] body:has(>.lr-menu) .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+  html[data-look=a][data-has-lrmenu] body .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
@@ -274,9 +274,9 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
 @media (max-width:700px){
   html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
   html[data-look=a] .cm:not([data-list]) :is(.la-top,.la-foot,.la-edge,.la-peekb){display:revert}   /* the drawer below brings them back; the list page (#comms/~list) keeps its own head */
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))){--bar-h:0px}   /* only once the page that carries the ≡ is drawn: */
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))) #top{display:none}   /* while the app loads, the bar stays, so there is always a way round */
-  html[data-look=a] body:has(#main .cm):not(:has(.top :is(.lost,.band))):not(:has(.cm[data-top=hidden])) #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
+  html[data-look=a][data-has-maincm]:not([data-has-band]) body{--bar-h:0px}   /* only once the page that carries the ≡ is drawn: */
+  html[data-look=a][data-has-maincm]:not([data-has-band]) body #top{display:none}   /* while the app loads, the bar stays, so there is always a way round */
+  html[data-look=a][data-has-maincm]:not([data-has-band]):not([data-has-tophid]) body #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
 }
 
 /* The phone (designs p01e, p01f; js/ui/looka.js laDrawer): no bottom bar. The sidebar is a drawer from the left over a dim, opened by the
@@ -568,9 +568,9 @@ html[data-look=a] .subnav:not(.cm-places>.subnav) a[aria-current=page]::after{di
 
 /* ---- the first paint, before the app's code has run (index.html sets html[data-look] in its head): no classic bar over the
    loading rows, and the rows sit in the page's own column. A load that fails puts its line in the bar (.lost/.band), which then shows. ---- */
-html[data-look=a] body:has(#main .skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{visibility:hidden;animation:la-top-late 0s 8s forwards}   /* a load that hangs past 8 s gets the bar back, a way round */
+html[data-look=a][data-has-skel]:not([data-has-band]) body #top{visibility:hidden;animation:la-top-late 0s 8s forwards}   /* a load that hangs past 8 s gets the bar back, a way round */
 @keyframes la-top-late{to{visibility:visible}}
-html[data-look=a][data-boot-chat] body:has(#main>.page>.skel[data-kind=loading]):not(:has(.top :is(.lost,.band))) #top{position:fixed;inset:0 0 auto;z-index:20}   /* a chat page (index.html's boot script reads the address) lands with no bar: a hidden bar that kept its 49 px moved the whole page up when the chat drew (2026-11-30, the phone's first-load jump). If it comes back at 8 s it lies over the loading rows' top margin */
+html[data-look=a][data-boot-chat][data-has-skelp]:not([data-has-band]) body #top{position:fixed;inset:0 0 auto;z-index:20}   /* a chat page (index.html's boot script reads the address) lands with no bar: a hidden bar that kept its 49 px moved the whole page up when the chat drew (2026-11-30, the phone's first-load jump). If it comes back at 8 s it lies over the loading rows' top margin */
 html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(48px,12vh,120px)}   /* same column as the page that lands, so nothing jumps sideways */
 
 /* ---- Touch targets (look A, a coarse pointer): every button, field, tab and stand-alone link is 44 x 44 px or more (Apple's 44 pt, WCAG 2.5.5;

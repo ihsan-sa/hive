@@ -341,6 +341,29 @@ def resume_all(d):
     return done, list(back)
 
 
+def hold_hive(on, until=None, why="", post=None):
+    """`pause all` with nothing kept (the dash's Pause all, the person's "pause everything") is a hive hold too (core/holds.py,
+    one record, FILES-SHELL-CONTROL part 3): it also holds the timers behind tier-gate; the person's own posts still start
+    (11292343ab60). `resume all`
+    lifts it, whether or not holds are on, so no hold left from an off spell springs back when they go on. A hold is set only while
+    config holds_on. The hold's own who() decides who acts (a Claude run is never the person without the person's --post). Never
+    fails the tier change: returns False only when a lift was due and failed, so the caller can say so."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import holds
+        if on and not holds._on(): return True
+        by = holds.who(post)
+        if on and by != "person": print("(no hive hold: only the person, or an agent with the person's --post, holds the whole hive)"); return True
+        if on: holds.pause("hive", None, by, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(until)) if until else None, why or "pause all", post=post)
+        else:
+            out, kept = holds.resume("hive", None, by)
+            if kept: print("The person's hive hold stays: only the person lifts it (`hive resume`)."); return False
+            if not out: return True
+        print("The hive hold is " + ("on: agents' posts and the timers wait and start on resume; your own posts still start." if on else "lifted."))
+        return True
+    except (Exception, SystemExit) as e:
+        print(f"(the hive hold wasn't {'set' if on else 'lifted'}: {type(e).__name__}: {e})", file=sys.stderr); return on
+
+
 def cmd_pause(a, d):
     by = who(a)
     until = when_arg(a.until) if a.until else None
@@ -351,6 +374,7 @@ def cmd_pause(a, d):
         print(f"Paused tiers {', '.join(done) or '(none were running)'} {end}. Agents at work are asked to stop at their next step; nothing new starts.")
         if kept: print(f"Kept running, in tier {tier(d, KEPT)['id']} {KEPT}: {', '.join(k.replace(':', ' ', 1) for k in kept)}")
         save(d, by, f"pause all except {kept} until {until} ({a.why}): {done}", a.post)
+        if not keep: hold_hive(True, until, a.why, a.post)
         return
     if a.except_: sys.exit("hive tier: --except goes with `hive tier pause all`")
     for x in a.tiers:
@@ -368,6 +392,7 @@ def cmd_resume(a, d):
         done, back = resume_all(d)
         print(f"Resumed tiers {', '.join(done) or '(none were paused by `pause all`)'}" + (f"; back where they stood: {', '.join(back)}" if back else ""))
         save(d, by, f"resume all: {done}, back {back}", a.post)
+        if not hold_hive(False, post=a.post): sys.exit("hive tier: the tiers run again, but the hive hold (hive pause) couldn't be lifted: try `hive resume`")
         return
     for x in a.tiers:
         t = tier(d, x)

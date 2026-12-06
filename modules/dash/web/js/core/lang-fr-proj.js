@@ -47,7 +47,20 @@ const E = [
 const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
+  "New track": "Nouvelle piste",
+  "Add track": "Ajouter la piste",
+  "Agents on it": "Agents dessus",
+  "Working now": "Au travail en ce moment",
+  "Not running now": "Pas en marche en ce moment",
+  "No chats yet. Start one with +.": "Pas encore de conversation. Lancez-en une avec +.",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "Une piste est une partie du travail de ce projet. Elle s'affiche ici comme une voie ; lancez sa première conversation avec son +.",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `Nouvelle piste dans ${n}`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `Ajouter une piste à ${n} : une voie pour une partie du travail, sans conversation tant qu'aucune n'y commence`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `une piste appelée ${n} existe déjà dans ce projet ; choisissez un autre nom`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `${a === "1" ? "1 agent dessus" : a + " agents dessus"}, ${b} au travail en ce moment`],
+    [/^(\d+) agents? on it$/, (_, a) => `${a === "1" ? "1 agent dessus" : a + " agents dessus"}`],
     [/^Exporting (.+?)(…?)$/, (_, n, d) => `Export de ${n}` + d],
     [/^Bringing in (.+?)(…?)$/, (_, n, d) => `Import de ${n}` + d],
     [/^(.+) is downloading\. Bring it in on the other Hive with "Bring in a project", here in its Settings\.$/, (_, f) => `${f} est en cours de téléchargement. Importez-le sur l'autre Hive avec « Importer un projet », dans ses Réglages.`],

@@ -47,7 +47,20 @@ const E = [
 const er = e => { if (W[e]) return W[e]; for (const [re, f] of E) if (re.test(e)) return e.replace(re, f); return e; };   // the job's own error words, when they are these
 export default {
   ...W,
+  "New track": "Jalur baru",
+  "Add track": "Tambah jalur",
+  "Agents on it": "Agen di jalur ini",
+  "Working now": "Sedang bekerja",
+  "Not running now": "Sedang tidak berjalan",
+  "No chats yet. Start one with +.": "Belum ada obrolan. Mulai satu dengan +.",
+  "A track is one piece of the work in this project. It shows as a lane here; start its first chat with its +.": "Jalur adalah satu bagian pekerjaan dalam proyek ini. Jalur tampil di sini sebagai lajur; mulai obrolan pertamanya dengan tombol + miliknya.",
   __patterns: [
+    // D25: a track as a lane in the project (tracks.js newTrackDialog, the Agents on it line)
+    [/^New track in (.+)$/, (_, n) => `Jalur baru di ${n}`],
+    [/^Add a track to (.+): a lane for one piece of work, with no chat until one starts in it$/, (_, n) => `Tambah jalur ke ${n}: lajur untuk satu bagian pekerjaan, tanpa obrolan sampai ada yang dimulai di sana`],
+    [/^a track called (.+) is already in this project; pick another name$/, (_, n) => `jalur bernama ${n} sudah ada di proyek ini; pilih nama lain`],
+    [/^(\d+) agents? on it, (\d+) working now$/, (_, a, b) => `${a} agen di jalur ini, ${b} sedang bekerja`],
+    [/^(\d+) agents? on it$/, (_, a) => `${a} agen di jalur ini`],
     [/^Exporting (.+?)(…?)$/, (_, n, d) => `Mengekspor ${n}` + d],
     [/^Bringing in (.+?)(…?)$/, (_, n, d) => `Membawa masuk ${n}` + d],
     [/^(.+) is downloading\. Bring it in on the other Hive with "Bring in a project", here in its Settings\.$/, (_, f) => `${f} sedang diunduh. Bawa masuk di Hive lain dengan "Bawa masuk proyek", di Pengaturannya.`],

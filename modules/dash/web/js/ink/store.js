@@ -11,10 +11,17 @@ import { parseInk, fences, W, LINE } from "./grammar.js";
 export { W, LINE };
 // pendOnly: only the person's unsent ink changed, so what the board's posts fold to stays as it is
 const say = (th, pendOnly = false) => dispatchEvent(new CustomEvent("ink:change", { detail: { th, pendOnly } }));
+// Many ink files arrive at once when a chat opens (one per sheet and send): each said on its own redrew every sheet in the chat
+// once per file (a 99-message chat with ink: about 4 s of an iPad-speed CPU, 3 Dec). Arrivals within 60 ms are said once.
+const LATER = new Set(); let laterT = 0;
+const sayLater = th => { LATER.add(th); if (!laterT) laterT = setTimeout(() => { laterT = 0; const ths = [...LATER]; LATER.clear(); for (const t of ths) say(t); }, 60); };
 
 // ---- the hand: while it writes, redraws nobody asked for wait (app.js schedule) ----
 let handAt = -1e9, handSince = 0;
-const HAND_GAP = 900, HAND_MAX = 8000;
+// HAND_MAX was 8 s: after 8 s of steady writing a whole-dashboard redraw was let through mid-stroke, and on a big chat at an iPad's pace
+// that froze the Pencil for up to 5 s (replay of the person's own ZX1 strokes on a chat message, 3 Dec). A minute: the chat catches up
+// at the first pause of 2 s.
+const HAND_GAP = 2000, HAND_MAX = 60000;   // 2 s: the person's own gaps between strokes are under 1.7 s nine times in ten (ZX1, 1 Dec)
 export function handMoved() { const t = performance.now(); if (t - handAt > HAND_GAP) handSince = t; handAt = t; }
 export const writePage = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-ink-focus");
 /** How long a redraw should still wait for the pen, in ms (0: go). The Write page covers the app, so everything under it waits;
@@ -26,8 +33,23 @@ export function inkWait() {
 }
 
 // ---- the tool in hand (one for the whole page) ----
-export const TOOL = { t: "pen", c: "ink", pen: false, pencil: false };
-export function setTool(k, v) { TOOL[k] = v; dispatchEvent(new CustomEvent("ink:tool")); }
+// t "text": the Pencil writes text into the Reply box (ink/type.js), the first tool for a Pencil (the person, thread 120515563c83).
+// pencil: a Pencil has written on this device. Kept, on a touch screen, so the writing pad is there and a palm is told from a finger
+// from the first stroke after a reload: before, the palm drew and moved the page until the Pencil touched again (the person, 120116155d82).
+const PENCIL = "dash.ink.pencil";
+const touchScreen = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+// kept 12 hours from the Pencil's last use: lent to someone with no Pencil (or a touch laptop's pen used once), the finger draws again
+const pencilKept = () => { try { const v = +localStorage.getItem(PENCIL); return touchScreen() && v > Date.now() - 12 * 3600e3; } catch (e) { return false; } };
+export const TOOL = { t: "text", c: "ink", pen: false, pencil: pencilKept() };
+if (typeof window !== "undefined") window.__inkTool = TOOL;   // for the whiteboard's live log (stall.js), which can't import this file in a cycle
+let penSaved = 0;
+/** The Pencil wrote now (sheet.js, at most once a minute): its 12 hours start again. */
+export function penciled(v = true) { const t = Date.now(); if (v && t - penSaved < 60e3) return; penSaved = t; try { v ? localStorage.setItem(PENCIL, String(t)) : localStorage.removeItem(PENCIL); } catch (e) {} }
+export function setTool(k, v) {
+  TOOL[k] = v;
+  if (k === "pencil") penciled(v);
+  dispatchEvent(new CustomEvent("ink:tool"));
+}
 export const PENS = { ink: "var(--pen-ink)", blue: "var(--pen-blue)", red: "var(--pen-red)", green: "var(--pen-green)" };   // green is no longer offered; old strokes keep it
 
 // ---- the drawings on messages, hidden or shown (this device; person, thread 111014537970) ----
@@ -107,6 +129,23 @@ export function dropStroke(th, sid, id) {   // a loop handed to a side chat, or 
   for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && l[i].sid === sid && parts(l[i]).some(o => (o.add || o.drop || {}).id === id)) l.splice(i, 1);
   touch(th, sid); save(th);
 }
+/** The lasso moved the person's strokes by (dx, dy): an unsent one moves in place; a sent one is erased and drawn again where it
+ *  went (a new id), as the next message says. One undo step. Returns the ids the strokes have now. */
+export function moveStrokes(th, sid, ids, dx, dy) {
+  const p = pSheet(th, sid), ops = [], out = [], r = v => Math.round(v * 10) / 10;
+  const sent = new Map(ownStrokes(th, sid).filter(x => !x.pending).map(x => [x.id, x]));
+  for (const id of ids) {
+    const i = p.strokes.findIndex(x => x.id === id), old = i >= 0 ? p.strokes[i] : sent.get(id); if (!old) continue;
+    const { pending, at, ...base } = old, moved = { ...base, id: newId(), p: old.p.map(q => [r(q[0] + dx), r(q[1] + dy), q[2]]) };
+    if (i >= 0) { p.strokes.splice(i, 1); ops.push({ th, sid, drop: old, at: i }); }
+    else if (!p.erase.includes(id)) { p.erase.push(id); ops.push({ th, sid, erase: id }); }
+    p.strokes.push(moved); ops.push({ th, sid, add: moved }); out.push(moved.id);
+  }
+  if (!ops.length) return [];
+  UNDO.push({ th, sid, group: ops }); REDO.length = 0; touch(th, sid); save(th);
+  return out;
+}
+const newId = () => Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6);
 /** Pending strokes moved where the ground under them went (over.js: a picture above them loaded): {id: [dx, dy]}, in units.
  *  The stroke objects are the ones undo and redo hold, so they move too. */
 export function shiftStrokes(th, sid, moves) {
@@ -174,7 +213,7 @@ function inkJson(th, p, f) {
   const k = p.id + "/" + f.name, v = JSON_CACHE.get(k);
   if (v !== undefined) return v === "wait" || v === "err" ? null : v;
   JSON_CACHE.set(k, "wait");
-  fetch(fileUrl(p, f)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => { JSON_CACHE.set(k, j && j.v === 1 ? j : "err"); FOLD.delete(th); say(th); }, () => {
+  fetch(fileUrl(p, f)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => { JSON_CACHE.set(k, j && j.v === 1 ? j : "err"); FOLD.delete(th); sayLater(th); }, () => {
     const n = (TRIES.get(k) || 0) + 1; TRIES.set(k, n); JSON_CACHE.set(k, "err");
     if (n < 5) setTimeout(() => { JSON_CACHE.delete(k); FOLD.delete(th); say(th); }, 5000 * n);
   });
@@ -188,7 +227,7 @@ export function fold(th) {
   const d = S.threads.get(th), posts = d ? d.posts : [];
   const c = FOLD.get(th); if (c && c.n === posts.length && c.last === (posts.at(-1) || {}).id) return c;
   const sheets = new Map(), agents = new Map(), byPost = new Map();
-  const get = sid => { let s = sheets.get(sid); if (!s) { s = { sid, offers: [], home: null, title: null, paper: "ruled", h: 6 * LINE, layers: [] }; sheets.set(sid, s); } return s; };
+  const get = sid => { let s = sheets.get(sid); if (!s) { s = { sid, offers: [], home: null, title: null, paper: "dot", h: 6 * LINE, layers: [] }; sheets.set(sid, s); } return s; };
   for (const p of posts) {
     if (isPerson(p.from)) {
       for (const f of p.files || []) {
@@ -232,6 +271,14 @@ export function offerId(post, info, code) {
   return (post ? post.id : "x") + "." + 0;
 }
 
+// ---- marks the whiteboard drew from a reply still being written (live.js): its post's layer doesn't write them on again ----
+const STREAMED = new Map();   // who \0 th \0 sid -> {n, t}
+export function streamedSet(who, th, sid, n) { STREAMED.set(who + "\0" + th + "\0" + sid, { n, t: Date.now() }); }
+export function streamedTake(who, th, sid) {
+  const k = who + "\0" + th + "\0" + sid, v = STREAMED.get(k); if (!v) return 0;
+  STREAMED.delete(k); return Date.now() - v.t < 120e3 ? v.n : 0;
+}
+
 // ---- who is shown: per sheet, by author (this page only) ----
 const HIDE = new Map();
 export const hidden = (th, sid) => HIDE.get(th + "\0" + sid) || new Set();
@@ -251,6 +298,15 @@ export function markPlayed(post) {
   try { localStorage.setItem(PLAYED, JSON.stringify([...s].slice(-300))); } catch (e) {}
 }
 
+/** Every id the person has erased on a sheet, sent, held or pending: their own strokes' ids, and agents' marks as a:<post>:<n>
+ *  (the person, 120116155d82: "make it possible for me to delete or erase agent text"). */
+export function erasedIds(th, sid) {
+  const out = new Set(), s = fold(th).sheets.get(sid), p = own(pend(th).sheets, sid), hd = own(HOLD.get(th), sid);
+  if (s) for (const l of s.layers) if (l.own) for (const e of l.erase) out.add(e);
+  for (const e of (p && p.erase) || []) out.add(e);
+  for (const e of (hd && hd.erase) || []) out.add(e);
+  return out;
+}
 /** All the person's strokes on a sheet, sent and pending, with erased ones taken out: [{...stroke, pending}] */
 export function ownStrokes(th, sid) {
   const s = fold(th).sheets.get(sid), p = own(pend(th).sheets, sid), sentGone = new Set(), sent = [];

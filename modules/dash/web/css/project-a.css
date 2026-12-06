@@ -7,8 +7,8 @@ html[data-look=a] .cm-fpane:has(>.page.pj){padding-top:88px}
 html[data-look=a] .cm-fpane:has(>.page.pj)>.cm-back{display:none}
 html[data-look=a] .pj-top .pj-menu-b{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);right:16px;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
 /* the top bar comes back on a desktop when a band shows (the Hive paused, the link lost: look-a.css): its own ⋯ would lie over this one, so this one stays with the page, under the bar (aabe2, 2026-11-30) */
-@media (min-width:701px){html[data-look=a] body:has(.top :is(.lost,.band)) .pj-top{position:relative}
-  html[data-look=a] body:has(.top :is(.lost,.band)) .pj-top .pj-menu-b{position:absolute;top:12px}}
+@media (min-width:701px){html[data-look=a][data-has-band] body .pj-top{position:relative}
+  html[data-look=a][data-has-band] body .pj-top .pj-menu-b{position:absolute;top:12px}}
 html[data-look=a] .pj-menu-b:hover,html[data-look=a] .pj-menu-b[data-open]{background:var(--tint)}
 html[data-look=a] .pj-bar-name{display:none}
 html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:80px;align-items:start}
@@ -237,3 +237,15 @@ html[data-look=a] .pj ul.pj-story{margin:0;padding:0;list-style:none;display:gri
 html[data-look=a] .pj-story li{overflow-wrap:anywhere;line-height:1.5}
 html[data-look=a] .pj-story-d{font-weight:600}
 html[data-look=a] .pj-story-th{color:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}
+/* D25: agents on a track, and a track with no chat yet */
+html[data-look=a] .trk-agents{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:0 0 0 calc(12px + var(--s3));font-size:13px;color:var(--ink-2)}
+html[data-look=a] .trk-ag{color:var(--ink-2);text-decoration:none}
+html[data-look=a] .trk-ag[data-working]{color:var(--good-ink)}
+html[data-look=a] .trk-ag[data-working]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:var(--good);vertical-align:middle}
+html[data-look=a] .trk-ag:hover{color:var(--ink);text-decoration:underline}
+html[data-look=a] .trk-empty{color:var(--ink-3);font-size:13px}
+html[data-look=a] .trk-hd span.trk-t:hover{text-decoration:none}
+@media (max-width:700px){
+  html[data-look=a] .trk-agents{margin-left:0}
+  html[data-look=a] .trk-ag{display:inline-flex;align-items:center;min-height:44px}
+}

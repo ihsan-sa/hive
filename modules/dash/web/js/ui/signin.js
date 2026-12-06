@@ -1,7 +1,7 @@
 // Signing in to Claude with no terminal. One sign-in at a time; its state lives here so the page can re-render freely.
 // The code the person pastes is held only until it is sent: it is never logged, stored or shown back.
 import { h } from "../core/dom.js";
-import { jget, post, loadApp } from "../core/store.js";
+import { S, jget, post, loadApp } from "../core/store.js";
 import { simpleOn } from "../core/simple.js";
 import { button, input, field, copyPress } from "./kit.js";
 import { act, begin, finish, isBusy, note } from "./activity.js";
@@ -71,7 +71,9 @@ export function clearSignin() {
 export function signinBox(key, update) {
   if (SI.key !== key) return null;
   const v = SI.v, say = (text, tone) => h("p", { class: "fmsg", "data-tone": tone || null, role: "status" }, text);
-  const fallback = v && v.command && !simpleOn() ? h("p", { class: "field-h" }, "Doesn't work here? In a terminal, as this account: ", h("code", null, v.command)) : null;
+  const way = hostWay(), fallback = !(v && v.command) ? null
+    : way ? h("div", { class: "field-h", "data-key": "host-route" }, h("p", null, way[0] + " ", h("code", null, "hive shell")), h("p", null, "Then, in that window: ", h("code", null, v.command)))
+    : !simpleOn() ? h("p", { class: "field-h" }, "Doesn't work here? In a terminal, as this account: ", h("code", null, v.command)) : null;
   let body;
   if (!v || v.state === "idle" || !v.state) body = say("Starting Claude's sign-in…");
   else if (v.name && SI.name && v.name !== SI.name) body = say("Another sign-in is under way. Finish or cancel it first.", "warn");
@@ -95,9 +97,19 @@ export function signinBox(key, update) {
   return h("div", { class: "signin", "data-key": "signin-" + key }, body, over ? h("div", { class: "frow" }, button("Close", () => { clearSignin(); update(); }, { size: "s", kind: "quiet" })) : null);
 }
 
+/** A Hive in a VM on a Mac or a Windows PC (~/.hive-host, setup's host) has no terminal of its own on screen: the installer's
+ * `hive shell` opens one in here from that computer. [fallback line, terminal-route line] then, else null. */
+const HOST_WAY = {
+  mac: ["Doesn't work here? On your Mac, open the Terminal app and type:", "Or on your Mac, open the Terminal app and type:"],
+  windows: ["Doesn't work here? On your PC, open PowerShell and type:", "Or on your PC, open PowerShell and type:"],
+};
+function hostWay() { return HOST_WAY[(S.app.setup || {}).host] || null; }
+
 /** The same sign-in by hand: Claude Code's own `claude auth login`, in the Hive's account (its own login folder when it has one). */
 export function terminalRoute(logins) {
   if (simpleOn()) return null;   // simple view has no terminal
   const path = ((logins || [])[0] || {}).path, home = /^\/home\/[^/]+\/\.claude$/.test(path || "") || !path;
-  return h("p", { class: "field-h", "data-key": "terminal-route" }, "Or in a terminal, as this account: ", h("code", null, (home ? "" : "CLAUDE_CONFIG_DIR=" + path + " ") + "claude auth login"));
+  const cmd = h("code", null, (home ? "" : "CLAUDE_CONFIG_DIR=" + path + " ") + "claude auth login"), way = hostWay();
+  if (way) return h("div", { class: "field-h", "data-key": "terminal-route" }, h("p", null, way[1] + " ", h("code", null, "hive shell")), h("p", null, "Then, in that window: ", cmd));
+  return h("p", { class: "field-h", "data-key": "terminal-route" }, "Or in a terminal, as this account: ", cmd);
 }
