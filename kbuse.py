@@ -8,7 +8,7 @@ tool call must hold, and a `touch` record is its "read within 8 tool calls", so 
 
 Only Claude Read and Bash calls are seen. Codex runs and other routes aren't, so nothing here can say a note went unread,
 only that no read was observed. Stdlib only and cheap: the hook runs after every tool call, and never touches the index."""
-import calendar, json, os, re, shlex, time
+import bisect, calendar, json, os, re, shlex, time
 H = os.path.expanduser(os.environ.get("KB_HOME", "~"))
 CACHE = os.path.join(os.path.expanduser("~/.cache/hive-kb") if "KB_HOME" not in os.environ else H + "/.cache/hive-kb")
 QLOG, LIVE, CANDIDATES = CACHE + "/queries.jsonl", CACHE + "/live", H + "/kb/history/miss-candidates.jsonl"
@@ -71,6 +71,12 @@ def agent(): return os.environ.get("HIVE_NAME", "")
 def log(rec):
     who = agent()
     rec.update(at=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()), who=who, agent=who)
+    if "q" in rec:
+        # Freeze the search's harness, not whatever the agent runs on at report time.
+        try:
+            with open(H + "/run/" + who + ".json") as f: run = json.load(f)
+            if run.get("at", "9")[:19] <= rec["at"]: rec["harness"] = run.get("harness") or "unknown"
+        except (OSError, ValueError): pass
     try:
         with open(QLOG, "a") as f: f.write(json.dumps(rec) + "\n")
     except OSError: pass
@@ -358,12 +364,12 @@ def runs_observable(t0, t1):
 BULK, BULK_S = 15, 600   # this many logged searches by one agent inside ten minutes is a replay or a probe of the search, not use (2026-11-11: of 144 agents, 141 never passed 10; the other three ran 19, 29 and 206)
 CLUSTER_S = 60   # finds by one agent each this close to the one before are one search, reworded: hive-meta K110 found 36% of finds in such clusters, read 38% per find but 69% per cluster
 BATCH, BATCH_S = 5, 10   # this many inside ten seconds is one command looping over a list of queries (a check that notes are findable), not a search an agent reads: 2026-11-18..21 two such checks were 17 of 22 unread long note finds (projects/hive-meta/continuity.md R22h)
-def bulk(rs):
+def bulk(rs, observable=None):
     """ids of the searches made in a burst no agent at work makes. A replay that forgot HIVE_KB_TEST=1 otherwise counts as hundreds of searches nobody read:
     one keeper run's 247 took find_read_pct from 42 to 14 for a day (2026-11-10)."""
     by, out = {}, set()
     for r in rs:
-        if "q" in r and r.get("id") and r.get("agent"): by.setdefault(r["agent"], []).append((calendar.timegm(time.strptime(r["at"][:19], "%Y-%m-%dT%H:%M:%S")), r["id"]))
+        if "q" in r and r.get("id") and r.get("agent"): by.setdefault((r["agent"], r["id"] in observable if observable is not None else None), []).append((calendar.timegm(time.strptime(r["at"][:19], "%Y-%m-%dT%H:%M:%S")), r["id"]))
     for xs in by.values():
         xs.sort(); j = 0
         for i in range(len(xs)):
@@ -375,12 +381,12 @@ def bulk(rs):
             if i - j + 1 >= BATCH: out.update(x[1] for x in xs[j:i + 1])
     return out
 
-def repeats(rs):
+def repeats(rs, observable=None):
     """{id of a repeat: id of the search it repeats}: the same agent, the same query word for word, within 10 minutes of the last one, among searches that could be logged
     (shown something, not filtered, not a tester's). A retry or a probe loop (2026-11-13: one agent re-ran the same four queries three times in 15 min); the first counts, and a read of any repeat credits it."""
     last, out = {}, {}
     for r in sorted((r for r in rs if "q" in r and r.get("id") and r.get("agent") and r.get("shown") and not r.get("filtered") and not r.get("tester")), key=lambda r: r["at"]):
-        t = calendar.timegm(time.strptime(r["at"][:19], "%Y-%m-%dT%H:%M:%S")); k = (r["agent"], r["q"])
+        t = calendar.timegm(time.strptime(r["at"][:19], "%Y-%m-%dT%H:%M:%S")); k = (r["agent"], r["q"], r["id"] in observable if observable is not None else None)
         if k in last and t - last[k][0] <= BULK_S: out[r["id"]] = last[k][1]
         else: last[k] = (t, r["id"]); continue
         last[k] = (t, last[k][1])
@@ -388,6 +394,32 @@ def repeats(rs):
 
 def qwords(q):
     return set(re.findall(r"[a-z0-9]{3,}", str(q or "").lower())) - {"the", "and", "for", "how", "with", "that"}
+
+def observable_finds(rs):
+    """Find ids with observable follow-up. Old records use the latest preceding run,
+    never current agent state; explicit unknown metadata stays unknown. K155."""
+    starts = {}
+    if any("q" in r and "harness" not in r for r in rs):
+        try:
+            with open(H + "/log.jsonl", errors="replace") as f:
+                for line in f:
+                    if '"start"' not in line: continue
+                    try: r = json.loads(line)
+                    except ValueError: continue
+                    if r.get("event") == "start" and r.get("name"):
+                        starts.setdefault(r["name"], []).append((r.get("at", "")[:19], r.get("harness") or "unknown"))
+        except OSError: pass
+        for rows in starts.values(): rows.sort()
+    out = set()
+    for r in rs:
+        if "q" not in r or not r.get("id"): continue
+        harness = r.get("harness", "unknown")
+        if "harness" not in r:
+            rows = starts.get(r.get("agent"), [])
+            i = bisect.bisect_right(rows, (r.get("at", "")[:19], chr(0x10ffff))) - 1
+            if i >= 0: harness = rows[i][1]
+        if harness in ("claude", "claude-code"): out.add(r["id"])
+    return out
 
 def numbers(t0, t1, rs=None):
     """The window's use of the knowledge base; t0, t1 as YYYY-MM-DDTHH:MM:SS, UTC. Records from before the logging have no id and stay out of every share."""
@@ -401,10 +433,13 @@ def numbers(t0, t1, rs=None):
             path = r.get("read") or re.sub(r":\d+$", "", r.get("open", ""))
             for i in [r["from"], *r.get("also", [])]: followed.setdefault(i, set()).add(path)
     finds = [r for r in win if "q" in r]
-    rep = repeats(rs); burst = bulk(rs) | set(rep)
+    observable = observable_finds(rs)
+    rep = repeats(rs, observable); burst = bulk(rs, observable) | set(rep)
     for i, first in rep.items():
         if i in followed: followed.setdefault(first, set()).update(followed[i])
     logged = [r for r in finds if r.get("id") and r.get("agent") and r.get("shown") and not r.get("filtered") and not r.get("tester") and r["id"] not in burst]   # no agent: a script outside any run, whose reads no hook can credit (hive-meta K110: 22 of 451 in 7 d, one loop at 3 s a query on 11-26, all unread)
+    counted = len(logged)
+    logged = [r for r in logged if r["id"] in observable]
     recalls = [r for r in win if r.get("recall") and r.get("id") and r.get("agent") and not r.get("neighbours")]
     pointers = [(r["id"], p) for r in recalls for p, _ in r.get("shown", [])]
     opened = sum(1 for i, p in pointers if any(x == p or x == needle(p) or x.endswith("/" + needle(p)) for x in followed.get(i, ())))
@@ -439,7 +474,7 @@ def numbers(t0, t1, rs=None):
     unread_qhooked = sum(1 for r in logged if r["id"] not in followed and r.get("at", "") >= qhook0)
     nb = [r for r in logged if any(not p.startswith("board:") for p, _ in r["shown"])]   # finds that showed a note or file; board snippets answer in place (find-follow-by-source.md)
     nbr = sum(1 for r in nb if r["id"] in followed)
-    return {"finds": len(finds), "finds_logged": len(logged), "finds_bulk": sum(1 for r in finds if r.get("id") in burst), "finds_read": fr, "find_read_pct": pct(fr, len(logged)), "finds_dead": dead, "find_dead_pct": pct(dead, len(logged)),
+    return {"finds": len(finds), "finds_counted": counted, "finds_unobservable": counted - len(logged), "find_observable_pct": pct(len(logged), counted), "finds_logged": len(logged), "finds_bulk": sum(1 for r in finds if r.get("id") in burst), "finds_read": fr, "find_read_pct": pct(fr, len(logged)), "finds_dead": dead, "find_dead_pct": pct(dead, len(logged)),
             "searches": searches, "searches_read": sread, "find_search_read_pct": pct(sread, searches),
             "finds_unread": len(logged) - fr, "finds_other_way": oth, "finds_unread_hooked": unread_hooked, "find_other_way_pct": pct(oth, unread_hooked), "finds_other_topic": oth_topic, "finds_unread_qhooked": unread_qhooked, "find_other_topic_pct": pct(oth_topic, unread_qhooked),
             "finds_nb": len(nb), "finds_nb_read": nbr, "find_nb_read_pct": pct(nbr, len(nb)),
@@ -494,6 +529,7 @@ def report():
     for name, secs in (("24 h", 86400), ("7 d", 7 * 86400)):
         x = numbers(iso(now - secs), end, rs)
         out += [f"{name}: {x['finds']} finds; of {x['finds_logged']} logged with results, {x['finds_read']} ({p(x['find_read_pct'])}) with an observed read of a shown result in 10 min, {x['finds_read_8']} ({p(x['find_read_8_pct'])}) in 8 tool calls",
+                f"  follow-up coverage: {x['finds_logged']} of {x['finds_counted']} counted finds ({p(x['find_observable_pct'])}); {x['finds_unobservable']} excluded (unobservable or unknown harness)",
                 f"  {x['finds_other_way']} of {x['finds_unread_hooked']} unread finds since the hook ({p(x['find_other_way_pct'])}) followed within {OTHER_CALLS} calls by a grep, gh, hive search or a read outside the shown paths (hand-read 2026-11-19: 6 of 13, 46%)",
                 f"  {x['finds_other_topic']} of {x['finds_unread_qhooked']} unread finds since the topic hook ({p(x['find_other_topic_pct'])}) followed that way by a lookup naming a query word (hand-read 2026-11-23: 7 of 10 replaced the find)",
                 f"  counted per search (one agent's finds {CLUSTER_S} s or less apart are one, read if any was): {x['searches_read']} of {x['searches']} ({p(x['find_search_read_pct'])})",
