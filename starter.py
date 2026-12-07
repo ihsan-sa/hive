@@ -1928,10 +1928,21 @@ QUEUED_S = 45   # ...but a start already known to be queued says so at 45 s: "He
 NOT_REPLY = {"person", "hives", "box", "starter", "watchdog"}
 ACK = re.compile(r"(?:@\S+\s+)*((?:perf|perfect|excellent|great|nice|cool|good|awesome|amazing|thanks|thank you|thx|ty|ok|okay|got it|sounds good)[\s.!,]*)+", re.I)
 
-def slow_replies(posts, st, alive, t=None):
+QUEUED_WHY = {  # D46 (flag queued_reason): what actually holds a queued post, named in its 45 s line
+    "login": "every login is paused or at its stop line; it starts as soon as one has room.",
+    "memory": "the machine is short of memory for one more run; it starts as soon as there is room.",
+    "running": "{name} is still in its current step; this goes to it when that step ends.",
+    "compacting": "{name} is compacting its context; this goes to it right after.",
+    "turn": "other runs are starting ahead of it; it is next in line.",
+    "held": "starts are held right now (a pause or a hold on this work); it starts when the hold lifts.",
+    "waiting": "it is waiting for room to start; it starts as soon as there is room.",
+}
+
+def slow_replies(posts, st, alive, t=None, waits=None):
     """One notice per person post that named an agent and has had no reply in its thread after SLOW_S: who is on it (a live run,
     a queued start, or nobody), so the person doesn't have to ask "hello?" (17 such posts a day, 1-4 min after a mention, 2026-11-04).
-    Returns (thread, text) pairs and marks them in st["slow_noted"]; the watchdog's own alarm at 10 min ignores starter posts, so this never silences it."""
+    Returns (thread, text) pairs and marks them in st["slow_noted"]; the watchdog's own alarm at 10 min ignores starter posts, so this never silences it.
+    waits (flag queued_reason): the pending name -> why this pass didn't start it (QUEUED_WHY); a run's "joined" (all the posts it started on) and "woke" count as its posts."""
     t = t or time.time(); noted = set(st.get("slow_noted", [])); out = []
     for p in posts:
         if str(p.get("from", "")).lower() != "person" or p.get("id") in noted: continue
@@ -1941,7 +1952,7 @@ def slow_replies(posts, st, alive, t=None):
         names = [n for n in mentions(p) if n not in ("all", "here", "person", "hives")]
         if not names or ACK.fullmatch(str(p.get("text", "")).strip()): continue
         th = p.get("thread") or p.get("id")
-        run = next((r for r in alive.values() if r.get("post") == p["id"]), None) \
+        run = next((r for r in alive.values() if r.get("post") == p["id"] or waits is not None and p["id"] in (*(r.get("joined") or ()), *(r.get("woke") or ()))), None) \
             or next((r for r in alive.values() if str(r.get("name", "")).lower() in names), None)
         queued = not run and any(any(q.get("id") == p["id"] for q in ps) or n in names for n, ps in st.get("pending", {}).items())
         if age < (QUEUED_S if queued else SLOW_S): continue
@@ -1951,12 +1962,49 @@ def slow_replies(posts, st, alive, t=None):
             try: since = (t - dt.datetime.fromisoformat(run["at"]).timestamp()) / 60
             except (KeyError, ValueError): since = age / 60
             out.append((th, f"`{run['name']}` is on this ({run.get('model') or 'claude'}, running {since:.0f} min, no reply yet); a first reply usually follows within a few minutes."))
+        elif queued and waits is not None:
+            qn = next((n for n, ps in st.get("pending", {}).items() if any(q.get("id") == p["id"] for q in ps)), None) \
+                or next((n for n in st.get("pending", {}) if n in names), None)
+            why = QUEUED_WHY.get(waits.get(qn), QUEUED_WHY["waiting"]).format(name=f"`{qn}`")
+            out.append((th, f"This is queued: no agent has started on it yet. {why[0].upper()}{why[1:]}"))
         elif queued:
             out.append((th, "This is queued: no agent has started on it yet (every login is paused or at its stop line, or the start is waiting its turn). It starts as soon as there is room."))
         else:
             out.append((th, "No agent is running on this post yet; the watchdog looks again at 10 min."))
     st["slow_noted"] = sorted(noted)[-300:]
     return out
+
+def say_slow(st, alive, waits=None):
+    for th, text in slow_replies(recent_posts(), st, alive, waits=waits):   # straight into the thread: post() would move it to the starter thread
+        with BOARD.open("a") as f:
+            f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": text}) + "\n")
+        log(event="slow_reply_noted", thread=th)
+
+def person_order(pending):
+    """Pending names with a post from the person first, the rest in queue order (D46, flag person_first: on 12-05 the person's
+    post waited 3 min behind 14 hourly status runs released in the same second, each launch taking 7-17 s)."""
+    return sorted(pending, key=lambda n: not any(p.get("from") == "person" for p in pending.get(n) or []))
+
+def person_landed(offset):
+    """True if a post from the person (or a relay of theirs) has reached the board past offset: the launch loop stops so the
+    next pass reads it, instead of after every queued launch (D46: a post read 90 s late behind a 20-launch pass)."""
+    try:
+        if BOARD.stat().st_size <= offset: return False
+        with BOARD.open("rb") as f: f.seek(offset); chunk = f.read(1 << 20)
+    except OSError: return False
+    for line in chunk[:chunk.rfind(b"\n") + 1].decode(errors="replace").splitlines():   # whole lines only, as the main read takes them
+        if '"person"' not in line: continue
+        try: q = said_as(json.loads(line))
+        except (ValueError, AttributeError, TypeError): continue
+        if isinstance(q, dict) and q.get("from") == "person": return True
+    return False
+
+def slow_pass(c, marks, launched):
+    """Log a pass that took over slow_pass_s (default 30): its steps' seconds, so a silent minute like 12-05 19:09:30-19:10:22 shows where it went."""
+    took = time.time() - marks[0][1]
+    if took < (c.get("slow_pass_s") or 30): return
+    marks = marks + [("rest", time.time())]
+    log(event="slow_pass", s=round(took, 1), launched=launched, steps={b[0]: round(b[1] - a[1], 1) for a, b in zip(marks, marks[1:])})
 
 def said_as(p):
     """The starter's reading of a post: an `hive relay` copy of the person's post is written by its relayer since 11-29 (the person,
@@ -3054,7 +3102,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     path = HOME / "sessions" / f"{name}-{dt.datetime.now():%m%d-%H%M%S}.jsonl"
     last_start[0] = time.time(); recent_starts.append(last_start[0])
     def record():
-        rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], "login": login,
+        rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
                "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": env["CLAUDE_EFFORT"]} if env.get("CLAUDE_EFFORT") else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), "memory": held}
         tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
@@ -3249,11 +3297,27 @@ def hold_posts(c, st, n, t=None):
             f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": holds.HELD_LINE if by_hold else worktiers.HELD_LINE}) + "\n")
     return True
 
+def collapse_held(c, st):
+    """D46 (flag release_collapse): a timer's held posts in one thread keep only the newest name; the rest are dropped. A 22 h pause
+    held 19 hourly thread-status runs and released them in one second, ahead of the person's post. Timers are the post senders in
+    release_collapse_from (default status-timer); a name holding anything but fresh starts (@new, @haiku), or several senders, is left as it is."""
+    froms = set(c.get("release_collapse_from") or ["status-timer"])
+    groups = {}
+    for n, ps in st.get("held", {}).items():
+        if ps and len({p.get("from") for p in ps}) == 1 and ps[0].get("from") in froms and all(p.get("spawn") for p in ps):   # fresh starts only, never a wake of a running agent
+            groups.setdefault((ps[0].get("thread"), ps[0].get("from")), []).append(n)
+    for (th, src), ns in groups.items():
+        ns.sort(key=lambda n: max(str(p.get("id", "")) for p in st["held"][n]))   # ids start with the post's minute: the newest last
+        for n in ns[:-1]:
+            ps = st["held"].pop(n); st.get("chosen", {}).pop(n, None)
+            log(event="held_collapsed", name=n, thread=th, src=src, posts=[p.get("id") for p in ps], kept=ns[-1])
+
 def release_held(c, st, t=None):
     """Held posts whose tier runs again go back to pending, ahead of anything queued since for the same name. After a hold
     (hive pause) lifts, one name per thread goes back each tick (FILES-SHELL-CONTROL part 3: on resume, one per thread), so a
     thread with three agents waiting doesn't start all three in the same second."""
     went = set(); st["let_go"] = []
+    if c.get("release_collapse"): collapse_held(c, st)
     if st.get("held_hold"):   # a thread whose held posts left some other way (stopped, dropped) is no longer being released
         st["held_hold"] = [x for x in st["held_hold"] if any((q or [{}])[0].get("thread") == x for q in st.get("held", {}).values())]
     for n in list(st.get("held", {})):
@@ -4060,6 +4124,7 @@ def main():
     u, paused, pcache = {}, False, {}
     while True:
         c = cfg()
+        marks = [("read", time.time())]   # D46: where a pass's time goes (slow_pass, flag person_first)
         size = BOARD.stat().st_size if BOARD.exists() else 0
         if size < st["offset"]:  # board was rewritten (a git stash under ~ did it twice on 2026-11-04): don't replay it, but say so in the log
             log(event="board_shrunk", was=st["offset"], size=size); st["offset"] = size
@@ -4155,6 +4220,7 @@ def main():
                         q["supersede"] = True   # its reply in this chat is overtaken: waiting_posts stops the run at once and resumes it with this post (everyday E12d)
                     st["pending"].setdefault(n, []).append(q)
         alive = running(st, by_hand)
+        marks.append(("alive", time.time()))
         stop_wait_loops(st)
         try: stop_paused_steps(c, alive)
         except Exception as e: log(event="pause_end_error", why=f"{type(e).__name__}: {e}"[:300])
@@ -4164,10 +4230,7 @@ def main():
         apply_model_sets(st, c)
         apply_effort_sets(st)
         continuations(st, c, alive)
-        for th, text in slow_replies(recent_posts(), st, alive):   # straight into the thread: post() would move it to the starter thread
-            with BOARD.open("a") as f:
-                f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": text}) + "\n")
-            log(event="slow_reply_noted", thread=th)
+        if not c.get("queued_reason"): say_slow(st, alive)
         # the person's post is about to fall back: read again first (17:02 on 2026-11-02 went to a free model 4 s before the read that showed a reset login)
         if pick_login(c, unpaused(u), st.get("limits")) is None and time.time() - u.get("_checked", 0) > 30 \
                 and any(p.get("from") == "person" for ps in st["pending"].values() for p in ps):
@@ -4266,9 +4329,17 @@ def main():
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)
-        for n in ([] if hold else list(st["pending"])):
-            if n in alive or n in st.get("resume", {}) or compacting(n): continue
+        waits, launched, first, yielded = {}, 0, c.get("person_first"), False
+        marks.append(("ready", time.time()))
+        for n in ([] if hold else person_order(st["pending"]) if first else list(st["pending"])):
+            if first and launched and n in st["pending"] and person_landed(st.get("offset", 0)):
+                log(event="person_yield", name=n, launched=launched, left=len(st["pending"]))   # D46: read the person's new post now, start the rest next pass
+                yielded = True; break
+            if n in alive or n in st.get("resume", {}) or compacting(n):
+                waits[n] = "running" if n in alive else "login" if n in st.get("resume", {}) else "compacting"; continue   # a resume waits on its login's limit
+            waits[n] = "held"   # set before the gate: test_holds_gate wants `if hold_posts(...): continue` as it stands
             if hold_posts(c, st, n): continue
+            waits.pop(n)
             got = STATE / "delivered" / n  # posts the inbox hook already handed this agent mid-run
             if got.exists():
                 # Read it, don't remove it: the dash's read marks come from this file, and with it gone a post the agent had used
@@ -4292,6 +4363,8 @@ def main():
                 else: to = login_for(c, room, st.get("limits"), st["pending"][n], login)
                 if not to and not any(p.get("claude") for p in st["pending"][n]) and fallback(c, st, n, st["pending"][n], False, pcache):
                     to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread")) else "provider"
+            if not to: waits[n] = "login"
+            elif (st.get("paced") or {}).get(n): waits[n] = "memory"
             if to and len(alive) < (c.get("max_sessions") or float("inf")) and not paced(c, st, n, st["pending"][n]) and not burst_held(c, st, n, st["pending"][n]):
                 ps, rest = memory_batches(st["pending"].pop(n))
                 if rest:  # G1c: the rest go on the next pass (to this session or, when it holds the facts, to an heir: wake)
@@ -4303,9 +4376,14 @@ def main():
                     save("starter.json", st)  # a crash from here loses this step rather than launching it twice
                 if (who := wake(c, st, n, ps, to, room)):
                     alive[who] = {"name": who, "thread": ps[0].get("thread")}
+                    if c.get("queued_reason"): alive[who].update(joined=[p.get("id") for p in ps], at=now())   # slow_replies, now after this loop, sees it started
+                    launched += 1; waits.pop(n, None)
                     burst_started(c, st, ps)
                     if any(p.get("continue") for p in ps): guarded("launched", who, ps)
-        if not hold:
+            elif to and n in st["pending"]: waits[n] = "memory" if (st.get("paced") or {}).get(n) else waits.get(n, "waiting")
+        marks.append(("launch", time.time()))
+        if c.get("queued_reason"): say_slow(st, alive, {n: "held" for n in st["pending"]} if hold else waits)
+        if not hold and not yielded:   # after a person_yield the hive's own rounds wait a pass: the person's post goes first
             work = login or ("fallback" if fallback_model(c, st, agents_chain(c), pcache) else None)  # the hive's own rounds run on whichever has room
             rounds = not tier_held(c, fid="hive") and not held(c)  # the keeper, improver, dreamer and tidier are the hive's own work: its tier; a hive hold stops them
             if rounds: keeper(c, st, alive, work)
@@ -4321,7 +4399,8 @@ def main():
         save("starter.json", st)
         crash_mended()
         backup(c, st)
-        nap(c["poll_s"])
+        if c.get("person_first"): slow_pass(c, marks, launched)
+        if not yielded: nap(c["poll_s"])
 
 if __name__ == "__main__":
     try: main()

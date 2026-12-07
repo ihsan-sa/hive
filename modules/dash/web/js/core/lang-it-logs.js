@@ -20,6 +20,7 @@ const W = {
   "this Hive can't pack logs: the hivelog module isn't installed": "questo Hive non può impacchettare i log: il modulo hivelog non è installato",
   "its last check still found something that looks like a secret, so no zip is offered; ask an agent to look at hivelog's pack": "l'ultimo controllo ha ancora trovato qualcosa che sembra un segreto, quindi non viene offerto nessuno zip; chiedi a un agente di controllare l'impacchettamento di hivelog",
   "the pack didn't make its zip": "l'impacchettamento non ha creato il suo zip",
+  "can't reach the server": "impossibile raggiungere il server",
 };
 // R-1203-q: dash.py logs_guard refuses a span too big to pack, naming its size and the longest span that fits (or none).
 const SZ = /^that span holds about ([\d.]+) GB of transcripts here, more than this Hive can pack at once \(([\d.]+) GB at most\)(?:; pick a span of (\d+) hours? or less|(?:, and even the last hour holds ([\d.]+) GB)?; ask an agent to pack only the threads you need with hivelog)$/;

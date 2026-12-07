@@ -38,6 +38,19 @@ def link_dir():
     try: return Path(config()["logins"][0]).expanduser() / "skills"
     except (KeyError, IndexError, TypeError): return HOME / ".claude" / "skills"
 
+def link_dirs():
+    """Every login's skills folder, each real folder once: logins whose skills folder is its own (module installs make one per
+    login) don't see the first login's, so a learned skill is linked into each (HIVE_SKILLS_LINKS overrides, for tests)."""
+    if os.environ.get("HIVE_SKILLS_LINKS"): return [link_dir()]
+    c, out, seen = config(), [], set()
+    for login in c.get("logins", []) + [pc["config_dir"] for pc in (c.get("providers") or {}).values() if isinstance(pc, dict) and pc.get("config_dir")]:
+        login = Path(login).expanduser()
+        if not login.is_dir(): continue
+        d = login / "skills"; key = d.resolve()
+        if key in seen: continue
+        seen.add(key); out.append(d)
+    return out or [link_dir()]
+
 def front(text):
     """The frontmatter as a dict of its plain `key: value` lines, or None if there is none."""
     m = FRONT.match(text)
@@ -82,18 +95,20 @@ def file(name, text):
     head.update({k: v for k, v in fm.items() if k not in head})
     d = STORE / name; d.mkdir(parents=True, exist_ok=True)
     (d / "SKILL.md").write_text("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items()) + "---\n" + body)
-    links = link_dir(); links.mkdir(parents=True, exist_ok=True)
-    ln = links / (PREFIX + name)
-    if ln.is_symlink() or ln.exists():
-        if not ln.is_symlink(): return f"{ln} exists and is not a link: left alone"
-        ln.unlink()
-    ln.symlink_to(d)
+    for links in link_dirs():
+        links.mkdir(parents=True, exist_ok=True)
+        ln = links / (PREFIX + name)
+        if ln.is_symlink() or ln.exists():
+            if not ln.is_symlink(): return f"{ln} exists and is not a link: left alone"
+            ln.unlink()
+        ln.symlink_to(d)
     return None
 
 def rm(name):
-    d, ln = STORE / name, link_dir() / (PREFIX + name)
+    d = STORE / name
     if not (d / "SKILL.md").is_file(): return f"no learned skill {name}"
-    if ln.is_symlink(): ln.unlink()
+    for links in link_dirs():
+        if (ln := links / (PREFIX + name)).is_symlink(): ln.unlink()
     (d / "SKILL.md").unlink()
     try: d.rmdir()
     except OSError: pass
@@ -232,17 +247,17 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"): print(__doc__.strip()); return 0
     verb, rest = argv[0], argv[1:]
     if verb == "list":
-        ss, links = skills(), link_dir()
+        ss = skills()
         if not ss: print(f"no learned skills (store {STORE}; pointer {'on' if pointer_on() else 'off'})"); return 0
         for n, fm in ss.items():
-            ok = (links / (PREFIX + n)).is_symlink()
-            print(f"{PREFIX}{n}  trigger {fm.get('trigger', '?')!r}  {'linked' if ok else 'NOT linked'}  {fm.get('description', '')[:80]}")
+            dd = link_dirs(); ok = sum((x / (PREFIX + n)).is_symlink() for x in dd)
+            print(f"{PREFIX}{n}  trigger {fm.get('trigger', '?')!r}  {'linked' if ok == len(dd) else f'linked in {ok} of {len(dd)} logins'}  {fm.get('description', '')[:80]}")
         print(f"pointer {'on' if pointer_on() else 'off'}")
         return 0
     if verb == "file" and len(rest) == 1:
         why = file(rest[0], sys.stdin.read())
         if why: print(f"hive skill file: {why}", file=sys.stderr); return 1
-        print(f"filed {PREFIX}{rest[0]}: {STORE / rest[0] / 'SKILL.md'}, linked in {link_dir()}"); return 0
+        print(f"filed {PREFIX}{rest[0]}: {STORE / rest[0] / 'SKILL.md'}, linked in {len(link_dirs())} logins' skills folders"); return 0
     if verb == "rm" and len(rest) == 1:
         why = rm(rest[0])
         if why: print(f"hive skill rm: {why}", file=sys.stderr); return 1

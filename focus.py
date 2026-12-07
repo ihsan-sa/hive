@@ -1083,9 +1083,12 @@ def nudge(name, thread, since, posts=None, own=None, st=None):
              f"Then give it its In short, which the person reads first and often alone, in one or two sentences (is the focus on track against its aim, and the one thing that matters now): hive focus lead {f['id']} \"On track: …\" (it opens with {VERDICTS})")
     return (f"{'This thread' if own in (None, thread) else f'#{thread}, where you posted a result,'} is in the focus \"{f['name']}\" and its summary is {'older than your result' if s else 'not written yet'}. The person reads the focus card, "
             f"not the thread, so update it now, in plain words: what is being done and what changed, each line opening with its topic and a colon, with @agent and #thread where they help. "
-            f"Run hive focus show {f['id']} first and keep the others' lines; anything only the person can do goes under ## Needs you, never inside a Now line:\n"
+            # hive-meta L172f: in 47 of 88 keeper rounds (12-04..12-07) agents still copied the card to a file and hand-edited it, though every
+            # sampled edit was one topic's Now line and/or one new Lately line; the line commands come first so that is the path taken
+            f"Your own topic's line needs no show or set: hive focus line {f['id']} \"Topic (#{thread}): what changed\" replaces it or adds it to Now, "
+            f"and hive focus line --done {f['id']} \"Topic (#{thread}): what landed\" moves it to the top of Lately, or adds it there (on a result post: --card-line / --card-done {f['id']}:\"…\"; repeat for two lines).\n"
+            f"Only to rewrite several topics, run hive focus show {f['id']} first and keep the others' lines; anything only the person can do goes under ## Needs you, never inside a Now line:\n"
             f"hive focus set {f['id']} <<'X'\n## Now\n- Topic: …\n## Lately\n- …\nX\n{short}.\n"
-            f"If only your own topic's line changes, hive focus line {f['id']} \"Topic (#{thread}): what changed\" replaces it (on a result post: --card-line {f['id']}:\"…\").\n"
             f"If you read the card and your result changes nothing it says, don't rewrite it: hive focus set {f['id']} --still \"why\".\n" + reader(f, posts))
 
 FILE_ASKED = STATE / "file-asked.jsonl"     # {thread, name, at, file, title}: which agent was asked to file or title which conversation
