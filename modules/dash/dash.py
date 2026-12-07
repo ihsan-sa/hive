@@ -4232,6 +4232,12 @@ def write_private(path, value):
 # ---------- chat: posting as the person, and what's addressed to them ----------
 HIVE_BIN = HOME / "core" / "hive"
 PERSON = "person"
+# A test browser's session (web/test/cdp.mjs signIn sets the cookie h2_test_<port> beside the session one): the dash can't tell its session
+# cookie from the person's desktop app's, so the test says so itself. What such a session posts goes on the board as TEST_PERSON, with no
+# signature kept and via "web-test": the starter, asks, memory.from_person and rsi-lab's safety count read only "person" as the person, so a live
+# test's post never stands in for them (ui-redesign, reviewer ruling 12052311381c). The cookie can only take authority away, so anyone may set it.
+TEST_PERSON, REQ = "person-test", threading.local()
+def test_session(): return bool(getattr(REQ, "test", False))
 MAX_FILE = 100 * 2**20  # one request: Cloudflare in front of the dash refuses a single body over 100 MB
 MAX_CHUNK = 64 * 2**20  # one piece of a big file (under the cap, with room for headers)
 MAX_BIG = 4 * 2**30     # a whole file sent in pieces
@@ -4660,7 +4666,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
         thread, text, reply_to = f"btw-{parent[:90]}-{secrets.token_hex(2)}", btw[1].strip(), None
     # Approving a step goes to the broker, which takes only a whole line in this form from a plain person post. So it stays bare, with nothing added;
     # a limited sign-in's posts are marked and never count, whatever lines they hold.
-    pairing = not limited and not paths and bool(PAIR_WORD.fullmatch(text.strip()))
+    pairing = not limited and not paths and not test_session() and bool(PAIR_WORD.fullmatch(text.strip()))
     word = pairing or (not limited and not paths and bool(STEP_WORD.fullmatch(text.strip())))
     if word: text, reply_to, signer, simple = text.strip(), None, None, False
     ink = any(INK_FILE.fullmatch(p.name) for p in paths)
@@ -4693,9 +4699,11 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     if pairing:  # before the post, so a connector reading the board always finds it
         PAIR_ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
         with PAIR_ACCEPTED.open("a") as f: f.write(json.dumps({"at": time.time(), "text": text}) + "\n")
-    cmd = [str(HIVE_BIN), "post", "--as", PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else []) + (["--tag", f"track:{focus}/{track}"] if track else [])
+    test = test_session()
+    if test: sig = None   # a test browser's own key is nobody's: it must not stand in for the person's
+    cmd = [str(HIVE_BIN), "post", "--as", TEST_PERSON if test else PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else []) + (["--tag", f"track:{focus}/{track}"] if track else [])
     for p in paths + kept: cmd += ["--file", str(p)]
-    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_SIG": json.dumps(sig)} if sig else {})}, cwd=str(HOME), timeout=60)
+    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_SIG": json.dumps(sig)} if sig else {}), **({"HIVE_POST_VIA": "web-test"} if test else {})}, cwd=str(HOME), timeout=60)
     if r.returncode: raise ValueError(short(r.stderr, 300) or "the post failed")
     for p in paths: shutil.rmtree(p.parent, ignore_errors=True)
     pid = r.stdout.strip()
@@ -4730,8 +4738,9 @@ def page_edit_post(page, thread, limited=False):
     # The fence is longer than any backtick run in the code, and the chat's markdown (ui/markdown.js FENCE) honours that; but hive, the starter and the inbox
     # mask code with a lazy ```.*?``` (same as MENTION_CODE), so ``` inside the code can expose an @name to them: calls_someone sees what they would.
     if calls_someone(text): raise ValueError("the page names an agent with the at sign where the Hive would read it as a call (often after a ``` inside the code); change that @name and save again")
-    cmd = [str(HIVE_BIN), "post", "--as", PERSON, "--thread", str(thread), "--tag", "page:edit"]
-    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), "HIVE_POST_VIA": "limited" if limited else "web-notice"}, cwd=str(HOME), timeout=60)
+    test = test_session()
+    cmd = [str(HIVE_BIN), "post", "--as", TEST_PERSON if test else PERSON, "--thread", str(thread), "--tag", "page:edit"]
+    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), "HIVE_POST_VIA": "web-test" if test else "limited" if limited else "web-notice"}, cwd=str(HOME), timeout=60)
     if r.returncode: raise ValueError(short(r.stderr, 300) or "the post failed")
     return {"id": r.stdout.strip(), "thread": str(thread), "said": short(r.stderr.replace("hive post: ", "", 1), 300)}
 
@@ -9444,6 +9453,7 @@ def serve(port):
 
         def admit(self, path, page=False):
             """Sets route, can and signed for this request, or answers it and returns False. Checked on every request."""
+            REQ.test = any(c.strip().startswith(f"h2_test_{port}=") for c in (self.headers.get("Cookie") or "").split(";"))   # TEST_PERSON
             web = web_cfg()
             if web is None: return True  # the open dash: no web.json here, as on a site that hasn't set one up
             self.route, self.can, self.signed, self.signer, self.simple, self.email = "refused", (), False, None, False, ""; self.own_site = False; self.full_iat = self.signin_key = None

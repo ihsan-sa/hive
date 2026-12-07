@@ -3838,6 +3838,7 @@ class Hunt:
             self.deadline = cut
         for (k, r), (url, sig, when, word) in zip(todo, got):
             if not url: continue
+            if self.near.get(k) is not r: continue   # listed (or held anew) since todo was made: held_unread weighs the pages it opens, and in deans3-1r16 it listed Phillips, whose held row then gave Fuentes' place to him a second time and ended the run on `del self.near[k]` (6z12zzzzzzp)
             with self.save_lock: self.held_signal_found += 1
             org = r["organisation"]
             keep = [n for n in note_items(r.get("note")) if n and not n.startswith(("not listed: ", "the signal is the organisation's", "the organisation's signal"))]
@@ -4471,6 +4472,7 @@ class Hunt:
             if not why: why = self.roster_why(row)
             if not why and (res["status"] == "secondary" or self.old_page(res["page_date"])): why, row["departure_read"] = self.left_elsewhere(per["name"], org), dt.date.today().isoformat()
             beside = angle.startswith("(contact block)")  # the head of a lead's own unit, named on that lead's signal page, is listed beside the lead: past per_org, and nobody gives up a slot (De La Rosa beside Masten, fnwords158 review)
+            if not why and row["check_status"] != "verified" and row.get("signal_near_person") == "yes" and not row.get("official_recheck_tried") and self.s.get("official_recheck") is not False and len(self.leads) >= self.target and self.place_to_give("verified") and (beside or self.room_for(org, row["title"])): self.official_recheck(row, org)   # on a full list the recheck runs only when a verified head would have a place to take: deans3-1r14 read Phillips (ACCS) on govtech.com after the list held 6 partial rows, never rechecked him on accs.edu, and wrote 8 verified (6z12zzzzzzn)
             if why or (len(self.leads) >= self.target and self.org_count(org) < self.per_org and not self.place_to_give(self.status_at_write(row))) or not (beside or self.room_for(org, row["title"])):   # on a full list a verified head takes the least wanted unverified lead's place, as held_signals does (k3854)
                 if not why and not (beside or self.room_for(org, row["title"])):   # held at a full organisation with no reason of its own: say so, as the held-signal path does, so the note isn't empty and stored_readmits can bring them back once a slot frees (Snider behind Bochenek at UToledo, per_org 1: an empty note in out12, out23 and out26; Replay 13)
                     w = self.worst_lead(org); why = f"{self.FULL_NOTE} ({self.per_org} rows, the per_org cap)" + (f"; the slot is held by: {self.leads[w].get('title', '')}" if w else "")
