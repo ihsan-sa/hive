@@ -301,6 +301,22 @@ def served_say(p):
         return served.on_post(p)
     except Exception: return None
 
+def done_needs_say(p, text, closes=()):
+    """For a running agent: a post whose stop line is Done: in a thread whose Needs-you summary row still waits on the person gets a
+    warning, since the bar then says finished while the summary says waiting, and the lint flags it stale (hive-meta Person rung 120,
+    12012340c8fc). A post that closes the row's ask (--done) is fine. Only a warning: the post is on the board already."""
+    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
+    last = str(p.get("reason") or ([l for l in str(text).strip().splitlines() if l.strip()] or [""])[-1]).strip().strip("*_ ")
+    if not re.match(r"Done\s*:", last, re.I): return None
+    try: rows = json.loads((HOME / "needs-you.json").read_text()).get("waiting") or []
+    except (OSError, ValueError, AttributeError): return None
+    row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes)), None)
+    if not row: return None
+    what = " ".join(str(row.get("action") or "").split())[:120]
+    return (f"hive post: this post ends Done:, but the person's summary still waits on them in this thread ({what}). "
+            "If that is still theirs, end with `Needs the person:` and what is left, so the bar and the summary agree; "
+            "if it no longer is, close it (`hive asks done ID` or `hive foryou close POST --why ...`).")
+
 def first_reply_say(p):
     """For a running agent: its first reply to the person's ask that says work is ahead but not when gets a warning (promises.on_post;
     friction-chase, ad748 1125022053f9: the person chased after replies with no time). Only a warning: the post is on the board already."""
@@ -764,6 +780,12 @@ def cmd_post(a):
     if not a.as_ and (w := waits_say("on_repeat", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := first_reply_say(p)): print(w, file=sys.stderr, flush=True)
+    if not a.as_ and (w := done_needs_say(p, text, getattr(a, "done", None) or ())):
+        print(w, file=sys.stderr, flush=True)
+        try:  # counted, so whether the warning moves anyone can be read (hive-meta Person ladder, 12-13 read)
+            STATE.mkdir(parents=True, exist_ok=True)
+            with open(STATE / "done-needs-notes.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "thread": p["thread"]}) + "\n")
+        except Exception: pass
     if not a.as_ and (w := pasteback_say(p)): print(w, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_ and (w := order_hint(p)): print(w, file=sys.stderr, flush=True)
     for k in getattr(a, "done", None) or []:  # the result post closes the ask it delivers: no separate `hive asks done` turn
