@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "Riprende da solo appena c'è margine.",
   "A message that picks another model has it carry on now.": "Un messaggio che sceglie un altro modello lo fa riprendere subito.",
   "There's room again now, so it should carry on by itself soon.": "Ora c'è di nuovo margine, quindi dovrebbe riprendere da solo a breve.",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "Questo browser non può firmare i messaggi, quindi ciò che invii da qui parte senza firma.",
   // the reply box
   "Start": "Avvia",
   "Send": "Invia",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "Disattivate: attivale per sapere di domande e lavori finiti mentre questa pagina è in background.",
   "Phone alerts": "Avvisi sul telefono",
   "Turn on phone alerts": "Attiva gli avvisi sul telefono",
-  "Signing your messages": "Firma dei tuoi messaggi",
 
   // Flow
   "ran": "è girato",

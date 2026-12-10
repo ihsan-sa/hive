@@ -198,7 +198,14 @@ def on_repeat(text, thread, pid):
     on = away.open_on_person(posts=posts)
     open_ids = {str(r["post"]) for r in on["for_yous"]}
     found = repeats(text, thread, pid, posts, open_ids, open_asks=on.get("asks", []))
-    if not found or not once("repeat"): return None
+    if not found: return None
+    shown = once("repeat")
+    try:   # ad59f, 12-10: the 12-01..07 inflow read could not say whether the warning fired; one row per hit, shown or held by once()
+        with (away.HOME / "log.jsonl").open("a") as fh:
+            fh.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), "event": "repeat_warned", "name": os.environ.get("HIVE_NAME", ""),
+                                 "post": pid, "thread": thread, "matched": [[k, i, t] for k, i, t, _ in found[:MAX_ROWS]], "shown": shown}) + "\n")
+    except OSError: pass
+    if not shown: return None
     said = []
     for kind, i, t, heard in found[:MAX_ROWS]:
         if kind == "ask": said.append(f"Ask {i} in thread {t} already asks the person this and is still open (`hive asks list`).")

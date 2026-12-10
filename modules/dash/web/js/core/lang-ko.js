@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "여유가 생기면 저절로 이어서 진행합니다.",
   "A message that picks another model has it carry on now.": "다른 모델을 지정한 메시지를 보내면 지금 바로 이어서 진행합니다.",
   "There's room again now, so it should carry on by itself soon.": "다시 여유가 생겼으므로 곧 저절로 이어서 진행합니다.",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "이 브라우저는 메시지에 서명할 수 없어, 여기서 보내는 내용은 서명 없이 전송됩니다.",
   // the reply box
   "Start": "시작",
   "Send": "보내기",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "꺼짐: 켜면 이 페이지가 뒤에 있어도 질문과 끝난 작업을 알려 줍니다.",
   "Phone alerts": "휴대폰 알림",
   "Turn on phone alerts": "휴대폰 알림 켜기",
-  "Signing your messages": "메시지 서명",
 
   // Flow
   "ran": "실행됨",

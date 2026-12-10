@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "Seguirá solo en cuanto haya margen.",
   "A message that picks another model has it carry on now.": "Un mensaje que elija otro modelo hace que siga ya.",
   "There's room again now, so it should carry on by itself soon.": "Ya hay margen otra vez, así que debería seguir solo pronto.",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "Este navegador no puede firmar mensajes, así que lo que envíes desde él va sin firmar.",
   // the reply box
   "Start": "Empezar",
   "Send": "Enviar",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "Desactivadas: actívalas para enterarte de preguntas y trabajos terminados con esta página en segundo plano.",
   "Phone alerts": "Avisos al celular",
   "Turn on phone alerts": "Activar avisos al celular",
-  "Signing your messages": "Firma de tus mensajes",
   "Off: turn on for one line on your phone when your Hive asks something or finishes a job. Sent through ntfy.sh, a free public service.": "Desactivadas: actívalas para recibir una línea en el teléfono cuando tu Hive pregunte algo o termine un trabajo. Se envía por ntfy.sh, un servicio público gratuito.",
   __patterns: [
     [/^Reply to (\S+)…$/, "Responde a $1…"],

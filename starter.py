@@ -1664,6 +1664,49 @@ def auth_back(st, login):
     if a and a.get("told"):
         post(f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.", [])
 
+def desktop_argv(text, family=None, env=None, which=shutil.which, exists=os.path.exists):
+    """The command that shows `text` as a notice on the machine itself, or None. The board notice reaches someone only through the dashboard,
+    the app or a connector, so a Hive left running alone told nobody (2 outside Hives rejected 9+ days, 0 signed back in, 2026-12-10).
+    Windows (WSL): a toast through powershell.exe. Linux: notify-send on the user's session bus. A Mac Hive runs in a VM with no way to
+    the Mac's screen, so it gets None, as does a machine with no session (a server)."""
+    env = os.environ if env is None else env
+    if family is None:
+        try: family = (Path.home() / ".hive-host").read_text()[:16].strip()
+        except OSError: family = ""
+        if family not in ("windows", "mac"):
+            try: family = "windows" if "microsoft" in Path("/proc/sys/kernel/osrelease").read_text()[:200].lower() else "linux"
+            except OSError: family = "linux"
+    text = re.sub(r"[^A-Za-z0-9 .,:>()-]", "", text)[:200]  # goes into a PowerShell string: letters and plain marks only
+    if family == "windows":
+        ps = which("powershell.exe") or next((q for q in ("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",) if exists(q)), None)
+        if not ps: return None  # a systemd service often lacks the Windows PATH, hence the fixed path
+        app = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"
+        return [ps, "-NoProfile", "-NonInteractive", "-Command",
+                "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];"
+                "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText01);"
+                f"$x.GetElementsByTagName('text').Item(0).AppendChild($x.CreateTextNode('Hive: {text}'))|Out-Null;"
+                f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{app}').Show([Windows.UI.Notifications.ToastNotification]::new($x))"]
+    if family == "linux":
+        ns = which("notify-send")
+        bus = env.get("DBUS_SESSION_BUS_ADDRESS") or (f"/run/user/{os.getuid()}/bus" if exists(f"/run/user/{os.getuid()}/bus") else "")
+        # a desktop session puts DISPLAY or WAYLAND_DISPLAY into the user manager; a server has neither (another user's X socket isn't ours)
+        if not ns or not bus or not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")): return None
+        return [ns, "-a", "Hive", "-u", "critical", "Hive", text]
+    return None
+
+def desktop_notice(text, c=None):
+    """Show `text` on the machine's own screen, in the background, never failing the starter (config desktop_notice false turns it off)."""
+    if c is not None and c.get("desktop_notice") is False: return
+    try: argv = desktop_argv(text)
+    except Exception: return
+    if not argv: return
+    env = dict(os.environ)
+    if argv[0].endswith("notify-send") and not env.get("DBUS_SESSION_BUS_ADDRESS"): env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
+    def go():
+        try: r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20); log(event="desktop_notice", rc=r.returncode)
+        except Exception as e: log(event="desktop_notice", why=type(e).__name__)
+    threading.Thread(target=go, daemon=True).start()
+
 def auth_watch(c, st):
     """The person's view of a rejected login: one plain post a few seconds after the first rejection, so its count takes in every agent
     stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try."""
@@ -1678,9 +1721,11 @@ def auth_watch(c, st):
                 days = max(1, round((time.time() - a.get("since", time.time())) / 86400))
                 post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
                      f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts.", ["person"])
+                desktop_notice(f"still signed out of Claude for {days} day{'s' if days != 1 else ''}. Open the Hive, Settings > Accounts.", c)
             continue
         if time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
         a["told"] = True; a["told_at"] = time.time()
+        desktop_notice("sign in again to Claude. Open the Hive, Settings > Accounts.", c)
         logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
         if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
             post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts.", ["person"])
@@ -3628,7 +3673,10 @@ git_fsync, backup_seen = [], []
 # gc.pruneExpire: stray `git update-index` snapshots in ~ (caught from a Claude Code session; Claude Code makes them) write a copy of board.jsonl and log.jsonl into ~/.git that no commit holds,
 # about 300 a day (12 GB, 4,500 loose objects on 2026-11-26). Kept the default 2 weeks they near gc.auto's 6,700 by themselves, and then
 # every auto gc finds too many loose objects it may not prune. Every backup commit has the same files, so 2 days is plenty.
-PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago"]
+# gc.auto 1500, not git's 6,700: here a loose object is mostly a whole copy of board.jsonl (about 11 MB packed down each), so 6,700
+# of them is 26 GB, and git judges the count from one folder (objects/17), which sat under its share for 8 days (2026-12-10, 24 GB loose).
+PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago",
+              "-c", "gc.auto=1500"]
 
 def home_git(*args, input=None):
     """git in ~, made to flush each object it writes to disk. Git doesn't by default: after a power cut the newest objects came back

@@ -15,6 +15,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "How to update": "Come aggiornare",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "Questo link è stato disattivato. Puoi ancora leggere ciò che c'è qui, ma non arriveranno nuovi messaggi.",
+  "Can't reach the conversation right now. Trying again…": "Impossibile raggiungere la conversazione in questo momento. Nuovo tentativo…",
   "Skills and modules": "Skill e moduli",
   "This approval has hidden characters in it. Retype it, then Approve.": "Questa approvazione contiene caratteri nascosti. Riscrivila, poi premi Approva.",
   "Use plain letters in an approval: some of these can look like others. Retype it, then Approve.": "Usa lettere semplici in un'approvazione: alcune possono sembrarne altre. Riscrivila, poi premi Approva.",

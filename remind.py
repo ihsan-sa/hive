@@ -147,7 +147,7 @@ def heavy_hint(name, thread, d=None, what="reminder"):
     return (f"heavy: you have {len(jobs)} `heavy` job(s) running now (pid {pid}: `{' '.join(cmd.split())[:80]}`). A {what} set on a guess at its "
             f"end wakes you early or late; `heavy --notify {thread or 'THREAD'} ...` posts `finished rc N` naming you in the thread when the job ends, "
             f"and that post wakes you then. For this job, a background waiter does the same: `timeout 21600 sh -c 'while kill -0 {pid}; do sleep 30; done'` "
-            "with run_in_background. Next time start a long job with heavy --notify.")
+            "with run_in_background. A plain or --first job you start from now on posts that by itself once it runs past 5 min (L182c).")
 
 
 def woke_thread():

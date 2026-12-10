@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "Akan lanjut sendiri begitu ada ruang.",
   "A message that picks another model has it carry on now.": "Pesan yang memilih model lain membuatnya lanjut sekarang.",
   "There's room again now, so it should carry on by itself soon.": "Sekarang sudah ada ruang lagi, jadi seharusnya segera lanjut sendiri.",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "Peramban ini tidak dapat menandatangani pesan, jadi apa yang Anda kirim darinya tidak bertanda tangan.",
   // the reply box
   "Start": "Mulai",
   "Send": "Kirim",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "Mati: nyalakan untuk tahu soal pertanyaan dan pekerjaan selesai saat halaman ini di latar belakang.",
   "Phone alerts": "Peringatan ke ponsel",
   "Turn on phone alerts": "Aktifkan peringatan ke ponsel",
-  "Signing your messages": "Menandatangani pesan Anda",
 
   // Flow
   "ran": "berjalan",

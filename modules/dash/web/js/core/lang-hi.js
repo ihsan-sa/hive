@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "जगह बनते ही यह अपने आप जारी रहेगा।",
   "A message that picks another model has it carry on now.": "दूसरा मॉडल चुनने वाला संदेश इसे अभी जारी करवा देता है।",
   "There's room again now, so it should carry on by itself soon.": "अब फिर जगह है, इसलिए यह जल्द ही अपने आप जारी हो जाएगा।",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "यह ब्राउज़र संदेशों पर हस्ताक्षर नहीं कर सकता, इसलिए इससे भेजा गया संदेश बिना हस्ताक्षर के जाता है।",
   // the reply box
   "Start": "शुरू करें",
   "Send": "भेजें",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "बंद: चालू करें ताकि यह पेज पीछे होने पर भी सवालों और पूरे काम की खबर मिले।",
   "Phone alerts": "फ़ोन अलर्ट",
   "Turn on phone alerts": "फ़ोन अलर्ट चालू करें",
-  "Signing your messages": "आपके संदेशों पर हस्ताक्षर",
 
   // Flow
   "ran": "चला",
