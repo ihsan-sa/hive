@@ -513,9 +513,21 @@ def not_begun(check, t=None):
         if d > t[:len(d)]: return d
     return None
 
+def partner_number(items, ids, check, before):
+    """(id, why) for the first linked row whose check is this command (comments and spacing aside) or prints the same number now, else None.
+    The same test --split refuses on (review a97fa); a 0 reading matches too often to tell anything."""
+    norm = lambda c: " ".join(re.sub(r"\s#.*$", "", c or "").split())
+    rows = [(i, items[i]["check"]) for i in sorted(ids) if items.get(i, {}).get("check")]
+    for i, c in rows:  # review a0b24: the free match first, before running any partner's check (each up to CHECK_TIMEOUT_S)
+        if norm(c) == norm(check): return i, f"{i} reads the same command ({c!r})"
+    for i, c in rows:
+        if before != 0 and run_check(c)[0] == before: return i, f"{i}'s check prints the same number now ({before:g})"
+    return None
+
 def cmd_log(a):
     items = ledger()
     if a.split and not a.check: sys.exit("hive improve log: --split says the --check counts only this change's own cases; give the --check.")
+    if a.split and a.shared: sys.exit("hive improve log: --split says the check counts only this change's cases and --shared says it reads the shared number; give one.")
     if a.split and a.also: sys.exit("hive improve log: --also judges it together with those rows and --split judges it apart; give one.")
     if a.expect and not a.check:  # a gain no number reads (the person 11101138a853, 2026-11-10): written down before it lands, read by someone else at the revisit
         a.measure, a.no_check = a.measure or "judged: " + a.expect, a.no_check or "a gain read by eye, not by a number"
@@ -569,6 +581,14 @@ def cmd_log(a):
             if o.get("check") and norm(o["check"]) == norm(a.check): sys.exit(f"hive improve log: --split, but {i} reads the same command ({o['check']!r}). Not logged; give it a check of its own.")
             if o.get("check") and fields["before"] != 0 and run_check(o["check"])[0] == fields["before"]:
                 sys.exit(f"hive improve log: --split, but {i}'s check prints the same number now ({fields['before']:g}), so this check reads their shared total, not only this change's cases. Not logged.")
+    if a.check and not a.split and not a.shared:  # rsi-lab rung "Ask before logging, not after": 3 of 4 eligible week-2 rows (12-02..12-09) took a partner's number
+        hit = partner_number(items, set(ov) | {i for i in also if i in items} | set(same), a.check, fields["before"])
+        if hit:
+            i, how = hit
+            sys.exit(f"hive improve log: not logged yet. {how}, so this check reads their shared number and a held here will read inconclusive, judged together with {i}."
+                     " Count only this change's own cases (its rows, its runs, its path) and log again with --split 'HOW';"
+                     " or, if the number really is shared, log again with --shared.")
+    if a.shared: rec["shared_ok"] = True
     append(LEDGER, rec)
     print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} held|reverted|inconclusive --why ...")
     if a.check:
@@ -594,7 +614,7 @@ def cmd_log(a):
         elif not a.check:  # rsi-lab rung "Ask at log time": 3 of 9 unsplit linked landings 11-25..12-02 had no --check, and --split refuses a row without one
             print(f"ask: {rec['id']} is linked and has no --check, so its verdict will read inconclusive unless a hand reading finds a window apart (hive improve judge --apart): --split needs a --check that counts only this change's own cases (its rows, its runs, its path)." + rec_
                   + " This row can't take one now: a check attached later (hive improve attach) is late, never counts as held, and can't be --split. So before you log the next linked change, find a command that counts its cases and log --check 'CMD' --want up|down --split 'HOW'.")
-        else:
+        elif not a.shared:  # review a0b24: --shared said so on purpose; no nag
             print(f"ask: {rec['id']} is linked, so its verdict will read inconclusive unless its check counts only its own cases." + rec_
                   + " Next time, log a check that counts only this change's cases (its rows, its runs, its path) with --split 'HOW'; a scorer can't be chosen after landing.")
 
@@ -1351,6 +1371,7 @@ def main(argv=None):
     p.add_argument("--no-check", metavar="WHY", help="why no command can read this number")
     p.add_argument("--expect", metavar="TEXT", help="for a gain no number reads: what will be visibly better, who could see it, and what would count as not better, written before it lands; a non-builder judges it at the revisit. A wrong or unchecked number is worse than none")
     p.add_argument("--also", action="append", help="ids of open landings on the same number, judged together with this one at the revisit (silences the overlap warning)")
+    p.add_argument("--shared", action="store_true", help="the --check reads the number a linked landing reads (its command, or the same number now), on purpose: logged, judged together with it. Without --split or --shared such a landing is not logged")
     p.add_argument("--split", metavar="HOW", help="the --check counts only this change's own cases, though its measure names a number other landings share: say how (its rows, runs, path). Its verdict is then not made inconclusive by the overlap; a check identical to another open row's is refused")
     p.set_defaults(f=cmd_log)
     p = sp.add_parser("judge", help="judge a landed change on its revisit date: ID held|reverted|inconclusive --why 'the number vs baseline'; expired (its case never came up) or unjudgeable (no number exists) close it with no verdict, never by its owner; level (a non-owner's fresh reading inside a stated band of the logged baseline, the row has an expect): --now N --before N --band N [--pre N]")

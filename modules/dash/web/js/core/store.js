@@ -1,7 +1,6 @@
 // The store: one object of state, filled by polling. Board and log arrive as appended items only
 // (from an offset), so each poll does work in proportion to what is new.
 import { now } from "./format.js";
-import { signPost } from "./sign.js";
 import { keptCopy, forget as forgetKept, setOwner } from "./offline.js";
 
 export const OUTSIDE = new Set(["person", "hives"]);
@@ -70,7 +69,6 @@ export async function jget(u) {
 /** POST with the header the server requires; throws an Error with a plain reason. o.signal: an AbortSignal for a caller with a time limit (board.js bridgePost). */
 export async function post(path, body, o) {
   if (viewOnly()) { const e = Error(VIEW_ONLY); e.status = 403; e.viewOnly = true; throw e; }   // nothing leaves this page; the server refuses it anyway
-  if (path === "/api/post") body = await signPost(body);
   const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body), signal: (o && o.signal) || undefined });
   if (r.redirected) throw Error("sign in again and reload the page");
   const j = await r.json().catch(() => ({}));

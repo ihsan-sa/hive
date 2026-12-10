@@ -53,9 +53,51 @@ def current_pct(day=24 * 3600, grace=65 * 60):
     active = [t for t, l in last.items() if t not in SKIP and grace < now - l < day and (t in st or n[t] > 1)]
     return round(100 * sum(st.get(t, 0) >= last[t] - 60 for t in active) / len(active), 1) if active else 100.0
 
+def missed(posts, recs, log, now=None):
+    """Model-free check on the last sweep that ran (hive-meta R109d): the threads the newest status-timer brief listed whose bar nobody
+    set after that brief. On 12-03..12-04, 15 of 72 sweep runs skipped listed threads (39 threads), and 5 of 41 sweep runs were graded short.
+    Judged only once the brief's run has started and ended (`log` rows): a brief the starter collapsed or dropped never ran, and
+    stale() lists its threads again anyway. Returns (brief id, [threads]), or (None, []) when there is nothing to judge."""
+    last = None
+    for p in posts:
+        if p.get("thread") == "thread-status" and p.get("from") == "status-timer" and "\nThreads: " in str(p.get("text", "")): last = p
+    if not last: return None, []
+    start = next((r for r in log if r.get("event") == "start" and r.get("post") == last.get("id")), None)
+    if not start or not any(r.get("event") == "end" and r.get("name") == start.get("name") and r.get("session") == start.get("session") for r in log):
+        return None, []
+    at = ts(last.get("at", ""))
+    listed = str(last["text"]).rsplit("\nThreads: ", 1)[1].split()
+    done = {r.get("thread") for r in recs if isinstance(r, dict) and (r.get("at") or 0) > at}
+    return last.get("id"), [t for t in listed if t not in done]
+
+def carry(ts_, log=None):
+    """Log the last sweep's missed threads (~/.hive/thread-status-missed.jsonl) and put each in front of this sweep's list once: a thread
+    already carried from an earlier brief is only logged, so a thread the run keeps skipping costs one retry, not one an hour."""
+    log = log or f"{HOME}/.hive/thread-status-missed.jsonl"
+    try:
+        posts = [json.loads(l) for l in open(f"{HOME}/board.jsonl", errors="replace") if '"thread-status"' in l]
+        recs = [json.loads(l) for l in open(f"{HOME}/.hive/thread-status.jsonl", errors="replace") if l.strip()]
+        bid = next((p.get("id") for p in reversed(posts) if p.get("from") == "status-timer" and p.get("thread") == "thread-status"), None)
+        runs = [json.loads(l) for l in open(f"{HOME}/log.jsonl", errors="replace") if bid in l or '"end"' in l] if bid else []
+    except (OSError, ValueError): return ts_
+    bid, miss = missed(posts, recs, runs)
+    if not bid or not miss: return ts_
+    seen, carried = set(), set()
+    try:
+        for l in open(log):
+            try: r = json.loads(l)
+            except ValueError: continue
+            seen.add(r.get("brief")); carried |= set(r.get("carried") or [])
+    except OSError: pass
+    if bid in seen: return ts_
+    again = [t for t in miss if t not in carried and t not in ts_ and t not in SKIP]
+    with open(log, "a") as f: f.write(json.dumps({"at": time.time(), "brief": bid, "missed": miss, "carried": again}) + "\n")
+    print(f"thread_status: brief {bid} left {len(miss)} listed thread(s) unrefreshed: {' '.join(miss)}; re-sending {len(again)}", file=sys.stderr)
+    return (again + ts_)[:MAX]
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["current-pct"]: print(current_pct()); sys.exit(0)
-    ts_ = stale()
+    ts_ = carry(stale())
     if not ts_: sys.exit(0)
     brief = ("Refresh thread status bars. For each thread below: `hive read --thread T` (the whole thread, not just the newest posts; add `--since` only if it is very long) and the existing bar with `hive status T --read`, then set it with "
              "`hive status T <<'X'`: line 1 what the thread is about; line 2 the current state (done / in progress and who / blocked on what or whom, "

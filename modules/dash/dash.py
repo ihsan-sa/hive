@@ -4804,7 +4804,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     """A post as the person. As the Slack mirror does it: a plain message wakes the agent on the thread (thread_agent), a reply wakes the author
     of the post replied to, and no thread (or a thread with no agent yet) starts a new agent. Mentions in the text win.
     signer: who signed in, from a verified Access token, when more than one person can: it heads the text, so an agent and the board can see who wrote it.
-    sig: what the browser signed over the text as typed (core/signed.py checks it, in hive post). A /btw is rewritten, so it goes unsigned, as does a post of only attachments.
+    sig: ignored. Post keys are retired (projects/safety-gates/post-keys): the shell mark is the person's proof, so nothing signed goes to hive post.
     notice: the text is the server's own words for a click (the effort restart). It and a /btw go unsigned, so they carry via "web-notice": the board
     and the safety count (projects/rsi-lab/safety.py unsigned_person) can tell them from a typed post that lost its signature, and the broker never takes one as an approval.
     interrupt: the conversation's Interrupt button: hive post --interrupt, so a working agent gets it now (core/starter.py interrupt_step). A post of only
@@ -4824,7 +4824,6 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     for k, v in (("edit", edit_of), ("retry", retry_of)):
         if v is not None and (not thread or not re.fullmatch(r"[0-9a-f]{6,20}", str(v))): raise ValueError(f"the message to {k} isn't one in this conversation")
     if retry_of: text, notice, interrupt, reply_to, uploads = "", True, False, None, ()
-    sig = {**sig, "n": len(text.encode()) if sig.get("v") == 2 else len(text)} if isinstance(sig, dict) and text and not BTW.fullmatch(text) else None   # v2 (the desktop app) counts UTF-8 bytes
     if edit_of:   # the page puts the note in front itself and signs it with the words, so the edit's signature holds (core/signed.py lets nothing else in front)
         reply_to, note = None, EDIT_NOTE.format(v=edit_of)
         if not text.startswith(note): text = note + text
@@ -4885,10 +4884,9 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
         PAIR_ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
         with PAIR_ACCEPTED.open("a") as f: f.write(json.dumps({"at": time.time(), "text": text}) + "\n")
     test = test_session()
-    if test: sig = None   # a test browser's own key is nobody's: it must not stand in for the person's
     cmd = [str(HIVE_BIN), "post", "--as", TEST_PERSON if test else PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else []) + (["--tag", f"track:{focus}/{track}"] if track else [])
     for p in paths + kept: cmd += ["--file", str(p)]
-    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_SIG": json.dumps(sig)} if sig else {}), **({"HIVE_POST_VIA": "web-test"} if test else {})}, cwd=str(HOME), timeout=60)
+    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_VIA": "web-test"} if test else {})}, cwd=str(HOME), timeout=60)
     if r.returncode: raise ValueError(short(r.stderr, 300) or "the post failed")
     for p in paths: shutil.rmtree(p.parent, ignore_errors=True)
     pid = r.stdout.strip()
@@ -6895,7 +6893,8 @@ def update_view():
         except (OSError, subprocess.SubprocessError): pass
     c = cfg()
     return {"installed": INSTALLED.exists(), "tag": tag, "newest": st.get("newest"), "checked": st.get("checked"), "at": st.get("at"), "failed": st.get("failed") or [],
-            "error": st.get("error") or st.get("stuck"), "running": running, "auto_update": c.get("auto_update", True), "update_every_s": c.get("update_every_s") or 300, "update_pace": c.get("update_pace") or "every"}
+            "error": st.get("error") or st.get("stuck"), "running": running, "auto_update": c.get("auto_update", True), "update_every_s": c.get("update_every_s") or 300, "update_pace": c.get("update_pace") or "every",
+            "app": st.get("app") if isinstance(st.get("app"), str) and re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", st["app"]) else None}   # the desktop app's newest version (update.py app_version), for ui/oldapp.js
 
 
 def update_do(what):

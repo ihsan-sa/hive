@@ -571,6 +571,8 @@ html[data-look=a] .subnav:not(.cm-places>.subnav) a[aria-current=page]::after{di
 html[data-look=a][data-has-skel]:not([data-has-band]) body #top{visibility:hidden;animation:la-top-late 0s 8s forwards}   /* a load that hangs past 8 s gets the bar back, a way round */
 @keyframes la-top-late{to{visibility:visible}}
 html[data-look=a][data-boot-chat][data-has-skelp]:not([data-has-band]) body #top{position:fixed;inset:0 0 auto;z-index:20}   /* a chat page (index.html's boot script reads the address) lands with no bar: a hidden bar that kept its 49 px moved the whole page up when the chat drew (2026-11-30, the phone's first-load jump). If it comes back at 8 s it lies over the loading rows' top margin */
+html[data-look=a][data-has-topnil] body #top{visibility:hidden}   /* before the app's code has drawn anything in it, the bar in the HTML is an empty 52 px strip: not shown in look A, whose pages bring their own way round (2026-12-10, drive_boot_bar on a slow first visit) */
+html[data-look=a][data-boot-chat][data-has-topnil] body #top{position:fixed;inset:0 0 auto;z-index:20}   /* and on Chat's pages it takes no room, as with the loading rows above: Chat in look A has no top bar, so a kept row would jump away when the chat draws */
 html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(48px,12vh,120px)}   /* same column as the page that lands, so nothing jumps sideways */
 
 /* ---- Touch targets (look A, a coarse pointer): every button, field, tab and stand-alone link is 44 x 44 px or more (Apple's 44 pt, WCAG 2.5.5;

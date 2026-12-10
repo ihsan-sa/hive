@@ -20,6 +20,10 @@ GRACE_S = 900          # an agent still finishing its run gets its own hand-off 
 SUMMARY_SLACK_S = 600   # a summary written within 10 min before the result is not stale (R33: 3 of 5 post-ask misses were this order)
 CATCHUP_S = 2 * 86400   # the whole-board passes of a Hive new to this stop after 2 days, sorted or not
 HOLD_MAX_S = 6 * 3600   # a run still going this long after its post is not about to hand off: the miss is reported anyway
+# The starter's own threads: what runs there is housekeeping the person needn't see (tidy.md: tag them --off), never a conversation to file.
+# Counted, they fed themselves on a sandboxed Hive: its agents' `hive focus tag --off` lands in the box's own focus store, which this never
+# reads, so each tidy report in thread tidy was the next pass's "in no focus" miss and started the next audit (demo t1: ~45 a day, idle; k4348).
+PLUMBING = {"tidy", "keeper", "improve", "kb-dream", "starter", "timers"}
 
 def live_runs():
     """{name: start of its current run} for every run still going (~/run/NAME.json, its pid alive). An agent that posted in a thread
@@ -96,7 +100,7 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None):
         if not any(is_agent(p.get("from")) and fc.ts(p.get("at")) >= s for p in ps): continue
         first = min(ps, key=lambda p: fc.ts(p.get("at"))); title = quiet((str(first.get("text", "")).strip().splitlines() or [""])[0])[:70]
         mine = []
-        if th not in tagged and not th.endswith("-security-read") and th != "timers" and fc.focus_of(st, th, posts) is None:  # a rootwarden read of one PR is plumbing, not a line of work (R38-1)
+        if th not in tagged and not th.endswith("-security-read") and th not in PLUMBING and fc.focus_of(st, th, posts) is None:  # a rootwarden read of one PR is plumbing, not a line of work (R38-1)
             mine.append({"kind": "file", "thread": th, "post": last_agent(th, s), "what": f"in no focus: {title}", "agents": who(th, "file", s)})
         if not fc._titled(th):
             mine.append({"kind": "title", "thread": th, "post": last_agent(th, s), "what": f"no title, shows: {title}", "agents": who(th, "title", s)})
