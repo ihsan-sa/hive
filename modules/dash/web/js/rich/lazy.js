@@ -2,10 +2,13 @@
 // <rc-lazy data-kind=K> costs nothing in a tree that is built and thrown away (each poll builds one): only an element that
 // reaches the page is watched, so a thread with no code or maths never starts any of this.
 // Wrap it in a [data-own][data-sig] element: morph() then leaves what was drawn alone until the source changes.
-const KINDS = {}, queue = [];
+const KINDS = {}, QUICK = {}, queue = [];
 let io = null, busy = false;
 
-export const lazyKind = (kind, draw) => { KINDS[kind] = draw; };
+// quick(el): an optional synchronous draw from what was drawn before (math.js keeps each drawn formula). When it returns true the
+// element is drawn the moment it reaches the page: a full redraw of the chat then puts the maths back as it was, not as source to be
+// drawn again a few at a time (the person, 12081153c83b: "it just keeps re rendering").
+export const lazyKind = (kind, draw, quick) => { KINDS[kind] = draw; if (quick) QUICK[kind] = quick; };
 
 const idle = () => new Promise(r => (self.requestIdleCallback ? requestIdleCallback(r, { timeout: 300 }) : setTimeout(r, 30)));
 
@@ -34,6 +37,7 @@ function seen(entries) {
 class RcLazy extends HTMLElement {
   connectedCallback() {
     if (this._drawn || this.querySelector("mark")) return;  // search marks live in the source text: leave it as it is
+    if (QUICK[this.dataset.kind]?.(this)) { this._drawn = true; return; }
     (io ||= new IntersectionObserver(seen, { rootMargin: "800px", scrollMargin: "800px" })).observe(this);
   }
   disconnectedCallback() { io?.unobserve(this); }

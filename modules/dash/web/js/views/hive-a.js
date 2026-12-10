@@ -1,5 +1,7 @@
 // Look A's Hive page (dash-rethink frames p05a-p05e, thread 11281131e5a7): Working, History, Agents, Usage and Machine, each at #now/<tab>.
 // Agents holds three pages drawn inside it: Lineage (the map), Timeline and All agents, at #now/lineage, #now/timeline and #now/all-agents.
+// One address per page (rung 7a, drive_looka_routes): the Working tab links to #now and the Agents tab to the page open in it; #now/working
+// and #now/agents still open, but no link uses them.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
 import { h } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
@@ -514,7 +516,7 @@ export function hivePage(ctx) {
   return h("div", { class: "page la-hive", "data-width": "hive", "data-tab": tab, "data-sub": tab === "agents" ? V.sub : null, "data-card": aside ? "" : null },
     h("div", { class: "hv-col" },
       h("header", { class: "hv-head" }, h("h1", null, "Hive"),
-        h("nav", { "aria-label": "Hive" }, TABS.map(([id, label]) => h("a", { href: href("now", id), "aria-current": id === tab ? "page" : null }, label)))),
+        h("nav", { "aria-label": "Hive" }, TABS.map(([id, label]) => h("a", { href: id === "working" ? href("now") : href("now", id === "agents" ? V.sub : id), "aria-current": id === tab ? "page" : null }, label)))),
       h("div", { class: "hv-body", "data-key": "body:" + tab + (tab === "agents" ? ":" + V.sub : "") }, tab !== "working" ? h("h2", { class: "vh" }, TABS.find(x => x[0] === tab)[1] + (tab === "agents" ? ": " + SUBS.find(x => x[0] === V.sub)[1] : "")) : null, S.live ? BODY[tab](ctx) : waiting(S.failed, "Reading the board…", "the board"))),
     aside);
 }

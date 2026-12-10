@@ -845,6 +845,9 @@ def school_named(unit, title, excerpt, url):
 RANK_WORD = re.compile(r"^(?:senior|sr|executive|exec|assistant|asst|associate|assoc|vice|deputy|interim|acting|chief|director|dean|president|chancellor|provost|manager|coordinator|head|officer|lead|leader|specialist|advisor|adviser|counselor|chair|the|a|an)$")
 
 
+OFFER_LINE = re.compile(r"(?:this|the|our) (?:[\w-]+,? ){0,4}(?:course|workshop|class|program|programme|training|bootcamp|boot camp|seminar|certificate|series)s? (?:introduces|teaches|covers|explores|equips|prepares|provides|gives|offers|helps|is designed|focuses|invites)\b")   # a line that describes a course the page offers ("This two-day, beginner-friendly workshop introduces ..."), folded
+
+
 def title_units(title):
     """The careers or workforce units a title names, each as its folded words: "Executive Dean, Career Life Design Services" gives career life design services; "Director of Workforce and Career Readiness" gives career readiness. A title is cut at commas, "&", "and", "of" and "for", rank words are dropped from each part's ends, and a part of two words or more with a careers or workforce word in it is a unit. A title with no unit so cut is cut again without "&" and "and", so a name joined by them stays whole: "Director Center for Career & Professional Readiness" gives career professional readiness (Wedge, GRCC, fnwords99)."""
     def units(cut):
@@ -1599,7 +1602,7 @@ HEADLINE_TITLE = re.compile(r"^(?:Governor|Gov\.|Mayor|Senator|Sen\.|Rep\.|Repre
 GENERIC_COLLEGE = re.compile(r"(?:(?:A|An|Any|Local|Free|Your|Our|Public|Every|Area|Rural|Urban|Nearby|Online|Two-Year|Tuition-Free|Accredited) )?(?:Community|Technical|State|Junior) (?:College|University)|The (?:College|University)", re.I)
 NOT_NAME_WORD = re.compile(r"^(?:AI|A\.I\.|AI-\S+|\S+-(?:Enabled|Related|Powered|Driven|Based|Focused|Ready|Infused|Led|First|Centered|Centric|Integrated))$|^(?:Schools|Colleges|Universities)$", re.I)  # "AI-Enabled Community College", "Through CUNY AI Initiative Brooklyn College", "DC Schools American University": a phrase from a headline or a snippet, not a college's name (fnwords112: a site guess for "AI-Enabled Community College" took harvard.edu, and Harvard's Deb Carroll was listed under it)
 NOT_NAME_START = frozenset("through create creating complete completing build building using inside across via into toward towards within beyond between over under after before during".split())
-PROGRAMME_PREFIX = re.compile(r"(?:Dual (?:Enrollment|Credit)|Early College|Continuing Education|Workforce Development|Career Services|Adult Education)\s+(?=[A-Z])")  # "Dual Enrollment St. Petersburg College": a headline's office ("Dean of Dual Enrollment") run into the college's name (fnwords146 review)
+PROGRAMME_PREFIX = re.compile(r"(?:Dual (?:Enrollment|Credit)|Early College|Continuing Education|Workforce Development|Career Services|Adult Education|News|Newsmakers|Newsroom|Administrative Offices|(?:[A-Z]{3,} ){1,3}[A-Z]{3,})\s+(?=[A-Z])")  # also a page's own words run into the name: "STAFF DIRECTORY Kellogg Community College", "Administrative Offices Central Piedmont Community College", "Newsmakers Community College" (deans3-1r5 discovery, 6z12zzzzzzd)  # "Dual Enrollment St. Petersburg College": a headline's office ("Dean of Dual Enrollment") run into the college's name (fnwords146 review)
 SYSTEM_NAME = re.compile(r"(?:The )?(?:University of (?:Texas|California|Wisconsin|North Carolina|Massachusetts|Colorado|Hawaii|Alaska)(?: System)?|California State University|State University of New York|City University of New York|SUNY|CUNY|University System of \w+(?: \w+)?)")  # a system of campuses: "University of Texas" was read off "The University of Texas at Dallas" cut at its campus (fnwords146 review)
 def strip_programme(name):
     """The college's name without an office's name run into its front: "Dual Enrollment St. Petersburg College" is St. Petersburg College."""
@@ -1616,6 +1619,7 @@ def not_an_org(name):
     w = name.split()
     if any(NOT_NAME_WORD.match(x) for x in w[:-1]) or w[0].lower() in NOT_NAME_START: return True   # "Complete College" (Complete College America, a non-profit) as much as "Through CUNY AI Initiative Brooklyn College" (fnwords146 review)
     if PROGRAMME_PREFIX.match(name) or SYSTEM_NAME.fullmatch(name): return True
+    if re.search(r"\b(?:College|University) System \S", name): return True   # "NC Community College System College": a system's name run into the next words
     if any(x == "The" and w[i - 1].lower() not in ("of", "at") for i, x in enumerate(w) if i):  return True  # "Training The University of Texas": a word of the sentence before the name
     # "Community College" alone names nothing; it takes a place in front of it.
     return bool(GENERIC_COLLEGE.fullmatch(name))
@@ -2472,7 +2476,8 @@ class Hunt:
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
         if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
-        if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, row)) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
+        own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", "")))   # the unit's words in the page's own address: its own page
+        if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, dict(row, _unit_page=own_unit))) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
             return f"{self.NOT_OWN} ({w}; {url})"
         return ""
 
@@ -2535,7 +2540,8 @@ class Hunt:
         org = row.get("organisation", "")
         toks = [w for w in re.findall(r"[a-z]+", fold(org)) if w not in self.ORG_GENERIC and len(w) >= 3]
         init = "".join(w[0] for w in re.findall(r"[A-Za-z]+", org) if w[0].isupper()).lower()
-        actor = re.search(r"\b(?:we|our|us)\b", ln) or any(re.search(rf"\b{re.escape(w)}\b", ln) for w in toks) or (len(init) >= 2 and re.search(rf"\b{init}\b", ln)) or CAREER_UNIT.search(ln) or any(re.search(r"\b" + " ".join(w) + r"\b", ln) for w in title_units(row.get("title", "")))
+        offer = OFFER_LINE.match(ln) and row.get("_unit_page")   # its own unit's page describing a course it runs speaks for that unit: CCM's Workforce Development page's "This two-day, beginner-friendly workshop introduces participants to ... Artificial Intelligence (AI)" for Bell, its AVP of Academic Affairs & Workforce Development (PARTIAL.md, rung 6z12zzzzzzu: CONFIRMED in 1r18 and 1r19)
+        actor = offer or re.search(r"\b(?:we|our|us)\b", ln) or any(re.search(rf"\b{re.escape(w)}\b", ln) for w in toks) or (len(init) >= 2 and re.search(rf"\b{init}\b", ln)) or CAREER_UNIT.search(ln) or any(re.search(r"\b" + " ".join(w) + r"\b", ln) for w in title_units(row.get("title", "")))
         return "" if actor else f"a line the organisation doesn't speak, '{ln[:80]}'"
 
     NO_UNIT = "the organisation's signal page names neither this person nor their careers or workforce unit"  # only for a title that names such a unit: a spec of other roles (a CTO) keeps the org's signal as before
@@ -2598,6 +2604,22 @@ class Hunt:
         if cand: self.log(f"near misses: judged {len(cand)} held back by a spec filter or an employer reading again on their stored pages, {back} back on the list" + (f", {full} pass but their organisation is full" if full else ""))
         return back + self.stored_story_readmits()
 
+    def stored_story_checks(self):
+        """A listed row kept on an outside story's line (STORY_LINE) is weighed again on its stored story by story_quote's present rule, and held as far when it no longer carries: a reload never weighs a listed row's page again, so Griffith stayed verified on Spectrum's Meta story after rung 6z12zzzzzzt narrowed the paragraph beside the quote. Returns the rows moved."""
+        out = 0
+        for k, r in list(self.leads.items()):
+            if STORY_LINE not in str(r.get("note") or ""): continue
+            url = r.get("signal_url") or next((m.group(1) for m in [re.search(r"the quote is from (\S+?),? ", str(r.get("note") or ""))] if m), "") or r.get("source_url") or ""
+            page = self.case.page_at(url) if self.case else None
+            if not page or page.get("status") != "ok": continue
+            res = {"as_of": r.get("read_on") or "", "page_date": r.get("signal_date") or r.get("page_date") or page.get("date") or ""}
+            if self.story_quote(page, page.get("text", ""), r["name"], self.must, res, r["organisation"], r.get("title") or ""): continue
+            self.near[k] = dict(r, note="; ".join(x for x in ("not listed: " + self.LEAKED_FAR, r.get("note")) if x))
+            del self.leads[k]
+            self.moved.append(r["name"]); out += 1
+            self.log(f"  - {r['name']} ({r['organisation']}): the story at {url} no longer carries the term beside their quote")
+        return out
+
     def stored_story_readmits(self):
         """A near miss held as far whose stored page is an outside story on the term that quotes them (story_quote) is weighed again on that page, as a live run now weighs it: a reload with searches off never reads the story again, so Kostenbauder's "Planning a career in the age of AI" stayed held after the rubric ruling (6z12zx reload)."""
         back = 0
@@ -2605,7 +2627,7 @@ class Hunt:
             if len(self.leads) >= self.target: break
             if not str(r.get("note", "")).startswith("not listed: " + self.LEAKED_FAR) or str(r.get("signal") or "").startswith("(the organisation's") or k in self.leads: continue
             page = self.case.page_at(r["source_url"])
-            if not page or page.get("status") != "ok" or not self.story_quote(page, page.get("text", ""), r["name"], self.must, {"as_of": r.get("read_on") or "", "page_date": r.get("page_date") or ""}, r["organisation"]): continue
+            if not page or page.get("status") != "ok" or not self.story_quote(page, page.get("text", ""), r["name"], self.must, {"as_of": r.get("read_on") or "", "page_date": r.get("page_date") or ""}, r["organisation"], r.get("title") or ""): continue
             org, why = r["organisation"], next((n for n in note_items(r.get("note")) if n.startswith("found by discovery as ")), "")
             if why and (m := re.match(r"found by discovery as (.+?), the spec's ", why)) and not people.names_org(org, page.get("text", "")): org = m.group(1)   # the story names the discovery's "Seminole State College", not the spec's "... of Florida": weigh reads no one under a name the page doesn't carry
             self.weigh(org, page, "(stored story) " + r["source_url"], only={k})
@@ -3008,7 +3030,7 @@ class Hunt:
         return ""
 
     ORG_SELF = re.compile(r"\b(?:the|this|our|its)\s+(?:community\s+|technical\s+|state\s+)?(?:college|university|school|campus)\b|\bcommunity college\b")
-    def story_quote(self, page, text, name, terms, res, org=""):
+    def story_quote(self, page, text, name, terms, res, org="", title=""):
         """True when an outside story is itself on the term and quotes the person: its headline, or the paragraph of their quote, carries a must word and a career word (the rubric's "about AI in careers or workforce": an AI story on something else is WEAK; zx re-grade), they are quoted by name, and the story is dated within a year of the read. The rubric confirms such a row on the story's signal (Kostenbauder's "Planning a career in the age of AI: ..."; fnwords158 review). A person the page puts at another employer is held later by held_back."""
         if not terms or not self.quoted_here(text, name): return False
         try: age = (dt.date.fromisoformat(str(res.get("as_of") or dt.date.today().isoformat())[:10]) - dt.date.fromisoformat(str(res.get("page_date") or "")[:10])).days
@@ -3019,13 +3041,15 @@ class Hunt:
         near = people.name_regex(name)
         paras = [p for p in re.split(r"\n\s*\n|\n", people.without_boilerplate(text or "")) if p.strip()]
         ai = lambda t: any(people.term_regex(m).search(fold(people.without_events(t))) for m in terms)
-        ours = lambda t: bool(self.ORG_SELF.search(fold(t)) or (org and people.names_org(org, t)))
+        toks = [t for t in fold(people.clean_name(name)).split() if t.strip(".")]
+        last = re.compile(rf"(?<![\w-]){re.escape(toks[-1])}(?![\w-])") if len(toks) >= 2 and len(toks[-1]) >= 4 else None   # "Griffith's division", as quoted_here reads a surname
+        theirs = lambda t: bool(near.search(fold(t)) or (last and last.search(fold(t)) and not self.other_first(t, toks)) or (title and people.names_unit(t, title, org)))
         for i, p in enumerate(paras):
             if not (near.search(fold(p)) and QUOTE_MARK.search(p)): continue
             if has(p): return True
-            # the paragraph beside the quote: Griffith (Temple College, VP of workforce development) is quoted just after "The community college has used that money ... to train staff on artificial intelligence and to build out an AI lab for students." The span of the two carries an AI word and a careers or workforce word, and the AI paragraph is the college's own work, not the writer's aside ("While AI can help read X-rays ..."). Held in 1qy, 1qz, 1r1 and 1r3 (NEAR.md, rung 6z12zzzzzz9)
+            # the paragraph beside the quote carries only when it names them or their unit ("The workforce development division used the grant to build an AI lab"), and its AI words are not another named speaker's. The college's own AI work does not: Griffith (Temple College, VP of workforce development) is quoted on Meta just after "The community college has used that money ... to build out an AI lab for students", and the story's AI voice is its executive director of AI; rung 6z12zzzzzz9 let that carry, and the 1r18 and 1r19 Opus reviews read it WEAK (rung 6z12zzzzzzt)
             for q in paras[max(0, i - 1):i] + paras[i + 1:i + 2]:
-                if ai(q) and ours(q) and has(q + "\n" + p): return True
+                if ai(q) and theirs(q) and has(q + "\n" + p) and not (QUOTE_MARK.search(q) and self.said_by_other(q, toks)): return True
         return False
 
     @staticmethod
@@ -4438,8 +4462,8 @@ class Hunt:
             if not close and hit_terms and per.get("how") == "directory" and any(people.term_regex(t).search(fold(page.get("title") or "")) for t in hit_terms) and not self.DIRECTORY_URL.search(urllib.parse.urlsplit(page.get("final_url") or page["url"]).path): close, evidence = True, page.get("title") or ""  # a contact block on a page titled for the signal: the listed head is the program's contact; a staff directory titled for its office lists everyone, not the program's contact (Replay 11: Hammel on UToledo's research directory)
             if hit_terms and not (sig and near.search(fold(sig))) and (own := self.own_sentence(text, per["name"], org, hit_terms)): sig, close, mine, evidence = own, True, True, own
             elif hit_terms and sig and not QUOTE_MARK.search(sig) and (NARRATES.search(sig) or paraphrased(sig, per["name"])) and (own := self.own_sentence(text, per["name"], org, hit_terms)) and (QUOTE_MARK.search(own) or not (NARRATES.search(own) or paraphrased(own, per["name"]))): sig, close, mine, evidence = own, True, True, own   # the story's "Doe explained that artificial intelligence serves as a helpful tool" gives way to her own quote below it, '"You can use AI to get some really good responses," Doe said.' (Arminio, WHIO, fnwords127 review)  # "Campbell also addressed ... 'Employers now expect graduates to use AI tools,' she said." (fnwords89 review). Also when the word sits near their name but the stored sentence doesn't name them: Oswego's story stored a coach's "he came up with ... an artificial intelligence (AI) tool named 'Carl'" for Morris, whose own quote was "Artificial intelligence is transforming how organizations recruit, hire and operate." (fnwords119 review)
-            if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not people.names_unit(sig, per["title"], org) and not people.byline(text, near) and not (mine and self.quoted_here(sig, per["name"])):   # their own quote, given by surname ('...question," Phillips said. "Today part of that answer is artificial intelligence.'), is theirs, not the writer's: govtech's story held Keith Phillips as far in deans3-1qq (rung 6z12zzzzzw)
-                if self.story_quote(page, text, per["name"], hit_terms, res, org): row_note = STORY_LINE   # kept when the story itself is on the term and quotes them by title: the rubric's outside story on AI in careers takes the story's signal, marked as the story's (Kostenbauder's "Planning a career in the age of AI", Griffith's "Temple College AI programs", whose career word is in her quote's paragraph and AI in the college's paragraph beside it; fnwords158 review, rung 6z12zzzzzz9)
+            if close and sig and not res["official"] and re.search(r"[.!?\"\u201d\u2019')]$", sig.strip()) and not near.search(fold(sig)) and not (people.names_unit(sig, per["title"], org) and not (QUOTE_MARK.search(sig) and self.said_by_other(sig, fold(people.clean_name(per["name"])).split()))) and not people.byline(text, near) and not (mine and self.quoted_here(sig, per["name"])):   # their own quote, given by surname ('...question," Phillips said. "Today part of that answer is artificial intelligence.'), is theirs, not the writer's: govtech's story held Keith Phillips as far in deans3-1qq (rung 6z12zzzzzw)
+                if self.story_quote(page, text, per["name"], hit_terms, res, org, per.get("title") or ""): row_note = STORY_LINE   # kept when the story itself is on the term and quotes them by title: the rubric's outside story on AI in careers takes the story's signal, marked as the story's (Kostenbauder's "Planning a career in the age of AI", Griffith's "Temple College AI programs", whose career word is in her quote's paragraph and AI in the college's paragraph beside it; fnwords158 review, rung 6z12zzzzzz9)
                 else: close = False   # on another site's story, a sentence that names neither them nor their unit is the writer's own (Kostenbauder's "While AI can help read X-rays ...", after a quote of hers without the word; fnwords122 review); one about the whole college is the college's, not theirs ("The community college has used that money ... to build out an AI lab" for Griffith, a VP of workforce development; fnwords123 review); an article they wrote is theirs throughout (Roark)
             if hit_terms and not sig and not res["official"]: close = False  # only a menu says it, as on a namesake's site
             broad_only = self.broad_only(evidence, per["title"], hit_terms) if close else ""
@@ -5071,7 +5095,7 @@ class Hunt:
         for h in hits:
             for m in self.pattern.finditer(f"{h['title']} . {h['snippet']}"):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
-                if fold(o) in known or not_an_org(o) or unit_college(o): continue
+                if fold(o) in known or not_an_org(o) or unit_college(o) or self.off_goal(o): continue
                 known.add(fold(o))
                 names.append((o, self.abroad(o)))
         for o in self.site_named(hits, known): names.append((o, self.abroad(o)))
@@ -5100,7 +5124,7 @@ class Hunt:
                 got = collections.Counter()
                 for m in self.pattern.finditer(text):
                     o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
-                    if site_spells(o, reg) and not not_an_org(o) and not unit_college(o): got[o] += 1
+                    if site_spells(o, reg) and not not_an_org(o) and not unit_college(o) and not self.off_goal(o): got[o] += 1
                 if got: return got.most_common(1)[0][0]
             return ""
         if not sites: return []
@@ -5137,6 +5161,11 @@ class Hunt:
         self.log(f"discover: {len(fresh)} new organisations from {q[:70]}")
         self._save()
         return len(fresh)
+
+    def off_goal(self, org):
+        """A university a discovery search names, when the spec's goal asks for community or technical colleges and the spec doesn't name it: deans3-1r5 discovered 84 names, 27 of them universities ("Texas State University", "Idaho Boise State University"), and each took a turn of round 1 that the colleges behind its rows needed (6z12zzzzzzd). One whose name says community college stays; off_group_why still judges the rows of a spec's own university."""
+        cc, uni = ORG_GROUPS[0][2], ORG_GROUPS[1][2]
+        return bool(cc.search(str(self.s.get("goal") or "")) and uni.search(org) and not cc.search(org) and org not in self.s.get("orgs", []))
 
     US_GOAL = re.compile(r"\b(?:US|U\.S\.|USA|United States|American)\b")
     def abroad(self, org):
@@ -5340,6 +5369,7 @@ class Hunt:
         self.stored_unit_signals()
         self.stored_unit_events()
         self.stored_own_signals()
+        if self.stored_story_checks(): self._save()
         if self.stored_readmits(): self._save()
         self.stored_departures()
         self.stored_person_signals()

@@ -24,5 +24,4 @@ export async function pollMail() {
   if (!can("files") || document.hidden) return;
   try { const v = await jget("/api/mail"); MN.items = v.items || []; const n = count(MN.items); if (n !== MN.n) { MN.n = n; for (const f of subs) f(); } } catch (e) {}
 }
-setInterval(pollMail, 60000);
-setTimeout(pollMail, 1500);
+if (!/^\/si?\//.test(location.pathname)) { setInterval(pollMail, 60000); setTimeout(pollMail, 1500); }   // not on a share link's page

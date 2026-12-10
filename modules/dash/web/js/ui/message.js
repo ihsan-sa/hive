@@ -26,6 +26,11 @@ import { docMeta } from "./docmeta.js";
 import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
 
 // ---- read marks ----
+// A live chat link's page (guest.js) draws its one conversation with this same component. S.app.guest says how to name its writers
+// ({name(from), mark(from)}) and, only when the link may open files, files(p, f): the URL under the link's own address. In guest mode
+// nothing here reads the app's /api/ or links into the app: no agent pages, no "Code it ran", no library cards, no Copy link.
+const GUEST = () => (S.app && S.app.guest) || null;
+
 // Has this post reached the agent it names? Read: handed to it mid-run (the inbox hook's record, /api/delivered),
 // or a session of it began after the post, whose prompt carries it. The hook writes "@<unix seconds>" after each batch it hands over,
 // so the ids before such a token reached the agent at that time (DELIV.at).
@@ -160,7 +165,7 @@ export function messageReceipt(p) {
 
 // ---- attachments: images as thumbnails, everything else as a chip; a click opens the file in the preview panel (preview.js) ----
 export const IMG = /\.(png|jpe?g|gif|webp)$/i;
-export const fileUrl = (p, f) => `/files/${encodeURIComponent(p.id)}/${encodeURIComponent(f.name)}`;
+export const fileUrl = (p, f) => GUEST() && GUEST().files ? GUEST().files(p, f) : `/files/${encodeURIComponent(p.id)}/${encodeURIComponent(f.name)}`;
 export const PDF = /\.pdf$/i;
 export const VID = /\.(mp4|webm|mov|m4v)$/i;
 export const PAGE = /\.html?$/i;
@@ -177,6 +182,10 @@ const items = p => (p.files || []).map(f => remember({ id: p.id, name: f.name, s
 const viewFile = (p, f) => openPreview(items(p), Math.max(0, (p.files || []).findIndex(x => x.name === f.name)));
 function attachment(p, f) {
   const key = p.id + "/" + f.name, on = previewKey() === key ? "" : null;
+  // a guest link that may not open files: the same card, saying what the file is, with nothing to click
+  if (GUEST() && !GUEST().files) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + " (files don't open from this link)" },
+    h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
+    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[kindOf(f.name)] || badgeOf(f.name) + " file", fsize(f.size)].filter(Boolean).join(" · "))));
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
     h("img", { src: fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
   const k = kindOf(f.name);
@@ -228,6 +237,7 @@ function fileRow(p, files) {
 // how many notes wait, and a click opens it beside the conversation to mark up (ui/preview.js openDoc; design ~/designs/doc-side).
 const DOCRX = /\[([^\]\n]+)\]\(#docs\/([\w.-]+)\)/g;
 function docCards(p) {
+  if (GUEST()) return [];
   const seen = new Set(), out = [];
   for (const [, name, id] of (p.text || "").matchAll(DOCRX)) {
     if (seen.has(id)) continue; seen.add(id);
@@ -403,7 +413,19 @@ export function markBody(el, ws) {
   return el;
 }
 
+// On a live link's guest page an attachment's download and any link into the app go: the guest can't open the app's pages.
 function body(p, ws) {
+  const el = bodyOf(p, ws);
+  if (GUEST() && el) for (const a of el.querySelectorAll(".md-att-dl, a[href^='/']")) a.classList.contains("md-att-dl") ? a.remove() : a.removeAttribute("href");
+  // a project path opens in the same panel only inside the projects this link may read (S.app.guest.kb); any other stays as plain words
+  if (GUEST() && el) for (const a of el.querySelectorAll("a.ref[data-kind=kbfile]")) {
+    const pj = /^projects\/([^/]+)/.exec(a.dataset.pvKb || "");
+    if (pj && (GUEST().kb || []).includes(pj[1])) { a.setAttribute("href", "#"); a.title = tr("Open ") + a.dataset.pvKb; continue; }
+    const sp = document.createElement("span"); sp.className = "ref-off"; sp.title = a.dataset.pvKb || ""; sp.append(...a.childNodes); a.replaceWith(sp);
+  }
+  return el;
+}
+function bodyOf(p, ws) {
   if (SOURCE.has(p.id)) return sourceView(p, ws);
   const t = chatText(p);
   if (readLen(t) > LONG) { const r = report(t, p.id, ws); if (r) return r; }
@@ -424,7 +446,7 @@ let jumper = null;
 export const onJump = fn => { jumper = fn; };
 /** Open post id in its conversation, highlighted (Chat says how; before Chat has drawn, it opens the conversation first). */
 export const jump = id => { if (jumper) jumper(id); else location.hash = "#comms"; };
-const who = n => (n === "person" ? "You" : simpleOn() ? hiveName() : agentLabel(n) === n ? n : capFirst(agentLabel(n)));   // a code stays as written
+const who = n => (GUEST() ? GUEST().name(n) : n === "person" ? "You" : simpleOn() ? hiveName() : agentLabel(n) === n ? n : capFirst(agentLabel(n)));   // a code stays as written
 
 // A post passed on from another thread (a relay, or @thread in the text) says where it came from; the original says where its copies went.
 let copyFor = [], copies = new Map();
@@ -488,7 +510,7 @@ export function messageHead(p, { showThread = true, mark, asks, side } = {}) {
     mine ? h("b", { class: "msg-me" }, other ? src.name : "You") : h("b", null, OUTSIDE.has(p.from) ? who(p.from) : hiveName()),
     h("span", { class: "msg-end" }, more(p, mark), h("time", { class: "meta num", datetime: p.at, title: stamp(p.t) }, clock(p.t)), signedMark(p)));
   return h("div", { class: "msg-h" },
-    mine ? h("b", { class: "msg-me", title: other ? src.said : "you (person)" }, other ? src.name : "You") : p.stopped && p.from === "dash" ? (typeof p.stopped === "string" && p.stopped ? agentRef(p.stopped, { dot: false, cap: true }) : h("b", null, hiveName())) : agentRef(p.from, { dot: false, cap: true }),   // E203c: the Stop notice is the Hive's word, not "Dash"; E203i: a kept reply is the stopped agent's, as stoppedMark draws it (comms.js refreshHead redraws this head alone); §10.2: the consumer head has no dot
+    mine ? h("b", { class: "msg-me", title: other ? src.said : "you (person)" }, other ? src.name : "You") : GUEST() ? h("b", null, who(p.from)) : p.stopped && p.from === "dash" ? (typeof p.stopped === "string" && p.stopped ? agentRef(p.stopped, { dot: false, cap: true }) : h("b", null, hiveName())) : agentRef(p.from, { dot: false, cap: true }),   // E203c: the Stop notice is the Hive's word, not "Dash"; E203i: a kept reply is the stopped agent's, as stoppedMark draws it (comms.js refreshHead redraws this head alone); §10.2: the consumer head has no dot
     src ? h("span", { class: "msg-src", title: src.said }, (src.name && src.name !== me && !other ? src.name + " · " : "") + src.how) : null,
     tos.length ? h("span", { class: "msg-to" }, toYou ? "to you" : "to") : null,
     toYou ? null : tos.map(m => m === "person" ? h("b", { class: "msg-me" }, "you") : agentRef(m, { dot: false })),
@@ -704,8 +726,9 @@ function editBox(p, opts) {
 // ---- R7 step 4: the full look's message parts (the design hand-off, src/parts/30-thread.html) ----
 // The author's mark beside the words: an agent's links to it; yours, the outside senders' and the system's are plain.
 function msgAvatar(p, kind) {
-  if (kind === "agent") return agentAvatar(p.from);
-  return h("span", { class: "av", "aria-hidden": "true", "data-name": p.from }, h("span", null, kind === "sys" ? icon("bell") : kind === "me" ? "Y" : String(simpleOn() && kind !== "out" ? hiveName() : p.from).slice(0, 2)));
+  const g = GUEST();
+  if (kind === "agent" && !g) return agentAvatar(p.from);
+  return h("span", { class: "av", "aria-hidden": "true", "data-name": p.from }, h("span", null, kind === "sys" ? icon("bell") : kind === "me" ? "Y" : g ? g.mark(p.from) : String(simpleOn() && kind !== "out" ? hiveName() : p.from).slice(0, 2)));
 }
 
 /** Is this agent message the last one to you, unanswered (the thread's state names it)? Its numbered choices then show as one-tap buttons
@@ -790,6 +813,7 @@ function savedNote(p) {
   return fs.length ? h("div", { class: "msg-saved", "data-key": "saved" }, fs.map(f => h("div", { class: "msg-saved-i" }, icon("archive"), h("span", { class: "msg-saved-l" }, "Saved to memory"), h("span", null, f)))) : null;
 }
 function ranFold(p) {
+  if (GUEST()) return null;
   const e = RAN.get(p.id);
   if (!e || !e.v || !e.v.steps.length) { ranAsk(p); return h("span", { class: "msg-ran-slot", hidden: true }); }
   const r = e.v, n = r.steps.length + (r.more || 0);
@@ -843,17 +867,17 @@ function toolsMenu(p, ws) {
         h("dt", null, "To"), h("dd", null, tos.length ? tos.map(m => m === "person" ? "you" : m).join(", ") : "the conversation"),
         h("dt", null, "Sent"), h("dd", null, stamp(p.t)),
         h("dt", null, "Id"), h("dd", { class: "num" }, p.id)),
-      h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."),
+      GUEST() ? null : h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."),
       button("Close", () => { DETAILS.id = null; closeMenu(); }, { size: "s", kind: "quiet" }));
   }
   return h("div", { class: "rc-menu menu", role: "menu", "data-side": menuSide() },
     can("post") ? item("Quote", () => { closeMenu(); quoteRef(p.th, { post: p.id, who: who(p.from), where: clock(p.t), text: quoteText(p) }); }, "Selected words, or the first lines", "msg-quote") : null,
-    item("Copy link", (e, b) => { copyText(linkOf(p)); closeMenu(); }, null, "msg-link"),
+    GUEST() ? null : item("Copy link", (e, b) => { copyText(linkOf(p)); closeMenu(); }, null, "msg-link"),
     item("Copy as Markdown", () => { copyText(displayText(p)); closeMenu(); }),
     p.from !== "person" && (window.speechSynthesis || (S.app && S.app.phone)) ? (reading(p.id)
       ? item("Stop reading", () => { stopReading(); closeMenu(); }, null, "msg-read")
       : item("Read aloud", () => { readAloud(p.id, displayText(p)); closeMenu(); }, null, "msg-read")) : null,
-    item("Open in Yours", () => { closeMenu(); location.hash = "#yours"; }, null, "msg-yours"),
+    GUEST() ? null : item("Open in Yours", () => { closeMenu(); location.hash = "#yours"; }, null, "msg-yours"),
     item(SOURCE.has(p.id) ? "Back to the post" : "View source", (e, b) => {
       const was = b.closest(".msg")?.querySelector(".msg-b"); closeMenu();
       if (SOURCE.has(p.id)) SOURCE.delete(p.id); else SOURCE.add(p.id);
@@ -861,7 +885,7 @@ function toolsMenu(p, ws) {
     }),
     h("div", { class: "menu-sep", role: "separator" }),
     item("Details", (e, b) => { const box = b.closest(".rc-more"); closeMenu(); DETAILS.id = p.id; menuFor = p.id; box.firstChild.setAttribute("aria-expanded", "true"); openMenu(box.firstChild, toolsMenu(p, ws)); }, null, "msg-details"),
-    h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."));
+    GUEST() ? null : h("div", { class: "menu-h" }, "Your last message can be edited, and the last reply tried again: the old versions stay behind the arrows."));
 }
 // Quote: the words selected inside this message, else its first lines.
 function quoteText(p) {

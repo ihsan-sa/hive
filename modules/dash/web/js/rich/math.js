@@ -21,15 +21,34 @@ export const sigOf = s => {  // FNV-1a: what morph compares to know the source c
   return (x >>> 0).toString(36) + "." + s.length;
 };
 
+// Each formula is drawn once: what KaTeX made (or why it refused) is kept by mode and source, and a copy goes straight into the same
+// formula when the chat is built again (a full redraw on a new post or when a run ends), so it never flashes back to source.
+const DRAWN = new Map(), KEEP = 4000;
+const keyOf = el => el.dataset.mode + "\0" + el._tex;
+function remember(k, v) {
+  DRAWN.set(k, v);
+  if (DRAWN.size > KEEP) DRAWN.delete(DRAWN.keys().next().value);
+}
+function put(el, v) {
+  if (v.why) { el.classList.add("rc-failinl"); el.title = v.why; }
+  else el.replaceChildren(v.node.cloneNode(true));
+}
+
 lazyKind("tex", async el => {
-  const tex = el._tex, display = el.dataset.mode === "display";
-  const fail = why => { el.classList.add("rc-failinl"); el.title = why; };
-  if (tex.length > MAXTEX) return fail("Too long to draw, so this is the source.");
+  const tex = el._tex, display = el.dataset.mode === "display", key = keyOf(el);
+  const done = v => { remember(key, v); if (el.isConnected) put(el, v); };
+  if (tex.length > MAXTEX) return done({ why: "Too long to draw, so this is the source." });
   const k = await katex(), out = h("span");
   try {
     k.render(tex, out, { displayMode: display, throwOnError: true, trust: false, strict: "ignore", maxExpand: 1000, maxSize: 20, output: "htmlAndMathml" });
-  } catch (e) { return fail("Couldn't draw this: " + String(e.message || e).slice(0, 160)); }
-  if (el.isConnected) el.replaceChildren(out);
+  } catch (e) { return done({ why: "Couldn't draw this: " + String(e.message || e).slice(0, 160) }); }
+  done({ node: out });
+}, el => {
+  if (el._tex == null) return false;
+  const v = DRAWN.get(keyOf(el));
+  if (!v) return false;
+  put(el, v);
+  return true;
 });
 
 function copyTex(btn, tex) {

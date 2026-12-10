@@ -16,7 +16,7 @@ import { lookA } from "../ui/looka.js";
 
 const K = { map: null, mapAt: 0, topics: new Set(), allTopics: false, home: null, seen: new Map(), failed: new Map(), q: "", res: null, timer: 0, worktrees: false, limit: 300, view: { path: "", v: "" }, edit: null, shown: null, memo: {}, mentions: { key: "", v: [] } };
 const open = (path, line) => href("knowledge", line ? `${path}::${line}` : path);
-const parse = arg => { const m = /^(.*)::(\d+)$/.exec(arg || ""); return m ? { path: m[1], line: +m[2] } : { path: arg || "", line: 0 }; };
+const parse = arg => { const m = /^(.*)::(\d+)$/.exec(arg || ""), path = (m ? m[1] : arg || "").replace(/\/+$/, ""); return { path, line: m ? +m[2] : 0 }; };   // a trailing slash names the same folder (kb/ is kb), so it draws the same page: no empty last crumb
 const parent = p => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const bytes = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : fix((n / 1048576), 1) + " MB");
 
@@ -306,7 +306,7 @@ function folderRows(dir, cur, ctx) {
     const onPath = e.dir && (cur === e.path || cur.startsWith(e.path + "/")) || e.dir && here === e.path;
     rows.push({ key: e.path, href: open(e.path), current: cur === e.path, depth, lead: icon(e.dir ? "folder" : "file"), title: e.name + (e.dir ? "/" : ""), text: e.title || (e.worktree ? "worktree" : ""), meta: e.dir ? age(e.t) : bytes(e.size) });
     const kids = onPath && K.seen.get(e.path);
-    if (kids && kids.type === "dir") walk(kids, depth + 1);
+    if (kids && kids.type === "dir" && kids.path === e.path) walk(kids, depth + 1);   // only a listing of that folder: one that answers for another path (the preview's one fixture) looped until the stack ran out
   });
   walk(root && root.type === "dir" && top !== here ? root : dir, 0);
   return [

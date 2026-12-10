@@ -656,7 +656,7 @@ function recRecover() {
     }).catch(() => {});
   });
 }
-setTimeout(recRecover, 0);
+if (!/^\/si?\//.test(location.pathname)) setTimeout(recRecover, 0);   // not on a share link's page: a cut-off recording waits for the app
 function recStart(th, mode = micMode()) {
   if (REC.state || REC.busy) return;
   const d = draft(th);

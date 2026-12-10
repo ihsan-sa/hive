@@ -253,6 +253,29 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
             f"{'it is' if len(idle) == 1 else 'they are'} not woken or told. If you are asking {names_} to act, post again with "
             f"{' '.join('@' + n for n in idle)} written bare (a short pointer to this post is enough).")
 
+HEADSUP = re.compile(r"\bheads[- ]up\b|\bfyi\b|for your information|just so you know|no reply (?:is )?(?:needed|required|wanted)|no need to reply|"
+                     r"needs no reply|nothing to reply|no answer needed|nothing (?:for you )?to do|nothing (?:is )?needed from you|"
+                     r"no action (?:is )?needed|needs no action|nothing (?:is )?asked", re.I)
+HEADSUP_MAX = 1500   # chars of spoken text; a long keeper brief that says "nothing to do if ..." still led to work (128 runs, 11-28..12-10)
+
+def headsup_wake_note(text, to, me, running=None):
+    """The refusal for a short agent post that says it asks nothing ("heads-up", "FYI", "no reply needed") yet names sleeping agents
+    bare, so each one is started to read it and ends with nothing to do. Over 12-05T19..12-08T19 such runs were 5.9% of graded spend
+    (bar 2%), mostly one-agent notices about core edits (improve-survey rung 202; 11-28..12-10: about 55 runs with nothing to do
+    against 7 that delivered). Backticks let them read it when they next wake. `running` is for tests. None on any error."""
+    try:
+        plain = "\n".join(l for l in FENCED.sub("\n", text or "").splitlines() if not l.lstrip().startswith(">"))
+        spoken = QUOTE_SPAN.sub(" ", CODE.sub(" ", plain))
+        if len(spoken) > HEADSUP_MAX or not HEADSUP.search(spoken): return None
+        live = (lambda n: (RUN / f"{n}.json").exists()) if running is None else (lambda n: n in running)
+        idle = sorted({str(n).lower() for n in to if HASH_NAME.fullmatch(str(n).lower()) and str(n).lower() != me and not live(str(n).lower())})
+    except Exception: return None
+    if not idle: return None
+    names_ = ", ".join(idle)
+    return (f"hive post: nothing posted. The post says it asks nothing (heads-up, FYI, no reply needed), yet it names {names_} bare, "
+            f"which starts {'a run' if len(idle) == 1 else 'a run each'} only to read it. Write {' '.join('`' + n + '`' for n in idle)} in backticks: "
+            "they read the thread when they next wake. If the post does ask them to act, say what and post again with --as-written.")
+
 def effort_hint(to, a):
     """The line an agent sees when it starts a fresh Claude agent with no --effort, or None. The rule is in `hive help agents`, which few
     runs open, so it is said at the step it applies to (7 days to 2026-11-15: 4 of 187 such starts chose an effort,
@@ -299,6 +322,16 @@ def served_say(p):
     try:
         import served
         return served.on_post(p)
+    except Exception: return None
+
+def srcfresh_say(p):
+    """For a running agent: a post that names a project checkout as a source to read while that checkout is behind its
+    remote's default branch gets a warning, with the fresh read-only copy to name instead (srcfresh.note; pll-stale-source:
+    a chat taught a retired design from a checkout 54 commits behind). Only a warning: the post is on the board already."""
+    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
+    try:
+        import srcfresh
+        return srcfresh.note(str(p.get("text") or ""), budget=3.0)
     except Exception: return None
 
 def done_needs_say(p, text, closes=()):
@@ -700,6 +733,14 @@ def cmd_post(a):
     # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
     # A For you line that reads as more than a plain ask, refused before it lands: warned after, the agent's fix was a second post (5 of 9 re-asks within 2 min, meta-person 12-02).
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not getattr(a, "as_written", False) and (w := foryou.refusal(text)): sys.exit(w)
+    # A short "heads-up, no reply needed" post that names sleeping agents bare starts each one for nothing (improve-survey rung 202).
+    # Refused before it lands, like the For you check above. Behind config.json "headsup_refuse".
+    if c.get("headsup_refuse") and HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False) and not a.to \
+            and (w := headsup_wake_note(text, said, os.environ.get("HIVE_NAME", "").lower())):
+        try:   # read by the 12-13 re-read of rung 202: how often it refused, and whether the same author re-sent
+            with open(STATE / "headsup-refused.jsonl", "a") as f: f.write(json.dumps({"at": now(), "from": os.environ.get("HIVE_NAME", ""), "thread": a.thread, "len": len(text)}) + "\n")
+        except OSError: pass
+        sys.exit(w)
     # goal-to-board G6c: the person's intake answers stay off the board; each run on their job, a helper woken in a thread opened from it
     # included, gets them in its brief (memory.profile()), so a post never needs the line itself. Behind config.json "profile-quiet".
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_:
@@ -779,6 +820,7 @@ def cmd_post(a):
     if not a.as_ and (w := waits_say("on_for_you", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_repeat", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
+    if not a.as_ and (w := srcfresh_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := first_reply_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := done_needs_say(p, text, getattr(a, "done", None) or ())):
         print(w, file=sys.stderr, flush=True)
@@ -2438,7 +2480,7 @@ p.add_argument("--side-of", dest="side_of", metavar="THREAD", help="for the word
 p.add_argument("--highlight", metavar="TEXT", help="for the word outbox: the words the person marked in the post they reply to")
 p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edit of an earlier message of theirs (ID: the first version) in this thread: the chat shows it as that message's newer version (everyday E12)")
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
-p.add_argument("--as-written", dest="as_written", action="store_true", help="post a For you line that reads as more than a plain ask unchanged; without it, hive post refuses such a line and says why")
+p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, or a short heads-up that names agents bare (hive post refuses either without it and says why)")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
 p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")

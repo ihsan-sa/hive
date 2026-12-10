@@ -11,6 +11,7 @@ import { fenceBlock } from "../rich/blocks.js";
 import { parseCsv, numOf } from "../rich/table.js";
 import { codeBlock } from "../rich/code.js";
 import { jsonTree } from "./json.js";
+import { KB_API } from "../ui/kbapi.js";
 
 const TEXT_MAX = 8 * 1048576, SHOW_MAX = 1500000;
 const LANG = { py: "python", pyi: "python", sh: "bash", bash: "bash", zsh: "bash", c: "c", h: "c", cc: "cpp", cpp: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp",
@@ -52,7 +53,7 @@ function pdfPages(it, signal) {
 }
 async function textOf(it, signal) {
   if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server
-    const r = await fetch("/api/kb/open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
+    const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
     if (!r.ok) throw new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status));
     const d = await r.json();
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };

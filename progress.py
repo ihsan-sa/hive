@@ -187,9 +187,13 @@ def ledger():
             wins = re.findall(r"wins \[([^\]]*)\]", " ".join((r.get("numbers") or {}).get("lines") or []))
             where = f"projects/{proj}/"
             measure = f"`python3 projects/{proj}/gate.py check` live passes all checks, incl. won {wins[0] if wins else '?'}"
+        # a project win's gate is a script, so the hourly autojudge reads it: failing live checks, 0 at landing, want down
+        # (7 such rows sat overdue for a hand judge until 12-10; a regression now comes back as reverted-candidate)
+        chk = {"check": f"python3 projects/{proj}/gate.py check | awk '/^live: /{{print $4-$2}}'", "want": "down", "before": 0.0,
+               "due_at": f"{rev}T00:00:00+00:00"} if proj and rev and re.fullmatch(r"[\w.-]+", proj) else {}
         items[i] = {"id": i, "at": at, "by": "rsi-loop", "what": f"{kind}: {r.get('arm')} won " + ("the replay gate" if r.get("gate") == "replay" else "the benchmark") + (f" ({proj})" if proj else ""),
                     "where": where, "measure": measure, "baseline": r.get("why", ""), "revisit": rev, "status": "landed",
-                    "commit": r.get("landed") or r.get("commit", ""), "thread": "rsi-loop", **({"project": proj} if proj else {})}
+                    "commit": r.get("landed") or r.get("commit", ""), "thread": "rsi-loop", **({"project": proj} if proj else {}), **chk}
         for r2 in jsonl(LEDGER):  # a judge record for an rsi id
             if r2.get("judge") == i and lands(items[i].get("status"), r2): items[i].update(status=r2["verdict"], judged_at=r2["at"], judged_by=r2.get("by"), judged_why=r2.get("why", ""))
     return items
