@@ -48,8 +48,17 @@ function openCommand(platform, env, exists = fs.existsSync, read = p => fs.readF
 // user (step 8.2): another Hive on this computer, with a user of its own, to set up or repair (HIVE_USER); the caller has
 // checked the name (hiveUserName). Windows and the Mac pass it to their installer, which runs as root in the Hive system;
 // Linux runs the root install through pkexec, which clears the environment, so each value goes through env.
-function installCommand(platform, env, accept, key, user) {
+// checkin: the first screen's "Tell Hive's makers how far setup gets" box (SETUP-STARTED.md), true or false; anything else
+// (an install from the Hives screen or a Repair after a relaunch, which never showed the box) passes nothing, and the
+// installer then keeps what the Hive already has. Nothing also means the app's own environment's HIVE_SETUP_CHECKIN goes.
+function installCommand(platform, env, accept, key, user, checkin) {
+  const cmd = installCommandFor(platform, env, accept, key, user, checkin);
+  if (typeof checkin !== 'boolean') cmd.unset = [...(cmd.unset || []), 'HIVE_SETUP_CHECKIN'];
+  return cmd;
+}
+function installCommandFor(platform, env, accept, key, user, checkin) {
   const add = { HIVE_REPORT: env.HIVE_REPORT || '0', HIVE_FROM_APP: '1' };
+  if (typeof checkin === 'boolean') add.HIVE_SETUP_CHECKIN = checkin ? '1' : '0';
   if (user != null && !/^[a-z][a-z0-9-]{0,20}$/.test(String(user))) throw new Error('bad Hive user');
   if (user) add.HIVE_USER = String(user);
   if (accept) add.HIVE_ACCEPT = '1';
@@ -281,6 +290,10 @@ const firstScreenUrl = how => FIRST_ENDS.includes(how) ? SITE + '/app-first/' + 
 // words and nothing else. The app runs installers with HIVE_REPORT=0, so without this a stop after the first screen is silent.
 const INSTALL_ENDS = ['done', 'failed', 'accept', 'restart'];
 const installEndUrl = how => INSTALL_ENDS.includes(how) ? SITE + '/app-install/' + how : null;
+// How the first open after an install the app ran ended (SETUP-STARTED.md part A): the Hive's page loaded, or the "didn't
+// start" screen. Two words and nothing else, asked once; a stall before the setup page loads shows here and nowhere else.
+const OPEN_ENDS = ['shown', 'nostart'];
+const openEndUrl = how => OPEN_ENDS.includes(how) ? SITE + '/app-open/' + how : null;
 const downloadPage = part => SITE + '/download' + (part ? '#' + part : '');
 
 // The right-click menu: with no menu Electron shows none, so selected text, a sign-in link or a box couldn't be copied with the mouse.
@@ -725,4 +738,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

@@ -28,12 +28,14 @@ The older shortcut (right-click, Open) no longer works on macOS 15. For someone 
 `xattr -dr com.apple.quarantine /Applications/Hive.app` does the same as steps 1 and 2 (checked in the same run: the app then opens straight to "Set up the Hive").
 
 ## What the app asks hivelab.ca
-The app asks the site three things, each a fixed address with no id, no name and no log in it:
+The app asks the site four things, each a fixed address with no id, no name and no log in it:
 - `/app-version.json` at each start, to tell you when a newer app is out.
 - `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow` or `closed`.
 - `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed`, `accept` (the warning before an install) or `restart` (Windows must restart first).
+- `/app-open/<how>` once after an install it ran, when it opens the Hive: `shown` (the Hive's page loaded) or `nostart` (the "didn't start" screen).
 The site counts these per day and per system (from the app's User-Agent), so its makers can see where installs stop.
 The installers it runs are given `HIVE_REPORT=0`, so they send no stop report of their own.
+The first screen's box "Tell Hive's makers how far setup gets" (ticked unless you untick it) is handed to the installer as `HIVE_SETUP_CHECKIN=1` or `0`. With it on, the Hive tells hivelab.ca only which setup step it reached, its version, the system and a random id (no account, names or files); step 1 of the Hive's setup has a switch to turn it off.
 
 ## Remove it
 Run the site's remover first, then delete the app (the usual way for the system). Each remover asks before deleting, and keeps your projects, notes and board (copied to a folder of their own) unless you say to delete them.

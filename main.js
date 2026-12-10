@@ -104,6 +104,7 @@ async function proves(url) {
 // The local Hive's own screen (setup, starting, didn't start). It shows in every window that is on the local Hive.
 async function showSetup(state, note) {
   log('screen ' + state + (note ? ': ' + note : ''));
+  if (state === 'nostart') openEnded('nostart');
   localState = [state, note || ''];
   for (const W of all()) { closeView(W, local.id); if (W.chosen === local && !W.aside) display(W); }
 }
@@ -380,6 +381,20 @@ function installEnded(how) {
     .then(r => r.arrayBuffer(), () => { }).catch(() => { });
 }
 
+// How the first open after an install the app ran ended (SETUP-STARTED.md part A): lib.openEndUrl, asked once per install.
+let openPing = false;
+function openEnded(how) {
+  if (!openPing || quitting) return;
+  openPing = false;
+  log('open after install ' + how);
+  const { net } = require('electron');
+  net.fetch(lib.openEndUrl(how), { redirect: 'error', signal: AbortSignal.timeout(3000), cache: 'no-store' })
+    .then(r => r.arrayBuffer(), () => { }).catch(() => { });
+}
+// The first screen's "Tell Hive's makers how far setup gets" box: kept for the whole run and passed to every installer the
+// setup screen starts (Install, Accept and install, Try again, Repair), as HIVE_SETUP_CHECKIN. null until the screen says.
+let setupCheckin = null;
+
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
 async function open(installed = false) {
@@ -446,7 +461,7 @@ function openLocal(W, at, tries = 0) {
     }
     hiveUrl = null; showSetup('nostart', sorry);
   }, LOAD_MS());
-  return wc.loadURL(at || u).then(() => { done = true; clearTimeout(late); fails = 0; if (W.chosen === local && W.views.get(local.id) === v) display(W); },
+  return wc.loadURL(at || u).then(() => { done = true; clearTimeout(late); fails = 0; openEnded('shown'); if (W.chosen === local && W.views.get(local.id) === v) display(W); },
     () => { done = true; clearTimeout(late); if (!mine()) return; hiveUrl = null; showSetup('nostart', sorry); });
 }
 
@@ -475,7 +490,7 @@ async function installRun(accept) {
   await showSetup('installing');
   // Redact whole lines: a key split across two chunks would slip past the pattern.
   let pend = '';
-  const r = await run(lib.installCommand(process.platform, process.env, accept, publicKey()), s => {
+  const r = await run(lib.installCommand(process.platform, process.env, accept, publicKey(), null, setupCheckin), s => {
     pend += s; const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
     if (i >= 0) { sendLocal('log', lib.redact(lib.plain(pend.slice(0, i + 1)))); pend = pend.slice(i + 1); }
   });
@@ -487,6 +502,7 @@ async function installRun(accept) {
   if (what === 'done' && !lib.openCommand(process.platform, process.env)) what = 'failed';
   installEnded(what);
   if (what === 'done') {
+    openPing = true;
     // The Hive's id, for the signed bar (step 1); an installer that prints none leaves the bar off.
     const id = lib.hiveIdFrom(r.text);
     if (id) store.extra.localHive = id; else delete store.extra.localHive;
@@ -1485,7 +1501,7 @@ app.on('select-client-certificate', (e, _wc, _url, _list, cb) => { e.preventDefa
 
 // A message from a window's own app page: that window, or nothing for any other sender.
 const fromSetup = e => (e.senderFrame && isSetupUrl(e.senderFrame.url) && all().find(W => e.sender === W.bw.webContents)) || null;
-ipcMain.on('install', (e, accept) => { if (fromSetup(e)) { firstEnded('install'); install(accept); } });
+ipcMain.on('install', (e, accept, checkin) => { if (fromSetup(e)) { if (typeof checkin === 'boolean') setupCheckin = checkin; firstEnded('install'); install(accept); } });
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
 // A path from the Hives screen: just the text, no log.
 ipcMain.on('copy-text', (e, text) => { if (fromSetup(e)) clipboard.writeText(String(text).slice(0, 4096)); });

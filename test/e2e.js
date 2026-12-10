@@ -47,6 +47,7 @@ const rePost = (p, raw) => new Promise((ok, no) => { const q = http.request({ ho
 const ps1 = () => {
   const bad = (home + '\\broken');
   return `Write-Host "The Hive will run in your own account, as you."
+Add-Content -Path '${home}\\checkins' -Value $(if ($env:HIVE_SETUP_CHECKIN) { $env:HIVE_SETUP_CHECKIN } else { '-' })
 if ($env:HIVE_ACCEPT -ne '1') { Write-Host "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; return }
 if ($env:HIVE_USER) {
   Add-Content -Path '${home}\\jobs' -Value "HIVE_USER=$($env:HIVE_USER)"
@@ -103,6 +104,7 @@ if [ -n "$HIVE_USER" ]; then
   echo "The Hive is installed."; exit 0
 fi
 [ "$HIVE_MAC_TEST" = 1 ] || [ "$1" = --this-account ] || { echo "expected --this-account"; exit 2; }
+echo "${'$'}{HIVE_SETUP_CHECKIN:--}" >> "$HOME/checkins"   # what the app passed for the setup check-in box (- for nothing)
 echo "The Hive will run in your own account, as you, with its files in $HOME/hive."
 if [ "$HIVE_ACCEPT" != 1 ] && [ "$HIVE_MAC_TEST" != 1 ]; then
   if ( : </dev/tty ) 2>/dev/null; then echo "BUG: the app gave the installer a terminal"; exit 3; fi
@@ -147,6 +149,7 @@ exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
   else if (req.url === '/app-version.json' && !appVersion) { siteAsked.push(req.url); res.statusCode = 404; res.end(); }
   else if (req.url === '/app-version.json' && appVersion) { siteAsked.push(req.url); res.setHeader('content-type', 'application/json'); res.end(appVersion); }
   else if (req.url.startsWith('/app-first/')) { firstAsked.push(req.url); res.statusCode = 404; res.end(); }   // how the first screen ended (the real site 404s too)
+  else if (req.url.startsWith('/app-open/')) { openAsked.push(req.url); res.statusCode = 404; res.end(); }   // whether the Hive opened after an install
   else if (req.url.startsWith('/app-install/')) { installAsked.push(req.url); res.statusCode = 404; res.end(); }   // how an install the app ran ended
   else if (req.url === '/file.txt') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-disposition', 'attachment; filename="notes.txt"'); res.end('hello from the hive'); }
   else if (req.url === '/away') { res.statusCode = 302; res.setHeader('location', 'https://example.com/'); res.end(); }
@@ -293,7 +296,7 @@ const remote = http.createServer((req, res) => {
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
 let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
-const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [];   // the proof questions, and the page loads, the stand-in server got
+const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [], openAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
@@ -426,6 +429,9 @@ function forgetHives() {
   try { for (const p of fs.readdirSync(path.join(d, 'Partitions'))) if (p.startsWith('hive-')) fs.rmSync(path.join(d, 'Partitions', p), { recursive: true, force: true }); } catch { }
 }
 // A machine with no Hive on it.
+// What the stand-in installer was handed for the setup check-in box (SETUP-STARTED.md), one line per run since mark: 1, 0 or - (nothing).
+const checkinsFile = path.join(home, 'checkins');
+const checkins = () => fs.existsSync(checkinsFile) ? fs.readFileSync(checkinsFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
 function wipe() { for (const d of ['hive', '.hive']) fs.rmSync(path.join(home, d), { recursive: true, force: true });
   if (win) fs.rmSync(path.join(localApp, 'Hive'), { recursive: true, force: true }); }
 const title = page => page.locator('#title').textContent();
@@ -473,6 +479,8 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
 
   // From here `page` is the Hive's own page (its view); `setup` the app's page under it.
   const setup = page; page = await hive(app, undefined, WAIT);
+  { const c = checkins(); assert.ok(c.length && c.every(v => v === '1'), 'the ticked box (the default) reaches every installer run as 1: ' + c); }
+  console.log('ok setup check-in on install');
   assert.strictEqual(new URL(page.url()).port, String(port));
   assert.strictEqual(new URL(page.url()).hostname, '127.0.0.1', 'the window uses the one address the Hive listens on, not "localhost" (which is also ::1)');
   assert.ok(asked.length && asked.every(u => !u.includes('SECRETKEY')));
@@ -1416,6 +1424,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   fs.writeFileSync(path.join(home, 'broken'), '');
   ({ app, page } = await start());
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === "The Hive didn't start");
+  const rc0 = checkins().length;
   await page.getByRole('button', { name: /^Repair/ }).click();
   if (!mac) {
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Before it installs', null, { timeout: WAIT });
@@ -1424,6 +1433,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   }
   await hive(app, undefined, WAIT);
   assert.ok(!fs.existsSync(path.join(home, 'broken')), 'the installer put it right');
+  { const c = checkins().slice(rc0); assert.ok(c.length && c.every(v => v === '-'), 'a Repair after a relaunch never showed the box, so it passes nothing: ' + c); }
   console.log('ok repair');
   await app.close();
 
@@ -1533,10 +1543,11 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   console.log('ok setup access');
   await page.screenshot({ path: path.join(shots, '7-install-stopped.png') });
   assert.ok(!fs.existsSync(path.join(home, 'hive', '.hive-installed')), 'no Hive left behind');
-  failInstall = false;
+  failInstall = false; const tc0 = checkins().length;
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Before it installs', null, { timeout: WAIT }).then(() => page.getByRole('button', { name: 'Accept and install' }).click()).catch(() => {});
   await hive(app, undefined, WAIT);
+  { const c = checkins().slice(tc0); assert.ok(c.length && c.every(v => v === '1'), 'Try again keeps the box\'s answer: ' + c); }
   console.log('ok install-failed screen');
   await app.close();
 
@@ -1707,12 +1718,14 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   // How the first screen ended is counted (2026-11-28: a Windows opener left it, and nobody could tell how): Install, Connect,
   // Not now and a closed window each ask the site once, /app-first/<how>, and nothing else; a launch that opens a Hive asks nothing.
   const firstWait = async f0 => { for (let i = 0; i < 50 && firstAsked.length === f0; i++) await new Promise(r => setTimeout(r, 100)); };
-  for (const how of ['connect', 'notnow', 'closed', 'install']) {
-    wipe(); const f0 = firstAsked.length, i0 = installAsked.length;
+  for (const run of ['connect', 'notnow', 'closed', 'install-unticked', 'install']) {
+    const how = run.replace(/-.*/, '');
+    wipe(); const f0 = firstAsked.length, i0 = installAsked.length, o0 = openAsked.length, c0 = checkins().length;
     ({ app, page } = await start());
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
     const gone = new Promise(r => app.process().once('exit', r));
     if (how === 'install') {
+      if (run === 'install-unticked') { await page.locator('#checkin').uncheck(); await page.getByRole('button', { name: 'Install' }).waitFor(); }
       await page.getByRole('button', { name: 'Install' }).click();
       await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Before it installs', null, { timeout: WAIT }).then(() => page.getByRole('button', { name: 'Accept and install' }).click()).catch(() => {});
       await hive(app, undefined, WAIT);
@@ -1726,6 +1739,11 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/' + how], `the first screen's end said once: ${how}`);
     assert.deepStrictEqual(installAsked.slice(i0), how !== 'install' ? [] : process.platform === 'darwin' ? ['/app-install/done'] : ['/app-install/accept', '/app-install/done'],
       `each installer run's end said once (the warning where there is one, then the install), and only for an install: ${how}`);
+    // After an install the app says once whether the Hive opened (/app-open/shown), and nothing otherwise; the box's answer reaches each run.
+    for (let i = 0; i < 30 && how === 'install' && openAsked.length === o0; i++) await new Promise(r => setTimeout(r, 100));
+    assert.deepStrictEqual(openAsked.slice(o0), how === 'install' ? ['/app-open/shown'] : [], `the Hive opening said once, only after an install: ${run}`);
+    const c = checkins().slice(c0);
+    assert.ok(how === 'install' ? c.length && c.every(v => v === (run === 'install-unticked' ? '0' : '1')) : !c.length, `the box's answer reached the installer: ${run}: ${c}`);
   }
   {
     const f0 = firstAsked.length;   // the Hive the install case left: this launch opens it, with no first screen

@@ -1,7 +1,8 @@
 // Only the setup screen gets this bridge: the web app's pages get nothing, and main.js checks the sender again before acting.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
-  install: accept => ipcRenderer.send('install', !!accept),
+  // checkin: the first screen's box, true or false; left out on the later buttons, which reuse what it said.
+  install: (accept, checkin) => ipcRenderer.send('install', !!accept, typeof checkin === 'boolean' ? checkin : null),
   retry: () => ipcRenderer.send('retry'),
   copy: text => ipcRenderer.send('copy', String(text)),
   copyText: text => ipcRenderer.send('copy-text', String(text)),

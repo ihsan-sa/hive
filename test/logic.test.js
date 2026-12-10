@@ -47,6 +47,17 @@ t('inbox: the first answer is the baseline, then one notice per new unread post'
   let seen = new Set(); for (let i = 0; i < 600; i++) seen = lib.inboxNews(seen, { unread: 0, items: [{ id: 'q' + i, read: true }] }).seen;
   assert.ok(seen.size <= 500 && seen.has('q599'), 'seen stays small and keeps the newest');
 });
+t('inbox: the starter\'s daily "Still signed out" post to the person is one notice, its text intact', () => {
+  // A Windows Hive can't reach the screen from WSL, so this app is its only notice (core starter.py auth_watch retell, 2026-12-10).
+  const txt = 'Still signed out of Claude: account work has been rejected for 3 days and 1 agent is waiting. Settings > Accounts. To see this on your screen, not only here: the Hive desktop app, hivelab.ca/download/';
+  let r = lib.inboxNews(null, lib.inboxRead({ unread: 0, items: [] }));
+  const got = lib.inboxRead({ unread: 1, items: [{ id: '12101000aaaa', thread: '1210100abc', name: 'starter', text: txt, read: false }] });
+  r = lib.inboxNews(r.seen, got);
+  assert.strictEqual(r.fresh.length, 1); assert.ok(r.fresh[0].text.startsWith('Still signed out of Claude'));
+  assert.deepStrictEqual(lib.inboxNews(r.seen, got).fresh, [], 'the next poll: no second notice');
+  const next = lib.inboxRead({ unread: 2, items: [{ id: '12111000bbbb', thread: '1211100abc', name: 'starter', text: txt.replace('3 days', '4 days'), read: false }, got.items[0]] });
+  assert.deepStrictEqual(lib.inboxNews(r.seen, next).fresh.map(p => p.id), ['12111000bbbb'], 'the next day\'s post: one more');
+});
 t('inbox: a thread address on the Hive itself; the count text', () => {
   assert.strictEqual(lib.threadUrl('http://127.0.0.1:5000/login#KEY', 'ab_1'), 'http://127.0.0.1:5000/#comms/ab_1');
   assert.strictEqual(lib.threadUrl('https://h.example/x', ''), 'https://h.example/');
@@ -102,7 +113,7 @@ t('step 8.2: another Hive\'s install passes only its user, and Linux runs it as 
   assert.strictEqual(lib.installCommand('linux', {}, false).env.HIVE_USER, undefined, 'the own Hive passes none');
   for (const bad of ['Root', 'a b', 'x;rm', '-x', '']) assert.throws(() => lib.installCommand('linux', {}, false, null, bad), bad);
 });
-t('windows: the installer runs without another PowerShell\'s module folders', () => assert.deepStrictEqual(lib.installCommand('win32', { windir: 'C:\\Windows' }, false).unset, ['PSModulePath']));
+t('windows: the installer runs without another PowerShell\'s module folders', () => assert.deepStrictEqual(lib.installCommand('win32', { windir: 'C:\\Windows' }, false).unset, ['PSModulePath', 'HIVE_SETUP_CHECKIN']));
 t('windows: the installer is told the machine\'s own chip, not the one a translated app sees', () => {
   const c = lib.installCommand('win32', { windir: 'C:\\Windows' }, false).args.at(-1);
   assert.match(c, /^\$a = \(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'[^;]*\)\.PROCESSOR_ARCHITECTURE; if \(\$a\) \{ \$env:PROCESSOR_ARCHITECTURE = \$a \}; try \{ \$s = irm \S+\/install\.ps1 \} catch \{[^}]*Couldn.t reach[^}]*\}; iex \$s$/);
@@ -332,6 +343,46 @@ t('right-click menu: link, box, selection', () => {
   assert.deepStrictEqual(said, INSTALL_ENDS, 'installResult says exactly the four words that are sent');
   for (const w of ['', 'Done', 'done?x=1', '../app-version.json', 'install', undefined]) assert.strictEqual(installEndUrl(w), null, String(w));
   console.log('ok install end url');
+}
+
+// The setup check-in (SETUP-STARTED.md): the first screen's box reaches every installer the setup screen starts as
+// HIVE_SETUP_CHECKIN=1 or 0, on each system; an install from the Hives screen, which never showed the box, passes nothing.
+{
+  const { installCommand, openEndUrl, OPEN_ENDS, SITE } = require('../lib');
+  for (const pf of ['win32', 'darwin', 'linux']) {
+    for (const [box, want] of [[true, '1'], [false, '0']]) for (const accept of [false, true]) {
+      const c = installCommand(pf, { windir: 'C:\\Windows', HOME: '/home/a' }, accept, null, null, box);
+      assert.strictEqual(c.env.HIVE_SETUP_CHECKIN, want, `${pf} box ${box} accept ${accept}`);
+      assert.strictEqual(c.env.HIVE_REPORT, '0', 'next to HIVE_REPORT=0');
+    }
+    for (const box of [undefined, null, 'yes', 1]) {
+      const c = installCommand(pf, { HOME: '/home/a' }, false, null, null, box);
+      assert.ok(!('HIVE_SETUP_CHECKIN' in c.env), `${pf} ${box}: nothing passed`);
+      // ... not even one the app itself was started with (REVIEW.md 69): it is taken out of the installer's environment.
+      assert.ok(c.unset.includes('HIVE_SETUP_CHECKIN'), `${pf} ${box}: the app's own value is unset`);
+      if (pf === 'win32') assert.ok(c.unset.includes('PSModulePath'), 'Windows still drops PSModulePath');
+    }
+    for (const box of [true, false]) assert.ok(!(installCommand(pf, { HOME: '/home/a' }, false, null, null, box).unset || []).includes('HIVE_SETUP_CHECKIN'), `${pf} ${box}: kept`);
+  }
+  const l = installCommand('linux', {}, false, null, 'hive-work', true);   // pkexec clears the environment: it goes on the command line
+  assert.ok(l.args.includes('HIVE_SETUP_CHECKIN=1'), l.args.join(' '));
+  assert.ok(!installCommand('linux', {}, false, null, 'hive-work').args.some(a => /SETUP_CHECKIN/.test(a)), 'the Hives screen passes none');
+  // The buttons: the first screen's Install sends the box; Accept, Try again and Repair send none, so main.js reuses what Install said.
+  const fs = require('fs'), path = require('path');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'setup.html'), 'utf8'), main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const calls = page.match(/hive\.install\([^)]*\)/g);
+  assert.deepStrictEqual(calls.sort(), ['hive.install(false)', 'hive.install(false)', 'hive.install(false, checkinOn)', 'hive.install(true)'].sort(), calls.join(' '));
+  assert.ok(/let checkinOn = true;/.test(page) && /c\.type = 'checkbox'; c\.id = 'checkin'; c\.checked = checkinOn/.test(page), 'ticked by default');
+  assert.ok(/Tell Hive's makers how far setup gets\./.test(page) && /even if you then choose to share nothing/.test(page) && /your address isn't kept/.test(page), 'the consent words');
+  assert.ok(/ipcMain\.on\('install', \(e, accept, checkin\) => \{ if \(fromSetup\(e\)\) \{ if \(typeof checkin === 'boolean'\) setupCheckin = checkin;/.test(main), 'main keeps the box for the run');
+  assert.ok(/installCommand\(process\.platform, process\.env, accept, publicKey\(\), null, setupCheckin\)/.test(main), 'every setup-screen install passes it');
+  assert.ok(/install: \(accept, checkin\) => ipcRenderer\.send\('install', !!accept, typeof checkin === 'boolean' \? checkin : null\)/.test(fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8')), 'preload passes only a boolean');
+  // The open ping after an install: two words and nothing else.
+  assert.deepStrictEqual(OPEN_ENDS, ['shown', 'nostart']);
+  for (const w of OPEN_ENDS) assert.strictEqual(openEndUrl(w), SITE + '/app-open/' + w);
+  for (const w of ['', 'Shown', 'shown?x=1', '../app-version.json', 'done', undefined]) assert.strictEqual(openEndUrl(w), null, String(w));
+  assert.ok(/openPing = true;/.test(main) && /if \(state === 'nostart'\) openEnded\('nostart'\)/.test(main) && /openEnded\('shown'\)/.test(main), 'asked after an install, on load or the didn\'t-start screen');
+  console.log('ok setup check-in box and open ping');
 }
 
 {
