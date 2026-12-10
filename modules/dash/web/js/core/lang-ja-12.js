@@ -16,6 +16,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 export default {
+  "How to update": "更新のしかた",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "このリンクは無効になりました。ここにある内容は引き続き読めますが、新しいメッセージは届きません。",
+  "Can't reach the conversation right now. Trying again…": "今は会話に接続できません。再試行しています…",
   "Skills and modules": "スキルとモジュール",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(エージェントの購入用)。購入は1件ずつスマホで承認します",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link にサインインしました。エージェントは購入をリクエストできるようになりました。購入は毎回、Link アプリでの承認を待ちます。",

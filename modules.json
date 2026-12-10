@@ -68,5 +68,15 @@
   "repo": "https://github.com/Hive-RSI-Lab/hive-inquiry.git",
   "about": "Collect, read and check the documents of an investigation: a sourced fact store, an evidence gate on claims about people, and strict rules that keep victims unnamed.",
   "needs": "pdftotext and pdftoppm (poppler-utils), curl"
+ },
+ "buy": {
+  "repo": "https://github.com/Hive-RSI-Lab/hive-buy.git",
+  "about": "Buy one thing at a time with Stripe Link: an agent asks, the person approves that exact purchase in their Link app, and the agent gets a one-time card for that one checkout, recorded on screen. Per-buy and month caps; nothing in the Hive approves a spend.",
+  "needs": "Stripe's link-cli and the person's Link account; node with playwright-core and Chrome for recorded checkouts"
+ },
+ "jlc-cart": {
+  "repo": "https://github.com/Hive-RSI-Lab/hive-jlc-cart.git",
+  "about": "Headless-Chrome tools for JLCPCB and LCSC: sign-in session, cart, prices and freight, order status, and a recorded checkout that stops before payment. Paying goes through buy, one approved purchase at a time.",
+  "needs": "node 22 and google-chrome; the buy module (added with it)"
  }
 }

@@ -18,6 +18,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 export default {
+  "How to update": "Cara memperbarui",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "Tautan ini sudah dimatikan. Anda masih bisa membaca isinya di sini, tetapi tidak akan ada pesan baru yang masuk.",
+  "Can't reach the conversation right now. Trying again…": "Tidak dapat menjangkau percakapan saat ini. Mencoba lagi…",
   "Skills and modules": "Skill dan modul",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, untuk pembelian oleh agen; Anda menyetujui setiap pembelian di ponsel",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Sudah masuk ke Link. Agen kini bisa meminta pembelian; setiap pembelian tetap menunggu persetujuan Anda di aplikasi Link.",

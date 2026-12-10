@@ -9,7 +9,7 @@ import { button, statusLabel, waiting } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { startSignin, signinBox, signingIn, terminalRoute } from "../ui/signin.js";
 import { act, activityLog, isBusy } from "../ui/activity.js";
-import { firstJobs, closeLine, FIRST_JOBS } from "../ui/firstjobs.js";
+import { firstJobs, closeLine, jobsHere } from "../ui/firstjobs.js";
 import { composer, draft, focusComposer, outFor, actions as outActions } from "../ui/composer.js";
 import { localMessage } from "../ui/message.js";
 import { POWER, SHARES, anyAccount, codexPart, stuckLine, finishing, keysPart, local, pageData, reading, rootNote, sandboxPart, saveSettings } from "../ui/setup.js";
@@ -145,7 +145,7 @@ function setUp(ctx) {
     h("p", { class: "fmsg", "data-tone": "good", "data-key": "set-note" }, "You can change sharing, power and accounts in ", h("a", { href: href("settings") }, "Settings"), " any time."),
     composer({ thread: null, update: ctx.update, place: "start", autofocus: true }),
     h("div", { class: "btn-row", "data-key": "starters", role: "group", "aria-label": "Jobs to try" }, h("span", { class: "meta" }, "Try one:"),
-      FIRST_JOBS.slice(0, 2).map(([label, text]) => button(label, () => { draft(null).text = text; focusComposer(); ctx.update(); }, { size: "s" }))),
+      jobsHere().slice(0, 2).map(([label, text]) => button(label, () => { draft(null).text = text; focusComposer(); ctx.update(); }, { size: "s" }))),
     activityLog({ hideEmpty: true }));
 }
 

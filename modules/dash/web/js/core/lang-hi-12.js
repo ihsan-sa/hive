@@ -17,6 +17,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 export default {
+  "How to update": "अपडेट कैसे करें",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "यह लिंक बंद कर दिया गया है। आप यहाँ जो है उसे अब भी पढ़ सकते हैं, लेकिन कोई नया संदेश नहीं आएगा।",
+  "Can't reach the conversation right now. Trying again…": "अभी बातचीत तक नहीं पहुँच पा रहे। फिर से कोशिश हो रही है…",
   "Skills and modules": "स्किल और मॉड्यूल",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, एजेंटों की खरीद के लिए; आप हर खरीद को अपने फ़ोन पर स्वीकृत करते हैं",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link में साइन इन हो गया। अब एजेंट खरीदने का अनुरोध कर सकते हैं; हर खरीद फिर भी Link ऐप में आपकी स्वीकृति की प्रतीक्षा करती है।",

@@ -538,6 +538,13 @@ def claimed(intent, alive=None, t=None, posts=None, ev=None):
         if at >= t - CLAIM_S or who in (alive or {}): return who
     return None
 
+QUEUED_CAP = 12 * 3600   # a Next whose agent already had a wake queued for another post holds until that wake has run (enqueue skips it while the agent runs), this long at most.
+# It was dropped as agent_queued, "it wakes anyway": 26 of 76 next_dropped floor finds on 12-01..12-10, since that wake was for another post and the floor started the thread later (L183c).
+# check() then drops it as superseded if the wake posted in the thread.
+def queued(st, n):
+    """The agent has a wake queued that is not a continuation."""
+    return any(not q.get("continue") for q in (st.get("pending") or {}).get(n, []))
+
 def check(intent, st, c, alive):
     """Why this continuation must not go ahead, or None. Asked before the intent is written and again right before launch."""
     n, thread = intent["name"], intent["thread"]
@@ -813,12 +820,12 @@ def _on_run_end(r, c, st, alive):
     if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
     if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
-    if not why and any(not q.get("continue") for q in (st.get("pending") or {}).get(r.get("name"), [])): why = "agent_queued"  # it wakes anyway
+    if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
     if why:
         claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
     DIR.mkdir(parents=True, exist_ok=True)
     tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
-    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci", "wait_when") if k in intent})
+    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci", "wait_when", "after_queued") if k in intent})
     return intent
 
 def enqueue(st, c, alive, stays_on):
@@ -836,6 +843,7 @@ def enqueue(st, c, alive, stays_on):
         if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
         if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
         if HEAVY and now().timestamp() < (k.get("since") or 0) + HEAVY_CAP and HEAVY(k["name"]): continue
+        if k.get("after_queued") and now().timestamp() < (k.get("since") or 0) + QUEUED_CAP and queued(st, k["name"]): continue
         if k.get("judge") and not judge_acts():
             claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
         if (why := check(k, st, c, alive)):

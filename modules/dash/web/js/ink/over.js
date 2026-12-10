@@ -355,12 +355,12 @@ let BUB = null;
 export function closeBubble() { if (BUB) { BUB.ac.abort(); BUB.el.remove(); if (BUB.loop) BUB.loop.remove(); BUB = null; } }
 /** After a closed loop (or a lasso): three choices beside the loop's top right, never over what it circles.
  *  sheet: the loop was a lasso on a writing space (its stroke is not kept unless the person asks about it). */
-export function bubble({ th, sid, sheet = null, stroke, lasso = !!sheet }) {
+export function bubble({ th, sid, sheet = null, stroke, lasso = !!sheet, el: at = null, meta = null }) {   // at, meta: a file's page (onfile.js)
   closeBubble();
-  const ref = () => { if (sheet) return sheet.c; const a = artOf(sid.slice(2)); return a && frameOf(a); };
+  const ref = () => { if (at) return at; if (sheet) return sheet.c; const a = artOf(sid.slice(2)); return a && frameOf(a); };
   const b = isLoop(stroke.p, 10) || bbox(stroke.p);
   const rect = () => { const el = ref(); if (!el || !el.isConnected) return null; const r = el.getBoundingClientRect(), k = r.width / W; return new DOMRect(r.left + b.x * k, r.top + b.y * k, b.w * k, b.h * k); };
-  const keep = () => { if (lasso) K.addStroke(th, sid, { ...stroke, p: stroke.p.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, .5]) }, sheet ? { title: sheet.model().title, h: sheet.H } : { title: "Ink on a message" }); };
+  const keep = () => { if (lasso) K.addStroke(th, sid, { ...stroke, p: stroke.p.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, .5]) }, meta ? meta : sheet ? { title: sheet.model().title, h: sheet.H } : { title: "Ink on a message" }); };
   const focusMode = sheet && sheet.mode === "focus", main = here();
   const ask = () => {
     keep(); closeBubble();

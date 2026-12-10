@@ -625,7 +625,7 @@ export function inkSaid(p) {
   const t = chatText(p).replace(/^✎ .*$\n?/gm, "").replace(/\s+$/, "");
   if (t.trim()) return t;
   const ids = [...new Set(p.files.map(f => (INK_FILE.exec(f.name) || [])[1]).filter(Boolean))];
-  return ids.length > 1 ? `✎ Ink in ${ids.length} places` : "✎ Ink on " + (/^m-/.test(ids[0]) ? "a message" : ids[0] === "board" ? "the whiteboard" : "a writing space");
+  return ids.length > 1 ? `✎ Ink in ${ids.length} places` : "✎ Ink on " + (/^m-/.test(ids[0]) ? "a message" : /^f-/.test(ids[0]) ? "a file" : ids[0] === "board" ? "the whiteboard" : "a writing space");
 }
 /** What the person typed, for sending again: no reply line, no source head and no agent's name (that agent may have moved on, so the To chip decides). @new and the like stay, since the person often types them. On every route, unlike displayText. */
 export function typedText(p) {

@@ -104,6 +104,45 @@ function mark() {
   const k = previewKey();
   for (const el of document.querySelectorAll("[data-pv-key]")) el.toggleAttribute("data-pv-on", el.dataset.pvKey === k);
   dispatchEvent(new CustomEvent("previewchange", { detail: k }));   // a pinned Python box folds or comes back in the chat (pybox.js)
+  addr();
+}
+
+// ---- the address: ?panel= ----
+// What the panel shows is in the address, beside the view's #hash, so a reload or a shared link opens it again (dash-rethink rung 8):
+// file:<post id>/<name> a post's file, file:<path> a project file (home-relative), doc:<id> a library document (its notes go to the
+// conversation in the #hash), chat:<thread> a side chat, files the Files list opened by hand. A Python box, a waiting item's
+// conversation and the list that opened by itself have no address; the guest page never writes one.
+const POSTID = /^(?:[0-9a-f]{12}|groups\/[^/]+)\//;
+export function panelParam(it) {
+  if (!it) return null;
+  if (it.doc) return "doc:" + it.doc;
+  if (it.chat) return it.chat !== "list" && it.chat !== "new" && !it.conv ? "chat:" + it.chat : null;   // the list and a new chat's box have none
+  if (it.kb) return it.box || it.mark ? null : "file:" + it.kb;
+  return it.id && POSTID.test(it.id + "/") ? "file:" + it.id + "/" + it.name : null;
+}
+function addr() {
+  if (GUESTPV()) return;
+  const v = !P.root ? null : P.list ? (P.auto ? null : "files") : panelParam(P.items[P.i]);
+  let u; try { u = new URL(location.href); } catch (e) { return; }
+  if (v) u.searchParams.set("panel", v); else u.searchParams.delete("panel");
+  if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+}
+/** On load: open what ?panel= names, beside the view the #hash drew (app.js, after the first route). */
+export function fromAddress() {
+  if (GUESTPV()) return;
+  let v; try { v = new URL(location.href).searchParams.get("panel"); } catch (e) { return; }
+  if (!v || P.root) return;
+  const i = v.indexOf(":"), kind = i < 0 ? v : v.slice(0, i), arg = i < 0 ? "" : v.slice(i + 1);
+  const base = s => s.split("/").pop();
+  if (kind === "files") return openFiles();
+  if (kind === "doc" && arg) return hashThread() ? openDoc(arg) : addr();
+  if (kind === "chat" && arg) return import("./sidechat.js").then(m => { m.openSideChat(arg); if (!P.root) addr(); });
+  if (kind === "file" && arg) {
+    const m = POSTID.exec(arg);
+    if (m) return openPreview([{ id: m[0].slice(0, -1), name: arg.slice(m[0].length) }], 0);
+    if (!/(^|\/)\.\.(\/|$)/.test(arg)) return openPreview([{ kb: arg.replace(/^\/+/, ""), name: base(arg) }], 0);
+  }
+  addr();   // nothing it can open: the address stops naming it
 }
 
 // The Edit tab with unsaved text: anything that would replace or close it asks first (and a reload or a closed tab, the browser's own question).
@@ -387,7 +426,7 @@ async function show(k, sure) {
   const it = P.items[P.i], my = ++P.seq;
   if (it.chat) P.root.dataset.chat = it.chat; else delete P.root.dataset.chat;   // the conversation shown here: its row in the list doesn't call your words in it a left draft (views/comms.js)
   P.ctl && P.ctl.abort(); P.ctl = new AbortController(); clearTimeout(P.live);
-  if (it.doc) { unmark(); return showDoc(it); }
+  if (it.doc) { unmark(); addr(); return showDoc(it); }
   if (it.chat) {   // a side chat about this conversation (ui/sidechat.js): the person, 11251257161d
     sideLeave(); unmark();
     P.root.dataset.kind = "chat"; P.foot.hidden = false;
@@ -433,9 +472,12 @@ function marks(it, r) {
     const where = it.kb ? it.kb : it.id ? "attached to post " + it.id : it.name;
     P.mk = Object.assign(m.markup(it, th, { root: P.root, body: P.body, key: k, where }), { k, th });
     P.root.insertBefore(P.mk.bar, P.foot);
+    // ink on its pages (ink/onfile.js, rung 11b): a Pencil, or the mouse with the pen on, draws on a page
+    const mk = P.mk, body = P.body;
+    import("../ink/onfile.js").then(o => { if (P.mk === mk && P.body === body) mk.ink = o.inkOnFile(it, th, { body, key: k }); });
   });
 }
-function unmark() { if (P.mk) { P.mk.stop(); P.mk = null; } }
+function unmark() { if (P.mk) { P.mk.stop(); if (P.mk.ink) P.mk.ink(); P.mk = null; } }
 
 // A library document (it.doc, its id) opens in the Documents viewer, to mark up here: select text or draw a box, and the notes go
 // to the conversation it was opened from (it.thread) and its agent (ui/docviewer.js sideViewer). The person, 112122559e33.
@@ -492,6 +534,7 @@ addEventListener("hashchange", () => {
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
   if (it && it.conv && (location.hash.split("?")[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does
   if (it && it.chat && !it.conv && hashThread() !== it.main) { closePreview(); return; }   // a side chat belongs to the conversation it is about
+  if (it && P.mk && P.mk.th !== hashThread()) marks(it, { node: P.body });   // notes and ink on the open file go to the conversation now shown
   if (P.root) mark();
 });
 

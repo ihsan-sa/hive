@@ -180,6 +180,7 @@ NEVER_TEXT = (("node missing", r"env: '?node'?: no such file|\bnode: (command )?
               ("flag rejected", r"unknown option|unrecognized option|unknown argument|invalid option|too many arguments|error: option|missing required argument"),
               ("claude broken", r"cannot find module|err_module_not_found|syntaxerror|referenceerror|typeerror|segmentation fault|illegal instruction|glibc|core dumped|bus error"))
 ERROR_TEXT = (("context too long", r"prompt is too long|context (length|window) (exceeded|limit)|exceeds? .{0,30}context (length|window)|maximum context length|input is too long"),
+              ("usage limit", r"hit your (\S+ )?limit|usage limit|out of (extra )?usage"),   # the CLI's own plan bar: "You've hit your weekly limit" (a 'success' result, exit 1)
               ("rate limited", r"API Error: 429|rate_limit_error|rate limit(ed| exceeded| reached)|too many requests"),
               ("credit too low", r"credit balance is too low|insufficient (credit|funds|quota)|API Error: 402|billing_error|payment required"),
               ("access denied", r"API Error: 403|permission_error|organization (has been )?disabled"),
@@ -196,7 +197,7 @@ _EXACT = {"never started": [x for x, _ in NEVER_TEXT] + ["no output", "other"],
 EXIT_CAUSES = ("login rejected", "never started", "resume failed", "stalled", "connection error", "turn budget", "error result", "no result") + tuple(
     "%s (%s)" % (k, x) for k, v in _EXACT.items() for x in v)
 # Which side a cause is on, so a Hive can tell its own fault from its Claude plan's or the network's (thread 112416015163)
-PLAN_CAUSES = {"login rejected", "error result (rate limited)", "error result (credit too low)", "error result (access denied)"}
+PLAN_CAUSES = {"login rejected", "error result (usage limit)", "error result (rate limited)", "error result (credit too low)", "error result (access denied)"}
 NET_CAUSES = {"connection error", "connection error (network)", "connection error (API 5xx)"}
 STOP_CAUSES = {"no result (killed by the Hive)"}
 def cause_side(cause):
@@ -435,7 +436,8 @@ def build(st, want_fail, want_use):
     for line in raw.splitlines():
         try: evs.append(json.loads(line))
         except ValueError: continue
-    # a run that hits the usage limit exits 1 after a "limited" event (same name+session); that is not a crash
+    # a run that hits the usage limit exits 1 with a "limited" event; that is not a crash. The starter marks its end by="limit",
+    # and the limited event can carry the session id the CLI reported, not the run's own (10 such ends were sent as crashes by 2026-12-10)
     limited = {(x.get("name"), x.get("session")) for x in evs if x.get("event") == "limited"}
     # A run the starter ended itself to hand it new posts (woken, then SIGKILL) is not a crash either
     woken = {(x.get("name"), x.get("pid")) for x in evs if x.get("event") == "woken"}
@@ -453,7 +455,7 @@ def build(st, want_fail, want_use):
         elif ev == "wake_resumed": use["restarts"] += 1
         elif ev == "limited": use["limit_hits"] += 1
         elif ev == "fallback": use["fallbacks"] += 1
-        elif ev == "end" and e.get("exit") not in (0, None) and (e.get("name"), e.get("session")) not in limited and (e.get("name"), e.get("pid")) not in woken:
+        elif ev == "end" and e.get("exit") not in (0, None) and e.get("by") != "limit" and (e.get("name"), e.get("session")) not in limited and (e.get("name"), e.get("pid")) not in woken:
             use["failed_exits"] += 1
             try: cause = exit_cause(outs.get("%s:%s" % (e.get("name"), e.get("pid"))), around(near.get(e.get("name"), []), e), e.get("exit"))
             except Exception: cause = None   # a cause is a nicety: never let it stop the reports

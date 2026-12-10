@@ -72,7 +72,6 @@ export default {
   "It carries on by itself once there's room.": "余裕ができ次第、自動で再開します。",
   "A message that picks another model has it carry on now.": "別のモデルを選ぶメッセージを送ると、すぐに再開します。",
   "There's room again now, so it should carry on by itself soon.": "再び余裕ができたので、まもなく自動で再開します。",
-  "This browser can't sign messages, so what you send from it goes unsigned.": "このブラウザーはメッセージに署名できないため、ここから送るものは署名なしになります。",
   // the reply box
   "Start": "開始",
   "Send": "送信",
@@ -161,7 +160,6 @@ export default {
   "Off: turn on to hear about questions and finished jobs while this page is in the background.": "オフ: オンにすると、このページが裏にあるときも質問や完了した作業を知らせます。",
   "Phone alerts": "スマホ通知",
   "Turn on phone alerts": "スマホ通知をオン",
-  "Signing your messages": "メッセージへの署名",
 
   // Flow
   "ran": "実行",

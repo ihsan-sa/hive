@@ -2436,7 +2436,16 @@ def cmd_tier(a):
     os.execv(sys.executable, [sys.executable, "-I", str(CORE / "tiers.py")] + a.rest)
 
 def cmd_focus(a):
-    """hive focus ...: core/focus.py (foci: the labels and hand-written summaries the person's home is built from)."""
+    """hive focus ...: core/focus.py (foci: the labels and hand-written summaries the person's home is built from). In the sandbox ~/.hive is the box's own,
+    which the dash, tidy and the stop nudge never read: the broker runs it outside, as this run, with any heredoc it was given (hive-meta, ab5b1 k4348)."""
+    if os.environ.get("HIVE_BROKER"):
+        text = ""
+        if not sys.stdin.isatty():   # a heredoc is there at once; an idle pipe must not hang the command (as focus.py reads it)
+            import select
+            try:
+                if select.select([sys.stdin], [], [], 0.3)[0]: text = sys.stdin.read(200_000)
+            except (OSError, ValueError): pass
+        forward({"verb": "focus", "args": a.rest, "text": text})
     os.execv(sys.executable, [sys.executable, "-I", str(CORE / "focus.py")] + a.rest)
 
 ap = argparse.ArgumentParser(prog="hive", description="With no command: open the door, a Claude Code session that talks to the hive for you. Commands: the board itself.")

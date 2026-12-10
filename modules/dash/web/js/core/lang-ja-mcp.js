@@ -2,6 +2,10 @@
 // (dash.py mcp_url_check / mcp_url_do), shown as they come. Exact English keys; patterns for the lines with a name or a count.
 // Also Try your own tools (ui/mcptry.js, dash.py mcp_try, core mcptool.py tryit).
 const SELF = {
+  // Your tools in the composer's menu (ui/composer.js) and its sheet (ui/mcptry.js openTool)
+  "Your tools": "あなたのツール",
+  "Run its tools in the side panel": "そのツールをサイドパネルで実行",
+  "Reading your tools…": "あなたのツールを読み取り中…",
   "Add a connector by address": "アドレスでコネクタを追加",
   "A remote MCP server, like a custom connector in Claude. Your agents can use its tools from their next run, so only add a server you trust.": "リモートの MCP サーバーです(Claude のカスタムコネクタと同じ)。エージェントは次の実行からそのツールを使えるので、信頼できるサーバーだけを追加してください。",
   "Added. Agents can use it from their next run.": "追加しました。エージェントは次の実行から使えます。",

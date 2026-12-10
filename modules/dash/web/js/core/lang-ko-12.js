@@ -17,6 +17,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 export default {
+  "How to update": "업데이트 방법",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "이 링크는 꺼졌습니다. 여기 있는 내용은 계속 읽을 수 있지만 새 메시지는 오지 않습니다.",
+  "Can't reach the conversation right now. Trying again…": "지금은 대화에 연결할 수 없습니다. 다시 시도하는 중…",
   "Skills and modules": "스킬 및 모듈",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(에이전트 구매용). 구매는 한 건씩 휴대폰에서 승인합니다",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link에 로그인했습니다. 이제 에이전트가 구매를 요청할 수 있습니다. 모든 구매는 Link 앱에서 승인해야 진행됩니다.",

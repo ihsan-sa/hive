@@ -209,9 +209,9 @@ const INKF = /^ink-(.+)\.(json|png)$/, INKL = /^✎ .*$\n?/gm;
 const inkFiles = (p, files) => p.from === "person" && files.some(f => INKF.test(f.name));
 const inkText = t => t.replace(INKL, "").replace(/\s+$/, "");
 function inkLine(p, ink, local = false) {
-  const kinds = [...ink.keys()].map(sid => /^m-/.test(sid) ? "m" : sid === "board" ? "b" : "s");
+  const kinds = [...ink.keys()].map(sid => /^m-/.test(sid) ? "m" : /^f-/.test(sid) ? "f" : sid === "board" ? "b" : "s");
   const n = k => kinds.filter(x => x === k).length;
-  const what = [n("m") && (n("m") > 1 ? `${n("m")} messages` : "a message"), n("b") && "the whiteboard", n("s") && (n("s") > 1 ? `${n("s")} writing spaces` : "a writing space")].filter(Boolean);
+  const what = [n("m") && (n("m") > 1 ? `${n("m")} messages` : "a message"), n("b") && "the whiteboard", n("f") && (n("f") > 1 ? `${n("f")} file pages` : "a file"), n("s") && (n("s") > 1 ? `${n("s")} writing spaces` : "a writing space")].filter(Boolean);
   const one = ink.size === 1;
   const go = sid => import("../ink/sheet.js").then(m => m.goSheet(p.th, sid, p.id)).catch(() => {});
   return h("div", { class: "ink-line", "data-sent": local ? null : "", "data-local": local ? "" : null, "data-key": "ink" }, icon("pen"),

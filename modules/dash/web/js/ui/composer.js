@@ -300,15 +300,18 @@ function saveUnsent(gone = []) {
   for (const uid of gone) fdo("readwrite", s => s.delete("out:" + uid));
   writeUnsent(readUnsent().filter(x => x.uid && !here.has(x.uid) && !gone.includes(x.uid)).concat(mine.map(pack)));
 }
+// Its kept files come back from the file store; Try again waits for the same read (outLoad), so a press before it lands doesn't
+// take the "attach it again" path and delete the stored recording (a loaded machine, 2026-12-10).
+const outLoad = (it, why) => it.loading ||= fdo("readonly", s => s.get("out:" + it.uid)).then(v => {
+  if (!Array.isArray(v) || it.files.length || !it.lost.every(n => v.some(f => f.name === n))) return;
+  it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
+  it.lost = []; it.err = why; it.lid = ++lid; refresh();
+});
 const restore = x => {
   const why = String(x.err || "it didn't reach the Hive").replace(/\.+$/, "").replace(/\. Attach .* again$/, "");
   const it = { ...x, lid: ++lid, files: [], interrupt: false, uploading: false, state: "failed", tried: true, by: undefined, at: undefined,
     err: why + (x.lost && x.lost.length ? `. Attach ${x.lost.join(", ")} again` : "") };
-  if (it.lost && it.lost.length) fdo("readonly", s => s.get("out:" + it.uid)).then(v => {
-    if (!Array.isArray(v) || it.files.length || !it.lost.every(n => v.some(f => f.name === n))) return;
-    it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
-    it.lost = []; it.err = why; it.lid = ++lid; refresh();
-  });
+  if (it.lost && it.lost.length) outLoad(it, why);
   return it;
 };
 { const v = readUnsent(); let fixed = false;
@@ -384,7 +387,10 @@ async function deliver(it) {
     else if (sideMain(thr) && res.thread) { it.th = res.thread; window.dispatchEvent(new CustomEvent("cp:side", { detail: { key: thr, thread: res.thread, uid: it.uid, about: it.about || null } })); loadApp(); }   // a new side chat: the panel goes on to its thread
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
     poll();
-  } catch (e) { it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
+  } catch (e) {
+    // Try again shows only once the memo is in the store: on a loaded machine the save took longer than a refused upload, and a reload in that gap lost it (2026-12-10).
+    if (it.kept) await it.kept;
+    it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
   clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));
   saveUnsent(); refresh();
 }
@@ -393,7 +399,7 @@ function queue(th, d, r, interrupt = false) {
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
   // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
-  if (it.files.length) { it.tried = true; fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
+  if (it.files.length) { it.tried = true; it.kept = fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
   OUT.push(it); deliver(it);
   return it;
 }
@@ -442,12 +448,20 @@ const INKX = new Map();   // th -> {sheets, t}: discarded ink, put back by Undo 
 function inkLabel(th, sids) {
   const msgs = sids.filter(k => k.startsWith("m-")), rest = sids.filter(k => !k.startsWith("m-"));
   if (sids.length === 1 && sids[0] === "board") return "Ink on the whiteboard";
+  if (sids.length && sids.every(k => k.startsWith("f-"))) {   // ink on a file's pages (ink/onfile.js): "Ink on deck.pdf p2"
+    const ms = sids.map(k => inkFold(th, k) || {}), names = new Set(ms.map(m => m.name || "a file"));
+    if (names.size === 1) { const ps = ms.map(m => m.p).filter(Boolean).sort((a, b) => a - b); return `Ink on ${[...names][0]}` + (ps.length ? (ps.length === 1 ? " p" : " pp ") + ps.join(", ") : ""); }
+    return `Ink on ${names.size} files`;
+  }
   if (!msgs.length && rest.length === 1) return "Your work on " + sheetTitle(inkFold(th, rest[0]), rest[0]);
   if (msgs.length === 1 && !rest.length) { const p = S.byId[msgs[0].slice(2)]; return p && isAgent(p.from) ? `Ink on ${agentLabel(p.from)}'s message` : p && p.from === "person" ? "Ink on your message" : "Ink on a message"; }
   if (!rest.length) return `Ink on ${msgs.length} messages`;
   return `Ink in ${sids.length} places`;
 }
-const inkFold = (th, sid) => inkSheets(th).sheets.get(sid) || inkPend(th).sheets[sid] || null;
+const inkFold = (th, sid) => {
+  const sent = inkSheets(th).sheets.get(sid), wait = inkPend(th).sheets[sid];
+  return sid.startsWith("f-") ? (wait && wait.name ? wait : sent || wait || null) : sent || wait || null;   // a file's page: the waiting ink has its file's name
+};
 function inkChip(th, d, ink) {
   const n = ink.strokes;
   return h("div", { class: "ink-chip", "data-key": "ink", role: "status" },
@@ -605,7 +619,8 @@ export function answer(th, text, { reply = null, to = null, quote = null } = {})
 export const actions = {
   // A file lost in a reload can't go again by itself: posting the words alone would leave out what they're about, so Try again
   // puts the message back in its box with the file to attach (WCAG 3.3.4), and nothing is posted until Send.
-  retry: it => {
+  retry: async it => {
+    if (it.loading) { await it.loading; if (it.state !== "failed" || !OUT.includes(it)) return; }   // its kept file was still being read back after a reload; a second press meanwhile goes no further
     // Sent, discarded or being sent from another tab since this one drew it: drop it here rather than post it twice.
     const v = readUnsent(), mine = v.find(x => x.uid === it.uid);
     if (it.tried && (!mine || claimedElsewhere(mine))) { OUT.splice(OUT.indexOf(it), 1); refresh(); return; }
@@ -735,10 +750,12 @@ async function dictate(th, blob) {
   REC.busy = null; refresh();
 }
 // Press on the mic: start at once. Held past 450 ms and let go: that was push-to-talk, so send.
+// The hold is timed by the two events' own times (when the finger went down and came up), not by when the page got to them: on a busy
+// phone or machine the first draw of the bar took over 450 ms, so a quick tap counted as a hold and the recording was dropped (2026-12-10).
 function micDown(th, e) {
   if (e.button !== 0 || REC.state) return;
-  REC.down = Date.now(); recStart(th, micMode());
-  window.addEventListener("pointerup", () => { REC.upAt = Date.now(); if (REC.down && Date.now() - REC.down > 450 && REC.th === th) recStop(true); }, { once: true });
+  REC.down = Date.now(); const t0 = e.timeStamp; recStart(th, micMode());
+  window.addEventListener("pointerup", u => { REC.upAt = Date.now(); if (REC.down && u.timeStamp - t0 > 450 && REC.th === th) recStop(true); }, { once: true });
 }
 // Live waveform, drawn every frame: the mic level (fast attack, slower fall) adds a bar every 45 ms and the bars glide left between.
 function startWave() {
@@ -1257,7 +1274,17 @@ function secretClick(th) {
 }
 const secretsOn = () => can("secrets") || SB.lost || !!(S.app && S.app.secrets_on && S.app.mode === "expired");
 
-/** +: files, a voice memo, a secret, a call; at home, Name it…; on a phone, Text size (Aa is hidden there). */
+// Your tools (112618018b19): the tool servers your agents connected, each opening Try your own tools in the side panel with its tools
+// showing. ui/mcptry.js arrives the first time the + menu opens; with the modules right only, as in Settings › Connectors.
+let Tools = null, toolsLoad = null;
+function toolItems(then) {
+  if (!can("modules")) return null;
+  if (!Tools) { toolsLoad ||= import("./mcptry.js").then(m => { Tools = m; refresh(); }, () => { toolsLoad = null; }); return null; }
+  const list = Tools.menuTools(refresh).slice(0, 6);
+  return list.length ? [menuSep("sep-tools"), menuHead("Your tools", "h-tools"),
+    list.map(x => menuItem(x.name, "Run its tools in the side panel", then(() => Tools.openTool(x.name)), { ic: "link", key: "tool:" + x.name }))] : null;
+}
+/** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; on a phone, Text size (Aa is hidden there). */
 function addPop(th, d, update) {
   const open = CP.menu === "add", then = f => (e, b) => { const cp = b.closest(".cp"); CP.menu = false; refresh(); f(cp); };
   // Off items say why (everyday E18f): the browser lends a microphone only to https or localhost, and voice may still be building or not on this install.
@@ -1271,6 +1298,7 @@ function addPop(th, d, update) {
       menuItem("Voice memo", voice ? "Transcribed on this computer" : why(S.app && S.app.voice), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),
       menuItem("A secret", "Saved on this computer; only its name is posted", then(() => secretClick(th)), { ic: "lock", key: "secret", off: !secretsOn() }),
       sideMain(th) || (th && CP.slot.side === th) ? null : menuItem("Voice call", !call && !inCall() ? why(false) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
+      open ? toolItems(then) : null,
       !th && !simpleOn() ? [menuSep("sep-n"), menuItem("Name it…", "Otherwise it is called by its first words", then(() => { d.naming = true; refresh(); queueMicrotask(() => document.querySelector(".cp-name")?.focus()); }), { ic: "edit", key: "name" })] : null,
       h("div", { class: "only-phone", "data-key": "ph", role: "presentation" }, menuSep("sep-t"),
         menuItem("Text size", null, () => { const i = SIZES.findIndex(s => s[0] === readScale()); setRead(SIZES[(i + 1) % SIZES.length][0]); }, { key: "size", right: sizeWord(), title: "Text size in conversations; press again for the next size" })),

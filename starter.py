@@ -39,7 +39,7 @@ def save(name, v):
     p = STATE / name; tmp = p.with_name(f".{p.name}.tmp")
     with tmp.open("w") as f:
         f.write(json.dumps(v, indent=1))
-        if time.time() - fsynced.get(name, 0) >= 60: f.flush(); os.fsync(f.fileno()); fsynced[name] = time.time()
+        if time.time() - fsynced.get(name, 0) >= 60 and not os.environ.get("HIVE_TEST_NO_FSYNC"): f.flush(); os.fsync(f.fileno()); fsynced[name] = time.time()
     os.replace(tmp, p)
 
 def post(text, to=(), thread=None, model=None):
@@ -1032,6 +1032,12 @@ def queue_pause_resume(st, r, mark, posts=None):
     log(event="pause_resume_queued", name=r["name"], thread=r.get("thread"), mark=mark[0], next=bool(nxt))
     return True
 
+def rewake_of(r):
+    """Why the resume loop starts this run again: its start record's "post" and "from" are still the first wake's, so without this
+    field each limit, pause, reap or move resume read as that sender waking it anew (hive-meta L189: 112 runs, $356 of a week's
+    $1,892 "agents waking agents")."""
+    return r.get("why") or ("reaped" if r.get("reaped") else "lost" if r.get("lost") else "moved" if r.get("move") else "limit")
+
 def resume_held(c, r):
     """Why a parked run's resume waits on its work tier, else None. The person's own run isn't held (it was asked for), except one a
     pause ended: it waits for that pause to lift."""
@@ -1664,6 +1670,73 @@ def auth_back(st, login):
     if a and a.get("told"):
         post(f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.", [])
 
+def app_pointer():
+    """For a sign-in post: on a Windows Hive, where only the desktop app can put it on the screen, where to get the app."""
+    return " To see this on your screen, not only here: the Hive desktop app, hivelab.ca/download/" if host_family() == "windows" else ""
+
+def host_family():
+    """windows (a Hive in WSL), mac (a Hive in a Mac VM) or linux."""
+    try: family = (Path.home() / ".hive-host").read_text()[:16].strip()
+    except OSError: family = ""
+    if family in ("windows", "mac"): return family
+    try: return "windows" if "microsoft" in Path("/proc/sys/kernel/osrelease").read_text()[:200].lower() else "linux"
+    except OSError: return "linux"
+
+def desktop_argv(text, family=None, env=None, which=shutil.which, exists=os.path.exists):
+    """The command that shows `text` as a notice on the machine itself, or None. The board notice reaches someone only through the dashboard,
+    the app or a connector, so a Hive left running alone told nobody (2 outside Hives rejected 9+ days, 0 signed back in, 2026-12-10).
+    Windows (WSL): a toast through powershell.exe. Linux: notify-send on the user's session bus. A Mac Hive runs in a VM with no way to
+    the Mac's screen, so it gets None, as does a machine with no session (a server)."""
+    env = os.environ if env is None else env
+    if family is None: family = host_family()
+    text = re.sub(r"[^A-Za-z0-9 .,:>()-]", "", text)[:200]  # goes into a PowerShell string: letters and plain marks only
+    if family == "windows":
+        ps = which("powershell.exe") or next((q for q in ("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",) if exists(q)), None)
+        if not ps: return None  # a systemd service often lacks the Windows PATH, hence the fixed path
+        app = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"
+        return [ps, "-NoProfile", "-NonInteractive", "-Command",
+                "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];"
+                "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText01);"
+                f"$x.GetElementsByTagName('text').Item(0).AppendChild($x.CreateTextNode('Hive: {text}'))|Out-Null;"
+                f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{app}').Show([Windows.UI.Notifications.ToastNotification]::new($x))"]
+    if family == "linux":
+        ns = which("notify-send")
+        bus = env.get("DBUS_SESSION_BUS_ADDRESS") or (f"/run/user/{os.getuid()}/bus" if exists(f"/run/user/{os.getuid()}/bus") else "")
+        # a desktop session puts DISPLAY or WAYLAND_DISPLAY into the user manager; a server has neither (another user's X socket isn't ours)
+        if not ns or not bus or not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")): return None
+        return [ns, "-a", "Hive", "-u", "critical", "Hive", text]
+    return None
+
+SESSION_KEYS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
+
+def session_env(env, show=None):
+    """`env` with the desktop session's display taken from the user manager when it lacks one. With linger the starter starts at boot,
+    before anyone logs in, so its own environment never has DISPLAY; the desktop imports it into the manager at login
+    (dbus-update-activation-environment --systemd), and `systemctl --user show-environment` reads it there."""
+    env = dict(env)
+    if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"): return env
+    if show is None:
+        show = lambda: subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=5).stdout
+    try: out = show() or ""
+    except Exception: return env
+    for line in out.splitlines():
+        k, _, v = line.partition("=")
+        if k in SESSION_KEYS and v and not env.get(k): env[k] = v
+    return env
+
+def desktop_notice(text, c=None):
+    """Show `text` on the machine's own screen, in the background, never failing the starter (config desktop_notice false turns it off)."""
+    if c is not None and c.get("desktop_notice") is False: return
+    def go():
+        try:
+            env = session_env(os.environ)
+            argv = desktop_argv(text, env=env)
+            if not argv: return
+            if argv[0].endswith("notify-send") and not env.get("DBUS_SESSION_BUS_ADDRESS"): env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
+            r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20); log(event="desktop_notice", rc=r.returncode)
+        except Exception as e: log(event="desktop_notice", why=type(e).__name__)
+    threading.Thread(target=go, daemon=True).start()
+
 def auth_watch(c, st):
     """The person's view of a rejected login: one plain post a few seconds after the first rejection, so its count takes in every agent
     stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try."""
@@ -1677,16 +1750,20 @@ def auth_watch(c, st):
                 n = sum(r.get("login") == login for r in st.get("resume", {}).values())
                 days = max(1, round((time.time() - a.get("since", time.time())) / 86400))
                 post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
-                     f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts.", ["person"])
+                     f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts."
+                     # a Windows Hive has Windows switched off inside it, so only the desktop app puts this on the screen (D, 2026-12-10)
+                     + app_pointer(), ["person"])
+                desktop_notice(f"still signed out of Claude for {days} day{'s' if days != 1 else ''}. Open the Hive, Settings > Accounts.", c)
             continue
         if time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
         a["told"] = True; a["told_at"] = time.time()
+        desktop_notice("sign in again to Claude. Open the Hive, Settings > Accounts.", c)
         logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
         if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
-            post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts.", ["person"])
+            post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts." + app_pointer(), ["person"])
         else:
             n = sum(r.get("login") == login for r in st.get("resume", {}).values()) + len(st.get("pending", {}))
-            post(f"Sign in again to Claude: {n} agent{' is' if n == 1 else 's are'} waiting. Settings > Accounts.", ["person"])
+            post(f"Sign in again to Claude: {n} agent{' is' if n == 1 else 's are'} waiting. Settings > Accounts." + app_pointer(), ["person"])
 
 def guarded(fn, *a):
     """Call continuation.fn. The pilot may not take the starter down with it: an error is logged, and the post goes on without it. Returns None on an error."""
@@ -2997,7 +3074,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None):
     kind = "warden" if is_warden(name) else "agent"
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
@@ -3103,7 +3180,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     last_start[0] = time.time(); recent_starts.append(last_start[0])
     def record():
         rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": env["CLAUDE_EFFORT"]} if env.get("CLAUDE_EFFORT") else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), "memory": held}
         tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
         with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
@@ -3628,7 +3705,10 @@ git_fsync, backup_seen = [], []
 # gc.pruneExpire: stray `git update-index` snapshots in ~ (caught from a Claude Code session; Claude Code makes them) write a copy of board.jsonl and log.jsonl into ~/.git that no commit holds,
 # about 300 a day (12 GB, 4,500 loose objects on 2026-11-26). Kept the default 2 weeks they near gc.auto's 6,700 by themselves, and then
 # every auto gc finds too many loose objects it may not prune. Every backup commit has the same files, so 2 days is plenty.
-PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago"]
+# gc.auto 1500, not git's 6,700: here a loose object is mostly a whole copy of board.jsonl (about 11 MB packed down each), so 6,700
+# of them is 26 GB, and git judges the count from one folder (objects/17), which sat under its share for 8 days (2026-12-10, 24 GB loose).
+PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago",
+              "-c", "gc.auto=1500"]
 
 def home_git(*args, input=None):
     """git in ~, made to flush each object it writes to disk. Git doesn't by default: after a power cut the newest objects came back
@@ -4337,7 +4417,8 @@ def main():
             burst_started(c, st, [r])
             start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
-                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")))
+                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")),
+                  rewake=rewake_of(r))
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)

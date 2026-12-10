@@ -17,6 +17,9 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "How to update": "So aktualisierst du",   // ui/oldapp.js, guest.js (2026-12-10)
+  "This link was turned off. You can still read what's here, but no new messages will come in.": "Dieser Link wurde deaktiviert. Du kannst weiter lesen, was hier steht, aber es kommen keine neuen Nachrichten mehr an.",
+  "Can't reach the conversation right now. Trying again…": "Das Gespräch ist gerade nicht erreichbar. Neuer Versuch…",
   "Skills and modules": "Skills und Module",
   "This approval has hidden characters in it. Retype it, then Approve.": "Diese Freigabe enthält versteckte Zeichen. Tippe sie neu und wähle dann Freigeben.",
   "Use plain letters in an approval: some of these can look like others. Retype it, then Approve.": "Verwende in einer Freigabe normale Buchstaben, denn manche sehen anderen zum Verwechseln ähnlich. Tippe sie neu und wähle dann Freigeben.",
