@@ -4300,6 +4300,11 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 }
 /* strokes */
 .ink-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+/* ink on a file's pages in the side panel (ink/onfile.js): over the page, taking no pointer; the page takes the pen while it is on */
+.pg-sheet>.ink-pg{position:absolute;inset:0;pointer-events:none;z-index:2}
+.pg-sheet>.ink-pg[data-old]{opacity:.55}
+.pg-sheet>.ink-pg-live{z-index:3}
+aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:crosshair}
 .ink-svg-live{will-change:transform}   /* its own layer: the stroke being written repaints only itself (sheet.js svgLive) */
 .ink-svg path,.ink-mark path,.ink-thumb path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .ink-svg .ink-s,.ink-mark .ink-s,.ink-thumb .ink-s{fill:currentColor;stroke:none}

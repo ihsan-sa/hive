@@ -58,6 +58,7 @@ on_exit() {
     { echo "The last lines of what it printed:"; tail -n 15 "$LOG"; echo "All of it: $LOG"; } >&2
   fi
   [ "$rc" = 0 ] || [ "$rc" = 130 ] || report_failure >&2
+  step_ping "$rc"
   old_exit_note
   [ -z "${T:-}" ] || rm -rf "$T"
   exit "$rc"
@@ -123,6 +124,22 @@ report_failure() {
   fi
   R_LOG="$LOG" R_STEP="$NOW" R_N="$STEP" R_OF="$STEPS" R_WHY="$DIED" R_VER="${TAG:-0}" R_URL="$REPORT_URL" R_H="${H:-}" R_UH="${UH:-}" R_U="${U:-}" \
     python3 -I -c "$REPORT_PY" </dev/null 2>/dev/null || true
+}
+
+# Each run of the install line asks the site once when it ends, so a run that never brings a Hive still shows where it stopped:
+# the OS family and done, stopped (Ctrl-C) or the failed step's name, in the address and nothing else (no id, no log, no answer
+# read). HIVE_REPORT=0 sends nothing, and a run the desktop app started sends nothing here (the app counts its own runs).
+STEP_URL="${HIVE_STEP_URL:-https://hivelab.ca/install-step}"
+step_ping() {
+  case "$STEP_URL" in http*) ;; *) return 0 ;; esac
+  [ "${HIVE_REPORT:-}" != 0 ] && [ "${HIVE_FROM_APP:-}" != 1 ] && command -v curl >/dev/null 2>&1 || return 0
+  case "${HIVE_HOST:-}" in windows | mac) fam=$HIVE_HOST ;; *) fam=linux ;; esac
+  case "$1" in
+    0) how='done' ;;
+    130) how=stopped ;;
+    *) how=failed-$(printf %s "${NOW:-before the steps}" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/^-*//; s/-*$//') ;;
+  esac
+  curl -fsS -m 5 -o /dev/null "$STEP_URL/$fam/$how" </dev/null >/dev/null 2>&1 || true
 }
 
 # A command as the new Hive's account, in its own home.

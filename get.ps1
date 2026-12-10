@@ -329,6 +329,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   if ($hu -eq 'hive') { Write-Host 'To open it again, click the Hive icon on your Desktop or in the Start menu.' }
   else { Write-Host "To open it again, add it in the Hive desktop app, or see its address with: $cmdName web" }
   Write-Host 'Code, issues and updates: https://github.com/ihsan-sa/hive (a star there helps others find it).'
+  # Inside the Hive, Windows is switched off, so the Hive can't put a notice on this screen itself; the desktop app can (a sign-in that stopped working, a question).
+  if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Hive\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
   # The desktop app (HIVE_FROM_APP=1) shows the Hive in its own window, so no browser tab beside it.
   if ($env:HIVE_FROM_APP -ne '1' -and ($address -like 'http://localhost*' -or $address -like 'http://127.0.0.1*')) { try { Start-Process $address } catch { } }
 }

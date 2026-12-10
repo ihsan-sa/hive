@@ -532,6 +532,14 @@ def holder_hive():
     except Exception: return False
 
 
+DEMO_SETS = (("hardware", ("pcb-flow", "chip-flow", "mech", "fw")), ("research", ("autoresearch", "lit", "inquiry", "research")))
+def demo_set():
+    """A demo Hive's module set, from the modules it has: "hardware", "research" or "plain". Picks the example first messages a guest sees."""
+    for name, mods in DEMO_SETS:
+        if any((HOME / "modules" / m).is_dir() for m in mods): return name
+    return "plain"
+
+
 def plan_of(p):
     """A login's plan as a short label ("Pro", "Max 20x"), from the non-secret fields of its credentials file; None if unknown.
     Reads only subscriptionType and rateLimitTier, never the tokens."""
@@ -9888,7 +9896,7 @@ def serve(port):
             if self.route in ("local", "tailnet"): info["phone_link"] = phone_qr(web)   # E122: the QR code in Settings › This device; not to an outside visitor, who may be a friend and needn't learn the other names
             if self.route != "open" and "logins" in self.can and orders_installed(): info["orders"] = True   # the Orders page (views/orders.js)
             if self.route != "open": info["pages"] = [{"label": p["label"], "href": p["href"]} for p in module_pages() if not p["can"] or p["can"] in self.can]   # modules' own pages (module_pages)
-            if self.route != "open" and holder_hive(): info["demo"] = True   # a demo Hive (projects/demo-hives): the app tells a guest the owner can read everything here (ui/demonote.js)
+            if self.route != "open" and holder_hive(): info["demo"] = True; info["demo_set"] = demo_set()   # a demo Hive (projects/demo-hives): the app tells a guest the owner can read everything here (ui/demonote.js), and offers first messages for its modules (ui/firstjobs.js)
             if self.route != "open" and install_id(): info["install"] = install_id()   # the report module's install code, shown at the foot of Settings so the owner can match this Hive to its reports
             if self.route != "open": info["who"] = hashlib.sha256(f"{self.route}\n{self.email}".encode()).hexdigest()[:16]   # E207: tags the chats a phone keeps for offline reading; the copy goes when a different sign-in reads this device
             if self.route != "open": info["default_model"] = default_model(); info["voice"] = voice_ready(); info["phone"] = phone_ready() and "post" in self.can

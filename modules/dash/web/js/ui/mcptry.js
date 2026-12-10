@@ -2,7 +2,7 @@
 // fill in one tool's arguments, run it, read the answer or the error. dash.py /api/mcp-try runs it, in the sandbox where there is one.
 // Nothing runs until the person presses a button: listing a server's tools starts its code too.
 import { h, tr } from "../core/dom.js";
-import { jget, post } from "../core/store.js";
+import { can, jget, post } from "../core/store.js";
 import { block, button, field, fieldErr, input, invalid, empty } from "./kit.js";
 import { confirm } from "./dialog.js";
 
@@ -275,4 +275,24 @@ export function tryBlock(update) {
       : [T.bare ? h("p", { class: "mcp-try-bare" }, BARE) : null,
          T.may ? null : h("p", { class: "muted" }, "Running a tool from here needs the full sign-in."),
          h("ul", { class: "list mcp-try-list" }, T.list.map(server))]);
+}
+
+// From the chat (112618018b19): the composer's + menu lists your connected tools, and picking one opens this block in the side panel
+// with that server's tools showing. The menu keeps its own copy of the list, read once a session when the + menu first opens, so
+// leaving Settings (forgetTry) doesn't empty it. Same right as Settings › Connectors: modules.
+const M = { list: null, reading: false };
+export function menuTools(refresh) {
+  if (!can("modules")) return [];
+  if (!M.list && !M.reading) { M.reading = true; jget("/api/mcp-try").then(g => { M.list = g && Array.isArray(g.tools) ? g.tools : []; }, () => { M.list = []; }).then(() => { M.reading = false; refresh(); }); }
+  return M.list || [];
+}
+const SHEET = "mcp-try";
+export async function openTool(name) {
+  const P = await import("./panel.js");
+  const upd = () => P.redrawSheet(SHEET);
+  const kick = () => { if (!T.list && !T.err && !T.reading) { T.reading = true; loadTry(upd).finally(() => { T.reading = false; }); } };
+  P.openSheet(SHEET, "Your tools", () => { kick(); return h("div", { class: "mcp-sheet", "data-key": "mcp-sheet" }, tryBlock(upd) || empty("Reading your tools…", { kind: "loading" })); }, "#settings/connectors");
+  if (!T.list) { await loadTry(upd); }
+  if (T.may && (T.list || []).some(x => x.name === name) && T.name !== name) agreed(() => openServer(name, upd));
+  upd();
 }

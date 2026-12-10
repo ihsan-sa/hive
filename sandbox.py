@@ -19,7 +19,7 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
-             ".hive/thread-status.jsonl", ".hive/approvals")  # the bars the dash reads: the stop gate checks them; they are set through the broker
+             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl")  # the bars the dash reads: the stop gate checks them; they are set through the broker
 # .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach
 LOGIN_READ_ONLY = ("settings.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks")  # what a Claude run outside would load
@@ -263,7 +263,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
     box_home, sockets = Path(box_home or BOX_HOME), Path(sockets or prepare(name))
     box_home.mkdir(parents=True, exist_ok=True)
     for w in WRITABLE: (HOME / w).mkdir(parents=True, exist_ok=True)
-    try: (HOME / ".hive" / "approvals").mkdir(parents=True, exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
+    try: (HOME / ".hive" / "approvals").mkdir(parents=True, exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch(); (HOME / ".hive" / "focus.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
     except OSError: pass
     # The board and the log are bound as files too. On a fresh install the warm agent's box starts before the first post, when there is no
     # board yet: --ro-bind-try then binds nothing, the box never sees the person's question, its status call fails and it posts the answer

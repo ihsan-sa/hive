@@ -1,6 +1,10 @@
 // ko: the whiteboard's words from the H4 ink series (js/ink/: tutor.js's Tutor bar, live.js's reply card and working dot, sheet.js's paper menu,
 // selection, Send states and Write page, over.js's ask menu), nightly 2026-12-05. Exact English keys. Generated together for all 9 languages.
 const W = {
+  // ink on a file's page (ink/onfile.js, snap.js, ui/message.js), 2026-12-10
+  "Drawn on an older version of this file": "이 파일의 이전 버전에 그려졌습니다",
+  "Ink on a file": "파일 위의 잉크",
+  "a file": "파일",
   "A new tutor starts on this sheet, on a fast model, using your course notes.": "새 튜터가 이 시트에서 빠른 모델로, 내 강의 노트를 사용해 시작합니다.",
   "A nudge where you stopped, never the answer": "멈춘 곳에 대한 힌트, 답은 절대 아님",
   "A short worked example of this idea, then one for you": "이 개념의 짧은 풀이 예시, 그다음 직접 풀 문제 하나",

@@ -1,6 +1,10 @@
 // pt: the whiteboard's words from the H4 ink series (js/ink/: tutor.js's Tutor bar, live.js's reply card and working dot, sheet.js's paper menu,
 // selection, Send states and Write page, over.js's ask menu), nightly 2026-12-05. Exact English keys. Generated together for all 9 languages.
 const W = {
+  // ink on a file's page (ink/onfile.js, snap.js, ui/message.js), 2026-12-10
+  "Drawn on an older version of this file": "Desenhado numa versão anterior deste arquivo",
+  "Ink on a file": "Tinta num arquivo",
+  "a file": "um arquivo",
   "A new tutor starts on this sheet, on a fast model, using your course notes.": "Um novo tutor começa nesta folha, com um modelo rápido, usando suas anotações do curso.",
   "A nudge where you stopped, never the answer": "Uma dica onde você parou, nunca a resposta",
   "A short worked example of this idea, then one for you": "Um exemplo resolvido curto desta ideia, depois um para você",

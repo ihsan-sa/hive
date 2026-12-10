@@ -38,9 +38,10 @@ export async function inkPack(th, sids) {
     const p = { ...q, strokes: q.strokes.slice(), erase: q.erase.slice() };
     packed[sid] = { strokes: p.strokes.map(x => x.id), erase: p.erase.slice() };
     let shot = null;
-    try { shot = /^m-/.test(sid) ? await msgShot(th, sid, p) : sid === "board" ? await boardShot(th, sid, p) : await sheetShot(th, sid, p); }
+    try { shot = /^m-/.test(sid) ? await msgShot(th, sid, p) : /^f-/.test(sid) ? await fileShot(th, sid, p) : sid === "board" ? await boardShot(th, sid, p) : await sheetShot(th, sid, p); }
     catch (e) { console.warn("ink snapshot", sid, e); }
     const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, strokes: p.strokes.map(({ at, ...x }) => x), erase: p.erase };   // at: over.js, this page only
+    for (const k of ["file", "name", "p", "rev"]) if (p[k] != null) json[k] = p[k];   // ink on a file's page (onfile.js): which file, page and version
     if (stalls.length) { json.stalls = stalls; stalls = []; }   // the board's stall notes (stall.js), for whoever is fixing it
     files.push(new File([JSON.stringify(json)], `ink-${sid}.json`, { type: "application/json" }));
     if (shot && shot.png) files.push(new File([shot.png], `ink-${sid}.png`, { type: "image/png" }));
@@ -142,6 +143,28 @@ async function msgShot(th, sid, p) {
     } });
     return { png, h: H, title: "Ink on a message", line: `✎ ${verb} ${who} message ${id} (ink ${sid})` + (quote ? `: "${quote}"` : ` (${plural(p.strokes.length, "stroke")}).`) };
   } finally { wrap.remove(); }
+}
+
+// Ink on a page of a file in the side panel (onfile.js): the page as it shows, with the ink on it, cut to the ink and a margin.
+async function fileShot(th, sid, p) {
+  const name = p.name || "a file", pg = p.p || Number(sid.split(".").pop()) || 1, verb = kind(p.strokes);
+  const line0 = `✎ ${verb} ${name}, page ${pg}`;
+  const sh = document.querySelector(`aside.pv .pg-sheet[data-ink-sid="${CSS.escape(sid)}"]`);
+  // the file was closed before Send: no picture, but the agent is told so, and the points (800 across the page) are in the .json
+  if (!sh) return { png: null, h: null, title: "Ink on a file", line: `${line0} (${plural(p.strokes.length, "stroke")}, ink ${sid}; no picture, the file was closed before sending; the points are in ink-${sid}.json, 800 across the page).` };
+  const ar = sh.getBoundingClientRect(), k = W / ar.width, H = Math.round(ar.height * k);
+  const b = p.strokes.length ? bbox(p.strokes.flatMap(st => st.p)) : { x: 0, y: 0, w: W, h: Math.min(H, 400) };
+  const y0 = Math.max(0, Math.floor(b.y - 80)), y1 = Math.min(H, Math.ceil(b.y + b.h + 80));
+  const R = { left: ar.left + (b.x - 4) / k, right: ar.left + (b.x + b.w + 4) / k, top: ar.top + (b.y - (verb === "Underlined" ? 34 : 4)) / k, bottom: ar.top + (b.y + b.h + 4) / k };
+  const quote = (wordsIn(sh, R).text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  await fontsIn();
+  const svg = sh.querySelector(":scope > .ink-pg svg");
+  const png = await render({ x0: 0, x1: W, y0, y1, title: `${name} · page ${pg} · ink ${sid}`, on: sid, paint: (ctx, base) => {
+    ctx.save(); ctx.setTransform(base); ctx.fillStyle = "#fff"; ctx.fillRect(0, y0, W, y1 - y0); ctx.restore();
+    paintHtml(ctx, sh, base.multiply(new DOMMatrix([k, 0, 0, k, -ar.left * k, -ar.top * k])), base, { skip: ".ink-pg,.pg-box,.pg-pin,script,style" });
+    if (svg) { const wr = svg.getBoundingClientRect(); paintSvg(ctx, svg, base.multiply(new DOMMatrix([W / wr.width, 0, 0, W / wr.width, -wr.left * W / wr.width, -wr.top * W / wr.width]))); }
+  } });
+  return { png, h: H, title: "Ink on a file", line: `${line0} (ink ${sid})` + (quote ? `: "${quote}"` : ` (${plural(p.strokes.length, "stroke")}).`) };
 }
 
 async function boardShot(th, sid, p) {

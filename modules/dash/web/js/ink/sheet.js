@@ -30,7 +30,7 @@ if (typeof document !== "undefined") setMeasure((str, n) => {
 
 const LIVE = new Map();   // th \0 sid -> {el, ghost, sheet}
 const COLORS = { red: "var(--ag-1)", violet: "var(--ag-2)", purple: "var(--ag-2)", teal: "var(--ag-3)", orange: "var(--ag-4)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
-export const sheetTitle = (sh, sid) => sid === "board" ? "Whiteboard" : /^m-/.test(sid) ? msgName(S.byId[sid.slice(2)]) : (sh && sh.title) || "Writing space";
+export const sheetTitle = (sh, sid) => sid === "board" ? "Whiteboard" : /^m-/.test(sid) ? msgName(S.byId[sid.slice(2)]) : /^f-/.test(sid) && sh && sh.name ? `${sh.name}, page ${sh.p || 1}` : (sh && sh.title) || "Writing space";
 const msgName = post => !post ? "a message" : K.isPerson(post.from) ? "your message" : capFirst(agentLabel(post.from) || post.from) + "'s message";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -1239,6 +1239,11 @@ export function goSheet(th, sid, post) {
     if (art) { K.setInkOff(false); toInk(art, post) || art.scrollIntoView({ block: "center", behavior: "smooth" }); letGo(); art.classList.remove("msg-flash"); void art.offsetWidth; art.classList.add("msg-flash"); }
     return;
   }
+  if (/^f-/.test(sid)) {   // a file's page (ink/onfile.js): to it when that file is open in the panel
+    const pg = document.querySelector(`aside.pv .pg-sheet[data-ink-sid="${CSS.escape(sid)}"]`);
+    if (pg) pg.scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
   const sh = liveSheet(th, sid); if (!sh) return;
   sh.el.scrollIntoView({ block: "center", behavior: "smooth" }); letGo(); sh.flash();
   if (post) setTimeout(() => sh.replay(post), 350);
@@ -1266,7 +1271,7 @@ function markCard(th, post, r) {
   const n = r.marks.filter(m => m.k !== "clear").length, k = r.skipped.length;
   const kinds = {}; for (const m of r.marks) if (m.k !== "clear") kinds[m.k === "text" ? "note" : m.k] = (kinds[m.k === "text" ? "note" : m.k] || 0) + 1;
   const what = Object.entries(kinds).slice(0, 4).map(([w, c]) => c > 1 ? `${c} ${w}s` : w).join(", ");
-  const missing = !/^m-|^board$/.test(sid) && !(sh && sh.offers.length);
+  const missing = !/^m-|^board$|^f-/.test(sid) && !(sh && sh.offers.length);   // f-: a file's page, drawn on in the panel
   const name = sheetTitle(sh, sid);
   const meta = missing ? `No sheet "${sid}" in this chat` : [plural(n, "mark"), what, k ? `${plural(k, "line")} skipped` : null].filter(Boolean).join(" · ");
   return h("a", { class: "ink-card", href: "#", "data-err": missing || k ? "" : null, style: `--ag:${K.agentPen(th, post.from)}`,

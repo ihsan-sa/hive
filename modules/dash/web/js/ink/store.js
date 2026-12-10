@@ -235,6 +235,7 @@ export function fold(th) {
         const j = inkJson(th, p, f), s = get(m[1]);
         s.layers.push({ who: p.from, own: true, post: p.id, t: p.t, strokes: j ? j.strokes || [] : [], erase: j ? j.erase || [] : [], wait: !j, h: j && j.h });
         if (!s.title && j && j.title) s.title = j.title;
+        if (j) for (const k of ["file", "name", "p", "rev"]) if (j[k] != null && s[k] == null) s[k] = j[k];   // a file's page (ink/onfile.js): the first version drawn on stays
       }
       continue;
     }

@@ -472,9 +472,12 @@ function marks(it, r) {
     const where = it.kb ? it.kb : it.id ? "attached to post " + it.id : it.name;
     P.mk = Object.assign(m.markup(it, th, { root: P.root, body: P.body, key: k, where }), { k, th });
     P.root.insertBefore(P.mk.bar, P.foot);
+    // ink on its pages (ink/onfile.js, rung 11b): a Pencil, or the mouse with the pen on, draws on a page
+    const mk = P.mk, body = P.body;
+    import("../ink/onfile.js").then(o => { if (P.mk === mk && P.body === body) mk.ink = o.inkOnFile(it, th, { body, key: k }); });
   });
 }
-function unmark() { if (P.mk) { P.mk.stop(); P.mk = null; } }
+function unmark() { if (P.mk) { P.mk.stop(); if (P.mk.ink) P.mk.ink(); P.mk = null; } }
 
 // A library document (it.doc, its id) opens in the Documents viewer, to mark up here: select text or draw a box, and the notes go
 // to the conversation it was opened from (it.thread) and its agent (ui/docviewer.js sideViewer). The person, 112122559e33.
@@ -531,6 +534,7 @@ addEventListener("hashchange", () => {
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
   if (it && it.conv && (location.hash.split("?")[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does
   if (it && it.chat && !it.conv && hashThread() !== it.main) { closePreview(); return; }   // a side chat belongs to the conversation it is about
+  if (it && P.mk && P.mk.th !== hashThread()) marks(it, { node: P.body });   // notes and ink on the open file go to the conversation now shown
   if (P.root) mark();
 });
 

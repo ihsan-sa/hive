@@ -343,6 +343,16 @@ def approve(name, req):
     r = subprocess.run([sys.executable, "-I", str(CORE / "hive"), "approve", *args], text=True, capture_output=True, timeout=120, cwd=str(HOME), env=env)
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+def focus(name, req):
+    """`hive focus ...` from inside the sandbox (hive-meta, ab5b1 k4348): the store is ~/.hive/focus.jsonl out here, where the dash, tidy.py and the stop nudge
+    read it; the box's own ~/.hive reached no one. focus.py runs here as that name, the heredoc on its stdin; it checks the rest (what only the person may do
+    goes by HIVE_NAME, which is this run's own name). The door reads what agents write, so it can't change the cards."""
+    args, text = req.get("args"), req.get("text", "")
+    if not isinstance(args, list) or len(args) > 40 or not all(isinstance(x, str) and len(x) <= 4000 for x in args) or not isinstance(text, str): return {"err": "focus: bad arguments"}
+    if name == "person": return {"err": "the door can't change the focus cards: the person does it in the app"}
+    r = subprocess.run([sys.executable, "-I", str(CORE / "focus.py"), *args], input=text[:200_000], text=True, capture_output=True, timeout=120, cwd=str(HOME), env=post_env(name))
+    return {"out": r.stdout.strip()[-8000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
 module_lock = threading.Lock()
 
 def module(name, req):
@@ -380,7 +390,7 @@ def serve_ctl(c, name):
             blobs = [r.read(n) for n in sizes]
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else {"err": f"no verb {verb}"})
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else {"err": f"no verb {verb}"})
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
         try: c.sendall((json.dumps(out) + "\n").encode())

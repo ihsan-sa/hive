@@ -13,7 +13,8 @@
   kb due [--mark]           is there anything for a dream to do (the starter asks this)
   kb eval [FILE]            score the engine on questions with known answers
 
-The index refreshes itself at each call from file times; there is no daemon.
+The index refreshes itself at each call from file times; there is no daemon. A find whose last walk is stale
+searches what's there and walks in a detached child behind its answer (KB_WALK_MAX, default an hour, caps that).
 """
 import argparse, fcntl, hashlib, json, math, os, re, sqlite3, subprocess, sys, time
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -101,6 +102,7 @@ DATE = re.compile(r"\b(?:2026-)?((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\b") 
 FULLDATE = re.compile(r"\b20\d\d-(\d\d-\d\d)\b")
 CHUNK_LINES, CHUNK_CHARS = 14, 1400
 WALK_TTL = float(os.environ.get("KB_WALK_TTL", "60"))  # seconds a full walk of the files counts as fresh (K148)
+WALK_MAX = float(os.environ.get("KB_WALK_MAX", "3600"))  # past this a find walks inline; under it, a stale walk runs in the background (K163)
 WINDOW, HEADW, BMW, PERDOC, POOL = 300, 0.3, 0.3, 2, 400  # chosen on eval sets a and b; differences between near values are noise
 SECRET = re.compile(r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b[\w.+-]+@(?:gmail|outlook|hotmail|yahoo)\.com\b)")
 
@@ -369,8 +371,19 @@ def refresh(c, force=False):
     # The walk lists ~25k directories to find what changed, ~70% of a find, and 84% of finds come under a minute after the last
     # (hive-meta K147). Skip it while the last full walk is fresh; `kb file` passes force, and the board and history still update.
     r = c.execute("SELECT v FROM meta WHERE k='walked_at'").fetchone()
-    if not force and r and 0 <= time.time() - float(r[0]) < WALK_TTL:
+    age = time.time() - float(r[0]) if r else None
+    if not force and age is not None and 0 <= age < WALK_TTL:
         with c: index_board(c); index_history(c)
+        return 0
+    # On a box short of memory the walk's directories fall out of cache, and then the walk alone took 20-90 s of a find (K163:
+    # 92.7 s, 41.8 s of which 29.7 s was the walk, against 0.7 s warm). So a find searches what's there and walks in a detached
+    # child behind its answer; what changed shows from the next find after that walk. An index unwalked for an hour walks inline.
+    if not force and age is not None and 0 <= age < WALK_MAX and WALK_TTL > 0 and not os.environ.get("KB_WALK_NOW"):
+        with c: index_board(c); index_history(c)
+        lock.close()
+        try: subprocess.Popen(["nice", "-n", "10", sys.executable, "-I", os.path.abspath(__file__), "stats"], env={**os.environ, "KB_WALK_NOW": "1"},
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError: pass
         return 0
     known = {r[0]: r[1:] for r in c.execute("SELECT path,id,mtime,size FROM doc WHERE path NOT LIKE 'board:%'")}
     seen = set(); n = 0
