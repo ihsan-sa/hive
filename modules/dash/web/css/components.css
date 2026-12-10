@@ -1,4 +1,4 @@
-@font-face{font-family:"Hive Hand";src:url("/vendor/comic-neue/comic-neue-regular.woff2") format("woff2");font-display:block}
+@font-face{font-family:"Hive Hand";src:url("../vendor/comic-neue/comic-neue-regular.woff2") format("woff2");font-display:block}
 /* Components. One block per component, named after its JS factory in js/ui/. Views add no CSS. */
 
 /* Layout responds to the width it is given (container queries), so a view laid out in the side panel or a narrow frame
@@ -863,6 +863,7 @@ a.rc-cite{text-decoration:none;font-weight:600}
 .rc-l{display:table-row}
 .rc-lc{display:table-cell;padding:0 12px 0 8px;white-space:pre;width:100%}
 .rc-code[data-wrap] .rc-lc{white-space:pre-wrap;overflow-wrap:anywhere}
+.rc-lc:empty::before{content:"\200b"}   /* a blank line keeps its height: an empty table cell has none, so blank lines vanished */
 .rc-ln{display:table-cell;width:1%;padding:0 8px 0 10px;border:0;background:none;color:var(--ink-3);font:inherit;font-size:var(--fs-micro);text-align:right;white-space:nowrap;cursor:pointer;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums}
 .rc-ln:hover{color:var(--ink);background:var(--hover)}
 .rc-l[data-k=add] .rc-lc,.rc-l[data-k=add] .rc-ln{background:color-mix(in oklab,var(--good) 13%,transparent)}
@@ -4092,6 +4093,7 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .pg-c blockquote{margin:.8em 0;padding:0 0 0 1em;border-left:2px solid #c9c9cc;color:#444}
 .pg-c code{font:12px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:#f2f2f4;padding:.05em .3em;border-radius:3px;color:#222}
 .pg-c pre,.pg-c [data-rich] pre{background:#f6f6f8;color:#222;border:1px solid #e3e3e6;border-radius:4px;padding:8px 10px;white-space:pre-wrap;font-size:12px}
+.pg-c .rc-code{overflow:hidden}.pg-c :is(.rc-lc,.rc-pl){white-space:pre-wrap;overflow-wrap:anywhere}   /* paper does not scroll: every block wraps on a page (feedback 12072237f99e) */
 .pg-c .md-tw{margin:.6em 0 .9em;overflow:hidden}
 .pg-c table{border-collapse:collapse;width:100%;font-size:12.5px}
 .pg-c :is(th,td){border:0;border-bottom:1px solid #dcdce0;padding:4px 8px;text-align:left;vertical-align:top;background:none;color:inherit}

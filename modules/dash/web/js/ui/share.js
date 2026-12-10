@@ -1,6 +1,8 @@
 // Share this result: one conversation as one page its owner can post. The dash builds it (share.py) and the browser saves it, or keeps it
 // behind a link (share_links.py): for anyone with the link, or only for the emails listed. A link is a snapshot and can be turned off.
 // First a preview with every message and a Remove button on each, and one plain line that what's on the page becomes public if it is posted.
+// Where the app allows it (/api/share-links live), a third kind: a live chat link (kind chat, /si/ID/), where the emails listed sign in,
+// read the conversation as it goes on and write in it as a guest (web/guest.html).
 import { h, tr } from "../core/dom.js";
 import { jget, post } from "../core/store.js";
 import { button } from "./kit.js";
@@ -25,24 +27,25 @@ export async function shareDialog(th) {
   const how = h("div", { class: "sh-how", role: "radiogroup", "aria-label": "How to share" });
   const people = h("input", { class: "input", type: "email", multiple: "", autocomplete: "email", placeholder: "name@example.com, another@example.com", "aria-label": "Emails that may open the link" });
   const peopleRow = h("label", { class: "field sh-people", hidden: "" }, h("span", { class: "field-l" }, "Who may open it (they sign in with this email)"), people);
+  const emailed = () => mode() === "people" || mode() === "chat";
   const pick = (v, label, note) => { const r = h("input", { type: "radio", name: "sh-how", value: v }); if (v === "file") r.checked = true; r.addEventListener("change", sync); return h("label", { class: "opt" }, r, h("span", null, h("b", null, label), " ", h("span", { class: "meta" }, note))); };
   how.append(pick("file", "Save the page", "one file, you choose where it goes"),
     pick("anyone", "Link: anyone with it", "whoever has the link can read it"),
     pick("people", "Link: only these people", "each signs in with their email first"));
   const mode = () => how.querySelector("input:checked")?.value || "file";
   function sync() {
-    peopleRow.hidden = mode() !== "people";
+    peopleRow.hidden = !emailed();
     const ok = document.querySelector("dialog.dlg .dlg-a button[type=submit]");
     if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
   }
   const list = h("div", { class: "sh-links", "aria-label": "Links to this conversation" });
   // An email-only link goes to /si/ID: the same page behind a door that always asks the reader to sign in (/s/* lets anyone through).
-  const urlOf = l => location.origin + (l.kind === "people" ? "/si/" : "/s/") + l.id;
+  const urlOf = l => location.origin + (l.kind === "people" ? "/si/" + l.id : l.kind === "chat" ? "/si/" + l.id + "/" : "/s/" + l.id);
   const linkRow = l => {
     const url = urlOf(l);
     const box = h("input", { class: "input sh-url", readonly: "", value: url, "aria-label": "Link" }); box.addEventListener("focus", () => box.select());
-    const who = l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link");
-    const mail = "mailto:" + (l.kind === "people" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
+    const who = l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link");
+    const mail = "mailto:" + (l.kind === "people" || l.kind === "chat" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
     const row = h("div", { class: "sh-link", "data-id": l.id },
       h("div", { class: "meta" }, who, l.opened ? ` · ${tr("opened")} ${l.opened}×` : ""), box,
       h("div", { class: "sh-link-a" },
@@ -52,7 +55,10 @@ export async function shareDialog(th) {
     return row;
   };
   list.hidden = true;
-  jget("/api/share-links?thread=" + encodeURIComponent(th)).then(r => { for (const l of r?.links || []) list.append(linkRow(l)); list.hidden = !list.querySelector(".sh-link"); }).catch(() => {});
+  jget("/api/share-links?thread=" + encodeURIComponent(th)).then(r => {
+    for (const l of r?.links || []) list.append(linkRow(l)); list.hidden = !list.querySelector(".sh-link");
+    if (r?.live) how.append(pick("chat", "Live chat with these people", "they sign in, see this whole conversation as it goes on, and can write in it"));
+  }).catch(() => {});
   const dlg = confirm({
     title: "Share this result", ok: "Save the page", failText: "Not done",
     body: [h("p", { class: "sh-notice" }, pv.notice), how, peopleRow, list,
@@ -61,12 +67,13 @@ export async function shareDialog(th) {
       h("div", { class: "sh-list", tabindex: "0", "aria-label": "Messages on the page" }, rows)],
     onOk: async () => {
       if (mode() !== "file") {
-        const emails = mode() === "people" ? people.value : "";
-        if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
+        const emails = emailed() ? people.value : "";
+        if (emailed() && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
         const l = await post("/api/share-link", { thread: th, remove: [...gone], files: withFiles.checked, kind: mode(), emails });
         const row = linkRow(l); list.prepend(row); list.hidden = false;
         let copied = false; try { await navigator.clipboard.writeText(urlOf(l)); copied = true; } catch {}
         row.querySelector(".sh-url").focus();
+        if (mode() === "chat") return (copied ? "Link made and copied. " : "Link made. ") + "Send it with Email it. Only those emails can open it; they see this conversation live and their messages come here, answered by the agent. Turn off ends it.";
         return (copied ? "Link made and copied. " : "Link made. ") + (mode() === "people" ? "Send it with Email it; only those emails can open it." : "Anyone who has it can read the page.") + " It shows the conversation as it is now; Turn off ends it.";
       }
       const r = await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked });

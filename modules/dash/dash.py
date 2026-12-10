@@ -3594,9 +3594,194 @@ SHARE_PATH = re.compile(r"/si?/[A-Za-z0-9_-]{22}")   # /s/ID opens as the link s
 def share_link(d, by=""):
     th = d.get("thread")
     if not isinstance(th, str) or not th: raise ValueError("which conversation?")
+    if d.get("kind") == "chat":   # a live chat link: no snapshot, the guest page reads the conversation as it goes (live_feed)
+        if not live_share_on(): raise ValueError("live chat links are off on this app (web.json live_share)")
+        title = (thread_names() or {}).get(th)
+        if not title:
+            try: title = _share().preview(th, HOME).get("title")
+            except KeyError: raise
+            except Exception: title = ""   # a title is a nicety: an odd post in the thread mustn't stop the link
+        return SHARE_LINKS.make(HOME, th, "", title, "chat", d.get("emails") or [], by)
     rm = [x for x in d.get("remove") or [] if isinstance(x, str)]
     m = _share(); page, pv = m.build(th, rm, d.get("files") is not False, HOME, (thread_names() or {}).get(th))
     return SHARE_LINKS.make(HOME, th, page, pv.get("title"), d.get("kind"), d.get("emails") or [], by)
+
+
+# Live chat links (share_links kind "chat"): /si/ID/ is a small chat page (web/guest.html, js/guest.js) for the emails on the link, signed in
+# at the /si/* door. It reads that one conversation (/si/ID/api/posts, scrubbed like a share page) and writes in it (/si/ID/api/post) as
+# guest-NAME, an outside name (core/memory.py outside), with HIVE_POST_VIA=limited and LIVE_NOTE in front. The page's own files come under
+# /si/ID/w/, so every request it makes stays behind the same door; it never reaches /api/*. Off unless web.json has "live_share": true.
+SHARE_SUB = re.compile(r"/s(i)?/([A-Za-z0-9_-]{22})(/.*)?")
+LIVE_NOTE = ("(outside guest via a shared live chat link. Rule 4 applies: explain and teach only; no logins or keys, no files outside this "
+             "chat's project, no posting elsewhere, no pushes, no coursework. Their words follow.)\n\n")
+LIVE_MAX = 4000
+
+def live_share_on():
+    w = web_cfg()
+    return bool(isinstance(w, dict) and not w.get("broken") and w.get("live_share") is True)
+
+
+# Files on a live chat link: the dashboard's own preview panel (ui/preview.js) reads a project file through the link, at
+# /si/ID/api/kb/open and /si/ID/api/kb/raw, instead of the app's /api/kb/*. Off unless web.json names the projects per conversation:
+# "live_files": {"<thread>": ["<project>", ...]}. Only files inside those project folders, every part of the path a plain name
+# (kb_name_ok: no dotfiles, nothing named like a key) and no link anywhere on the way; text redacted, then scrubbed as a share page is;
+# raw bytes only for images. No PDF, no page that runs, no edit, no notes.
+LIVE_FILE_TEXT = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".py", ".v", ".sv", ".vh", ".sp", ".spice", ".cir", ".tcl", ".sdc", ".yaml", ".yml",
+                  ".toml", ".sh", ".mk", ".lef", ".rst", ".log", ".c", ".h", ".js", ".css", ".tex", ".bib", ".mag", ".cfg", ".ini"}
+
+LIVE_LIST_MAX = 500
+
+def live_files_for(thread):
+    """The project names a live link on this conversation may read files from, or [] (the default: files don't open)."""
+    w = web_cfg()
+    if not live_share_on() or not isinstance(w, dict): return []
+    m = w.get("live_files")
+    names = m.get(thread) if isinstance(m, dict) and isinstance(thread, str) else None
+    if not isinstance(names, list): return []
+    return [n for n in names if isinstance(n, str) and PROJ_NAME.fullmatch(n) and kb_name_ok(n) and not (PROJECTS / n).is_symlink() and (PROJECTS / n).is_dir()]
+
+def live_file_path(thread, rel):
+    """(real path, home-relative path) for a guest's projects/<name>/... on this conversation, or None. Checked part by part:
+    a listed project, plain names only, no symlink at any step (the project folder included), and the real path still inside it."""
+    rel = str(rel or "").strip("/")
+    if not rel or len(rel) > 512 or "\0" in rel or "\\" in rel: return None
+    parts = rel.split("/")
+    if len(parts) < 2 or len(parts) > 16 or parts[0] != "projects" or parts[1] not in live_files_for(thread): return None
+    if any(p in ("", ".", "..") or not kb_name_ok(p) for p in parts[1:]): return None
+    cur = PROJECTS
+    try:
+        if PROJECTS.is_symlink(): return None
+        for p in parts[1:]:
+            cur = cur / p
+            if cur.is_symlink(): return None
+        root, real = (PROJECTS / parts[1]).resolve(strict=True), cur.resolve(strict=True)
+        if real != root and root not in real.parents: return None
+    except (OSError, RuntimeError): return None
+    return real, rel
+
+def live_file_open(thread, rel):
+    """What /si/ID/api/kb/open answers: the shape of kb_open (a folder's plain listing, or a file's text), for the guest's preview."""
+    S = _share()
+    got = live_file_path(thread, rel)
+    if not got: return None
+    p, rel = got
+    st = p.stat()
+    res = {"path": rel, "name": p.name, "t": int(st.st_mtime)}
+    if p.is_dir():
+        rows = []
+        try: found = sorted(os.scandir(p), key=lambda e: e.name.lower())
+        except OSError: found = []
+        for e in found[:LIVE_LIST_MAX]:
+            if not kb_name_ok(e.name) or e.name in KB_SKIP or e.is_symlink(): continue
+            try: est = e.stat(follow_symlinks=False)
+            except OSError: continue
+            row = {"name": e.name, "path": f"{rel}/{e.name}", "t": int(est.st_mtime)}
+            if e.is_dir(follow_symlinks=False): row["dir"] = True
+            elif e.is_file(follow_symlinks=False) and (Path(e.name).suffix.lower() in LIVE_FILE_TEXT or Path(e.name).suffix.lower() in KB_IMAGE): row["size"] = est.st_size
+            else: continue
+            rows.append(row)
+        res.update(type="dir", entries=rows, more=len(found) > LIVE_LIST_MAX, doc=None)
+        return res
+    if not p.is_file(): return None
+    suf = p.suffix.lower()
+    if suf in KB_IMAGE: res.update(type="image", size=st.st_size, linked=[]); return res
+    if suf not in LIVE_FILE_TEXT: return None
+    with p.open("rb") as src: head = src.read(KB_TEXT_MAX)
+    if b"\0" in head[:8192]: return None
+    text = S.scrub(redact(head.decode(errors="replace")))
+    res.update(type="md" if suf in (".md", ".markdown") else "text", size=st.st_size, linked=[], text=text,
+               truncated=st.st_size > KB_TEXT_MAX, version=str(st.st_mtime_ns))
+    return res
+
+
+class LiveFeed:
+    """One conversation's posts as a guest sees them, read from the end of the board as it grows (the first read of a thread scans it once)."""
+    def __init__(self): self.lock, self.off, self.items, self.ver, self.ino = threading.Lock(), {}, {}, {}, {}
+
+    @staticmethod
+    def shown(p):
+        """Whose posts a guest sees: agents, guests and the person's own words (the app, the word shell). Not remind, watchdog, the
+        dash's notices, relay copies or a limited sign-in writing as the person: the link has no review step before they'd go out."""
+        who, via = str(p.get("from") or "?"), p.get("via")
+        if p.get("relay_of"): return None
+        if AGENT_CODE.fullmatch(who) and not via: return who
+        if who.startswith("guest-") and via == "limited": return who
+        if who == PERSON and via in (None, "word-shell"): return "owner"
+        return None
+
+    def get(self, thread):
+        S = _share()
+        with self.lock:
+            off, items = self.off.get(thread, 0), self.items.setdefault(thread, [])
+            try:
+                with open(BOARD, "rb") as f:
+                    size, ino = f.seek(0, 2), os.fstat(f.fileno()).st_ino
+                    if size < off or self.ino.get(thread, ino) != ino:   # the board was rewritten or rotated: read it again, and pages reload
+                        off = 0; items.clear(); self.ver[thread] = self.ver.get(thread, 0) + 1
+                    self.ino[thread] = ino
+                    f.seek(off); chunk = f.read()
+            except OSError: return [], 0
+            end = chunk.rfind(b"\n") + 1
+            self.off[thread] = off + end
+            key = json.dumps(thread).encode()
+            for ln in chunk[:end].splitlines():
+                if key not in ln: continue
+                try: p = json.loads(ln)
+                except ValueError: continue
+                if p.get("thread") != thread or (p.get("from") or "?") in S.SYS: continue
+                who = self.shown(p)
+                if not who: continue
+                text = S._cut(S.scrub(re.sub(r"^(?:@\S+\s+)+", "", str(p.get("text") or ""))).strip())
+                if who.startswith("guest-"): text = re.sub(r"^\(outside guest via a shared live chat link\.[^)]*\)\s*", "", text)
+                files = [S.scrub(os.path.basename(str(x.get("name") or x.get("path") or "file"))) for x in p.get("files") or [] if isinstance(x, dict)]
+                if p.get("edit_of"):   # an edited message: the newest words in the first one's place, before the empty check (a blanked edit removes)
+                    old = next((x for x in items if x["id"] == p["edit_of"]), None)
+                    if old:
+                        old["text"], old["files"] = (text, files or old["files"]) if text or files else ("(removed)", [])
+                        self.ver[thread] = self.ver.get(thread, 0) + 1
+                    continue
+                if not text and not files: continue
+                items.append({"id": p.get("id"), "at": p.get("at"), "from": who, "text": text, "files": files})
+            del items[:-1000]
+            if len(self.items) > 50:
+                self.items.pop(next(k for k in self.items if k != thread))
+                self.off = {k: v for k, v in self.off.items() if k in self.items}; self.ver = {k: v for k, v in self.ver.items() if k in self.items}
+                self.ino = {k: v for k, v in self.ino.items() if k in self.items}
+            return [dict(x) for x in items], self.ver.get(thread, 0)
+
+live_feed = LiveFeed()
+
+
+def live_posts(rec, after=""):
+    items, ver = live_feed.get(rec["thread"])
+    last = next((i for i in range(len(items) - 1, -1, -1) if not AGENT_CODE.fullmatch(str(items[i]["from"]))), -1)
+    waiting = last >= 0 and not any(AGENT_CODE.fullmatch(str(x["from"])) for x in items[last + 1:])
+    if after:
+        ids = [x["id"] for x in items]
+        if after in ids: items = items[ids.index(after) + 1:]
+    return {"posts": items[-400:], "waiting": waiting, "ver": ver, "title": rec.get("title") or "A conversation"}
+
+
+LIVE_NEW, LIVE_NEW_LOCK = {}, threading.Lock()   # thread -> when a guest's message last started a new agent there
+
+def live_post(rec, email, text):
+    """A guest's message, posted as guest-NAME to the agent on the thread (a new Opus one if none). Its @ signs can't call anyone."""
+    text = str(text or "").strip()
+    if not text: raise ValueError("write something first")
+    if len(text) > LIVE_MAX: raise ValueError(f"at most {LIVE_MAX} characters")
+    text = text.replace("@", "\uff20")
+    th = rec["thread"]
+    who = thread_agent(th)
+    if who and not AGENT_CODE.fullmatch(str(who)): who = None
+    if not who:   # one new agent per conversation at a time: until its run shows, another message would start a second Opus run
+        with LIVE_NEW_LOCK:
+            if time.time() - LIVE_NEW.get(th, 0) < 180: raise ValueError("An agent is starting on this conversation. Send this again in a minute or two.")
+            LIVE_NEW[th] = time.time()
+    cmd = [str(HIVE_BIN), "post", "--as", SHARE_LINKS.guest_name(email), "--thread", th] + (["--to", who] if who else ["--to", "new", "--model", "opus"])
+    env = {k: v for k, v in child_env().items() if not k.startswith("HIVE_POST")}
+    r = subprocess.run(cmd, input=LIVE_NOTE + text, text=True, capture_output=True, env={**env, "HIVE_POST_VIA": "limited"}, cwd=str(HOME), timeout=60)
+    if r.returncode: raise ValueError(short(r.stderr, 300) or "the message wasn't sent")
+    return {"id": r.stdout.strip().splitlines()[0] if r.stdout.strip() else None}
 
 
 CALL_CHAT = "phone-chat"  # the board thread behind the call page's chat pane: agents post there with `hive post --thread phone-chat`
@@ -9502,9 +9687,10 @@ def serve(port):
             if not self.secrets_on: self.can = tuple(c for c in self.can if c != "secrets")  # off unless web.json says so, or this is a consumer install; no route can set it
             return True
 
-        def shared(self, sid):
+        def shared(self, sid, sub=None, door_si=False, q=None, post=False):
             """GET /s/ID: one share link's page (share_links.py), and nothing else of the app. Anyone: whoever reaches it. People: the
-            reader's email from the door's signed token must be on the link, or the reader is the app's own person."""
+            reader's email from the door's signed token must be on the link, or the reader is the app's own person.
+            A live chat link (kind chat) goes on to live() with the rest of the path (sub), only behind the /si/ door."""
             web, L = web_cfg(), SHARE_LINKS
             def note(code, title, words):
                 self.send_response(code)
@@ -9516,6 +9702,11 @@ def serve(port):
             if route == "refused": return self.deny(403, "this address isn't one of this app's")
             rec, page_ = L.get(HOME, sid)
             if not rec: return note(404, "This link is off", "Whoever shared this turned the link off, or it never existed.")
+            chat = rec.get("kind") == "chat"
+            if chat and not live_share_on(): return note(404, "This link is off", "Live chat links are switched off on this app.")
+            if (sub is not None or post) and not chat: return note(404, "Not here", "This link opens one page.")
+            if chat and (not door_si or sub is None) and not post:   # always behind the door that asks for sign-in, at /si/ID/
+                self.send_response(302); self.send_header("Location", f"/si/{sid}/"); self.send_header("Content-Length", "0"); self.send_header("Cache-Control", "no-store"); self.end_headers(); return
             owner, email = route in ("open", "local", "tailnet"), ""
             if route == "local" and web is not None: owner = has_session(hd.get("cookie"), web, port)
             if route == "tailnet": owner = bool(tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] == "127.0.0.1" else None, web))
@@ -9538,12 +9729,74 @@ def serve(port):
             why = L.may_open(rec, owner, email)
             if why == "signin": return note(401, "Sign in to open this", "This link is for named people. Open it again and sign in with the email it was shared with.")
             if why == "other": return note(403, "This link is for someone else", f"You're signed in as {email}, which isn't one of the emails this was shared with.")
+            if chat: return self.live(rec, sid, sub, owner, email, route, hd, q or {}, post)
             if not owner: L.opened(HOME, sid)
             b = page_.encode()
             self.send_response(200)
             for k, v in L.HEADERS.items(): self.send_header(k, v)
             self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers()
             if self.command != "HEAD": self.wfile.write(b)
+
+        def live(self, rec, sid, sub, owner, email, route, hd, q, post):
+            """A live chat link's own routes, after shared() checked the reader. Nothing else of the app answers here."""
+            self.route, self.can, self.signed = route, (), False   # send() reads these: no capability, so no frames and frame-ancestors 'none'
+            J = "application/json"
+            def err(code, words): return self.send(json.dumps({"error": words}).encode(), J, status=code)
+            if post:
+                if not same_origin(hd) or self.headers.get("X-Hive-Dash") != "1": return err(403, "not from this page")
+                if owner: return err(403, "This is your own conversation: write in the app.")
+                try: n = int(self.headers.get("Content-Length") or 0)
+                except ValueError: n = -1
+                if not 0 < n <= 20_000: return err(413, "too long")
+                try: d = json.loads(self.rfile.read(n))
+                except ValueError: return err(400, "that wasn't JSON")
+                text = str((d if isinstance(d, dict) else {}).get("text") or "").strip()
+                if not text: return err(400, "write something first")
+                if len(text) > LIVE_MAX: return err(400, f"at most {LIVE_MAX} characters")
+                why = SHARE_LINKS.may_send(HOME, sid)
+                if why: return err(429, why)
+                try: return self.send(json.dumps(live_post(rec, email, text)).encode(), J)
+                except (ValueError, OSError, subprocess.SubprocessError) as e: return err(502, str(e) or "the message wasn't sent")
+            if sub == "/":
+                if not owner: SHARE_LINKS.opened(HOME, sid)
+                return self.send((UI_DIR / "guest.html").read_bytes(), "text/html; charset=utf-8")
+            if sub == "/api/posts":
+                after = (q.get("after") or [""])[0]
+                return self.send(json.dumps({**live_posts(rec, after if re.fullmatch(r"[0-9a-f]{6,20}", after) else ""),
+                                             "me": "" if owner else SHARE_LINKS.guest_name(email), "owner": owner,
+                                             "files": live_files_for(rec.get("thread"))}, default=str).encode(), J)
+            if sub in ("/api/kb/open", "/api/kb/raw"):   # the preview panel's reads, only inside this conversation's projects (live_files, off by default)
+                rel = (q.get("path") or [""])[0]
+                if not live_files_for(rec.get("thread")): return self.send_error(404)
+                if sub == "/api/kb/open":
+                    try: got = live_file_open(rec.get("thread"), rel)
+                    except (OSError, ValueError): got = None
+                    return self.send(json.dumps(got).encode(), J) if got else err(404, "not found")
+                got = live_file_path(rec.get("thread"), rel)
+                ct = KB_IMAGE.get(got[0].suffix.lower()) if got else None
+                if not ct or not got[0].is_file() or got[0].stat().st_size > KB_RAW_MAX: return self.send_error(404)
+                f = got[0]
+                self.send_response(200)
+                self.send_header("Content-Type", ct)
+                self.send_header("Content-Length", str(f.stat().st_size))
+                self.send_header("Content-Disposition", "inline; filename=\"" + re.sub(r"[^A-Za-z0-9_.-]", "_", f.name) + "\"")
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                with f.open("rb") as src: shutil.copyfileobj(src, self.wfile)
+                return
+            m = re.fullmatch(r"/w/((?:css|js)(?:/[a-zA-Z0-9_-]+)*/[a-zA-Z0-9_-]+\.(?:js|css))", sub or "")
+            if m:
+                f = UI_DIR / m[1]
+                if f.is_symlink() or not f.is_file(): return self.send_error(404)
+                return self.send_static(f, UI_CT[f.suffix])
+            m = re.fullmatch(r"/w/(vendor(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+\.(?:js|css|woff2))", sub or "")   # no segment starts with a dot
+            if m:
+                f = UI_DIR / m[1]
+                if f.is_symlink() or not f.is_file(): return self.send_error(404)
+                return self.send(f.read_bytes(), UI_CT[f.suffix], cache="private, max-age=86400")
+            return self.send_error(404)
 
         def phone(self, u, n=None):
             """The phone module's call service (modules/phone, on its socket; phone_http), passed through: calls, rings, the person's speech."""
@@ -9664,7 +9917,7 @@ def serve(port):
             shown = re.fullmatch(r"(.+?)(/light|/dark)?/?", u.path)   # a display page takes /light or /dark on the end
             display = bool(shown) and shown[1] in DISPLAY_PAGES
             page = u.path in ("/", "/index.html", "/login", "/old", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
-            if SHARE_PATH.fullmatch(u.path): return self.shared(u.path.rsplit("/", 1)[1])   # before admit: a share link opens for whom the link says, not the app's list
+            if (sm := SHARE_SUB.fullmatch(u.path)) and (sm[3] is None or sm[1]): return self.shared(sm[2], sm[3], bool(sm[1]), q)   # before admit: a share link opens for whom the link says, not the app's list
             if not self.admit(u.path, page=page): return
             if page and is_visit(u.path, display, getattr(self, "mode", None)): note_visit()
             if u.path == "/api/proof":   # before sign-in on purpose: the asker has not sent the key yet, and learns nothing it could use as one
@@ -10003,7 +10256,7 @@ def serve(port):
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
             elif u.path == "/api/share-links":
-                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0])}).encode(), J)
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full")}).encode(), J)   # live: the dialog offers a live chat link
             elif u.path == "/api/thread-names":
                 self.send(json.dumps(thread_names()).encode(), J)
             elif u.path == "/api/thread-meta":
@@ -10056,6 +10309,7 @@ def serve(port):
             u = urlparse(self.path)
             try: n = int(self.headers.get("Content-Length") or 0)
             except ValueError: n = -1
+            if (sm := SHARE_SUB.fullmatch(u.path)) and sm[1] and sm[3] == "/api/post": return self.shared(sm[2], sm[3], True, None, post=True)   # a live chat link's guest writing: its own door, not the app's list
             if not self.admit(u.path): return
             if u.path == "/share-in":   # a phone share the app's worker didn't catch (E118): open a new conversation, take nothing from the form
                 self.send_response(303); self.send_header("Location", "/#comms/~new"); self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -10186,10 +10440,11 @@ def serve(port):
                 try: return self.send(json.dumps(share_build(d)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/share-link", "/api/share-unlink"):   # only the app's own person makes or ends a link: not a site's own sign-in
+            if u.path in ("/api/share-link", "/api/share-unlink"):   # only the app's own person makes or ends a link: the main profile or a site in
                 if self.route == "outside" and not self.own_site: return self.deny(403, "links are made from the owner's own sign-in")
                 if u.path == "/api/share-unlink":
                     return self.send(json.dumps({"off": SHARE_LINKS.off(HOME, d.get("id"))}).encode(), J)
+                if d.get("kind") == "chat" and "config" not in self.can: return self.deny(403, "a live chat link is made from a full sign-in")
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))

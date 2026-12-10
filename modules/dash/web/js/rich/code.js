@@ -7,7 +7,11 @@ import { sigOf } from "./math.js";
 import { askQuote } from "./ask.js";
 
 const FOLD_OVER = 24, FOLD_TO = 18, NUMS_OVER = 8, HUGE = 200000, HUGE_LINES = 200, LONGLINE = 20000;
-const WRAP = new Set(), SHOWN = new Set();
+const FLIP = new Set(), SHOWN = new Set();   // FLIP: blocks whose Wrap the person turned the other way from its default
+// Words in a fence (no language, or text): a letter or a note to copy, so it wraps like a paragraph (the person, feedback 12072237f99e:
+// "these blocks always cut off the end of sentence"). Code keeps its lines and scrolls; Wrap flips either.
+const PROSE = new Set(["", "text", "txt", "plain", "plaintext", "email", "mail", "letter", "note", "md", "markdown"]);
+const wrapped = (lang, sig) => PROSE.has(lang || "") !== FLIP.has(sig);
 
 // ---- Prism: what each language needs loaded first ----
 const ALIAS = { py: "python", sh: "bash", shell: "bash", zsh: "bash", js: "javascript", mjs: "javascript", ts: "typescript", "c++": "cpp", cc: "cpp", yml: "yaml", make: "makefile", rs: "rust",
@@ -105,7 +109,7 @@ export function codeBlock(lang, title, code) {
   const all = plain === "" ? [""] : code.split("\n"), huge = code.length > HUGE;
   const opened = SHOWN.has(sig), cut = opened ? null : huge ? Math.min(all.length, HUGE_LINES) : all.length > FOLD_OVER ? FOLD_TO : null;
   const shown = cut && cut < all.length ? all.slice(0, cut) : all;
-  const pre = h("pre", { class: "rc-code", tabindex: "0", "data-wrap": WRAP.has(sig) ? "" : null },
+  const pre = h("pre", { class: "rc-code", tabindex: "0", "data-wrap": wrapped(lang, sig) ? "" : null },
     h("code", { class: "rc-pl" }, plainOf(shown.join("\n"), lang)));
   pre._src = plain;
   pre._c = { lines: shown, lang, nums: all.length > NUMS_OVER && !isAnsi(lang), huge };
@@ -121,9 +125,9 @@ export function codeBlock(lang, title, code) {
       title ? h("span", { class: "rc-ttl" }, title) : null,
       h("span", { class: "rc-tools" },
         all.length > NUMS_OVER ? h("span", { class: "rc-byline" }, all.length + " lines") : null,
-        h("button", { type: "button", class: "rc-t", "aria-pressed": String(WRAP.has(sig)), onclick: (e, b) => {
-          const on = !WRAP.has(sig);
-          if (on) WRAP.add(sig); else WRAP.delete(sig);
+        h("button", { type: "button", class: "rc-t", "aria-pressed": String(wrapped(lang, sig)), onclick: (e, b) => {
+          if (FLIP.has(sig)) FLIP.delete(sig); else FLIP.add(sig);
+          const on = wrapped(lang, sig);
           pre.toggleAttribute("data-wrap", on); b.setAttribute("aria-pressed", String(on));
         } }, "Wrap"),
         h("button", { type: "button", class: "rc-t", "aria-label": "Copy this code", onclick: (e, b) => {

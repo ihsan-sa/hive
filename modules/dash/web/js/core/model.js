@@ -569,6 +569,7 @@ export function nextBack(U, t = now()) {
 const MENTIONS = /^(?:[ \t]*@[\w.-]+[,:]?[ \t]+)+/;
 const SOURCE = /^\((?:from ([^,)\n]{1,80}), )?(web app|in Slack|via the box)(?:, replying to ".*?"|, (?:[^()\n]|\([^()\n]*\))*)?\)[ \t]*/;
 const SOURCE_LABEL = { "web app": "Web", "in Slack": "Slack", "via the box": "Box" };
+const GUEST_NOTE = /^\(outside guest via a shared live chat link\.[^)]*\)\s*/;
 /** What the person typed, without the routing the server writes into the text ("@a7c31 ", "reply to message <id>: ").
  *  The board keeps the text as it is; this is for display only. */
 // The developer route reads the board as it is: mentions, reply lines and thread ids stay.
@@ -588,6 +589,8 @@ export function displayText(p) {
   t = t.replace(/^reply to message [0-9a-f]+:\s*/i, "");
   if (p.retry_of) return (p.disp = "Asked for another answer");   // E12: the chat hides it and shows the reply after it as the reply's newer version
   t = t.replace(EDIT_NOTE, "");
+  // A shared live chat link's guest (dash.py LIVE_NOTE): the rules note is for the agent; the chat shows only the guest's words (the person, 120820428029)
+  if (p.via === "limited" && /^guest-/.test(p.from || "")) t = t.replace(GUEST_NOTE, "");
   // Where the person wrote it: the server and the Slack door head the text with it for agents to read. In the app it's a badge (postSource).
   // Only on the person's own posts, so an agent quoting one keeps its words.
   const m = p.from === "person" && t.match(SOURCE);

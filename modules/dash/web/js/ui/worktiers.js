@@ -61,12 +61,15 @@ export function tierOfThread(th, fid) {
   return hit ? hit[1] : fid ? tierOfFocus(fid) : tiers().find(t => t.default) || null;
 }
 
+// Where Settings shows the work tiers: look A has them on its Accounts page, at that page's one address (rung 7a, drive_looka_routes).
+const tiersAt = () => document.documentElement.dataset.look === "a" ? "#settings/accounts" : "#settings/work-tiers";
+
 /** A small chip: the tier's name, and its state when that isn't Running. `title` says what it means. */
 export function tierChip(t, { key } = {}) {
   if (!t) return null;
   const [k, words] = tierState(t), run = words === "Running";
   return h("span", { class: "chip tier-chip", "data-key": key || "tier", "data-tone": run ? null : st(k).tone, title: `In the ${t.name} work tier: ${words}. Change it in Settings, Work tiers.` },
-    h("a", { href: "#settings/work-tiers" }, t.name), run ? null : h("span", { class: "tier-chip-s" }, " · " + words));
+    h("a", { href: tiersAt() }, t.name), run ? null : h("span", { class: "tier-chip-s" }, " · " + words));
 }
 /** Worth a chip: in a tier other than the default, or a tier that isn't running (a9179's review, 11131156d47e). */
 const notable = t => t && (!t.default || tierState(t)[1] !== "Running");
@@ -277,7 +280,7 @@ export function askPause(kind, id, fid, done) {
       if (!also.length) return now(go);
       return confirm({ title: `Resume ${name}?`, ok: "Resume", body: [`It is paused with ${also.length === 1 ? `one other` : `${also.length} others`} that share its work tier; resuming starts them too: ${also.slice(0, 6).join(", ")}${also.length > 6 ? ` and ${also.length - 6} more` : ""}.`], onOk: go });
     }
-    if (p.by === "elsewhere") { location.hash = "#settings/work-tiers"; return; }
+    if (p.by === "elsewhere") { location.hash = tiersAt(); return; }
     // held by its own place in Off (or its focus's): back where it was
     const k = p.by, was = wasFor(k), back = was != null && tiers().some(z => String(z.id) === String(was)) ? String(was) : null;
     const what = `${keyName(k)} runs again.`;
@@ -364,5 +367,5 @@ export function projectControls(fid, done) {
       STOPS.map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "None of its own" : l.replace("Stop at", "Stops at")))));
   const say = PL.f === fid && PL.say ? h("p", { class: "fmsg pj-ctl-say", "data-tone": PL.say.tone, role: "status" }, PL.say.text) : null;
   return h("div", { class: "pj-ctl", "data-key": "pj-ctl", role: "group", "aria-label": "Run, pause and limit" }, state, pause, limit,
-    h("a", { class: "pj-ctl-more", href: "#settings/work-tiers", title: "Every tier, pause and limit" }, "All limits"), say);
+    h("a", { class: "pj-ctl-more", href: tiersAt(), title: "Every tier, pause and limit" }, "All limits"), say);
 }

@@ -120,7 +120,65 @@ def connect():
     """)
     return c
 
+def _git_common(top):
+    """The common git dir of the checkout TOP, read from its .git (a folder, or a worktree's "gitdir:" file); None if not one."""
+    g = os.path.join(top, ".git")
+    if os.path.isdir(g): return os.path.realpath(g)
+    try:
+        with open(g) as f: line = f.readline().strip()
+    except OSError: return None
+    if not line.startswith("gitdir:"): return None
+    wd = os.path.realpath(os.path.join(top, line[7:].strip()))
+    return os.path.dirname(os.path.dirname(wd)) if os.path.basename(os.path.dirname(wd)) == "worktrees" else wd
+
+def _repo_ids(top):
+    """A checkout's git dir and its remotes' URLs (host/owner/name), read from files: a worktree shares the git dir, a
+    separate clone shares a URL."""
+    cd = _git_common(top)
+    if not cd: return set()
+    ids = {cd}
+    try:
+        with open(os.path.join(cd, "config")) as f:
+            for m in re.finditer(r"^\s*url\s*=\s*(\S+)", f.read(), re.M):
+                u = re.sub(r"\.git/?$", "", m.group(1)).lower()
+                u = re.sub(r"^[a-z+]+://(?:[^@/]+@)?", "", u)
+                ids.add(re.sub(r"^[^@/]+@([^:/]+):", r"\1/", u))
+    except OSError: pass
+    return ids
+
+def stale_twins():
+    """Checkouts under projects/ that core/srcfresh.py replaces: a repo with a registered fresh worktree of its remote's
+    default branch (~/.config/hive/srcfresh.json) is indexed from that worktree alone, not from its main checkout and side
+    worktrees, which sit on other branches (thread pll-stale-source, 2026-12-08: the chat taught a divider retired weeks
+    before from a checkout 54 commits behind). KB_STALE_TWINS=1 keeps them. Never raises.
+    A twin with commits or .md changes of its own is kept."""
+    if os.environ.get("KB_STALE_TWINS") == "1": return set()
+    try:
+        with open(os.path.join(H, ".config/hive/srcfresh.json")) as f: ws = json.load(f).get("worktrees") or []
+        fresh = {os.path.realpath(os.path.join(H, w["path"])) for w in ws}
+        repos = set().union(*(_repo_ids(os.path.join(H, w["path"])) for w in ws)) if ws else set()
+        if not repos: return set()
+        base = os.path.join(H, "projects"); out = set()
+        cands = [os.path.join(base, n) for n in os.listdir(base)]
+        cands = [d for d in cands if os.path.realpath(d) not in fresh and _repo_ids(d) & repos]   # cheap file read first
+        if not cands: return out
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import srcfresh
+        wa = [{**w, "path": os.path.join(H, w["path"])} for w in ws]   # absolute: kb's home (KB_HOME) may not be srcfresh's
+        for d in cands:
+            # The same repository as a fresh copy by one git dir or the URL of the remote it follows (a shared fork or
+            # template remote does not count), and nothing of its own to lose: no commits past the default branch and no
+            # changed or new .md (src-fresh-review: an ahead-N worktree must not drop out of the kb).
+            if not any(srcfresh.same_repo(d, w) for w in wa): continue
+            s = srcfresh.status(d, {"worktrees": wa})
+            if not s or s.get("ahead") != 0: continue
+            if srcfresh.git(d, "status", "--porcelain", "--", "*.md"): continue
+            out.add(os.path.realpath(d))
+        return out
+    except Exception: return set()
+
 def walk():
+    twins = stale_twins()
     for src, root, _ in ROOTS:
         base = os.path.join(H, root); skip = SKIP_MODULE if src == "moddocs" else SKIP_PROJECT; copy = {}  # dir -> (clone top, live module)
         readme_only = set()
@@ -138,7 +196,8 @@ def walk():
             elif src == "moddocs" and os.path.dirname(d) in readme_only and os.path.basename(d) == "docs":  # and its docs/*.md, which are its own,
                 sub[:] = []  # not copies of core (K118, aff07 2026-11-27: printer's docs/a1-mini-relay.md holds the unattended-print rule, e3's gold)
             sub[:] = [s for s in sub if (s not in SKIP_DIR or (src == "core" and d == base and s == "dist")) and not s.startswith(".") and not (src == "core" and d == os.path.join(base, "dist") and s == "site") and not skip.search(os.path.relpath(os.path.join(d, s), H) + "/")
-                      and not (src == "kb" and SKIP_DRAFTS.search(os.path.relpath(os.path.join(d, s), H)))]
+                      and not (src == "kb" and SKIP_DRAFTS.search(os.path.relpath(os.path.join(d, s), H)))
+                      and not (src == "projects" and d == base and os.path.realpath(os.path.join(d, s)) in twins)]
             top, live = copy.get(d, (None, None))
             for f in files:
                 p = os.path.join(d, f); rel = os.path.relpath(p, H)

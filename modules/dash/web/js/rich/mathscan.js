@@ -9,7 +9,8 @@ function closes(s, a, b) {
   const nx = s.slice(b + 1, b + 5);
   if (/^[0-9({]/.test(nx)) return false;
   if (/^[A-Za-z]/.test(nx) && !/^(th|st|nd|rd|s)(?![A-Za-z])/.test(nx)) return false;
-  if (/^[A-Z]{3,}$/.test(body) || /^[\d.,]+[kKmMbB%]?$/.test(body)) return false;
+  // a plain number ($1$, $0.5$) is maths: a post about money never closes its dollar right after one; $2.5k$ and $1,000$ stay text
+  if (/^[A-Z]{3,}$/.test(body) || /^\d[\d.]*[kKmMbB%]$/.test(body) || /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(body) || /,$/.test(body)) return false;
   if (/(?:^|[\s,])[a-z]{3,}[\s,]+[a-z]{3,}(?:[\s,]|$)/.test(body.replace(/\\[A-Za-z]+(\{[^}]*\})?/g, " "))) return false;
   return true;
 }

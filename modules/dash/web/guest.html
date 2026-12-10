@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-look="a"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9fafb"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141518">
+<title>Shared conversation</title>
+<!-- A live chat link's page (dash.py live(), share_links kind "chat"): one conversation, read and written by a guest. Every file comes from
+     w/ under this link's own address, so the page never reaches the app itself. Messages use the chat's own markup (.cm-msgs, .msg, .msg-c,
+     chat.css) so it reads like the app; css/guest.css holds only the page's frame, the writing line and the composer. -->
+<link rel="stylesheet" href="w/css/tokens.css">
+<link rel="stylesheet" href="w/css/base.css">
+<link rel="stylesheet" href="w/css/components.css">
+<link rel="stylesheet" href="w/css/chat.css">
+<link rel="stylesheet" href="w/css/pages.css">
+<link rel="stylesheet" href="w/css/look-a.css">
+<link rel="stylesheet" href="w/css/rich-a.css">
+<link rel="stylesheet" href="w/css/guest.css">
+<script type="module" src="w/js/guest.js"></script>
+</head><body class="guest">
+<header class="g-top">
+  <div class="g-top-in">
+    <span class="g-mark" aria-hidden="true"></span>
+    <div class="g-head">
+      <h1 id="g-title">Shared conversation</h1>
+      <p class="g-sub"><span class="g-live" id="g-live" data-state="wait">Connecting…</span></p>
+    </div>
+    <div class="g-me" id="g-me" hidden></div>
+  </div>
+</header>
+<main class="g-list cm-msgs" id="g-list" role="log" aria-live="polite" aria-busy="true" aria-label="Messages" tabindex="-1">
+  <div class="g-col" id="g-col"></div>
+</main>
+<div class="g-foot" id="g-foot">
+  <button type="button" class="g-jump" id="g-jump" hidden>New messages <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg></button>
+  <div class="g-say" id="g-say" hidden></div>
+  <div class="vh" id="g-status" role="status"></div><div class="vh" id="g-alert" role="alert"></div>
+  <form class="g-form" id="g-form" hidden>
+    <div class="g-box">
+      <textarea id="g-text" rows="1" placeholder="Write a message…" aria-label="Message" aria-describedby="g-hint" maxlength="4000" enterkeyhint="send" autocomplete="off"></textarea>
+      <div class="g-bar">
+        <span class="g-hint" id="g-hint"><kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+        <span class="g-count" id="g-count" hidden></span>
+        <button type="submit" class="g-send" id="g-send" aria-label="Send" title="Send" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg></button>
+      </div>
+    </div>
+    <p class="g-note">An agent answers here. The person who shared this link can read everything in it.</p>
+  </form>
+</div>
+</body></html>

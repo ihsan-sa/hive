@@ -737,7 +737,7 @@ Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.
 - A rung is work that needs nobody's sign-off and moves the measure in goals.md, with a `check:` someone else could run. Hard limits hold (no money, no acting in the person's name, no credentials handed out). Drafting, building, simulating and testing are all open while an account or a go waits.
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
-- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line. They need no reading of the file to find the line, and no sed or python on it.
+- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
 - A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed. A gate tests that the thing the rung reads exists (the first nightly's output after the patch, the result file itself, the day the tool takes the reading), not that what comes before it has happened: a gate that passes on the patch landing, on any new file in the folder, or on a date before the tool accepts it wakes a round with nothing to read. Run the gate once yourself and say what it printed.
@@ -851,6 +851,20 @@ def pick_rung(lines, words, states=" !"):
     cands = [lines[i].strip()[:100] for i in hits]
     raise ValueError(f"{len(hits)} rungs hold {words!r}" + ("; say more of it:\n  " + "\n  ".join(cands) if cands else ""))
 
+def show_rungs(txt, words, states=" x!-"):
+    """Each rung (any state) whose text holds `words` as pick_rung matches, under its `## ` heading and with its deeper note lines, so a round
+    reads one rung without grep or sed on goals.md (L199c: those reads were 1.3% of keeper-round money, 12-04..12-07). '' gives no rungs."""
+    lines = txt.split("\n"); w = words.lower().strip(); out = []; head = None; shown = None
+    if not w: return ""
+    whole = re.compile(re.escape(w) + (r"(?!\w)" if w[-1:].isalnum() or w[-1:] == "_" else ""))
+    for i, l in enumerate(lines):
+        if l.startswith("## "): head = l; continue
+        if re.match(r"\s*-\s+\[[" + re.escape(states) + r"]\]\s", l) and whole.search(l.lower()):
+            if head and head != shown: out.append(head); shown = head
+            out.append(l); ind = len(l) - len(l.lstrip()); j = i + 1
+            while j < len(lines) and lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) > ind: out.append(lines[j]); j += 1
+    return "\n".join(out)
+
 def edit_rung(txt, words, op, arg="", date=None):
     """One edit to the rung `words` picks, so a round needs no sed or python on goals.md (L199: hand edits and the reads that find the rung were
     2.5% of all money in keeper rounds, 12-01..12-03). op: note (append ` — arg`), redate (set `after:DATE`, note why), block (`[!]`, why),
@@ -905,6 +919,7 @@ def set_weighed(txt, section, text, replace=None):
 def goals_file(arg):
     """--file: a path, or a project's name (hive-meta means ~/projects/hive-meta/goals.md)."""
     f = Path(arg).expanduser()
+    if not f.is_absolute() and not f.exists() and (HOME / f).exists(): f = HOME / f   # paths are written from ~; a run cd'd elsewhere (12-07, 1207024189a2) still means ~/projects/...
     if "/" not in arg and not f.exists(): f = PROJECTS / arg / "goals.md"
     if not f.exists(): raise ValueError(f"no goals.md at {f}")
     return f
@@ -1042,6 +1057,7 @@ def main():
     ap.add_argument("--rounds", metavar="DAYS", type=float, help="keeper rounds on focuses over the last DAYS: work, wait, silent")
     ap.add_argument("--tick", metavar="POST", help="tick the rung --rung names, appending this result post's id after checking it is on the board")
     ap.add_argument("--rung", metavar="WORDS", help="with --tick: words from the rung's text, enough to pick one open rung")
+    ap.add_argument("--show", metavar="WORDS", help="print every rung (any state) holding WORDS, with its heading and notes: read one rung with no grep or sed on goals.md (--file or --thread names it)")
     ap.add_argument("--file", metavar="GOALS_MD", help="with --tick: the goals.md (default: the one whose ladder runs in the post's thread)")
     ed = ap.add_argument_group("rung edits (pick the rung by --rung WORDS as --tick does; --file names the goals.md or the project, default the one whose ladder runs in --thread)")
     ed.add_argument("--note", metavar="TEXT", help="append ` — TEXT` to the rung (a reading, a re-weigh)")
@@ -1056,6 +1072,17 @@ def main():
     ed.add_argument("--thread", metavar="THREAD", help="with an edit and no --file: the ladder's thread")
     a = ap.parse_args()
     edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
+    if a.show is not None and not edits and not a.tick:
+        if a.file:
+            try: fs = [goals_file(a.file)]
+            except ValueError as e: sys.exit(str(e))
+        elif a.thread: fs = [Path(p).expanduser() for p in tick_paths(goals()["rows"], a.thread)]
+        else: sys.exit("give --file (a path or project name) or --thread")
+        got = [(f, show_rungs(f.read_text(errors="replace"), a.show)) for f in fs]
+        got = [(f, s) for f, s in got if s]
+        if not got: sys.exit(f"no rung holds {a.show!r} in " + ", ".join(map(str, fs)))
+        for f, s in got: print((f"{f}:\n" if len(fs) > 1 else "") + s)
+        return
     if edits and not a.tick:
         if len(edits) > 1: sys.exit("one edit at a time")
         op, val = edits[0]
@@ -1080,7 +1107,9 @@ def main():
         if not a.rung: sys.exit("--tick needs --rung WORDS")
         post = next((e for e in jsonl(BOARD) if e.get("id") == a.tick), None)
         if not post: sys.exit(f"post {a.tick} is not on the board: tick with your result post's id (`hive read --thread T -n 3` shows it)")
-        if a.file: paths = [a.file]
+        if a.file:
+            try: paths = [goals_file(a.file)]
+            except ValueError as e: sys.exit(str(e))
         else:
             th = str(post.get("thread") or "")
             paths = tick_paths(goals()["rows"], th)

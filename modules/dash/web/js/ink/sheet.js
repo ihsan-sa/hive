@@ -652,7 +652,18 @@ export class Sheet {
         const want = psig;
         import("../ui/markdown.js").then(m => {
           if (this.psig !== want) return;
-          let el; try { el = m.markdown(M.printed, (post && post.files) || [], post); } catch (e) { return; }
+          // Pictures the problem carries (a data: image, a file of this post) are drawn as the plain path draws them: markdown
+          // leaves an image as a link, so each one goes in as a mark and comes back out as the picture (a drawn triangle was lost).
+          // \uE010 and \uE011, not markdown's own \uE000 (one in the text turns its maths off).
+          const pics = [], src = M.printed.replace(/!\[([^\]\n]*)\]\(\s*([^)\s]+)\s*\)/g, (all, alt, at) => {
+            const u = picSrc(at, post); if (!u) return all;
+            pics.push(h("img", { class: "ink-pic", src: u, alt: alt || "Picture", draggable: "false" })); return `\uE010${pics.length - 1}\uE011`;
+          });
+          let el; try { el = m.markdown(src, (post && post.files) || [], post); } catch (e) { return; }
+          if (pics.length) {
+            const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ts = []; while (w.nextNode()) if (w.currentNode.data.includes("\uE010")) ts.push(w.currentNode);
+            for (const t of ts) t.replaceWith(...t.data.split(/\uE010(\d+)\uE011/).map((x, i) => i % 2 ? pics[+x] : x).filter(x => x !== ""));
+          }
           this.p.replaceChildren(el); this.p.dataset.md = ""; this.measured = false; this.measure();
         }).catch(() => {});
       }

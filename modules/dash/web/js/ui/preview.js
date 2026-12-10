@@ -10,6 +10,10 @@ import { stamp, ago, fix } from "../core/format.js";
 import { button, icon, copyPress, scrim } from "./kit.js";
 import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
+import { KB_API } from "./kbapi.js";
+import { S } from "../core/store.js";
+// A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
+const GUESTPV = () => !!(S.app && S.app.guest);
 
 /** A file's kind, from its name: picks the renderer and the badge. */
 const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } catch { return true; } })();   // the KiCad viewer (preview/cad.js); localStorage h2-cad=0 turns it off
@@ -46,7 +50,7 @@ export function badgeOf(name) {
 const VIEW = new Set(["svg", "video", "audio", "pdf", "html"]);
 // A project's file (it.kb, a home-relative path) comes through the Knowledge API instead, with its rules: text redacted,
 // only images and PDFs as raw bytes. Such an item is { kb, name, size, t }.
-const kbRaw = it => "/api/kb/raw?path=" + encodeURIComponent(it.kb) + (/\.html?$/i.test(it.name) ? "&view=1" : "");   // a page runs in the preview, redacted by the server (R111)
+const kbRaw = it => KB_API + "raw?path=" + encodeURIComponent(it.kb) + (/\.html?$/i.test(it.name) ? "&view=1" : "");   // a page runs in the preview, redacted by the server (R111)
 export const kbRawOk = it => /\.(png|jpe?g|gif|webp|pdf)$/i.test(it.name);
 export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`);   // id groups/<focus>: a group's file
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
@@ -241,20 +245,20 @@ function header(it, r) {
     } }, t)),
     here > 1 ? h("button", { type: "button", class: "pv-tab pv-here", "aria-pressed": "false", title: "This conversation's files", onclick: () => openFiles() }, `All files here · ${here}`) : null) : null;
   // The footer: where the file is, in mono, and Copy path.
-  const path = it.kb ? "~/" + it.kb : `files/${it.id}/${it.name}`;
+  const path = it.kb ? (GUESTPV() ? "" : "~/") + it.kb : `files/${it.id}/${it.name}`;
   P.foot.hidden = false;
   P.foot.replaceChildren(h("code", { class: "pv-path", title: path }, path), button("Copy path", (e, b) => copyPress(b, path), { size: "s", kind: "quiet", icon: "copy", cls: "pv-cp" }));
   const copy = r && r.text != null ? button("Copy", (e, b) => copyPress(b, textNow(r)), { size: "s", kind: "quiet", icon: "copy", title: "Copy the text" }) : null;
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
-      button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
+      GUESTPV() ? null : button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
       h("b", { class: "pv-badge", "data-kind": kindOf(it.name) }, badgeOf(it.name)),
       h("div", { class: "pv-n" }, switcher(it), meta ? h("span", { class: "meta" }, meta) : null),
       n > 1 ? h("span", { class: "pv-nav" },
         button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
         h("span", { class: "meta" }, `${P.i + 1} / ${n}`),
         button("Next file", () => show(P.i + 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
-      button("Copy link", (e, b) => {
+      GUESTPV() ? null : button("Copy link", (e, b) => {
         const url = it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href;
         copyPress(b, url);
       }, { kind: "icon", icon: "link", size: "s", cls: "pv-link" }),
@@ -279,9 +283,9 @@ function header(it, r) {
         URL.revokeObjectURL(P.blob); P.blob = a.href = URL.createObjectURL(new Blob([ed._ed.text()], { type: "text/plain" }));
       } }, "Download") : null,
       dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
-      it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: "#knowledge/" + encodeURIComponent(it.kb), title: "Open in Knowledge" }, "Open")   // a page opens running, like an attached one; Knowledge would show its code
+      GUESTPV() && it.kb ? null : it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: "#knowledge/" + encodeURIComponent(it.kb), title: "Open in Knowledge" }, "Open")   // a page opens running, like an attached one; Knowledge would show its code
         : null,
-      it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "icon", href: location.pathname + "#knowledge/" + encodeURIComponent(it.kb), target: "_blank", rel: "noopener", title: "Open in a new tab", "aria-label": "Open in a new tab" }, icon("open"))   // the person asked for it (feedback 2026-11-25): Open above leaves the chat
+      GUESTPV() && it.kb ? null : it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "icon", href: location.pathname + "#knowledge/" + encodeURIComponent(it.kb), target: "_blank", rel: "noopener", title: "Open in a new tab", "aria-label": "Open in a new tab" }, icon("open"))   // the person asked for it (feedback 2026-11-25): Open above leaves the chat
         : kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open")   // a phone: full screen inside the app, with a way back (views/page.js); a new tab there has none
         : h("a", { class: "btn pv-newtab", "data-size": "s", href: kindOf(it.name) === "html" ? location.pathname + pageHref(it) : viewHref(it), target: "_blank", rel: kindOf(it.name) === "html" ? "noopener" : "noopener noreferrer", title: "Open in a new browser tab", "aria-label": "Open in new tab" }, icon("open"), h("span", { class: "pv-nt-l" }, "Open in new tab"))));   // a page opens in the dashboard's full page (views/page.js), where comment mode and notes to this conversation work too (the person, 112514142c42: "an obvious open in other tab button")
 }
@@ -314,7 +318,7 @@ function live(it, my, known) {
     if (w && known.t) w.textContent = tr("changed " + ago(known.t * 1000));
     if (document.hidden) { P.live = setTimeout(tick, LIVE_MS); return; }
     try {
-      const r = await fetch("/api/kb/open?path=" + encodeURIComponent(it.kb), { cache: "no-store" });
+      const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store" });
       if (my !== P.seq) return;
       if (r.ok) {
         const d = await r.json();
@@ -405,7 +409,7 @@ async function show(k, sure) {
   } catch (e) {
     if (e && e.name === "AbortError") return;
     r = { node: h("div", { class: "pv-err" }, h("p", null, tr("Couldn't show this file") + ": " + tr(String(e && e.message || e))),
-      it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
+      it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
   }
   if (my !== P.seq || !P.root || P.list) return;
   header(it, r);

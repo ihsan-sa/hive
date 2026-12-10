@@ -22,7 +22,7 @@ function applyInbox(v) {
   for (const f of subs) f();
 }
 onStream("inbox", applyInbox);
-setInterval(() => pollInbox(), 3000);
+if (!/^\/si?\//.test(location.pathname)) setInterval(() => pollInbox(), 3000);   // not on a share link's page (/s/, /si/): it reads only its own link
 subscribe(w => { if (w.app) pollInbox(true); });
 
 /** Has the person seen this post (opened its thread, or marked it read)? Unknown counts as seen. */

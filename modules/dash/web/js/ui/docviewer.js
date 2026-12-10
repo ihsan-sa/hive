@@ -6,8 +6,8 @@
 // One live element per document, kept across the app's redraws: views/docs.js returns a bare stand-in (data-own) carrying _real.
 // sideViewer(base, thread): the same viewer in the chat's side panel (ui/preview.js), its notes and replies sent to that conversation
 // and its agent rather than doc-<id> (the person, 112122559e33).
-import { h, mount, selecting, tr, copyText } from "../core/dom.js";
-import { S, jget, post, subscribe } from "../core/store.js";
+import { h, mount, selecting, tr } from "../core/dom.js";
+import { S, jget, post } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
@@ -39,22 +39,7 @@ export function viewer(base, ctx) {
 export function poll() { if (quiet(V)) load(V); }
 const quiet = v => v && v.el.isConnected && !v.compose && !v.open && !v.sending && !v.loading && !inCard() && !selecting();
 const inCard = () => { const a = document.activeElement; return !!(a && a.closest && a.closest(".dv-card")); };
-// With root's signed box on, notes are the person's instructions, so their words go in the person's own signed message (aff3f 1201122454c8):
-// Send copies them and opens the box in the conversation, the person pastes and sends, and once a post of theirs there carries this bundle's
-// line ("(id, revision n)"), the notes are marked sent with its id. Until then they stay drafts, so nothing is lost if it never goes.
-const PEND = new Map();   // doc id -> { th, ids, mark }
-subscribe(w => {
-  if (!w || !w.posts || !PEND.size) return;
-  for (const [base, p] of PEND) {
-    const hit = w.posts.find(x => x.from === "person" && x.thread === p.th && String(x.text || "").includes(p.mark));
-    if (!hit) continue;
-    PEND.delete(base);
-    post("/api/docs/notes", { id: base, do: "sent", note_ids: p.ids, post: hit.id }).then(r => {
-      for (const v of [V, SV]) if (v && v.base === base && v.d) { v.d.notes = r.notes; v.banner = null; v.paint(); }
-      docMetaRefresh();
-    }, () => {});
-  }
-});
+
 export function leave() { if (V) { V.ac.abort(); V = null; } }
 
 /** The live viewer for document `base` in the side panel, its notes going to `thread`. It polls by itself while open. */
@@ -226,13 +211,14 @@ function make(base, side = null) {
       ...["ask", "comment"].map(k => h("button", { type: "button", role: "radio", "aria-checked": String(cur === k), class: "dv-kind", "data-on": cur === k ? "" : null, style: cur === k ? `color:${C[k]}` : null,
         onclick: e => { e.stopPropagation(); set(k); } }, KINDWORD[k])));
   }
-  function field(value, kind, onEnter, onEsc) {
+  function field(value, kind, onEnter, onEsc, onSend) {
     const t = h("textarea", { class: "dv-field", rows: "2", placeholder: kind === "ask" ? "Ask about this" : "What should change", "aria-label": "Note" });
     t.value = value;
     t.addEventListener("input", () => { t.style.height = "auto"; t.style.height = Math.min(240, t.scrollHeight) + "px"; if (v.compose) v.compose.text = t.value; });
     t.addEventListener("keydown", e => {
       e.stopPropagation();
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); onEnter(t.value.trim()); }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && onSend) { e.preventDefault(); onSend(t.value.trim()); }   // Ctrl/⌘+Enter: add it and send every draft now
+      else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); onEnter(t.value.trim()); }
       else if (e.key === "Escape") { e.preventDefault(); onEsc(); }
     });
     return t;
@@ -244,12 +230,12 @@ function make(base, side = null) {
     return c;
   }
   function composeCard(c) {
-    const t = field(c.text || "", c.kind, text => { if (text) add(c, text); }, cancel);
+    const t = field(c.text || "", c.kind, text => { if (text) add(c, text); }, cancel, text => (text ? add(c, text) : Promise.resolve()).then(sendAll, () => {}));
     return shell(c.kind,
       h("div", { class: "dv-card-head" }, kindSeg(c.kind, k => { c.kind = k; c.text = t.value; v.drawMarks(); }),
         h("span", { class: "dv-where" }, where(c)), h("button", { type: "button", class: "dv-x", title: "Cancel", "aria-label": "Cancel", onclick: cancel }, "×")),
       c.quote ? h("div", { class: "dv-quote" }, "“" + clip(c.quote, 140) + "”") : null,
-      t, h("div", { class: "dv-acts" }, h("span", { class: "dv-hint" }, h("kbd", null, "Enter"), " adds · ", h("kbd", null, "Shift+Enter"), " new line"),
+      t, h("div", { class: "dv-acts" }, h("span", { class: "dv-hint" }, h("kbd", null, "Enter"), " adds · ", h("kbd", null, /Mac|iP(?:hone|ad)/.test(navigator.platform || navigator.userAgent) ? "⌘Enter" : "Ctrl+Enter"), " sends · ", h("kbd", null, "Shift+Enter"), " new line"),
         h("button", { type: "button", class: "dv-act", "data-primary": "", onclick: () => { const x = t.value.trim(); if (x) return add(c, x); t.focus(); } }, "Add")));
   }
   function noteCard(n) {
@@ -417,13 +403,14 @@ function make(base, side = null) {
     if (v.compose === c) v.compose = null;
     v.drawMarks();
   }
+  const sendAll = () => send(v.d.notes.filter(n => n.status === "draft").map(n => n.id));
   async function send(ids) {
     const d = v.d, ns = ids.map(id => d.notes.find(n => n.id === id)).filter(n => n && n.status === "draft");
     if (!ns.length) return;
     const line = n => `#${n.n} ${n.p == null ? "whole document" : n.box ? `p.${n.p}, box at ${n.rects[0].map(Math.round).join(",")} pt` : `p.${n.p}, on "${clip(n.quote || "", 300)}"`}` + (n.rev !== d.rev ? ` (made on revision ${n.rev})` : "") + ` · ${KINDWORD[n.kind]}: ${n.text}`;
     const text = to() + `Notes on "${d.title}" (${d.id}, revision ${d.rev}), from ${v.side ? "the side panel in this conversation" : "the Documents page"}.\n\n` + ns.map(line).join("\n\n") +
       `\n\nHow to work these: projects/doc-review-view/AGENT.md. Every note, with where it sits: \`python3 ~/modules/dash/docs.py show ${d.id}\`.`;
-    if (boxOrigin() && boxTakes(dest())) return viaBox(text, ns.map(n => n.id), `(${d.id}, revision ${d.rev})`);
+    // Straight to the agent under the hood, never through the message box (root's signed one included); the chat shows "Comments on DOC sent" (the person, 1208203814de).
     v.sending = true; v.paint();
     // Marked sent before the post goes, so an agent that answers at once never finds them still drafts; put back if the post fails.
     const ids2 = ns.map(n => n.id);
@@ -436,14 +423,6 @@ function make(base, side = null) {
       v.err = "Couldn't send: " + e.message;
     }
     finally { v.sending = false; v.paint(); }
-  }
-  function viaBox(text, ids, mark) {
-    const th = dest();
-    PEND.set(v.base, { th, ids, mark });
-    copyText(text).then(() => { v.banner = "Notes copied. Paste them into your message box and send: they show as sent once your message posts."; v.err = null; v.paint(); },
-      () => { v.err = "Couldn't copy the notes. Select them in the list and copy them by hand."; v.paint(); });
-    aimReply(th, null, null, true);
-    if (!v.side) go("comms", th);
   }
   // Beside a conversation, notes go to it and name the agent there: a plain post wakes only an agent waiting on the person.
   const dest = () => (v.side ? v.side.thread : v.d.thread);
