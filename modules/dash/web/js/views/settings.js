@@ -5,7 +5,6 @@ import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, f
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
 import { oneKeyOn, setOneKey } from "../core/onekey.js";
-import { deviceFingerprint } from "../core/sign.js";
 import { canInstall, installApp, notifyBlocked, notifyOn, notifySupported, notifyTest, onInstallChange, pushOn, pushSupported, setNotify, setPush, standalone } from "../core/notify.js";
 import { DEFAULT_NAME, brandLogo, brandName } from "../core/brand.js";
 import { form } from "../templates.js";
@@ -148,7 +147,7 @@ function viewSection(ctx) {
       actions: button(on ? "Show everything" : "Turn on simple view", () => { setSimple(!on); ctx.update(); }, { size: "s" }) }),
     block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself." : "Off: live dots, Map rings and loading shimmer move.",
       actions: button(stillOn() ? "Let things move" : "Stop all motion", () => { setStill(!stillOn()); ctx.update(); }, { size: "s" }) }),
-    lookA() ? themeBlock(ctx) : null, lookBlock(ctx), langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx), signBlock(ctx)));
+    lookA() ? themeBlock(ctx) : null, lookBlock(ctx), langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx)));
 }
 // Voice calls and memos: where they stand on this install (dash.py voice_view, projects/everyday/VOICE.md V1). The build runs in the
 // background after install, so this says Setting up, Didn't finish (with Try again) or Not on this install (with why) instead of a Call
@@ -242,14 +241,6 @@ function keysBlock(ctx) {
     sub: on ? "On: ? lists the shortcuts, F goes full screen, / searches Knowledge." : "Off: ?, F and / type nothing special. Shortcuts with Ctrl or ⌘ still work.",
     actions: [savedMark(label), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": label, checked: on,
       onchange: (e, n) => { setOneKey(n.checked); flash(label, ctx.update); ctx.update(); } })] });
-}
-// This browser's signature on posts (core/sign.js). The fingerprint is what root pins, so it has to be readable here; nothing can be done with it but compare it.
-function signBlock(ctx) {
-  if (F.signFp === undefined) { F.signFp = null; deviceFingerprint().then(fp => { F.signFp = fp || ""; ctx.update(); }); }
-  if (F.signFp === null) return null;
-  return block({ title: "Signing your messages", key: "signing",
-    sub: F.signFp ? `Signs what you send with a key only this browser holds, so an agent can't write in your name. Fingerprint ${F.signFp}; it counts once root pins it.` : "This browser can't sign messages, so what you send from it goes unsigned.",
-    actions: F.signFp ? copyButton(F.signFp) : null });
 }
 // Phone alerts: the server sends one line through ntfy.sh when a post to you goes unread, so it works with this page closed. Off until switched on here.
 async function loadPhone(ctx) {

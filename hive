@@ -44,28 +44,6 @@ def signed():
         _signed, _nonces = m, m.first_nonces(posts())
     return _signed or None
 
-def sig_nonce():
-    """The nonce of what the browser signed (the dash's HIVE_POST_SIG), or None."""
-    try: s = json.loads(os.environ.get("HIVE_POST_SIG") or "null")
-    except ValueError: return None
-    n = s.get("nonce") if isinstance(s, dict) else None
-    return n if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", n) else None
-
-def sent_before(nonce, tail=1 << 21):
-    """Id of the person's post in the board's last 2 MB that carries this signature nonce, or None. The same signed message sent twice
-    (the browser or the tunnel resends a POST whose answer was lost: 1118011777d3 then 111801172fe3, 2026-11-18) is one message."""
-    if not nonce or not BOARD.exists(): return None
-    with BOARD.open("rb") as f:
-        f.seek(0, 2); f.seek(max(0, f.tell() - tail)); data = f.read()
-    if nonce.encode() not in data: return None
-    for line in reversed(data.splitlines()):
-        if nonce.encode() not in line: continue
-        try: q = json.loads(line)
-        except ValueError: continue
-        s = q.get("sig")
-        if q.get("from") == "person" and isinstance(s, dict) and s.get("nonce") == nonce: return q.get("id")
-    return None
-
 RESERVED_NAMES = {"rootwarden"}   # names whose posts root's ledger marks; a user cannot post as them
 VERIFY_POST = "/usr/local/bin/hive-verify-post"
 
@@ -84,7 +62,7 @@ def show(p):
           + str(p.get("text", "")).replace("\n", "\n  "))
     for f in p.get("files") or []: print(f"  file: {f.get('path')} ({f.get('size', 0)} bytes)")
     if p.get("from") == "person" and signed() and _signed.shell_posted(p): print("  ✓ posted from the root-run word shell (root's log has this id and text)")
-    elif p.get("from") == "person" and p.get("sig") and signed(): print("  " + _signed.line(_signed.check(p, _nonces), p))
+    elif p.get("from") == "person" and p.get("sig") and signed() and (m := _signed.line(_signed.check(p, _nonces), p)): print("  " + m)
     if (m := ledger_mark(p)): print(m)
 
 def attachable(raw, as_person=False):
@@ -236,7 +214,13 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
         to = {str(n).lower() for n in to}
         plain = "\n".join(l for l in FENCED.sub("\n", text or "").splitlines() if not l.lstrip().startswith(">"))   # a quoted older ask or a fenced example asks nothing now
         board = list(posts()) if board is None else board
-        live = (lambda n: (RUN / f"{n}.json").exists()) if running is None else (lambda n: n in running)
+        def here_now(n):   # a running agent reads an unnamed post only in its own run's thread (inbox.py): one running elsewhere is not told (R109b, 1203155157f5)
+            f = RUN / f"{n}.json"
+            if not f.exists(): return False
+            try: t = json.loads(f.read_text()).get("thread")
+            except (OSError, ValueError, AttributeError): return True
+            return not t or t == thread
+        live = here_now if running is None else (lambda n: n in running)
         seen = {str(q.get("from", "")).lower() for q in board}
         here = {str(q.get("from", "")).lower() for q in board if q.get("thread") == thread}
         lined = {m.group(1).lower() for m in ASK_LINE.finditer(plain)} & seen
@@ -754,9 +738,6 @@ def cmd_post(a):
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
     if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
         sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone, voice memos or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
-    once = sig_nonce() if a.as_ == "person" else None
-    if once and (first := sent_before(once)):   # a resend of a signed message already on the board: answer with its id, post nothing
-        print(first, flush=True); print(f"hive post: already on the board as {first} (the same signed message sent again), so not posted twice", file=sys.stderr); return
     pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
     files = attach([attachable(f, a.as_ == "person") for f in a.file or []], pid)
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
@@ -795,18 +776,8 @@ def cmd_post(a):
     if re.fullmatch(r"f[0-9a-f]{4}", str(p["from"]).lower()) and (w := [n for n in said if n in FRESH]):
         print(f"hive post: from a free agent, {', '.join(w)} in the text starts nothing: leave the word out and use --to new", file=sys.stderr)
     if files: p["files"] = files
-    # The dash passes on what the browser signed. One that doesn't fit is dropped rather than posted with a ✗ on it: posting never waits on a signature.
-    if a.as_ == "person" and os.environ.get("HIVE_POST_SIG") and signed():
-        try:
-            sig = json.loads(os.environ["HIVE_POST_SIG"])
-            if (why := _signed.check({**p, "sig": sig}, _nonces, {})).get("state") == "bad": raise ValueError(why["why"])
-            p["sig"] = sig
-        except ValueError as x: print(f"hive post: posted, but not signed ({x})", file=sys.stderr)
     with BOARD.open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        if once and (first := sent_before(once)):   # two copies racing: the first to take the lock posts, this one answers with its id
-            if files: shutil.rmtree(FILES / pid, ignore_errors=True)
-            print(first, flush=True); print(f"hive post: already on the board as {first} (the same signed message sent again), so not posted twice", file=sys.stderr); return
         f.write(json.dumps(p) + "\n")
     print(pid, flush=True)
     me = (a.as_ or os.environ.get("HIVE_NAME", "")).lower()

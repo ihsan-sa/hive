@@ -3886,7 +3886,19 @@ def pause_notice(c, signed_in, st=None):
     """What the person is told when no login can take work: true for this install's fallback (config.json fallback and providers), not always Codex."""
     if not signed_in:
         return "No Claude account is signed in yet, so only your own asks start, on another provider if one is set up. Sign in under Settings > Accounts."
-    if holder_of():  # a demo Hive: no account of its own to unpause or sign in; its owner's allowance is what ran out (projects/demo-hives)
+    if (hold := holder_of()):  # a demo Hive: no account of its own to unpause or sign in; the holder says why it holds (projects/demo-hives)
+        try: a = holder_allowance(hold)
+        except (OSError, ValueError): a = {}
+        if a.get("paused"):
+            return ("The owner of this demo Hive has paused it, so new work and stopped agents wait. "
+                    "Once they resume it, everything waiting carries on by itself.")
+        if a.get("spent"):  # the shared Claude account is out for every demo Hive, not this Hive's own allowance
+            when = ""
+            try: when = " It has room again at " + dt.datetime.strptime(a["resets"], "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=dt.timezone.utc).astimezone().strftime("%a %H:%M %Z") + "."
+            except (KeyError, TypeError, ValueError): pass
+            return ("The Claude account every demo Hive shares has reached its usage limit for now, so new work and stopped agents wait."
+                    + when + " This Hive's own allowance is not used up: everything waiting carries on by itself once the account has room.")
         return ("This demo Hive has used the allowance its owner gave it on their Claude account, so new work and stopped agents wait. "
                 "Ask the owner for more: once they add some, everything waiting carries on by itself.")
     def names(chain): return sorted({pv[0] for m in chain if (pv := provider_of(c, m)) and not pv[1].get("paused")})

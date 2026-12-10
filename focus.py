@@ -250,6 +250,13 @@ def topic_key(line):
     t = m.group(1)
     return norm(re.sub(r"\(?#[\w.-]+\)?", " ", t)), set(re.findall(r"#([\w.-]+)", t))
 
+def topic_near(o, k):
+    """hive-meta L172g: a Now line's topic key `o` the new line's key `k` names by its words alone (one topic's words all in the
+    other's, three letters up), so a line or a done can name a topic without the card shown first. Used only when no topic matches exactly."""
+    w = lambda t: set(re.findall(r"[a-z0-9]{3,}", t or ""))
+    a, b = w(o[0]), w(k[0])
+    return bool(a and b and (a <= b or b <= a))
+
 def card_line(text, line):
     """The summary `text` with one Now line put in (hive-meta L172c): the Now line whose topic (before the first colon, or the same
     #thread in it) is the new line's own is replaced, else the line is added at the end of Now. Raises ValueError on a line with no
@@ -258,7 +265,7 @@ def card_line(text, line):
     k = topic_key(line)
     if not k or not k[0] and not k[1]: raise ValueError('the line opens with no topic: write it as "Topic (#thread): what is being done"')
     if len(line) > MAX_BULLET: raise ValueError(f"the line is {len(line)} characters; a card line keeps under {MAX_BULLET}: one thing, in plain words")
-    rows, cur, at, last_now, hits = (text or "").splitlines(), None, None, None, []
+    rows, cur, at, last_now, hits, near = (text or "").splitlines(), None, None, None, [], []
     for i, ln in enumerate(rows):
         s = ln.strip()
         h = heading(s) if s else None
@@ -267,6 +274,8 @@ def card_line(text, line):
             last_now = i
             o = topic_key(s)
             if o and ((o[0] and o[0] == k[0]) or (o[1] & k[1])): hits.append(i)
+            elif o and topic_near(o, k): near.append(i)
+    if not hits and len(near) == 1: hits = near
     if len(hits) > 1: raise ValueError("two Now lines share that topic: " + " | ".join(rows[i].strip()[:60] for i in hits) + "; set the card whole (hive focus show, then hive focus set)")
     if hits: rows[hits[0]] = "- " + line; how = "replaced"
     elif last_now is not None: rows.insert(last_now + 1, "- " + line); how = "added"
@@ -285,7 +294,7 @@ def card_done(text, line):
     k = topic_key(line)
     if not k or not k[0] and not k[1]: raise ValueError('the line opens with no topic: write it as "Topic (#thread): what landed"')
     if len(line) > MAX_BULLET: raise ValueError(f"the line is {len(line)} characters; a card line keeps under {MAX_BULLET}: one thing, in plain words")
-    rows, cur, hits, lately_at, lately = (text or "").splitlines(), None, [], None, []
+    rows, cur, hits, lately_at, lately, near = (text or "").splitlines(), None, [], None, [], []
     for i, ln in enumerate(rows):
         s = ln.strip()
         h = heading(s) if s else None
@@ -293,7 +302,9 @@ def card_done(text, line):
         if cur == "now" and s:
             o = topic_key(s)
             if o and ((o[0] and o[0] == k[0]) or (o[1] & k[1])): hits.append(i)
+            elif o and topic_near(o, k): near.append(i)
         if cur == "lately" and s: lately.append(i)
+    if not hits and len(near) == 1: hits = near
     if len(hits) > 1: raise ValueError("two Now lines share that topic: " + " | ".join(rows[i].strip()[:60] for i in hits) + "; set the card whole (hive focus show, then hive focus set)")
     how = "moved" if hits else "added"
     if lately_at is None: rows += ["", "## Lately", "- " + line]; lately = []
@@ -1209,6 +1220,20 @@ def fmt_lint(items, each=0):
     out += [f"{fid}: {n} more of the same kinds: hive focus lint {fid}" for fid, n in more.items()]
     return "\n".join(out) or "nothing flagged"
 
+def check_by_words(st, args, what="done"):
+    """hive-meta L172g: the one to-do item `args` names by words, for agents that show the card only to find its id. A first word that is a
+    focus id narrows the search to that focus. The words (three letters up) must all be in the item's text; done and confirm look only at
+    items not yet done (untick and confirm only at done ones). Returns the id; raises ValueError with the candidates when none or several match."""
+    foci = st["foci"]; args = list(args)
+    if len(args) > 1 and (g := find(st, args[0])) and g in foci: foci, args = [g], args[1:]
+    words = set(re.findall(r"[a-z0-9]{3,}", " ".join(args).lower()))
+    if not words: raise ValueError(f"no item {' '.join(args)!r}: give its id (c0123) or words from its text")
+    want_done = what in ("untick", "confirm")
+    hits = [c for g in foci for c in g["checks"] if bool(c["done"]) == want_done and words <= set(re.findall(r"[a-z0-9]{3,}", c["text"].lower()))]
+    if len(hits) == 1: return hits[0]["id"]
+    if not hits: raise ValueError(f"no {'ticked' if want_done else 'open'} item has all of: {' '.join(sorted(words))} (hive focus check list FOCUS)")
+    raise ValueError(f"{len(hits)} items match, give more words or the id: " + " | ".join(f"{c['id']} {c['text'][:50]}" for c in hits[:5]))
+
 def check_id(recs): return f"c{sum(1 for r in recs if r['kind'] == 'check') + 1:04d}"
 
 def main(argv=None):
@@ -1236,7 +1261,7 @@ def main(argv=None):
     p = sp.add_parser("seen", help="the person looked at the focus's page, or at the home (the dashboard writes it)"); p.add_argument("focus", nargs="?"); p.add_argument("--home", action="store_true"); p.add_argument("--json", action="store_true", help="print {noted, key, seen: {at, start, base, since}}")
     p = sp.add_parser("keeper"); p.add_argument("focus")
     p = sp.add_parser("aim"); p.add_argument("focus"); p.add_argument("text", nargs="*")
-    p = sp.add_parser("check"); p.add_argument("what", choices=["add", "list", "done", "untick", "confirm", "ticked"]); p.add_argument("args", nargs="*"); p.add_argument("--why", default="")
+    p = sp.add_parser("check"); p.add_argument("what", choices=["add", "list", "done", "untick", "confirm", "ticked"]); p.add_argument("args", nargs="*", help="add: FOCUS TEXT; done/untick/confirm: ids (c0123), or words from one item's text, after an optional FOCUS"); p.add_argument("--why", default="")
     p = sp.add_parser("later", help="put off a needs-you item: later (moved to the focus page's Later), moot (not needed), back (shown again)")
     p.add_argument("what", choices=["later", "moot", "back", "list"]); p.add_argument("key", nargs="?"); p.add_argument("--th", default=""); p.add_argument("--focus", default="")
     p.add_argument("--text", default=""); p.add_argument("--t", type=float, default=0)
@@ -1459,6 +1484,9 @@ def main(argv=None):
                     print(f"[{'x' if c.get('ok') else '?' if c['done'] else ' '}] {c['id']} {g['id']}: {c['text']}" + (" (ticked by the person: check it, then confirm or untick --why)" if c["done"] and not c.get("ok") else ""))
             return
         known = {c["id"]: c for g in st["foci"] for c in g["checks"]}
+        if a.args and not all(x in known for x in a.args):
+            try: a.args = [check_by_words(st, a.args, a.what)]
+            except ValueError as e: sys.exit(f"hive focus check {a.what}: {e}")
         for cid in a.args:
             if cid not in known: sys.exit(f"hive focus check: no item {cid}")
             if a.what == "confirm" and not known[cid]["done"]: sys.exit(f"hive focus check: {cid} isn't ticked; use done")

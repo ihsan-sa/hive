@@ -94,6 +94,23 @@ def mac_pin(st):
     else: st.pop("mac_pin", None)
     return t or None
 
+APP_VER = re.compile(r"^\d{1,6}\.\d{1,6}\.\d{1,6}$")
+def app_version(st, now=None):
+    """The desktop app's newest version as the site publishes it (/app-version.json, {"version": "x.y.z"}), kept in update.json as "app".
+    The Hive's page compares it with the version in an app window's user agent and shows an old app one line (ui/oldapp.js): the app's own
+    notice is once per version and its link was on a screen nobody sees after setup (an outside Hive stayed on 0.1.2, gtm 12100407efaa).
+    Asked at most once a day; an answer that can't be read keeps the last one seen. Its own User-Agent, as mac_pin's: no install id."""
+    now = time.time() if now is None else now
+    if now - st.get("app_checked", 0) < 86400: return st.get("app")
+    st["app_checked"] = now
+    try:
+        req = urllib.request.Request(SITE.rstrip("/") + "/app-version.json", headers={"User-Agent": "hive-update/1"})
+        with urllib.request.urlopen(req, timeout=15) as r: v = json.loads(r.read(4096)).get("version")
+        if isinstance(v, str) and APP_VER.match(v): st["app"] = v
+    except (OSError, ValueError, AttributeError): pass
+    save(st)
+    return st.get("app")
+
 def tags():
     out = git("ls-remote", "--tags", "--refs", "origin", f"v{MAJOR}.*", timeout=60)
     return sorted((t for t in (l.rsplit("/", 1)[-1] for l in out.splitlines()) if TAG.match(t)), key=key)
@@ -560,6 +577,7 @@ def main():
     NOW.unlink(missing_ok=True) if asked else None
     off = a.auto and not asked and config().get("auto_update", True) is False
     if not a.check and not off: claude_update(st)
+    app_version(st)  # even with auto_update off: an old desktop app is told about either way
     try: update_core(a, st, asked, off)
     finally:  # after the Hive's own update, which may bring a new signing key; whatever became of it
         if not a.check and not off: modules_update(hand=asked or not a.auto)

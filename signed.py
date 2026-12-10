@@ -193,13 +193,13 @@ def check(p, first=None, pinned=None, hive=None):
     return {"state": "pinned", "device": pin.get("device"), **more}
 
 def line(r, p=None):
-    """The mark `hive read` prints under a post, or "" for an unsigned one."""
+    """The mark `hive read` prints under a post, or "" for an unsigned one or one signed with a key root never pinned."""
     st = r["state"]
     if st == "none": return ""
     if st == "bad": return f"✗ BAD SIGNATURE: {r['why']}"
     who = f"key {r['fp']}" + (f", {r['device']}" if r.get("device") else "")
     if st == "unprovable": return "~ signed, but messages can't be proved here: this Hive runs in its owner's own account, so its agents could have made this signature too"
     if st == "revoked": return f"✗ signed with a withdrawn key ({who})"
-    if st == "unpinned": return f"~ signed, key not pinned ({who}): any agent can make such a key, so this shows nothing about who wrote it"
+    if st == "unpinned": return ""   # post keys retired (projects/safety-gates): a key root never pinned shows nothing, so it gets no mark, as if unsigned
     tail = "".join([f"; the dash added in front, unsigned: {r['added'][:60]!r}" if r.get("added") else "", "; its files aren't signed" if p and p.get("files") else ""])
     return f"✓ signed ({who}, pinned by root){tail}; evidence only, not a word, and an agent can edit this check or the page that signs"

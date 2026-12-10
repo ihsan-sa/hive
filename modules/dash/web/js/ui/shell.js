@@ -16,6 +16,7 @@ import { getTheme, cycleTheme, setTheme, THEMES } from "../core/theme.js";
 import { statusDot, button, icon, scrim, setPageRow, signInAgain } from "./kit.js";
 import { banner, forget } from "./banner.js";
 import { newVersionNote } from "./newversion.js";
+import { oldAppNote } from "./oldapp.js";
 import { starNote } from "./starnote.js";
 import { demoNote } from "./demonote.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
@@ -261,5 +262,5 @@ export function topBar({ views, current, update, nav }) {
     h("div", { class: "top-sub", "aria-hidden": "true" }, bits()),
     extra,
     app ? bandNow(current) : null,
-    demoNote() || newVersionNote(update) || starNote(update));   // its own row under the bar, so nothing on the page is covered; one row at a time
+    demoNote() || newVersionNote(update) || oldAppNote(update) || starNote(update));   // its own row under the bar, so nothing on the page is covered; one row at a time
 }

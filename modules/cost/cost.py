@@ -154,6 +154,11 @@ def logins():
         return [os.path.join(HOME, ".claude")]
 
 
+def _mtime(f):
+    """A file's mtime, 0 when it went away mid-scan (a session moved between logins or swept)."""
+    try: return os.path.getmtime(f)
+    except OSError: return 0
+
 def calls(since=None):
     """Yield dict per model call, deduped by message id, in session order."""
     runs = load_runs()
@@ -164,7 +169,7 @@ def calls(since=None):
         for main in (m for m in mains if m.startswith(os.path.join(login, "projects") + os.sep)):
             session = os.path.basename(main)[:-6]
             files = [main] + sorted(glob.glob(os.path.join(main[:-6], "subagents", "*.jsonl")))
-            if since and max(os.path.getmtime(f) for f in files) < since.timestamp():
+            if since and max((_mtime(f) for f in files), default=0) < since.timestamp():
                 continue
             msgs = {}  # id -> record (last write wins; usage is final on every copy)
             for f in files:
