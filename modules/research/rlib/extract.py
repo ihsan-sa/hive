@@ -297,6 +297,30 @@ def fold(s):
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).casefold().replace("’", "'").split())
 
 
+INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:(?:of )?(?:regents|trustees|governors|directors) )?(?:(?:regular|special) )?(?:books?|packets?|minutes|agendas?|meeting minutes)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report|president(?:s| s) reports?)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (Pappageorge) and Oakton's September 2026 board book (Rodriguez), both WEAK in the deans3-1r5 review (6z12zzzzzzb); a board of regents' or trustees' minutes too (Tulsa CC's April 2024 minutes stood undated as Selden's signal, 6z12zzzzzzu1); a president's report too: Central Piedmont's September 2026 one verified Colson (workforce AVP) on its college-wide acceptable use policy for AI, a passage that names neither her nor her unit (6z12zzzzzzu1b)
+def institution_doc(url, title=""):
+    """The words that make a page a whole-institution document (INSTITUTION_DOC, read in its title and its address), or ''."""
+    m = INSTITUTION_DOC.search(" ".join(re.findall(r"[a-z]+", fold(f"{title} {urllib.parse.unquote(urllib.parse.urlsplit(url or '').path)}"))))
+    return m.group(0) if m else ""
+PRINTED_DATE = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:(\d{1,2}),?\s+)?(20\d\d)\b", re.I)
+def printed_date(text):
+    """The first past date a document prints in its text, its cover's ("September 15, 2026", "June 2024" as its 1st), or ''. Not the latest: Oakton's September 2026 board book prints a later November date in an item. A plan or board book is dated by what it prints, not its upload folder: Moraine Valley's plan, "approved at the June 2024 board meeting", sat under wp-content/uploads/2026/03 and was taken as a signal of 2026-03-24 (deans3-1r5 review, 6z12zzzzzzb)."""
+    today = dt.date.today()
+    for m in PRINTED_DATE.finditer(text or ""):
+        try: x = dt.date(int(m.group(3)), MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2) or 1))
+        except ValueError: continue
+        if x <= today: return x.isoformat()
+    return ""
+
+
+def doc_date(page, url=""):
+    """A whole-institution document's printed date (institution_doc, printed_date) when its page shows no date of its own, or '': Tulsa CC's April 2024 Board of Regents minutes, at an address with no folder date, verified Selden on an undated signal (6z12zzzzzzu1). Ahead of the address's upload folder, as signal_page_date takes it."""
+    page = page or {}
+    if page.get("date") or not institution_doc(url or page.get("final_url") or page.get("url") or "", page.get("title", "")): return ""
+    return printed_date(page.get("text", ""))
+
+
+
 def domain_of(url):
     h = (urllib.parse.urlsplit(url).hostname or "").lower()
     return h[4:] if h.startswith("www.") else h
