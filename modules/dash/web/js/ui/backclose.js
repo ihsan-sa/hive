@@ -43,7 +43,39 @@ function check() {
   else if (!open && pushed) { pushed = false; if (history.state && history.state[MARK]) { taking = { from: location.href, over: null, t: Date.now() }; history.back(); } }
 }
 
+// The side panel (aside.pv, preview.js) is not one of OPEN: it stays open across page changes by design (preview.js's hashchange), and what
+// it shows is in the address (?panel=). So Back closes it its own way. When it opens and names itself in the address, the entry it opened
+// on is split in two: the page's address without ?panel= under, the one with it on top. Back to the one under closes the panel and stays on
+// the page; closed by hand, the top entry is taken back off, so the next Back goes to the page before. A page change while it's open keeps
+// it (the new page's address names it too), so Back walks the pages first and then closes it (ui-redesign R-1211-f, design pass finding 1).
+// A guest's panel and a Python box write no address, so they get no entry. Checked by test/drive_panel_back.mjs.
+const PV = "h2pv";
+const pvParam = () => { try { return new URL(location.href).searchParams.get("panel"); } catch (e) { return null; } };
+function panelBack() {
+  let open = false, byBack = false;
+  addEventListener("previewchange", () => {
+    const now = document.body.hasAttribute("data-pv"), was = open; open = now;
+    if (now && !was) queueMicrotask(() => {   // after preview.js has written ?panel= (mark, then addr)
+      if (!open || !pvParam() || (history.state && history.state[PV])) return;
+      const top = location.href, u = new URL(top); u.searchParams.delete("panel");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      history.pushState({ [PV]: 1 }, "", top);
+    });
+    else if (!now && was) {
+      if (byBack) { byBack = false; return; }
+      if (history.state && history.state[PV]) history.back();   // closed by hand: lands on the page without ?panel=, which closes nothing
+    }
+  });
+  addEventListener("popstate", e => {
+    if (open && !pvParam() && !(e.state && e.state[PV])) {
+      byBack = true;
+      import("./preview.js").then(m => { m.closePreview(); if (document.body.hasAttribute("data-pv")) byBack = false; });   // unsaved text it asked about and kept
+    } else if (!open && pvParam() && e.state && e.state[PV]) import("./preview.js").then(m => m.fromAddress());   // Forward, or Back onto a page whose panel a later page closed: the address and the screen agree
+  });
+}
+
 export function backCloses() {
+  panelBack();
   // Only a mutation that can open or close something wakes the check: the 1.5 s redraw's churn forced a whole-page layout on most frames
   // (measured under a big whiteboard).
   const relevant = m => m.type === "childList"

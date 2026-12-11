@@ -17,6 +17,7 @@ const fsize = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 10
 const who = f => (f.from ? (f.from === "person" ? "you" : f.from) : "");
 
 function row(name, sub, badge, kind, onclick, cls) {
+  name = name || "Untitled file";
   return h("button", { type: "button", class: "pf-row" + (cls ? " " + cls : ""), title: name, onclick },
     h("b", { class: "pv-badge", "data-kind": kind }, badge),
     h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, name), sub ? h("span", { class: "meta" }, sub) : null));
@@ -95,6 +96,6 @@ async function browse(box, path, open) {
   const cap = path === ROOT && rows.length > 6 && !box.dataset.all;
   const list = h("div", { class: "pf-list" }, cap ? rows.slice(0, 6) : rows);
   if (cap) list.append(h("button", { type: "button", class: "pf-more", onclick: () => { box.dataset.all = "1"; browse(box, path, open); } }, "Show all " + rows.length + " projects"));
-  box.replaceChildren(crumbs, rows.length ? list : h("p", { class: "meta pf-none" }, "This folder is empty."),
+  box.replaceChildren(parts.length > 1 ? crumbs : "", rows.length ? list : h("p", { class: "meta pf-none" }, "This folder is empty."),
     ...(d.more ? [h("p", { class: "meta pf-none" }, "More files are here than the list shows; Knowledge has them all.")] : []));
 }

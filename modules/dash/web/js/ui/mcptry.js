@@ -148,6 +148,8 @@ async function run(tool, update) {
     try { r = await post("/api/mcp-try", { do: "call", name, tool: tool.name, args, run: id }); } catch (e) { r = { error: e.message }; }
     if (turn !== T.turn) return;
     T.busy = ""; T.out[key] = r; update();
+    // the answer lands under the form, often below the fold: bring it into view (design pass 12-11, finding 6)
+    requestAnimationFrame(() => { const o = [...document.querySelectorAll(".mcp-try-tool")].find(li => li.dataset.key === key)?.querySelector(".mcp-try-out"); if (o) o.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); });
   };
   // A tool's labels are its own claim, and one that says nothing may change things (the MCP default): only "only reads" runs at once.
   const a = obj(tool.annotations);
@@ -238,9 +240,9 @@ function argBox(tool, key, k, s, needed, i) {
 function toolRow(tool, update) {
   const key = T.name + "/" + tool.name, open = T.tool === tool.name, { props, need } = schemaOf(tool), a = obj(tool.annotations);
   const toggle = () => { T.tool = open ? "" : tool.name; T.bad = {}; update(); };
-  const b = button(open ? "Close" : "Try it", toggle, { size: "s", kind: "quiet" });
+  const b = button(open ? "Hide" : "Try it", toggle, { size: "s", kind: "quiet", cls: "mcp-try-tg" });
   b.setAttribute("aria-expanded", String(open));
-  b.setAttribute("aria-label", tr(open ? "Close" : "Try it") + ": " + tool.name);
+  b.setAttribute("aria-label", tr(open ? "Hide" : "Try it") + ": " + tool.name);
   return h("li", { class: "lr mcp-try-tool", "data-key": key },
     h("div", { class: "lr-in" },
       h("div", { class: "mcp-try-head" }, h("b", { class: "mcp-try-name" }, raw(tool.name)),
@@ -259,8 +261,8 @@ export function tryBlock(update) {
   if (!T.list) return T.err ? block({ title: "Try your own tools", key: "mcp-try" }, empty(T.err, { kind: "error" }), button("Try again", () => { T.err = ""; update(); return loadTry(update); }, { size: "s" })) : null;
   const server = x => {
     const open = T.name === x.name;
-    const b = T.may ? button(open ? "Close" : "See its tools", () => (open ? openServer("", update) : agreed(() => openServer(x.name, update))), { size: "s", kind: "quiet" }) : null;
-    if (b) { b.setAttribute("aria-expanded", String(open)); b.setAttribute("aria-label", tr(open ? "Close" : "See its tools") + ": " + x.name); }
+    const b = T.may ? button(open ? "Hide" : "See its tools", () => (open ? openServer("", update) : agreed(() => openServer(x.name, update))), { size: "s", kind: "quiet", cls: "mcp-try-tg" }) : null;
+    if (b) { b.setAttribute("aria-expanded", String(open)); b.setAttribute("aria-label", tr(open ? "Hide" : "See its tools") + ": " + x.name); }
     return h("li", { class: "lr mcp-try-server", "data-key": x.name },
       h("div", { class: "lr-in" },
         h("div", { class: "mcp-try-head" }, h("b", { class: "mcp-try-name" }, raw(x.name)), x.from ? h("span", { class: "meta mcp-url" }, raw(x.from)) : null, b),
@@ -286,12 +288,16 @@ export function menuTools(refresh) {
   if (!M.list && !M.reading) { M.reading = true; jget("/api/mcp-try").then(g => { M.list = g && Array.isArray(g.tools) ? g.tools : []; }, () => { M.list = []; }).then(() => { M.reading = false; refresh(); }); }
   return M.list || [];
 }
-const SHEET = "mcp-try";
+// It opens on the preview panel as one more kind (preview.js showTools, ?panel=tools:<server>), like a file: one side panel, with the
+// file panel's header, copy link and grab handle (design pass 12-11, findings 3-5).
+const ITEM = { tools: true, name: "Your tools", server: "", body: null };
 export async function openTool(name) {
-  const P = await import("./panel.js");
-  const upd = () => P.redrawSheet(SHEET);
+  const PV = await import("./preview.js");
+  let draw = () => {};
+  const upd = () => draw();
   const kick = () => { if (!T.list && !T.err && !T.reading) { T.reading = true; loadTry(upd).finally(() => { T.reading = false; }); } };
-  P.openSheet(SHEET, "Your tools", () => { kick(); return h("div", { class: "mcp-sheet", "data-key": "mcp-sheet" }, tryBlock(upd) || empty("Reading your tools…", { kind: "loading" })); }, "#settings/connectors");
+  ITEM.body = d => { draw = d; ITEM.server = T.name || ""; kick(); return h("div", { class: "mcp-sheet", "data-key": "mcp-sheet" }, tryBlock(upd) || empty("Reading your tools…", { kind: "loading" })); };
+  PV.openPreview([ITEM], 0);
   if (!T.list) { await loadTry(upd); }
   if (T.may && (T.list || []).some(x => x.name === name) && T.name !== name) agreed(() => openServer(name, upd));
   upd();
