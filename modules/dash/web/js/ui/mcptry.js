@@ -295,7 +295,8 @@ export function menuTools(refresh) {
 }
 // It opens on the preview panel as one more kind (preview.js showTools, ?panel=tools:<server>), like a file: one side panel, with the
 // file panel's header, copy link and grab handle (design pass 12-11, findings 3-5).
-const ITEM = { tools: true, name: "Your tools", server: "", body: null };
+// Its menu item is gone when it opens, so Escape gives focus back to the chat box's + it came from (design pass 12-11, finding 3).
+const ITEM = { tools: true, name: "Your tools", server: "", body: null, refocus: () => [...document.querySelectorAll(".cp-attach")].find(b => !b.closest("aside.pv") && b.getClientRects().length) };
 export async function openTool(name) {
   const PV = await import("./preview.js");
   let draw = () => {};

@@ -67,19 +67,23 @@ function panelBack() {
     if (over && over !== here) location.replace(over);
     return true;
   };
+  // detail, param: what the open panel shows and its ?panel= value, for split() after a landing that lost it (below).
+  let detail = null, param = null;
+  const split = () => {
+    if (!open || (history.state && history.state[PV])) return;
+    const top = location.href;
+    // A waiting item's conversation (look A's Reply and Comment, quick.js openConv) has no address, but it is what the classic look's reply
+    // pane was, and Back closed that: its entry is the same address again, and the Back to the one under closes it as for a file.
+    if (!pvParam()) { if (/^chat:/.test(detail || "") && !(S.app && S.app.guest)) history.pushState({ [PV]: 1 }, "", top); return; }
+    const u = new URL(top); u.searchParams.delete("panel");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    history.pushState({ [PV]: 1 }, "", top);
+  };
   addEventListener("hashchange", () => { if (undo && location.href !== undo.top && location.href !== undo.under) undo.over = location.href; });
   addEventListener("previewchange", e => {
     const now = document.body.hasAttribute("data-pv"), was = open; open = now;
-    if (now && !was) queueMicrotask(() => {   // after preview.js has written ?panel= (mark, then addr)
-      if (!open || (history.state && history.state[PV])) return;
-      const top = location.href;
-      // A waiting item's conversation (look A's Reply and Comment, quick.js openConv) has no address, but it is what the classic look's reply
-      // pane was, and Back closed that: its entry is the same address again, and the Back to the one under closes it as for a file.
-      if (!pvParam()) { if (/^chat:/.test(e.detail || "") && !(S.app && S.app.guest)) history.pushState({ [PV]: 1 }, "", top); return; }
-      const u = new URL(top); u.searchParams.delete("panel");
-      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-      history.pushState({ [PV]: 1 }, "", top);
-    });
+    if (now) { detail = e.detail; if (pvParam()) param = pvParam(); }
+    if (now && !was) queueMicrotask(split);   // after preview.js has written ?panel= (mark, then addr)
     else if (!now && was) {
       if (byBack) { byBack = false; return; }
       if (history.state && history.state[PV]) {   // closed by hand: lands on the page without ?panel=, which closes nothing
@@ -91,6 +95,18 @@ function panelBack() {
   });
   addEventListener("popstate", e => {
     if (undo && undoLanded()) return;
+    // A menu's Back is not the panel's: the one that takes a menu's entry off after a pick (taking, above), which can land after the panel
+    // that pick opened (the + menu's Your tools: under load 1 in 15 closed it, design pass R-1211-n, finding 1), and the person's Back with a
+    // menu open over a panel that has no entry of its own (the Files list that opens by itself: drive_app_back part 3, "Rich test", closed it
+    // with the menu). The panel stays; its address is put back and its entry split again.
+    if (open && (taking || (pushed && isOpen())) && !(e.state && e.state[PV])) {
+      setTimeout(() => {
+        if (!open || (history.state && history.state[PV])) return;
+        if (!pvParam() && param) { const u = new URL(location.href); u.searchParams.set("panel", param); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
+        split();
+      });
+      return;
+    }
     if (open && !pvParam() && !(e.state && e.state[PV])) {
       byBack = true;
       import("./preview.js").then(m => { m.closePreview(); if (document.body.hasAttribute("data-pv")) byBack = false; });   // unsaved text it asked about and kept

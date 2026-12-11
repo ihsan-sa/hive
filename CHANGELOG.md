@@ -4,6 +4,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-10
+
+- Answers now give pay as a range from two or more named sources with the year, and as an hourly figure when pay is asked as a rate.
+- A question the Hive answers by looking things up on the web now comes as one reply, without a "looking it up" line first.
+
 ## New modules: buy and jlc-cart
 
 **buy** lets an agent buy one thing at a time with Stripe Link. The agent asks for one purchase, naming the shop, the items, the full total and why. You approve that exact purchase in your Link app, and the agent gets a one-time card good for that checkout only. The order button is pressed only when the checkout shows exactly the approved total, and the checkout is recorded on screen with the card number masked. Each purchase is held to a cap per order and a cap per month ($200 and $500 by default; an agent can only propose lower ones, on an Approve card), and an ask over either is refused before Link is called. Nothing in the Hive can approve a spend for you. Add it with `hive module add buy`. It needs Stripe's link-cli and your Link account, and node with playwright-core and Chrome for the recorded checkout.
