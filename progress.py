@@ -850,7 +850,23 @@ def runs_in(log, t0, t1):
     # while 8 runs died on a rejected login and 1 on an unexplained SIGTERM (improve-survey 12-05). A kill the starter
     # meant (woken, moved, reaped: counted as runs_reaped, person_killed, pause_stopped) is no failure; login_rejected,
     # signal_N and any cause not listed are.
+    # A rejected login the starter took up (a "moved" event for the same name within 3 min, then a start on another
+    # login) lost no work: 8 of the 9 failures on 12-10 were one login's 6-minute OAuth refresh failure, every run
+    # resumed on the next login, while the watchdog already stopped counting these (ae7a9). The rejections stay
+    # visible as runs_login_rejected; a rejection nothing took up is still a failure.
+    moved_at = {}
+    for r in log:
+        if r.get("event") == "moved" and r.get("name"): moved_at.setdefault(r["name"], []).append(r.get("at", ""))
+    def taken_up(e):
+        try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
+        except ValueError: return False
+        for a in moved_at.get(e.get("name"), []):
+            try: ta = dt.datetime.fromisoformat(a).timestamp()
+            except ValueError: continue
+            if 0 <= ta - te <= 180: return True
+        return False
     def resumed(e):
+        if e.get("by") == "login_rejected": return taken_up(e)
         if e.get("by"): return e["by"] in DELIBERATE_END
         t = e.get("at", "")
         try: te = dt.datetime.fromisoformat(t).timestamp()
@@ -1182,7 +1198,7 @@ def window(t0, t1, log, posts, items):
     landed = [e for e in items.values() if t0 <= e.get("at", "") <= t1]
     judged = [e for e in items.values() if t0 <= e.get("judged_at", "") <= t1 and e.get("judged_by") != "late-check" and e.get("status") not in CLOSING]
     rsi = [r for r in jsonl(RSI_LEDGER) if t0 <= r.get("at", "") <= t1]
-    w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_woken": events_in(log, t0, t1, "woken"),
+    w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
          "fail_pct": round(100.0 * failed / runs, 1) if runs else 0.0,
          "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
          "person_reply_p50_s": pct(rs, 0.5), "person_reply_p90_s": pct(rs, 0.9), "person_replies": len(rs),
