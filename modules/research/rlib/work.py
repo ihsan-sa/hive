@@ -490,20 +490,7 @@ def titles_on_page(text, name):
 NAV_AI = re.compile(r"\b(?:skip to )?ai search\b|\bask ai\b|\bai chat\b|\bai assistant\b", re.I)
 ASIDE = re.compile(r"\b(?:as in|such as|e\.g\.,?)\s+[^,;:()\u2013\u2014.!?\"\u201c\u201d]{0,60}", re.I)  # "as technology continues to change, as in AI innovation, we ...": an example dropped in passing; the sentence is about something else (Lance's AWS partnership line, fnwords114 review)
 DATE_LINE = re.compile(r"(?im)^[ \t|]*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?" + extract._TEXT_DATE.pattern + r"[ \t|]*$")
-INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:books?|packets?|minutes|agendas?|meeting minutes)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (Pappageorge) and Oakton's September 2026 board book (Rodriguez), both WEAK in the deans3-1r5 review (6z12zzzzzzb)
-def institution_doc(url, title=""):
-    """The words that make a page a whole-institution document (INSTITUTION_DOC, read in its title and its address), or ''."""
-    m = INSTITUTION_DOC.search(" ".join(re.findall(r"[a-z]+", fold(f"{title} {urllib.parse.unquote(urllib.parse.urlsplit(url or '').path)}"))))
-    return m.group(0) if m else ""
-PRINTED_DATE = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:(\d{1,2}),?\s+)?(20\d\d)\b", re.I)
-def printed_date(text):
-    """The first past date a document prints in its text, its cover's ("September 15, 2026", "June 2024" as its 1st), or ''. Not the latest: Oakton's September 2026 board book prints a later November date in an item. A plan or board book is dated by what it prints, not its upload folder: Moraine Valley's plan, "approved at the June 2024 board meeting", sat under wp-content/uploads/2026/03 and was taken as a signal of 2026-03-24 (deans3-1r5 review, 6z12zzzzzzb)."""
-    today = dt.date.today()
-    for m in PRINTED_DATE.finditer(text or ""):
-        try: x = dt.date(int(m.group(3)), extract.MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2) or 1))
-        except ValueError: continue
-        if x <= today: return x.isoformat()
-    return ""
+from .extract import INSTITUTION_DOC, institution_doc, PRINTED_DATE, printed_date, doc_date   # moved to extract: people.check dates a row's page by it too
 
 
 def strip_speaker(sig, name):
