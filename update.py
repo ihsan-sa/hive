@@ -21,6 +21,7 @@ HOME = Path.home(); CORE = Path(__file__).resolve().parent; STATE = HOME / ".hiv
 MAJOR = 2
 TAG = re.compile(rf"^v{MAJOR}\.(\d+)\.(\d+)$")
 SETTLE = float(os.environ.get("HIVE_UPDATE_SETTLE", "8"))  # seconds services get to fall over before they count as up
+APP_WAIT = float(os.environ.get("HIVE_UPDATE_APP_WAIT", "90"))  # how long the restarted app may take to listen: a busy machine needs well past SETTLE
 CALM_AGE = 12 * 3600; CALM_GAP = 23 * 3600  # update_pace "daily": how long a release is out first, and the wait after an install (under a day, so the hour it happens doesn't drift)
 SYSTEMD = (HOME / ".config/systemd/user/hive-starter.service").exists() and bool(shutil.which("systemctl"))
 
@@ -165,6 +166,17 @@ def restart():
     for f in sorted((HOME / "modules").glob("*/*.service")):
         if f.name not in ("hive-dash.service",) and systemctl("is-active", "--quiet", f.name) == 0: systemctl("restart", f.name)
 
+def app_answers(port):
+    """Tries until APP_WAIT is up. The dash runs niced with idle IO and recompiles after an install, so "active" comes well before it
+    listens: one try after SETTLE skipped a good release on a Hive (v2.3.264, 2026-12-11)."""
+    end = time.monotonic() + APP_WAIT
+    while True:
+        try: urllib.request.urlopen(f"http://127.0.0.1:{port}/login", timeout=10).read(1); return
+        except urllib.error.HTTPError: return  # it answered
+        except OSError as e:
+            if time.monotonic() >= end: raise Failed(f"the web app doesn't answer: {e}")
+        time.sleep(1)
+
 def healthy():
     """Raises unless the services stayed up, the app answers and the command runs."""
     time.sleep(SETTLE)
@@ -175,9 +187,7 @@ def healthy():
     if r.returncode: raise Failed("hive web: " + r.stderr.strip()[-300:])
     if SYSTEMD:
         port = re.search(r":(\d+)/", r.stdout).group(1)
-        try: urllib.request.urlopen(f"http://127.0.0.1:{port}/login", timeout=10).read(1)
-        except urllib.error.HTTPError: pass  # it answered
-        except OSError as e: raise Failed(f"the web app doesn't answer: {e}")
+        app_answers(port)
     r = subprocess.run([str(CORE / "hive"), "who"], capture_output=True, text=True, timeout=60)
     if r.returncode: raise Failed("hive who: " + r.stderr.strip()[-300:])
 
