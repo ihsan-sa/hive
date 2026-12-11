@@ -574,6 +574,31 @@ def edit_changed_ai(live, old, must):
     return bool(now - ai_lines(old, must)) if now and old else False
 
 
+_MON = r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+CLASS_DATE = re.compile(_MON + r"\.?\s+(\d{1,2})(?:\s*[-\u2013]\s*(?:" + _MON + r"\.?\s+)?(\d{1,2}))?,?\s+(20\d\d)\b")   # "January 25-February 4, 2027", "March 8-31, 2027", "Mar 8, 2027": the last day of a run of classes
+CLASS_CUE = re.compile(r"\b(?:class(?:es)?|sessions?|cohorts?|course id)\b|\d(?::\d\d)?\s*(?:[ap]\.?\s?m\.?)?\s*[-\u2013]\s*\d{1,2}(?::\d\d)?\s*[ap]\.?\s?m\b", re.I)
+CLASS_EDIT = "upcoming-classes"   # signal_edit's second word when a living program page's own upcoming AI classes date it (6z12zzzzzzu4)
+def upcoming_ai_class(page, must, read_on, others=()):
+    """A line of a living program page that dates a class of its AI course on or after the day the page was read, or '': the page then runs that course now, and carries its last edit rather than its first putting-up. County College of Morris's AI Workforce Development page (Bell's unit) was published 2025-11-24 and modified 2026-12-04, and lists "Upcoming classes: ... January 25-February 4, 2027" under AI Essentials; read 2026-12-06 (deans3-1r18 PARTIAL.md; Opus ruling, review-rubric.md, rung 6z12zzzzzzu4). The date's line, or the one before it, says class, session, cohort, Course ID or a time range; an AI sentence is in the 1000 characters before it; and the line is on no other page of the site (`others`, their texts): the site's Important Dates or Upcoming Events blocks are not the course's."""
+    text, day = str((page or {}).get("text") or ""), str(read_on or "")[:10]
+    if not text or len(day) != 10 or not must: return ""
+    lines = text.splitlines()
+    pos = 0
+    for i, line in enumerate(lines):
+        start, pos = pos, pos + len(line) + 1
+        for m in CLASS_DATE.finditer(line):
+            mon, d = (m.group(3) or m.group(1), m.group(4)) if m.group(4) else (m.group(1), m.group(2))
+            try: end = dt.date(int(m.group(5)), extract.MONTHS.index(mon[:3].lower()) + 1, int(d))
+            except ValueError: continue
+            if end.isoformat() < day: continue
+            prev = next((l for l in reversed(lines[:i]) if l.strip()), "")
+            if not (CLASS_CUE.search(line) or CLASS_CUE.search(prev)): continue
+            if not ai_lines(text[max(0, start - 1000):start], must): continue
+            if any(line.strip() in o for o in others): continue
+            return line.strip()
+    return ""
+
+
 EVENT_AFTER = re.compile(r"\b(?:\d{1,2}(?::\d\d)?\s*[ap]\.?\s?m\b|registration|register|venue|location|ballroom|auditorium|doors open)", re.I)
 EVENT_DATE_NOTE = "the signal page gives no date it was posted; the event it announces is on "
 def event_date(page, url, d):
@@ -877,6 +902,19 @@ def unit_named(title, text, url="", units=None):
             continue
         low = r"\b(?i:the|its|our|their|his|her)\s+" + r"\W+(?:(?:of|for|and|the)\W+)?".join(re.escape(x) for x in w) + r"\b" if UNIT_NOUN.match(w[-1]) else ""  # "the career center at Triton" names the office in lower case; "workforce development" after a comma is an activity
         if re.search(r"\b" + cap + r"\b", body) or (low and re.search(low, body)) or re.search(r"\b" + " ".join(w) + r"\b", path): return True
+    return False
+
+
+PROGRAM_PATH = re.compile(r"/(?:programs?|courses?|classes|certificates?|training)/", re.I)
+def program_title_unit(page_title, url, units):
+    """Whether an AI program or course page names a careers or workforce unit of the person's title as the program's own unit in its page title's first part: CCM's /programs/artificial-intelligence-ai/ is titled "Artificial Intelligence (AI) Workforce Development | Programs Near Me", and its Associate Vice President of Academic Affairs & Workforce Development (Bell) runs that unit, which the page names in prose only in its menu and contact block (6z12zzzzzzu6). A headline's capitals name nothing, so only a page under a programs, courses, classes, certificates or training path counts, its title's first part must say AI, and the unit's words must stand in it capitalised; a program page titled for another unit ("AI Nursing Program") still names none."""
+    if not PROGRAM_PATH.search(urllib.parse.urlsplit(url or "").path.rstrip("/") + "/"): return False
+    head = re.split(r" \| | [-\u2013\u2014] ", page_title or "")[0]
+    if not AI_WORDS.search(head): return False
+    for w in units:
+        if len(w) < 2: continue
+        cap = r"\W+(?:(?i:of|for|and|the)\W+)?".join(f"[{x[0].upper()}](?i:{re.escape(x[1:])})" for x in w)
+        if re.search(r"\b" + cap + r"\b", head): return True
     return False
 
 
@@ -1559,7 +1597,8 @@ def signal_date_from(r, case):
     own = not stored_signal_url(r)
     if not page: return "its page is not in the case"
     shown = date_printed(page.get("text"), sd)
-    if (ed := str(r.get("signal_edit") or "").split()) and len(ed) == 2 and ed[0] == sd: how = f"its page's last edit (metadata), which changed its AI lines since the archived copy of {ed[1]}" + (f"; first published {str(page.get('published'))[:10]}" if page.get("published") else "")   # Kaylor's (stored_signal_edits)
+    if (ed := str(r.get("signal_edit") or "").split()) and len(ed) == 2 and ed[0] == sd and ed[1] == CLASS_EDIT: how = "its page's last edit (metadata): the page lists upcoming AI classes" + (f"; first published {str(page.get('published'))[:10]}" if page.get("published") else "")   # Bell's (stored_signal_edits, upcoming_ai_class)
+    elif (ed := str(r.get("signal_edit") or "").split()) and len(ed) == 2 and ed[0] == sd: how = f"its page's last edit (metadata), which changed its AI lines since the archived copy of {ed[1]}" + (f"; first published {str(page.get('published'))[:10]}" if page.get("published") else "")   # Kaylor's (stored_signal_edits)
     elif page.get("date_from") == "event" and str(page.get("date") or "")[:10] == sd: how = SHOWN_ON_PAGE["event"]   # before published: an event page's published field holds its event day, and Mitchell's 2024-09-25 read "published date (metadata)" though the page's datePublished is 2024-07-30 (fnwords147 review)
     elif str(page.get("published") or "")[:10] == sd: how = "its page's published date (metadata)"
     elif str(page.get("date") or "")[:10] == sd: how = SHOWN_ON_PAGE.get(page.get("date_from") or "", "its page's date")
@@ -1783,6 +1822,17 @@ def college_news_first(hits, pattern):
         parts = re.split(r"\s+[-\u2013\u2014|]\s+", h.get("title") or "")
         return len(parts) > 1 and bool(pattern.fullmatch(" ".join(parts[-1].split())))
     return sorted(hits, key=lambda h: not own(h))
+
+
+def line_starts(clean):
+    """Where in " ".join(clean.split()) each line of `clean` begins that follows a line not running on into it: one ending in a full stop, colon or question, or in a capitalised word or a number (a menu item, "Drone Pilot Training & FAA Part 107 Certification"). A line ending in a lower-case word or a comma is a wrapped sentence (a PDF's), and the next line goes on with it."""
+    out, pos, prev = [], 0, ""
+    for ln in clean.split("\n"):
+        w = ln.split()
+        if not w: continue
+        if prev and not (re.search(r"[,;\-\u2013\u2014&]$", prev) or (re.search(r"(?:^|\s)[a-z][^\s]*$", prev) and not re.search(r"[.!?:]$", prev))): out.append(pos)
+        prev = " ".join(w); pos += len(prev) + 1
+    return out
 
 class Hunt:
     """A list to a target. It keeps trying other angles and other organisations until it reaches the target or truly runs out, and it never pads: a row is in the list only if a saved page backs it.
@@ -2035,7 +2085,28 @@ class Hunt:
                 self.moved.append(r["name"])
             elif not self.s.get("allow_org_signal") and r.get("signal_near_person") != "yes": self.shape_noted(r)  # a stored row listed on its unit's page takes the unit's sentence too
             else: self.listed_repick(r)
+        for r in (*self.leads.values(), *self.near.values()): self.excerpt_line_repair(r)
         self.recheck_case_heads()
+
+    def excerpt_line_repair(self, row):
+        """A stored organisation signal cut from before the line that holds its signal word starts at that line, as _excerpt_in now cuts it: Bell's (CCM, deans3-1r18) began in the site's program menu, "and Drug Counselor (CADC) Drone Pilot Training & FAA Part 107 Certification Artificial intelligence is rapidly reshaping ..." (6z12zzzzzzu7). Returns True when the row changed."""
+        m = re.match(r"\(the organisation's, from (\S+)\) (.*)", str(row.get("signal") or ""), re.S)
+        if not m or not self.case: return False
+        url, ex = m.groups()
+        page = self.case.page_at(url) or {}
+        text, fe = page.get("text", ""), fold(ex)
+        if not text or len(fe) != len(ex): return False
+        hits = [x.start() for t in (self.must or ["artificial intelligence", "AI"]) for x in [people.term_regex(t).search(fe)] if x]
+        if not hits: return False
+        at = min(hits)
+        for clean in (prose_lines(text, page.get("title")), text):
+            p = " ".join(clean.split()).find(ex)
+            if p < 0: continue
+            cut = max((x for x in line_starts(clean) if p < x <= p + at), default=None)
+            if cut is None: return False
+            row["signal"] = f"(the organisation's, from {url}) {ex[cut - p:]}"
+            return True
+        return False
 
     def listed_repick(self, row):
         """A stored organisation signal whose every must word is one item of a list (listed_item) takes the page's excerpt again, which now prefers a sentence about the word (signal_excerpt): 1qj kept Middlesex's subject list "computer applications, information technology (IT), generative artificial intelligence (AI), business, ..." for Nahabedian, and a reviewer read it as AI being one subject of many, while the release says "In Generative AI, students discover how AI tools can enhance their professional and personal work" (6z12zzzzzg). Returns True when the row changed."""
@@ -2461,9 +2532,9 @@ class Hunt:
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
-        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
+        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not program_title_unit(sp.get("title", ""), url, title_units(row.get("title", ""))) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
-        own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", "")))   # the unit's words in the page's own address: its own page
+        own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", ""))) or program_title_unit(sp.get("title", ""), url, title_units(row.get("title", "")))   # the unit's words in the page's own address, or an AI program page titled for the unit: its own page (CCM's "Artificial Intelligence (AI) Workforce Development" program page, whose course paragraph opens "Artificial intelligence is rapidly reshaping ..." and says "This course invites you ..." later, 6z12zzzzzzu6)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, dict(row, _unit_page=own_unit))) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
             return f"{self.NOT_OWN} ({w}; {url})"
         return ""
@@ -2527,7 +2598,7 @@ class Hunt:
         org = row.get("organisation", "")
         toks = [w for w in re.findall(r"[a-z]+", fold(org)) if w not in self.ORG_GENERIC and len(w) >= 3]
         init = "".join(w[0] for w in re.findall(r"[A-Za-z]+", org) if w[0].isupper()).lower()
-        offer = OFFER_LINE.match(ln) and row.get("_unit_page")   # its own unit's page describing a course it runs speaks for that unit: CCM's Workforce Development page's "This two-day, beginner-friendly workshop introduces participants to ... Artificial Intelligence (AI)" for Bell, its AVP of Academic Affairs & Workforce Development (PARTIAL.md, rung 6z12zzzzzzu: CONFIRMED in 1r18 and 1r19)
+        offer = row.get("_unit_page") and any(OFFER_LINE.match(x) for x in re.split(r"(?<=[.!?])\s+", ln))   # its own unit's page describing a course it runs speaks for that unit, whichever sentence of the line says it: CCM's Workforce Development page's "This two-day, beginner-friendly workshop introduces participants to ... Artificial Intelligence (AI)" for Bell, its AVP of Academic Affairs & Workforce Development (PARTIAL.md, rung 6z12zzzzzzu: CONFIRMED in 1r18 and 1r19)
         actor = offer or re.search(r"\b(?:we|our|us)\b", ln) or any(re.search(rf"\b{re.escape(w)}\b", ln) for w in toks) or (len(init) >= 2 and re.search(rf"\b{init}\b", ln)) or CAREER_UNIT.search(ln) or any(re.search(r"\b" + " ".join(w) + r"\b", ln) for w in title_units(row.get("title", "")))
         return "" if actor else f"a line the organisation doesn't speak, '{ln[:80]}'"
 
@@ -3504,11 +3575,19 @@ class Hunt:
 
     FRESHER_GRACE = 60.0   # seconds stored_fresher_signals may run past the pass's deadline: the end-of-run call came after fnwords152's p2 ran out of time, and its one search (bing_web, 17 s) and up to four page reads fit in this; passes.sh's timeout leaves 300 s over max_seconds
     EDIT_OLD_NOTES = ("its organisation signal is from ", OLD_SIGNAL)
+    def redate_on_edit(self, r, old, d, why):
+        """The row's signal dated `d`, its page's last edit (signal_edit "d why": an archived copy's day, or CLASS_EDIT), and the notes the old date gave dropped; a partial row left with no signal note is verified."""
+        r["signal_edit"], r["signal_date"] = f"{d} {why}", d
+        keep = [x for x in note_items(r.get("note")) if x and not x.startswith(SIGNAL_MARK + "it is the organisation's signal, not theirs") and not (old and x.startswith(self.EDIT_OLD_NOTES) and old in x) and not re.match(r"a search of \S+ for their unit's news found none", x)]
+        r["note"] = "; ".join(keep)
+        if r.get("check_status") == "partial" and not any(x.startswith((SIGNAL_MARK, THIN_SIGNAL)) for x in keep): r["check_status"] = "verified"
+
     def stored_signal_edits(self):
-        """A listed row on an organisation signal whose page was last modified a month or more after it was put up, and within a year of the row's reading, is dated by that edit when a Wayback copy saved before the edit shows its AI lines changed: Boise State's AI career guide, Kaylor's unit's, was put up 2024-08-26 and edited 2026-06-01, and the reviewer read the edited guide as her unit's current AI work (fnwords157 review, row 17). Without a copy that shows it, the page keeps its first date: an edit can be a menu or a footer, and Glover's UF page dated by its edit was a fault (fnwords134 review). Each row is checked once (edit_checked)."""
+        """A listed row (or, on upcoming AI classes only, a near row) on an organisation signal whose page was last modified a month or more after it was put up, and within a year of the row's reading, is dated by that edit when a Wayback copy saved before the edit shows its AI lines changed: Boise State's AI career guide, Kaylor's unit's, was put up 2024-08-26 and edited 2026-06-01, and the reviewer read the edited guide as her unit's current AI work (fnwords157 review, row 17). Without a copy that shows it, the page keeps its first date: an edit can be a menu or a footer, and Glover's UF page dated by its edit was a fault (fnwords134 review). Each row is checked once (edit_checked)."""
         if not self.case or not self.must: return 0
         n = 0
-        for r in self.leads.values():
+        listed = set(map(id, self.leads.values()))
+        for r in [*self.leads.values(), *self.near.values()]:   # a near miss too, on its page's upcoming AI classes only: Bell (CCM) was a near row in 1r18 dated by her program page's 2025 published day (rung 6z12zzzzzzu5)
             if not str(r.get("signal") or "").startswith("(the organisation's") or r.get("edit_checked"): continue
             url = stored_signal_url(r) or r.get("signal_url") or r.get("source_url") or ""
             page = self.case.page_at(url) or {}
@@ -3517,7 +3596,16 @@ class Hunt:
             try: recent = (dt.date.fromisoformat(str(r.get("read_on") or "")[:10]) - dt.date.fromisoformat(d)).days <= 365
             except ValueError: continue
             if not recent: continue
-            r["edit_checked"] = "yes"
+            if id(r) in listed: r["edit_checked"] = "yes"   # a near row is looked at again on each pass (no lookup is spent on it), so it gets the archive check if it is listed later
+            host = urllib.parse.urlsplit(url).netloc
+            if (line := upcoming_ai_class(page, self.must, r.get("read_on"), [p.get("text") or "" for p in self.case.pages() if urllib.parse.urlsplit(p.get("final_url") or p.get("url") or "").netloc == host and (p.get("final_url") or p.get("url")) != url and urllib.parse.urlsplit(p.get("url") or "").netloc == host])):
+                d = min(d, str(r.get("read_on") or "")[:10] or d)
+                r["edit_checked"] = "yes"
+                self.redate_on_edit(r, first, d, CLASS_EDIT)
+                self.log(f"  + {r['name']} ({r['organisation']}): signal dated {d}, its page's last edit: it lists upcoming AI classes ({line[:80]})")
+                n += 1
+                continue
+            if id(r) not in listed: continue   # no archive lookups for near rows: one per near miss would cost a run minutes
             old_text, copy_day = fetcher.archive_before(url, d)
             if not old_text:
                 self.log(f"  . {r['name']} ({r['organisation']}): signal page edited {d}, no archived copy to compare ({copy_day})")
@@ -3525,11 +3613,7 @@ class Hunt:
             if not edit_changed_ai(page.get("text"), old_text, self.must):
                 self.log(f"  . {r['name']} ({r['organisation']}): signal page edited {d}, its AI lines are those of the copy of {copy_day}")
                 continue
-            old = first
-            r["signal_edit"], r["signal_date"] = f"{d} {copy_day}", d
-            keep = [x for x in note_items(r.get("note")) if x and not x.startswith(SIGNAL_MARK + "it is the organisation's signal, not theirs") and not (old and x.startswith(self.EDIT_OLD_NOTES) and old in x) and not re.match(r"a search of \S+ for their unit's news found none", x)]
-            r["note"] = "; ".join(keep)
-            if r.get("check_status") == "partial" and not any(x.startswith((SIGNAL_MARK, THIN_SIGNAL)) for x in keep): r["check_status"] = "verified"
+            self.redate_on_edit(r, first, d, copy_day)
             self.log(f"  + {r['name']} ({r['organisation']}): signal dated {d}, its page's last edit, which changed its AI lines since the archived copy of {copy_day}")
             n += 1
         return n
@@ -3976,6 +4060,7 @@ class Hunt:
         a, b = max(0, m.start() - 80), min(len(flat), m.end() + 120)
         if a and flat[a - 1] != " " and 0 <= (sp := flat.find(" ", a, m.start())): a = sp + 1  # whole words: "ating our faculty" began Springfield's excerpt (fnwords120)
         if b < len(flat) and flat[b] != " " and (sp := flat.rfind(" ", m.end(), b)) > 0: b = sp
+        if flat is not low: a = max((x for x in line_starts(clean) if a < x <= m.start()), default=a)   # from the line that holds the word: a site menu before it is not the statement ("and Drug Counselor (CADC) Drone Pilot Training & FAA Part 107 Certification Artificial intelligence is rapidly reshaping ..." on CCM's AI program page, Bell, 6z12zzzzzzu7)
         return flat[a:b].strip()
 
     @side_search("statement")
