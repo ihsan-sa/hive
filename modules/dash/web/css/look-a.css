@@ -171,7 +171,7 @@ html[data-look=a] .msg[data-who=me]>.msg-b{background:var(--sunken);border:0;bor
 /* the composer: one rounded grey box, no rule, the round amber Send */
 html[data-look=a] .cp{background:none}
 html[data-look=a] .cp-box{border:0;background:var(--sunken);box-shadow:none}
-html[data-look=a] .cp-box:focus-within{box-shadow:0 0 0 1px var(--edge)}
+html[data-look=a] .cp-box:focus-within{box-shadow:0 0 0 1px var(--focus)} /* --edge was 3.2:1, too faint for a focus ring (R-1211-n, nit 5) */
 /* in the desktop app a pinned Hive gets the app's own signed composer under the page (a884d, 1128143557af): ours hides, the header stays */
 html[data-look=a].app-bar .cp{display:none}
 

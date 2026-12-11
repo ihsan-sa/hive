@@ -1198,7 +1198,7 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-swb{position:relative;min-width:0;display:flex}
 .pv-sw{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;min-height:var(--ctl-s);margin:-4px -6px;padding:2px 6px;border-radius:var(--r-s);cursor:pointer}
 .pv-sw:hover,.pv-sw[aria-expanded=true]{background:var(--sunken)}
-.pv-sw:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pv-sw:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .pv-sw>svg{flex:none;width:14px;height:14px;color:var(--ink-3)}
 .pv-menu{position:absolute;top:calc(100% + 6px);left:-6px;z-index:60;min-width:240px;max-width:min(420px,80cqi);max-height:60vh;overflow:auto;padding:4px;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--e2)}
 .pv-menu[hidden]{display:none}

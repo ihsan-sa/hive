@@ -71,3 +71,5 @@ What it does not cover:
 - **macOS and Windows.** The Mac build and WSL have their own tests; they are not part of this check.
 - **Other Linux versions and non-systemd systems.** Only the three above are tried.
 - **A machine with years of other software on it.** The containers are clean, so a clash with something you already run would not show up here.
+
+<!-- Checked against install.sh 2026-12-11: the only change is the Hive app's setup check-in box (HIVE_SETUP_CHECKIN); an install typed in a terminal leaves it unset and does the same as before, so nothing above changes. -->

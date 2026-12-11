@@ -254,7 +254,13 @@ function shell() {
     document.body.append(P.root, P.grip);
     document.body.setAttribute("data-pv", "");
   }
+  sheetInert();
 }
+// On a phone the panel is a sheet over the whole page (components.css, max-width 700px): the page under it is inert while it's up, so
+// Tab and Shift+Tab stay in the sheet and don't reach the hidden chat box's buttons (design pass 12-11, keyboard finding 2).
+const SHEET = matchMedia("(max-width:700px)");
+function sheetInert() { const on = !!P.root && SHEET.matches; for (const el of document.querySelectorAll("body > #top, body > #main, body > #mnav")) el.inert = on; }
+SHEET.addEventListener("change", sheetInert);
 
 export function closePreview() {
   if (!P.root || !leaveOk()) return;
@@ -263,8 +269,11 @@ export function closePreview() {
   if (P.blob) { URL.revokeObjectURL(P.blob); P.blob = null; }
   const it = P.items[P.i], gone = !P.back || !P.back.isConnected || P.back === document.body;
   if (it && it.onclose) it.onclose();
-  const back = gone && it && it.refocus ? it.refocus() : P.back;   // the row under it was drawn again while it was open (a waiting item's conversation, ui/quick.js openConv)
+  // the row under it was drawn again while it was open (a waiting item's conversation, ui/quick.js openConv); with nothing to go back
+  // to (opened from ?panel= on load, or from a menu item that's gone), the page itself, not <body> (design pass 12-11, finding 4)
+  const back = !gone ? P.back : (it && it.refocus && it.refocus()) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));
   Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false });
+  sheetInert();
   mark();
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
 }
@@ -300,6 +309,12 @@ function header(it, r) {
   P.foot.hidden = false;
   P.foot.replaceChildren(h("code", { class: "pv-path", title: path }, path), button("Copy path", (e, b) => copyPress(b, path), { size: "s", kind: "quiet", icon: "copy", cls: "pv-cp" }));
   const copy = r && r.text != null ? button("Copy", (e, b) => copyPress(b, textNow(r)), { size: "s", kind: "quiet", icon: "copy", title: "Copy the text" }) : null;
+  // The head is drawn while the file loads, again once it has, and again when it changes on disk. The end's buttons (open, Copy link,
+  // Expand, Close) are the same for the same file, so they're kept, and a keyboard user on any head control stays on it rather than
+  // falling to the page (design pass 12-11, keyboard 8).
+  const was = P.head.contains(document.activeElement) ? document.activeElement : null;
+  const old = P.head.querySelector(".pv-end"), end = old && old._k === k ? old
+    : Object.assign(headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
       GUESTPV() ? null : button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
@@ -309,7 +324,7 @@ function header(it, r) {
         button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
         h("span", { class: "meta" }, `${P.i + 1} / ${n}`),
         button("Next file", () => show(P.i + 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
-      headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href })),
+      end),
     h("div", { class: "pv-a" }, tabs, it.kb ? h("span", { class: "meta pv-live", title: "This panel shows the file's newest version and updates itself" }, "") : null,
       r && r.node && r.node._reload ? button("Reload page", () => { const pg = P.body.querySelector(".pv-page"); if (pg && pg._reload) pg._reload(); }, { kind: "icon", icon: "retry", size: "s", cls: "pv-reload" }) : null,   // a web page: start it again (render.js page())
       h("span", { class: "pv-sp" }), copy, saveAs(it, r),
@@ -330,6 +345,12 @@ function header(it, r) {
       } }, "Download") : null,
       dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
       kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches && !(GUESTPV() && it.kb) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open") : null));   // a phone: a page opens full screen inside the app, with a way back (views/page.js)
+  if (was && document.activeElement !== was) {   // moved or drawn anew: the kept button, or the new head's control of the same kind
+    const cls = [...was.classList].filter(c => c.startsWith("pv-")), sel = cls.length ? "." + cls.join(".") + (was.dataset.v ? `[data-v="${was.dataset.v}"]` : "")
+      : was.matches("a[download]") ? "a[download]" : was.title ? `[title="${CSS.escape(was.title)}"]` : null;
+    const to = was.isConnected && P.head.contains(was) ? was : sel && P.head.querySelector(sel);
+    if (to) to.focus({ preventScroll: true });
+  }
 }
 
 // The file's text as it stands: the editor's when the Edit tab shows, so Copy, Download and Save as take your edits.
@@ -563,6 +584,7 @@ export function openDoc(id, name, thread = hashThread()) { if (thread) openPrevi
 addEventListener("keydown", e => {
   if (e.key !== "Escape" || !P.root || document.querySelector("dialog[open]") || document.querySelector("aside.panel") || document.querySelector(".rc-fig[data-full]")) return;   // a full-screen figure is on top: its own Escape handler closes it first
   if (document.fullscreenElement) return;
+  if (!e.target.closest?.("aside.pv") && [...document.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true]")].some(b => !b.closest("aside.pv") && b.getClientRects().length)) return;   // a menu open on the page (a thread's title menu over the auto Files card): it closes first (design pass 12-11, finding 1)
   if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
   if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
