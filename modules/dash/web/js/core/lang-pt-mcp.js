@@ -4,6 +4,8 @@
 const SELF = {
   // Your tools in the composer's menu (ui/composer.js) and its sheet (ui/mcptry.js openTool)
   "Your tools": "Suas ferramentas",
+  "Each runs its tools in the side panel": "Cada um executa suas ferramentas no painel lateral",
+  "Tools your agents connected": "Ferramentas que seus agentes conectaram",
   "Run its tools in the side panel": "Execute as ferramentas dele no painel lateral",
   "Reading your tools…": "Lendo suas ferramentas…",
   "Add a connector by address": "Adicionar um conector pelo endereço",

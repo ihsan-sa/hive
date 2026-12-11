@@ -4,6 +4,8 @@
 const SELF = {
   // Your tools in the composer's menu (ui/composer.js) and its sheet (ui/mcptry.js openTool)
   "Your tools": "Alat Anda",
+  "Each runs its tools in the side panel": "Masing-masing menjalankan alatnya di panel samping",
+  "Tools your agents connected": "Alat yang dihubungkan agen Anda",
   "Run its tools in the side panel": "Jalankan alatnya di panel samping",
   "Reading your tools…": "Membaca alat Anda…",
   "Add a connector by address": "Tambahkan konektor lewat alamatnya",

@@ -5,7 +5,7 @@
 // an <img>/<video>/<audio>/<iframe> pointed at /files/, which dash.py serves sandboxed: HTML runs in an iframe with an opaque
 // origin (sandbox="allow-scripts", plus the server's sandbox CSP), so it never touches this page, its cookie or the API.
 // openPreview(items, i): items are { id, name, size, from, t }; id is the post's 12-hex id, name the file name.
-import { h, tr } from "../core/dom.js";
+import { h, tr, mount } from "../core/dom.js";
 import { stamp, ago, fix } from "../core/format.js";
 import { button, icon, copyPress, scrim } from "./kit.js";
 import { href } from "../core/router.js";
@@ -56,7 +56,7 @@ export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
 // A page full screen in the app (views/page.js), with the conversation it was opened from so its notes go there.
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
-export const keyOf = it => (it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
+export const keyOf = it => (it.tools ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
@@ -65,7 +65,7 @@ export function threadFiles() {
   for (const el of document.querySelectorAll("#main [data-pv-key]")) {
     const k = el.dataset.pvKey; if (seen.has(k)) continue; seen.add(k);
     const [id, ...rest] = k.split("/");
-    out.push(KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest[rest.length - 1] } : { id, name: rest.join("/") }));
+    out.push(KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest[rest.length - 1] } : { id, name: rest.join("/") || el.textContent.trim() }));   // a key with no name: the link's own words, not a bare FILE row
   }
   return out;
 }
@@ -116,6 +116,7 @@ const POSTID = /^(?:[0-9a-f]{12}|groups\/[^/]+)\//;
 export function panelParam(it) {
   if (!it) return null;
   if (it.doc) return "doc:" + it.doc;
+  if (it.tools) return "tools" + (it.server ? ":" + it.server : "");
   if (it.chat) return it.chat !== "list" && it.chat !== "new" && !it.conv ? "chat:" + it.chat : null;   // the list and a new chat's box have none
   if (it.kb) return it.box || it.mark ? null : "file:" + it.kb;
   return it.id && POSTID.test(it.id + "/") ? "file:" + it.id + "/" + it.name : null;
@@ -135,14 +136,25 @@ export function fromAddress() {
   const i = v.indexOf(":"), kind = i < 0 ? v : v.slice(0, i), arg = i < 0 ? "" : v.slice(i + 1);
   const base = s => s.split("/").pop();
   if (kind === "files") return openFiles();
-  if (kind === "doc" && arg) return hashThread() ? openDoc(arg) : addr();
+  if (kind === "tools") return import("./mcptry.js").then(m => m.openTool(arg));
+  if (kind === "doc" && arg) return openDoc(arg, null, hashThread() || "doc-" + arg);   // with no conversation in the #hash, its notes go to the document's own (as on the Documents page)
   if (kind === "chat" && arg) return import("./sidechat.js").then(m => { m.openSideChat(arg); if (!P.root) addr(); });
   if (kind === "file" && arg) {
     const m = POSTID.exec(arg);
-    if (m) return openPreview([{ id: m[0].slice(0, -1), name: arg.slice(m[0].length) }], 0);
+    if (m) return postFile(m[0].slice(0, -1), arg.slice(m[0].length));
     if (!/(^|\/)\.\.(\/|$)/.test(arg)) return openPreview([{ kb: arg.replace(/^\/+/, ""), name: base(arg) }], 0);
   }
   addr();   // nothing it can open: the address stops naming it
+}
+
+// A post's file from its link gets what its chip gives it: type, size, sender and time in the header, and the post's other files behind
+// the "1 / 2" pager. The post may not be read yet when the address is: it opens with the name, then fills in once the post is here.
+const postItems = id => { const p = S.byId && S.byId[id]; return p && p.files && p.files.length ? p.files.map(f => remember({ id, name: f.name, size: f.size, from: p.from, t: p.t })) : null; };
+function postFile(id, name, tries = 0) {
+  const full = postItems(id), j = full ? full.findIndex(x => x.name === name) : -1;
+  if (j >= 0) return tries && !(P.root && !P.list && keyOf(P.items[P.i] || {}) === id + "/" + name) ? null : openPreview(full, j);
+  if (!tries) openPreview([{ id, name }], 0);
+  if (tries < 25) setTimeout(() => postFile(id, name, tries + 1), 300);
 }
 
 // The Edit tab with unsaved text: anything that would replace or close it asks first (and a reload or a closed tab, the browser's own question).
@@ -152,7 +164,7 @@ addEventListener("beforeunload", e => { if (editing()) { e.preventDefault(); e.r
 
 /** Open items[i] in the panel. Opening while it's open just switches the file. */
 export function openPreview(items, i = 0) {
-  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat) && x.name);
+  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools) && x.name);
   if (!items.length || !leaveOk()) return;
   shell();
   const was = P.root && !P.list && P.items[P.i];
@@ -171,7 +183,7 @@ export function openFiles(auto) {
   shell();
   P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
   P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
-  P.auto = auto === true; placeFiles();
+  P.auto = auto === true; P.root.toggleAttribute("data-auto", P.auto); placeFiles();   // only the list that opened by itself is the small card (components.css); by hand it is the side panel
   mark();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview }); });
   if (auto !== true) P.root.focus({ preventScroll: true });
@@ -190,7 +202,7 @@ export function autoFiles(key) {
   }; setTimeout(go, 0); };   // after this render's messages are drawn
   if (P.root && P.list) {   // another conversation: its files, still the hand's if the hand opened it; one that opened by itself shuts where there are none
     const by = P.auto;
-    return settled(() => { if (!P.root || !P.list) return; if (by && !threadFiles().length) return closePreview(); openFiles(true); P.auto = by; });
+    return settled(() => { if (!P.root || !P.list) return; if (by && !threadFiles().length) return closePreview(); openFiles(true); P.auto = by; P.root.toggleAttribute("data-auto", by); });
   }
   let off = false; try { off = !!localStorage.getItem(AUTO); } catch (e) {}
   if (innerWidth < 1100) autoFor = null;   // seen while narrow doesn't count: the same conversation on a wider window gets its list
@@ -427,6 +439,7 @@ async function show(k, sure) {
   if (it.chat) P.root.dataset.chat = it.chat; else delete P.root.dataset.chat;   // the conversation shown here: its row in the list doesn't call your words in it a left draft (views/comms.js)
   P.ctl && P.ctl.abort(); P.ctl = new AbortController(); clearTimeout(P.live);
   if (it.doc) { unmark(); addr(); return showDoc(it); }
+  if (it.tools) { sideLeave(); unmark(); return showTools(it); }
   if (it.chat) {   // a side chat about this conversation (ui/sidechat.js): the person, 11251257161d
     sideLeave(); unmark();
     P.root.dataset.kind = "chat"; P.foot.hidden = false;
@@ -501,6 +514,33 @@ function showDoc(it) {
   P.body.replaceChildren(sideViewer(it.doc, it.thread, { title, rev, zoom, dl }));
   P.body.scrollTop = 0;
   mark();
+}
+// Your tools (ui/mcptry.js): run a connected tool's tools by hand, on this panel like a file, so it has the same header, copy link,
+// grab handle and ?panel=tools:<server> address (design pass 12-11, findings 3-5). it.body(update) draws the tools; it.server follows
+// the server open in it.
+function showTools(it) {
+  P.root.setAttribute("aria-label", tr("Your tools")); P.root.dataset.kind = "tools"; delete P.root.dataset.chat;
+  P.foot.hidden = true;
+  const my = P.seq;
+  P.head.replaceChildren(
+    h("div", { class: "pv-t" },
+      h("b", { class: "pv-badge", "data-kind": "tools" }, "MCP"),
+      h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, tr("Your tools")), h("span", { class: "meta pv-tools-sv" }, it.server || tr("Tools your agents connected"))),
+      button("Copy link", (e, b) => { const u = new URL(location.href); u.searchParams.set("panel", panelParam(it)); copyPress(b, u.href); }, { kind: "icon", icon: "link", size: "s", cls: "pv-link" }),
+      fullBtn(),
+      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+  const draw = () => {
+    if (my !== P.seq || !P.root || P.list) return;
+    const tree = it.body(draw), sv = P.head.querySelector(".pv-tools-sv");
+    if (sv) sv.textContent = it.server || tr("Tools your agents connected");
+    mount(P.body, tree);
+    addr();
+  };
+  P.body.replaceChildren();
+  P.body.scrollTop = 0;
+  draw();
+  mark();
+  return draw;
 }
 const hashThread = () => { const m = /^#comms\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
 /** Open library document `id` beside the conversation, its notes going to `thread` (the one on screen). */

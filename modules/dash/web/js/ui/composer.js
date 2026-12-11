@@ -1281,8 +1281,9 @@ function toolItems(then) {
   if (!can("modules")) return null;
   if (!Tools) { toolsLoad ||= import("./mcptry.js").then(m => { Tools = m; refresh(); }, () => { toolsLoad = null; }); return null; }
   const list = Tools.menuTools(refresh).slice(0, 6);
-  return list.length ? [menuSep("sep-tools"), menuHead("Your tools", "h-tools"),
-    list.map(x => menuItem(x.name, "Run its tools in the side panel", then(() => Tools.openTool(x.name)), { ic: "link", key: "tool:" + x.name }))] : null;
+  // one hint for them all, under the heading, not the same line under each (design pass 12-11, finding 14); a plug, since a chain reads as copy link
+  return list.length ? [menuSep("sep-tools"), menuHead("Your tools", "h-tools"), h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-tools-hint" }, tr("Each runs its tools in the side panel")),
+    list.map(x => menuItem(x.name, null, then(() => Tools.openTool(x.name)), { ic: "plug", key: "tool:" + x.name, title: tr("Run its tools in the side panel") }))] : null;
 }
 /** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; on a phone, Text size (Aa is hidden there). */
 function addPop(th, d, update) {
