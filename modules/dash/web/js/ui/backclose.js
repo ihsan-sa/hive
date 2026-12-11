@@ -4,6 +4,7 @@
 // Closed some other way (a pick, Escape, a press outside), the extra entry is taken back off, so the next Back still goes to the page before.
 // A page change under an open menu closes it too: a menu or pane from the page you left is never left over the next one.
 // Checked by test/drive_app_back.mjs (part=3).
+import { S } from "../core/store.js";
 const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus";   // .ink-focus: the Write page, shut by its Escape
 const isOpen = () => [...document.querySelectorAll(OPEN)].some(e => e.getClientRects().length);
 const MARK = "h2back";
@@ -48,25 +49,48 @@ function check() {
 // on is split in two: the page's address without ?panel= under, the one with it on top. Back to the one under closes the panel and stays on
 // the page; closed by hand, the top entry is taken back off, so the next Back goes to the page before. A page change while it's open keeps
 // it (the new page's address names it too), so Back walks the pages first and then closes it (ui-redesign R-1211-f, design pass finding 1).
-// A guest's panel and a Python box write no address, so they get no entry. Checked by test/drive_panel_back.mjs.
+// A guest's panel and a Python box write no address, so they get no entry; a waiting item's conversation gets one (below). Checked by test/drive_panel_back.mjs.
 const PV = "h2pv";
 const pvParam = () => { try { return new URL(location.href).searchParams.get("panel"); } catch (e) { return null; } };
 function panelBack() {
   let open = false, byBack = false;
-  addEventListener("previewchange", () => {
+  // undo: the Back that takes the panel's entry off after a close by hand is on its way. A page change before it lands (a click or a script
+  // setting the address right after the close) would be undone by it, as with taking above: over keeps that address and the landing goes
+  // there again. The landing is the page under (Back ran first) or the panel's own entry (Back ran after the new entry); the latter must
+  // not open the panel again (drive_preview's phone check, 2026-12-10).
+  let undo = null;
+  const undoLanded = () => {
+    if (Date.now() - undo.t > 10e3) { undo = null; return false; }
+    const here = location.href;
+    if (here !== undo.top && here !== undo.under) { undo.over = here; return false; }
+    const over = undo.over; undo = null;
+    if (over && over !== here) location.replace(over);
+    return true;
+  };
+  addEventListener("hashchange", () => { if (undo && location.href !== undo.top && location.href !== undo.under) undo.over = location.href; });
+  addEventListener("previewchange", e => {
     const now = document.body.hasAttribute("data-pv"), was = open; open = now;
     if (now && !was) queueMicrotask(() => {   // after preview.js has written ?panel= (mark, then addr)
-      if (!open || !pvParam() || (history.state && history.state[PV])) return;
-      const top = location.href, u = new URL(top); u.searchParams.delete("panel");
+      if (!open || (history.state && history.state[PV])) return;
+      const top = location.href;
+      // A waiting item's conversation (look A's Reply and Comment, quick.js openConv) has no address, but it is what the classic look's reply
+      // pane was, and Back closed that: its entry is the same address again, and the Back to the one under closes it as for a file.
+      if (!pvParam()) { if (/^chat:/.test(e.detail || "") && !(S.app && S.app.guest)) history.pushState({ [PV]: 1 }, "", top); return; }
+      const u = new URL(top); u.searchParams.delete("panel");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
       history.pushState({ [PV]: 1 }, "", top);
     });
     else if (!now && was) {
       if (byBack) { byBack = false; return; }
-      if (history.state && history.state[PV]) history.back();   // closed by hand: lands on the page without ?panel=, which closes nothing
+      if (history.state && history.state[PV]) {   // closed by hand: lands on the page without ?panel=, which closes nothing
+        const u = new URL(location.href); u.searchParams.delete("panel");
+        undo = { top: location.href, under: u.href, over: null, t: Date.now() };
+        history.back();
+      }
     }
   });
   addEventListener("popstate", e => {
+    if (undo && undoLanded()) return;
     if (open && !pvParam() && !(e.state && e.state[PV])) {
       byBack = true;
       import("./preview.js").then(m => { m.closePreview(); if (document.body.hasAttribute("data-pv")) byBack = false; });   // unsaved text it asked about and kept

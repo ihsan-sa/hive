@@ -102,6 +102,7 @@ const SELF = {
   "The answer": "La respuesta",
   "The same answer as data": "La misma respuesta como datos",
   "It sent back nothing.": "No devolvió nada.",
+  "The picture it sent couldn't be shown.": "No se puede mostrar la imagen que envió.",
   "Picture the tool sent back": "Imagen devuelta por la herramienta",
   "do: tools or call, with a name": "do: tools o call, con un nombre",
   "a call needs a tool and an object of arguments": "una llamada necesita una herramienta y un objeto de argumentos",

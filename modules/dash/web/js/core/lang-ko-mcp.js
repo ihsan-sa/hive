@@ -103,6 +103,7 @@ const SELF = {
   "The answer": "응답",
   "The same answer as data": "같은 응답을 데이터로 보기",
   "It sent back nothing.": "돌아온 내용이 없습니다.",
+  "The picture it sent couldn't be shown.": "보낸 그림을 표시할 수 없습니다.",
   "Picture the tool sent back": "도구가 보낸 그림",
   "do: tools or call, with a name": "do는 tools 또는 call이며 이름이 필요합니다",
   "a call needs a tool and an object of arguments": "호출에는 도구와 인수 객체가 필요합니다",

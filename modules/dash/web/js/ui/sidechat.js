@@ -14,7 +14,7 @@ import { ago, short, clock, dayName, now, MIN } from "../core/format.js";
 import { button, icon } from "./kit.js";
 import { jump, message, messageHead, messageReceipt, localMessage, draftMessage, marksSig } from "./message.js";
 import { composer, sideKey, sideTail, releaseSide, outFor, outSig, actions, dropZone, moveDraft } from "./composer.js";
-import { openPreview, closePreview, previewKey, fullBtn } from "./preview.js";
+import { openPreview, closePreview, previewKey, headEnd, panelLink } from "./preview.js";
 import { textOf, selected, askQuote } from "../rich/ask.js";
 import { confirm } from "./dialog.js";
 import { markdown } from "./markdown.js";
@@ -330,11 +330,8 @@ function headOf(it, kids) {
       button("Previous side chat", () => cur.api.go(-1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
       h("span", { class: "meta" }, `${at + 1} / ${n}`),
       button("Next side chat", () => cur.api.go(1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
-    h("span", { class: "pv-tools" },
-      i >= 0 ? doneBtns(th, it.main) : null,
-      i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
-      fullBtn(),
-      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+    i >= 0 ? h("span", { class: "pv-tools" }, doneBtns(th, it.main)) : null,
+    endOf(th, i));
 }
 
 // A waiting item's conversation (ui/quick.js openConv): its name and project, the item's Later and Not needed, Open the conversation, and the panel's tools.
@@ -343,12 +340,14 @@ function headConv(it) {
   const th = it.chat, title = threadTitle(th), f = (S.foci && S.foci.tags || {})[th], fo = f && (S.foci.foci || []).find(x => x.id === f);
   return h("div", { class: "pv-t sc-ha sc-conv" },
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn", title }, title), h("span", { class: "meta" }, fo ? fo.name || fo.id : tr("Conversation"))),
-    h("span", { class: "pv-tools" },
-      it.tools ? h("span", { class: "sc-conv-later" }, it.tools()) : null,
-      h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open the conversation"), "aria-label": tr("Open the conversation") }, icon("open")),
-      fullBtn(),
-      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+    it.tools ? h("span", { class: "pv-tools" }, h("span", { class: "sc-conv-later" }, it.tools())) : null,
+    headEnd({ open: h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open the conversation"), "aria-label": tr("Open the conversation") }, icon("open")) }));
 }
+
+// The end of a side chat's head, as every panel's (preview.js headEnd): open it as its own conversation (this tab: it is one of
+// the person's), Copy link to it on this page (?panel=chat:<id>), Expand, Close. The list and a new chat's box have no address.
+const endOf = (th, i) => headEnd({ open: i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
+  link: i >= 0 ? panelLink("chat:" + th) : null });
 
 // Resolve (or Reopen, once resolved) and Delete, in the head of an open side chat.
 const doneBtns = (th, main) => resolved(th)
@@ -362,11 +361,8 @@ function headA(it, th, i, fa, f) {
   return h("div", { class: "pv-t sc-ha" },
     th === "list" ? null : button("All side chats", () => openSideList(it.main), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev sc-back" }),
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn", title }, title), meta ? h("span", { class: "meta" }, meta) : null),
-    h("span", { class: "pv-tools" },
-      i >= 0 ? doneBtns(th, it.main) : null,
-      i >= 0 ? h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: threadHref(th), title: tr("Open as its own conversation"), "aria-label": tr("Open as its own conversation") }, icon("open")) : null,
-      fullBtn(),
-      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+    i >= 0 ? h("span", { class: "pv-tools" }, doneBtns(th, it.main)) : null,
+    endOf(th, i));
 }
 
 // The quote at the top, drawn as the chat draws a message (an equation as an equation, not its $$ source); the box's height folds it, Show all opens it.

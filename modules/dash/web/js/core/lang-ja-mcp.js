@@ -103,6 +103,7 @@ const SELF = {
   "The answer": "結果",
   "The same answer as data": "同じ結果（データ形式）",
   "It sent back nothing.": "何も返されませんでした。",
+  "The picture it sent couldn't be shown.": "送られた画像を表示できませんでした。",
   "Picture the tool sent back": "ツールが返した画像",
   "do: tools or call, with a name": "do は tools か call で、名前が必要です",
   "a call needs a tool and an object of arguments": "呼び出しにはツールと引数のオブジェクトが必要です",

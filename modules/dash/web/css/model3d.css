@@ -19,7 +19,14 @@
 .m3d-cv{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
 .m3d-cv:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .m3d-cv.m3d-aim{cursor:crosshair}
-.m3d-brk{flex-basis:100%;height:0}
+/* R-1211-j: one row, Fit and the views, then More; the rest sits in More's menu, a line each (parts tools, Explode, Section) */
+.m3d-tools{align-items:center}
+.m3d-morew{position:relative;margin-left:auto}
+.m3d-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:10;display:flex;flex-direction:column;gap:var(--s2);min-width:320px;max-width:min(92vw,380px);padding:var(--s2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md,10px);box-shadow:var(--shadow-2,0 6px 24px rgba(0,0,0,.18))}
+.m3d-menu[hidden]{display:none}
+.m3d-mrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}
+.m3d-mrow.m3d-lab>span:first-child{min-width:56px}
+.m3d-mrow .m3d-range{flex:1;min-width:80px}
 .m3d-b[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .m3d-b:disabled{opacity:.45;cursor:default}
 .m3d-lab{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-meta,12px);color:var(--ink-2)}
@@ -62,3 +69,8 @@
 .m3d-ask{position:absolute;left:50%;top:40px;transform:translateX(-50%);width:min(320px,90%);display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:5;font-size:var(--fs-meta,12px)}
 .m3d-ta{font:inherit;font-size:13px;width:100%;box-sizing:border-box;padding:6px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg,var(--surface));color:var(--ink);resize:vertical}
 .m3d-go{background:var(--accent);border-color:var(--accent);color:#fff}
+/* a phone: every 3D control a 44 px target */
+@media (max-width:700px){
+  .m3d-b,.m3d-sel{min-height:44px;min-width:44px}
+  .m3d-range{min-height:44px}
+}

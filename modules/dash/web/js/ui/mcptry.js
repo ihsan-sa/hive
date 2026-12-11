@@ -188,7 +188,7 @@ const pictures = text => [...new Map(savedIn(text).filter(m => /\.(png|jpe?g|gif
   const [, kb, id, name] = m, src = kb ? "/api/kb/raw?path=" + encodeURIComponent(kb) : `/files/${id}/${encodeURIComponent(name)}`;
   return fileLink(m, h("img", { class: "mcp-try-img", alt: "Picture the tool saved", src, "data-saved": "", "data-keep": "hidden" }));
 });
-addEventListener("error", e => { const i = e.target; if (i && i.matches && i.matches("img.mcp-try-img[data-saved]")) i.hidden = true; }, true);   // an error doesn't bubble, so it isn't delegated
+addEventListener("error", e => { const i = e.target; if (i && i.matches && i.matches("img.mcp-try-img:is([data-saved],[data-sent])")) i.hidden = true; }, true);   // an error doesn't bubble, so it isn't delegated
 /** A resource_link part: a file here opens in the preview, a web address in a new tab, anything else is shown as written. */
 function resourceLink(p) {
   const uri = String(p.uri || ""), local = uri.replace(/^file:\/\//, ""), m = savedIn(local)[0], words = raw(p.title || p.name || uri);
@@ -208,7 +208,9 @@ function answer(r) {
   const part = (p, i) => {
     if (p.type === "text") { const shown = pictures(p.text ?? ""); return h("div", { class: "mcp-try-part", "data-key": "p" + i }, h("pre", { class: "mcp-try-pre" }, linked(p.text ?? "")), shown); }
     if (p.type === "resource_link") return h("p", { class: "mcp-try-link", "data-key": "p" + i }, resourceLink(p));
-    if (p.type === "image" && PICTURES.includes(p.mimeType) && typeof p.data === "string") return h("img", { class: "mcp-try-img", "data-key": "p" + i, alt: "Picture the tool sent back", src: `data:${p.mimeType};base64,${p.data}` });
+    if (p.type === "image" && PICTURES.includes(p.mimeType) && typeof p.data === "string")   // one that won't draw hides, and a line says so (design pass re-check 3)
+      return [h("img", { class: "mcp-try-img", "data-key": "p" + i, "data-sent": "", "data-keep": "hidden", alt: "Picture the tool sent back", src: `data:${p.mimeType};base64,${p.data}` }),
+        h("p", { class: "mcp-try-nopic muted", "data-key": "p" + i + "n" }, "The picture it sent couldn't be shown.")];
     return h("pre", { class: "mcp-try-pre", "data-key": "p" + i }, raw(pretty(typeof p.data === "string" ? { ...p, data: "…" } : p)));
   };
   return h("div", { class: "mcp-try-out", role: "status", "data-key": "out" },
@@ -218,6 +220,9 @@ function answer(r) {
     !parts.length && data === undefined ? h("p", { class: "muted" }, "It sent back nothing.") : null);
 }
 
+// The box's label: the schema's own title, else its key in words ("max_rows" Max rows, "showGrid" Show grid); the key itself is its tooltip.
+const nameOf = (k, s) => { const t = typeof s.title === "string" && s.title.trim(); if (t) return t;
+  const w = String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").trim().toLowerCase(); return w ? w[0].toUpperCase() + w.slice(1) : String(k); };
 function argBox(tool, key, k, s, needed, i) {
   const typed = typedFor(key), type = typeOf(s), opts = choices(s), id = "mcp-try-e" + i, why = T.bad[k];
   const put = (e, n) => { typed.set(k, n.value); };
@@ -228,9 +233,9 @@ function argBox(tool, key, k, s, needed, i) {
       opts.map((v, n) => h("option", { value: String(n), selected: was === String(n) }, v === true ? "Yes (true)" : v === false ? "No (false)" : raw(pretty(v)))))
     : type === "number" || type === "integer" ? input({ value: was, inputmode: type === "integer" ? "numeric" : "decimal", autocomplete: "off", placeholder: hint, oninput: put, ...common })
     : type === "string" && !isLong(k, s) ? input({ value: was, autocomplete: "off", placeholder: hint, oninput: put, ...common })
-    : h("textarea", { class: "input", rows: type === "string" ? 2 : 3, value: was, spellcheck: type === "string" || each === "string" ? null : "false", placeholder: hint, oninput: put, ...common });
+    : h("textarea", { class: "input", rows: Math.min(12, Math.max(type === "string" ? 2 : 3, String(was || hint || "").split("\n").length)), value: was, spellcheck: type === "string" || each === "string" ? null : "false", placeholder: hint, oninput: put, ...common });
   // the argument's name and description are the tool's own words
-  const label = h("span", null, raw(k));
+  const label = h("span", { title: k }, raw(nameOf(k, s)));
   return h("div", { class: "mcp-try-arg", "data-key": key + "/" + k },
     field(needed ? [label, " ", h("span", { class: "meta" }, "needed")] : label, control,
       each ? [s.description ? [raw(s.description), " "] : null, h("span", null, "One on each line, or a JSON list.")] : s.description ? raw(s.description) : null),

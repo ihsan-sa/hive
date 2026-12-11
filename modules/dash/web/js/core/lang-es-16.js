@@ -63,6 +63,10 @@ export default {
   "Select text or draw a box to add a note.": "Selecciona texto o dibuja un recuadro para añadir una nota.",
   "Notes go to this conversation when you send them.": "Las notas van a esta conversación cuando las envías.",
   "this conversation and its agent": "esta conversación y su agente",
+  // R-1211-g (2026-12-10, aabe2): the viewer's tip for a document with no conversation of its own, and where notes came from
+  "Notes go to this document's own conversation when you send them.": "Las notas van a la conversación propia de este documento cuando las envías.",
+  "Notes stay here: open it from a conversation to send them.": "Las notas se quedan aquí: ábrelo desde una conversación para enviarlas.",
+  "the side panel": "el panel lateral",
   // the preview panel's document (ui/preview.js): its label and where the file is from
   "Mark up": "Anotar",
   "attached to post": "adjunto a la publicación",
@@ -93,6 +97,8 @@ export default {
     [/^(\d+) notes? to send$/, (_, n) => `${n} nota${n === "1" ? "" : "s"} por enviar`],
     [/^Send (\d+) notes? to (this conversation and its agent|the agent)$/, (_, n, t) => `Enviar ${n} nota${n === "1" ? "" : "s"} ${t === "the agent" ? "al agente" : "a esta conversación y su agente"}`],
     [/^Send (\d+)$/, (_, n) => `Enviar ${n}`],
+    [/^Select text or draw a box to add a note\. Notes go to this document's own conversation when you send them\.$/, () => "Selecciona texto o dibuja un recuadro para añadir una nota. Las notas van a la conversación propia de este documento cuando las envías."],
+    [/^Select text or draw a box to add a note\. Notes stay here: open it from a conversation to send them\.$/, () => "Selecciona texto o dibuja un recuadro para añadir una nota. Las notas se quedan aquí: ábrelo desde una conversación para enviarlas."],
     [/^Select text or draw a box to add a note\. Notes go to this conversation when you send them\.$/, () => "Selecciona texto o dibuja un recuadro para añadir una nota. Las notas van a esta conversación cuando las envías."],
     [/^Mark up (.+)$/, (_, f) => `Anotar ${f}`],
     [/^attached to post (\S+)$/, (_, id) => `adjunto a la publicación ${id}`],

@@ -375,12 +375,14 @@ li[data-off] .mod-name{color:var(--ink-2)}
 .mcp-try-tools{margin-top:var(--s2);padding-left:var(--s3);border-left:2px solid var(--line)}
 .mcp-try-form{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);margin-top:var(--s2);max-width:40rem}
 .mcp-try-arg .field-h{white-space:pre-line;overflow-wrap:anywhere}
+@supports (field-sizing:content){.mcp-try-arg textarea.input{field-sizing:content;min-height:72px;resize:none;overflow-y:hidden}}   /* a box in the sheet grows with what it holds, never a scroll inside the scroll (re-check 12-10, 6) */
 .mcp-try-out{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);margin-top:var(--s1)}
 .mcp-try-state{margin:0}
 .mcp-try-state[data-tone=bad] b{color:var(--bad-ink)}
 .mcp-try-pre{margin:0;max-height:20rem;overflow:auto;padding:var(--s2) var(--s3);border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);font-family:var(--mono);font-size:var(--fs-small);white-space:pre-wrap;overflow-wrap:anywhere}
 .mcp-try-img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-m)}
 .mcp-try-img[hidden]{display:none}
+.mcp-try-nopic{display:none;margin:0}.mcp-try-img[data-sent][hidden]+.mcp-try-nopic{display:block}   /* a sent picture that won't draw: a line instead of a blank */
 .mcp-try-part{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);justify-items:start}
 .mcp-try-part>.mcp-try-pre{justify-self:stretch}
 .mcp-try-link{margin:0;overflow-wrap:anywhere}
@@ -1150,8 +1152,8 @@ a.msg-file .msg-open svg{width:14px;height:14px}
    Opened by hand or by its address it is the side panel like any file (design pass 12-11, 13). */
 @media (min-width:701px){
 .pv[data-kind=files][data-auto]{top:72px;bottom:auto;right:16px;width:min(340px,calc(100% - 32px));max-height:min(460px,calc(100vh - 160px));box-shadow:var(--e2)}
-.pv[data-kind=files][data-auto]~.pv-grip,html[data-has-pvfiles] body .pv-grip{display:none}
-html[data-has-pvfiles] body[data-pv] :is(#top,#main){margin-right:0}
+.pv[data-kind=files][data-auto]~.pv-grip,html[data-has-pvauto] body .pv-grip{display:none}
+html[data-has-pvauto] body[data-pv] :is(#top,#main){margin-right:0}
 }
 /* A page full screen inside the app (views/page.js, #page/...): it covers the bars, a slim bar on top keeps the way back. */
 .pgv{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;background:var(--surface);color:var(--ink)}
@@ -1180,6 +1182,18 @@ html:not([data-has-pvfiles]) body[data-pv-full] .pv-s>:not(.pv-frame,.pv-img,.pv
 body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-full[aria-pressed=true]{background:var(--sunken);color:var(--ink)}
 .pv-link[data-ok]{color:var(--accent)}
+/* The end of every panel's head (preview.js headEnd): open elsewhere, Copy link, Expand, Close, in that order for every kind */
+.pv-end{flex:none;display:flex;align-items:center;gap:2px;margin-left:auto}
+.pv-end>.pv-newtab[data-kind=icon]{color:var(--ink-2)}
+/* A phone: every control in the head and foot is a 44 px target; the name keeps its room, since the name itself switches files and the
+   second row's "All files here" lists them, the badge, Previous/Next and the folder button give way (re-check 12-10, 5) */
+@media (max-width:700px){
+  .pv .pv-h :is(.btn,.pv-tab,summary,select),.pv .pv-f .btn{min-height:44px}
+  .pv .pv-h .btn[data-kind=icon],.pv .pv-end>.btn,.pv .pv-h .pv-tab{min-width:44px}
+  .pv .pv-sw{min-height:44px;margin-block:-8px}
+  .pv-t .pv-badge{display:none}
+}
+@media (max-width:520px){.pv-t>.pv-nav{display:none}.pv-h:has(.pv-here) .pv-t>.pv-files{display:none}}
 /* The file name is a switcher between this conversation's files, like the title menu in Claude's artifact view. */
 .pv-swb{position:relative;min-width:0;display:flex}
 .pv-sw{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;min-height:var(--ctl-s);margin:-4px -6px;padding:2px 6px;border-radius:var(--r-s);cursor:pointer}
@@ -1219,7 +1233,12 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pf-row .pv-badge{min-width:3.2em;text-align:center}
 @media (pointer:coarse),(max-width:640px){.pf-row{min-height:44px}}
 .pf-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
-.pf-fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-fn{display:block;min-width:0;white-space:nowrap;overflow:hidden}
+.pf-st{display:inline-block;vertical-align:top;max-width:calc(100% - var(--e,0px));overflow:hidden;text-overflow:ellipsis}
+/* the card that opens by itself: this conversation's first few files and a way to the rest, never a scrolling list (files.js) */
+.pf-all,.pv[data-kind=files][data-auto] .pf-sec+.pf-sec{display:none}
+.pv[data-kind=files][data-auto] :is(.pf-x){display:none}
+.pv[data-kind=files][data-auto] .pf-all{display:block;margin:6px 0 2px;padding:6px;font-size:var(--fs-meta)}
 .pf-n>.meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-micro)}
 .pf-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 6px 4px;font-size:var(--fs-meta)}
 .pf-crumb{padding:1px 4px;border:0;border-radius:var(--r-s);background:transparent;color:var(--accent-ink,var(--accent));font:inherit;cursor:pointer}
@@ -2887,6 +2906,7 @@ text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--in
 /* design item 7: the small Files panel opens below the thread head, in the margin beside the column */
 @media (min-width:701px){.pv[data-kind=files][data-auto]{top:var(--files-top,calc(var(--top-h,52px) + 52px));width:208px}}   /* wide only: on a phone Files is the bottom sheet */
 .pv[data-kind=files][data-auto] .pv-h small{display:none}
+.pv[data-kind=files][data-auto] .pv-end>:not(.pv-x){display:none}   /* the card that opens by itself: Close only */
 .cm-status-r{margin-left:10px;border:0;background:none;color:var(--accent,var(--ink));font:inherit;font-size:var(--fs-meta);font-weight:600;cursor:pointer;padding:0 2px}
 .cm-status-r:hover{text-decoration:underline}
 
@@ -3915,9 +3935,10 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
      .dv-mini{...} .dv-mini[disabled]{...}       (restyled below)
      .dv-hint{...}                               (restyled below: no more monospace) */
 
-/* ================= 1. the panel header: one row ================= */
-/* DOC · title · rev ▾ ············ ↗ ⤢ ×  (no second row, no folder button: Files stays on the conversation's own folder icon) */
-.pv[data-kind=doc] .pv-h{flex-direction:row;align-items:center;gap:0;padding:6px 6px 6px var(--s3);background:var(--surface);border-bottom:1px solid var(--line)}
+/* ================= 1. the panel header: the one every panel has (preview.js headEnd) ================= */
+/* [files] DOC · title ············ ↗ 🔗 ⤢ ×   then   rev ▾ ············ Fit ⤓   (design pass 12-11, finding 8) */
+.pv[data-kind=doc] .pv-h{gap:4px;padding:6px 6px 6px var(--s3);background:var(--surface);border-bottom:1px solid var(--line)}
+.pv[data-kind=doc] .pv-a>.pv-zoom{min-width:44px}
 .pv[data-kind=doc] .pv-t{flex:1;min-width:0;gap:var(--s2)}
 .pv-n1{flex:1;min-width:0;flex-direction:row;align-items:center;gap:var(--s1)}
 .pv-n1>.pv-fn{flex:0 1 auto;min-width:0;font-size:var(--fs-body)}
