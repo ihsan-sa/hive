@@ -1291,14 +1291,19 @@ function addPop(th, d, update) {
   // Off items say why (everyday E18f): the browser lends a microphone only to https or localhost, and voice may still be building or not on this install.
   const mic = !!(window.isSecureContext && navigator.mediaDevices), voice = !!(S.app && S.app.voice) && mic, call = phoneReady() && !inCall(), dict = phoneReady() && mic;
   const why = ready => !mic ? "The microphone needs https, or this computer" : ready ? null : "Not set up yet: see Settings › This device";
+  // When two or more off items share one reason, it is said once under them, not under each (design re-check 12-10, 7).
+  const callShown = !(sideMain(th) || (th && CP.slot.side === th)), callWhy = !call && !inCall() ? why(false) : null;
+  const offs = [!dict && why(false), !voice && why(S.app && S.app.voice), callShown && callWhy].filter(Boolean);
+  const once = offs.length > 1 && offs.every(w => w === offs[0]) ? offs[0] : null, sub = w => (w === once ? null : w);
   return h("div", { class: "pop cp-addpop", "data-key": "add" },
     h("button", { type: "button", class: "btn cp-attach", "data-kind": "icon", "data-size": "s", "aria-label": "Attach", title: "Attach files, a voice memo or a secret", "aria-haspopup": "menu", "aria-expanded": String(open), onclick: toggleRoom("add") }, icon("plus")),
     open ? h("div", { class: "menu cp-addmenu", role: "menu", "aria-label": "Add to the message", "data-side": sideFor("add"), "data-key": "am" },
       menuItem("Files from this device", "Or paste or drop them in the box", then(cp => cp.querySelector(".cp-pick").click()), { ic: "file", key: "files" }),
-      menuItem("Dictate", dict ? "Your words go in the box to edit" : why(false), then(() => recStart(th, "text")), { ic: "mic", key: "dictate", off: !dict }),
-      menuItem("Voice memo", voice ? "Transcribed on this computer" : why(S.app && S.app.voice), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),
+      menuItem("Dictate", dict ? "Your words go in the box to edit" : sub(why(false)), then(() => recStart(th, "text")), { ic: "mic", key: "dictate", off: !dict }),
+      menuItem("Voice memo", voice ? "Transcribed on this computer" : sub(why(S.app && S.app.voice)), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),
       menuItem("A secret", "Saved on this computer; only its name is posted", then(() => secretClick(th)), { ic: "lock", key: "secret", off: !secretsOn() }),
-      sideMain(th) || (th && CP.slot.side === th) ? null : menuItem("Voice call", !call && !inCall() ? why(false) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
+      !callShown ? null : menuItem("Voice call", callWhy ? sub(callWhy) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
+      once ? h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-off" }, tr(once)) : null,
       open ? toolItems(then) : null,
       !th && !simpleOn() ? [menuSep("sep-n"), menuItem("Name it…", "Otherwise it is called by its first words", then(() => { d.naming = true; refresh(); queueMicrotask(() => document.querySelector(".cp-name")?.focus()); }), { ic: "edit", key: "name" })] : null,
       h("div", { class: "only-phone", "data-key": "ph", role: "presentation" }, menuSep("sep-t"),

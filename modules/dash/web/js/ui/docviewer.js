@@ -408,7 +408,7 @@ function make(base, side = null) {
     const d = v.d, ns = ids.map(id => d.notes.find(n => n.id === id)).filter(n => n && n.status === "draft");
     if (!ns.length) return;
     const line = n => `#${n.n} ${n.p == null ? "whole document" : n.box ? `p.${n.p}, box at ${n.rects[0].map(Math.round).join(",")} pt` : `p.${n.p}, on "${clip(n.quote || "", 300)}"`}` + (n.rev !== d.rev ? ` (made on revision ${n.rev})` : "") + ` · ${KINDWORD[n.kind]}: ${n.text}`;
-    const text = to() + `Notes on "${d.title}" (${d.id}, revision ${d.rev}), from ${v.side ? "the side panel in this conversation" : "the Documents page"}.\n\n` + ns.map(line).join("\n\n") +
+    const text = to() + `Notes on "${d.title}" (${d.id}, revision ${d.rev}), from ${v.side && v.side.thread ? "the side panel in this conversation" : v.side ? "the side panel" : "the Documents page"}.\n\n` + ns.map(line).join("\n\n") +
       `\n\nHow to work these: projects/doc-review-view/AGENT.md. Every note, with where it sits: \`python3 ~/modules/dash/docs.py show ${d.id}\`.`;
     // Straight to the agent under the hood, never through the message box (root's signed one included); the chat shows "Comments on DOC sent" (the person, 1208203814de).
     v.sending = true; v.paint();
@@ -425,7 +425,8 @@ function make(base, side = null) {
     finally { v.sending = false; v.paint(); }
   }
   // Beside a conversation, notes go to it and name the agent there: a plain post wakes only an agent waiting on the person.
-  const dest = () => (v.side ? v.side.thread : v.d.thread);
+  // Opened by its address with no conversation behind it (?panel=doc:<id> on a page that isn't a chat): the document's own (re-check 12-10, 2).
+  const dest = () => (v.side && v.side.thread || v.d.thread);
   const to = () => {
     if (!v.side) return "";
     const th = v.side.thread, ps = (S.threads && S.threads.get(th) || { posts: [] }).posts;
@@ -524,10 +525,10 @@ function make(base, side = null) {
         h("button", { type: "button", class: "dv-tool", "aria-pressed": String(v.boxMode), onclick: () => setBox(!v.boxMode), title: "Draw a box on the page (" + BOXKEY + ")" },
           icon("marquee"), v.boxMode ? "Drawing · Esc" : "Box"),
         count,
-        !drafts.length && !sent.length ? h("span", { class: "dv-tip" }, "Select text or draw a box to add a note." + (side ? " Notes go to this conversation when you send them." : "")) : null,
+        !drafts.length && !sent.length ? h("span", { class: "dv-tip" }, "Select text or draw a box to add a note." + (side ? v.side.thread ? " Notes go to this conversation when you send them." : v.d && v.d.thread ? " Notes go to this document's own conversation when you send them." : " Notes stay here: open it from a conversation to send them." : "")) : null,
         h("span", { class: "dv-sp" }),
         h("span", { class: "vh", role: "status" }, drafts.length ? `${drafts.length} note${drafts.length > 1 ? "s" : ""} to send` : ""),
-        drafts.length ? h("button", { type: "button", class: "dv-send", disabled: v.sending || null, onclick: () => send(drafts.map(n => n.id)),
+        drafts.length ? h("button", { type: "button", class: "dv-send", disabled: v.sending || !dest() || null, onclick: () => send(drafts.map(n => n.id)),
           title: `Send ${drafts.length} note${drafts.length > 1 ? "s" : ""} to ${side ? "this conversation and its agent" : "the agent"}` }, icon("arrow-up"), v.sending ? "Sending…" : `Send ${drafts.length}`) : null));
   }
   function section(title, ns, item) {

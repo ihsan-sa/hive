@@ -65,7 +65,7 @@ export function threadFiles() {
   for (const el of document.querySelectorAll("#main [data-pv-key]")) {
     const k = el.dataset.pvKey; if (seen.has(k)) continue; seen.add(k);
     const [id, ...rest] = k.split("/");
-    out.push(KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest[rest.length - 1] } : { id, name: rest.join("/") || el.textContent.trim() }));   // a key with no name: the link's own words, not a bare FILE row
+    out.push(KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest[rest.length - 1] } : k.startsWith("doc:") ? { doc: k.slice(4), name: el.textContent.trim() || k.slice(4) } : { id, name: rest.join("/") || el.textContent.trim() }));   // a key with no name: the link's own words, not a bare FILE row
   }
   return out;
 }
@@ -309,12 +309,7 @@ function header(it, r) {
         button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
         h("span", { class: "meta" }, `${P.i + 1} / ${n}`),
         button("Next file", () => show(P.i + 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
-      GUESTPV() ? null : button("Copy link", (e, b) => {
-        const url = it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href;
-        copyPress(b, url);
-      }, { kind: "icon", icon: "link", size: "s", cls: "pv-link" }),
-      fullBtn(),
-      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })),
+      headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href })),
     h("div", { class: "pv-a" }, tabs, it.kb ? h("span", { class: "meta pv-live", title: "This panel shows the file's newest version and updates itself" }, "") : null,
       r && r.node && r.node._reload ? button("Reload page", () => { const pg = P.body.querySelector(".pv-page"); if (pg && pg._reload) pg._reload(); }, { kind: "icon", icon: "retry", size: "s", cls: "pv-reload" }) : null,   // a web page: start it again (render.js page())
       h("span", { class: "pv-sp" }), copy, saveAs(it, r),
@@ -334,11 +329,7 @@ function header(it, r) {
         URL.revokeObjectURL(P.blob); P.blob = a.href = URL.createObjectURL(new Blob([ed._ed.text()], { type: "text/plain" }));
       } }, "Download") : null,
       dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
-      GUESTPV() && it.kb ? null : it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: "#knowledge/" + encodeURIComponent(it.kb), title: "Open in Knowledge" }, "Open")   // a page opens running, like an attached one; Knowledge would show its code
-        : null,
-      GUESTPV() && it.kb ? null : it.kb && kindOf(it.name) !== "html" ? h("a", { class: "btn", "data-size": "s", "data-kind": "icon", href: location.pathname + "#knowledge/" + encodeURIComponent(it.kb), target: "_blank", rel: "noopener", title: "Open in a new tab", "aria-label": "Open in a new tab" }, icon("open"))   // the person asked for it (feedback 2026-11-25): Open above leaves the chat
-        : kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open")   // a phone: full screen inside the app, with a way back (views/page.js); a new tab there has none
-        : h("a", { class: "btn pv-newtab", "data-size": "s", href: kindOf(it.name) === "html" ? location.pathname + pageHref(it) : viewHref(it), target: "_blank", rel: kindOf(it.name) === "html" ? "noopener" : "noopener noreferrer", title: "Open in a new browser tab", "aria-label": "Open in new tab" }, icon("open"), h("span", { class: "pv-nt-l" }, "Open in new tab"))));   // a page opens in the dashboard's full page (views/page.js), where comment mode and notes to this conversation work too (the person, 112514142c42: "an obvious open in other tab button")
+      kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches && !(GUESTPV() && it.kb) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open") : null));   // a phone: a page opens full screen inside the app, with a way back (views/page.js)
 }
 
 // The file's text as it stands: the editor's when the Edit tab shows, so Copy, Download and Save as take your edits.
@@ -402,6 +393,31 @@ export function fullBtn() {
   }, { kind: "icon", icon: "expand", size: "s", cls: "pv-full" });
   b.setAttribute("aria-pressed", String(on()));
   return b;
+}
+
+// The end of every panel's head, in one order (design pass 12-11, findings 8-10; re-check 12-10, 1): open it elsewhere, Copy link,
+// Expand, Close. open: a link (newTab() for a new tab) or null; link: () => the address Copy link copies, or null for none.
+export function headEnd({ open = null, link = null, close = closePreview } = {}) {
+  return h("span", { class: "pv-end" },
+    open,
+    link && !GUESTPV() ? button("Copy link", (e, b) => copyPress(b, link()), { kind: "icon", icon: "link", size: "s", cls: "pv-link" }) : null,
+    fullBtn(),
+    button("Close (Esc)", close, { kind: "icon", icon: "close", size: "s", cls: "pv-x" }));
+}
+/** A new-tab link for a panel's head: one quiet icon everywhere; a web page adds the words beside it (the person, 112514142c42: "an obvious
+ *  open in other tab button"), and on a phone only the icon shows (look-a.css). */
+export const newTab = (to, { words = false, rel = "noopener" } = {}) => h("a", { class: "btn pv-newtab", "data-size": "s", "data-kind": words ? "quiet" : "icon",
+  href: to, target: "_blank", rel, title: tr("Open in a new browser tab"), "aria-label": tr("Open in new tab") }, icon("open"), words ? h("span", { class: "pv-nt-l" }, tr("Open in new tab")) : null);
+/** Copy link's address for `it` when it has a ?panel= one (a document, a side chat, the tools, the Files list). */
+export const panelLink = v => v ? () => { const u = new URL(location.href); u.searchParams.set("panel", v); return u.href; } : null;
+// A file's open-elsewhere link: a page in the dashboard's full page (views/page.js), where comment mode and notes to this conversation
+// work too; a project file in Knowledge (the person, feedback 2026-11-25: in a new tab, so the chat stays); any other file on its own.
+// A phone opens a page full screen inside the app instead (the Open button in the second row): a new tab there has no way back.
+function openOf(it) {
+  const page = kindOf(it.name) === "html";
+  if (GUESTPV() && it.kb) return null;
+  if (page) return matchMedia("(max-width:699px)").matches ? null : newTab(location.pathname + pageHref(it), { words: true });
+  return it.kb ? newTab(location.pathname + "#knowledge/" + encodeURIComponent(it.kb)) : newTab(viewHref(it), { rel: "noopener noreferrer" });
 }
 
 // The file name is a switcher, like the title of Claude's artifact view: it lists the files you can move between here (the
@@ -497,20 +513,18 @@ function unmark() { if (P.mk) { P.mk.stop(); if (P.mk.ink) P.mk.ink(); P.mk = nu
 function showDoc(it) {
   P.root.setAttribute("aria-label", tr("Mark up " + it.name)); P.root.dataset.kind = "doc";
   P.foot.hidden = true;
-  // One row: the title and the revision picker, then zoom, download, open on the Documents page, full width, close. The viewer fills the
-  // title, mounts the picker in the slot and wires the zoom button (ui/docviewer.js sideViewer).
+  // The head every panel has (header()): all files, the badge, the title, then open on the Documents page (a new tab, so the chat stays),
+  // Copy link, Expand, Close; the second row holds the revision picker, zoom and download. The viewer fills the title, mounts the picker
+  // and the download in their slots and wires the zoom button (ui/docviewer.js sideViewer).
   const title = h("span", { class: "pv-fn", title: it.name }, it.name), rev = h("span", { class: "pv-revslot" });
   const zoom = button("Fit", () => {}, { kind: "quiet", size: "s", cls: "pv-zoom" }), dl = h("span", { class: "pv-dlslot" });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
       button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
       h("b", { class: "pv-badge", "data-kind": "pdf" }, "DOC"),
-      h("div", { class: "pv-n pv-n1" }, title, rev),
-      h("span", { class: "pv-tools" },
-        zoom, dl,
-        h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: href("docs", it.doc), title: tr("Open on the Documents page"), "aria-label": tr("Open on the Documents page") }, icon("open")),
-        fullBtn(),
-        button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" }))));
+      h("div", { class: "pv-n" }, title),
+      headEnd({ open: newTab(location.pathname + href("docs", it.doc)), link: panelLink(panelParam(it)) })),
+    h("div", { class: "pv-a" }, rev, h("span", { class: "pv-sp" }), zoom, dl));
   P.body.replaceChildren(sideViewer(it.doc, it.thread, { title, rev, zoom, dl }));
   P.body.scrollTop = 0;
   mark();
@@ -526,9 +540,7 @@ function showTools(it) {
     h("div", { class: "pv-t" },
       h("b", { class: "pv-badge", "data-kind": "tools" }, "MCP"),
       h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, tr("Your tools")), h("span", { class: "meta pv-tools-sv" }, it.server || tr("Tools your agents connected"))),
-      button("Copy link", (e, b) => { const u = new URL(location.href); u.searchParams.set("panel", panelParam(it)); copyPress(b, u.href); }, { kind: "icon", icon: "link", size: "s", cls: "pv-link" }),
-      fullBtn(),
-      button("Close (Esc)", closePreview, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+      headEnd({ link: panelLink(panelParam(it)) })));
   const draw = () => {
     if (my !== P.seq || !P.root || P.list) return;
     const tree = it.body(draw), sv = P.head.querySelector(".pv-tools-sv");

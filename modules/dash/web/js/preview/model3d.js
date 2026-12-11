@@ -64,14 +64,27 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
   ex.addEventListener("change", () => call("fitOut"));
   const secAxis = h("select", { class: "m3d-sel", "aria-label": "Section plane" }, ...[["", "No section"], ["x", "Section X"], ["y", "Section Y"], ["z", "Section Z"]].map(([v, t]) => h("option", { value: v }, t)));
   const sec = h("input", { type: "range", min: "0", max: "1000", value: "500", class: "m3d-range", "aria-label": "Section position", disabled: "" });
-  const secFlip = B("⇅", "Flip which side is cut away", () => call("section", secAxis.value, +sec.value / 1000, true), { disabled: "" });
+  const secFlip = B("Flip", "Flip which side is cut away", () => call("section", secAxis.value, +sec.value / 1000, true), { disabled: "" });
   secAxis.addEventListener("change", () => { sec.disabled = secFlip.disabled = !secAxis.value; call("section", secAxis.value, +sec.value / 1000); });
   sec.addEventListener("input", () => call("section", secAxis.value, +sec.value / 1000));
-  const row2 = [partsB, ...(notesB ? [notesB] : []), h("label", { class: "m3d-lab" }, "Explode", ex), moveB, resetB, secAxis, sec, secFlip];
-  tools.push(h("span", { class: "m3d-brk" }), ...row2);
+  // R-1211-j (2026-12-10, aabe2): one row. Fit and the views stay out; the rest goes behind More, a menu laid out in three
+  // labelled lines (the parts tools, Explode, Section), so no pill row wraps to three at 1280 or four at 390.
+  const menu = h("div", { class: "m3d-menu", role: "group", "aria-label": "More 3D tools", hidden: "" },
+    h("div", { class: "m3d-mrow" }, partsB, ...(notesB ? [notesB] : []), moveB, resetB),
+    h("label", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Explode"), ex),
+    h("div", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Section"), secAxis, sec, secFlip));
+  const moreB = B("More", "Parts, comments, explode and section", () => setMenu(menu.hidden), { class: "m3d-b m3d-more", "aria-expanded": "false", "aria-haspopup": "true" });
+  const setMenu = on => { menu.hidden = !on; moreB.setAttribute("aria-expanded", String(on)); };
+  // A tool that opens something closes the menu; the sliders, the plane and Flip leave it open to be used again.
+  for (const b of [partsB, notesB, moveB, resetB]) b && b.addEventListener("click", () => setMenu(false));
+  const away = e => { if (!menu.hidden && !moreW.contains(e.target)) setMenu(false); };
+  const moreW = h("span", { class: "m3d-morew" }, moreB, menu);
+  moreW.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); setMenu(false); moreB.focus(); } });
+  document.addEventListener("pointerdown", away, true);
+  tools.push(moreW);
 
   let dead = false;
-  const watch = setInterval(() => { if (api.ready && !node.isConnected) { dead = true; clearInterval(watch); api.dispose(); } }, 3000);
+  const watch = setInterval(() => { if (api.ready && !node.isConnected) { dead = true; clearInterval(watch); document.removeEventListener("pointerdown", away, true); api.dispose(); } }, 3000);
   loadLib().then(L => build(L)).catch(e => { status.textContent = tr("The 3D viewer didn't load:") + " " + (e.message || e); clearInterval(watch); });
 
   function build({ T, GLTFLoader, OrbitControls, TransformControls, RoomEnvironment }) {

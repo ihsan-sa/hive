@@ -141,7 +141,8 @@ export function sideFoot(ctx) {
       // Voice call with the Hive, as the classic top bar has it (the person, 11301633a75a: "add a call button here too").
       phoneReady() && can("post") ? h("button", { type: "button", class: "btn la-ic la-callb", "data-kind": "icon", disabled: inCall() || null, title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something.", "aria-label": "Call the Hive",
         onclick: () => { if (!inCall()) startCall({ to: null }); } }, icon("phone")) : null,
-      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "data-new": mailN() ? "" : null, "aria-expanded": String(open), title: "Settings, every page and help" + (mailN() ? " · new mail" : ""), "aria-label": "Settings, every page and help" + (mailN() ? ", new mail" : ""),
+      // aria-haspopup marks it a menu, so Back closes it as it closes every other menu (backclose.js; R-1211-i).
+      h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "data-new": mailN() ? "" : null, "aria-haspopup": "menu", "aria-expanded": String(open), title: "Settings, every page and help" + (mailN() ? " · new mail" : ""), "aria-label": "Settings, every page and help" + (mailN() ? ", new mail" : ""),
         onclick: () => { M.open = !open; ctx.update(); } }, icon("more"))),
     open ? menu() : null);
 }

@@ -5,7 +5,7 @@
 import { h } from "../core/dom.js";
 import { can, said, jget } from "../core/store.js";
 import { button, icon } from "../ui/kit.js";
-import { threadFiles, kindOf, badgeOf, filesClosedByHand } from "../ui/preview.js";
+import { threadFiles, kindOf, badgeOf, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
 import { fix } from "../core/format.js";
 
 const KEY = "pv.dir", ROOT = "projects";
@@ -16,26 +16,32 @@ if (!dir || !(dir === ROOT || dir.startsWith(ROOT + "/"))) dir = ROOT;
 const fsize = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " kB" : fix((n / 1048576), 1) + " MB");
 const who = f => (f.from ? (f.from === "person" ? "you" : f.from) : "");
 
+// A long name is cut in its stem and keeps its ending: "wombat-no….md", not "wombat-notes.…" (design re-check 12-10, 8).
+const nameParts = n => { const m = /^(.+?)(\.[A-Za-z0-9]{1,6})$/.exec(n); return m ? [h("span", { class: "pf-st", style: `--e:${m[2].length + 1}ch` }, m[1]), h("span", { class: "pf-ext" }, m[2])] : [h("span", { class: "pf-st" }, n)]; };   // inline, not flex: flex items would put a line break in the name's text
 function row(name, sub, badge, kind, onclick, cls) {
   name = name || "Untitled file";
   return h("button", { type: "button", class: "pf-row" + (cls ? " " + cls : ""), title: name, onclick },
     h("b", { class: "pv-badge", "data-kind": kind }, badge),
-    h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, name), sub ? h("span", { class: "meta" }, sub) : null));
+    h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, ...nameParts(name)), sub ? h("span", { class: "meta" }, sub) : null));
 }
 
 export function drawFiles(head, body, { open, close }) {
   head.replaceChildren(h("div", { class: "pv-t" },
     icon("folder", { cls: "pf-ic" }),
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, "Files")),
-    button("Close (Esc)", () => { filesClosedByHand(); close(); }, { kind: "icon", icon: "close", size: "s", cls: "pv-x" })));
+    headEnd({ link: panelLink("files"), close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
   const mine = threadFiles();
   // Like ChatGPT's Outputs and Sources: what agents made, then what you sent. Prev/Next still walks them all in page order.
-  const one = (f, i) => row(f.name, [fsize(f.size), who(f) && "from " + who(f)].filter(Boolean).join(" · "), badgeOf(f.name), kindOf(f.name), () => open(mine, i));
+  const one = (f, i) => row(f.name, [fsize(f.size), who(f) && "from " + who(f)].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), () => open(mine, i));
   const out = [], src = [];
   mine.forEach((f, i) => (f.from === "person" ? src : out).push(one(f, i)));
+  // The card that opens by itself shows a few, so it never scrolls; the rest are a click away in the side panel (components.css).
+  const AUTO_N = 6;
+  [...out, ...src].slice(AUTO_N).forEach(r => r.classList.add("pf-x"));
   const group = (t, rows) => rows.length ? [h("h3", { class: "pf-h" }, t, h("span", { class: "pf-c" }, String(rows.length))), ...rows] : [];
   const here = h("section", { class: "pf-sec", "aria-label": "In this conversation" },
-    ...(mine.length ? [...group("Outputs", out), ...group("Sources", src)]
+    ...(mine.length ? [...group("Outputs", out), ...group("Sources", src),
+      h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles() }, mine.length > AUTO_N ? "All " + mine.length + " files" : "All files")]
       : [h("h3", { class: "pf-h" }, "In this conversation"), h("p", { class: "meta pf-none" }, "No files here yet. Attach one, or ask an agent to.")]));
   const proj = can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h" }, "Project files"), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).

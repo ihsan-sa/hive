@@ -103,6 +103,7 @@ const SELF = {
   "The answer": "Jawabannya",
   "The same answer as data": "Jawaban yang sama sebagai data",
   "It sent back nothing.": "Tidak mengembalikan apa pun.",
+  "The picture it sent couldn't be shown.": "Gambar yang dikirim tidak bisa ditampilkan.",
   "Picture the tool sent back": "Gambar yang dikirim alat",
   "do: tools or call, with a name": "do: tools atau call, dengan nama",
   "a call needs a tool and an object of arguments": "panggilan memerlukan alat dan objek argumen",
