@@ -6,7 +6,8 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 
 const PIECE = 32 * 1048576;   // the tunnel in front of the dash refuses one request over 100 MB
 // put {to: "projects/<path>", replace} lands the file in that Projects folder instead (the Files page): the answer is then its row, not a ref.
-export async function uploadFile(f, put) {
+// fast: one try, no waits (a resend that went by itself, composer.js deliver: it has its own waits).
+export async function uploadFile(f, put, fast) {
   // once: this upload's own id, so a retry whose first try landed but lost its answer (a 504) gets the landed file back, not "already there".
   const once = put ? [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("") : "";
   const extra = put ? "&to=" + encodeURIComponent(put.to) + (put.replace ? "&replace=1" : "") + "&once=" + once : "";
@@ -23,7 +24,7 @@ export async function uploadFile(f, put) {
       if (!r.ok) throw Error(j.error || "the upload of " + f.name + " failed: " + said(r.status));
       return put ? j : j.ref;
     }
-    if (i >= WAIT_MS.length) throw Error("your Hive couldn't be reached to upload " + f.name);
+    if (i >= WAIT_MS.length || fast) throw Error("your Hive couldn't be reached to upload " + f.name);
     await pause(WAIT_MS[i]);
   }
 }

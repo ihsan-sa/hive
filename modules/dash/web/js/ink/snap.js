@@ -489,7 +489,10 @@ function svgText(ctx, el, cs) {
     // the char's own element (a tspan) for its font and colour
     const own = charEl(el, i) || el, c = own === cur ? null : getComputedStyle(own);
     if (c) { cur = own; ctx.font = `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; ctx.fillStyle = c.fill && c.fill !== "none" && !/^url/.test(c.fill) ? c.fill : c.color; }
-    ctx.fillText(ch, pos.x, pos.y);
+    // a letter tipped by the hand's unevenness (draw.js handJitter) is painted tipped, about its own start, as the board shows it
+    let rot = 0; try { rot = el.getRotationOfChar ? el.getRotationOfChar(i) : 0; } catch (e) { rot = 0; }
+    if (rot) { ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(rot * Math.PI / 180); ctx.fillText(ch, 0, 0); ctx.restore(); }
+    else ctx.fillText(ch, pos.x, pos.y);
   }
 }
 function charEl(el, i) {

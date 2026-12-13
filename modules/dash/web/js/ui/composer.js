@@ -26,7 +26,7 @@ import { approveLabel, kindOf } from "./wordkind.js";
 import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles } from "./rootbox.js";
 import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
-import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
+import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage, pinHold, unpinHold, holdKept } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle, openFocus } from "../ink/sheet.js";
 import { afterClose } from "./backclose.js";
 
@@ -302,7 +302,7 @@ const readUnsent = () => { try { const v = JSON.parse(localStorage.getItem(UNSEN
 const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); } catch (e) {} };
 const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Date.now() - (x.at || 0) < CLAIM_MS;
 const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x.wire, reply: x.reply ? { id: x.reply.id, from: x.reply.from, text: x.reply.text, th: x.reply.th } : null,
-  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
+  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
   const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
@@ -321,8 +321,21 @@ const restore = x => {
   const it = { ...x, lid: ++lid, files: [], interrupt: false, uploading: false, state: "failed", tried: true, by: undefined, at: undefined,
     err: why + (x.lost && x.lost.length ? `. Attach ${x.lost.join(", ")} again` : "") };
   if (it.lost && it.lost.length) outLoad(it, why);
+  if (it.inks && it.inks.length) keepInk(it);
   return it;
 };
+// Its ink goes back on the board, as it was when it went, until it is sent or discarded (a reload offline used to show the sheet without it).
+/** Discarded, or taken back into the box to edit: its ink isn't kept on screen any more, and the Write page drops its note. */
+function inkGone(it) { unpinHold(it.uid); if (inkSids(it).length) dispatchEvent(new CustomEvent("ink:gone", { detail: { th: it.th, sids: inkSids(it) } })); }
+function keepInk(it) {
+  pinHold(it.uid, it.th, it.inks);
+  fdo("readonly", s => s.get("out:" + it.uid)).then(async v => {
+    if (!Array.isArray(v) || !OUT.includes(it)) return;
+    const urls = {}; for (const f of v) if (f instanceof Blob && IMGNAME.test(f.name)) urls[f.name] = URL.createObjectURL(f);
+    for (const f of v) { const sid = f instanceof Blob && (/^ink-(.+)\.json$/.exec(f.name) || [])[1]; if (!sid) continue;
+      try { holdKept(it.uid, it.th, sid, JSON.parse(await f.text()), urls); } catch (e) {} }
+  }).catch(() => {});
+}
 { const v = readUnsent(); let fixed = false;
   for (const x of v) { if (!x.uid) { x.uid = TAB + "-" + (lid + 1); fixed = true; } OUT.push(restore(x)); }   // a list saved before uids: number it once
   if (fixed) writeUnsent(v); }
@@ -332,7 +345,7 @@ window.addEventListener("pagehide", () => { const v = readUnsent(), my = v.filte
 window.addEventListener("storage", e => {
   if (e.key !== UNSENT && e.key !== null) return;
   const v = readUnsent(), by = new Map(v.map(x => [x.uid, x])); let changed = false;
-  for (let i = OUT.length - 1; i >= 0; i--) { const x = OUT[i]; if (x.state !== "failed") continue; const s = by.get(x.uid); if (!s || claimedElsewhere(s)) { OUT.splice(i, 1); changed = true; } }
+  for (let i = OUT.length - 1; i >= 0; i--) { const x = OUT[i]; if (x.state !== "failed") continue; const s = by.get(x.uid); if (!s || claimedElsewhere(s)) { unpinHold(x.uid); OUT.splice(i, 1); changed = true; } }
   const have = new Set(OUT.map(x => x.uid));
   for (const x of v) if (x.uid && !have.has(x.uid) && !claimedElsewhere(x)) { OUT.push(restore(x)); changed = true; }
   if (changed) refresh();
@@ -381,17 +394,20 @@ export function boxSettle(it, how, id) {
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
 export function outFor(th) { prune(); return OUT.filter(x => x.th === (th || null)); }
-export const outSig = th => outFor(th).map(x => x.lid + x.state + (x.uploading ? "u" : "")).join();
+export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.uploading ? "u" : "")).join();   // a quiet resend looks as it did: no redraw
 
-async function deliver(it) {
-  it.state = "sending"; it.err = ""; refresh();
+// quiet: a resend that goes by itself (netRetry). Its bubble keeps "Not sent … goes by itself" while it tries (message.js), it tries once with
+// no waits (netRetry has its own), and a file shows no "Uploading…": after a reload with the Hive down the bubble said "Uploading…" for 30 s.
+async function deliver(it, quiet) {
+  it.state = "sending"; it.quiet = !!quiet; if (!quiet) it.err = ""; refresh();
   // A long upload renews this tab's claim, so another tab doesn't offer to send it a second time.
   const claim = it.files.length ? setInterval(() => saveUnsent(), CLAIM_MS / 3) : 0;
   if (it.tried) saveUnsent();
   try {
-    if (!it.refs) { it.uploading = it.files.length > 0; refresh(); const refs = []; for (const f of it.files) refs.push(await uploadFile(f.file)); it.refs = refs; it.uploading = false; }
+    if (!it.refs) { it.uploading = !it.quiet && it.files.length > 0; refresh(); const refs = []; for (const f of it.files) refs.push(await uploadFile(f.file, undefined, it.quiet)); it.refs = refs; it.uploading = false; }
     const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
-    it.id = res.id; it.state = "sent"; const thr = it.th;
+    it.id = res.id; it.state = "sent"; it.quiet = false; const thr = it.th;
+    if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: thr, sids: inkSids(it) } })); }   // the Write page says Sent ✓ only now (sheet.js openFocus)
     if (!it.th && res.thread) { it.th = res.thread; go("comms", res.thread); loadApp(); }   // the server files it under the focus picked in the box (and the agent gets that group's instructions, E37); a failure leaves it in Misc, where the title menu can file it
     else if (sideMain(thr) && res.thread) { it.th = res.thread; window.dispatchEvent(new CustomEvent("cp:side", { detail: { key: thr, thread: res.thread, uid: it.uid, about: it.about || null } })); loadApp(); }   // a new side chat: the panel goes on to its thread
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
@@ -399,16 +415,58 @@ async function deliver(it) {
   } catch (e) {
     // Try again shows only once the memo is in the store: on a loaded machine the save took longer than a refused upload, and a reload in that gap lost it (2026-12-10).
     if (it.kept) await it.kept;
-    it.state = "failed"; it.tried = true; it.err = simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message; it.uploading = false; }
+    it.state = "failed"; it.quiet = false; it.tried = true; it.net = unreachedErr(e); it.uploading = false;
+    it.err = it.net ? NET_ERR : simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message;
+    if (inkSids(it).length) dispatchEvent(new CustomEvent("ink:senderr", { detail: { th: it.th, sids: inkSids(it), msg: it.err, net: it.net, uid: it.uid } }));
+    if (it.net) netSoon(); }
   clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));
   saveUnsent(); refresh();
 }
+// Not reached at all (offline, or the Hive down): nothing landed, so it goes again by itself (netRetry), and its bubble says so. A refusal,
+// or an answer that came too late (it may have landed), waits for Try again: posting it a second time would show it twice.
+const unreachedErr = e => navigator.onLine === false || !!(e && e.unreached) || /couldn't be reached|connection to your Hive dropped/.test(String((e && e.message) || ""));
+const NET_ERR = "no connection. It goes by itself when you're back online";
+/** The sheets whose ink a message carries (ink-<sheet>.json from snap.js inkPack; the same names come back from the file store after a reload). */
+const inkSids = it => it.inks || (it.files || []).map(f => (/^ink-(.+)\.json$/.exec(f.name) || [])[1]).filter(Boolean);
+// Sends that didn't reach the Hive go again by themselves (SB-10): soon after the device says it is back online, and every so often while
+// the page is open (Wi-Fi that is up but doesn't reach the Hive), at 5 s, 10 s, 20 s ... up to every 2 minutes. One tab does it (a lock;
+// the others hear its claim and drop their copies), one message after another, oldest first. One whose file has to be attached again waits.
+const netDue = x => x.state === "failed" && x.net && !(x.lost && x.lost.length && !x.refs);
+let netT = 0, netN = 0;
+// A connection that dropped after the Hive took the post looks the same as one that never reached it, and /api/post doesn't know a repeat:
+// before it goes again, a post from the person in that thread that ends with the words sent (the server only puts its notes and the name in
+// front: dash.py person_post) and has its files, from at most 2 s before Send, settles it instead.
+function netLanded(it) {
+  if (!it.th || sideMain(it.th)) return false;   // new work and a new side chat: the post makes the thread, so there is nothing to look in
+  const ps = (S.threads.get(it.th) || {}).posts || [], want = String(it.wire || "").trim(), names = (it.files || []).map(f => f.name);
+  for (let i = ps.length - 1; i >= 0 && ps[i].t >= it.t - 2000; i--) {
+    const p = ps[i], have = (p.files || []).map(f => f.name);
+    if (p.from !== "person" || CLAIMED.has(p.id) || !(want || names.length) || !String(p.text || "").trim().endsWith(want) || !names.every(n => have.includes(n))) continue;
+    CLAIMED.add(p.id); it.id = p.id; it.state = "sent"; it.err = ""; it.net = false;
+    if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: it.th, sids: inkSids(it) } })); }
+    fdo("readwrite", s => s.delete("out:" + it.uid)); saveUnsent(); refresh(); return true;
+  }
+  return false;
+}
+function netSoon(ms) { clearTimeout(netT); netT = setTimeout(netRetry, ms ?? Math.min(120e3, 5000 * 2 ** netN++)); }
+async function netRetry() {
+  netT = 0;
+  if (navigator.onLine === false || !OUT.some(netDue)) return;   // the online event starts it again
+  try { await poll(); } catch (e) {}   // the board first: a send whose answer was lost on the way may have landed
+  const run = async () => { for (const it of OUT.filter(netDue)) if (OUT.includes(it) && it.state === "failed" && !netLanded(it)) await actions.retry(it, true); };
+  try { if (navigator.locks) await navigator.locks.request("hive.cp.net", { ifAvailable: true }, l => l && run()); else await run(); } catch (e) {}
+  if (OUT.some(netDue)) netSoon(); else netN = 0;
+}
+addEventListener("online", () => { netN = 0; netSoon(800); });
+addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !netT && OUT.some(netDue)) netSoon(500); });
+if (OUT.some(netDue)) netSoon(3000);   // kept from before a reload
 function queue(th, d, r, interrupt = false) {
   const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, state: "sending", err: "", t: now() };
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
   // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
   if (it.files.length) { it.tried = true; it.kept = fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
+  it.inks = inkSids(it); pinHold(it.uid, th, it.inks);   // its strokes stay on screen however long it waits to go (ink/store.js)
   OUT.push(it); deliver(it);
   return it;
 }
@@ -501,6 +559,18 @@ addEventListener("ink:send", e => {
   // with them, and the person stays on the board to watch the answer arrive (the person, 120116155d82)
   if (stay || !draft(th).text.trim()) { send(th); return; }
   CP.focus = aim(th); refresh(); requestAnimationFrame(() => { const t = field(th); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } });
+});
+// The Write page asks, when it opens, whether ink from it is still out (kept from before a reload, or sent from the chat): it shows the note.
+addEventListener("ink:state", e => {
+  const th = e.detail && e.detail.th, it = th && OUT.find(x => x.th === th && x.state === "failed" && inkSids(x).length);
+  if (it) dispatchEvent(new CustomEvent("ink:senderr", { detail: { th, sids: inkSids(it), msg: it.err, net: !!it.net, uid: it.uid } }));
+});
+// Try again on the Write page (sheet.js openFocus): the ink that didn't go goes again; ink that never left (its packing failed) is sent now.
+addEventListener("ink:retry", async e => {
+  const th = e.detail && e.detail.th; if (!th) return;
+  const out = OUT.filter(x => x.th === th && x.state === "failed" && inkSids(x).length);
+  if (!out.length) { if (inkPending(th)) send(th); return; }
+  for (const it of out) if (OUT.includes(it) && it.state === "failed") await actions.retry(it);
 });
 // A board button (ink/tutor.js: Tutor, Hint, Check, Next, Show, Auto): its words go first, then any words already in the box, with
 // the ink waiting on the board, and the person stays on the board.
@@ -628,21 +698,22 @@ export function answer(th, text, { reply = null, to = null, quote = null } = {})
 export const actions = {
   // A file lost in a reload can't go again by itself: posting the words alone would leave out what they're about, so Try again
   // puts the message back in its box with the file to attach (WCAG 3.3.4), and nothing is posted until Send.
-  retry: async it => {
+  retry: async (it, quiet) => {
+    if (it.state === "sending") { if (it.quiet && !quiet) { it.quiet = false; it.uploading = it.files.length > 0 && !it.refs; refresh(); } return; }   // Try again during a resend that went by itself: show it going, never post it twice
     if (it.loading) { await it.loading; if (it.state !== "failed" || !OUT.includes(it)) return; }   // its kept file was still being read back after a reload; a second press meanwhile goes no further
     // Sent, discarded or being sent from another tab since this one drew it: drop it here rather than post it twice.
     const v = readUnsent(), mine = v.find(x => x.uid === it.uid);
-    if (it.tried && (!mine || claimedElsewhere(mine))) { OUT.splice(OUT.indexOf(it), 1); refresh(); return; }
-    if (it.refs || !(it.lost && it.lost.length)) { if (mine) { mine.by = TAB; mine.at = Date.now(); writeUnsent(v); } return deliver(it); }
+    if (it.tried && (!mine || claimedElsewhere(mine))) { unpinHold(it.uid); OUT.splice(OUT.indexOf(it), 1); refresh(); return; }
+    if (it.refs || !(it.lost && it.lost.length)) { if (mine) { mine.by = TAB; mine.at = Date.now(); writeUnsent(v); } return deliver(it, quiet); }
     const lost = it.lost; actions.edit(it);
     const d = draft(it.th); d.err = `Attach ${lost.join(", ")} again, then Send.`; refresh();
   },
   edit: it => {
     const d = draft(it.th);
     d.text = d.text.trim() ? d.text + "\n\n" + it.text : it.text; d.files = d.files.concat(it.files); d.reply ||= it.reply; d.quote ||= it.quote; keep(d);
-    OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); CP.focus = it.th || true; const el = field(it.th); if (el) el.value = d.text; refresh();
+    inkGone(it); OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); CP.focus = it.th || true; const el = field(it.th); if (el) el.value = d.text; refresh();
   },
-  discard: it => { OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); for (const f of it.files) if (f.url) URL.revokeObjectURL(f.url); refresh(); },
+  discard: it => { inkGone(it); OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); for (const f of it.files) if (f.url) URL.revokeObjectURL(f.url); refresh(); },
 };
 
 // ---- voice memo: a record button, shown only while the voice module's service is proven working (S.app.voice) ----

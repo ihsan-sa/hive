@@ -84,7 +84,7 @@ export function watch(sheet, signal) {
   document.addEventListener("click", e => mark("click " + where(e.target)), { capture: true, passive: true, signal });
   const frame = () => {
     const t = now(), gap = t - last; last = t;
-    if (gap > GAP && !document.hidden) record({ kind: "frame", gap: Math.round(gap) });
+    if (gap > GAP && gap < 30000 && !document.hidden) record({ kind: "frame", gap: Math.round(gap) });   // 30 s or more: the iPad slept
     muts.clear();   // what changed is counted frame by frame: a stall's count is what its long frame did
     if (hb) hb.frames++;   // the heartbeat's frame count, in this one loop (a second per-frame loop was more work every frame)
     raf = requestAnimationFrame(frame);

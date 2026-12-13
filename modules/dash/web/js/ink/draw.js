@@ -2,6 +2,7 @@
 // marks in a hand-drawn pen (recipes from ~/designs/ink-chat/mock/hand.py, seeded so a mark looks the same on every load),
 // hold-to-snap shapes, and the closed-loop test that offers Ask / Side chat. Pure functions of numbers: no DOM here.
 import { W, compileExpr } from "./grammar.js";
+import { mathScan } from "../rich/mathscan.js";
 
 // A small seeded random: the same mark draws the same wobble everywhere.
 export function rnd(seed) {
@@ -259,7 +260,7 @@ const atom = s => /^[\w.]+$|^\(.*\)$/.test(s) ? s : "(" + s + ")";
 export function texText(src) {
   let s = String(src || "");
   if (!/[\\^_$]/.test(s)) return s;
-  s = s.replace(/\$\$?/g, "");
+  s = s.replace(/(?<!\\)\$\$?/g, "");   // \$ is a dollar sign, not a fence (SB-19: "\$20" drew as "\20")
   for (let i = 0; i < 4; i++) {
     const was = s;
     s = s.replace(new RegExp(String.raw`\\[dt]?frac\s*${ARG}\s*${ARG}`, "g"), (_, a, b) => FRAC[a.trim() + "/" + b.trim()] || atom(a.trim()) + "/" + atom(b.trim()))
@@ -271,7 +272,7 @@ export function texText(src) {
     if (s === was) break;
   }
   return s.replace(/\^([\w+\-−])/g, (m, c) => SUP[c] || m).replace(/_([\w])/g, (m, c) => SUB[c] || m)
-    .replace(/\\(left|right|big|Big|bigg|Bigg)\b\s*/g, "").replace(/\\([{}%#&])/g, "$1").replace(/\\,|\\;|\\!|\\ /g, " ")
+    .replace(/\\(left|right|big|Big|bigg|Bigg)\b\s*/g, "").replace(/\\([{}%#&$])/g, "$1").replace(/\\,|\\;|\\!|\\ /g, " ")
     .replace(/\\([A-Za-z]+)/g, (m, w) => SYM[w] ?? m);
 }
 
@@ -283,7 +284,7 @@ const MINUS = s => s.replace(/-/g, "−");
 const OPC = "∫∬∮∑∏", OPW = { int: "∫", iint: "∬", oint: "∮", sum: "∑", prod: "∏" };
 /** TeX to a tree: a row is [atom]; an atom is {t: "s", s} | {t: "frac", a, b} | {t: "sqrt", a} | {t: "sc", base, sup, sub}. */
 function texTree(src) {
-  const s = String(src).replace(/\$/g, ""); let i = 0;
+  const s = String(src).replace(/(?<!\\)\$/g, ""); let i = 0;
   const group = () => { // {…} or one token
     while (s[i] === " ") i++;
     if (s[i] === "{") { i++; const r = row("}"); i++; return r; }
@@ -293,7 +294,8 @@ function texTree(src) {
   const atom = out => {
     const c = s[i];
     if (c === "\\") {
-      const m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); i += m[0].length; const w = m[1];
+      const m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); if (!m) { i++; return; }   // a lone backslash at the end: dropped (it threw)
+      i += m[0].length; const w = m[1];
       if (w === "frac" || w === "dfrac" || w === "tfrac") { const a = group(), b = group(); out.push({ t: "frac", a, b }); return; }
       if (w === "sqrt") { while (s[i] === " ") i++; if (s[i] === "[") { const j = s.indexOf("]", i); if (j > 0) i = j + 1; } out.push({ t: "sqrt", a: group() }); return; }
       if (["text", "mathrm", "mathbf", "mathit", "operatorname", "textrm", "textbf", "mathcal", "boldsymbol"].includes(w)) { out.push(...group()); return; }
@@ -367,8 +369,10 @@ function layRow(r, n) {
     if (a.t === "sc") {
       const base = layRow(a.base, n); put(base);
       const m = n * .7, sup = a.sup && layRow(a.sup.map(q => q.t === "s" ? { ...q, s: MINUS(q.s) } : q), m), sub = a.sub && layRow(a.sub, m);
-      const x0 = x + n * .04; let w = 0;
-      if (sup) { const dy = -n * .48 - Math.max(0, sup.desc - m * DESC); for (const it of sup.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sup.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); asc = Math.max(asc, sup.asc - dy); w = sup.w; }
+      // a power's foot sits below the x's top (the hand's x-height is .49), as written maths has it; raised clear of the x it read
+      // as a line of its own (the person, 121219595f89)
+      const x0 = x + n * .02; let w = 0;
+      if (sup) { const dy = -n * .38 - Math.max(0, sup.desc - m * DESC); for (const it of sup.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sup.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); asc = Math.max(asc, sup.asc - dy); w = sup.w; }
       if (sub) { const dy = n * .26; for (const it of sub.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sub.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); desc = Math.max(desc, sub.desc + dy); w = Math.max(w, sub.w); }
       x = x0 + w + n * .02; continue;
     }
@@ -403,8 +407,9 @@ const SUPRE = new RegExp(`[${Object.keys(USUP).join("").replace(/[-\\\]^]/g, "\\
 const unscript = w => w.replace(SUPRE, m => "^{" + [...m].map(c => USUP[c]).join("") + "}").replace(SUBRE, m => "_{" + [...m].map(c => USUB[c]).join("") + "}");
 // a run of underscores is a blank to fill in, not a subscript
 const hasScript = w => { SUPRE.lastIndex = SUBRE.lastIndex = 0; const r = SUPRE.test(w) || SUBRE.test(w); SUPRE.lastIndex = SUBRE.lastIndex = 0; return r; };
-// _ is a subscript before { or before one letter or a number that ends the word (a_n, x_10); snake_case is a word
-const isTex = w => /[\\^∫∬∮∑∏]|\$|_(?:\{|[A-Za-z0-9](?![A-Za-z])|\d+(?![A-Za-z]))/.test(w.replace(/_{2,}/g, "")) || hasScript(w);
+// _ is a subscript before { or before one letter or a number that ends the word (a_n, x_10), and before a number with a capital
+// after it (a formula: H_2O, C_6H_12O_6; SB-18, H_2O drew raw); snake_case is a word
+const isTex = w => /[\\^∫∬∮∑∏]|\$|_(?:\{|[A-Za-z0-9](?![A-Za-z])|\d+(?![a-z]))/.test(w.replace(/_{2,}/g, "")) || hasScript(w);
 // Plain maths an agent typed without TeX (the person, IMG_1093: "Q3. Evaluate ∮ e^z/(z − 1) dz" was drawn flat, its power cut off):
 // a fraction with a group or a script on either side is stacked (e^z/(z − 1), 1/(s+2), V_out/V_in), and a power with a sign, more
 // than one digit or (…) is raised whole (z^-1, 2^10, e^(−t/τ), e^jωt). Plain words (and/or, km/h, 12/13) and $…$ are left as written.
@@ -417,7 +422,7 @@ export function flatTex(para) {
   return String(para ?? "").split(/(\$[^$]*\$)/).map((t, k) => {
     if (k % 2 || !/[\/^_]/.test(t)) return t;
     t = t.replace(/([\^_])\(((?:[^()]|\([^()]*\))*)\)/g, "$1{$2}").replace(/\^([-−+])([A-Za-z0-9α-ωΑ-Ω]+)/g, "^{$1$2}")
-      .replace(/\^(\d{2,})/g, "^{$1}").replace(/(^|[^A-Za-z\\])e\^([A-Za-zα-ω]{2,})/g, "$1e^{$2}");
+      .replace(/\^(\d{2,})/g, "^{$1}").replace(/(?<=[A-Za-z)\]])_(\d{2,})(?![a-z])/g, "_{$1}").replace(/(^|[^A-Za-z\\])e\^([A-Za-zα-ω]{2,})/g, "$1e^{$2}");
     for (let i = 0; i < 3; i++) {
       const was = t;
       // a word either side (a path, snake_case) is not a fraction
@@ -431,7 +436,7 @@ export function flatTex(para) {
 function texWords(p) {
   const out = []; let cur = "", depth = 0, dollar = false;
   for (const c of p) {
-    if (c === "$") dollar = !dollar; else if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1);
+    if (c === "$" && !cur.endsWith("\\")) dollar = !dollar; else if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1);
     if (/\s/.test(c) && !depth && !dollar) { if (cur) out.push(cur); cur = ""; } else cur += c;
   }
   if (cur) out.push(cur);
@@ -445,15 +450,22 @@ function texWords(p) {
 const TEXW = new Set([...Object.keys(SYM), "frac", "dfrac", "tfrac", "sqrt", "mathbb", "Bbb", "mathrm", "text", "mathbf", "mathit", "operatorname",
   "textrm", "textbf", "mathcal", "hat", "bar", "overline", "vec", "left", "right", "big", "Big", "bigg", "Bigg", "begin", "end", "boxed", "displaystyle"]);
 const unesc = s => String(s || "").replace(/\\\\(?=([A-Za-z]+))/g, (m, w) => TEXW.has(w) || w[0] === "n" ? "\\" : m);
+// a money dollar ("from $20 to $30", the rules run) is a dollar sign, not a fence: a $ before a digit that chat's rule for which
+// dollars are maths (rich/mathscan.js) doesn't take as one is escaped, so it draws as $ the way \$ does. $1$ and $x$ stay maths.
+const cash = p => {
+  if (!/(?<!\\)\$\d/.test(p)) return p;
+  const fence = new Set(); for (const m of mathScan(p)) { fence.add(m.from); fence.add(m.to - 1); if (p[m.from + 1] === "$") { fence.add(m.from + 1); fence.add(m.to - 2); } }
+  return p.replace(/(?<!\\)\$(?=\d)/g, (d, i) => fence.has(i) ? d : "\\$");
+};
+const paras = s => unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n").map(cash);
 export function layNote(src, maxW = 660, n = NOTE, most = 4) {
-  const paras = unesc(src).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n");
   const sp = noteW("a a", n) - noteW("aa", n), lines = [];
-  for (const para of paras) {
+  for (const para of paras(src)) {
     let cur = null;
     for (let w of texWords(flatTex(para))) {
       SUPRE.lastIndex = SUBRE.lastIndex = 0;
       // a short name with a short index (v_in, R_L, V_cc, x_n) is a subscript; a longer word with an underscore is just a word
-      w = w.replace(/^([(\[]?[A-Za-z]{1,2})_([A-Za-z0-9]{1,4})(?![A-Za-z0-9_{])/, "$1_{$2}");
+      w = w.replace(/^([(\[]?[A-Za-z]{1,2})_(\d+(?![a-z0-9_{])|[A-Za-z0-9]{1,4}(?![A-Za-z0-9_{]))/, "$1_{$2}");   // H_2O: the 2, not 2O
       const b = isTex(w) ? layRow(texTree(unscript(w)), n) : { w: noteW(w, n), asc: n * ASC, desc: n * DESC, items: [{ x: 0, y: 0, n, s: w }], paths: [] };
       b.text = isTex(w) ? texText(w) : w;
       if (cur && cur.w + sp + b.w > maxW) { lines.push(cur); cur = null; }
@@ -480,7 +492,7 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
  *  A break the agent wrote (\n, or a literal backslash n) starts a new line. */
 export function wrapNote(s, maxW = 660, n = NOTE, most = 4) {
   const out = [];
-  for (const para of texText(unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n")).split("\n")) {
+  for (const para of paras(s).map(texText)) {
     const words = para.split(/\s+/).filter(Boolean);
     let cur = "";
     for (const w of words) { if (cur && noteW(cur + " " + w, n) > maxW) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
@@ -490,6 +502,27 @@ export function wrapNote(s, maxW = 660, n = NOTE, most = 4) {
   if (out.length > most) { out.length = most; out[most - 1] = out[most - 1].replace(/\s*\S*$/, "") + "…"; }
   return out;
 }
+// Handwriting's small unevenness (the person, k4455: "some way of simulating handwriting with its imperfections"): each letter of
+// a note sits a little off the line, tipped a few degrees, spaced a hair unevenly, and the lines run a touch uphill or down. As SVG
+// per-letter rotate, dx and dy lists for one tspan. Offsets are bounded and given as steps from the letter before (SVG's dx and
+// dy move the rest of the run), so nothing drifts; neighbours move together, as a hand does; the first letter stays where the
+// layout put it, so maths pieces still meet. The same seed draws the same hand on every load. null: leave the text as it is
+// (a combining accent or a character outside the BMP: browsers count those differently, and a tipped accent lands off its letter).
+export function handJitter(str, n = NOTE, seed = 0, slope = 0) {
+  const t = String(str ?? "");
+  if (!t || /[\u0300-\u036F\u1AB0-\u1AFF\u20D0-\u20FF\uFE00-\uFE0F\uD800-\uDFFF]/.test(t)) return null;
+  const r = rnd(seed), q = v => Math.round(v * 10) / 10, rot = [], dx = [], dy = [];
+  let px = 0, py = 0, wy = r.u(-1, 1), wa = r.u(-1, 1);
+  for (let i = 0; i < t.length; i++) {
+    wy = wy * .55 + r.u(-1, 1) * .45; wa = wa * .35 + r.u(-1, 1) * .65;
+    const ox = i ? q(r.u(-.03, .03) * n) : 0, oy = i ? q(wy * .07 * n + slope * i * n * .5) : 0;
+    rot.push(f1(wa * 4.5)); dx.push(f1(ox - px)); dy.push(f1(oy - py)); px = ox; py = oy;
+  }
+  return { rotate: rot.join(" "), dx: dx.join(" "), dy: dy.join(" ") };
+}
+/** A line's slant in the hand: a small rise or fall per unit across, the same for a seed. A note's lines lean the same way, each a
+ *  little differently, as one hand writes them (lines leaning towards each other read as two hands). */
+export const handSlope = (seed, line = 0) => rnd("slope" + seed).u(-.008, .008) + rnd(`slope${seed}:${line}`).u(-.003, .003);
 export const FAR = 20000;   // the Write page's paper has no sides: how far from the sheet ink or a mark may be, in sheet units
 export const NOTE = 22;   // a note's size in sheet units
 

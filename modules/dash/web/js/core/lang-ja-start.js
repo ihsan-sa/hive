@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "ホワイトボードを開く",
   "Not sent: the document isn't saved yet": "送信していません。文書がまだ保存されていません",
   "Ask in its own conversation instead": "代わりにこの文書の会話で聞く",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "接続がありません。書いた内容は保存され、オンラインに戻ると自動で送信されます。",
+  "Not sent. What you wrote is kept; Try again sends it.": "送信していません。書いた内容は保存されています。「再試行」で送信します。",
+  "Not sent: no connection. It goes by itself when you're back online.": "未送信：接続がありません。オンラインに戻ると自動で送信されます。",
+  "no connection. It goes by itself when you're back online": "接続がありません。オンラインに戻ると自動で送信されます",
 };

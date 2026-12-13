@@ -4,6 +4,28 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The Hive's notes on a whiteboard look handwritten, 2026-12-13
+
+- What the Hive writes on a whiteboard now looks like real handwriting. Letters sit a little off the line and tip slightly, the spacing is a bit uneven, and a note's lines lean together, a touch uphill or down. It stays easy to read, and maths pieces such as fractions and powers still line up.
+- Each note keeps the same look every time the board redraws or reloads, and the picture the Hive sees of the board matches what you see.
+
+## Pencil taps on the whiteboard's menu work on iPad, 2026-12-13
+
+- Pencil taps on the whiteboard's selection menu (Delete, Done, Copy, Paste) work on an iPad.
+- The board stays still under your fingers when the Hive writes on it.
+
+## The chat holds still on an iPad, 2026-12-13
+
+- Scrolling the chat with a finger on an iPad no longer stops partway and throws the list back.
+- Pinch-zooming while the message box is focused no longer hides the bars or moves the message you are reading.
+
+## Nothing you send is lost when the connection drops, 2026-12-13
+
+- If the Hive can't be reached when you press Send, the message stays in the chat marked "Not sent: no connection. It goes by itself when you're back online." It is still there after the page reloads.
+- When the connection comes back it goes by itself, once. Pressing Try again as well doesn't post it twice.
+- On a whiteboard, Send while offline keeps what you wrote and says so above the pen bar. Your ink is still on the sheet after a reload, and it goes by itself when you're back online.
+- Maths in the Hive's notes on a whiteboard: a subscript such as H_2O draws as one, and a dollar sign written as \$ shows as a dollar sign instead of starting maths.
+
 ## Start a whiteboard or a document yourself, 2026-12-13
 
 - The + next to the message box now has Whiteboard and Document. In a chat, Whiteboard opens that chat's whiteboard; at home it starts a new one. Document opens a blank notes page, ready to write.
@@ -25,7 +47,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## The Hive's pens mean something, 2026-12-13
 
-- When the Hive marks your work it uses its pens like a tutor: purple for its own working and notes, green for what is right, red only for a mistake, orange for a step to take care with, blue for an aside.
+- When the Hive marks your work it uses its pens like a tutor: purple for its own working and notes, green for what is right, red only for a mistake, orange for a step to take care with. It leaves blue alone, since blue is one of your own pens.
 - A tick is green and a cross is red unless it picks another colour.
 - The Hive's pen is purple now, not red, so its notes never look like corrections. A second agent on the same sheet writes in teal.
 
