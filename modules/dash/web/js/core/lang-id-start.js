@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "Buka papan tulis",
   "Not sent: the document isn't saved yet": "Tidak terkirim: dokumen belum disimpan",
   "Ask in its own conversation instead": "Tanyakan di percakapannya sendiri saja",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "Tidak ada koneksi. Yang Anda tulis tetap tersimpan dan terkirim sendiri saat Anda kembali online.",
+  "Not sent. What you wrote is kept; Try again sends it.": "Tidak terkirim. Yang Anda tulis tetap tersimpan; Coba lagi akan mengirimnya.",
+  "Not sent: no connection. It goes by itself when you're back online.": "Tidak terkirim: tidak ada koneksi. Terkirim sendiri saat Anda kembali online.",
+  "no connection. It goes by itself when you're back online": "tidak ada koneksi. Terkirim sendiri saat Anda kembali online",
 };

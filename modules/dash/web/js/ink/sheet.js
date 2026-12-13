@@ -15,7 +15,7 @@ import { parseInk, W, LINE } from "./grammar.js";
 import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
 import { putPic, picItem, picUrl } from "./pics.js";
-import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure } from "./draw.js";
+import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope } from "./draw.js";
 
 // Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
 // 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
@@ -148,25 +148,28 @@ function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
     if (p.k !== "hl" && !q.fill && !q.dash) g.append(s("path", { d, class: "sh", transform: "translate(.7 .5)", style: `--len:${len};--at:${at - Math.round(dur * .85)}ms;--dur-w:${dur}ms` }));
   }
   // a chart's small words: its tick numbers, the axis names, the formula
-  for (const t of p.texts || []) {
+  // the hand's unevenness (draw.js handJitter), seeded by the mark so it stays put when the board redraws
+  const hs = id ?? seed;
+  (p.texts || []).forEach((t, ti) => {
     const e = s("text", { class: "ink-note ink-tick", x: t.x, y: t.y, style: `--at:${at}ms;--dur-w:120ms;font-size:${t.n}px` });
     if (t.rich) {   // a table cell: its maths laid out as a note's is
       const r1 = v => Math.round(v * 10) / 10;
-      for (const l of t.rich) {
-        for (const it of l.items) e.append(s("tspan", { x: r1(t.x + it.x), y: r1(t.y + l.base + it.y), style: it.n !== t.n ? `font-size:${r1(it.n)}px` : null }, it.s));
-        for (const q of l.paths) g.append(s("path", { class: "mb", d: q.d, transform: `translate(${r1(t.x + q.x)} ${r1(t.y + l.base + q.y)})` }));
-      }
-    } else e.append(t.lines[0]);
+      t.rich.forEach((l, li) => l.items.forEach((it, ii) => e.append(s("tspan", { x: r1(t.x + it.x), y: r1(t.y + l.base + it.y), style: it.n !== t.n ? `font-size:${r1(it.n)}px` : null, ...handJitter(it.s, it.n, `${hs}:${ti}:${li}:${ii}`) }, it.s))));
+      for (const l of t.rich) for (const q of l.paths) g.append(s("path", { class: "mb", d: q.d, transform: `translate(${r1(t.x + q.x)} ${r1(t.y + l.base + q.y)})` }));
+    } else e.append(s("tspan", { ...handJitter(t.lines[0], t.n, `${hs}:${ti}`) }, t.lines[0]));
     g.append(e); at += 40;
-  }
+  });
   if (p.note) {
     const N = p.note, t = s("text", { class: "ink-note", x: N.x, y: N.y, style: `--at:${at}ms;--dur-w:${noteMs(N.lines)}ms;font-size:${N.n}px` });
     const r1 = v => Math.round(v * 10) / 10, signs = [];
     // each piece at its own place and size: an exponent raised and smaller, a fraction's parts over and under its bar (draw.js layNote)
-    if (N.rich) for (const l of N.rich) {
-      for (const it of l.items) t.append(s("tspan", { x: r1(N.x + it.x), y: r1(N.y + l.base + it.y), style: it.n !== N.n ? `font-size:${r1(it.n)}px` : null }, it.s));
-      for (const q of l.paths) signs.push(s("path", { class: "mb", d: q.d, transform: `translate(${r1(N.x + q.x)} ${r1(N.y + l.base + q.y)})`, style: `--len:${plen(q.d)};--at:${at + 200}ms;--dur-w:300ms` }));
-    } else N.lines.forEach((l, i) => t.append(s("tspan", { x: N.x, dy: i ? N.n * 1.15 : 0 }, l)));
+    // and each line a touch uphill or down, its maths signs with it
+    if (N.rich) N.rich.forEach((l, li) => {
+      const k = handSlope(hs, li);
+      l.items.forEach((it, ii) => t.append(s("tspan", { x: r1(N.x + it.x), y: r1(N.y + l.base + it.y + k * it.x), style: it.n !== N.n ? `font-size:${r1(it.n)}px` : null, ...handJitter(it.s, it.n, `${hs}:${li}:${ii}`, k) }, it.s)));
+      for (const q of l.paths) signs.push(s("path", { class: "mb", d: q.d, transform: `translate(${r1(N.x + q.x)} ${r1(N.y + l.base + q.y + k * q.x)})`, style: `--len:${plen(q.d)};--at:${at + 200}ms;--dur-w:300ms` }));
+    });
+    else N.lines.forEach((l, i) => t.append(s("tspan", { x: N.x, y: r1(N.y + i * N.n * 1.15), ...handJitter(l, N.n, `${hs}:${i}`, handSlope(hs, i)) }, l)));
     g.append(t, ...signs); at += noteMs(N.lines);
   }
   if (p.embed) { g._emb = { ...p.embed, box: p.box }; g.append(s("rect", { class: "ink-embox", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h })); g._nb = p.box; return { g, at, box: p.box, nb: p.box }; }
@@ -443,8 +446,13 @@ export class Sheet {
         if (tap || (this.head.contains(e.target) && !getSelection().toString())) openFocus(th, sid);
       }, sig);
       // iPad Safari: a Pencil on a pan-y surface would scroll; claiming its touch keeps the stroke (a finger still scrolls)
-      // and a palm on the sheet while the Pencil writes (or just lifted) must not scroll the chat under it (the person, 120116155d82)
-      const stylus = e => { if ([...e.touches].some(t => t.touchType === "stylus") || (e.cancelable && this.penBusy())) e.preventDefault(); };
+      // and a palm on the sheet while the Pencil writes (or just lifted) must not scroll the chat under it (the person, 120116155d82).
+      // A Pencil tap on the lasso's menu or a button on the sheet is a tap: cancelling its touch took the click with it.
+      const stylus = e => {
+        const pen = [...e.touches].some(t => t.touchType === "stylus");
+        if (pen && e.target.closest && e.target.closest(".ink-selm, a, button, input, textarea, select, .ink-emb")) return;
+        if (pen || (e.cancelable && this.penBusy())) e.preventDefault();
+      };
       c.addEventListener("touchstart", stylus, { passive: false, signal: this.ac.signal });
       c.addEventListener("touchmove", stylus, { passive: false, signal: this.ac.signal });
       // under the Write page the chat's copy waits until it closes (closeFocus says so again)
@@ -836,7 +844,7 @@ export class Sheet {
     } else { this.f.replaceChildren(); this.fSay = null; }
     if (this.send) {
       this.send.disabled = !!this.sending || !(n || er);
-      if ((n || er) && !this.sending && this.send.dataset.state === "sent") { this.send.textContent = tr("Send"); delete this.send.dataset.state; }
+      if ((n || er) && !this.sending && (this.send.dataset.state === "sent" || this.send.dataset.state === "err")) { this.send.textContent = tr("Send"); delete this.send.dataset.state; }
     }
   }
   // ---------- the lasso's selection ----------
@@ -1289,7 +1297,7 @@ export class Sheet {
   /** On the whiteboard: new agent ink below or beside what shows slides into view (unless the person is writing). */
   reveal() {
     const gs = (this.fresh || []).filter(g => g.isConnected); this.fresh = [];
-    const sc = this.sc; if (!sc || !gs.length || this.penBusy() || this.zl) return;
+    const sc = this.sc; if (!sc || !gs.length || this.penBusy() || this.zl || this.pinch || this.pan1) return;   // not under a hand moving the board
     const v = sc.getBoundingClientRect(); let r = null;
     for (const g of gs) { const b = g.getBoundingClientRect(); if (!b.width && !b.height) continue; r = r ? { top: Math.min(r.top, b.top), bottom: Math.max(r.bottom, b.bottom), left: Math.min(r.left, b.left), right: Math.max(r.right, b.right) } : { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }
     if (!r) return;
@@ -1777,17 +1785,40 @@ export function openFocus(th, sid, post = null) {
   // 120116155d82). Done or Close goes back to the chat.
   const send = sheet.send = button("Send", () => {
     if (send.disabled) return;
+    if (!note.hidden) dispatchEvent(new CustomEvent("ink:retry", { detail: { th } }));   // what didn't go goes with it
     sheet.sending = true; send.disabled = true; send.dataset.state = "sending"; send.textContent = tr("Sending…");
     clearTimeout(sheet.sendT); sheet.sendT = setTimeout(() => { if (!sheet.sending || !send.isConnected) return; sheet.sending = false; sendSay("Send", "", 0); delete send.dataset.state; sheet.paint(); }, 20000);   // never stuck: whatever became of it, Send works again
     dispatchEvent(new CustomEvent("ink:send", { detail: { th, sids: [sid], stay: true } }));
   }, { kind: "primary", size: "s", cls: "ink-send", title: "Send what you wrote; the board stays open for the answer" });
   send.disabled = !(K.inkPending(th)?.sheets || []).includes(sid);
   const sendSay = (word, state, ms) => { send.textContent = tr(word); send.dataset.state = state; clearTimeout(send._t); if (ms) send._t = setTimeout(() => { if (send.isConnected) { send.textContent = tr("Send"); delete send.dataset.state; } }, ms); };
-  addEventListener("ink:change", e => {
-    if (!sheet.sending || (e.detail && e.detail.th && e.detail.th !== th)) return;
-    if (!(K.inkPending(th)?.sheets || []).includes(sid)) { sheet.sending = false; sendSay("Sent ✓", "sent", 2200); }
+  // Sent ✓ only once the Hive has the message (ui/composer.js deliver says ink:sent). It used to show as soon as the ink left pending,
+  // which offline was a tick on work that never went (the person, 12121943ae1e). When it can't go, a note under the header says so and
+  // stays: what was written stays on the board, and goes by itself when the device is back online (or with Try again, after a refusal).
+  const noteSay = h("span", {}, "");
+  const retry = button("Try again", () => {
+    retry.disabled = true; noteSay.textContent = tr("Sending…"); send.dataset.state = "sending"; send.textContent = tr("Sending…");
+    dispatchEvent(new CustomEvent("ink:retry", { detail: { th } }));
+    clearTimeout(note._t); note._t = setTimeout(() => { if (retry.disabled && !note.hidden) { note.hidden = true; sendSay("Send", "", 0); delete send.dataset.state; sheet.paint(); dispatchEvent(new CustomEvent("ink:state", { detail: { th } })); } }, 20000);   // never stuck on Sending…
+  }, { size: "s", cls: "ink-note-retry" });
+  const note = h("div", { class: "ink-focus-note", role: "status", hidden: "" }, noteSay, retry);
+  const ours = d => d && d.th === th && (!d.sids || d.sids.includes(sid));
+  addEventListener("ink:gone", e => { if (!ours(e.detail)) return; note.hidden = true; if (send.dataset.state === "err") { sendSay("Send", "", 0); delete send.dataset.state; } sheet.paint(); dispatchEvent(new CustomEvent("ink:state", { detail: { th } })); }, { signal: sheet.ac.signal });
+  addEventListener("ink:sent", e => {
+    if (!ours(e.detail)) return;
+    clearTimeout(sheet.sendT); clearTimeout(note._t); sheet.sending = false; note.hidden = true; send.title = tr("Send what you wrote; the board stays open for the answer");
+    sendSay("Sent ✓", "sent", 2200); sheet.paint();
+    dispatchEvent(new CustomEvent("ink:state", { detail: { th } }));   // another one still out shows the note again
   }, { signal: sheet.ac.signal });
-  addEventListener("ink:senderr", e => { if (!e.detail || e.detail.th !== th) return; sheet.sending = false; sendSay("Not sent: try again", "err", 4000); send.disabled = false; send.title = e.detail.msg || ""; }, { signal: sheet.ac.signal });
+  addEventListener("ink:senderr", e => {
+    const d = e.detail; if (!ours(d)) return;
+    clearTimeout(sheet.sendT); clearTimeout(note._t); sheet.sending = false; send.title = tr(String(d.msg || "").replace(/\.+$/, "")) || "";
+    sendSay("Not sent", "err", 0); sheet.paint();
+    noteSay.textContent = tr(d.net ? "No connection. What you wrote is kept and goes by itself when you're back online." : "Not sent. What you wrote is kept; Try again sends it.");
+    note.dataset.net = d.net ? "1" : ""; retry.disabled = false;
+    note.style.top = (page.firstChild.offsetHeight + 8) + "px"; note.hidden = false;
+  }, { signal: sheet.ac.signal });
+  page.append(note);
   const place = movable(bar, page, sheet.ac.signal);
   // a way out that is always on screen, wherever the header ends up
   const shut = button("Close", done, { kind: "icon", size: "s", icon: "close", cls: "ink-close", title: "Close the Write page (what you wrote stays)" });
@@ -1836,6 +1867,7 @@ export function openFocus(th, sid, post = null) {
   }, sig);
   document.body.append(page);
   FOCUS = { page, sheet, back };
+  dispatchEvent(new CustomEvent("ink:state", { detail: { th } }));   // ink from here still out (offline, or kept from before a reload): the note shows
   document.documentElement.setAttribute("data-ink-focus", "");
   sheet.open(sc);
   watchStalls(sheet, sheet.ac.signal);

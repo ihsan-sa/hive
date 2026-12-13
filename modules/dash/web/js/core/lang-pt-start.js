@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "Abrir o quadro branco",
   "Not sent: the document isn't saved yet": "Não enviado: o documento ainda não foi salvo",
   "Ask in its own conversation instead": "Perguntar na própria conversa do documento",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "Sem conexão. O que você escreveu fica guardado e é enviado sozinho quando você voltar a ficar online.",
+  "Not sent. What you wrote is kept; Try again sends it.": "Não enviado. O que você escreveu fica guardado; Tentar de novo envia.",
+  "Not sent: no connection. It goes by itself when you're back online.": "Não enviado: sem conexão. É enviado sozinho quando você voltar a ficar online.",
+  "no connection. It goes by itself when you're back online": "sem conexão. É enviado sozinho quando você voltar a ficar online",
 };

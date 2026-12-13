@@ -97,6 +97,10 @@ if (typeof document !== "undefined") {
   // stayed full height, the phone scrolled the whole page up to show the box, and the ☰ and the head went off the top (the person, 112917282f77).
   const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || a.tagName === "TEXTAREA" || (a.tagName === "IFRAME" && a.classList.contains("rb-f")) || (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|submit|reset|file|color)$/.test(a.type))); };
   const kb = () => {
+    // A pinch-zoom shrinks the visual viewport too (its height is in page px, so at 2x it halves): with the composer focused that read as
+    // the keyboard opening, the bars hid and the chat box changed height under the reader (the person on an iPad, 12130021fe1e: "zooming
+    // and moving around with my fingers makes it jump"). While zoomed, the keyboard state stays as it was; the zoom back to 1 runs this again.
+    if (vv && Math.abs(vv.scale - 1) > 0.01) return;
     const vh = vv ? vv.height : innerHeight;
     if (!typing()) tall = Math.max(innerHeight, vh);
     const open = typing() && matchMedia("(pointer:coarse), (max-width:699px)").matches && vh < tall - 120;

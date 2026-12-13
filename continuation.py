@@ -464,17 +464,22 @@ CLAIM_S = 3 * 3600          # a taking post or an intent this recent holds the s
 CLAIM_ALIVE_S = 12 * 3600   # ... and this long while that agent is still running
 TAKING = re.compile(r"\b(?:start(?:ing|ed)|taking|took|i'?m on|i am on|working on|picking up|releasing|on it)\b", re.I)
 RUNG_ID = re.compile(r"^\W*([A-Z][A-Za-z]{0,3}(?:-\d+(?:-[a-z]+)?|\d+[a-z]?(?:\.\d+)?))(?=[\s:.,)]|$)")   # G6, C12m, 8.4-style, R-1205-f
+NUM_STEP = re.compile(r"^\W*(\d{1,2}[a-z]?)\.\s+[A-Za-z]")   # a numbered ladder step: "8. Build slice", "8a. Viewers"
 STOP_NOT_WAIT = re.compile(r"^(done|blocked|needs the person|told to stop):", re.I)
 def step_head(line):
     """(head, is_id) of a Next line: its leading rung id ("G6", "R30", "C12m") or its words up to the first bracket, colon, semicolon or full stop
     ("Many Hives, step 8", "App layer, step 1"), or None when that is too short or too long to name one step."""
     s = re.sub(r"^\W*next:\s*", "", str(line), flags=re.I).replace("`", "").replace("**", "").strip()
     if (m := RUNG_ID.match(s)): return m.group(1), True
+    if (m := NUM_STEP.match(s)): return m.group(1), True   # "8. Build slice: the side panel" (dash-rethink 12-10: aabe2's "rung 8a" was missed)
     head = re.split(r"\s*[(:;]|\.(?!\d)", s, maxsplit=1)[0].strip()
     return (head, False) if 8 <= len(head) <= 60 and len(head.split()) >= 2 else None   # one word ("Reading", "Bluetooth") names no one step
 
 def head_re(head, is_id):
-    """The head, or a sub-step of it ("step 8" -> "step 8.4", "G6" -> "G6e"), as a whole word: not "step 80", not "G60"."""
+    """The head, or a sub-step of it ("step 8" -> "step 8.4", "G6" -> "G6e"), as a whole word: not "step 80", not "G60".
+    A bare number ("8") counts only where it opens the text or follows rung/step/Next: ("rung 8a"), not "8 posts" or "12-08"."""
+    if head[:1].isdigit():
+        return re.compile(r"(?:^\W*|(?<=rung\s)|(?<=step\s)|(?<=next:\s))" + re.escape(head) + r"(?:\.\d+|[a-z])?(?![\w])", re.I)
     return re.compile(r"(?<![\w.])" + re.escape(head) + r"(?:\.\d+|[a-z])?(?![\w])", 0 if is_id else re.I)
 
 def recent_posts(since):
@@ -499,6 +504,7 @@ def claims_in(text, rx, n):
     def ok(s): return rx.search(s.replace("`", "").replace("**", "")) and not re.search(r"\b" + re.escape(n) + r"\b", s)
     if ok(sents[0]) and rx.match(re.sub(r"^\W+", "", sents[0].replace("`", "").replace("**", ""))): return True   # a post that opens on the step ("G6e go18: FAIL")
     if any((TAKING.search(s) or re.match(r"\W*rung:", s, re.I)) and ok(s) for s in sents): return True
+    if re.search(r"(?<![\w`])@" + re.escape(n) + r"\b", str(text)): return False   # a Next in a post that mentions @n hands the step to n (aabe2's "Name the Mac Hives" for a2af6 12-06)
     return "line" if any(re.match(r"(next|waiting):", l, re.I) and ok(l) for l in lines) else False
 
 def claimed(intent, alive=None, t=None, posts=None, ev=None):
@@ -523,6 +529,16 @@ def claimed(intent, alive=None, t=None, posts=None, ev=None):
         if is_id and e.get("thread") != thread: continue
         if (h := step_head(e.get("line", ""))) and rx.fullmatch(h[0]): found[who] = max(found.get(who, 0), at)
     unwoken = {e.get("post") for e in ev if e.get("event") == "drop" and e.get("reason") in ("other_thread", "off", "stop_line")}
+    # a Next the starter made a chain of, whose chain then launched another agent: its writer handed the step on, so it holds nothing
+    # (meta-moving 12-07: a5ad7's "Then take ... Re-date-only reading" held ad4d9's hop 3 of a5ad7's own chain, and a5ad7 never came back to it)
+    hops = {}
+    for e in ev:
+        if e.get("event") == "intent" and e.get("chain"): hops.setdefault(e["chain"], []).append((int(e.get("hop") or 0), str(e.get("name") or "").lower(), e.get("post")))
+    ran = {}
+    for e in ev:
+        if e.get("event") == "launch" and e.get("chain"): ran.setdefault(e["chain"], []).append((int(e.get("hop") or 0), str(e.get("ran") or "").lower()))
+    unwoken |= {post for ch, rows in hops.items() for hop, who, post in rows if any(h >= hop and r and r != who for h, r in ran.get(ch, []))}
+    if intent.get("chain"): unwoken |= {post for hop, who, post in hops.get(intent["chain"], []) if hop < int(intent.get("hop") or 0)}
     ended = {}
     for p in posts:
         who, at = str(p.get("from") or "").lower(), epoch(p.get("at")) or 0

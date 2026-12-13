@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "Apri la lavagna",
   "Not sent: the document isn't saved yet": "Non inviato: il documento non è ancora salvato",
   "Ask in its own conversation instead": "Chiedi invece nella sua conversazione",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "Nessuna connessione. Quello che hai scritto resta salvato e parte da solo quando torni online.",
+  "Not sent. What you wrote is kept; Try again sends it.": "Non inviato. Quello che hai scritto resta salvato; Riprova lo invia.",
+  "Not sent: no connection. It goes by itself when you're back online.": "Non inviato: nessuna connessione. Parte da solo quando torni online.",
+  "no connection. It goes by itself when you're back online": "nessuna connessione. Parte da solo quando torni online",
 };

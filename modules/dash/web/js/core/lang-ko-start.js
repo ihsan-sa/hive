@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "화이트보드 열기",
   "Not sent: the document isn't saved yet": "보내지 않았습니다. 문서가 아직 저장되지 않았습니다",
   "Ask in its own conversation instead": "대신 이 문서의 대화에서 묻기",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "연결되지 않았습니다. 쓴 내용은 그대로 남아 있고, 다시 온라인이 되면 자동으로 보내집니다.",
+  "Not sent. What you wrote is kept; Try again sends it.": "보내지 않았습니다. 쓴 내용은 그대로 남아 있습니다. '다시 시도'를 누르면 보내집니다.",
+  "Not sent: no connection. It goes by itself when you're back online.": "보내지 않음: 연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다.",
+  "no connection. It goes by itself when you're back online": "연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다",
 };

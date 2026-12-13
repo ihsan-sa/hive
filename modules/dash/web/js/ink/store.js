@@ -231,9 +231,33 @@ export function inkPending(th) {
 }
 // Sent ink stays on screen until the board brings it back (its post, then its .json): no blink between Send and the fold.
 const HOLD = new Map();   // th -> {sid -> {strokes, erase, t}}
+// A second send of the same sheet before the first came back adds to what is held, so the first one's strokes don't drop off meanwhile.
+function hold(th, sid, strokes, erase) {
+  const hd = HOLD.get(th) || HOLD.set(th, {}).get(th), was = own(hd, sid), ids = new Set(strokes.map(x => x.id));
+  hd[sid] = was ? { strokes: was.strokes.filter(x => !ids.has(x.id)).concat(strokes), erase: [...new Set([...was.erase, ...erase])], t: Date.now() } : { strokes, erase, t: Date.now() };
+}
+// Held ink normally goes after 2 minutes (the board has it by then). Ink whose message is still out (it didn't reach the Hive: offline, or
+// waiting for Try again; ui/composer.js) is pinned and stays however long that takes; the 2 minutes start again once it has gone or is dropped.
+const PINS = new Map();   // message uid -> {th, sids}
+export function pinHold(uid, th, sids) { if (uid && th && sids && sids.length) PINS.set(uid, { th, sids }); }
+export function unpinHold(uid) {
+  const p = PINS.get(uid); if (!p) return; PINS.delete(uid);
+  const hd = HOLD.get(p.th); for (const sid of p.sids) { const h = own(hd, sid); if (h) h.t = Date.now(); }
+  touch(p.th);
+}
+const pinned = (th, sid) => { for (const p of PINS.values()) if (p.th === th && p.sids.includes(sid)) return true; return false; };
+/** A message kept from before a reload (ui/composer.js restore): its ink (the ink-<sheet>.json it carries) is held on screen again, and pinned.
+ *  urls: picture file name -> this page's url for it, so a picture put in shows as it did. */
+export function holdKept(uid, th, sid, json, urls) {
+  if (!th || !sid || !json || !Array.isArray(json.strokes)) return;
+  const strokes = json.strokes.filter(x => x && x.id).map(x => x.k === "pic" && x.f && !x.src && urls && urls[x.f] ? { ...x, url: urls[x.f] } : x);
+  hold(th, sid, strokes, Array.isArray(json.erase) ? json.erase : []);
+  const p = PINS.get(uid); PINS.set(uid, { th, sids: p ? [...new Set([...p.sids, sid])] : [sid] });
+  touch(th, sid); say(th);
+}
 export function clearPending(th, sid, { sent = false } = {}) {
   const v = pend(th);
-  if (sent) { const hd = HOLD.get(th) || HOLD.set(th, {}).get(th); for (const k of sid ? [sid] : Object.keys(v.sheets)) if (v.sheets[k]) hd[k] = { strokes: v.sheets[k].strokes, erase: v.sheets[k].erase, t: Date.now() }; }
+  if (sent) for (const k of sid ? [sid] : Object.keys(v.sheets)) if (v.sheets[k]) hold(th, k, v.sheets[k].strokes, v.sheets[k].erase);
   if (sid) delete v.sheets[sid]; else v.sheets = {};
   for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) if (l[i].th === th && (!sid || l[i].sid === sid)) l.splice(i, 1);
   touch(th, sid); save(th, true);
@@ -241,11 +265,11 @@ export function clearPending(th, sid, { sent = false } = {}) {
 /** After a send: only the strokes and erasures that went (packed, from snap.js inkPack) leave pending; they are held on screen
  *  until the board brings them back. Ink drawn while the message was being packed stays for the next one. */
 export function clearSent(th, packed) {
-  const v = pend(th), hd = HOLD.get(th) || HOLD.set(th, {}).get(th);
+  const v = pend(th);
   for (const [sid, k] of Object.entries(packed || {})) {
     const p = own(v.sheets, sid); if (!p) continue;
     const ids = new Set(k.strokes), er = new Set(k.erase);
-    hd[sid] = { strokes: p.strokes.filter(x => ids.has(x.id)), erase: p.erase.filter(e => er.has(e)), t: Date.now() };
+    hold(th, sid, p.strokes.filter(x => ids.has(x.id)), p.erase.filter(e => er.has(e)));
     p.strokes = p.strokes.filter(x => !ids.has(x.id)); p.erase = p.erase.filter(e => !er.has(e));
     for (const l of [UNDO, REDO]) for (let i = l.length - 1; i >= 0; i--) { const o = l[i]; if (o.th === th && o.sid === sid && parts(o).some(q => ids.has((q.add || q.drop || {}).id) || er.has(q.erase))) l.splice(i, 1); }
   }
@@ -372,7 +396,7 @@ export function ownStrokes(th, sid, pics = false) {
   const s = fold(th).sheets.get(sid), p = own(pend(th).sheets, sid), sentGone = new Set(), sent = [];
   if (s) for (const l of s.layers) if (l.own) { for (const e of l.erase) sentGone.add(e); for (const st of l.strokes) sent.push(st); }
   const hd = HOLD.get(th), held = own(hd, sid), have = new Set(sent.map(x => x.id));
-  if (held && (Date.now() - held.t > 120e3 || (held.strokes.every(x => have.has(x.id)) && held.erase.every(e => sentGone.has(e))))) { delete hd[sid]; touch(th, sid); }
+  if (held && ((Date.now() - held.t > 120e3 && !pinned(th, sid)) || (held.strokes.every(x => have.has(x.id)) && held.erase.every(e => sentGone.has(e))))) { delete hd[sid]; touch(th, sid); }
   const live = own(hd, sid), gone = new Set([...sentGone, ...(p ? p.erase : []), ...(live ? live.erase : [])]);
   const out = sent.filter(st => !gone.has(st.id));
   if (live) for (const st of live.strokes) if (!have.has(st.id) && !gone.has(st.id)) out.push(st);

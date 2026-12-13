@@ -4620,6 +4620,11 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-focus-tb .ink-send{height:36px;margin-left:4px}
 .ink-focus-tb .ink-send[data-state=sent]{background:var(--pen-green);border-color:transparent}
 .ink-focus-tb .ink-send[data-state=err]{background:var(--bad);border-color:transparent}
+/* a send that didn't go (sheet.js openFocus): under the header, wherever the pen bar is, until it goes; amber for no connection (it goes by itself), red for a refusal */
+.ink-focus-note{position:absolute;z-index:3;left:50%;translate:-50% 0;width:max-content;max-width:min(440px,calc(100% - 24px));display:flex;align-items:center;gap:var(--s2);padding:8px 8px 8px 12px;border:1px solid var(--line-2);border-left:3px solid var(--bad);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2);font-size:var(--fs-small);line-height:1.35}
+.ink-focus-note[data-net="1"]{border-left-color:var(--warn)}
+.ink-focus-note[hidden]{display:none}
+.ink-focus-note .ink-note-retry{flex:none}
 /* the whiteboard live (ink/live.js): a dot in the agent's pen while it works, and the answer's words under the header */
 /* the Write page: "New ink" when an answer lands far from the view (sheet.js newInk), and the gap before Home */
 .ink-newink{position:absolute;z-index:4;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:8px 14px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font:inherit;font-size:var(--fs-meta);font-weight:600;box-shadow:var(--e2);cursor:pointer}

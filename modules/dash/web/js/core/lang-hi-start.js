@@ -13,4 +13,8 @@ export default {
   "Open the whiteboard": "व्हाइटबोर्ड खोलें",
   "Not sent: the document isn't saved yet": "नहीं भेजा गया: दस्तावेज़ अभी सहेजा नहीं गया है",
   "Ask in its own conversation instead": "इसके बजाय इसकी अपनी बातचीत में पूछें",
+  "No connection. What you wrote is kept and goes by itself when you're back online.": "कनेक्शन नहीं है। आपने जो लिखा है वह सुरक्षित है और ऑनलाइन वापस आते ही अपने आप भेज दिया जाएगा।",
+  "Not sent. What you wrote is kept; Try again sends it.": "नहीं भेजा गया। आपने जो लिखा है वह सुरक्षित है; \"फिर से प्रयास करें\" से यह भेजा जाएगा।",
+  "Not sent: no connection. It goes by itself when you're back online.": "नहीं भेजा गया: कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा।",
+  "no connection. It goes by itself when you're back online": "कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा",
 };

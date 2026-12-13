@@ -337,7 +337,7 @@ function markAt(b) {
     for (const c of el.children) { const r = c.getBoundingClientRect(); if (r.height && r.bottom > line && !/sticky|fixed/.test(getComputedStyle(c).position)) { next = c; top = r.top; break; } }
     if (!next) break; el = next;
   }
-  return { el, top, at: [key, rowTop], st: b.scrollTop };
+  return { el, top, at: [key, rowTop], st: b.scrollTop, sh: b.scrollHeight };
 }
 function holdMark(box, scrolled) {
   const m = L.mark; if (!m) return;
@@ -738,8 +738,11 @@ function sync(c, ctx) {
         cardSeen(box);
         L.saved = L.stuck ? null : { key: L.key, fromEnd: box.scrollHeight - box.scrollTop };
         if (L.pin && L.hand > L.pin.at + 50) L.pin = null;   // the reader scrolled: the opened message is theirs to move
-        // with the browser's own anchoring off (phones), a picture or section that grew above in this same frame is put right first
-        if (!L.stuck && !L.pin && L.mark && getComputedStyle(box).overflowAnchor !== "auto") holdMark(box, true);
+        // with the browser's own anchoring off (phones, Safari), a picture or section that grew above in this same frame is put right first.
+        // Only when the list changed height since the mark: a plain scroll has nothing to put right, and on an iPad its scrollTop (a whole
+        // number in WebKit) and where the message sits (half pixels) differ by 0.5, which the hold took for a shift and wrote scrollTop in the
+        // middle of the reader's swipe: iOS stops the swipe and throws the list back (the person, 12130021fe1e: "still randomly jumps", H4)
+        if (!L.stuck && !L.pin && L.mark && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
         else L.mark = L.stuck || L.pin ? null : markAt(box);
       }, { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); }, { passive: true });
@@ -753,7 +756,12 @@ function sync(c, ctx) {
       });
       // The box changes size when the composer grows, the keyboard opens or the window moves: stay at the end if that's where it was.
       // Not while the pen is on: the ink chip a stroke adds to the composer would slide the stroke just drawn out from under the pen.
-      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) holdMark(box); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
+      // On iOS the list scrolls off the main thread, so a resize can come before that frame's scroll event: the mark then sits where the
+      // scroll took it, and holding it there as if nothing scrolled threw the reader back mid-swipe (12130021fe1e, a4ce3 121300404973).
+      // So a scroll since the mark is counted as one, only when it can be the reader's (a touch or wheel in the last second, no browser
+      // anchoring, which moves scrollTop itself); a mark whose row was drawn again still goes back by its row.
+      const swiped = () => !!L.mark && L.mark.el.isConnected && box.scrollTop !== L.mark.st && performance.now() - L.hand < 1000 && getComputedStyle(box).overflowAnchor !== "auto";
+      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) holdMark(box, swiped()); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
       L.ro.observe(box);
       box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) box.scrollTop = box.scrollHeight; }, true);   // a picture arriving grows the list
       L.near = new Set();
@@ -1380,7 +1388,10 @@ function toYouLine(th, s) {
 }
 function lanesLine(th) {
   if (!HEAD_LANES) return null;
-  const ks = threadChildren(th).filter(k => kidStand(k) === "run").sort((a, b) => S.threads.get(b).last - S.threads.get(a).last);
+  // The runs busy most recently lead (a run's last stream line, else its chat's newest post): sorted by the chat's post alone, a run working right now
+  // whose chat had gone quiet fell behind "and 5 more" (R-1212-b: case 10's head left out the kiln run the question was about).
+  const at = k => Math.max(S.threads.get(k).last || 0, ...liveOn(k).map(a => (a.last || 0) * 1e3));
+  const ks = threadChildren(th).filter(k => kidStand(k) === "run").sort((a, b) => at(b) - at(a));
   if (!ks.length) return null;
   const one = k => { const st = stand(k); return `${threadTitle(k)}: ${[st && st.word, st && st.text].filter(Boolean).join(" · ")}`; };
   return h("span", { class: "cm-st-lanes" }, `On now: ${ks.slice(0, 4).map(one).join("; ")}${ks.length > 4 ? `; and ${ks.length - 4} more` : ""}`);

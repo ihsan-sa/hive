@@ -991,7 +991,7 @@ function devMessage(p, opts) {
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
  *  Failed (R7): the bubble turns red and one line says why, with Try again and Copy text; Discard drops it. */
 export function localMessage(it, { retry, edit, discard }) {
-  const failed = it.state === "failed";
+  const failed = it.state === "failed" || (it.quiet && it.state === "sending");   // a resend that went by itself keeps its "Not sent" until it lands (composer.js deliver)
   // ink on its way looks as it will when the board has it: the "✎ …" lines for the agent and its .json/.png don't show, one
   // quiet ink line does (so Send doesn't flash an ordinary bubble of pictures and text first; person, thread 11261907a87c)
   const ink = inkOf(it.files), text = ink.size ? inkText(it.text) : it.text, files = ink.size ? it.files.filter(f => !INKF.test(f.name)) : it.files;
