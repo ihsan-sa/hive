@@ -56,7 +56,7 @@ export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
 // A page full screen in the app (views/page.js), with the conversation it was opened from so its notes go there.
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
-export const keyOf = it => (it.tools ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
+export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
@@ -116,7 +116,7 @@ const POSTID = /^(?:[0-9a-f]{12}|groups\/[^/]+)\//;
 export function panelParam(it) {
   if (!it) return null;
   if (it.doc) return "doc:" + it.doc;
-  if (it.tools) return "tools" + (it.server ? ":" + it.server : "");
+  if (it.tools === true) return "tools" + (it.server ? ":" + it.server : "");
   if (it.chat) return it.chat !== "list" && it.chat !== "new" && !it.conv ? "chat:" + it.chat : null;   // the list and a new chat's box have none
   if (it.kb) return it.box || it.mark ? null : "file:" + it.kb;
   return it.id && POSTID.test(it.id + "/") ? "file:" + it.id + "/" + it.name : null;
@@ -164,7 +164,7 @@ addEventListener("beforeunload", e => { if (editing()) { e.preventDefault(); e.r
 
 /** Open items[i] in the panel. Opening while it's open just switches the file. */
 export function openPreview(items, i = 0) {
-  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools) && x.name);
+  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools === true) && x.name);
   if (!items.length || !leaveOk()) return;
   shell();
   const was = P.root && !P.list && P.items[P.i];
@@ -476,7 +476,7 @@ async function show(k, sure) {
   if (it.chat) P.root.dataset.chat = it.chat; else delete P.root.dataset.chat;   // the conversation shown here: its row in the list doesn't call your words in it a left draft (views/comms.js)
   P.ctl && P.ctl.abort(); P.ctl = new AbortController(); clearTimeout(P.live);
   if (it.doc) { unmark(); addr(); return showDoc(it); }
-  if (it.tools) { sideLeave(); unmark(); return showTools(it); }
+  if (it.tools === true) { sideLeave(); unmark(); return showTools(it); }   // true marks Your tools (mcptry.js ITEM); a conversation's tools is its header buttons function (quick.js openConv), not this panel (12-11 nightly: Comment drew Your tools and threw)
   if (it.chat) {   // a side chat about this conversation (ui/sidechat.js): the person, 11251257161d
     sideLeave(); unmark();
     P.root.dataset.kind = "chat"; P.foot.hidden = false;

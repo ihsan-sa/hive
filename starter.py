@@ -2606,6 +2606,19 @@ def neighbours_note(name, posts):
     out = group_wall(posts, r.stdout.strip()) if r.returncode == 0 else ""
     return "\n\n" + out if out else ""
 
+def livectx_note(c, name, posts):
+    """What the hive already knows on the subject of the person's new message (livectx.py): the focus card(s) it matches and their newest
+    threads, so a fresh agent answers from the live picture and not from one old note (12111223d404). Only for the person's own posts, only
+    with "live_context_on" in config.json. Nothing on an error or a timeout; never holds up or fails a start."""
+    if not c.get("live_context_on"): return ""
+    ids = [p["id"] for p in posts if p.get("id") and str(p.get("from", "")).lower() == "person" and not from_outside(p)][:5]
+    if not ids: return ""
+    try:
+        r = subprocess.run([sys.executable, "-I", str(CORE / "livectx.py"), "--for", name, *(x for i in ids for x in ("--post", i))],
+                           capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError): return ""
+    return "\n\n" + r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else ""
+
 def group_wall(posts, text):
     """The neighbours lines without threads in a group (with its own instructions or files) that the new chat isn't in: a chat outside a
     group isn't pointed at the group's chats (E37 check: a chat outside it neither follows its instructions nor quotes its files).
@@ -3082,10 +3095,11 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     kind = "warden" if is_warden(name) else "agent"
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
-    pool = concurrent.futures.ThreadPoolExecutor(3)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
+    pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
     ahead = {"modules": pool.submit(modules_note)} if kind != "warden" and not w else {}
     if kind != "warden" and not resume:  # used below only if the start isn't `asked` too
         ahead |= {"recall": pool.submit(lambda: recall_note(name, posts)), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
+        ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts))
     pool.shutdown(wait=False)
     hook_inbox(c)  # a login can be added to config.json while the starter runs
     wire_deny(c)
@@ -3162,7 +3176,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     # Fresh starts only: over 3 days (to 2026-11-06) pointers in a first prompt got a strict follow-up (kb open or a read of the note) 50% of the time,
     # on a resume wake 11% (5 of 44), by hook 21% (hive-meta recall-measure.md). The hook (inbox.recall_note) still delivers them mid-run.
     if kind != "warden" and not asked and not resume:
-        prompt += ahead["recall"].result() + ahead["neighbours"].result()
+        # the live context goes only where the person's facts may go (memory_note's rule: a provider other than Claude or a Codex login gets neither)
+        prompt += ahead["recall"].result() + ahead["neighbours"].result() + (ahead["livectx"].result() if not prov or prov[1].get("harness") == "codex" else "")
     if kind != "warden": prompt += group_note(first, fresh=not resume)
     mem = memory_note(first, prov, name) if kind != "warden" else ""
     prompt += mem
