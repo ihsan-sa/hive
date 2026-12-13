@@ -8,7 +8,8 @@ deletes the snapshot. Nothing is sent anywhere: the app shows
 the link and the owner passes it on (copy, or their own mail app).
 
 Store: ~/.hive/shares/index.json {id: record} and ~/.hive/shares/ID.html (0600). Used by dash.py: POST /api/share-link,
-POST /api/share-unlink, GET /api/share-links, GET /s/ID. Tests: the share link checks in test_app.py and web/test/run_share.py."""
+POST /api/share-unlink, GET /api/share-links, GET /s/ID. A page shared on its own with named people may carry model_cap (E379): its
+page asks a small model at /si/ID/ask, up to that many questions a day (may_ask), each logged with the guest email in asks.jsonl. Tests: the share link checks in test_app.py and web/test/run_share.py."""
 import hashlib, json, os, re, secrets, tempfile, threading, time
 from pathlib import Path
 
@@ -19,6 +20,9 @@ MAX_PEOPLE, MAX_LINKS = 25, 500
 KINDS = ("anyone", "people", "chat")
 DAILY, GAP_S = 40, 10   # a live chat link: at most DAILY guest messages a day, one every GAP_S seconds
 THREAD_DAILY = 60       # and every live chat link on one conversation together: each message can wake an Opus run
+MODEL_CAP_MAX, ASK_GAP_S = 200, 3   # E379: a people page link may ask the model up to its own model_cap a day (the owner sets it), one every ASK_GAP_S
+ASK_DAILY = 300         # and every link together, whatever their caps say
+_ASKING, _REFUSED = set(), {}   # E379: links with a question out now (one at a time); when each link+email last had a refusal logged
 
 
 def _dir(home): return Path(home) / ".hive" / "shares"
@@ -54,13 +58,26 @@ def emails_of(v):
 
 def public(rec):
     """What the app shows about a link: never the page itself."""
-    return {k: rec.get(k) for k in ("id", "thread", "title", "kind", "what", "emails", "made_at", "made_by", "opened", "last_open", "sent") if k != "what" or rec.get(k)}
+    return {k: rec.get(k) for k in ("id", "thread", "title", "kind", "what", "emails", "made_at", "made_by", "opened", "last_open", "sent", "model_cap", "asked")
+            if k not in ("what", "model_cap", "asked") or rec.get(k)}
 
 
-def make(home, thread, html, title, kind, emails=(), by="", what=""):
+def model_cap_of(v):
+    """The owner's daily cap of model questions for a link: a whole number 0..MODEL_CAP_MAX (0 or nothing: the page can't ask)."""
+    if v in (None, "", False): return 0
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or not str(v).strip().isdigit(): raise ValueError("questions a day: a whole number")
+    n = int(str(v).strip())
+    if n > MODEL_CAP_MAX: raise ValueError(f"at most {MODEL_CAP_MAX} questions a day")
+    return n
+
+
+def make(home, thread, html, title, kind, emails=(), by="", what="", model_cap=0):
     """A link. kind "chat" keeps no page (html is ignored): the guest page reads the conversation live.
-    what "page" (E376): html is one page on its own (share.page), not the conversation's share page."""
+    what "page" (E376): html is one page on its own (share.page), not the conversation's share page.
+    model_cap (E379): only on a people link, how many questions a day its page may ask the model (dash.py /si/ID/ask)."""
     if kind not in KINDS: raise ValueError("who can open it: anyone, people or chat")
+    model_cap = model_cap_of(model_cap)
+    if model_cap and (kind != "people" or what != "page"): raise ValueError("only a page shared on its own with named people can ask the model")
     emails = emails_of(emails) if kind in ("people", "chat") else []
     if kind in ("people", "chat") and not emails: raise ValueError("add at least one email")
     if kind == "chat": html = ""
@@ -75,6 +92,7 @@ def make(home, thread, html, title, kind, emails=(), by="", what=""):
         rec = {"id": i, "thread": thread, "title": str(title or "")[:120], "kind": kind, "emails": emails,
                "made_at": int(time.time()), "made_by": str(by or "")[:80], "opened": 0, "last_open": None}
         if what == "page" and kind != "chat": rec["what"] = "page"
+        if model_cap: rec["model_cap"] = model_cap
         idx[i] = rec; _save(home, idx)
     return public(rec)
 
@@ -129,6 +147,55 @@ def may_send(home, i, daily=DAILY):
         rec["sent"], rec["last_sent"] = {day: sent[day] + 1}, now
         _save(home, idx)
     return None
+
+
+def may_ask(home, i, email, total=ASK_DAILY):
+    """E379: counts one model question on a people link, or returns (status, why not): 403 if this link's page can't ask or the email
+    isn't on it, 429 too soon after the last, past the link's own daily cap, or past every link's together (total)."""
+    e = str(email or "").strip().lower()
+    with LOCK:
+        idx = _load(home); rec = idx.get(i)
+        if not rec or rec.get("kind") != "people" or rec.get("what") != "page": return 403, "This link's page can't ask the model."
+        cap = int(rec.get("model_cap") or 0)
+        if cap <= 0: return 403, "This link's page can't ask the model."
+        if not e or e not in (rec.get("emails") or []): return 403, "Only the people this was shared with can ask."
+        now, day = time.time(), time.strftime("%Y-%m-%d")
+        if i in _ASKING or now - float(rec.get("last_ask") or 0) < ASK_GAP_S: return 429, "One question at a time, please: wait a few seconds."
+        asked = rec.get("asked") if isinstance(rec.get("asked"), dict) and day in rec["asked"] else {day: 0}
+        if asked[day] >= cap: return 429, f"That's today's {cap} questions on this link. It opens again tomorrow."
+        every = sum(int(r["asked"][day]) for r in idx.values() if isinstance(r, dict) and isinstance(r.get("asked"), dict) and day in r["asked"])
+        if every >= total: return 429, "That's today's limit of questions on this app. It opens again tomorrow."
+        rec["asked"], rec["last_ask"] = {day: asked[day] + 1}, now
+        _save(home, idx)
+        _ASKING.add(i)
+    return None
+
+
+def ask_done(home, i, refund=False):
+    """E379: after may_ask let a question through, whatever happened to it. refund: it never reached the model, so it gives
+    its count back to today's cap."""
+    with LOCK:
+        _ASKING.discard(i)
+        if not refund: return
+        idx = _load(home); rec = idx.get(i); day = time.strftime("%Y-%m-%d")
+        if rec and isinstance(rec.get("asked"), dict) and int(rec["asked"].get(day) or 0) > 0:
+            rec["asked"] = {day: int(rec["asked"][day]) - 1}; _save(home, idx)
+
+
+def log_ask(home, i, email, question, ok, why=""):
+    """E379: every model question, answered or not, in ~/.hive/shares/asks.jsonl (0600): when, which link, the guest's email, the question."""
+    if not ok:   # a refusal is logged once per link, email and reason per ASK_GAP_S, so a page in a loop can't fill the disk
+        k, now = (i, str(email or "").lower(), str(why)[:60]), time.time()
+        with LOCK:
+            if now - _REFUSED.get(k, 0) < ASK_GAP_S: return
+            if len(_REFUSED) > 5000: _REFUSED.clear()
+            _REFUSED[k] = now
+    d = _dir(home); d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    line = json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "id": i, "email": str(email or "")[:120], "q": str(question or "")[:300],
+                       "ok": bool(ok), **({"why": str(why)[:200]} if why else {})}) + "\n"
+    with LOCK:
+        fd = os.open(d / "asks.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f: f.write(line)
 
 
 def opened(home, i):

@@ -4,6 +4,40 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The study page on a phone shows the whole problem and every help, 2026-12-13
+
+- On a phone, the Write page no longer opens with the problem's first line hidden under the header.
+- Phones now keep Show me with the other helps; the row of helps scrolls sideways.
+- During a study call the page behind it stays still, and the card with what was said is solid, so the tutor's card doesn't show through it.
+- Quoting a tutor's reply quotes its words and says (ink) for its marks, not the raw lines that draw them.
+
+## A chat's title menu opens on top, and Share opens at its top, 2026-12-13
+
+- In a chat, the menu that opens from the title no longer slides under the messages. Before, the name line of the top message covered the menu's first line, and on a phone the ≡ button and that name line showed over the dimmed page.
+- On a phone, Share opens at its top, with its title in view. Before, it opened scrolled partway down.
+- The title menu no longer shows "Stop the agents here… not built yet". It comes back once it works.
+
+## The study call's tutor says each thing once, 2026-12-13
+
+- In a study call, the tutor no longer keeps saying the same thing. Each time it looks, it says at most one sentence and shows at most one card. It drops a line that says much the same as one it already said, unless you ask it to say that again. When you ask it something, you always get an answer.
+- The tutor's card now holds only the maths, written as formulas, and no longer repeats in writing what it just said. When it speaks, it says the maths in words, so the voice doesn't read out symbols.
+- When you ask again about the same spot, the tutor's hint climbs, as a tutor's would: first a question that points at the slip, then the piece you're missing (a rule, the value of a term, or the first step) and a question about the next step. On graded work it still never gives the answer.
+- Maths the tutor writes with symbols such as ∂P/∂y or x² now shows as a formula too, not as plain text.
+- On a test board, 9 of the tutor's 18 lines repeated an earlier one before; now it's 1 in 12, and no card shows raw maths. It was also tested on a second board, a Green's theorem problem.
+
+## Reconnecting says what you see and when, 2026-12-13
+
+- While the Hive is reconnecting, the band at the top of the new look now says how old the page is ("What you see is from 8:12 AM.") and that it is trying again every few seconds, and that your typing is kept.
+- A message that couldn't be sent because there was no connection goes again by itself once you're back online. If the Hive then turns it down, the message now says so and shows Try again. Before, it kept saying "It goes by itself when you're back online", but it never went.
+- The Share page's notes and buttons are now in all ten languages, not only English.
+- The reconnecting band in the new look also names the read that got no answer (for example "The conversations read got no answer."), as the old band did. It shows on wide screens.
+- In a study call, the tutor's card now draws its maths as formulas, as the chat does, instead of showing raw `$\frac{...}$` text. Tapping the card still opens the history.
+
+## A shared page can ask a small model, 2026-12-13
+
+- A page you share on its own with named people can now ask a small model questions, if you allow it. In the Share dialog, set how many questions a day it may ask (0 to 200). The page asks one question at a time. The model gets only that question: no board, files, tools or memory. Each question is logged with the reader's email.
+- This is off unless your Hive's web.json has `"page_model": true`. While it is off, the Share dialog refuses a cap.
+
 ## A chat's top is back to one summary line, 2026-12-13
 
 - A chat's top shows only its summary again. The two extra lines under it, the newest message to you and the side chats running now, are off. A test asked 14 real "where does this stand?" questions with and without them, and they helped on none. To turn them back on, set `headLanes` to `1` in the browser's local storage. If they are on, a step the Hive asked you to take no longer shows as waiting once you've replied.

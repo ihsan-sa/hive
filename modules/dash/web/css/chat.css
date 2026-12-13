@@ -666,7 +666,7 @@ a.cm-job-w{max-width:30%;overflow:hidden;text-overflow:ellipsis;color:inherit}
 .msg-relayed-l .msg-relayed-t{flex:none;margin-left:2px}
 .msg-relayed-why{margin:4px 0 0}
 .msg-relayed-b{margin-top:4px;padding-left:10px;border-left:2px solid var(--line,#ddd);color:var(--ink-2,inherit)}
-.cm-convo>.cm-head:has(>.cm-hp){z-index:30}   /* its menu (.cm-hp) above the messages' own sticky rows */
+.cm-convo>.cm-head:has(>.cm-hp,>.cm-menu){z-index:30}   /* its menus (the ⋯ panel .cm-hp, the title menu .cm-menu and its scrim) above the messages' own sticky rows (z 4); design pass 12-13 #1 */
 /* HA-28w: a helper's newest result, one line at the time it was posted */
 .cm-helper-res{display:flex;align-items:center;gap:8px;max-width:var(--chat-col);margin:4px auto;box-sizing:border-box;padding:4px 10px;border-left:2px solid var(--line, currentColor);font-size:13px;line-height:1.4}
 .cm-helper-res>svg,.cm-helper-res>.icon{flex:none;width:16px;height:16px}

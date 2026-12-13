@@ -595,12 +595,15 @@ export class Sheet {
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
     if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
     this.pinch = null; this.pan1 = null; if (this.zl) this.liveEnd();
-    const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + h / 2) / s;
+    // a turn (a new width) keeps the middle of what showed; a new height alone keeps its top line. The tutor's row lands in the header
+    // after open(), and on a phone it wraps the header to two lines: keeping the middle slid the problem's first line under it
+    const tall = sc.clientWidth === w, oy = tall ? 0 : h / 2;
+    const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + oy) / s;
     this.fit(); this.lay();
     // more paper can bring in a scrollbar, which narrows the view: centre again until the size holds
     for (let i = 0; i < 3; i++) {
       const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, v2 = this.view; this.size = [cw, ch];
-      sc.scrollLeft = (x - v2[0]) * s2 - cw / 2; sc.scrollTop = (y - v2[1]) * s2 - ch / 2;
+      sc.scrollLeft = (x - v2[0]) * s2 - cw / 2; sc.scrollTop = (y - v2[1]) * s2 - (tall ? 0 : ch / 2);
       this.roam();
       if (sc.clientWidth === cw && sc.clientHeight === ch && this.view === v2) break;
     }
@@ -1562,11 +1565,13 @@ export class Sheet {
   moved(e) { const q = this.press; if (q && e.pointerId === q.id) q.far = Math.max(q.far, Math.hypot(e.clientX - q.x, e.clientY - q.y)); }
   hold(p) {
     this.holdAt = p; clearTimeout(this.holdT);
-    this.holdT = setTimeout(() => {   // held still: the stroke becomes the shape it meant
-      if (!this.cur || this.cur.erase || this.cur.t === "hl" || this.cur.lasso) return;
-      const sn = snapShape(this.cur.p); if (!sn) return;
-      this.cur.p = sn.p; this.cur.snap = sn.k; this.livePath.setAttribute("d", outline(this.cur));
-    }, 500);
+    this.holdT = setTimeout(() => this.snapNow(), HOLD_MS);   // held still: the stroke becomes the shape it meant
+  }
+  snapNow() {
+    if (!this.cur || this.cur.erase || this.cur.t === "hl" || this.cur.lasso) return false;
+    const sn = snapShape(this.cur.p); if (!sn) return false;
+    this.cur.p = sn.p; this.cur.snap = sn.k; this.livePath.setAttribute("d", outline(this.cur));
+    return true;
   }
   /** The eraser rubs: what it touches goes from view at once, and from the sheet as one step (one undo) when it lifts. Erasing
    *  each stroke as it was touched repainted the sheet and saved it for every one, which lagged a long rub. */
@@ -2073,11 +2078,13 @@ export function hiveBoard() {
 /* The app's native pen (projects/hive-board HiveBoard/NativeInk.swift, behind its hidden switch, off by default). The app draws the
  * stroke in flight itself, from the Pencil's coalesced and predicted touches, where the page says a pen writes; the page tells it
  * the tool and where the paper is ({type:"tool", pen, color, width, alpha, area, holes}, all in CSS pixels of the window), and
- * the finished points come back as wbPencil.stroke([{x, y, p, t}...]), played through the sheet's own down, move and up so the
- * stroke is saved the way a Pencil's is. It answers the points the stroke kept, or false (no page, not a pen, a selection up):
+ * the finished points come back as wbPencil.stroke([[x, y, p, ms]...]) (the app's form; {x, y, p, t} objects work too), played
+ * through the sheet's own down, move and up so the stroke is saved the way a Pencil's is. The times stand in for the hold timer,
+ * which a replay never waits for: a pen that rested HOLD_MS before the lift (the app's last point is the lift) snaps to its shape.
+ * It answers the points the stroke kept, or false (no page, not a pen, a selection up):
  * the app then stops taking strokes until the page sends the tool again. A real Pencil press where the app takes strokes is left
  * to the app (wbOwns), so a stroke is never saved twice. */
-const WB_PID = 9999, WB_MAX = 20000;
+const WB_PID = 9999, WB_MAX = 20000, HOLD_MS = 500;
 let wbNative = false, wbSent = null, wbSentAt = "", wbRaf = 0;
 const wbIn = (x, y, r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
 function wbOwns(e) {
@@ -2126,13 +2133,19 @@ function wbStroke(pts) {
   if (!wbNative || !FOCUS || !Array.isArray(pts) || !pts.length || pts.length > WB_MAX) return false;
   const s = FOCUS.sheet, t = K.TOOL.t;
   if (!s.th || (t !== "pen" && t !== "hl") || s.sel || s.drag) { wbTool(true); return false; }
-  const ok = pts.filter(q => q && Number.isFinite(q.x) && Number.isFinite(q.y)).map(q => ({ x: q.x, y: q.y, p: Number.isFinite(q.p) ? Math.max(0, Math.min(1, q.p)) : .5 }));
-  if (!ok.length) return false;
+  const ok = pts.map(q => Array.isArray(q) ? { x: q[0], y: q[1], p: q[2], t: q[3] } : q).filter(q => q && Number.isFinite(q.x) && Number.isFinite(q.y))
+    .map(q => ({ x: q.x, y: q.y, p: Number.isFinite(q.p) ? Math.max(0, Math.min(1, q.p)) : .5, t: Number.isFinite(q.t) ? q.t : null }));
+  // the app takes its pen back on a false answer: the tool goes again, even unchanged, so the next stroke is the app's once more
+  const no = () => { wbSentAt = ""; wbTool(); return false; };
+  if (!ok.length) return no();
   const ev = (q, b) => ({ pointerId: WB_PID, pointerType: "pen", isPrimary: true, button: 0, buttons: b, clientX: q.x, clientY: q.y, pressure: q.p, width: 1, height: 1,
     target: s.c, preventDefault() {}, stopPropagation() {}, getCoalescedEvents: () => [], getPredictedEvents: () => [] });
   s.down(ev(ok[0], 1));
-  if (!s.cur || s.pid !== WB_PID) return false;
-  for (const q of ok.slice(1)) s.move(ev(q, 1));
+  if (!s.cur || s.pid !== WB_PID) return no();
+  let at = s.holdAt, since = ok[0].t;   // when the pen came to the place it rests at (the sheet's own hold() moves holdAt)
+  for (const q of ok.slice(1)) { s.move(ev(q, 1)); if (s.holdAt !== at) { at = s.holdAt; since = q.t; } }
+  const end = ok.at(-1).t;
+  if (since != null && end != null && end - since >= HOLD_MS) s.snapNow();
   const n = s.cur.p.length;
   s.up(ev(ok.at(-1), 0));
   wbTool();

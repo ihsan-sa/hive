@@ -141,7 +141,7 @@ function band(current) {
     actions: button("Sign in again", () => location.reload(), { size: "s", kind: "quiet" }) });
   // E207: nothing came this load, so the chats are the copy kept on this device (core/offline.js): say that, not which read failed
   // Look A: one quiet line, not a red band (the person, 1212194579d3: "when hive disconnected old UI bar comes up"); css/look-a.css "out of reach" keeps the classic bar away
-  if (S.failed && document.documentElement.dataset.look === "a") return banner({ tone: "info", cls: "lost reconn", dismiss: false, text: [h("b", null, "Reconnecting…"), h("span", { class: "reconn-more" }, S.offline ? " Showing the chats this device last read. Trying again every few seconds." : " Trying again every few seconds; your typing is kept.")],
+  if (S.failed && document.documentElement.dataset.look === "a") return banner({ tone: "info", cls: "lost reconn", dismiss: false, text: [h("b", null, "Reconnecting…"), h("span", { class: "reconn-more" }, S.offline ? " Showing the chats this device last read. Trying again every few seconds." : (S.fresh ? ` What you see is from ${clock(S.fresh)}.` : "") + (S.failWhy ? " " + S.failWhy : "") + " Trying again every few seconds; your typing is kept.")],   // the time and which read got no answer stay (R7 step5-brief item 6; thread 112410095982), wide screens only
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
   if (S.failed && S.offline) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Can't reach your Hive."), " Showing the chats this device last read. Trying again every few seconds."],
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });

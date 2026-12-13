@@ -11,6 +11,8 @@
 import { tr } from "../core/dom.js";
 import { ago } from "../core/format.js";
 import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, phoneReady, inCall } from "./phone.js";
+import { mathScan } from "../rich/mathscan.js";
+import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loaded the first time a formula shows)
 
 // Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
 export const T = {
@@ -98,7 +100,20 @@ function build(thread) {
   wake();
   look.disabled = true; go.focus();
 }
-const setText = (t, cls = "") => { if (!V) return; V.text.textContent = t; V.text.className = "st-text" + (cls ? " " + cls : ""); };
+// The tutor writes maths as LaTeX between dollars (modules/phone/study.py; the person, 12-13: "the render of what it says isnt in
+// latex"): each $...$ is drawn with the chat's KaTeX, its source showing until KaTeX loads or if KaTeX refuses it. No click handler
+// on the formula (the chat's copies the LaTeX): a tap on the card opens the history.
+function rich(t) {
+  const out = []; let at = 0;
+  for (const m of mathScan(t)) {
+    if (m.from > at) out.push(document.createTextNode(t.slice(at, m.from)));
+    const lz = document.createElement("rc-lazy"); lz.dataset.kind = "tex"; lz.dataset.mode = "inline"; lz._tex = m.tex; lz.textContent = t.slice(m.from, m.to);
+    out.push(lz); at = m.to;
+  }
+  if (at < t.length || !out.length) out.push(document.createTextNode(t.slice(at)));
+  return out;
+}
+const setText = (t, cls = "") => { if (!V) return; V.text.replaceChildren(...rich(t)); V.text.dataset.src = t; V.text.className = "st-text" + (cls ? " " + cls : ""); };
 function fail(msg) {
   if (!V) return;
   setText(msg, "st-err"); V.root.dataset.phase = "error"; V.advice.textContent = msg; V.go.hidden = true;
@@ -214,7 +229,7 @@ function onEvent(e) {
   else if (k === "show") show(e);
   else if (k === "mode") { if (MODES.includes(e.mode)) { V.mode = e.mode; drawMode(); } }
   else if (k === "error") setText(e.text, "st-err");
-  else if (k === "unreachable") { V.was = [V.text.textContent, V.text.className.replace(/^st-text ?/, "")]; setText(tr("Can't reach the Hive. Trying again…"), "st-err"); }   // phone.js: no answer for 4 s; the call stays up and keeps trying
+  else if (k === "unreachable") { V.was = [V.text.dataset.src ?? V.text.textContent, V.text.className.replace(/^st-text ?/, "")]; setText(tr("Can't reach the Hive. Trying again…"), "st-err"); }   // phone.js: no answer for 4 s; the call stays up and keeps trying
   else if (k === "reachable") { if (V.was) setText(...V.was); V.was = null; }
 }
 function remark(t, quietly) {
@@ -241,7 +256,7 @@ function drawMode() {
 function history(toggle) {
   if (toggle) V.hist.hidden = !V.hist.hidden;
   if (V.hist.hidden) return;
-  V.hist.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" " + l.text)); return p; }) : [el("p", "", tr("Nothing said yet."))]),
+  V.hist.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" "), ...rich(l.text)); return p; }) : [el("p", "", tr("Nothing said yet."))]),
     btn("st-b", tr("Close"), () => { V.hist.hidden = true; V.text.focus(); }));
 }
 
@@ -458,4 +473,4 @@ function teardown() {
 }
 
 /** For test/drive_study.mjs: the screen's state, the tuning, and a hand on the clock. */
-export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.textContent, advice: V.advice.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };
+export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.dataset.src ?? V.text.textContent, advice: V.advice.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };

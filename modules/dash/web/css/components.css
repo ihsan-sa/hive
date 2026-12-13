@@ -4672,7 +4672,8 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-tc[aria-pressed=true]{border-color:var(--pen-green);background:color-mix(in oklab,var(--pen-green) 10%,transparent)}
 .ink-tt{width:100%;box-sizing:border-box;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg);color:var(--ink);font:inherit}
 .ink-tm-f{display:flex;align-items:center;gap:10px}.ink-tm-f span{flex:1;color:var(--ink-3);font-size:var(--fs-micro)}
-@media (max-width:760px){.ink-tq{padding:0 7px}.ink-tq[data-q=show]{display:none}}
+/* on a phone all five helps stay: the row scrolls sideways in the Write page's header (.ink-focus-h .ink-tq-row) */
+@media (max-width:760px){.ink-tq{padding:0 7px}}
 .ink-live-dot{position:absolute;z-index:3;top:62px;right:14px;display:flex;align-items:center;gap:6px;max-width:min(260px,60vw);padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);box-shadow:var(--e1);font-size:var(--fs-meta);color:var(--ink-2);pointer-events:none}
 .ink-live-dot[hidden]{display:none}
 .ink-live-d{--go:light-dark(oklch(62% .17 150),oklch(74% .17 150));position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--go)}

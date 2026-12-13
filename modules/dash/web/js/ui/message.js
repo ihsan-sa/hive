@@ -8,7 +8,7 @@ import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from 
 import { simpleOn, hiveName } from "../core/simple.js";
 import { isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
-import { clock, stamp, now, short, mdPlain, ago, DAY, MIN, fix, int } from "../core/format.js";
+import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
@@ -891,7 +891,8 @@ function toolsMenu(p, ws) {
 function quoteText(p) {
   const sel = getSelection && getSelection(), el = document.querySelector(`.msg[data-key="${CSS.escape(p.id)}"]`);
   if (sel && el && !sel.isCollapsed && el.contains(sel.anchorNode)) return String(sel).trim();
-  return mdPlain(displayText(p)).split("\n").filter(l => l.trim()).slice(0, 4).join("\n");
+  // a fence (the tutor's ```ink marks, a chart) is quoted by name, as the conversation list shows it, not as its raw lines
+  return mdPlain(fenceWords(displayText(p))).split("\n").filter(l => l.trim()).slice(0, 4).join("\n");
 }
 function msgTools(p, ws, opts = {}) {
   const mine = p.from === "person", tos = p.men.filter(m => m !== "new" && m !== p.from), open = menuFor === p.id;

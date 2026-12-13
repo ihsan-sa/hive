@@ -241,6 +241,14 @@ HEADSUP = re.compile(r"\bheads[- ]up\b|\bfyi\b|for your information|just so you 
                      r"needs no reply|nothing to reply|no answer needed|nothing (?:for you )?to do|nothing (?:is )?needed from you|"
                      r"no action (?:is )?needed|needs no action|nothing (?:is )?asked", re.I)
 HEADSUP_MAX = 1500   # chars of spoken text; a long keeper brief that says "nothing to do if ..." still led to work (128 runs, 11-28..12-10)
+# The same kind of post without those words: a file-edit notice ("Adding gaps row 356 ... no existing row touched") or a merge note that
+# says nothing waits ("Nothing of yours is waiting on me", "no sch-rN bump is needed"), ending in a bare name. 11 of the 43 agent-woken
+# runs with nothing asked 12-10T12..12-13T12; on 12-10..12-13 and the two weeks before, it hit no run that delivered or was partial
+# (projects/improve-survey/headsup_replay.py, rung 204). Any ask word or question mark spares the post.
+NOTICE = re.compile(r"\b(?:adding|updating|bumped|bumping|editing|changing)\b[^.\n]{0,120}\b(?:row|line|cell)\b[^\n]{0,200}\b(?:only|no other|nothing else|no existing)\b|"
+                    r"\bnothing (?:of yours )?is waiting on me\b|\bno [\w-]+ bump is needed\b|\bnothing (?:more |else )?is owed\b|^\s*notice:", re.I | re.M)
+NOTICE_ASK = re.compile(r"\?|\b(?:please|can you|could you|would you|will you|name me|let me know|tell me|over to you|for you to|your turn|you(?:'ll| will)? need to|"
+                        r"you should|up to you|next(?: step)? for you|go ahead|go on|ready for|for review|to merge|rebase|re-?run|re-?check|confirm|object)\b", re.I)
 
 def headsup_wake_note(text, to, me, running=None):
     """The refusal for a short agent post that says it asks nothing ("heads-up", "FYI", "no reply needed") yet names sleeping agents
@@ -250,13 +258,13 @@ def headsup_wake_note(text, to, me, running=None):
     try:
         plain = "\n".join(l for l in FENCED.sub("\n", text or "").splitlines() if not l.lstrip().startswith(">"))
         spoken = QUOTE_SPAN.sub(" ", CODE.sub(" ", plain))
-        if len(spoken) > HEADSUP_MAX or not HEADSUP.search(spoken): return None
+        if len(spoken) > HEADSUP_MAX or not (HEADSUP.search(spoken) or (NOTICE.search(spoken) and not NOTICE_ASK.search(spoken))): return None
         live = (lambda n: (RUN / f"{n}.json").exists()) if running is None else (lambda n: n in running)
         idle = sorted({str(n).lower() for n in to if HASH_NAME.fullmatch(str(n).lower()) and str(n).lower() != me and not live(str(n).lower())})
     except Exception: return None
     if not idle: return None
     names_ = ", ".join(idle)
-    return (f"hive post: nothing posted. The post says it asks nothing (heads-up, FYI, no reply needed), yet it names {names_} bare, "
+    return (f"hive post: nothing posted. The post says it asks nothing (heads-up, FYI, no reply needed, an edit notice, a merge note with nothing waiting), yet it names {names_} bare, "
             f"which starts {'a run' if len(idle) == 1 else 'a run each'} only to read it. Write {' '.join('`' + n + '`' for n in idle)} in backticks: "
             "they read the thread when they next wake. If the post does ask them to act, say what and post again with --as-written.")
 

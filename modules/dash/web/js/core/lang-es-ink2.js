@@ -25,7 +25,6 @@ const W = {
   "Hint": "Pista",
   "Move the toolbar": "Mover la barra de herramientas",
   "New ink": "Tinta nueva",
-  "Not sent: try again": "No enviado: inténtalo de nuevo",
   "Paper": "Papel",
   "Pattern": "Patrón",
   "Ruled": "Rayado",

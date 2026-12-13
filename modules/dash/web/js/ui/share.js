@@ -15,7 +15,7 @@ const BASE_OK = /^https:\/\/[a-z0-9.-]+(:\d+)?$/, isHere = () => /^(127\.|localh
 function linkRowOf(l, env) {
   const url = linkUrl(l, env.base());
   const box = h("input", { class: "input sh-url", readonly: "", value: url, "aria-label": "Link" }); box.addEventListener("focus", () => box.select());
-  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "");
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
   const mail = "mailto:" + (l.kind === "people" || l.kind === "chat" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
   const row = h("div", { class: "sh-link", "data-id": l.id },
     h("div", { class: "meta" }, who, l.opened ? ` · ${tr("opened")} ${l.opened}×` : ""), box,
@@ -129,9 +129,14 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
   const peopleRow = h("label", { class: "field sh-people", hidden: "" }, h("span", { class: "field-l" }, "Who may open it (they sign in with this email)"), people);
   const mode = () => how.querySelector("input:checked")?.value || "anyone";
   const onlyHere = h("p", { class: "meta sh-local", hidden: "" }, tr("This app has no public address set up, so a link opens only on this computer. To send the page to someone, choose Save the page and send the file."));
+  // E379: where the app allows it (/api/share-links page_model), a people link's page may ask a small model through askModel(q), up to
+  // this many questions a day; 0 leaves it off. The model has no tools and sees only the question.
+  let asks = false;
+  const cap = h("input", { class: "input sh-cap", type: "number", min: "0", max: "200", step: "1", value: "0", inputmode: "numeric", "aria-label": "Questions a day the page may ask the model" });
+  const capRow = h("label", { class: "field sh-cap-row", hidden: "" }, h("span", { class: "field-l" }, tr("Questions a day the page may ask a small model (0: none). Each is logged with the reader's email.")), cap);
   let touched = false;
   const sync = () => {
-    peopleRow.hidden = mode() !== "people"; onlyHere.hidden = !(localOnly() && mode() !== "file");
+    peopleRow.hidden = mode() !== "people"; capRow.hidden = !(asks && mode() === "people"); onlyHere.hidden = !(localOnly() && mode() !== "file");
     const ok = document.querySelector("dialog.dlg .dlg-a button[type=submit]");
     if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
   };
@@ -140,6 +145,7 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
     pick("file", "Save the page", "one file to send, that runs in any browser"));
   const got = jget("/api/share-links?thread=" + encodeURIComponent(thread)).then(r => {
     base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
+    asks = r?.page_model === true;
     if (localOnly()) {
       for (const v of ["anyone", "people"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
       if (!touched) how.querySelector("input[value=file]").checked = true;
@@ -149,13 +155,15 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
   return confirm({
     title: "Share this page", ok: "Make the link", failText: "Not done",
     body: [h("p", { class: "sh-notice" }, tr("The link opens just this page, running as it does here, with nothing of the chat around it. Whoever opens it can see everything on the page and read its code.")),
-      how, onlyHere, peopleRow, list],
+      how, onlyHere, peopleRow, capRow, list],
     onOk: async () => {
       await got;
       if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title }));
       const emails = mode() === "people" ? people.value : "";
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
-      const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails });
+      const n = asks && mode() === "people" ? Math.trunc(Number(cap.value) || 0) : 0;
+      if (n < 0 || n > 200) { cap.focus(); throw new Error("Questions a day: 0 to 200"); }
+      const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}) });
       const row = linkRowOf(l, env); list.prepend(row); list.hidden = false;
       let copied = false; try { await navigator.clipboard.writeText(linkUrl(l, base)); copied = true; } catch {}
       row.querySelector(".sh-url").focus();
