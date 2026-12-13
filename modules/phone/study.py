@@ -70,7 +70,8 @@ def parse_mark(js, frame):
     try: m = json.loads(js)
     except ValueError: return None
     if not isinstance(m, dict) or m.get("k") not in KINDS: return None
-    out = {"f": int(m["f"]) if str(m.get("f", "")).isdigit() else frame, "k": m["k"],
+    f = frame_of(m.get("f"), frame)
+    out = {"f": frame if f is None else f, "k": m["k"],
            "c": m.get("c") if m.get("c") in COLOURS else "orange"}
     for k in ("x", "y", "w", "h", "x2", "y2"):
         if k in m and (v := clamp(m[k])) is not None: out[k] = round(v, 4)
@@ -85,11 +86,18 @@ def parse_mark(js, frame):
     return out
 
 
+def frame_of(v, frame):
+    """A frame number the model wrote -> an int between 0 and the frame it is looking at, or None (bad JSON values never raise)."""
+    try: f = int(v)
+    except (TypeError, ValueError, OverflowError): return None
+    return f if 0 <= f <= max(frame or 0, 0) else None
+
+
 def parse_show(js, frame):
     try: m = json.loads(js)
     except ValueError: return None
-    if not isinstance(m, dict) or not str(m.get("f", "")).isdigit(): return None
-    out = {"f": int(m["f"])}
+    if not isinstance(m, dict) or (f := frame_of(m.get("f"), frame)) is None: return None
+    out = {"f": f}
     if all(k in m for k in ("x", "y", "w", "h")):
         for k in ("x", "y", "w", "h"): out[k] = round(clamp(m[k]) or 0.0, 4)
     return out
@@ -126,6 +134,20 @@ def speaks(kind, mode, why, said_at, now=None):
     if kind != "SAY": return False
     if mode == "voice": return why in ("spoke", "look") or (now or time.time()) - (said_at or 0) >= QUIET_SAY_S
     return mode == "quiet" and why == "spoke"
+
+
+LEAK = re.compile(r"\b(warrant(ed|s)?|(these|my) rules|this looks graded|graded work|i'?ll (point|only|stay quiet)|"
+                  r"i will (point|only|stay quiet)|as instructed)\b", re.I)   # narrow on purpose: "the rules of logs" or "keep going" are tutoring
+WORKING = re.compile(r"[=×÷^*/√∑Σ]|10\^|\d\s*[x·]\s*\d")
+
+
+def sayable(text):
+    """A SAY or CARD line -> "say", "card" (shown, never spoken) or "drop". The prompt keeps reasoning in NOTE, but the model
+    sometimes puts it in SAY ("... Part is finished, so a tick is warranted."): a line that talks about the student or the rules
+    is dropped; a SAY with working in it (symbols, more than two sentences) is shown in the card, not read aloud (eval.md)."""
+    if LEAK.search(text): return "drop"
+    if WORKING.search(text) or len(re.findall(r"[.!?](\s|$)", text)) > 2: return "card"
+    return "say"
 
 
 class StudyBrain:
@@ -244,9 +266,9 @@ class StudyBrain:
                 if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
                     buf += ev["delta"].get("text", "")
                     *lines, buf = buf.split("\n")
-                    for ln in lines: self.line(ln)
+                    for ln in lines: self._line(ln)
             elif t == "result":
-                if buf.strip(): self.line(buf)
+                if buf.strip(): self._line(buf)
                 buf = ""
                 u = m.get("usage") or {}
                 ctx = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
@@ -254,6 +276,10 @@ class StudyBrain:
                 self._done(m)
         self.dead = True
         self.call.brain_exit(self)
+
+    def _line(self, ln):
+        try: self.line(ln)
+        except Exception as e: self.call.note(f"study line: {type(e).__name__}: {e}")   # one bad line never stops the reader
 
     def line(self, ln):
         """One protocol line -> a call event. Anything that isn't the protocol is shown in the card, never spoken."""
@@ -268,7 +294,8 @@ class StudyBrain:
             if not text: return
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
             if b.get("cancelled"): return
-            c.study_line(text, self, speaks(kind, c.mode, b["why"], c.said_at))
+            if (fit := sayable(text)) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
+            c.study_line(text, self, fit == "say" and speaks(kind, c.mode, b["why"], c.said_at))
             return
         if b.get("cancelled"): return
         if ln.upper().startswith("QUIET"): c.emit("quiet", n=frame); return
@@ -308,11 +335,14 @@ class StudyBrain:
             if self.dead: return
             q, self.queued, self.dead = self.queued, None, True
         try: new = StudyBrain(self.call, login=None, primer=self.primer_text(), newest=self.newest, notes=self.notes)
-        except Exception as e:
-            self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room."); return
+        except Exception as e:   # no fresh tutor: end the call (it stops this process) rather than leave a call nobody watches
+            self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
+            self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()
+        if self.call.ended:   # hung up while the new process started: Call.end stopped the brain it saw, which may have been this one
+            new.stop(); return
         if q:
             with new.lock: new.queued = q; new._next()
 

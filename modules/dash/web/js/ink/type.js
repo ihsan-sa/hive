@@ -11,7 +11,7 @@ import * as K from "./store.js";
 const box = () => document.querySelector("#main .cm-msgs");
 const field = () => document.querySelector("#main .cp .cp-t");
 const thNow = () => { const b = box(), k = b && b.dataset.key || ""; return k.startsWith("m:") && k.length > 2 && can("post") ? k.slice(2) : null; };
-let PAD = null, base = null, tick = 0;
+let PAD = null, base = null, tick = 0, penAt = 0;
 
 /** Copy the pad into the Reply box, after what the box held when the pad took focus. */
 function mirror() {
@@ -34,7 +34,8 @@ function make() {
   // a finger: scroll the chat and tap through; the Pencil is left to Scribble (iOS tells them apart by touchType)
   let y0 = 0, x0 = 0, ly = 0, lt = 0, v = 0, moved = false, raf = 0;
   p.addEventListener("touchstart", e => {
-    const t = e.changedTouches[0]; if (!t || t.touchType === "stylus") return;
+    const t = e.changedTouches[0]; if (!t) return;
+    if (t.touchType === "stylus") { penAt = performance.now(); return; }
     e.preventDefault(); cancelAnimationFrame(raf);
     x0 = t.clientX; y0 = ly = t.clientY; lt = performance.now(); v = 0; moved = false;
   }, { passive: false });
@@ -48,7 +49,10 @@ function make() {
   p.addEventListener("touchend", e => {
     const t = e.changedTouches[0]; if (!t || t.touchType === "stylus") return;
     e.preventDefault();
-    if (!moved) { tapThrough(t.clientX, t.clientY); return; }
+    // A finger tap lets go of the pad. Left focused after the Pencil wrote, the pad is an empty text field under the finger, and iOS
+    // put its Paste bubble on the next tap whenever something had been copied (the person, 121221141593). A palm that lands while
+    // the Pencil writes keeps it: Scribble is still in the word. Scribble focuses the pad again by itself on the next word.
+    if (!moved) { if (document.activeElement === p && performance.now() - penAt > 600) p.blur(); tapThrough(t.clientX, t.clientY); return; }
     const b = box(); if (!b || Math.abs(v) < .05) return;
     let last = performance.now();
     const glide = now => { const dt = now - last; last = now; b.scrollTop += v * dt; v *= Math.pow(.95, dt / 16); if (Math.abs(v) > .02) raf = requestAnimationFrame(glide); };
@@ -65,8 +69,8 @@ function tapThrough(x, y) {
   PAD.style.pointerEvents = "";
   if (el && el !== PAD) { const c = el.closest("a,button,summary,label,[tabindex]") || el; c.click(); if (c.matches("input,textarea,[contenteditable]")) c.focus(); }
 }
-addEventListener("pointermove", e => { if (PAD && e.pointerType === "pen") PAD.removeAttribute("data-pass"); }, true);
-addEventListener("pointerdown", e => { if (PAD && e.pointerType === "pen") PAD.removeAttribute("data-pass"); }, true);
+addEventListener("pointermove", e => { if (PAD && e.pointerType === "pen") { penAt = performance.now(); PAD.removeAttribute("data-pass"); } }, true);
+addEventListener("pointerdown", e => { if (PAD && e.pointerType === "pen") { penAt = performance.now(); PAD.removeAttribute("data-pass"); } }, true);
 
 /** Put the pad over the messages, or take it away, as the tool and the page say. */
 export function sync() {

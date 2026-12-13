@@ -35,5 +35,6 @@ const W = {
   "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "再開するまで、エージェントからClaudeへの呼び出しは\"paused by the owner\"で拒否されます。Hive、ファイル、ゲストはそのままです。",
   "% of this account's week (100 = no cap)": "このアカウントの1週間のうちの%（100 = 上限なし）",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "デモHive全体でこのアカウントの1週間のこの割合を使うと、このアカウントの利用を止め、呼び出しはほかのアカウントに回ります。",
+  "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "このボックスは、カーソルが中にあるときだけ貼り付けた画像を受け取ります。いまカーソルは中にあります。もう一度 Ctrl+V を押してください。",
 };
 export default W;

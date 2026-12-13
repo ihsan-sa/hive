@@ -56,10 +56,42 @@ export function liveBoard(sheet, page, th, sid) {
   // ---- the tab that brings the card back (the person, 12122049516d: "should have a way of bringing back the little mini chat
   // window in the corner after ie dismissed it"): it sits where the card was while the card is closed and there is an answer to show ----
   const tab = h("button", { type: "button", class: "ink-reply-tab", hidden: "", title: tr("Show the answer"), "aria-label": tr("Show the answer"),
-    onclick: () => { if (!last) return; cardShut = null; showCard(last.who, last.text, last.live); const x = card.querySelector(".ink-reply-x"); if (x && !card.hidden) x.focus({ preventScroll: true }); } },
+    onclick: () => { if (!last) return; cardShut = null; asked = true; showCard(last.who, last.text, last.live); const x = card.querySelector(".ink-reply-x"); if (x && !card.hidden) x.focus({ preventScroll: true }); } },
   h("span", { class: "ink-reply-tab-i" }, icon("chat")), h("b", {}));
   page.append(dot, card, tab);
   let cardFor = null, cardShut = null, last = null;   // last: the answer the card shows, or would show if it were open
+  // ---- where the card sits: never on the printed problem. On a new sheet it covered the problem's first words, and the person
+  // had to close it to read what to do (the study bench's SB-2). Over the problem it goes to the foot of the paper, above the pen's
+  // tools; where that is not clear either it folds into its tab, and the tab opens it where it is. Checked again as the paper
+  // scrolls and the window turns, so it comes back up once the problem is out of the way.
+  let asked = false, placeF = 0, tbSeen = null;
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => placeSoon()) : null;
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const printedBox = () => {   // the printed words and figure, in the window, or null
+    const rs = [sheet.p, sheet.gPrint].filter(e => e && e.isConnected && (e !== sheet.p || e.childNodes.length)).map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1);
+    return rs.length ? { left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) } : null;
+  };
+  const place = () => {
+    placeF = 0;
+    if (gone || !last || (card.hidden && card.dataset.at !== "fold")) return;   // shut by the person: the tab stays
+    card.hidden = false; card.style.top = card.style.bottom = ""; delete card.dataset.at;
+    const pr = printedBox();
+    if (!pr || !overlap(card.getBoundingClientRect(), pr)) { syncTab(); return; }
+    // the pen's tools float at the foot of the page (.ink-focus-tb): the card sits above them
+    const tb = page.querySelector(".ink-focus-tb"), pg = page.getBoundingClientRect(), tr0 = tb && !tb.hidden ? tb.getBoundingClientRect() : null;
+    if (tb && tb !== tbSeen && ro) { ro.observe(tb); tbSeen = tb; }   // the tools grow (colours open, a second row): place again
+    const foot = tr0 && tr0.height && tr0.top < pg.bottom ? pg.bottom - tr0.top + 10 : 14;
+    card.style.top = "auto"; card.style.bottom = Math.round(foot) + "px"; card.dataset.at = "foot";
+    const cr = card.getBoundingClientRect(), paper = sheet.sc ? sheet.sc.getBoundingClientRect() : pg;
+    if ((overlap(cr, pr) || cr.top < paper.top) && !asked) { card.style.top = card.style.bottom = ""; card.dataset.at = "fold"; card.hidden = true; }
+    syncTab();
+  };
+  const placeSoon = () => { if (!placeF) placeF = requestAnimationFrame(place); };
+  if (sheet.sc) sheet.sc.addEventListener("scroll", placeSoon, { passive: true, signal: sig });
+  addEventListener("resize", placeSoon, { signal: sig });
+  // the iPad's keyboard and pinch zoom change the visual viewport, not the window: the card is placed again then too
+  if (window.visualViewport) visualViewport.addEventListener("resize", placeSoon, { signal: sig });
+  if (ro) { ro.observe(card); if (sheet.p) ro.observe(sheet.p); sig.addEventListener("abort", () => ro.disconnect()); }
   const syncTab = () => {
     const can = !!last && card.hidden;
     tab.hidden = !can;
@@ -75,7 +107,7 @@ export function liveBoard(sheet, page, th, sid) {
     const key = (live ? "d:" : "p:") + who;
     last = { who, text, live };
     if (cardShut === key) { syncTab(); return; }   // the person closed it; the next reply opens it again, and the tab does now
-    cardFor = key; card.hidden = false;
+    cardFor = key; card.hidden = false; if (card.dataset.at === "fold") delete card.dataset.at;
     card.style.setProperty("--ag", K.agentPen(th, who));
     const body = h("div", { class: "ink-reply-b" });
     if (live) body.textContent = words.length > 600 ? "…" + words.slice(-600) : words;
@@ -83,10 +115,10 @@ export function liveBoard(sheet, page, th, sid) {
     else import("../ui/markdown.js").then(m => { try { body.replaceChildren(m.markdown(words, m.filesNamed(postsIn(th)), (shown && shown.t) || true)); } catch (e) { body.textContent = words; } }).catch(() => { body.textContent = words; });
     card.replaceChildren(
       h("div", { class: "ink-reply-h" }, h("b", {}, capFirst(agentLabel(who) || who)), h("span", {}, live ? "writing…" : "answered"),
-        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { cardShut = cardFor; card.hidden = true; syncTab(); tab.focus({ preventScroll: true }); } }, "×")),
+        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { cardShut = cardFor; card.hidden = true; delete card.dataset.at; syncTab(); tab.focus({ preventScroll: true }); } }, "×")),
       body);
     card.toggleAttribute("data-live", !!live);
-    syncTab();
+    place();
   };
 
   const setDot = () => {
@@ -112,7 +144,7 @@ export function liveBoard(sheet, page, th, sid) {
       sheet.paint();
       const mine = fresh.filter(p => p.from !== "person" && !/^(hive|system|starter)$/.test(p.from)).at(-1);
       for (const p of fresh) posted.set(p.from, String(p.text || ""));
-      if (mine) { shown = mine; cardShut = null; showCard(mine.from, mine.text, false); for (const d of sheet.drafts ? [...sheet.drafts.keys()] : []) if (d === mine.from) sheet.setDraft(d, null); }
+      if (mine) { shown = mine; cardShut = null; asked = false; showCard(mine.from, mine.text, false); for (const d of sheet.drafts ? [...sheet.drafts.keys()] : []) if (d === mine.from) sheet.setDraft(d, null); }
       sheet.reveal();
     }
     for (const d of drafts) if (d.draft && !isPosted(d)) { sheet.setDraft(d.name, draftMarks(d.draft.text, sid)); showCard(d.name, d.draft.text, true); }

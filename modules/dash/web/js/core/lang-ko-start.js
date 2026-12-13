@@ -1,0 +1,16 @@
+// ko: the + menu's Start words (ui/composer.js: a new Whiteboard or Document) and a document that goes back to the chat it was started in
+// (ui/writer.js), thread 12121943ae1e, 2026-12-13. Exact English keys. Generated together for all 9 languages.
+export default {
+  "A page to write in, kept in Documents": "글을 쓰는 페이지, 문서에 보관됩니다",
+  "A page to write in; the Hive answers here": "글을 쓰는 페이지, Hive가 여기서 답합니다",
+  "Opens this chat's whiteboard; Send puts your work here": "이 대화의 화이트보드를 엽니다. 보내기를 누르면 여기에 들어갑니다",
+  "Draw and write; Send starts a conversation with it": "그리고 쓰세요. 보내기를 누르면 이것으로 대화가 시작됩니다",
+  "Add a note, or just send it": "메모를 덧붙이거나 그냥 보내세요",
+  "Send to the chat": "채팅으로 보내기",
+  "Sends this document to the chat you started it in. If an agent changes it, every version is kept here.": "이 문서를 시작한 채팅으로 보냅니다. 에이전트가 바꿔도 모든 버전이 여기에 남습니다.",
+  "The document couldn't be made": "문서를 만들 수 없습니다",
+  "‹ Back to the chat": "‹ 채팅으로 돌아가기",
+  "Open the whiteboard": "화이트보드 열기",
+  "Not sent: the document isn't saved yet": "보내지 않았습니다. 문서가 아직 저장되지 않았습니다",
+  "Ask in its own conversation instead": "대신 이 문서의 대화에서 묻기",
+};

@@ -637,6 +637,9 @@ class AgentLine:
         with self.call.cv: self.call.cv.notify_all()
 
 
+KEEP_AUDIO = 30   # events that still carry their TTS audio; older ones keep only the text (the page has long played them)
+
+
 class Call:
     def __init__(self, who="person", ring=None):
         self.id = uuid.uuid4().hex[:10]
@@ -665,12 +668,15 @@ class Call:
         self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
         self.key = None          # study call: the per-call key every route of it needs (?k=)
         self.said_at = 0.0       # the last line spoken aloud
+        self.polled_at = time.time()   # study call: the page's last events poll; a closed tab stops polling (reaper)
+        self.look_at = 0.0       # study call: the last asked look (a Look now tap), for the throttle on POST /frame
         self.limited = False     # a limited sign-in's call (the dash's X-Hive-Via header): its posts go out via limited and its brains go without the person's facts (G1d)
 
     # events --------------------------------------------------------------
     def emit(self, kind, **kw):
         with self.cv:
             self.events.append({"n": len(self.events), "kind": kind, "at": time.time(), **kw})
+            if len(self.events) > KEEP_AUDIO: self.events[-KEEP_AUDIO - 1].pop("audio", None)   # an hour-long call's old TTS would pile up in memory
             self.cv.notify_all()
 
     def note(self, s):
@@ -681,7 +687,7 @@ class Call:
         with self.cv:
             while len(self.events) <= after and not self.ended and time.time() < end:
                 self.cv.wait(max(0.1, end - time.time()))
-            return self.events[after:]
+            return [dict(e) for e in self.events[after:]]   # copies: emit() strips old audio while a reply may be encoding
 
     # speech --------------------------------------------------------------
     def study_line(self, text, brain, spoken):
@@ -857,8 +863,9 @@ class Call:
         threading.Thread(target=self.post_transcript, daemon=True).start()
 
     def log_history(self):
-        """One line per finished call in ~/.hive/phone-calls.jsonl, for the call page's recent list. Not for test calls."""
-        if self.quiet: return
+        """One line per finished call in ~/.hive/phone-calls.jsonl, for the call page's recent list. Not for test calls, and not for
+        study calls: what a student says to the tutor goes to its thread only, never a list any sign-in can open (DESIGN 6)."""
+        if self.quiet or self.study: return
         ls = [[s, t] for s, t in self.lines if s != "system"][-200:]
         rec = {"id": self.id, "agent": self.agent, "thread": self.thread, "started": self.started, "ended": time.time(), "lines": ls}
         try:
@@ -923,20 +930,31 @@ def start_study(quiet=False, thread=None):
     c = Call(); c.quiet = bool(quiet); c.study = True; c.agent = "Tutor"; c.thread = thread
     c.key = secrets.token_urlsafe(18)
     c.brain = study.StudyBrain(c)
-    with _glock: CALLS[c.id] = c
+    with _glock:
+        older = [o for o in CALLS.values() if o.study and not o.ended]
+        CALLS[c.id] = c
+    for o in older: o.end("a new study call started")   # one live tutor at a time: a second tab or a lost page doesn't keep one running
     c.state = "talking"
     c.emit("connected", agent=c.agent, study=True)
     print(f"phone: study call {c.id} on {Path(c.brain.login).name}", flush=True)
     return c
 
 
+LOOK_GAP_S = 4   # study call: the shortest gap between two Look now looks (each costs a model turn)
+STUDY_UNPOLLED_S = 90   # a study page polls events every 25 s at most; past this the tab is gone and the camera with it
+
+
 def reaper():
     while True:
         time.sleep(15)
-        now = time.time()
+        reap(time.time())
+
+
+def reap(now):
         for c in list(CALLS.values()):
             if not c.ended and not c.study and now - c.last > 900: c.end("quiet for 15 minutes")
             if not c.ended and c.study and now - c.last > 3600: c.end("no board or words for an hour")
+            if not c.ended and c.study and now - c.polled_at > STUDY_UNPOLLED_S: c.end("the page stopped listening")   # tab closed or lost
             if c.ended and now - c.last > 3600: CALLS.pop(c.id, None)
         for k, r in list(RINGS.items()):
             if now - r["at"] > RING_TTL: RINGS.pop(k, None)
@@ -983,6 +1001,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/settings": return self.out({"speed": get_speed(), "min": SPEED_MIN, "max": SPEED_MAX, "default": SPEED_DEFAULT})
         if p == "/rings": return self.out({"rings": sorted(RINGS.values(), key=lambda r: r["at"])})
         if p == "/history":
+            if self.headers.get("X-Hive-Via") == "limited": return self.out({"calls": []})   # G1d: the person's call transcripts aren't a limited sign-in's to read
             try: rows = [json.loads(l) for l in (Path.home() / ".hive" / "phone-calls.jsonl").read_text().splitlines()[-40:]]
             except (OSError, ValueError): rows = []
             return self.out({"calls": [{**r, "lines": r["lines"][-60:]} for r in reversed(rows)][:20]})
@@ -995,6 +1014,7 @@ class H(BaseHTTPRequestHandler):
             return self.out({"heard": heard, "ended": c.ended, "gone": line.dead or c.brain is not line, "agent": c.agent, "muted": c.muted})
         m = re.fullmatch(r"/call/(\w+)/events", p)
         if m and (c := self.call(m[1])):
+            c.polled_at = time.time()
             return self.out({"events": c.wait(int(q.get("after", ["0"])[0] or 0)), "state": c.state, "agent": c.agent})
         m = re.fullmatch(r"/call/(\w+)", p)
         if m and (c := self.call(m[1])): return self.out({**c.view(), "notes": c.notes[-10:]})
@@ -1089,6 +1109,9 @@ class H(BaseHTTPRequestHandler):
             except ValueError: n = 0
             why = (q.get("why") or ["settled"])[0]
             c.last = time.time()
+            if why == "look":   # Look now: at most one asked look per LOOK_GAP_S; a quicker tap still updates the board the tutor holds
+                if c.last - c.look_at < LOOK_GAP_S: why = "keep"
+                else: c.look_at = c.last
             if c.brain and not c.brain.dead: c.brain.look(n, jpeg, why)
             return self.out({"ok": True, "n": n})
         if m[2] == "mode":

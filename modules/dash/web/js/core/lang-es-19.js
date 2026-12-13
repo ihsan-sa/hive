@@ -25,7 +25,6 @@ const SELF = {
   "Redo": "Rehacer",
   "Reload page": "Recargar la página",
   "Remove the loop": "Quitar el círculo",
-  "Select: circle something to ask about it": "Seleccionar: rodea algo para preguntar por ello",
   "Send work": "Enviar el trabajo",
   "Show it where it was drawn": "Mostrarlo donde se dibujó",
   "Show where": "Mostrar dónde",

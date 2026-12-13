@@ -211,6 +211,25 @@ def selftest(rules):
     return bad
 
 
+NIGHTLY_THREAD = "person-fact-recall"
+
+
+def nightly(rules, errs, dry=False, post=None):
+    """Run `test`; on a problem (exit 1 with --dry-run), post the FAIL lines to the thread so a broken rule (dropped silently at post time) is seen.
+    Clean runs post nothing. `post(body)` is for tests; else `hive post --thread person-fact-recall` with the body on stdin."""
+    bad = errs + selftest(rules)
+    if not bad: print(f"ok: {len(rules)} rules"); return 0
+    body = (f"Nightly `hive gotchas test` on {RULES}: {len(bad)} problem(s). A rule with a problem is left out of the "
+            "post-time check until fixed:\n" + "\n".join("- " + b for b in bad)
+            + f"\nFix the rule in the file, then `hive gotchas test` should print 0 problems.\n")
+    print(body)
+    if dry: return 1
+    if post: post(body); return 0
+    import subprocess   # 0 once posted: the unit's OnFailure alert is for a failure to post, not a second copy of this one
+    hive = os.environ.get("HIVE_BIN") or str(HOME / ".local" / "bin" / "hive")
+    return subprocess.run([hive, "post", "--thread", NIGHTLY_THREAD], input=body, text=True, timeout=120).returncode
+
+
 def main(argv):
     cmd = argv[0] if argv else "list"
     rules, errs = load()
@@ -223,11 +242,13 @@ def main(argv):
         for b in bad: print("FAIL " + b)
         print(f"{len(rules)} rules, {sum(len(r['hit']) + len(r['pass']) for r in rules)} examples, {len(bad)} problems")
         return 1 if bad else 0
+    if cmd == "nightly":   # the hive-gotchas-test timer: test, and post any failure to the thread (silent when clean)
+        return nightly(rules, errs, dry="--dry-run" in argv)
     if cmd == "check":   # hive gotchas check < post.txt: which rules a text would trip
         hits = matches(sys.stdin.read(), rules)
         for r in hits: print(f"{r['id']}: {r['fact']}\n  Write instead: {r['fix']}")
         return 1 if hits else 0
-    print("hive gotchas list | test | check < text", file=sys.stderr); return 2
+    print("hive gotchas list | test | nightly [--dry-run] | check < text", file=sys.stderr); return 2
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 // A page change under an open menu closes it too: a menu or pane from the page you left is never left over the next one.
 // Checked by test/drive_app_back.mjs (part=3).
 import { S } from "../core/store.js";
-const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus";   // .ink-focus: the Write page, shut by its Escape
+const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus, .st-view";   // .ink-focus: the Write page, shut by its Escape; .st-view: the study call (study.js), shut by its h2back event
 const isOpen = () => [...document.querySelectorAll(OPEN)].some(e => e.getClientRects().length);
 const MARK = "h2back";
 let pushed = false, queued = false, closing = false;
@@ -15,26 +15,41 @@ let taking = null;
 // Called on each popstate and hashchange while the Back is on its way. Another address is the page moving on (it comes as a popstate or a
 // hashchange, in either order); the address the Back left from is the Back landing, which then goes on to where the page moved, if it did.
 function landed() {
-  if (Date.now() - taking.t > 10e3) { taking = null; return false; }   // a Back the browser dropped must not catch a later one of the person's
+  if (Date.now() - taking.t > 10e3) { taking = null; runAfter(); return false; }   // a Back the browser dropped must not catch a later one of the person's
   if (location.href !== taking.from) { taking.over = location.href; return false; }
   const over = taking.over; taking = null;
-  if (over) { location.replace(over); return true; }
+  // what afterClose held for this Back runs once the page is where it goes: after the address put back below has routed, or now
+  if (over) { const t = setTimeout(go, 400); function go() { clearTimeout(t); removeEventListener("hashchange", go); runAfter(); } addEventListener("hashchange", go); location.replace(over); return true; }
+  runAfter();
   return false;
 }
 
 // The way a person closes it, in order: a window's own close, Escape, a press outside, the menu's button again. Views redraw on a later
 // frame, so each way gets a moment to work before the next is tried (clicking the button of a menu already closing would open it again).
+// A screen that takes Back as its own (the study call: one layer per Back, then End) gets an h2back event first, and the other ways are not
+// tried: Escape would close a second layer in the same Back. Its default prevented says it took it.
 const STEPS = [
+  () => { const v = [...document.querySelectorAll(".st-view")].filter(e => e.getClientRects().length).pop(); return !!v && !v.dispatchEvent(new Event("h2back", { cancelable: true })); },
   () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); },
   () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })),
   () => [...document.querySelectorAll(".scrim")].filter(e => e.getClientRects().length).pop()?.click(),
   () => [...document.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true]")].filter(e => e.getClientRects().length).pop()?.click(),
 ];
+let after = [];
+const runAfter = () => { const fs = after; after = []; for (const f of fs) f(); };
 function shut(i = 0) {
   closing = i < STEPS.length && isOpen();   // no new entry for a menu that is on its way out
-  if (!closing) return;
-  STEPS[i]();
+  if (!closing) { if (isOpen() && !queued) { queued = true; requestAnimationFrame(check); } if (!taking) runAfter(); return; }   // still open (a layer of the study call closed): its entry again, so the next Back reaches it
+  if (STEPS[i]() === true) i = STEPS.length - 1;
   setTimeout(() => shut(i + 1), 60);
+}
+/** Runs f once what a page change closes is closed and the Back that takes a menu's entry off (taking) has landed: a thing f opens for
+ * the new page then stays open (composer.js newBoard opens a Write page on the chat it has just gone to; opened sooner, the next step's
+ * Escape, or the landing's address put back, shut it). Call it from a hashchange listener. A Back the browser dropped holds it 1.5 s at most. */
+export function afterClose(f) {
+  if (!closing && !taking) return f();
+  after.push(f);
+  setTimeout(() => { if (after.includes(f) && !closing) runAfter(); }, 1500);
 }
 
 function check() {
@@ -120,7 +135,7 @@ export function backCloses() {
   // (measured under a big whiteboard).
   const relevant = m => m.type === "childList"
     ? [...m.addedNodes, ...m.removedNodes].some(n => n.nodeType === 1 && (n.matches?.(OPEN) || n.querySelector?.(OPEN)))
-    : m.attributeName !== "class" || !!m.target.matches?.("[aria-haspopup],dialog,.scrim,aside.qa,aside.panel,.ink-focus");
+    : m.attributeName !== "class" || !!m.target.matches?.("[aria-haspopup],dialog,.scrim,aside.qa,aside.panel,.ink-focus,.st-view");
   new MutationObserver(ms => { if (!queued && ms.some(relevant)) { queued = true; requestAnimationFrame(check); } })
     .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "open", "class"] });
   addEventListener("popstate", e => {

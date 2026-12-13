@@ -54,7 +54,7 @@ export function inkOnFile(it, th, { body, key }) {
   function liveDraw() {
     if (!LIVE || !LIVE.isConnected) {
       const H = Math.round(cur.r.height * W / cur.r.width);
-      LIVE = s("svg", { class: "ink-svg ink-pg-live", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[cur.c] || K.PENS.ink}` }));
+      LIVE = s("svg", { class: "ink-svg ink-pg-live", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : K.inkStyle(cur) }));
       cur.sh.append(LIVE);
     }
     LIVE.firstChild.setAttribute("d", outline(cur));
@@ -68,7 +68,7 @@ export function inkOnFile(it, th, { body, key }) {
     e.preventDefault(); e.stopPropagation(); K.handMoved();
     const t = K.TOOL.t;
     cur = { sh, sid: base + pageOf(sh), pid: e.pointerId, stylus: e.pointerType === "pen", t0: performance.now(), r: sh.getBoundingClientRect(), x0: e.clientX, y0: e.clientY, moved: false,
-      id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: t === "hl" ? 16 : 2.8, p: [], erase: t === "eraser", lasso: t === "lasso" };
+      id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.toolColour(t), w: K.toolWidth(t), p: [], erase: t === "eraser", lasso: t === "lasso" };
     if (cur.erase) erase(unit(sh, e)); else cur.p.push(unit(sh, e));
     try { sh.setPointerCapture(e.pointerId); } catch (er) {}
     addEventListener("pointermove", move, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", cancel, true);

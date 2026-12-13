@@ -11,7 +11,7 @@ import { button, icon, copyPress, scrim } from "./kit.js";
 import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
-import { S } from "../core/store.js";
+import { S, can } from "../core/store.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
 const GUESTPV = () => !!(S.app && S.app.guest);
 
@@ -344,6 +344,7 @@ function header(it, r) {
         URL.revokeObjectURL(P.blob); P.blob = a.href = URL.createObjectURL(new Blob([ed._ed.text()], { type: "text/plain" }));
       } }, "Download") : null,
       dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
+      kindOf(it.name) === "html" && can("post") && !GUESTPV() ? button("Share", () => sharePageFile(it), { size: "s", kind: "quiet", cls: "pv-share", title: "Share this page: a link that opens just this page, running" }) : null,
       kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches && !(GUESTPV() && it.kb) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open") : null));   // a phone: a page opens full screen inside the app, with a way back (views/page.js)
   if (was && document.activeElement !== was) {   // moved or drawn anew: the kept button, or the new head's control of the same kind
     const cls = [...was.classList].filter(c => c.startsWith("pv-")), sel = cls.length ? "." + cls.join(".") + (was.dataset.v ? `[data-v="${was.dataset.v}"]` : "")
@@ -351,6 +352,14 @@ function header(it, r) {
     const to = was.isConnected && P.head.contains(was) ? was : sel && P.head.querySelector(sel);
     if (to) to.focus({ preventScroll: true });
   }
+}
+
+// E376: Share this page for an html file: the page as the preview runs it (a Knowledge file comes redacted, R111) behind a link of its own.
+async function sharePageFile(it) {
+  const m = await import("./share.js"), th = decodeURIComponent((/^#comms\/([^/?#]+)/.exec(location.hash) || [])[1] || "");
+  let html = "";
+  try { const r = await fetch(viewHref(it), { credentials: "same-origin" }); if (r.ok) html = await r.text(); } catch (e) {}
+  return m.sharePageDialog({ html, title: it.label || it.name.replace(/\.html?$/i, ""), thread: th });
 }
 
 // The file's text as it stands: the editor's when the Edit tab shows, so Copy, Download and Save as take your edits.

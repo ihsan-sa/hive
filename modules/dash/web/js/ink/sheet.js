@@ -9,15 +9,22 @@ import { agentLabel, capFirst } from "../core/model.js";
 import { chatCtx, chatView, inChat } from "../rich/artifact.js";
 import { printedNodes, picSrc } from "./printed.js";
 import { button } from "../ui/kit.js";
+import { studyButton } from "../ui/study.js";   // the camera on a real board, the Hive watching with you
 import { icon } from "../ui/icons.js";
 import { parseInk, W, LINE } from "./grammar.js";
 import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
+import { putPic, picItem, picUrl } from "./pics.js";
 import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure } from "./draw.js";
 
 // Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
 // 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
 let MCTX = null, MFONT = null, HANDOK = 0; const MW = new Map();
+// What the lasso's Copy or Cut took (Paste brings it back, in any sheet of this page), and what the clipboard says meanwhile, so
+// a paste can tell this ink from a picture copied elsewhere afterwards.
+let CLIP = null;
+const CLIP_SAY = "Ink from the whiteboard";
+const PEN_NAMES = { ink: "Black", blue: "Blue", red: "Red", green: "Green", orange: "Orange", purple: "Purple", pink: "Pink", teal: "Teal" };
 if (typeof document !== "undefined") setMeasure((str, n) => {
   if (!MFONT) { try { MFONT = getComputedStyle(document.documentElement).getPropertyValue("--hand").trim() || "cursive"; MCTX = document.createElement("canvas").getContext("2d"); } catch (e) { return 0; } }
   if (!MCTX) return 0;
@@ -29,7 +36,7 @@ if (typeof document !== "undefined") setMeasure((str, n) => {
 });
 
 const LIVE = new Map();   // th \0 sid -> {el, ghost, sheet}
-const COLORS = { red: "var(--ag-1)", violet: "var(--ag-2)", purple: "var(--ag-2)", teal: "var(--ag-3)", orange: "var(--ag-4)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
+const COLORS = { red: "var(--mk-red)", violet: "var(--mk-violet)", purple: "var(--mk-violet)", teal: "var(--mk-teal)", orange: "var(--mk-orange)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
 export const sheetTitle = (sh, sid) => sid === "board" ? "Whiteboard" : /^m-/.test(sid) ? msgName(S.byId[sid.slice(2)]) : /^f-/.test(sid) && sh && sh.name ? `${sh.name}, page ${sh.p || 1}` : (sh && sh.title) || "Writing space";
 const msgName = post => !post ? "a message" : K.isPerson(post.from) ? "your message" : capFirst(agentLabel(post.from) || post.from) + "'s message";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -39,9 +46,31 @@ const FOLD = "dash.ink.fold", PAPER = "dash.ink.paper", TONE = "dash.ink.tone";
 const kept = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
 const folds = () => kept(FOLD), papers = () => kept(PAPER);
 export const PAPERS = [["ruled", "Ruled"], ["grid", "Grid"], ["dot", "Dots"], ["blank", "Blank"]];
-// the paper's tone: the dash's own surface, white paper even in the dark (what a printout looks like), or a soft grey that is easy on the eyes
-export const TONES = [["", "Theme"], ["light", "Light"], ["soft", "Soft"]];
-export const toneOf = (th, sid) => kept(TONE)[th + "\0" + sid] || "";
+// the paper's tone: the dash's own surface, white paper even in the dark (what a printout looks like), a soft grey that is easy on
+// the eyes, or near-black paper even in a light app (the person, 121221101fd3: "make it so I can change between light and dark").
+// A pick holds for its sheet and becomes this device's tone for sheets not set yet ("*"); "theme" keeps a sheet on the app's theme.
+export const TONES = [["", "Theme"], ["light", "Light"], ["soft", "Soft"], ["dark", "Dark"]];
+export const toneOf = (th, sid) => { const all = kept(TONE), v = all[th + "\0" + sid] || all["*"] || ""; return v === "theme" ? "" : v; };
+const appDark = () => { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches); };
+/** Whether a sheet's paper shows dark now: Dark, or Theme or Soft in a dark app. */
+export const darkPaper = (th, sid) => { const t = toneOf(th, sid); return t === "dark" || (t !== "light" && appDark()); };
+export function setTone(th, sid, v) {
+  const all = kept(TONE); all[th + "\0" + sid] = all["*"] = v || "theme";
+  try { localStorage.setItem(TONE, JSON.stringify(all)); } catch (e) {}
+  dispatchEvent(new CustomEvent("ink:paper", { detail: null }));   // every sheet: those not set follow the new default
+}
+// the sun/moon by the Paper button: one tap flips the paper between light and dark from what it shows now
+const dkSync = b => { const [th, sid] = b.inkKey, d = darkPaper(th, sid), l = d ? "Light paper" : "Dark paper";
+  if (b.dataset.dark === String(d)) return;
+  b.dataset.dark = String(d); b.replaceChildren(icon(d ? "sun" : "moon")); b.title = l; b.setAttribute("aria-label", l); };
+let DKON = false;
+const dkWatch = () => {
+  if (DKON) return; DKON = true;
+  const all = () => { for (const b of document.querySelectorAll(".ink-pp-dk")) if (b.inkKey) dkSync(b); };
+  addEventListener("ink:paper", all);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", all);
+  new MutationObserver(all).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+};
 /** The paper of a sheet as shown here: the person's pick, else what the agent asked for, else ruled. */
 export const paperOf = (th, sid, asked) => papers()[th + "\0" + sid] || asked || "dot";
 export function setPaper(th, sid, v, key = PAPER) {
@@ -55,12 +84,14 @@ export function paperPick(th, sid) {
   const menu = h("div", { class: "ink-pp-m", role: "menu", "aria-label": "Paper", hidden: "" });
   const opts = PAPERS.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-o", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v); shut(); } },
     h("span", { class: "ink-pp-sw", "data-paper": v }), h("span", {}, label)));
-  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v, TONE); mark(); } }, label));
+  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setTone(th, sid, v); mark(); } }, label));
   menu.append(h("div", { class: "ink-pp-r", role: "group", "aria-label": "Pattern" }, ...opts), h("div", { class: "ink-pp-tr", role: "group", "aria-label": "Tone" }, ...tones));
   const mark = () => { const cur = paperOf(th, sid, cell.dataset.cur), tone = toneOf(th, sid); for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.v === cur)); for (const o of tones) o.setAttribute("aria-checked", String(o.dataset.v === tone)); };
   const b = button("Paper", () => menu.hidden ? open() : shut(), { kind: "icon", size: "s", icon: "layers", cls: "ink-pp-b" });
   b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
-  const cell = h("span", { class: "ink-pp" }, b, menu);
+  const dk = button("Dark paper", e => { e.stopPropagation(); setTone(th, sid, darkPaper(th, sid) ? "light" : "dark"); dkSync(dk); if (!menu.hidden) mark(); }, { kind: "icon", size: "s", icon: "moon", cls: "ink-pp-dk" });
+  dk.inkKey = [th, sid]; dkSync(dk); dkWatch();
+  const cell = h("span", { class: "ink-pp" }, dk, b, menu);
   let ac = null;
   const shut = () => { if (menu.hidden) return; menu.hidden = true; b.setAttribute("aria-expanded", "false"); if (ac) ac.abort(); ac = null; };
   const open = () => {
@@ -146,6 +177,12 @@ function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
 }
 
 // ---------- laying out a layer: notes keep clear of each other and of the person's writing ----------
+/** Boxed lasso: the rectangle from a to b as a closed path, four points a side, so it reads as a loop the way a drawn one does. */
+function boxPoly([x0, y0], [x1, y1]) {
+  const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], out = [];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) out.push([c[i][0] + (c[i + 1][0] - c[i][0]) * j / 4, c[i][1] + (c[i + 1][1] - c[i][1]) * j / 4]);
+  out.push([x0, y0]); return out;
+}
 const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 /** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
  *  (a point of the stroke inside the box, not just its corners). null: nothing there. */
@@ -200,6 +237,7 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
 }
 /** Does the eraser at (x, y), radius r, touch agent mark g? Its note's box, or a point along its lines (sampled once, every 5 units). */
 export function agHit(g, x, y, r) {
+  if (g._m) { const [k, tx, ty] = g._m; x = (x - tx) / k; y = (y - ty) / k; r /= k; }   // a mark the person moved: its own units
   const nb = g._nb;
   if (nb && x > nb.x - r && x < nb.x + nb.w + r && y > nb.y - r && y < nb.y + nb.h + r) return true;
   // the mark's box first: sampling every mark's lines on the first rub took 3 s on the person's iPad (zx1, 21:13, a long sheet)
@@ -212,7 +250,27 @@ export function agHit(g, x, y, r) {
   const rr = (g.dataset.k === "hl" ? r + 7 : r + 2) ** 2;
   return g._pts.some(q => (q[0] - x) ** 2 + (q[1] - y) ** 2 <= rr);
 }
-const strokeP = (st, pend) => s("path", { class: "ink-s", d: outlineOf(st), "data-tool": st.t === "hl" ? "hl" : null, "data-pending": pend ? "" : null, "data-id": st.id, style: st.t === "hl" ? null : `color:${K.PENS[st.c] || K.PENS.ink}` });
+// ---------- agents' marks the person moved or resized (the lasso) ----------
+/** The scale and shift an adj item (store.js editStrokes) puts on its mark: its laid box b lands on its box p, in proportion. */
+const adjM = a => { const k = (a.p[1][0] - a.p[0][0]) / (a.b[2] || 1); return [k, a.p[0][0] - a.b[0] * k, a.p[0][1] - a.b[1] * k]; };
+const mAttr = m => `matrix(${+m[0].toFixed(4)} 0 0 ${+m[0].toFixed(4)} ${+m[1].toFixed(1)} ${+m[2].toFixed(1)})`;
+/** Put mark g where adj item a says (none: where it was laid). An SVG transform, so a note's words scale as words, sharp. Left
+ *  alone while the hand is dragging it (_v). */
+function placeAg(g, a) {
+  const m = a ? adjM(a) : null; g._m = m; if (g._v !== undefined) return;
+  const t = m ? mAttr(m) : null; if (g.getAttribute("transform") !== t) t ? g.setAttribute("transform", t) : g.removeAttribute("transform");
+}
+/** Mark g's laid box [x, y, w, h], before the person moved it (a live block's own box; else what it draws). */
+function agBase(g) {
+  if (!g._lb) { const n = g._emb ? g._emb.box : null; if (n) g._lb = [n.x, n.y, n.w, n.h]; else { try { const b = g.getBBox(); g._lb = b.width || b.height ? [b.x, b.y, b.width, b.height] : null; } catch (e) { g._lb = null; } } }
+  return g._lb;
+}
+/** Where mark g shows now: [[x0, y0], [x1, y1]] in sheet units. */
+function agBox(g) {
+  const b = agBase(g); if (!b) return null; const [k, tx, ty] = g._v || g._m || [1, 0, 0];
+  return [[b[0] * k + tx, b[1] * k + ty], [(b[0] + b[2]) * k + tx, (b[1] + b[3]) * k + ty]];
+}
+const strokeP = (st, pend) => s("path", { class: "ink-s", d: outlineOf(st), "data-tool": st.t === "hl" ? "hl" : null, "data-pending": pend ? "" : null, "data-id": st.id, style: K.inkStyle(st) });
 
 /** The ink on a sheet with no paper of its own (a message, the whiteboard): the agents' layers and the person's strokes, in an
  *  <svg class=ink-svg> 800 units wide and H high. find(words) places @"words" anchors; play starts fresh layers' write-on. */
@@ -220,7 +278,7 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
   const gL = s("g", { class: "ink-layers" }), gO = s("g", { class: "ink-own" }), hid = K.hidden(th, sid);
   const sh = K.fold(th).sheets.get(sid), own = K.ownStrokes(th, sid), sent = [];
   const gone = new Set(); if (sh) for (const l of sh.layers) if (l.own) for (const e of l.erase) gone.add(e);
-  const erased = K.erasedIds(th, sid), notes = [], ink = [], nIn = new Map();
+  const erased = K.erasedIds(th, sid), adj = K.adjOf(th, sid), notes = [], ink = [], nIn = new Map();
   const sentAt = new Map(); if (sh) for (const l of sh.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
   if (sh) for (const l of sh.layers) {
     if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sent.push(bbox(st.p)); ink.push({ p: st.p, b: sent.at(-1) }); } continue; }
@@ -228,7 +286,7 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
     const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }), pen = K.agentPen(th, l.who);
     const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
     layLayer(g, l, { own: sent.slice(), ink: inkBefore(own.map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || Date.now()) })), l.t), notes, find, H, pen, z, nth });
-    for (const c of g.children) if (erased.has(c.dataset.id)) c.setAttribute("data-erased", "");
+    for (const c of g.children) { if (erased.has(c.dataset.id)) c.setAttribute("data-erased", ""); placeAg(c, adj.get(c.dataset.id)); }
     if (hid.has(l.who)) continue;
     if (play && K.shouldPlay(l.post)) { K.markPlayed(l.post); for (const c of g.children) c.setAttribute("data-new", ""); }
     gL.append(g);
@@ -304,10 +362,10 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
   const key = own.length + "|" + own.reduce((a, st) => a + st.id + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] : "") + st.p.length + (st.c || "") + (st.t || "") + ";", ""), got = th && THUMBS.get(th + "\0" + sid);
   const by = got && got.key === key ? got.by : new Map();
   if (by !== (got && got.by)) {
-    for (const st of own) { const k = st.t === "hl" ? "hl" : st.c || "ink", e = by.get(k) || by.set(k, { d: [], b: [] }).get(k); e.d.push(outlineOf(st)); e.b.push(bbox(st.p)); }
+    for (const st of own) { const k = (st.t === "hl" ? "hl" : "pen") + "|" + (st.c || "ink"), e = by.get(k) || by.set(k, { d: [], b: [] }).get(k); e.d.push(outlineOf(st)); e.b.push(bbox(st.p)); }
     if (th) THUMBS.set(th + "\0" + sid, { key, by });
   }
-  for (const [k, e] of by) { sv.append(s("path", { class: "ink-s", d: e.d.join(""), "data-tool": k === "hl" ? "hl" : null, style: k === "hl" ? null : `color:${K.PENS[k] || K.PENS.ink}` })); boxes.push(...e.b); }
+  for (const [k, e] of by) { const [t, c] = k.split("|"); sv.append(s("path", { class: "ink-s", d: e.d.join(""), "data-tool": t === "hl" ? "hl" : null, style: K.inkStyle({ t, c }) })); boxes.push(...e.b); }
   if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, stand, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { sv.append(r.g); boxes.push(r.box); } } }
   let bb = boxes.length ? boxes.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 }) : { x: 0, y: 0, x1: W, y1: 160 };
   let bw = Math.max(80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
@@ -395,6 +453,7 @@ export class Sheet {
         if ((!e.detail || e.detail.th === th) && !(mode === "msg" && K.writePage())) this.paint();
       }, sig);
       addEventListener("ink:tool", () => this.toolAttr(), sig);
+      addEventListener("ink:colour", e => { if (this.sel && this.el.isConnected && !e.defaultPrevented) {   /* one sheet takes it */ e.preventDefault(); this.selColour(e.detail.k); } }, sig);   // toolbar.js colour
       this.toolAttr();
       // a pointer whose capture went while still down (a redraw moved the sheet in the page) takes it back and keeps writing: ending
       // the stroke there cut it short and grew the paper under the pen (drive_ink_stress, R-1202-a). Off the page, or if the browser
@@ -484,7 +543,7 @@ export class Sheet {
    *  on the Write page (this.view, grown by roam) the page scrolls over it, and what was in view stays put as it grows. */
   lay(more) {
     if (this.zl && this.mode === "focus") return;   // mid-pinch: laid out when the hands stop (liveEnd lays it)
-    const H = this.H, box = inkBox(this.th ? K.ownStrokes(this.th, this.sid) : [], H);
+    const H = this.H, box = inkBox(this.th ? K.ownStrokes(this.th, this.sid, true) : [], H);
     const focus = this.mode === "focus" && this.sc, was = this.view;
     this.box = box;
     // the Write page's paper: what was laid and what is asked, but never past reach() (a view grown while zoomed out shrinks back)
@@ -527,7 +586,7 @@ export class Sheet {
     this.lkey = null;   // lay() writes the page again
     const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
     if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
-    if (this.zl) this.liveEnd();
+    this.pinch = null; this.pan1 = null; if (this.zl) this.liveEnd();
     const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + h / 2) / s;
     this.fit(); this.lay();
     // more paper can bring in a scrollbar, which narrows the view: centre again until the size holds
@@ -545,13 +604,14 @@ export class Sheet {
   zoomAt(f, cx, cy) {
     this.lkey = null;   // lay() writes the page again
     const sc = this.sc, v = this.view; if (!sc || !v) return;
-    if (this.zl) this.liveEnd();
+    this.pinch = null; if (this.zl) this.liveEnd();   // (fingers still on the glass take hold again from this zoom, not snap back)
     const [x, y] = this.paperAt(cx, cy); this.zoomTo((this.zoom || 1) * f, x, y, cx, cy);
   }
   /** Zoom to z with the paper point (x, y) under (cx, cy). */
   zoomTo(z, x, y, cx, cy) {
     const sc = this.sc; if (!sc || !this.view) return;
     const z0 = this.zoom || 1; z = Math.max(ZMIN, Math.min(ZMAX, z));
+    this.pan1 = null;   // a finger panning takes hold again where the paper now is (home, the zoom buttons, a turn)
     if (Math.abs(z - z0) >= 1e-3) { this.zoom = z; this.fit(); }
     // paper for a screen past every side of what will show, before the scroll is set, so the point can stay under the fingers
     const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, R = this.reach(), cl = (n, i) => Math.max(R[i & 1], Math.min(R[2 + (i & 1)], n));
@@ -575,6 +635,16 @@ export class Sheet {
   liveSet(z, E, cx, cy) {
     const sc = this.sc; if (!sc || !this.view) return;
     z = Math.max(ZMIN, Math.min(ZMAX, z));
+    // the paper stops at reach(), as it will be laid out when the hands stop: past it, the lay clipped the paper and the scroll
+    // clamped, and a pinch near the edge landed far from where the fingers left it (1760 px: thread 12122052eedd)
+    {
+      // (a screen past the sheet and its ink, unrounded: reach() rounds its margin to the grid, and clamping to that moved the paper
+      // in steps as the zoom changed; this bound lies inside reach(), so the landing can always put the paper here)
+      const s0 = this.base / W, s2 = s0 * z / (this.zoom || 1), [cw, ch] = this.size || [sc.clientWidth, sc.clientHeight], b = this.box || [0, 0, W, this.H || 0];
+      const R = [Math.max(-FAR, b[0] - cw / s2), Math.max(-FAR, b[1] - ch / s2), Math.min(FAR, b[2] + cw / s2), Math.min(FAR, b[3] + ch / s2)];
+      const px = E[0] / s0, py = E[1] / s0, x0 = Math.max(R[0], Math.min(R[2] - cw / s2, px - cx / s2)), y0 = Math.max(R[1], Math.min(R[3] - ch / s2, py - cy / s2));
+      cx = (px - x0) * s2; cy = (py - y0) * s2;
+    }
     const z0 = this.zoom || 1, k = z / z0, L = parseFloat(this.el.style.left) || 0, T = parseFloat(this.el.style.top) || 0;
     const t = [sc.scrollLeft + cx - L - k * E[0], sc.scrollTop + cy - T - k * E[1]];
     this.zl = { z, k, t, E, cx, cy };
@@ -635,7 +705,7 @@ export class Sheet {
     const M = this.model(), th = this.th, sid = this.sid;
     if (this.titleT !== M.title) { this.titleT = M.title; this.title.replaceChildren(M.title); }   // only when it changed: each element put in costs a walk of the page (svgLive)
     const paper = this.c.dataset.paper = this.mode === "static" || !this.th ? M.info.paper || "dot" : paperOf(this.th, this.sid, M.info.paper);
-    const tone = this.mode === "static" || !this.th ? "" : toneOf(this.th, this.sid);
+    const tone = this.mode === "static" || this.mode === "snap" || !this.th ? "" : toneOf(this.th, this.sid);   // the picture sent is light paper (snap.js)
     for (const t of this.mode === "focus" && this.sc ? [this.c, this.sc] : [this.c]) if (tone) t.dataset.tone = tone; else delete t.dataset.tone;   // the Write page's paper runs past the sheet
     for (const pp of [...this.el.querySelectorAll(".ink-pp"), ...(this.ppx || [])]) pp.dataset.cur = M.info.paper || "dot";   // the paper the sheet asked for, under the person's pick
     if (this.fold === "wide" && this.el.isConnected && !this.wided) { this.wided = true; this.widen(); }   // a sheet built off the page widens once it is on it
@@ -673,6 +743,8 @@ export class Sheet {
     // height: the rows the problem takes, the writing lines asked for, and room for everything drawn
     let H = top + (M.info.h || 6 * LINE), low = 0;
     for (const st of own) for (const p of st.p) if (p[1] > low) low = p[1];
+    const pics = th ? K.ownPics(th, sid) : [];
+    for (const st of pics) if (st.p[1][1] > low) low = st.p[1][1];
     for (const l of M.layers) if (l.h && l.h > H) H = l.h;
     // and room for the agents' marks: a mark is drawn at most 400 below the paper (draw.js markParts), so paper that only reached
     // the person's ink pulled an answer written under it up onto one line (the person's zx1, 120116155d82: three notes stacked)
@@ -696,6 +768,7 @@ export class Sheet {
     const hid = th ? K.hidden(th, sid) : new Set();
     this.paintOwn(own);
     this.gOwn.toggleAttribute("data-hidden", hid.has("person"));
+    this.paintPics(pics, hid.has("person"));
     // the agents' layers: each built once (its own snap boxes are the person's ink sent before it), then kept
     const keep = new Set(), sentBefore = [], ink = [], notes = [];
     // sent and unsent, erased left out, each with when it was drawn (from the post that sent it, or now), in time order; worked out
@@ -709,7 +782,7 @@ export class Sheet {
     }
     const allInk = this.allInk, upTo = t => { let lo = 0, hi = allInk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (allInk[mid].tm < t) lo = mid + 1; else hi = mid; } return lo; };
     const gone = new Set(); for (const l of M.layers) if (l.own) for (const e of l.erase) gone.add(e);
-    const erased = th ? K.erasedIds(th, sid) : new Set();
+    const erased = th ? K.erasedIds(th, sid) : new Set(), adj = th ? K.adjOf(th, sid) : new Map();
     const nIn = new Map();
     for (const l of M.layers) {
       if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sentBefore.push(bbox(st.p)); ink.push({ p: st.p, b: sentBefore.at(-1) }); } continue; }
@@ -735,7 +808,7 @@ export class Sheet {
         this.lg.set(key, c);
       } else notes.push(...c.notes);
       c.g.toggleAttribute("data-hidden", hid.has(l.who));
-      for (const e of c.g.children) e.toggleAttribute("data-erased", erased.has(e.dataset.id));
+      for (const e of c.g.children) { e.toggleAttribute("data-erased", erased.has(e.dataset.id)); placeAg(e, adj.get(e.dataset.id)); }
     }
     for (const [k, c] of this.lg) if (!keep.has(k)) { c.g.remove(); this.lg.delete(k); }
     this.laid = { notes, ink, own: sentBefore };
@@ -767,59 +840,356 @@ export class Sheet {
     }
   }
   // ---------- the lasso's selection ----------
-  /** The person's strokes the loop goes round: most of a stroke's points inside it. */
+  /** What the loop goes round: the person's strokes with most of their points inside it, their pictures whose middle is, and
+   *  agents' marks (notes, drawings, live blocks) whose middle is, to move and resize (the person, 12121943ae1e). */
   inLoop(poly) {
     if (!this.th || poly.length < 6) return [];
     const b = bbox(poly), out = [];
-    for (const st of K.ownStrokes(this.th, this.sid)) {
+    for (const st of K.ownStrokes(this.th, this.sid, true)) {
+      if (st.k === "adj") continue;
+      if (st.k === "pic") { const [[x0, y0], [x1, y1]] = st.p; if (inPoly((x0 + x1) / 2, (y0 + y1) / 2, poly)) out.push(st.id); continue; }
       const sb = bbox(st.p); if (sb.x > b.x + b.w || sb.x + sb.w < b.x || sb.y > b.y + b.h || sb.y + sb.h < b.y) continue;
       let n = 0; for (const q of st.p) if (inPoly(q[0], q[1], poly)) n++;
       if (n >= st.p.length * .6) out.push(st.id);
     }
+    for (const g of this.agMarks()) { const q = agBox(g); if (q && inPoly((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2, poly)) out.push(g.dataset.id); }
     return out;
   }
-  select(ids, poly) { this.sel = { ids: new Set(ids), poly: poly.map(q => [q[0], q[1]]) }; this.selShow(); }
-  unselect() { if (!this.sel) return; this.sel = null; if (K.TOOL.t === "lasso") K.setTool("t", "pen"); this.gSel.replaceChildren(); if (this.ownAll) this.paintOwn(this.ownAll); if (this.selM) { this.selM.remove(); this.selM = null; } }
-  /** Draw the selection: its loop, dashed, the strokes in it tinted, and its menu above it. */
+  /** The agents' marks that show (not erased, not hidden), and one by id. */
+  agMarks() { return this.gLayers.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])"); }
+  agG(id) { return this.gLayers.querySelector(`.ink-layer:not([data-hidden]) > g.ink-ag[data-id="${CSS.escape(id)}"]:not([data-erased])`); }
+  /** An agent's mark the person moves for the first time: a new adj item where it was laid (store.js editStrokes). */
+  agSeed() {
+    const r = v => Math.round(v * 10) / 10;
+    return ref => { const g = this.agG(ref), b = g && agBase(g); return b ? { k: "adj", ref, b: b.map(r), p: [[r(b[0]), r(b[1])], [r(b[0] + b[2]), r(b[1] + b[3])]] } : null; };
+  }
+  /** The selected agents' marks drawn as fn turns their transform (a drag, a resize; none: back where they are). */
+  agLive(fn) {
+    if (!this.sel) return; let emb = false;
+    for (const id of this.sel.ids) {
+      if (!String(id).startsWith("a:")) continue;
+      const g = this.agG(id); if (!g) continue;
+      const m = fn ? fn(g._m || [1, 0, 0]) : g._m;
+      if (fn) g._v = m; else delete g._v;
+      m ? g.setAttribute("transform", mAttr(m)) : g.removeAttribute("transform");
+      if (g._emb) emb = true;
+    }
+    if (emb) this.paintEmbeds();
+  }
+  /** Each selected agent's mark put where the sheet now says (after a move lands, before the repaint). */
+  agPlace() {
+    const A = K.adjOf(this.th, this.sid);
+    for (const id of this.sel ? this.sel.ids : []) if (String(id).startsWith("a:")) { const g = this.agG(id); if (g) { delete g._v; g._m = undefined; placeAg(g, A.get(id)); } }
+    this.paintEmbeds();
+  }
+  /** The person's top picture under (x, y), if any (a tap with the lasso picks it). */
+  picAt(x, y) {
+    const ps = this.th ? K.ownPics(this.th, this.sid) : [];
+    for (let i = ps.length - 1; i >= 0; i--) { const [[x0, y0], [x1, y1]] = ps[i].p; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return ps[i]; }
+    return null;
+  }
+  /** Select items by id; poly is the loop drawn round them (none for a paste, a duplicate or a picture put in: the box shows). */
+  select(ids, poly) { this.tapOff(); this.sel = { ids: new Set(ids), poly: poly ? poly.map(q => [q[0], q[1]]) : null }; this.selShow(); }
+  unselect() {
+    if (!this.sel) return; if (this.drag) this.agLive(null); this.sel = null; if (K.TOOL.t === "lasso") K.setTool("t", "pen");
+    this.gSel.replaceChildren(); this.gSel.removeAttribute("transform"); if (this.ownAll) this.paintOwn(this.ownAll); this.picSel();
+    if (this.selM) { this.selM.remove(); this.selM = null; }
+  }
+  /** What is selected: the person's items, and agents' marks as {id, k: "ag", p: their box}. */
+  selItems() {
+    const ids = this.sel ? this.sel.ids : null; if (!ids) return [];
+    const out = K.ownStrokes(this.th, this.sid, true).filter(st => ids.has(st.id));
+    for (const id of ids) if (String(id).startsWith("a:")) { const g = this.agG(id), q = g && agBox(g); if (q) out.push({ id, k: "ag", p: q }); }
+    return out;
+  }
+  /** The selected items the person can copy (their own: an agent's mark stays the agent's). */
+  selOwn() { return this.selItems().filter(st => st.k !== "ag"); }
+  meta() { return { title: this.model().title, h: this.H }; }
+  /** Draw the selection: its loop (dashed) or box, the items in it riding on the selection layer, the resize handle at its
+   *  bottom right corner, and its menu above it. */
   selShow() {
     const sel = this.sel; if (!sel) return;
-    const own = K.ownStrokes(this.th, this.sid).filter(st => sel.ids.has(st.id));
-    if (!own.length) { this.unselect(); return; }
-    const b = bbox(own.flatMap(st => st.p)); sel.box = { x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 };
-    // the selected strokes ride with the selection (drawn here, left out of the sheet's own paths), so a drag moves one small layer
-    this.gSel.replaceChildren(s("rect", { class: "ink-selbox", x: sel.box.x, y: sel.box.y, width: sel.box.w, height: sel.box.h, rx: 6 }), ...own.map(st => strokeP(st, false)), s("path", { class: "ink-lasso", d: polyD(sel.poly) }));
+    const items = this.selItems();
+    if (!items.length) { this.unselect(); return; }
+    const b = bbox(items.flatMap(st => st.p));
+    sel.ink = [b.x, b.y, b.x + b.w, b.y + b.h]; sel.box = { x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 };
+    const k = W / (this.rect().width || W), hx = sel.box.x + sel.box.w, hy = sel.box.y + sel.box.h;
+    // the selected items ride with the selection (drawn here, left out of the sheet's own paths and pictures), so a drag or a
+    // resize moves one small layer
+    const pics = items.filter(st => st.k === "pic").map(st => {
+      const [[x0, y0], [x1, y1]] = st.p, u = picUrl(st, () => this.paint());
+      return s("image", { class: "ink-sel-pic", href: u || "", x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: "none" });
+    });
+    this.gSel.replaceChildren(s("rect", { class: "ink-selbox", x: sel.box.x, y: sel.box.y, width: sel.box.w, height: sel.box.h, rx: 6 }), ...pics,
+      ...items.filter(st => !st.k).map(st => strokeP(st, false)), ...(sel.poly ? [s("path", { class: "ink-lasso", d: polyD(sel.poly) })] : []),
+      s("circle", { class: "ink-selh", cx: hx, cy: hy, r: 12 * k }));   // 24 px across, for a finger
     if (this.ownAll) this.paintOwn(this.ownAll);
+    this.picSel();
     this.gSel.removeAttribute("transform");
+    // the menu, in the order the person's note app has it; what can't apply to this selection isn't shown (an agent's mark can be
+    // moved, resized, deleted, saved and asked about, but stays the agent's: no copies, no recolouring)
+    const own = items.some(st => st.k !== "ag"), ink = items.some(st => !st.k), col = !!this.selCol && ink;
+    const msig = [own, ink, col].map(Number).join("");
+    if (this.selM && this.selM.dataset.sig !== msig) { this.selM.remove(); this.selM = null; }
     if (!this.selM) {
-      const del = () => { const ids = [...this.sel.ids]; this.unselect(); K.eraseStrokes(this.th, this.sid, ids); };
-      const ask = () => { const poly = this.sel.poly; this.unselect(); import("./over.js").then(m => m.bubble({ th: this.th, sid: this.sid, sheet: this, stroke: { id: K.sid(), t: "pen", c: "ink", w: 2, p: poly.map(q => [q[0], q[1], .5]) } })); };
-      this.selM = h("div", { class: "ink-selm", role: "toolbar", "aria-label": "Selection" },
-        h("span", {}, "Drag to move"), button("Delete", del, { kind: "quiet", size: "s" }), button("Ask about it", ask, { kind: "quiet", size: "s" }), button("Done", () => this.unselect(), { kind: "quiet", size: "s" }));
+      const b2 = (label, fn, ic) => button(label, fn, { kind: "quiet", size: "s", icon: ic });
+      const row = col ? h("div", { class: "ink-selc", role: "group", "aria-label": "Colour" }, ...Object.keys(K.PENS).map(c => h("button", { type: "button", class: "ink-sw", "data-c": c, "aria-label": PEN_NAMES[c] || c, title: PEN_NAMES[c] || c, style: `--c:${K.PENS[c]}`, onclick: () => this.selColour(c) }))) : null;
+      this.selM = h("div", { class: "ink-selm", role: "toolbar", "aria-label": "Selection", "data-sig": msig },
+        ink ? h("button", { type: "button", class: "btn ink-selcb", "data-kind": "quiet", "data-size": "s", "aria-pressed": String(col), onclick: () => { this.selCol = !this.selCol; this.selShow(); } }, tr("Colour")) : null,
+        own ? b2("Duplicate", () => this.selDup(), "plus") : null, own ? b2("Cut", () => this.selCut()) : null, own ? b2("Copy", () => this.selCopy(), "copy") : null,
+        b2("Delete", () => this.selDel(), "trash"), b2("Save as picture", () => this.selSave()), b2("Ask about it", () => this.selAsk()), b2("Done", () => this.unselect()), row);
       this.c.append(this.selM);
+      this.selMW = null;
     }
-    const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
-    Object.assign(this.selM.style, { left: pc(sel.box.x / W), top: pc(Math.max(sel.box.y - 46, -2000) / H), translate: "" });
+    // the menu sits above the selection, inside the sheet's width
+    const cw = this.c.clientWidth || 1, H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
+    if (!this.selMW) this.selMW = [this.selM.offsetWidth * W / cw, this.selM.offsetHeight * W / cw];
+    const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), y = sel.box.y - mh - 8;
+    Object.assign(this.selM.style, { left: pc(x / W), top: pc(Math.max(y, -2000) / H), translate: "", visibility: "" });
   }
+  /** The person's pictures that are selected hide on the paper (the selection layer draws them). */
+  picSel() { if (this.picEls) for (const [id, el] of this.picEls) el.toggleAttribute("data-sel", !!this.sel && this.sel.ids.has(id)); }
   /** While dragging: the selection drawn moved by (dx, dy), committed when the hand lifts. */
   selShift(dx, dy) {
     const t = dx || dy ? `translate(${dx.toFixed(1)} ${dy.toFixed(1)})` : null;
+    this.agLive(t ? m => [m[0], m[1] + dx, m[2] + dy] : null);
     t ? this.gSel.setAttribute("transform", t) : this.gSel.removeAttribute("transform");
     if (this.selM) this.selM.style.translate = t ? `${(dx / W) * this.c.clientWidth}px ${(dy / W) * this.c.clientWidth}px` : "";
+  }
+  /** While resizing: the selection drawn scaled by f from its top left corner o. */
+  selScale(o, f) {
+    this.agLive(f === 1 ? null : m => [m[0] * f, o[0] + (m[1] - o[0]) * f, o[1] + (m[2] - o[1]) * f]);
+    if (f === 1) { this.gSel.removeAttribute("transform"); if (this.selM) this.selM.style.visibility = ""; return; }
+    this.gSel.setAttribute("transform", `translate(${o[0]} ${o[1]}) scale(${f.toFixed(3)}) translate(${-o[0]} ${-o[1]})`);
+    if (this.selM) this.selM.style.visibility = "hidden";
+  }
+  selDel() { const ids = [...this.sel.ids]; this.unselect(); K.eraseStrokes(this.th, this.sid, ids); }
+  selAsk() {
+    const sel = this.sel, b = sel.box, poly = sel.poly || [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+    this.unselect();
+    import("./over.js").then(m => m.bubble({ th: this.th, sid: this.sid, sheet: this, stroke: { id: K.sid(), t: "pen", c: "ink", w: 2, p: poly.map(q => [q[0], q[1], .5]) } }));
+  }
+  /** Copy: the selection is kept in this page (with pictures by reference) and the clipboard says so, so a paste here brings the
+   *  ink back and a picture copied elsewhere afterwards still pastes as that picture. */
+  selCopy(viaEvent) {
+    const items = this.selOwn(); if (!items.length) return false;
+    CLIP = items.map(({ id, pending, at, ...rest }) => ({ ...rest, p: rest.p.map(q => q.slice()) }));
+    if (!viaEvent) try { navigator.clipboard.writeText(tr(CLIP_SAY)).catch(() => {}); } catch (e) {}
+    this.selShow();
+    return true;
+  }
+  /** Cut: what was copied goes (an agent's mark in the selection stays, as it can't be pasted). */
+  selCut(viaEvent) {
+    if (!this.selCopy(viaEvent)) return;
+    const ids = this.selOwn().map(st => st.id), rest = [...this.sel.ids].filter(id => !ids.includes(id));
+    if (rest.length) { this.sel = { ...this.sel, ids: new Set(rest), poly: null }; this.selShow(); } else this.unselect();
+    K.eraseStrokes(this.th, this.sid, ids);
+  }
+  selDup() {
+    const items = this.selOwn(); if (!items.length) return;
+    const d = 24, poly = this.sel.poly && this.sel.poly.map(q => [q[0] + d, q[1] + d]);
+    const ids = K.addStrokes(this.th, this.sid, items.map(st => ({ ...st, p: st.p.map(q => [q[0] + d, q[1] + d, q[2]]) })), this.meta());
+    this.sel = null; this.select(ids, poly);
+  }
+  selColour(c) { const ids = K.recolourStrokes(this.th, this.sid, [...this.sel.ids], c); this.sel = { ...this.sel, ids: new Set(ids) }; this.selShow(); }
+  /** Paste what was copied, centred on at (the last place the hand touched, else the middle of the view). */
+  paste(at) {
+    if (!CLIP || !this.th) return false;
+    const c = at || this.lastTap || this.viewMid(), b = bbox(CLIP.flatMap(st => st.p));
+    let dx = c[0] - (b.x + b.w / 2), dy = c[1] - (b.y + b.h / 2);
+    if (b.y + dy < 0) dy = -b.y;
+    if (this.mode !== "focus") dx = Math.max(-b.x, Math.min(W - b.x - b.w, dx));   // a sheet in a message has no paper past its sides
+    const r = v => Math.round(v * 10) / 10;
+    const ids = K.addStrokes(this.th, this.sid, CLIP.map(st => ({ ...st, p: st.p.map(q => [r(q[0] + dx), r(q[1] + dy), q[2]]) })), this.meta());
+    this.sel = null; this.select(ids, null);
+    return true;
+  }
+  /** A picture of items (the person's strokes and pictures, by their points) and agents' marks gs (their drawn <g>s), on a clear
+   *  background without the paper, at twice the size they show. light: in light paper's colours (a picture saved to share); else
+   *  as the sheet shows them now. */
+  async inkPng(items, gs = [], light = false) {
+    if (!items.length && !gs.length) return null;
+    const { paintSvg } = await import("./snap.js");
+    const pad = 8, b0 = bbox([...items.flatMap(st => st.p), ...gs.flatMap(g => agBox(g) || [])]), bx = b0.x - pad, by = b0.y - pad, w = b0.w + 2 * pad, hh = b0.h + 2 * pad;
+    const sc0 = Math.max(.25, Math.min(8000 / w, 8000 / hh, Math.sqrt(16e6 / (w * hh))));   // a canvas an iPad can hold
+    const pics = [];
+    for (const st of items.filter(st => st.k === "pic")) {   // pictures under the ink, as on the paper
+      const u = picUrl(st) || await new Promise(r => { picUrl(st, () => r(picUrl(st))); setTimeout(() => r(null), 3000); }); if (!u) continue;
+      const img = new Image(); img.src = u; try { await img.decode(); pics.push([st, img]); } catch (e) {}
+    }
+    if (!this.c.isConnected) return null;
+    const R = this.c.getBoundingClientRect(), ku = (R.width || W) / W, sc = Math.min(Math.max(2, 2 * ku), sc0);
+    const cv = h("canvas", { width: Math.ceil(w * sc), height: Math.ceil(hh * sc) }), ctx = cv.getContext("2d");
+    for (const [st, img] of pics) { const [[a, b], [c, d]] = st.p; ctx.drawImage(img, (a - bx) * sc, (b - by) * sc, (c - a) * sc, (d - b) * sc); }
+    const T = new DOMMatrix([sc / ku, 0, 0, sc / ku, -(R.left / ku + bx) * sc, -(R.top / ku + by) * sc]);
+    // the strokes drawn for a moment beside the selection layer (same styles), painted, and taken off before the screen shows them
+    const g = s("g", { class: "ink-own" }, ...items.filter(st => !st.k).map(st => strokeP(st, false)));
+    if (light) for (const e of g.querySelectorAll("[data-tool=hl]")) e.style.mixBlendMode = "multiply";
+    this.gSel.after(g);
+    if (light) for (const e of [g, ...gs]) e.style.colorScheme = "light";
+    try { for (const e of gs) paintSvg(ctx, e, T); paintSvg(ctx, g, T); }
+    finally { g.remove(); if (light) for (const e of gs) e.style.colorScheme = ""; }
+    const blob = await new Promise(res => cv.toBlob(b => res(b), "image/png"));
+    if (blob) blob.units = [w, hh];   // its size on the sheet
+    return blob;
+  }
+  /** Save as picture: the selection downloaded as a PNG. */
+  async selSave() {
+    const items = this.selItems(), gs = items.filter(st => st.k === "ag").map(st => this.agG(st.id)).filter(Boolean);
+    const b = await this.inkPng(items.filter(st => st.k !== "ag"), gs, true).catch(() => null);
+    if (!b) { this.say("That picture couldn't be made"); return; }
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    const u = URL.createObjectURL(b), a = h("a", { href: u, download: `${tr("Selection")} ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.png`, hidden: "" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60e3);
+  }
+  /** Paste Image: what was copied, flattened into one picture at at (as the paper shows it now, on a clear background). */
+  async pastePic(at) {
+    if (!CLIP || !this.th) return false;
+    const b = await this.inkPng(CLIP).catch(() => null);
+    if (!b) { this.say("That picture couldn't be made"); return false; }
+    return (await this.insertPics([new File([b], "ink.png", { type: "image/png" })], at, b.units)).length > 0;
+  }
+  /** The middle of what shows of the sheet, in sheet units. */
+  viewMid() {
+    const sc = this.mode === "focus" && (this.sc || this.c.closest(".ink-focus-s")), R = (sc || this.c).getBoundingClientRect(), C = this.rect();
+    const x = Math.max(C.left, Math.min(C.right, R.left + R.width / 2)), y = Math.max(C.top, Math.min(C.bottom, R.top + R.height / 3));
+    return this.pt({ clientX: x, clientY: y, pointerType: "mouse" });
+  }
+  /** Pictures put on the sheet (Photo, a paste, a drop): each one movable and resizable, the first centred on at, the rest under
+   *  it; selected once they land, as one undo step. */
+  async insertPics(files, at, units) {
+    files = [...(files || [])].filter(f => f && /^image\//.test(f.type || ""));
+    if (!files.length || !this.th) return [];
+    const c = at || this.lastTap || this.viewMid(), items = [];
+    let lost = false;
+    for (const f of files) {
+      const r = await putPic(f); if (!r) continue;
+      if (!r.kept) lost = true;
+      const it = (units && !items.length ? picItem(r.src, units[0], units[1], c[0], c[1], false) : picItem(r.src, r.w, r.h, c[0], c[1])), last = items.at(-1);
+      if (last) { const dy = last.p[1][1] + 16 - it.p[0][1]; it.p = it.p.map(q => [q[0], q[1] + dy, 0]); }
+      items.push(it);
+    }
+    if (!items.length) { this.say("That picture couldn't be read"); return []; }
+    const ids = K.addStrokes(this.th, this.sid, items, this.meta());
+    this.sel = null; this.select(ids, null);
+    if (lost) this.say("This picture is kept only until the page closes: send it before then");
+    return ids;
+  }
+  /** Photo: the device's picker (the camera or the photo library on an iPad). */
+  pickPhoto(at) {
+    const inp = h("input", { type: "file", accept: "image/*", multiple: "", hidden: "" });
+    inp.addEventListener("change", () => { this.insertPics(inp.files, at); inp.remove(); }, { once: true });
+    document.body.append(inp); inp.click();
+    setTimeout(() => inp.remove(), 120e3);
+  }
+  /** A tap with the lasso on empty paper: Paste, Paste Image and Photo, at that spot; long (a press held still), Paste and Paste
+   *  Image, as in the person's note app. */
+  tapMenu(at, long) {
+    this.tapOff();
+    const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
+    const b2 = (label, fn, ic) => button(label, () => { this.tapOff(); fn(); }, { kind: "quiet", size: "s", icon: ic });
+    this.tapM = h("div", { class: "ink-selm ink-tapm", role: "toolbar", "aria-label": "Put here", "data-long": long ? "" : null },
+      b2("Paste", () => this.pasteAt(at, false)), b2("Paste Image", () => this.pasteAt(at, true)),
+      long ? null : b2("Photo", () => this.pickPhoto(at), "image"), long ? null : b2("Done", () => {}));
+    this.c.append(this.tapM);
+    const cw = this.c.clientWidth || 1, mw = this.tapM.offsetWidth * W / cw, mh = this.tapM.offsetHeight * W / cw;
+    Object.assign(this.tapM.style, { left: pc(Math.max(0, Math.min(at[0] - mw / 2, W - mw)) / W), top: pc(Math.max(0, at[1] - mh - 12) / H) });
+  }
+  /** Paste or Paste Image from a menu, at at: a picture on the device's clipboard (a screenshot, a photo copied elsewhere) lands as a
+   *  picture either way; else what was copied here comes back as ink (Paste, selected to move) or as one flat picture (Paste Image). */
+  async pasteAt(at, asPic) {
+    let f = null;
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const its = await Promise.race([navigator.clipboard.read(), new Promise((ok, no) => setTimeout(no, 8000))]);
+        let ours = false;
+        for (const it of its) {
+          const ty = it.types.find(x => /^image\//.test(x));
+          if (ty && !f) f = new File([await it.getType(ty)], "pasted." + ty.split("/")[1], { type: ty });
+          if (CLIP && it.types.includes("text/plain") && (await (await it.getType("text/plain")).text()) === tr(CLIP_SAY)) ours = true;
+        }
+        if (ours) f = null;
+      }
+    } catch (e) {}   // not allowed, or nothing there: what was copied here
+    if (f) return this.insertPics([f], at);
+    if (!CLIP) { this.say("Nothing to paste"); return; }
+    return asPic ? this.pastePic(at) : this.paste(at);
+  }
+  /** A press held still on empty paper for half a second opens Paste / Paste Image there (the Pencil, a finger on the Write page,
+   *  or a mouse). A palm (a touch while the Pencil writes or just wrote) doesn't. */
+  longPress(e) {
+    if (e.pointerType === "touch" && this.lp && this.lp.type === "pen") return;   // a palm landing beside the Pencil
+    this.lpOff();
+    if (!e.isPrimary || !this.th || (e.pointerType === "touch" && (this.mode !== "focus" || this.cur || Date.now() - Math.max(this.penAt || 0, this.penNear || 0) < 1500))) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest && e.target.closest("a, button, .rc-im, input, .ink-emb")) return;
+    const at = this.pt(e), lp = this.lp = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY };
+    lp.t = setTimeout(() => {
+      if (this.lp !== lp) return; this.lp = null;
+      if (this.drag || this.pinch || (this.touches && this.touches.size > 1) || (this.palms && this.palms.has(lp.id)) || !this.emptyAt(at)) return;
+      // its own dot stays until the lift: a pen that rested, then writes on, keeps its stroke and the menu goes (move); lifted still, the dot goes (up)
+      if (this.cur && this.pid === lp.id) { if (!this.cur.erase && this.cur.p.length > 1) { const b = bbox(this.cur.p); if (b.w + b.h > 6) return; } lp.ripe = true; this.lp = lp; }
+      else if (this.cur) return;   // something else is writing
+      this.press = null; this.tap = false;
+      this.tapMenu(at, true);
+    }, 500);
+  }
+  lpOff() { if (this.lp) { clearTimeout(this.lp.t); this.lp = null; } }
+  /** Nothing of the person's or an agent's under (x, y): no stroke, picture, mark or selection. */
+  emptyAt([x, y]) {
+    if (this.picAt(x, y) || K.ownStrokes(this.th, this.sid).some(st => nearStroke(st, x, y, 10))) return false;
+    const b = this.sel && this.sel.box; if (b && x > b.x - 14 && x < b.x + b.w + 14 && y > b.y - 14 && y < b.y + b.h + 14) return false;
+    for (const g of this.gLayers.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])")) if (agHit(g, x, y, 8)) return false;
+    return true;
+  }
+  tapOff() { if (this.tapM) { this.tapM.remove(); this.tapM = null; } }
+  /** A short word on the sheet, where the menus show, for a few seconds (a picture that couldn't be read). */
+  say(t) {
+    this.tapOff();
+    const at = this.viewMid(), H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%", m = this.tapM = h("div", { class: "ink-selm ink-tapm", role: "status" }, h("span", {}, t));
+    this.c.append(m); Object.assign(m.style, { left: pc(Math.max(0, at[0] - W / 4) / W), top: pc(at[1] / H) });
+    setTimeout(() => { if (this.tapM === m) this.tapOff(); }, 4000);
+  }
+  /** The person's pictures, under the ink (paper to write on, as an agent's page picture is): one <img> each, kept from paint to
+   *  paint; an edited picture (a new id) keeps the element that showed the same file. */
+  paintPics(pics, hidden) {
+    if (!pics.length && !this.picWrap) return;
+    if (!this.picWrap) { this.picWrap = h("div", { class: "ink-pics" }); this.svg.before(this.picWrap); }
+    this.picWrap.toggleAttribute("data-hidden", hidden);
+    const had = this.picEls || new Map(), ids = new Set(pics.map(p => p.id)), spare = [...had].filter(([id]) => !ids.has(id)).map(x => x[1]), next = new Map();
+    const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
+    let prev = null;
+    for (const st of pics) {
+      const u = picUrl(st, () => this.paint()) || "";
+      let el = had.get(st.id);
+      if (!el) { const i = spare.findIndex(e => e.dataset.u === u); if (i >= 0) el = spare.splice(i, 1)[0]; }
+      if (!el) el = h("img", { class: "ink-pic-i", alt: "", draggable: "false", decoding: "async" });
+      if (el.dataset.u !== u) { el.dataset.u = u; if (u) el.src = u; else el.removeAttribute("src"); }
+      const [[x0, y0], [x1, y1]] = st.p;
+      Object.assign(el.style, { left: pc(x0 / W), top: pc(y0 / H), width: pc((x1 - x0) / W), height: pc((y1 - y0) / H) });
+      el.toggleAttribute("data-sel", !!this.sel && this.sel.ids.has(st.id));
+      if (prev ? prev.nextSibling !== el : this.picWrap.firstChild !== el) prev ? prev.after(el) : this.picWrap.prepend(el);   // in the sheet's order: the last put in is on top
+      prev = el; next.set(st.id, el);
+    }
+    for (const el of spare) el.remove();
+    this.picEls = next;
   }
   /** Pictures and live blocks an agent placed on the sheet (`image`, `embed` marks): HTML over the ink, at the mark's place in
    *  sheet units, so they scroll and zoom with the paper. Each is built once and kept; an erased or hidden one goes. */
   paintEmbeds() {
     const want = new Map();
     // only layers marked as holding one are searched: the search over every mark ran on each repaint of a full sheet
-    for (const L of this.gLayers.querySelectorAll(":scope > .ink-layer[data-emb]:not([data-hidden])")) for (const g of L.children) if (g._emb && g._emb.post && !g.hasAttribute("data-erased")) want.set(g.dataset.id, g._emb);
+    for (const L of this.gLayers.querySelectorAll(":scope > .ink-layer[data-emb]:not([data-hidden])")) for (const g of L.children) if (g._emb && g._emb.post && !g.hasAttribute("data-erased")) want.set(g.dataset.id, [g._emb, g._v || g._m]);
     if (!want.size && !this.embs) return;
     const had = this.embs || new Map(); this.embs = new Map();
     if (want.size && !this.embWrap) { this.embWrap = h("div", { class: "ink-embs" }); this.svg.before(this.embWrap); }   // under the ink: a page picture is paper to write on (the person, 12031444625c)
     const H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
-    for (const [id, e] of want) {
+    for (const [id, [e, m]] of want) {
       let el = had.get(id);
       if (!el) { el = h("div", { class: "ink-emb", "data-k": e.kind }); fillEmbed(el, e); this.embWrap.append(el); }
-      Object.assign(el.style, { left: pc(e.box.x / W), top: pc(e.box.y / H), width: pc(e.box.w / W), minHeight: e.kind === "image" ? "" : pc(e.box.h / H) });
+      const [k, tx, ty] = m || [1, 0, 0];   // moved or resized by the person: a real width, so a plot draws itself at its new size
+      Object.assign(el.style, { left: pc((e.box.x * k + tx) / W), top: pc((e.box.y * k + ty) / H), width: pc(e.box.w * k / W), minHeight: e.kind === "image" ? "" : pc(e.box.h * k / H) });
       this.embs.set(id, el); had.delete(id);
     }
     for (const el of had.values()) el.remove();
@@ -842,7 +1212,7 @@ export class Sheet {
       let c = chunks.get(key);
       if (!c) {
         const [t, col, pend] = w.g.split("|");
-        c = { el: s("path", { class: "ink-s", "data-tool": t === "hl" ? "hl" : null, "data-pending": pend === "1" ? "" : null, style: t === "hl" ? null : `color:${K.PENS[col] || K.PENS.ink}` }), sig: null };
+        c = { el: s("path", { class: "ink-s", "data-tool": t === "hl" ? "hl" : null, "data-pending": pend === "1" ? "" : null, style: K.inkStyle({ t, c: col }) }), sig: null };
         chunks.set(key, c); this.gOwn.append(c.el);
       }
       if (c.sig !== w.sig) { c.el.setAttribute("d", w.sts.map(outlineOf).join(" ")); c.sig = w.sig; }
@@ -850,26 +1220,34 @@ export class Sheet {
     for (const [key, c] of chunks) if (!want.has(key)) { c.el.remove(); chunks.delete(key); }
   }
   /** A scribble over ink: the strokes it covers (and an agent's notes under it) are erased, as one undo step. True when it was one.
-   *  It must go back and forth at least 5 times, be at least 4 times as long as it is wide or high, and lie over ink, so writing an
-   *  m or a w over nothing never erases anything. */
+   *  It must sweep back and forth across its own width at least 6 times (5 turns), each sweep at least half of that width, and lie
+   *  over ink. Turns are found with some give (12% of the width), so the Pencil's jitter doesn't split a sweep. The old rule (any
+   *  turn after 30% of the width) took 112 of the person's 734 strokes for scribbles, so writing over ink erased it (121221141593),
+   *  and missed real scribbles, whose jitter reset every sweep. Under the new rule, none of the 734 counts and a jittery scribble does,
+   *  over a wide word or a single tall letter. */
   scratch(st) {
     const p = st.p; if (p.length < 12) return false;
-    const b = bbox(p), span = Math.max(b.w, b.h), L = p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0);
-    if (span < 14 || L < span * 4) return false;
-    // reversals along the scribble's long side
-    // a reversal counts only after a real sweep, 30% of the scribble's width one way: a hand's jitter never adds up to one
-    const ax = b.w >= b.h ? 0 : 1, sweep = (ax ? b.h : b.w) * .3; let rev = 0, dir = 0, from = p[0][ax];
+    const b = bbox(p); if (Math.max(b.w, b.h) < 14) return false;
+    // the sweeps run the way the pen travels most: side to side over any shape (a tall 2 too); up and down only when the scribble is
+    // taller than wide, since up-and-down sweeps moving along a line are how a cursive m or w is written
+    let tx = 0, ty = 0; for (let i = 1; i < p.length; i++) { tx += Math.abs(p[i][0] - p[i - 1][0]); ty += Math.abs(p[i][1] - p[i - 1][1]); }
+    const ax = tx >= ty ? 0 : 1; if (ax && b.w > b.h) return false;
+    const ext = ax ? b.h : b.w; if (ext < 10) return false;
+    const give = Math.max(2, ext * .12), turns = [p[0][ax]];
+    let far = p[0][ax], dir = 0;
     for (let i = 1; i < p.length; i++) {
-      const v = p[i][ax], d = v - p[i - 1][ax]; if (Math.abs(d) < .5) continue;
-      const sg = Math.sign(d);
-      if (dir && sg !== dir) { if (Math.abs(p[i - 1][ax] - from) >= sweep) rev++; from = p[i - 1][ax]; }
-      dir = sg;
+      const v = p[i][ax];
+      if (dir >= 0 && v > far) { far = v; dir ||= 1; } else if (dir <= 0 && v < far) { far = v; dir ||= -1; }
+      if (dir === 1 && v < far - give) { turns.push(far); far = v; dir = -1; } else if (dir === -1 && v > far + give) { turns.push(far); far = v; dir = 1; }
     }
-    if (rev < 5) return false;
+    turns.push(far);
+    let long = 0; for (let i = 1; i < turns.length; i++) if (Math.abs(turns[i] - turns[i - 1]) >= ext * .5) long++;
+    if (long < 6) return false;
     const pad = 4, inside = q => q[0] > b.x - pad && q[0] < b.x + b.w + pad && q[1] > b.y - pad && q[1] < b.y + b.h + pad;
     const own = K.ownStrokes(this.th, this.sid).filter(o => o.p.length && o.p.filter(inside).length >= o.p.length * .6);
     const ag = [...this.gLayers.querySelectorAll(".ink-layer:not([data-hidden]) > g.ink-ag[data-id]:not([data-erased])")].filter(g => {
-      const n = g._nb; return n && n.x + n.w / 2 > b.x - pad && n.x + n.w / 2 < b.x + b.w + pad && n.y + n.h / 2 > b.y - pad && n.y + n.h / 2 < b.y + b.h + pad;
+      const n = g._nb, [k, tx, ty] = g._m || [1, 0, 0], cx = (n ? n.x + n.w / 2 : 0) * k + tx, cy = (n ? n.y + n.h / 2 : 0) * k + ty;
+      return n && cx > b.x - pad && cx < b.x + b.w + pad && cy > b.y - pad && cy < b.y + b.h + pad;   // where it shows: it may have been moved
     });
     if (!own.length && !ag.length) return false;   // a zigzag over nothing is just ink
     K.eraseStrokes(this.th, this.sid, [...own.map(o => o.id), ...ag.map(g => g.dataset.id)]);
@@ -960,14 +1338,36 @@ export class Sheet {
   down(e) {
     if (!this.th) return;
     lag(e, "down"); mark("down " + e.pointerType);
+    // the Pencil on the paper (or any touch on the Write page) leaves a text field that still had the cursor: the strokes'
+    // preventDefault kept it focused, and iOS then put its Paste menu on the next finger tap (the person, 121221141593)
+    if ((e.pointerType === "pen" || this.mode === "focus") && !(e.target.closest && e.target.closest(".ink-emb, input, textarea, [contenteditable]"))) {
+      const a = document.activeElement; if (a && a !== document.body && a.matches("input, textarea, select, [contenteditable], iframe")) a.blur();
+    }
     K.handMoved();
-    if (this.sel && !this.cur && !this.drag) {   // the lasso's selection: pressed inside it, it moves with the hand; anywhere else lets it go
-      if (e.target.closest && e.target.closest(".ink-selm")) return;
-      const p = this.pt(e), b = this.sel.box, pad = 14;
+    if (e.target.closest && e.target.closest(".ink-selm")) return;   // the selection's menu (or the lasso tap's) works as itself
+    if (!this.cur) this.lastTap = this.pt(e);   // where Paste and Photo put things
+    this.tapOff();
+    this.longPress(e);
+    // the Pencil, or a second finger (a pinch), while a finger carries the selection: it goes back where it was and the new hand wins
+    if (this.drag && this.drag.touch && e.pointerId !== this.drag.id && (e.pointerType === "pen" || e.pointerType === "touch")) this.up({ pointerId: this.drag.id, pointerType: "touch" }, true);
+    // a palm, or a finger landing while the Pencil writes or another finger is down, is not a hand carrying the selection
+    const handy = e.pointerType !== "touch" || !(this.penBusy() || (this.touches && this.touches.size) || Math.min(e.width || 0, e.height || 0) > 110);
+    if (this.sel && !this.cur && !this.drag && handy) {   // the lasso's selection: pressed inside it, it moves with the hand; anywhere else lets it go
+      const p = this.pt(e), b = this.sel.box, pad = 14, hr = 26 * W / (this.rect().width || W);
+      // its corner handle resizes it: the points scale from the top left corner, the lines keep their width
+      if (Math.hypot(p[0] - b.x - b.w, p[1] - b.y - b.h) < hr && (e.pointerType !== "mouse" || e.button === 0)) {
+        e.preventDefault(); e.stopPropagation();
+        try { this.c.setPointerCapture(e.pointerId); } catch (err) {}
+        const i = this.sel.ink;
+        if (e.pointerType === "touch" && this.mode === "focus") this.touchDown(e);   // counted, so a second finger can still pinch
+        this.drag = { id: e.pointerId, touch: e.pointerType === "touch", resize: true, x: p[0], y: p[1], o: [i[0], i[1]], span: Math.max(1, (i[2] - i[0]) + (i[3] - i[1])), f: 1 }; this.el.setAttribute("data-dragging", "");
+        return;
+      }
       if (p[0] > b.x - pad && p[0] < b.x + b.w + pad && p[1] > b.y - pad && p[1] < b.y + b.h + pad && (e.pointerType !== "mouse" || e.button === 0)) {
         e.preventDefault(); e.stopPropagation();
         try { this.c.setPointerCapture(e.pointerId); } catch (err) {}
-        this.drag = { id: e.pointerId, x: p[0], y: p[1], dx: 0, dy: 0 }; this.el.setAttribute("data-dragging", "");
+        if (e.pointerType === "touch" && this.mode === "focus") this.touchDown(e);
+        this.drag = { id: e.pointerId, touch: e.pointerType === "touch", x: p[0], y: p[1], dx: 0, dy: 0 }; this.el.setAttribute("data-dragging", "");
         return;
       }
       // a press outside lets the selection go and draws nothing; the Pencil is a pen again (the lasso is one-shot). With the lasso
@@ -1001,18 +1401,21 @@ export class Sheet {
     const bx = this.el.closest(".cm-msgs"); if (bx) bx.dispatchEvent(new Event("rc-hand"));   // writing up the chat lets go of its end (goSheet letGo)
     if (t === "eraser") { this.cur = { erase: true, gone: new Set() }; this.hover(e); this.erase(at); return; }
     this.unhover();
-    this.cur = { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: t === "hl" ? 16 : 2.8, p: [at], lasso: t === "lasso" };
+    this.cur = { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.toolColour(t), w: K.toolWidth(t), p: [at], lasso: t === "lasso", box: t === "lasso" && K.TOOL.lasso === "box" };
+    this.pred = null;
     const lp = this.livePath;
     lp.setAttribute("class", this.cur.lasso ? "ink-lasso" : "ink-s");
     if (this.cur.t === "hl") lp.setAttribute("data-tool", "hl"); else lp.removeAttribute("data-tool");
-    if (this.cur.lasso) lp.removeAttribute("style"); else lp.setAttribute("style", `color:${K.PENS[this.cur.c] || K.PENS.ink}`);
+    if (this.cur.lasso) lp.removeAttribute("style"); else lp.setAttribute("style", K.inkStyle(this.cur));
     lp.setAttribute("d", "");
     this.hold(at);
   }
   move(e) {
+    if (this.lp && e.pointerId === this.lp.id && Math.hypot(e.clientX - this.lp.x, e.clientY - this.lp.y) > 8) { if (this.lp.ripe) this.tapOff(); this.lpOff(); }   // it moved: not a long press
     if (this.drag && e.pointerId === this.drag.id) {
       const p = this.pt(e), d = this.drag; d.dx = p[0] - d.x; d.dy = p[1] - d.y;
-      this.dragRaf ||= requestAnimationFrame(() => { this.dragRaf = 0; if (this.drag) this.selShift(this.drag.dx, this.drag.dy); });
+      if (d.resize) d.f = Math.max(.1, Math.min(20, 1 + (d.dx + d.dy) / d.span));
+      this.dragRaf ||= requestAnimationFrame(() => { this.dragRaf = 0; const g = this.drag; if (g) g.resize ? this.selScale(g.o, g.f) : this.selShift(g.dx, g.dy); });
       return;
     }
     // the eraser's ring shows where it will rub, under a Pencil held above the glass or a mouse; a pen shows no dot (the person,
@@ -1028,14 +1431,30 @@ export class Sheet {
       const two = () => { const [a, b] = live.map(id => this.touches.get(id)); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
       const m0 = live.length === 2 ? two() : null;
       this.touches.set(e.pointerId, [e.clientX, e.clientY]);
-      if (sc && m0 && m0[2] > 40) {
+      if (!sc) return;
+      // the scroller's place, read once a gesture: a layout read at every move, after roam() wrote the paper, cost a whole layout
+      const g = this.pinch || this.pan1, r = (g && g.r) || sc.getBoundingClientRect();
+      if (m0) {
         // measured from where the pinch began, so the small steps of each finger don't add up to drift; the point between the
-        // fingers stays under them, so a pinch also pans
-        const r = sc.getBoundingClientRect();
-        if (!this.pinch) this.pinch = { z: this.liveZ(), d: m0[2], E: this.elAt(m0[0] - r.left, m0[1] - r.top) };
-        const m1 = two(), P = this.pinch;
-        this.liveSet(P.z * m1[2] / P.d, P.E, m1[0] - r.left, m1[1] - r.top);
-      } else if (sc) { sc.scrollTop -= (e.clientY - was[1]) / live.length; sc.scrollLeft -= (e.clientX - was[0]) / live.length; }
+        // fingers stays under them, so a pinch also pans. Fingers that land closer than 40 px only pan (their spread is too small
+        // to measure a zoom by), and a pinch that closes that far stays a pinch: falling back to a scroll at half speed for those
+        // frames slipped the paper (thread 12122052eedd)
+        this.pan1 = null;
+        if (!this.pinch) this.pinch = { z: this.liveZ(), d: m0[2] > 40 ? m0[2] : 0, E: this.elAt(m0[0] - r.left, m0[1] - r.top), r };
+        let m1 = two(), P = this.pinch;
+        // fingers that landed close and spread: the zoom is measured from here on, from where the paper shows now (no jump)
+        if (!P.d && m1[2] > 40) P = this.pinch = { z: this.liveZ(), d: m1[2], E: this.elAt(m1[0] - r.left, m1[1] - r.top), r };
+        this.liveSet(P.d ? P.z * m1[2] / P.d : P.z, P.E, m1[0] - r.left, m1[1] - r.top);
+      } else {
+        // one finger: the paper point it took hold of stays under it. Adding each small step to the scroll drifted, since the
+        // scroll rounds every step (32 px over one slow pan: thread 12122052eedd)
+        if (this.pinch || this.zl) { this.pinch = null; this.liveEnd(); }   // the other finger turned palm mid-pinch: what it zoomed stays
+        if (!this.pan1 || this.pan1.id !== e.pointerId) this.pan1 = { id: e.pointerId, P: this.paperAt(was[0] - r.left, was[1] - r.top), r };
+        const v = this.view, s = this.base / W, P = this.pan1.P, x = (P[0] - v[0]) * s - (e.clientX - r.left), y = (P[1] - v[1]) * s - (e.clientY - r.top);
+        sc.scrollLeft = x; sc.scrollTop = y;
+        // against an edge the paper stops, and turning back moves it at once: hold the point now under the finger
+        if (Math.abs(sc.scrollLeft - x) > 1 || Math.abs(sc.scrollTop - y) > 1) this.pan1.P = this.paperAt(e.clientX - r.left, e.clientY - r.top);
+      }
       return;
     }
     this.moved(e);
@@ -1047,20 +1466,29 @@ export class Sheet {
     for (const ev of evs.length ? evs : [e]) {
       const p = this.pt(ev, r);
       if (this.cur.erase) { this.erase(p); continue; }
+      if (this.cur.box) { this.cur.p = boxPoly(this.cur.p[0], p); continue; }   // Boxed: a rectangle from where it began
       const q = this.cur.p.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < .8) continue;
       this.cur.p.push(p);
       if (Math.hypot(p[0] - this.holdAt[0], p[1] - this.holdAt[1]) > 3) this.hold(p);
     }
     if (this.cur.erase) { this.hover(e); return; }   // the eraser's ring moves with it as it rubs (person, thread 11281131e5a7)
+    // where the Pencil is about to be (Safari 18.2+, Chrome): drawn on the end of the live line for this frame only, never kept in
+    // the stroke, so the ink keeps up with the tip instead of trailing it by a frame (projects/hive-board, thread 12122024586b)
+    this.pred = null;
+    if (e.pointerType === "pen" && !this.cur.box && !this.cur.lasso && e.getPredictedEvents) {
+      let q = this.cur.p.at(-1); const out = [];
+      for (const ev of e.getPredictedEvents().slice(0, 3)) { const p = this.pt(ev, r); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < .8 || Math.hypot(p[0] - q[0], p[1] - q[1]) > 40) continue; out.push(p); q = p; }
+      if (out.length) this.pred = out;
+    }
     // the line under the pen is drawn once a frame, however many points arrive in it
-    this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; if (this.cur && !this.cur.erase) this.livePath.setAttribute("d", this.cur.lasso ? polyD(this.cur.p) : outline(this.cur)); });
+    this.liveRaf ||= requestAnimationFrame(() => { this.liveRaf = 0; const c = this.cur; if (c && !c.erase) this.livePath.setAttribute("d", c.lasso ? polyD(c.p) : outline(this.pred ? { ...c, p: c.p.concat(this.pred) } : c)); });
   }
   hover(e) {
     if (!this.th || K.TOOL.t !== "eraser") { this.unhover(); return; }
     const [x, y] = this.pt(e), t = K.TOOL.t;
     const d = this.hoverEl; d.removeAttribute("display");
     d.setAttribute("cx", x); d.setAttribute("cy", y); d.setAttribute("r", t === "eraser" || t === "hl" ? 8 : 2);
-    d.setAttribute("data-t", t); d.style.color = t === "hl" ? "var(--pen-hl)" : K.PENS[K.TOOL.c] || K.PENS.ink;
+    d.setAttribute("data-t", t); d.style.color = t === "hl" ? K.HLS[K.TOOL.hc] || K.HLS["hl-yellow"] : K.PENS[K.TOOL.c] || K.PENS.ink;
   }
   unhover() { if (this.hoverEl && !this.hoverEl.hasAttribute("display")) this.hoverEl.setAttribute("display", "none"); }
   /** The stroke under the pen gone from view (its element stays, for the next one). */
@@ -1074,10 +1502,12 @@ export class Sheet {
     const now = Date.now(), t = (this.touches ||= new Map()), seen = (this.tSeen ||= new Map()), at = (this.tAt ||= new Map()), palms = (this.palms ||= new Set());
     // a touch whose lift never came (the hand left the glass off the page, the browser took it) would hold the page in "two
     // fingers" for good, and a finger could never draw again: drop any that has said nothing for 4 s
-    for (const [id, ts] of seen) if (now - ts > 4000) { t.delete(id); seen.delete(id); at.delete(id); palms.delete(id); if (this.tStart) this.tStart.delete(id); }
+    let lost = false;
+    for (const [id, ts] of seen) if (now - ts > 4000) { t.delete(id); seen.delete(id); at.delete(id); palms.delete(id); if (this.tStart) this.tStart.delete(id); lost = true; }
+    if (lost) { this.pinch = this.pan1 = null; if (this.zl) this.liveEnd(); }   // and the pinch or pan they held: a new one starts fresh
     if (!t.size) this.pan = false;
     t.set(e.pointerId, [e.clientX, e.clientY]); seen.set(e.pointerId, now); at.set(e.pointerId, now);
-    (this.tStart ||= new Map()).set(e.pointerId, { x: e.clientX, y: e.clientY, go: false });
+    (this.tStart ||= new Map()).set(e.pointerId, { x: e.clientX, y: e.clientY, go: false, w: Math.min(e.width || 0, e.height || 0) });
     // broad as a palm: iPad Safari reports a fingertip 40-70 px across, so only a contact both ways wider than that counts (a
     // 56 px cut marked fingers as palms and the page would not move: the person, 1201164636d0)
     if (this.penBusy() || Math.min(e.width || 0, e.height || 0) > 110) palms.add(e.pointerId);
@@ -1102,13 +1532,24 @@ export class Sheet {
     // page"), but only after it has really moved: a palm resting on the glass shifts a few pixels and must not drag the page
     const st = this.tStart && this.tStart.get(e.pointerId);
     if (st && !st.go) { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 12) return false; st.go = performance.now(); }
-    // of two contacts, one that stays still while the other moves is a hand resting: it neither pinches nor slows the scroll
-    for (const id of this.movers()) { const o = this.tStart.get(id); if (id !== e.pointerId && o && !o.go && st && st.go && performance.now() - st.go > 200) this.palms.add(id); }
+    // of two contacts that landed apart, one that stays still while the other moves is a hand resting: it neither pinches nor
+    // slows the scroll. Two that landed together are a pinch, and a thumb held still while a finger spreads is the commonest
+    // pinch: taking the thumb for a palm stopped the zoom after 0.2 s and the finger dragged the page (thread 12122052eedd)
+    // pinch. A still contact broader than any fingertip or flat thumb (90 px: the side of a hand, under the 110 px palm cut) is a
+    // hand from the finger's first move, before it can zoom. One that stays still 0.2 s while the finger moves is a hand if it
+    // landed apart, or farther than a thumb reaches from where the finger landed (420 px); a wide pinch with both fingers moving
+    // never waits here
+    const t0 = this.tAt.get(e.pointerId);
+    for (const id of this.movers()) {
+      const o = this.tStart.get(id);
+      if (id === e.pointerId || !o || o.go || !st || !st.go) continue;
+      if (o.w > 90 || (performance.now() - st.go > 200 && (Math.abs(this.tAt.get(id) - t0) > 350 || Math.hypot(o.x - st.x, o.y - st.y) > 420))) this.palms.add(id);
+    }
     const ok = this.movers().includes(e.pointerId);
     if (!ok) this.endPinch();
     return ok;
   }
-  endPinch() { if (this.pinch) { this.pinch = null; this.liveEnd(); } }
+  endPinch() { this.pan1 = null; if (this.pinch) { this.pinch = null; this.liveEnd(); } }
   moved(e) { const q = this.press; if (q && e.pointerId === q.id) q.far = Math.max(q.far, Math.hypot(e.clientX - q.x, e.clientY - q.y)); }
   hold(p) {
     this.holdAt = p; clearTimeout(this.holdT);
@@ -1142,14 +1583,26 @@ export class Sheet {
   cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.clearLive(); this.el.removeAttribute("data-writing"); }
   up(e, cancelled) {
     mark((cancelled ? "cancel " : "up ") + (e.pointerType || ""));
+    if (this.lp && e.pointerId === this.lp.id) { if (this.lp.ripe && this.cur && this.pid === e.pointerId) this.cancel(); this.lpOff(); }   // a long press leaves no dot
     if (this.drag && e.pointerId === this.drag.id) {
       const d = this.drag; this.drag = null; this.el.removeAttribute("data-dragging");
+      // a finger that carried it is off the glass (a cancel by a new hand leaves it down, still counted for the pan)
+      if (d.touch && e.clientX !== undefined && this.touches) { this.touches.delete(e.pointerId); this.tSeen.delete(e.pointerId); this.tAt.delete(e.pointerId); this.palms.delete(e.pointerId); if (this.tStart) this.tStart.delete(e.pointerId); }
+      if (!this.sel) return;   // let go mid-drag (Escape, Undo): nothing to land
+      if (d.resize) {
+        if (cancelled || Math.abs(d.f - 1) < .01) { this.selScale(d.o, 1); return; }
+        const was = this.sel; this.sel = null;
+        const ids = K.scaleStrokes(this.th, this.sid, [...was.ids], d.o, d.f, this.agSeed()), o = d.o, f = d.f;
+        this.sel = { ...was, ids: new Set(ids), poly: was.poly && was.poly.map(q => [o[0] + (q[0] - o[0]) * f, o[1] + (q[1] - o[1]) * f]) };
+        this.agPlace(); this.selShow();
+        return;
+      }
       if (cancelled || Math.hypot(d.dx, d.dy) < 1) { this.selShift(0, 0); return; }
       // the move repaints the sheet as it lands, and the old ids are gone by then: the selection follows to the new ones after
       const was = this.sel; this.sel = null;
-      const ids = K.moveStrokes(this.th, this.sid, [...was.ids], d.dx, d.dy);
-      this.sel = { ...was, ids: new Set(ids), poly: was.poly.map(q => [q[0] + d.dx, q[1] + d.dy]) };
-      this.selShow();
+      const ids = K.moveStrokes(this.th, this.sid, [...was.ids], d.dx, d.dy, this.agSeed());
+      this.sel = { ...was, ids: new Set(ids), poly: was.poly && was.poly.map(q => [q[0] + d.dx, q[1] + d.dy]) };
+      this.agPlace(); this.selShow();
       return;
     }
     this.moved(e);
@@ -1174,8 +1627,15 @@ export class Sheet {
     if (cur.lasso) {
       // like Notability: what the loop goes round is selected, to move or delete; a loop round nothing (printed words, an agent's
       // marks) still asks about what it circled
-      const ids = this.inLoop(cur.p);
+      const ids = this.inLoop(cur.p), lb = bbox(cur.p);
       if (ids.length && !cancelled) { this.clearLive(); this.select(ids, cur.p); return; }
+      // a tap with the lasso: a picture of the person's under it is selected; empty paper offers Paste and Photo there
+      if (!cancelled && lb.w < 12 && lb.h < 12) {
+        this.clearLive();
+        const at = cur.p[0], pic = this.picAt(at[0], at[1]);
+        if (pic) this.select([pic.id], null); else this.tapMenu([at[0], at[1]]);
+        return;
+      }
       const b = isLoop(cur.p, 10) || bbox(cur.p), r = this.c.getBoundingClientRect(), k = r.width / W;
       const R = new DOMRect(r.left + b.x * k, r.top + b.y * k, b.w * k, b.h * k);
       const st = { id: cur.id, t: "pen", c: "ink", w: 2, p: cur.p };
@@ -1235,6 +1695,8 @@ function toInk(art, post) {
 }
 /** Scroll to sheet sid in chat th, flash it, and replay post's layer on it. A message ref scrolls to that message. */
 export function goSheet(th, sid, post) {
+  // the whiteboard lives on the Write page, not in the chat (views/board.js is the electronics bench's serial panel, not this)
+  if (sid === "board") { openFocus(th, "board", post); return; }
   if (/^m-/.test(sid)) {
     const art = document.querySelector(`#main article.msg[data-key="${CSS.escape(sid.slice(2))}"]`);
     if (art) { K.setInkOff(false); toInk(art, post) || art.scrollIntoView({ block: "center", behavior: "smooth" }); letGo(); art.classList.remove("msg-flash"); void art.offsetWidth; art.classList.add("msg-flash"); }
@@ -1276,8 +1738,8 @@ function markCard(th, post, r) {
   const name = sheetTitle(sh, sid);
   const meta = missing ? `No sheet "${sid}" in this chat` : [plural(n, "mark"), what, k ? `${plural(k, "line")} skipped` : null].filter(Boolean).join(" · ");
   return h("a", { class: "ink-card", href: "#", "data-err": missing || k ? "" : null, style: `--ag:${K.agentPen(th, post.from)}`,
-    title: k ? "Skipped: " + r.skipped.map(x => x.raw.trim()).join(" | ") : missing ? `Go to ${name}` : `Go to ${name} · double-click to open the whiteboard`,
-    onclick: e => { e.preventDefault(); twice(post.id + sid, () => goSheet(th, sid, post.id), missing || /^m-/.test(sid) ? null : () => openFocus(th, sid, post.id)); } },
+    title: k ? "Skipped: " + r.skipped.map(x => x.raw.trim()).join(" | ") : sid === "board" ? "Open the whiteboard" : missing ? `Go to ${name}` : `Go to ${name} · double-click to open the whiteboard`,
+    onclick: e => { e.preventDefault(); twice(post.id + sid, () => goSheet(th, sid, post.id), missing || /^m-|^board$/.test(sid) ? null : () => openFocus(th, sid, post.id)); } },
     thumb(th, sid, { marks: r.marks, who: post.from }),
     h("span", {}, h("b", {}, r.marks.some(m => m.k === "clear") && !n ? `Cleared its marks on ${name}` : `Marked up ${name}`), h("span", { class: "meta" }, meta)));
 }
@@ -1309,7 +1771,7 @@ export function openFocus(th, sid, post = null) {
   const sc = h("div", { class: "ink-focus-s" }, h("div", { class: "ink-pad" }, sheet.el));
   const back = document.activeElement;
   const page = h("div", { class: "ink-focus", role: "dialog", "aria-modal": "true", tabindex: "-1", "data-th": th, "aria-label": "Write on " + sheet.model().title },
-    h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), button("Done", done, { kind: "primary", size: "s", cls: "ink-done" })),
+    h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), studyButton({ thread: th, cls: "btn ink-study", size: "s" }), button("Done", done, { kind: "primary", size: "s", cls: "ink-done" })),
     sc, bar);
   // Send keeps the board open: the answer writes itself on here (live.js), with its words in a card under the header (the person,
   // 120116155d82). Done or Close goes back to the chat.
@@ -1332,6 +1794,46 @@ export function openFocus(th, sid, post = null) {
   import("./toolbar.js").then(m => { bar.replaceChildren(place.grip, ...m.toolRow(th, { dock: "focus" }), h("hr"), send, shut); place(); }).catch(() => {});
   const key = e => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ink-bubble")) { e.preventDefault(); done(); } };
   addEventListener("keydown", key, { signal: sheet.ac.signal });
+  // the selection's keys, as in drawing apps: Ctrl/⌘ with C X V D, Delete, and Escape lets it go. Copy, Cut and Paste go through
+  // the clipboard's own events too, so a picture copied from elsewhere pastes in (onPaste), and Ctrl/⌘+V with nothing from the
+  // system clipboard (Safari asks first) still pastes the board's own copy.
+  const sig = { signal: sheet.ac.signal };
+  let pasted = 0;
+  addEventListener("keydown", e => {
+    if (e.altKey || typing(e) || e.defaultPrevented) return;
+    const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (sheet.drag) { if (cmd || e.key === "Escape" || e.key === "Delete" || e.key === "Backspace") e.preventDefault(); return; }   // not while it is carried
+    if (sheet.sel && e.key === "Escape") { e.preventDefault(); sheet.unselect(); return; }
+    if (sheet.sel && !cmd && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); sheet.selDel(); return; }
+    if (cmd && k === "d" && sheet.sel) { e.preventDefault(); sheet.selDup(); return; }
+    // Safari sends no copy or cut event with no text selected, so the keys copy here; the event, where it comes, copies the same
+    if (cmd && (k === "c" || k === "x") && sheet.sel && !(getSelection() && getSelection().toString())) { k === "x" ? sheet.selCut() : sheet.selCopy(); return; }
+    if (cmd && k === "v") { const n = ++pasted; setTimeout(() => { if (n === pasted && !sheet.ac.signal.aborted) sheet.paste(); }, 120); }
+  }, { capture: true, ...sig });
+  const clip = cut => e => {
+    if (!sheet.sel || sheet.drag || typing(e) || (getSelection() && getSelection().toString())) return;
+    e.preventDefault();
+    try { e.clipboardData.setData("text/plain", tr(CLIP_SAY)); } catch (er) {}
+    cut ? sheet.selCut(true) : sheet.selCopy(true);
+  };
+  document.addEventListener("copy", clip(false), sig);
+  document.addEventListener("cut", clip(true), sig);
+  document.addEventListener("paste", e => {
+    if (typing(e)) return;
+    pasted++;   // the keydown's fallback stands down: this paste is handled here
+    const d = e.clipboardData, files = d ? [...d.files].filter(f => /^image\//.test(f.type)) : [];
+    const text = d ? d.getData("text/plain") : "";
+    e.preventDefault();
+    if (files.length && !(CLIP && text === tr(CLIP_SAY))) sheet.insertPics(files);
+    else sheet.paste();
+  }, sig);
+  // a picture dropped on the sheet lands where it was let go
+  sc.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }, sig);
+  sc.addEventListener("drop", e => {
+    const files = [...(e.dataTransfer?.files || [])].filter(f => /^image\//.test(f.type));
+    if (!files.length) return;
+    e.preventDefault(); sheet.insertPics(files, sheet.pt(e));
+  }, sig);
   document.body.append(page);
   FOCUS = { page, sheet, back };
   document.documentElement.setAttribute("data-ink-focus", "");
@@ -1417,7 +1919,7 @@ export function openFocus(th, sid, post = null) {
 const TB = "dash.ink.tb", EDGES = ["top", "right", "bottom", "left"], M = 12;
 export function movable(bar, page, signal, { key = TB, top: headOf = () => page.firstElementChild.offsetHeight, fallback = { edge: "bottom", t: .5 } } = {}) {
   const grip = h("button", { type: "button", class: "ink-grip", "aria-label": "Move the toolbar", title: "Drag to move the toolbar; it settles on the nearest edge" });
-  let at = null, from = null;
+  let at = null, from = null, hand = null;
   try {
     const v = JSON.parse(localStorage.getItem(key));
     if (v && EDGES.includes(v.edge) && Number.isFinite(v.t)) at = { edge: v.edge, t: Math.max(0, Math.min(1, v.t)) };
@@ -1443,7 +1945,8 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
   /** The edge nearest the bar's middle; across a wide page the bar would rather lie flat, so the sides need to be clearly nearer. */
   const nearest = () => {
     const A = area(), b = bar.getBoundingClientRect(), p = page.getBoundingClientRect();
-    const cx = b.left - p.left + b.width / 2, cy = b.top - p.top + b.height / 2;
+    // while carried, the hand says where it goes: a long bar's middle can sit far from the grip that holds it
+    const cx = hand ? hand[0] - p.left : b.left - p.left + b.width / 2, cy = hand ? hand[1] - p.top : b.top - p.top + b.height / 2;
     const d = { top: cy - A.t, bottom: A.t + A.h - cy, left: (cx - A.l) * 1.4, right: (A.l + A.w - cx) * 1.4 };
     return { A, cx, cy, edge: EDGES.reduce((a, e) => d[e] < d[a] ? e : a, "bottom") };
   };
@@ -1459,7 +1962,7 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
     if (e.target !== bar && e.target !== grip) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault(); const r = bar.getBoundingClientRect(); from = [e.pointerId, e.clientX - r.left, e.clientY - r.top, e.clientX, e.clientY, false];
-    bar.removeAttribute("data-gliding");
+    bar.removeAttribute("data-gliding"); hand = null;
     bar.setPointerCapture(e.pointerId);
   }, { signal });
   bar.addEventListener("pointermove", e => {
@@ -1468,9 +1971,9 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
     if (!from[5]) { from[5] = true; bar.setAttribute("data-dragging", ""); }
     const p = page.getBoundingClientRect(), w = bar.offsetWidth, hh = bar.offsetHeight, top = headOf();
     put([Math.max(0, Math.min(page.clientWidth - w, e.clientX - p.left - from[1])), Math.max(top, Math.min(page.clientHeight - hh, e.clientY - p.top - from[2]))]);
-    page.dataset.snapTo = nearest().edge;   // the edge it will settle on lights while it is carried
+    hand = [e.clientX, e.clientY]; page.dataset.snapTo = nearest().edge;   // the edge it will settle on lights while it is carried
   }, { signal });
-  const end = e => { if (!from || e.pointerId !== from[0]) return; const moved = from[5]; from = null; bar.removeAttribute("data-dragging"); delete page.dataset.snapTo; if (moved) snap(); };
+  const end = e => { if (!from || e.pointerId !== from[0]) return; const moved = from[5]; from = null; bar.removeAttribute("data-dragging"); delete page.dataset.snapTo; if (moved) snap(); hand = null; };
   bar.addEventListener("pointerup", end, { signal }); bar.addEventListener("pointercancel", end, { signal }); bar.addEventListener("lostpointercapture", end, { signal });
   grip.addEventListener("keydown", e => {
     const k = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" }[e.key]; if (!k) return;

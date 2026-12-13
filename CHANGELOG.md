@@ -4,6 +4,40 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Start a whiteboard or a document yourself, 2026-12-13
+
+- The + next to the message box now has Whiteboard and Document. In a chat, Whiteboard opens that chat's whiteboard; at home it starts a new one. Document opens a blank notes page, ready to write.
+- When you are done, Send puts it in the chat for the Hive to read, the same as a photo of your notebook.
+- Back closes the page without losing what you wrote. A whiteboard started at home reopens from + → Whiteboard until you send it.
+- A document started from a chat says which chat Send goes to ("Send to the chat: <name>"), with a link to ask in the document's own conversation instead.
+- If the document couldn't be saved, Send stops and says "Not sent: the document isn't saved yet" instead of sending an older copy.
+
+## The Hive's card stays off your problem, 2026-12-13
+
+- On a whiteboard, the Hive's card no longer sits on top of the printed question. It moves down above the pen bar. If there is no room clear of the question, it folds into its tab until you tap it. It moves again when the iPad keyboard opens or the pen bar changes size.
+- Maths in the Hive's notes draws as maths even when the note came through with doubled backslashes; before, it showed a stray \ and the command spelled out. A real line break in a set of equations stays a line break.
+- A circle the Hive draws round one line of your work stays on that line instead of taking in the line above or below.
+
+## Ink keeps up with the Apple Pencil, 2026-12-13
+
+- On an iPad with iPadOS 18.2 or later, and in Chrome, the line under the pen is drawn a little ahead, to where the pen is about to be, so it no longer trails the tip by a frame.
+- Only the line on screen while you write does this. The guess is dropped as soon as the next real point arrives, so what is saved is exactly what you wrote.
+
+## The Hive's pens mean something, 2026-12-13
+
+- When the Hive marks your work it uses its pens like a tutor: purple for its own working and notes, green for what is right, red only for a mistake, orange for a step to take care with, blue for an aside.
+- A tick is green and a cross is red unless it picks another colour.
+- The Hive's pen is purple now, not red, so its notes never look like corrections. A second agent on the same sheet writes in teal.
+
+## Select, copy, resize and photos on the whiteboard, 2026-12-12
+
+- **Select** now has two shapes: **Freeform** draws round what you want, **Boxed** drags a box. It picks up your ink, your pictures and the Hive's notes.
+- Drag a selection to move it, or drag its corner handle to resize it. Ink keeps a natural line width as it grows or shrinks.
+- The selection menu has **Colour**, **Duplicate**, **Cut**, **Copy**, **Delete**, **Save as picture** (a PNG on a clear background) and **Ask about it**. Ctrl/⌘+C, X, V and D work too, and undo and redo cover each one.
+- A long press on empty paper offers **Paste**, which brings the ink back still editable, and **Paste Image**, which puts in the copied ink as one picture.
+- **Photo** on the tool row takes or chooses a picture. Pasting a picture or dropping a file onto the sheet works too, and pictures go with your work when you send it.
+- Eight pens, a highlighter in four colours and three sizes. Keys 1 to 4 still pick the first pens, and old ink keeps its colours.
+
 ## Smoother pinch and pan on the whiteboard, 2026-12-12
 
 - Two-finger zoom and pan keep the paper under your fingers. It no longer jumps when a finger lifts, when a third finger lands, or when a pinch reaches the edge of the paper.

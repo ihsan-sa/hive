@@ -17,7 +17,6 @@ const W = {
   "Close the Write page (what you wrote stays)": "書き込みページを閉じる（書いた内容は残ります）",
   "Collapsed: click to open": "折りたたみ中：クリックで開く",
   "Dots": "ドット",
-  "Drag to move": "ドラッグで移動",
   "Drag to move the toolbar; it settles on the nearest edge": "ドラッグでツールバーを移動。いちばん近い端に寄ります",
   "Go to the sheet · double-click to open the whiteboard": "シートへ移動 · ダブルクリックでホワイトボードを開く",
   "Grid": "方眼",

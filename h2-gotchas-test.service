@@ -1,0 +1,9 @@
+[Unit]
+Description=Hive nightly gotchas test: check the person-fact rules still parse and match their examples; post failures to the thread
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%h/.cache/hive-tmp
+Type=oneshot
+Nice=15
+ExecStart=/usr/bin/python3 -I %h/core/gotchas.py nightly

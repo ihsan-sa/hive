@@ -182,7 +182,6 @@ const SELF = {
   "Redo": "Wiederholen",
   "Reload page": "Seite neu laden",
   "Remove the loop": "Die Schlinge entfernen",
-  "Select: circle something to ask about it": "Auswählen: kreise etwas ein, um danach zu fragen",
   "Send work": "Arbeit senden",
   "Show it where it was drawn": "Dort zeigen, wo es gezeichnet wurde",
   "Show where": "Zeigen, wo",

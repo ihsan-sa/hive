@@ -95,7 +95,9 @@ def section(txt, m, heading, t=None):
     due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
     nxt = due[0] if due else None
     # every park line counts, not just the first: a lapsed line above a fresh one left fellows-prep unparked and woke a1f59 three times in 90 min on 11-22 (ad388)
-    live = [p for p in PARKED.finditer(body) if today < p.group(1) <= (t.date() + dt.timedelta(days=PARK_MAX_D)).isoformat()]
+    # a park date is a day on this machine's clock, like a date-only after: (the writer reads "from midnight Toronto"); on UTC it lapsed at 19:00 Toronto
+    # the evening before and woke `acfed` on hive-meta's Person ladder at 22:36 on 12-12, parked until 12-13
+    live = [p for p in PARKED.finditer(body) if day < p.group(1) <= (dt.date.fromisoformat(day) + dt.timedelta(days=PARK_MAX_D)).isoformat()]
     p = max(live, key=lambda m: m.group(1), default=None); parked = {"until": p.group(1), "why": p.group(2).strip()} if p else None
     fin = FINISHED.search(body); finished = {"why": fin.group(1).strip(), "posts": POST_ID.findall(fin.group(1))} if fin else None
     return {"thread": th.group(1).lower() if th else None, "rungs": rungs, "next": nxt, "parked": parked, "finished": finished, "done": sum(r["state"] == "x" for r in rungs),

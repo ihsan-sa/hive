@@ -35,5 +35,6 @@ const W = {
   "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "Les appels de leurs agents à Claude sont refusés avec \"paused by the owner\" jusqu'à ce que tu les reprennes. Les Hives, leurs fichiers et leurs invités restent.",
   "% of this account's week (100 = no cap)": "% de la semaine de ce compte (100 = sans plafond)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Les Hives de démo cessent ensemble de puiser dans ce compte une fois cette part de sa semaine utilisée ; les appels vont aux autres comptes.",
+  "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "Cette zone n'accepte une image collée que si le curseur y est. Le curseur y est maintenant : appuie encore sur Ctrl+V.",
 };
 export default W;

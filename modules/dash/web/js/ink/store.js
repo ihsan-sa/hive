@@ -40,7 +40,11 @@ const PENCIL = "dash.ink.pencil";
 const touchScreen = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 // kept 12 hours from the Pencil's last use: lent to someone with no Pencil (or a touch laptop's pen used once), the finger draws again
 const pencilKept = () => { try { const v = +localStorage.getItem(PENCIL); return touchScreen() && v > Date.now() - 12 * 3600e3; } catch (e) { return false; } };
-export const TOOL = { t: "text", c: "ink", pen: false, pencil: pencilKept() };
+// the pen's and the highlighter's size (three dots in the tray) and the lasso's mode, kept on this device
+const SZ = "dash.ink.sz", LASSO = "dash.ink.lasso";
+const kept = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const szKept = () => { try { const v = JSON.parse(kept(SZ, "{}")); return { pen: [0, 1, 2].includes(v.pen) ? v.pen : 1, hl: [0, 1, 2].includes(v.hl) ? v.hl : 1 }; } catch (e) { return { pen: 1, hl: 1 }; } };
+export const TOOL = { t: "text", c: "ink", hc: "hl-yellow", pen: false, pencil: pencilKept(), sz: szKept(), lasso: kept(LASSO, "free") === "box" ? "box" : "free" };
 if (typeof window !== "undefined") window.__inkTool = TOOL;   // for the whiteboard's live log (stall.js), which can't import this file in a cycle
 let penSaved = 0;
 /** The Pencil wrote now (sheet.js, at most once a minute): its 12 hours start again. */
@@ -48,9 +52,26 @@ export function penciled(v = true) { const t = Date.now(); if (v && t - penSaved
 export function setTool(k, v) {
   TOOL[k] = v;
   if (k === "pencil") penciled(v);
+  try { if (k === "sz") localStorage.setItem(SZ, JSON.stringify(v)); if (k === "lasso") localStorage.setItem(LASSO, v); } catch (e) {}
   dispatchEvent(new CustomEvent("ink:tool"));
 }
-export const PENS = { ink: "var(--pen-ink)", blue: "var(--pen-blue)", red: "var(--pen-red)", green: "var(--pen-green)" };   // green is no longer offered; old strokes keep it
+// the person's pens (1-8 on the keyboard), named as the agent's grammar names colours so a note about "the teal line" means one
+export const PENS = { ink: "var(--pen-ink)", blue: "var(--pen-blue)", red: "var(--pen-red)", green: "var(--pen-green)", orange: "var(--pen-orange)", purple: "var(--pen-purple)", pink: "var(--pen-pink)", teal: "var(--pen-teal)" };
+/** The highlighter's own colours (1-4 while it is in hand). Keys apart from the pens': a highlight drawn before these existed carries
+ *  the pen's colour of the time and stays yellow. */
+export const HLS = { "hl-yellow": "var(--pen-hl)", "hl-green": "var(--hl-green)", "hl-pink": "var(--hl-pink)", "hl-blue": "var(--hl-blue)" };
+const PEN2HL = { ink: "hl-yellow", orange: "hl-yellow", blue: "hl-blue", teal: "hl-green", green: "hl-green", red: "hl-pink", pink: "hl-pink", purple: "hl-pink" };
+const HL2PEN = { "hl-yellow": "orange", "hl-green": "green", "hl-pink": "pink", "hl-blue": "blue" };
+/** The colour key a stroke of tool t takes when recoloured to k (a pen key or a highlighter key). */
+export const colourFor = (t, k) => t === "hl" ? (HLS[k] ? k : PEN2HL[k] || "hl-yellow") : (PENS[k] ? k : HL2PEN[k] || "ink");
+/** The line widths of the three sizes: fine, medium (the width every stroke had before sizes) and broad. */
+export const SIZES = { pen: [1.6, 2.8, 4.8], hl: [9, 16, 26] };
+/** The line width the tool in hand writes with. */
+export const toolWidth = t => t === "hl" ? SIZES.hl[TOOL.sz.hl] : SIZES.pen[TOOL.sz.pen];
+/** The colour key the tool in hand writes with. */
+export const toolColour = t => t === "hl" ? TOOL.hc : TOOL.c;
+/** A stroke's inline style: a pen's colour, or a highlighter's fill. */
+export const inkStyle = st => st.t === "hl" ? `--hl:${HLS[st.c] || HLS["hl-yellow"]}` : `color:${PENS[st.c] || PENS.ink}`;
 
 // ---- the drawings on messages, hidden or shown (this device; person, thread 111014537970) ----
 const OFF = "dash.ink.off";
@@ -131,18 +152,49 @@ export function dropStroke(th, sid, id) {   // a loop handed to a side chat, or 
 }
 /** The lasso moved the person's strokes by (dx, dy): an unsent one moves in place; a sent one is erased and drawn again where it
  *  went (a new id), as the next message says. One undo step. Returns the ids the strokes have now. */
-export function moveStrokes(th, sid, ids, dx, dy) {
-  const p = pSheet(th, sid), ops = [], out = [], r = v => Math.round(v * 10) / 10;
-  const sent = new Map(ownStrokes(th, sid).filter(x => !x.pending).map(x => [x.id, x]));
-  for (const id of ids) {
-    const i = p.strokes.findIndex(x => x.id === id), old = i >= 0 ? p.strokes[i] : sent.get(id); if (!old) continue;
-    const { pending, at, ...base } = old, moved = { ...base, id: newId(), p: old.p.map(q => [r(q[0] + dx), r(q[1] + dy), q[2]]) };
+/** Point q at (x, y), keeping its pressure if it has one (a picture's or a placed mark's corners have none). */
+const pt = (q, x, y) => q.length > 2 ? [x, y, q[2]] : [x, y];
+export function moveStrokes(th, sid, ids, dx, dy, seed) {
+  const r = v => Math.round(v * 10) / 10;
+  return editStrokes(th, sid, ids, st => ({ ...st, p: st.p.map(q => pt(q, r(q[0] + dx), r(q[1] + dy))) }), false, seed);
+}
+/** The selection's other edits, each one undo step, each returning the ids the items have now (sent ones get new ids, as a move):
+ *  a new pen colour (pictures keep theirs), and a resize from corner o by f (the points scale, the line keeps its width). */
+export function recolourStrokes(th, sid, ids, k) {
+  return editStrokes(th, sid, ids, st => st.k ? null : (c => c === st.c ? null : { ...st, c })(colourFor(st.t, k)), true);
+}
+export function scaleStrokes(th, sid, ids, o, f, seed) {
+  const r = v => Math.round(v * 10) / 10;
+  return editStrokes(th, sid, ids, st => ({ ...st, p: st.p.map(q => pt(q, r(o[0] + (q[0] - o[0]) * f), r(o[1] + (q[1] - o[1]) * f))) }), false, seed);
+}
+/** Each item edited by fn (a changed copy, or null to leave it), as one undo step; keepRest: an item fn leaves keeps its id in the
+ *  result, so the selection still holds it. An agent's mark (id a:<post>:<n>) is edited through the person's item that places it
+ *  ({k: "adj", ref, b: its laid box [x, y, w, h], p: [corner, corner] where it is now}): the last one for it, or seed(id), a new
+ *  one where it was laid; the result keeps the mark's id. Without seed (a recolour) an agent's mark is left as it is. */
+function editStrokes(th, sid, ids, fn, keepRest = false, seed = null) {
+  const p = pSheet(th, sid), ops = [], out = [], all = ownStrokes(th, sid, true);
+  const sent = new Map(all.filter(x => !x.pending).map(x => [x.id, x])), adj = new Map(all.filter(x => x.k === "adj").map(x => [x.ref, x.id]));
+  for (const ref of ids) {
+    const isAg = String(ref).startsWith("a:"); if (isAg && !seed) { if (keepRest) out.push(ref); continue; }
+    const id = isAg ? adj.get(ref) : ref, i = id ? p.strokes.findIndex(x => x.id === id) : -1;
+    const old = i >= 0 ? p.strokes[i] : id ? sent.get(id) : seed(ref); if (!old) continue;
+    const { pending, at, ...base } = old, ch = fn(base);
+    if (!ch) { if (keepRest) out.push(ref); continue; }
+    const moved = { ...ch, id: newId() };
     if (i >= 0) { p.strokes.splice(i, 1); ops.push({ th, sid, drop: old, at: i }); }
-    else if (!p.erase.includes(id)) { p.erase.push(id); ops.push({ th, sid, erase: id }); }
-    p.strokes.push(moved); ops.push({ th, sid, add: moved }); out.push(moved.id);
+    else if (id && !p.erase.includes(id)) { p.erase.push(id); ops.push({ th, sid, erase: id }); }
+    p.strokes.push(moved); ops.push({ th, sid, add: moved }); out.push(isAg ? ref : moved.id);
   }
-  if (!ops.length) return [];
+  if (!ops.length) return out;
   UNDO.push({ th, sid, group: ops }); REDO.length = 0; touch(th, sid); save(th);
+  return out;
+}
+/** New items at once (Duplicate, Paste, a picture put in): copies with new ids, one undo step. Returns their ids. */
+export function addStrokes(th, sid, items, meta) {
+  const p = pSheet(th, sid, meta), ops = [], out = []; if (meta) Object.assign(p, meta);
+  for (const it of items) { const { pending, at, ...base } = it, st = { ...base, id: newId() }; p.strokes.push(st); ops.push({ th, sid, add: st }); out.push(st.id); }
+  if (!ops.length) return out;
+  UNDO.push(ops.length === 1 ? ops[0] : { th, sid, group: ops }); REDO.length = 0; touch(th, sid); save(th);
   return out;
 }
 const newId = () => Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6);
@@ -233,7 +285,9 @@ export function fold(th) {
       for (const f of p.files || []) {
         const m = INKF.exec(f.name); if (!m) continue;
         const j = inkJson(th, p, f), s = get(m[1]);
-        s.layers.push({ who: p.from, own: true, post: p.id, t: p.t, strokes: j ? j.strokes || [] : [], erase: j ? j.erase || [] : [], wait: !j, h: j && j.h });
+        // a picture the person put on the sheet went as a file of a post (fp: this one, or the one that first sent it)
+        const sts = j ? (j.strokes || []).map(st => st.k === "pic" && st.f ? { ...st, fp: st.fp || p.id, url: fileUrl({ id: st.fp || p.id }, { name: st.f }) } : st) : [];
+        s.layers.push({ who: p.from, own: true, post: p.id, t: p.t, strokes: sts, erase: j ? j.erase || [] : [], wait: !j, h: j && j.h });
         if (!s.title && j && j.title) s.title = j.title;
         if (j) for (const k of ["file", "name", "p", "rev"]) if (j[k] != null && s[k] == null) s[k] = j[k];   // a file's page (ink/onfile.js): the first version drawn on stays
       }
@@ -308,8 +362,13 @@ export function erasedIds(th, sid) {
   for (const e of (hd && hd.erase) || []) out.add(e);
   return out;
 }
-/** All the person's strokes on a sheet, sent and pending, with erased ones taken out: [{...stroke, pending}] */
-export function ownStrokes(th, sid) {
+/** All the person's strokes on a sheet, sent and pending, with erased ones taken out: [{...stroke, pending}]. Their pictures
+ *  ({k: "pic", p: [corner, corner], src | f}) ride in the same list, so moves, undo and sending treat them alike; they are left
+ *  out here unless pics is true (ownPics: only them), as are the items that place agents' marks the person moved (adjOf). */
+export const ownPics = (th, sid) => ownStrokes(th, sid, true).filter(st => st.k === "pic");
+/** Where the person moved or resized agents' marks on a sheet: mark id -> its adj item (editStrokes), the last one for each. */
+export function adjOf(th, sid) { const m = new Map(); for (const st of ownStrokes(th, sid, true)) if (st.k === "adj") m.set(st.ref, st); return m; }
+export function ownStrokes(th, sid, pics = false) {
   const s = fold(th).sheets.get(sid), p = own(pend(th).sheets, sid), sentGone = new Set(), sent = [];
   if (s) for (const l of s.layers) if (l.own) { for (const e of l.erase) sentGone.add(e); for (const st of l.strokes) sent.push(st); }
   const hd = HOLD.get(th), held = own(hd, sid), have = new Set(sent.map(x => x.id));
@@ -318,5 +377,5 @@ export function ownStrokes(th, sid) {
   const out = sent.filter(st => !gone.has(st.id));
   if (live) for (const st of live.strokes) if (!have.has(st.id) && !gone.has(st.id)) out.push(st);
   if (p) for (const st of p.strokes) out.push({ ...st, pending: true });
-  return out;
+  return pics ? out : out.filter(st => !st.k);
 }

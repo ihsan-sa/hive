@@ -17,7 +17,6 @@ const W = {
   "Close the Write page (what you wrote stays)": "लिखने का पेज बंद करें (जो लिखा वह बना रहेगा)",
   "Collapsed: click to open": "समेटा हुआ: खोलने के लिए क्लिक करें",
   "Dots": "बिंदु",
-  "Drag to move": "हिलाने के लिए खींचें",
   "Drag to move the toolbar; it settles on the nearest edge": "टूलबार हिलाने के लिए खींचें; यह सबसे पास के किनारे पर टिक जाता है",
   "Go to the sheet · double-click to open the whiteboard": "शीट पर जाएँ · व्हाइटबोर्ड खोलने के लिए डबल-क्लिक करें",
   "Grid": "ग्रिड",

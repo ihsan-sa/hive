@@ -188,7 +188,6 @@ export default {
   "Saving the changes": "変更を保存中",
   "Saving the delivery details": "配送先を保存しています",
   "Saving the sign-in…": "サインインを保存しています…",
-  "Select: circle something to ask about it": "選択: 丸で囲むとそれについて質問できます",
   "Send work": "作業を送信",
   "Sent: approve or decline it on Link's page, or in your Link app.": "送信しました: Link のページか Link アプリで承認または拒否してください。",
   "Sent: approve or decline the new prompt in your Link app.": "送信しました: Link アプリで新しいプロンプトを承認または拒否してください。",

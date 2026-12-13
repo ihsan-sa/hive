@@ -318,6 +318,32 @@ def srcfresh_say(p):
         return srcfresh.note(str(p.get("text") or ""), budget=3.0)
     except Exception: return None
 
+DONE_NEEDS_OLD_D = 14
+
+def done_needs_standing(row, p):
+    """A standing row this post doesn't touch: its ask waited on the person for DONE_NEEDS_OLD_D days or more, before the poster's first post in the
+    thread, and the poster doesn't own it (Done-warning read 12-07..12-13, projects/hive-meta/person.md: 9 of 23 warnings were product-test's
+    k0595, a sandbox run waiting since November, on translation results that never touched it, and none was followed up)."""
+    if not row.get("ask"): return False
+    try:
+        sys.path.insert(0, str(CORE)); import asks as A
+        e = A.ledger().get(row["ask"]) or {}
+        since = dt.datetime.fromisoformat(str(e.get("when") or e.get("at"))).timestamp()
+    except Exception: return False
+    me = str(p.get("from") or "")
+    if not me or e.get("owner") == me or time.time() - since < DONE_NEEDS_OLD_D * 86400: return False
+    first = p.get("at") or ""
+    try:
+        with open(BOARD) as fh:
+            for line in fh:
+                if me in line and p.get("thread", "") in line:
+                    try: q = json.loads(line)
+                    except ValueError: continue
+                    if q.get("from") == me and q.get("thread") == p.get("thread"): first = min(first, q.get("at") or first); break
+    except OSError: pass
+    try: return dt.datetime.fromisoformat(str(first)).timestamp() > since
+    except ValueError: return False
+
 def done_needs_say(p, text, closes=()):
     """For a running agent: a post whose stop line is Done: in a thread whose Needs-you summary row still waits on the person gets a
     warning, since the bar then says finished while the summary says waiting, and the lint flags it stale (hive-meta Person rung 120,
@@ -327,7 +353,7 @@ def done_needs_say(p, text, closes=()):
     if not re.match(r"Done\s*:", last, re.I): return None
     try: rows = json.loads((HOME / "needs-you.json").read_text()).get("waiting") or []
     except (OSError, ValueError, AttributeError): return None
-    row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes)), None)
+    row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes) and not done_needs_standing(r, p)), None)
     if not row: return None
     what = " ".join(str(row.get("action") or "").split())[:120]
     return (f"hive post: this post ends Done:, but the person's summary still waits on them in this thread ({what}). "
@@ -645,7 +671,7 @@ def cmd_post(a):
     if os.environ.get("HIVE_BROKER") and upkeep_given(a):   # the box's goals.md, focus store and bar are not the ones outside
         sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done, --status and --track don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line, hive status and hive focus track F ID --post POST as their own commands.")
     if os.environ.get("HIVE_BROKER"):
-        forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "text": text}, a.file or [])
+        forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "as_written": bool(getattr(a, "as_written", False)), "text": text}, a.file or [])
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
     if (tr := getattr(a, "track", None)):
         foc, _, tid = tr.strip().lstrip("#").lower().partition("/"); tid = tid.lstrip("#")

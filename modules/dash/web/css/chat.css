@@ -504,6 +504,10 @@ html[data-read="1.3"]{--read-scale:1.3}
   .cm-head>.cm-status .cm-st-w{font-weight:600;color:var(--ink)}
   .cm-head>.cm-status[data-state=asks] .cm-st-w{color:var(--accent-ink)}
   .cm-head>.cm-status .cm-st-also{flex:1 0 16ch;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
+  /* R-1205-g: the newest message to the person and the side conversations on now (views/comms.js toYouLine, lanesLine) sit on the head's one row, after the
+     state, cut to what fits; one with no room wraps off the row like the second fact. The open head puts each on a line of its own, whole. */
+  .cm-head>.cm-status .cm-st-you,.cm-head>.cm-status .cm-st-lanes{flex:1 0 16ch;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
+  .cm-head>.cm-status .cm-st-you{color:var(--accent-ink)}
   .cm-head>.cm-status.cm-strip:not([data-open])>.cm-strip-b,.cm-head>.cm-status.cm-strip:not([data-open])>.cm-strip-m{display:none}
   .cm-head>.cm-status.cm-strip>.tier-chip{flex:none}
   .cm-head>.cm-status.cm-strip>.cm-st-age{flex:none;margin-left:auto;white-space:nowrap}
@@ -512,8 +516,8 @@ html[data-read="1.3"]{--read-scale:1.3}
      down to three lines) so the messages keep their room */
   .cm-head>.cm-status.cm-strip[data-open]{flex-wrap:wrap;padding-bottom:8px}
   .cm-head>.cm-status.cm-strip[data-open]>.cm-strip-a{height:auto;overflow:visible}
-  .cm-head>.cm-status[data-open] .cm-st-main,.cm-head>.cm-status[data-open] .cm-st-also{flex:0 0 100%;white-space:normal;overflow:visible;overflow-wrap:anywhere}
-  .cm-head>.cm-status.cm-strip[data-open] .cm-st-also{padding-left:5px}   /* its own line in the open head: level with the line above it, which the dot's room moved */
+  .cm-head>.cm-status[data-open] .cm-st-main,.cm-head>.cm-status[data-open] .cm-st-also,.cm-head>.cm-status[data-open] .cm-st-you,.cm-head>.cm-status[data-open] .cm-st-lanes{flex:0 0 100%;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+  .cm-head>.cm-status.cm-strip[data-open] :is(.cm-st-also,.cm-st-you,.cm-st-lanes){padding-left:5px}   /* its own line in the open head: level with the line above it, which the dot's room moved */
   .cm-head>.cm-status[data-open] .cm-st-also[data-dup],.cm-head>.cm-status.cm-strip[data-open]>.cm-st-age{display:none}
   .cm-head>.cm-status.cm-strip[data-open]>.cm-strip-b{order:1;flex:0 0 100%;display:block;min-width:0;max-height:clamp(60px,calc(100vh - 560px),160px);overflow:auto;color:var(--ink-2);overflow-wrap:anywhere}
   .cm-head>.cm-status[data-open] .cm-st-l{display:block}

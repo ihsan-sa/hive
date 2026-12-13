@@ -3601,6 +3601,10 @@ SHARE_PATH = re.compile(r"/si?/[A-Za-z0-9_-]{22}")   # /s/ID opens as the link s
 
 def share_link(d, by=""):
     th = d.get("thread")
+    if isinstance(d.get("page"), str):   # E376: one page on its own (an html block or file), from its Share button; a file may be in no conversation
+        if d.get("kind") not in ("anyone", "people"): raise ValueError("a page is shared with anyone who has the link or with named people")
+        m = _share(); title = m.scrub(re.sub(r"\s+", " ", str(d.get("title") or "")))[:120].strip() or "A page"
+        return SHARE_LINKS.make(HOME, th if isinstance(th, str) else "", m.page(d["page"], title), title, d["kind"], d.get("emails") or [], by, what="page")
     if not isinstance(th, str) or not th: raise ValueError("which conversation?")
     if d.get("kind") == "chat":   # a live chat link: no snapshot, the guest page reads the conversation as it goes (live_feed)
         if not live_share_on(): raise ValueError("live chat links are off on this app (web.json live_share)")
@@ -3623,6 +3627,20 @@ SHARE_SUB = re.compile(r"/s(i)?/([A-Za-z0-9_-]{22})(/.*)?")
 LIVE_NOTE = ("(outside guest via a shared live chat link. Rule 4 applies: explain and teach only; no logins or keys, no files outside this "
              "chat's project, no posting elsewhere, no pushes, no coursework. Their words follow.)\n\n")
 LIVE_MAX = 4000
+
+def share_base(web):
+    """E375: the public address a share link works on, "https://NAME", or None. The first outside site whose door has the share
+    pages' own Access apps (outside.sites NAME access.share_aud): there /s/ID opens for anyone and /si/ID for the emails listed.
+    A tailnet name or 127.0.0.1 is no use to someone the link is sent to, so with no such site the dialog says a link works only
+    on this computer. It only reads web.json."""
+    out = web.get("outside") if isinstance(web, dict) and isinstance(web.get("outside"), dict) else {}
+    sa_of = lambda v: (v.get("access") or {}).get("share_aud") if isinstance(v, dict) and isinstance(v.get("access"), dict) else None
+    if isinstance(out.get("sites"), dict): pairs = [(site_key(k), sa_of(v)) for k, v in out["sites"].items()]
+    else: pairs = [(str(h).strip().lower().rstrip("."), sa_of(out)) for h in out.get("hosts") or [] if isinstance(h, str)]   # one door for all hosts (no sites), as outside_for reads it
+    for name, sa in pairs:
+        if sa and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?", name or ""): return "https://" + name
+    return None
+
 
 def live_share_on():
     w = web_cfg()
@@ -10358,7 +10376,8 @@ def serve(port):
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
             elif u.path == "/api/share-links":
-                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full")}).encode(), J)   # live: the dialog offers a live chat link
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full"),
+                                            "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
             elif u.path == "/api/sheets":
                 self.send(json.dumps({"sheets": SHEETS.list()}).encode(), J)
             elif u.path == "/api/thread-names":
@@ -10477,7 +10496,7 @@ def serve(port):
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)

@@ -6,11 +6,19 @@
 // While the person talks, the speech so far goes to /partial every ~1.2 s so their words show as they say them.
 // Every page polls /calls, so a call placed on one device shows live on the others: in its thread's strip (callFor, used by
 // the comms view), as "On a call" on the agent, and as a card here, where any of them can hang it up.
+// A study call (study.js) runs on this same audio path: it starts with {study:true}, every route of it carries the call's key (?k=),
+// its events also go to the listeners registered with onCallEvent, and this card stays hidden while study.js draws its own screen.
 import { S, jget, post, emit } from "../core/store.js";
 import { fix } from "../core/format.js";
 import { tr } from "../core/dom.js";
 
 const API = "/api/phone";
+const LISTEN = new Set();   // study.js: every call event, and {kind:"speech"} when the person starts talking
+/** A route of the current call, with its key on a study call. */
+export const callUrl = (kind, q = "") => `${API}/call/${C.id}/${kind}?${C.key ? `k=${encodeURIComponent(C.key)}&` : ""}${q}`;
+const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.error(x); } } };
+/** Listen to the call's events; returns the unsubscribe. */
+export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
 const C = { id: null, n: 0, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
   seg: null, partial: "", segAt: 0, inflight: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false };
 
@@ -42,7 +50,7 @@ function next() {
 }
 function reportPlayback(why) {
   if (C.playbackSaid || !C.id) return; C.playbackSaid = true;
-  post(`${API}/call/${C.id}/playback`, { why }).catch(() => {});
+  post(callUrl("playback"), { why }).catch(() => {});
 }
 async function playBuffer(c, why) {
   if (C.cur !== c || c.buffered) return; c.buffered = true;
@@ -134,8 +142,8 @@ async function micStart() {
       C.voiced = loud ? C.voiced + 1 : 0;
       if (C.voiced >= Math.ceil(0.12 / frameS)) {
         C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime;
-        if (isPlaying()) { stopPlayback(); post(`${API}/call/${C.id}/interrupt`, {}).catch(() => {}); }
-        draw();
+        if (isPlaying()) { stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }
+        fire({ kind: "speech" }); draw();
       }
       return;
     }
@@ -166,7 +174,7 @@ function toPcm(frames, rate) {
   }
   return pcm;
 }
-const sendPcm = (kind, pcm) => fetch(`${API}/call/${C.id}/${kind}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer }).then(r => r.json()).catch(() => ({}));
+const sendPcm = (kind, pcm) => fetch(callUrl(kind), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer }).then(r => r.json()).catch(() => ({}));
 async function sendPartial(frames, rate) {
   const seg = frames; C.inflight = true;
   try { const j = await sendPcm("partial", toPcm(frames.slice(), rate)); if (j.text && C.seg === seg) { C.partial = j.text; draw(); } }
@@ -182,22 +190,38 @@ async function sendTurn(frames, rate) {
 }
 
 // ---- the call ----
-export async function startCall({ to = null, ring = null, quiet = false, thread = null } = {}) {
+export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { ended: false, n: 0, lines: [], state: "connecting", agent: to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", playbackSaid: false });
+  Object.assign(C, { ended: false, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null });
   draw(); ctx(); chime(1);
   try {
     await micStart();
-    const r = await post(`${API}/call`, { to, ring, quiet, thread });
-    C.id = r.id; C.agent = r.agent;
+    if (C.ended) { micStop(); return; }   // hung up (End, Cancel) while the mic was being asked for
+    const r = await post(`${API}/call`, study ? { study: true, quiet, thread } : { to, ring, quiet, thread });
+    if (r.error) throw new Error(r.error);
+    if (C.ended) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
+      micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
+    }
+    C.id = r.id; C.agent = r.agent; C.key = r.key || null;
     events(r.id);
   } catch (e) { C.err = e.name === "NotAllowedError" ? "The browser didn't allow the microphone." : e.name === "NotFoundError" ? "No microphone found on this device." : String(e.message || e); end(false); }
-  draw();
+  draw(); fire({ kind: C.ended ? "failed" : "started", id: C.id, err: C.err });
 }
+const LOST_MS = 4000;
 async function events(id) {
+  let since = 0;   // when the Hive stopped answering (no network, the dash restarting, a 5xx): after LOST_MS the call's screen says so, and clears it when an answer comes
   while (!C.ended && C.id === id) {
     let r;
-    try { r = await jget(`${API}/call/${id}/events?after=${C.n}`); } catch { await new Promise(f => setTimeout(f, 1500)); continue; }
+    try { r = await jget(callUrl("events", `after=${C.n}`)); }
+    catch (e) {
+      if (C.ended || C.id !== id) return;
+      if (e.status === 404 || e.status === 410) { C.err = "The call ended on our side."; end(false); return; }   // the service restarted or reaped it: say so, don't poll for good
+      if (!since) since = Date.now();
+      if (!C.lost && Date.now() - since >= LOST_MS) { C.lost = true; draw(); fire({ kind: "unreachable" }); }
+      await new Promise(f => setTimeout(f, 1500)); continue;
+    }
+    since = 0;
+    if (C.lost) { C.lost = false; draw(); fire({ kind: "reachable" }); }
     for (const e of r.events || []) {
       C.n = e.n + 1;
       if (e.kind === "say") { C.thinking = false; C.lines.push({ who: e.agent, text: e.text }); if (e.audio) play(e.audio, e.speed); }
@@ -211,15 +235,23 @@ async function events(id) {
       else if (e.kind === "thinking") C.thinking = e.on;
       else if (e.kind === "turn_done") C.thinking = false;
       else if (e.kind === "error") C.lines.push({ who: "", text: e.text });
-      else if (e.kind === "end") { end(false); return; }
+      else if (e.kind === "end") { fire(e); end(false); return; }
+      if (C.study && e.kind === "card") { C.thinking = false; C.lines.push({ who: e.agent, text: e.text }); }
+      fire(e);
     }
     draw();
   }
 }
+// A study call left by closing or navigating away ends at once (fetch keepalive outlives the page and carries the header the server wants; sendBeacon can't).
+addEventListener("pagehide", e => {
+  if (e.persisted || C.ended || !C.id || !C.study) return;
+  try { fetch(callUrl("end"), { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: "{}" }); } catch {}
+});
 export function end(tell = true) {
-  if (tell && C.id && !C.ended) post(`${API}/call/${C.id}/end`, {}).catch(() => {});
-  C.ended = true; C.state = "ended"; C.partial = ""; clearTimeout(C.holdT); holdStop(); micStop();
+  if (tell && C.id && !C.ended) post(callUrl("end"), {}).catch(() => {});
+  const was = !C.ended; C.ended = true; C.state = "ended"; C.partial = ""; clearTimeout(C.holdT); holdStop(); micStop();
   // Left alone the card goes by itself (round 18: it sat over the ⋯ menu for good), but an error is read first: its Close, or 20 s (WCAG 2.2.1).
+  if (was) LISTEN.forEach(f => { try { f({ kind: "ended", err: C.err }); } catch {} });
   const err = C.err, n = C.endN = (C.endN || 0) + 1; setTimeout(() => { if (C.ended && C.endN === n) { C.err = ""; C.id = null; draw(); } }, err ? 20000 : 2500);
   draw();
 }
@@ -247,11 +279,13 @@ function fill(html) {
 }
 function draw() {
   if (!C.el) { C.el = document.createElement("div"); C.el.className = "ph-call"; C.el.setAttribute("role", "dialog"); C.el.setAttribute("aria-label", tr("Voice call")); document.body.append(C.el); C.el.addEventListener("click", onClick); }
+  if (C.study && (!C.ended || C.id || C.err)) { C.el.hidden = true; return; }   // study.js draws the study call's screen (its end, too)
+  if (C.study) C.study = false;   // the study call is over: ring cards and other calls draw again
   const show = !C.ended || C.id || C.err;
   const other = !show && LIVE.calls.find(c => c.id !== C.id && !LIVE.hidden.has(c.id));
   C.el.hidden = !show && !other; if (other) return drawOther(other); if (!show) return;
   const who = C.agent === "the Hive" ? tr("the Hive") : C.agent;
-  const st = esc(tr(C.err ? C.err : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
+  const st = esc(tr(C.err ? C.err : C.lost && !C.ended ? "Can't reach the Hive. Trying again…" : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
     C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
   let prev = null;   // a name shows once per run of lines by the same speaker
   const lines = C.lines.slice(C.partial ? -3 : -4).map(l => { const same = l.who === prev; prev = l.who; return `<div class="ph-line${l.who === "you" ? " ph-you" : ""}">${same ? "" : `<b>${esc(l.who === "you" ? tr("You") : l.who || "")}</b> `}${esc(l.text)}</div>`; }).join("")
@@ -266,7 +300,7 @@ function onClick(e) {
   if (a.dataset.a === "end") end();
   else if (a.dataset.a === "close") { C.err = ""; C.id = null; draw(); }
   else if (a.dataset.a === "hangup") hangUp(a.dataset.call);
-  else if (a.dataset.a === "mute") { C.muted = !C.muted; post(`${API}/call/${C.id}/mute`, { muted: C.muted }).catch(() => {}); draw(); }
+  else if (a.dataset.a === "mute") { C.muted = !C.muted; post(callUrl("mute"), { muted: C.muted }).catch(() => {}); draw(); }
   else if (a.dataset.a === "hide") { LIVE.hidden.add(a.dataset.call); draw(); }
   else if (a.dataset.a === "answer") { const id = a.dataset.ring; RINGS.seen.add(id); RINGS.list = []; drawRings(); startCall({ ring: id }); }
   else if (a.dataset.a === "decline") { const id = a.dataset.ring; RINGS.seen.add(id); post(`${API}/ring/${id}/decline`, {}).catch(() => {}); RINGS.list = RINGS.list.filter(r => r.id !== id); drawRings(); }
@@ -296,6 +330,11 @@ export function phoneInit() {
 }
 export const phoneReady = () => !!(S.app && S.app.phone && navigator.mediaDevices);
 export const inCall = () => !C.ended;
+/** The current call, for study.js: {id, key, study, state, muted, thinking, speaking, partial, listening, lines}. */
+export const callInfo = () => ({ id: C.id, key: C.key, study: !!C.study, state: C.state, ended: C.ended, muted: C.muted, thinking: C.thinking, speaking: isPlaying(), partial: C.partial, listening: !!C.seg, err: C.err, lines: C.lines });
+export function setMuted(on) { if (C.ended || !C.id) return; C.muted = !!on; post(callUrl("mute"), { muted: C.muted }).catch(() => {}); draw(); }
+/** Stop the voice now (the person tapped the card or pressed Quiet). */
+export function hush() { if (isPlaying()) { stopPlayback(); if (C.id) post(callUrl("interrupt"), {}).catch(() => {}); } }
 
 // ---- calls in progress anywhere (another device, another tab) ----
 const LIVE = { calls: [], sig: "", hidden: new Set(), ending: new Set(), failed: null, iv: null };

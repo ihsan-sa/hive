@@ -274,6 +274,7 @@ def post(name, req, blobs):
         cmd.append(f"--tag={k}")
     if req.get("interrupt") is True: cmd.append("--interrupt")
     if req.get("end") is True: cmd.append("--end")
+    if req.get("as_written") is True: cmd.append("--as-written")  # the post is meant as written: hive post still warns, but a refusal (For you, heads-up, person_gotchas) passes
     d = None
     try:
         if blobs:  # the bytes came over the socket: the broker never opens a path an agent names

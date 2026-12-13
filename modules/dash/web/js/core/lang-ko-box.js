@@ -35,5 +35,6 @@ const W = {
   "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "재개할 때까지 에이전트들의 Claude 호출은 \"paused by the owner\"로 거부됩니다. Hive들과 파일, 게스트는 그대로입니다.",
   "% of this account's week (100 = no cap)": "이 계정 주간 사용량의 % (100 = 한도 없음)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "데모 Hive들이 함께 이 계정 주간 사용량의 이만큼을 쓰면 이 계정 사용을 멈추고, 호출은 다른 계정으로 갑니다.",
+  "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "이 상자는 커서가 안에 있을 때만 붙여넣은 이미지를 받습니다. 지금 커서가 안에 있으니 Ctrl+V를 다시 누르세요.",
 };
 export default W;

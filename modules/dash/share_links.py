@@ -54,11 +54,12 @@ def emails_of(v):
 
 def public(rec):
     """What the app shows about a link: never the page itself."""
-    return {k: rec.get(k) for k in ("id", "thread", "title", "kind", "emails", "made_at", "made_by", "opened", "last_open", "sent")}
+    return {k: rec.get(k) for k in ("id", "thread", "title", "kind", "what", "emails", "made_at", "made_by", "opened", "last_open", "sent") if k != "what" or rec.get(k)}
 
 
-def make(home, thread, html, title, kind, emails=(), by=""):
-    """A link. kind "chat" keeps no page (html is ignored): the guest page reads the conversation live."""
+def make(home, thread, html, title, kind, emails=(), by="", what=""):
+    """A link. kind "chat" keeps no page (html is ignored): the guest page reads the conversation live.
+    what "page" (E376): html is one page on its own (share.page), not the conversation's share page."""
     if kind not in KINDS: raise ValueError("who can open it: anyone, people or chat")
     emails = emails_of(emails) if kind in ("people", "chat") else []
     if kind in ("people", "chat") and not emails: raise ValueError("add at least one email")
@@ -73,6 +74,7 @@ def make(home, thread, html, title, kind, emails=(), by=""):
         with os.fdopen(fd, "w", encoding="utf-8") as o: o.write(html)
         rec = {"id": i, "thread": thread, "title": str(title or "")[:120], "kind": kind, "emails": emails,
                "made_at": int(time.time()), "made_by": str(by or "")[:80], "opened": 0, "last_open": None}
+        if what == "page" and kind != "chat": rec["what"] = "page"
         idx[i] = rec; _save(home, idx)
     return public(rec)
 

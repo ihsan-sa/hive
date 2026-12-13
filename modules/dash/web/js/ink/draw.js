@@ -280,6 +280,7 @@ export function texText(src) {
 // exponents raised at 70% of the size with a real minus, fractions stacked over a drawn bar, roots with a drawn sign. The result
 // is text pieces at their own x, y and size (tspans of one <text>, so the agent's PNG paints them too) and pen paths.
 const MINUS = s => s.replace(/-/g, "−");
+const OPC = "∫∬∮∑∏", OPW = { int: "∫", iint: "∬", oint: "∮", sum: "∑", prod: "∏" };
 /** TeX to a tree: a row is [atom]; an atom is {t: "s", s} | {t: "frac", a, b} | {t: "sqrt", a} | {t: "sc", base, sup, sub}. */
 function texTree(src) {
   const s = String(src).replace(/\$/g, ""); let i = 0;
@@ -301,12 +302,16 @@ function texTree(src) {
       if (w === "hat" || w === "bar" || w === "overline" || w === "vec" || w === "tilde") { const g = group(); const mk = { hat: "̂", bar: "̄", overline: "̄", vec: "⃗", tilde: "̃" }[w]; out.push({ t: "s", s: g.map(x => x.s || "").join("") + mk }); return; }
       if (w === "," || w === ";" || w === "!" || w === " " || w === "quad") { out.push({ t: "s", s: " " }); return; }
       if ("{}%#&$_".includes(w)) { out.push({ t: "s", s: w }); return; }
+      if (OPW[w]) { out.push({ t: "op", s: OPW[w], sup: null, sub: null }); return; }
       out.push({ t: "s", s: SYM[w] ?? "\\" + w }); return;
     }
+    // ∫ ∮ ∑ ∏ (and Σ, Π with a limit after them) are drawn tall in the pen, their limits beside or over and under them
+    if (OPC.includes(c) || ((c === "Σ" || c === "Π") && /^\s*[\^_]/.test(s.slice(i + 1)))) { out.push({ t: "op", s: c === "Σ" ? "∑" : c === "Π" ? "∏" : c, sup: null, sub: null }); i++; return; }
     if (c === "_" && (s[i + 1] === "_" || /[A-Za-z]{2}/.test(s.slice(i + 1, i + 3)))) { if (s[i + 1] !== "_") { out.push({ t: "s", s: "_" }); i++; return; } }
     if (c === "_" && s[i + 1] === "_") { let j = i; while (s[j] === "_") j++; out.push({ t: "s", s: s.slice(i, j) }); i = j; return; }   // a blank: ____
     if (c === "^" || c === "_") {
       i++; const g = group(); let last = out.at(-1);
+      if (last && last.t === "op") { last[c === "^" ? "sup" : "sub"] = g; return; }
       if (!last || last.t === "frac") { last = { t: "sc", base: last ? [out.pop()] : [], sup: null, sub: null }; out.push(last); }
       else if (last.t !== "sc") { out.pop(); last = { t: "sc", base: [last], sup: null, sub: null }; out.push(last); }
       last[c === "^" ? "sup" : "sub"] = g; return;
@@ -320,6 +325,36 @@ function texTree(src) {
   return r;
 }
 const ASC = .74, DESC = .28;
+/** A big operator in the pen, centred on the maths axis: ∫ and ∮ a tall slanted S with hooks (∮ with its ring), ∑ a zig-zag, ∏ a
+ *  bar on two legs. Limits at 62%: beside an integral (upper by its top, lower by its foot), over and under a sum. Arcs are drawn
+ *  as cubic curves: plen() reads a path's numbers as points. */
+function opBox(a, n) {
+  const ax = -n * .3, F = v => f1(v), paths = [], items = [], m = n * .62;
+  const sup = a.sup && layRow(a.sup.map(q => q.t === "s" ? { ...q, s: MINUS(q.s) } : q), m), sub = a.sub && layRow(a.sub, m);
+  const place = (b, x0, y0) => { for (const it of b.items) items.push({ ...it, x: it.x + x0, y: it.y + y0 }); for (const p of b.paths) paths.push({ ...p, x: p.x + x0, y: p.y + y0 }); };
+  const ring = (cx, cy, rx, ry) => { const k = .5523; return `M${F(cx + rx)},${F(cy)} C${F(cx + rx)},${F(cy + k * ry)} ${F(cx + k * rx)},${F(cy + ry)} ${F(cx)},${F(cy + ry)} C${F(cx - k * rx)},${F(cy + ry)} ${F(cx - rx)},${F(cy + k * ry)} ${F(cx - rx)},${F(cy)} C${F(cx - rx)},${F(cy - k * ry)} ${F(cx - k * rx)},${F(cy - ry)} ${F(cx)},${F(cy - ry)} C${F(cx + k * rx)},${F(cy - ry)} ${F(cx + rx)},${F(cy - k * ry)} ${F(cx + rx)},${F(cy)}`; };
+  let w, top, bot;
+  if (a.s === "∑" || a.s === "∏") {
+    const h = n * 1.12, sw = h * .78, T = ax - h / 2, B = ax + h / 2, lw = Math.max(sw, sup ? sup.w : 0, sub ? sub.w : 0), x0 = (lw - sw) / 2 + n * .06;
+    if (a.s === "∑") paths.push({ d: `M${F(sw * .86)},${F(T + h * .07)} Q${F(sw * .9)},${F(T)} ${F(sw * .5)},${F(T + h * .01)} L${F(sw * .02)},${F(T)} L${F(sw * .5)},${F(ax + h * .01)} L${F(0)},${F(B)} L${F(sw * .55)},${F(B - h * .01)} Q${F(sw * .9)},${F(B)} ${F(sw)},${F(B - h * .09)}`, x: x0, y: 0 });
+    else { paths.push({ d: `M${F(-sw * .02)},${F(T + h * .02)} Q${F(sw * .5)},${F(T - h * .015)} ${F(sw * 1.02)},${F(T)}`, x: x0, y: 0 }); paths.push({ d: `M${F(sw * .2)},${F(T)} Q${F(sw * .19)},${F(ax)} ${F(sw * .18)},${F(B)}`, x: x0, y: 0 }); paths.push({ d: `M${F(sw * .8)},${F(T)} Q${F(sw * .81)},${F(ax)} ${F(sw * .83)},${F(B)}`, x: x0, y: 0 }); }
+    top = -T; bot = B;
+    if (sup) { const y0 = T - n * .1 - sup.desc; place(sup, n * .06 + (lw - sup.w) / 2, y0); top = Math.max(top, sup.asc - y0); }
+    if (sub) { const y0 = B + n * .1 + sub.asc; place(sub, n * .06 + (lw - sub.w) / 2, y0); bot = Math.max(bot, sub.desc + y0); }
+    w = lw + n * .2;
+  } else {
+    const u = n * 1.42, T = ax - u / 2, B = ax + u / 2, two = a.s === "∬";
+    const S = (o) => `M${F(o + u * .43)},${F(T + u * .1)} C${F(o + u * .4)},${F(T - u * .02)} ${F(o + u * .29)},${F(T - u * .01)} ${F(o + u * .27)},${F(T + u * .14)} C${F(o + u * .245)},${F(T + u * .4)} ${F(o + u * .215)},${F(B - u * .4)} ${F(o + u * .19)},${F(B - u * .14)} C${F(o + u * .17)},${F(B + u * .01)} ${F(o + u * .06)},${F(B + u * .02)} ${F(o + u * .03)},${F(B - u * .1)}`;
+    paths.push({ d: S(0), x: n * .02, y: 0 }); if (two) paths.push({ d: S(u * .2), x: n * .02, y: 0 });
+    if (a.s === "∮") paths.push({ d: ring(u * .23, ax, u * .15, u * .115), x: n * .02, y: 0 });
+    const r = u * (two ? .64 : .44);
+    top = -T + u * .02; bot = B + u * .02; w = r;
+    if (sup) { const y0 = T + m * ASC - n * .04; place(sup, r + u * .05, y0); top = Math.max(top, sup.asc - y0); w = Math.max(w, r + u * .05 + sup.w); }
+    if (sub) { const y0 = B - m * DESC + n * .06; place(sub, r - u * .17, y0); bot = Math.max(bot, sub.desc + y0); w = Math.max(w, r - u * .17 + sub.w); }
+    w += n * .14;
+  }
+  return { w, asc: top, desc: bot, items, paths };
+}
 /** Lay out a row at size n: {w, asc, desc, items: [{x, y, n, s}], paths: [d]} with y the baseline offset (down is +). */
 function layRow(r, n) {
   let x = 0, asc = n * ASC, desc = n * DESC; const items = [], paths = [];
@@ -347,6 +382,10 @@ function layRow(r, n) {
       paths.push({ d: `M0,0 Q${f1(w / 2)},${f1(n * .03)} ${f1(w - n * .06)},${f1(-n * .02)}`, x: x + n * .03, y: axis });
       asc = Math.max(asc, A.asc - ay); desc = Math.max(desc, B.desc + by); x += w + n * .08; continue;
     }
+    if (a.t === "op") {
+      const b = opBox(a, n); for (const it of b.items) items.push({ ...it, x: it.x + x }); for (const p of b.paths) paths.push({ ...p, x: p.x + x });
+      asc = Math.max(asc, b.asc); desc = Math.max(desc, b.desc); x += b.w; continue;
+    }
     if (a.t === "sqrt") {
       const A = layRow(a.a, n), lead = n * .55, top = -A.asc - n * .1;
       paths.push({ d: `M0,${f1(-n * .25)} L${f1(n * .14)},${f1(-n * .32)} L${f1(n * .3)},${f1(A.desc * .6)} L${f1(lead - n * .05)},${f1(top)} L${f1(lead + A.w + n * .08)},${f1(top - n * .02)}`, x, y: 0 });
@@ -365,7 +404,29 @@ const unscript = w => w.replace(SUPRE, m => "^{" + [...m].map(c => USUP[c]).join
 // a run of underscores is a blank to fill in, not a subscript
 const hasScript = w => { SUPRE.lastIndex = SUBRE.lastIndex = 0; const r = SUPRE.test(w) || SUBRE.test(w); SUPRE.lastIndex = SUBRE.lastIndex = 0; return r; };
 // _ is a subscript before { or before one letter or a number that ends the word (a_n, x_10); snake_case is a word
-const isTex = w => /[\\^]|\$|_(?:\{|[A-Za-z0-9](?![A-Za-z])|\d+(?![A-Za-z]))/.test(w.replace(/_{2,}/g, "")) || hasScript(w);
+const isTex = w => /[\\^∫∬∮∑∏]|\$|_(?:\{|[A-Za-z0-9](?![A-Za-z])|\d+(?![A-Za-z]))/.test(w.replace(/_{2,}/g, "")) || hasScript(w);
+// Plain maths an agent typed without TeX (the person, IMG_1093: "Q3. Evaluate ∮ e^z/(z − 1) dz" was drawn flat, its power cut off):
+// a fraction with a group or a script on either side is stacked (e^z/(z − 1), 1/(s+2), V_out/V_in), and a power with a sign, more
+// than one digit or (…) is raised whole (z^-1, 2^10, e^(−t/τ), e^jωt). Plain words (and/or, km/h, 12/13) and $…$ are left as written.
+const FID = String.raw`(?:\\[A-Za-z]+|[A-Za-z0-9.α-ωΑ-Ω∞])+`, FPAR = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const FSCR = String.raw`(?:_[A-Za-z0-9]{2,4}(?![A-Za-z0-9])|[\^_](?:\{(?:[^{}]|\{[^{}]*\})*\}|\\[A-Za-z]+|[A-Za-z0-9α-ω]))`;
+const FSIDE = `(?:${FID})?(?:${FPAR})*(?:${FSCR})*`;
+const FRACRE = new RegExp(String.raw`(?<![A-Za-z0-9α-ωΑ-Ω∞.\\^_{}])(${FSIDE})/(${FSIDE})(?![(^_{])`, "g"), ONEPAR = new RegExp(`^${FPAR}$`);
+const fside = t => (ONEPAR.test(t) ? t.slice(1, -1) : t).replace(/_([A-Za-z0-9]{2,4})(?![A-Za-z0-9])/g, "_{$1}");
+export function flatTex(para) {
+  return String(para ?? "").split(/(\$[^$]*\$)/).map((t, k) => {
+    if (k % 2 || !/[\/^_]/.test(t)) return t;
+    t = t.replace(/([\^_])\(((?:[^()]|\([^()]*\))*)\)/g, "$1{$2}").replace(/\^([-−+])([A-Za-z0-9α-ωΑ-Ω]+)/g, "^{$1$2}")
+      .replace(/\^(\d{2,})/g, "^{$1}").replace(/(^|[^A-Za-z\\])e\^([A-Za-zα-ω]{2,})/g, "$1e^{$2}");
+    for (let i = 0; i < 3; i++) {
+      const was = t;
+      // a word either side (a path, snake_case) is not a fraction
+      t = t.replace(FRACRE, (m, a, b) => a && b && /[()^_]/.test(a + b) && ![a, b].some(x => /^[A-Za-z]{4,}$|[A-Za-z]{3,}_/.test(x)) ? `\\frac{${fside(a)}}{${fside(b)}}` : m);
+      if (t === was) break;
+    }
+    return t;
+  }).join("");
+}
 /** The words of a paragraph, a $…$ span or a {…} group kept whole. */
 function texWords(p) {
   const out = []; let cur = "", depth = 0, dollar = false;
@@ -378,12 +439,18 @@ function texWords(p) {
 }
 /** A note laid out: {lines: [plain text], rich: [{items, paths, w, asc, desc, base}], w, top, h}; base: each line's baseline
  *  below the first's. Words wrap at maxW; at most `most` lines. */
+// a note's TeX written with doubled backslashes (\\frac, from a JSON or shell string the agent escaped twice) reads as one: it drew
+// a stray backslash and the command as letters (the study bench's SB-11). Only before a command the notes know (and \\n, a newline
+// escaped twice): a doubled one is also TeX's row break, and a\\b in a matrix stays a break, not a \b
+const TEXW = new Set([...Object.keys(SYM), "frac", "dfrac", "tfrac", "sqrt", "mathbb", "Bbb", "mathrm", "text", "mathbf", "mathit", "operatorname",
+  "textrm", "textbf", "mathcal", "hat", "bar", "overline", "vec", "left", "right", "big", "Big", "bigg", "Bigg", "begin", "end", "boxed", "displaystyle"]);
+const unesc = s => String(s || "").replace(/\\\\(?=([A-Za-z]+))/g, (m, w) => TEXW.has(w) || w[0] === "n" ? "\\" : m);
 export function layNote(src, maxW = 660, n = NOTE, most = 4) {
-  const paras = String(src || "").replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n");
+  const paras = unesc(src).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n");
   const sp = noteW("a a", n) - noteW("aa", n), lines = [];
   for (const para of paras) {
     let cur = null;
-    for (let w of texWords(para)) {
+    for (let w of texWords(flatTex(para))) {
       SUPRE.lastIndex = SUBRE.lastIndex = 0;
       // a short name with a short index (v_in, R_L, V_cc, x_n) is a subscript; a longer word with an underscore is just a word
       w = w.replace(/^([(\[]?[A-Za-z]{1,2})_([A-Za-z0-9]{1,4})(?![A-Za-z0-9_{])/, "$1_{$2}");
@@ -413,7 +480,7 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
  *  A break the agent wrote (\n, or a literal backslash n) starts a new line. */
 export function wrapNote(s, maxW = 660, n = NOTE, most = 4) {
   const out = [];
-  for (const para of texText(String(s || "").replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n")).split("\n")) {
+  for (const para of texText(unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n")).split("\n")) {
     const words = para.split(/\s+/).filter(Boolean);
     let cur = "";
     for (const w of words) { if (cur && noteW(cur + " " + w, n) > maxW) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; }
@@ -447,7 +514,9 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   }
   let fit = !!m.anchor;   // fitted round something found (words or the person's ink): pad it; else draw as written
   if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {
-    const g = 24, hit = own.filter(b => b.x + b.w / 2 > rect.x - g && b.x + b.w / 2 < rect.x + rect.w + g && b.y + b.h / 2 > rect.y - g && b.y + b.h / 2 < rect.y + rect.h + g);
+    // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at
+    // one line and fitted the ring round both (the study bench's SB-14)
+    const g = 24, gv = 8, hit = own.filter(b => b.x + b.w / 2 > rect.x - g && b.x + b.w / 2 < rect.x + rect.w + g && b.y + b.h / 2 > rect.y - gv && b.y + b.h / 2 < rect.y + rect.h + gv);
     if (hit.length) {
       const u = hit.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
       const ur = { x: u.x, y: u.y, w: u.x1 - u.x, h: u.y1 - u.y };

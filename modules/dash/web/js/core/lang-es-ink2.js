@@ -17,7 +17,6 @@ const W = {
   "Close the Write page (what you wrote stays)": "Cerrar la página de escritura (lo que escribiste se queda)",
   "Collapsed: click to open": "Plegado: haz clic para abrir",
   "Dots": "Puntos",
-  "Drag to move": "Arrastra para mover",
   "Drag to move the toolbar; it settles on the nearest edge": "Arrastra para mover la barra; se coloca en el borde más cercano",
   "Go to the sheet · double-click to open the whiteboard": "Ir a la hoja · doble clic para abrir la pizarra",
   "Grid": "Cuadrícula",

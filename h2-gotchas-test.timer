@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly Hive gotchas test
+
+[Timer]
+OnCalendar=*-*-* 04:20
+Persistent=true
+
+[Install]
+WantedBy=timers.target
