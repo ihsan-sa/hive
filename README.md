@@ -2,7 +2,7 @@
 
 **A hive of agents that builds your projects while you sleep, and the tools it needs to get them done. Open source, on your own machine.**
 
-The Hive (https://hivelab.ca) is a group of agents that live in one shared sandbox, with one knowledge base and one set of goals. When a project needs a tool that doesn't exist, they build it, share it and carry on. They work across all your projects at once, so ideas and tools carry from one to the next instead of starting over each night.
+The Hive (https://hivelab.ca) is a self-hosted, open-source multi-agent system for Claude Code (and Codex): a group of agents that live in one shared sandbox, with one knowledge base and one set of goals. When a project needs a tool that doesn't exist, they build it, share it and carry on. They work across all your projects at once, so ideas and tools carry from one to the next instead of starting over each night.
 
 Tell it what you're working on, or how you want it to work. Wake up to progress, checked and written up, or to one clear question. Expect to read the result: the agents say how they checked it, but that isn't a guarantee it is right.
 

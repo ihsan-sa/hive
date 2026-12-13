@@ -1365,22 +1365,25 @@ function topActs(th, menu) {
 //   toYou: the newest agent message written to the person since the summary (to them alone, or the first answer after their own message), cut to
 //          about 200 characters, with its time.
 //   lanes: the side conversations an agent is on now (kidStand "run"), up to 4, each its title and the line its own head leads with.
-// localStorage "headLanes" = "0" turns both off.
-const HEAD_LANES = (() => { try { return localStorage.getItem("headLanes") !== "0"; } catch (e) { return true; } })();
+// Off by default since 2026-12-13 (R-1213-c): replaying all 14 questions of reading 20261205-1434 against one truth, with and without
+// them, read 6 of 14 partly or better both ways (replays 20261213-0515 and -0527), so they didn't earn their room. localStorage "headLanes" = "1" turns both on.
+const HEAD_LANES = (() => { try { return localStorage.getItem("headLanes") === "1"; } catch (e) { return false; } })();
 function toYouLine(th, s) {
   const d = HEAD_LANES && S.threads.get(th); if (!d || !d.posts.length) return null;
   const at = s && !s.bare ? s.at : now() - DAY;
-  // The newest agent post to the person since the summary; one that carries a "For you:" line (a step only they can take) wins over a later plain reply.
-  let pick = null;
+  // The newest agent post to the person since the summary; one that carries a "For you:" line (a step only they can take) wins over a later plain reply,
+  // unless the person has posted since it: then they have answered it and the newest reply is the truth (R-1205-g, replay 20261213-0157: case 10's head kept "For you: paste
+  // the kiln brief" after the person had sent the line and the agent had replied, so the reader took a done step as still waiting).
+  let pick = null, spoke = false;
   for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > at; i--) {
-    const p = d.posts[i]; if (!isAgent(p.from)) continue;
+    const p = d.posts[i]; if (p.from === "person") { spoke = true; continue; } if (!isAgent(p.from)) continue;
     const tos = (p.men || []).filter(m => m !== "new" && m !== p.from), prev = d.posts[i - 1];
     if (!(tos.length === 1 && tos[0] === "person") && !(prev && prev.from === "person")) continue;
     const raw = displayText(p) || ""; let t = mdPlain(raw).replace(/\s+/g, " ").trim(); if (app()) t = scrub(t);
     if (!t) continue;
     const ask = /^\s*(\*\*)?For you:/im.test(raw);
     if (!pick) pick = { p, t };
-    if (ask) { pick = { p, t }; break; }
+    if (ask && !spoke) { pick = { p, t }; break; }
   }
   if (!pick) return null;
   const t = inConversation(th, () => labelCodes(pick.t, new Map()));
