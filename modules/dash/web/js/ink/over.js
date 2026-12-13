@@ -61,7 +61,7 @@ document.addEventListener("pointerdown", e => {
   steady(art); follow(art);
   cur = { th, sid, art, pid: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, target: e.target, stylus: performance.now() - stylusAt < 600 };
   if (t === "eraser") { cur.erase = true; ring(e, art); if (!K.inkOff()) erase(unitPt(art, e)); }   // never erases what is hidden on a bare tap
-  else Object.assign(cur, { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.TOOL.c, w: Math.round((t === "hl" ? 16 : 2.8) * zoomOf(frameOf(art)) * 10) / 10, p: [unitPt(art, e)], lasso: t === "lasso" });
+  else Object.assign(cur, { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.toolColour(t), w: Math.round(K.toolWidth(t) * zoomOf(frameOf(art)) * 10) / 10, p: [unitPt(art, e)], lasso: t === "lasso" });
   try { box().setPointerCapture(e.pointerId); box().dispatchEvent(new Event("rc-hand")); } catch (er) {}
   addEventListener("pointermove", move, true);
   addEventListener("pointerup", up, true);
@@ -174,7 +174,7 @@ function liveDraw() {
   const L = layerEl(); if (!L || !cur) return;
   const fresh = !LIVE || !LIVE.isConnected;
   if (fresh) {
-    const path = s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : `color:${K.PENS[cur.c] || K.PENS.ink}` });
+    const path = s("path", { class: "ink-s", "data-tool": cur.t === "hl" ? "hl" : null, style: cur.lasso ? "color:var(--accent);opacity:.7" : K.inkStyle(cur) });
     LIVE = s("svg", { class: "ink-mark ink-live", "aria-hidden": "true" }, path);
     // in first, then measured: the layer is display:none while empty (.ink-over:empty), and a hidden layer measures 0,0, so
     // the stroke under the pen was drawn off by the layer's own place until pen-up (person, thread 11281131e5a7, 2026-11-29)

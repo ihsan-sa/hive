@@ -117,7 +117,21 @@ def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(),
                 out[i] = {"show": "full", "line": None, "also": []}
             else:
                 out[i] = {"show": "line", "line": f"{(p.get('at') or '')[11:16]} {frm}: {first_line(text)}", "also": asking_lines(text) if asking else []}
+        for k, p in enumerate(seen[:-1]):   # R-1205-g3: one message sent as two posts (an update, then its For you post seconds later) shows whole
+            q = seen[k + 1]
+            if out.get(p.get("id"), {}).get("show") == "line" and out.get(q.get("id"), {}).get("show") == "full" and q.get("from") == p.get("from") and None not in (secs(p), secs(q)) and 0 <= secs(q) - secs(p) <= SPLIT:
+                out[p.get("id")] = {"show": "full", "line": None, "also": []}
     return out
+
+
+SPLIT = 20   # seconds: posts this close by the same agent are one message
+
+
+def secs(p):
+    try:
+        return dt.datetime.fromisoformat(str(p.get("at") or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 # ---------- what the chat shows today, and which runs the person reached ----------

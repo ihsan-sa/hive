@@ -1014,22 +1014,40 @@ def reply_s(posts, t0, t1):
 
 def pct(xs, f): return round(xs[min(len(xs) - 1, int(len(xs) * f))]) if xs else None
 
-def watchdog_in(t0, t1):
+def watchdog_trips(t_from):
+    """(key, t) per watchdog trip since t_from. From ~/.hive/watchdog-trips.jsonl (one row per trip, since 12-12) when it reaches back that far,
+    else from watchdog.json "fired", which keeps only each key's last firing for 7 days: past weeks read low or empty there. None if neither."""
+    rows = []
+    try:
+        for l in (STATE / "watchdog-trips.jsonl").read_text().splitlines():
+            try: r = json.loads(l); rows.append((str(r["key"]), float(r["t"])))
+            except (ValueError, KeyError, TypeError): pass
+    except OSError: pass
+    if rows and min(v for _, v in rows) <= t_from: return [r for r in rows if r[1] >= t_from]
     try: st = json.loads((STATE / "watchdog.json").read_text())
-    except (OSError, ValueError): return None
-    a, b = dt.datetime.fromisoformat(t0).timestamp(), dt.datetime.fromisoformat(t1).timestamp()
-    return sum(1 for k, v in st.get("fired", {}).items() if a <= v <= b)
+    except (OSError, ValueError): return rows or None
+    seen = set(rows); return rows + [(k, v) for k, v in st.get("fired", {}).items() if v >= t_from and (k, v) not in seen]
+
+def _span(t0, t1):
+    try: return dt.datetime.fromisoformat(t0).timestamp(), dt.datetime.fromisoformat(t1).timestamp()
+    except (ValueError, TypeError): return None, None   # window("2000", "9999") in the tests: no trip count for a bare year
+
+def watchdog_in(t0, t1):
+    a, b = _span(t0, t1)
+    if a is None: return None
+    trips = watchdog_trips(a)
+    return None if trips is None else sum(1 for _, v in trips if a <= v <= b)
 
 def watchdog_repeat_in(t0, t1, days=3):
     """Trips in the window whose kind (the key before ':') also fired in the `days` before it: a kind coming back, not a new break.
     watchdog_trips counts every trip, so a day of three different breaks each fixed within the hour reads the same as one noisy check
     firing three times (improve-survey 11-15..11-20: six readings of 3 to 11, every kind but handoff_dropped new each day)."""
-    try: st = json.loads((STATE / "watchdog.json").read_text())
-    except (OSError, ValueError): return None
-    a, b = dt.datetime.fromisoformat(t0).timestamp(), dt.datetime.fromisoformat(t1).timestamp()
-    fired = st.get("fired", {})
-    before = {k.split(":")[0] for k, v in fired.items() if a - days * 86400 <= v < a}
-    return sum(1 for k, v in fired.items() if a <= v <= b and k.split(":")[0] in before)
+    a, b = _span(t0, t1)
+    if a is None: return None
+    trips = watchdog_trips(a - days * 86400)
+    if trips is None: return None
+    before = {k.split(":")[0] for k, v in trips if a - days * 86400 <= v < a}
+    return sum(1 for k, v in trips if a <= v <= b and k.split(":")[0] in before)
 
 def stalled_now():
     try:

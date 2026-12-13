@@ -464,6 +464,23 @@ def render(pv, remove=(), files=True, home=HOME):
 </main><script>{JS}</script></body></html>"""
 
 
+MAX_PAGE = 1_000_000
+
+
+def page(body, title=""):
+    """E376: one page shared on its own (an html block from a chat, or an html file): just that page, scrubbed like a block on a
+    share page and sealed (no network), with nothing of the chat around it. ValueError when it is too big, or when something private
+    would survive the scrub (spelled as entities, say): then the owner takes it out first, since a page can't show as source here."""
+    body = str(body or "").replace("\x00", "")
+    if not body.strip(): raise ValueError("this page is empty")
+    if len(body) > MAX_PAGE: raise ValueError("this page is too big to share (over 1 MB)")
+    safe = _page_body(body)
+    if safe is None: raise ValueError("something private (an address, email or key) would still show on this page; take it out and share again")
+    head = SEAL + '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
+    if not re.search(r"(?is)<title[^>]*>", safe): head += f"<title>{esc(_rules(str(title or ''))[:120] or 'A page')}</title>"
+    return re.sub(r"(?is)^((?:\s|<!--.*?-->)*<!doctype[^>]*>)?", lambda m: (m.group(1) or "<!doctype html>") + '<meta charset="utf-8">' + head, safe, count=1)
+
+
 def build(thread, remove=(), files=True, home=HOME, title=None):
     pv = preview(thread, home, title)
     paths = []

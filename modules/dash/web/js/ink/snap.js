@@ -24,6 +24,7 @@ async function breathe(first = false) {
 }
 import { bbox, isLoop } from "./draw.js";
 import { take as stallsTaken, mark, span } from "./stall.js";
+import { picFile } from "./pics.js";
 
 const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;   // the frame round the content, in units
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -40,14 +41,39 @@ export async function inkPack(th, sids) {
     let shot = null;
     try { shot = /^m-/.test(sid) ? await msgShot(th, sid, p) : /^f-/.test(sid) ? await fileShot(th, sid, p) : sid === "board" ? await boardShot(th, sid, p) : await sheetShot(th, sid, p); }
     catch (e) { console.warn("ink snapshot", sid, e); }
-    const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, strokes: p.strokes.map(({ at, ...x }) => x), erase: p.erase };   // at: over.js, this page only
+    // pictures the person put in: one not sent before goes as its own file (ink-pic-<key>.jpg), named in the strokes (f); one sent
+    // before (moved, resized, duplicated) keeps its file and the post it went with (fp); url is this page's only
+    const picFiles = [];
+    const strokes = await Promise.all(p.strokes.map(async ({ at, url, ...x }) => {
+      if (x.k !== "pic" || x.f) return x;
+      const f = await picFile(x).catch(() => null); if (!f) return x;
+      if (!picFiles.some(g => g.name === f.name)) picFiles.push(f);
+      return { ...x, f: f.name };
+    }));
+    const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, strokes, erase: p.erase };   // at: over.js, this page only
     for (const k of ["file", "name", "p", "rev"]) if (p[k] != null) json[k] = p[k];   // ink on a file's page (onfile.js): which file, page and version
     if (stalls.length) { json.stalls = stalls; stalls = []; }   // the board's stall notes (stall.js), for whoever is fixing it
     files.push(new File([JSON.stringify(json)], `ink-${sid}.json`, { type: "application/json" }));
     if (shot && shot.png) files.push(new File([shot.png], `ink-${sid}.png`, { type: "image/png" }));
-    lines.push(shot ? shot.line : `✎ Drew on ${sid} (${plural(p.strokes.length, "stroke")}).`);
+    files.push(...picFiles);
+    const np = p.strokes.filter(x => x.k === "pic").length;
+    lines.push((shot ? shot.line : `✎ Drew on ${sid} (${plural(p.strokes.length, "stroke")}).`) + (np ? ` With ${plural(np, "picture")} put in.` : ""));
   }
   return { files, lines, packed };
+}
+
+/** The person's own pictures on sheet sh (sheet.js paintPics), painted under their ink as on screen; a selected one (drawn on the
+ *  selection layer, which the picture leaves out) is shown too. */
+async function paintPics(ctx, base, sh) {
+  const pw = sh && sh.picWrap;
+  if (!pw || !pw.isConnected || pw.hasAttribute("data-hidden") || !pw.children.length) return;
+  await Promise.all([...pw.querySelectorAll("img")].map(i => i.decode ? i.decode().catch(() => {}) : null));
+  const lr = sh.c.getBoundingClientRect(), k = W / lr.width, sel = [...pw.querySelectorAll("[data-sel]")];
+  span("snap-pics", () => {
+    for (const i of sel) i.removeAttribute("data-sel");
+    try { paintHtml(ctx, pw, base.multiply(new DOMMatrix([k, 0, 0, k, -lr.left * k, -lr.top * k])), base); } finally { for (const i of sel) i.setAttribute("data-sel", ""); }
+  });
+  await breathe();
 }
 
 // ---------- the three kinds ----------
@@ -72,13 +98,15 @@ async function sheetShot(th, sid, p) {
     await breathe();
     const M = sh.model(), H = sh.H, r = sh.c.getBoundingClientRect(), k = W / r.width;
     // ink from the Write page's endless paper widens the picture past the sheet's sides and top
-    const [x0, y0, x1] = inkBox(K.ownStrokes(th, sid), H);
+    const [x0, y0, x1] = inkBox(K.ownStrokes(th, sid, true), H);
     const png = await render({ x0, x1, y0, y1: H, what: "sheet", title: `${M.title} · sheet ${sid}`, on: sid, paint: async (ctx, base) => {
       span("snap-paper", () => paper(ctx, base, M.info.paper || "dot", H, host, y0, x0, x1));
       await breathe();
       const T = base.multiply(new DOMMatrix([k, 0, 0, k, -r.left * k, -r.top * k]));
       span("snap-html", () => paintHtml(ctx, sh.p, T, base));
       await breathe();
+      // the person's pictures, under their ink as on screen (the copy leaves them out; a selected one is shown for the picture)
+      await paintPics(ctx, base, same ? fs : sh);
       await paintSvg(ctx, sh.svg, T, breathe);
       // the pictures and live plots on the sheet, painted from the board itself (the copy leaves them out): the agent sees the
       // curve it placed, not a dashed box
@@ -88,7 +116,7 @@ async function sheetShot(th, sid, p) {
         span("snap-embeds", () => paintHtml(ctx, fs.embWrap, base.multiply(new DOMMatrix([k2, 0, 0, k2, -lr.left * k2, -lr.top * k2])), base));
       }
     } });
-    const n = p.strokes.length, er = p.erase.length;
+    const n = p.strokes.filter(x => x.k !== "pic").length, er = p.erase.length;
     const ag = p.erase.filter(e => String(e).startsWith("a:")).length, mine = er - ag;
     const what = [n ? plural(n, "stroke") : null, mine ? plural(mine, "erased stroke") : null, ag ? (ag === 1 ? "erased 1 agent mark" : `erased ${ag} agent marks`) : null].filter(Boolean).join(", ");
     return { png, h: H, title: M.title, line: `✎ Wrote on sheet ${sid} "${M.title}" (${what}).` };
@@ -105,6 +133,7 @@ function cloneSheet(fs) {
   // the copy shows the sheet itself (0..800 wide, H high), not the Write page's wider endless paper: ink past it is still in the
   // picture, which takes its own bounds from the strokes (inkBox)
   c.style.transform = ""; c.style.marginBottom = "";
+  delete c.dataset.tone;   // the agent reads the sheet on light paper, whatever tone the person writes on (its pens are named colours)
   for (const x of [svg, el.querySelector(".ink-paper")]) if (x) Object.assign(x.style, { left: "", top: "", width: "", height: "" });
   svg.setAttribute("viewBox", `0 0 ${W} ${Math.max(1, fs.H)}`);
   svg.style.overflow = "visible";
@@ -171,7 +200,7 @@ async function boardShot(th, sid, p) {
   // in pieces with the page free in between, as sheetShot: built in one go it held the person's iPad 0.4 to 1 s after each Send,
   // more as the board filled (live log 3 Dec 21:06 to 21:24; 1.0 s at 4x CPU in tboard.mjs)
   await breathe(true);
-  const own = K.ownStrokes(th, sid), all = own.flatMap(st => st.p);
+  const own = K.ownStrokes(th, sid, true), all = own.flatMap(st => st.p);
   const b = all.length ? bbox(all) : { x: 0, y: 0, w: W, h: 400 };
   const y0 = Math.max(0, Math.floor(b.y - 40)), y1 = Math.ceil(b.y + b.h + 40), H = y1 + 10;
   // the board runs past 0..800 (agents write at x -600): the picture widens to the person's ink rather than cutting it off
@@ -193,6 +222,7 @@ async function boardShot(th, sid, p) {
         // one picture a piece: all of a full board's (67 workbook pages and plots) in one go held the page 0.5 s at 4x CPU
         for (const el of [...fs.embWrap.children]) { span("snap-embeds", () => paintHtml(ctx, el, T2, base)); await breathe(); }
       }
+      if (fs && fs.th === th && fs.sid === sid && !fs.zl) await paintPics(ctx, base, fs);
       await breathe();
       const wr = svg.getBoundingClientRect(), k = W / wr.width;
       await paintSvg(ctx, svg, base.multiply(new DOMMatrix([k, 0, 0, k, -wr.left * k, -wr.top * k])), breathe);

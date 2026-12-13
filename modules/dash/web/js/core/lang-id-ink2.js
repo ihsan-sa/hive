@@ -17,7 +17,6 @@ const W = {
   "Close the Write page (what you wrote stays)": "Tutup halaman tulis (yang kamu tulis tetap ada)",
   "Collapsed: click to open": "Diciutkan: klik untuk membuka",
   "Dots": "Titik",
-  "Drag to move": "Seret untuk memindahkan",
   "Drag to move the toolbar; it settles on the nearest edge": "Seret untuk memindahkan bilah alat; ia menempel ke tepi terdekat",
   "Go to the sheet · double-click to open the whiteboard": "Ke lembar · klik dua kali untuk membuka papan tulis",
   "Grid": "Kisi",

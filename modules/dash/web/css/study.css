@@ -1,0 +1,110 @@
+/* The study call (js/ui/study.js; projects/study-call/DESIGN.md 1 and 5). The camera fills the screen, never mirrored; the tutor's card
+   sits top left (two lines, a tap opens the history); the frames the tutor marked slide into a rail, on the right in landscape and along
+   the bottom in portrait; the controls sit along the bottom of the video. It is always dark: it is a video screen, and the board's
+   own colours are what the person reads. Above the call strip (.ph-call, z 60), which study.js hides during a study call anyway. */
+.st-view{position:fixed;inset:0;z-index:80;display:grid;grid-template:"stage rail" 1fr "bar rail" auto/1fr minmax(220px,min(30vw,380px));
+  background:#000;color:#f4f4f5;color-scheme:dark;font-size:var(--fs-body);overscroll-behavior:contain;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.st-view[data-phase=framing],.st-view[data-phase=starting],.st-view[data-phase=error]{grid-template:"stage" 1fr "bar" auto/1fr}
+.st-view[data-phase=framing] .st-rail,.st-view[data-phase=starting] .st-rail,.st-view[data-phase=error] .st-rail{display:none}
+.st-stage{grid-area:stage;position:relative;min-height:0;overflow:hidden;display:grid;place-items:center}
+.st-video{width:100%;height:100%;object-fit:contain;background:#000}
+.st-guide{position:absolute;inset:6%;border:2px dashed rgb(255 255 255 / .35);border-radius:12px;pointer-events:none;display:none}
+.st-view[data-phase=framing] .st-guide,.st-view[data-check] .st-guide{display:block}
+.st-view[data-good="1"] .st-guide{border-color:color-mix(in oklch,var(--good) 80%,transparent);border-style:solid}
+
+/* the card: the tutor's last remark, top left over the video */
+.st-card{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));width:min(440px,calc(100% - 24px));
+  background:rgb(15 15 18 / .82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgb(255 255 255 / .12);border-radius:14px;padding:8px 12px 10px;box-shadow:0 6px 24px rgb(0 0 0 / .4)}
+.st-card-h{display:flex;align-items:center;gap:8px;font-size:var(--fs-meta);color:#c4c4cc}
+.st-who{font-weight:var(--w-bold);margin-right:auto}
+.st-dot{width:9px;height:9px;border-radius:50%;background:var(--good);flex:none;transition:background .2s,transform .2s}
+.st-view[data-mode=quiet] .st-dot{background:#71717a}
+.st-dot.st-looking{background:var(--accent);animation:st-blink 1s ease-in-out infinite}
+.st-dot.st-sent{transform:scale(1.6)}
+@keyframes st-blink{50%{opacity:.35}}
+.st-pill{font:inherit;font-size:var(--fs-meta);color:#f4f4f5;background:rgb(255 255 255 / .1);border:1px solid rgb(255 255 255 / .2);border-radius:var(--r-pill);padding:2px 10px;min-height:28px;cursor:pointer}
+.st-pill:hover{background:rgb(255 255 255 / .18)}
+.st-text{margin:4px 0 0;min-height:24px;font-size:var(--fs-read);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-clamp:2;overflow:hidden;cursor:pointer}
+.st-text.st-err{color:#fca5a5}
+.st-card.st-thinking .st-text{opacity:.7}
+.st-card.st-new{animation:st-new .5s ease-out}
+@keyframes st-new{from{box-shadow:0 0 0 3px color-mix(in oklch,var(--accent) 70%,transparent)}}
+
+/* the controls: along the bottom of the video */
+.st-bar{grid-area:bar;display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#0b0b0d;border-top:1px solid rgb(255 255 255 / .08)}
+.st-b{font:inherit;font-size:var(--fs-small);color:#f4f4f5;background:#232328;border:1px solid rgb(255 255 255 / .14);border-radius:var(--r-pill);min-height:44px;min-width:64px;padding:0 16px;cursor:pointer}
+.st-b:hover:not(:disabled){background:#2e2e35}
+.st-b:disabled{opacity:.45;cursor:default}
+.st-b[aria-pressed=true]{background:#f4f4f5;color:#0b0b0d}
+.st-end{background:#b91c1c;border-color:#b91c1c}
+.st-end:hover:not(:disabled){background:#991b1b}
+.st-view :is(button,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* the framing step: the advice and Start, over the bottom of the video */
+.st-frame{position:absolute;z-index:3;left:50%;bottom:84px;transform:translateX(-50%);width:min(460px,calc(100% - 24px));text-align:center;
+  background:rgb(15 15 18 / .86);border:1px solid rgb(255 255 255 / .14);border-radius:16px;padding:14px 16px}
+.st-frame[hidden]{display:none}
+.st-advice{margin:0 0 12px;font-size:var(--fs-lead);font-weight:var(--w-med)}
+.st-view[data-good="1"] .st-advice{color:#86efac}
+.st-frame-b{display:flex;gap:8px;justify-content:center}
+.st-go{font:inherit;font-size:var(--fs-lead);font-weight:var(--w-bold);color:#0b0b0d;background:var(--accent);border:0;border-radius:var(--r-pill);min-height:52px;padding:0 36px;cursor:pointer}
+.st-go:disabled{opacity:.6;cursor:default}
+.st-go[hidden]{display:none}
+
+/* the rail: the frames the tutor marked, newest first */
+.st-rail{grid-area:rail;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:auto;background:#0b0b0d;border-left:1px solid rgb(255 255 255 / .08)}
+.st-rail:empty::before{content:"";flex:1}
+.st-f{margin:0;flex:none;cursor:pointer;border-radius:10px;background:#18181b;border:1px solid rgb(255 255 255 / .1);overflow:hidden;transition:transform .3s ease-out,opacity .3s}
+.st-f.st-in{transform:translateX(40px);opacity:0}
+.st-f.st-pulse{animation:st-pulse .9s ease-out}
+@keyframes st-pulse{from{box-shadow:0 0 0 4px var(--accent)}}
+.st-fbox{position:relative;overflow:hidden}
+.st-z{position:absolute;inset:0;transform-origin:0 0;transition:transform .3s ease-out}
+.st-fbox img{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
+.st-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .4s}
+.st-f.st-moved .st-marks{opacity:.4}
+.st-cap{font-size:var(--fs-meta);color:#a1a1aa;padding:4px 8px 6px}
+.st-f.st-moved .st-cap{color:#fcd34d}
+.st-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:st-ink .4s ease-out forwards}
+g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards}
+@keyframes st-ink{to{stroke-dashoffset:0}}
+@keyframes st-tag{to{opacity:1}}
+
+/* an enlarged frame, the history, the camera menu */
+.st-big{position:absolute;inset:0;z-index:5;background:rgb(0 0 0 / .92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.st-big[hidden],.st-hist[hidden],.st-menu[hidden]{display:none}
+.st-fbox{aspect-ratio:var(--ar,16/9)}
+.st-fbox img{height:100%;object-fit:fill}
+.st-big>.st-fbox{width:min(100%,calc((100dvh - 120px) * var(--ar,1.78)));overflow:hidden;border-radius:10px}
+.st-big-b{display:flex;gap:8px}
+.st-hist{position:absolute;z-index:4;top:12px;left:12px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 96px);overflow:auto;background:rgb(15 15 18 / .95);border:1px solid rgb(255 255 255 / .14);border-radius:14px;padding:12px}
+.st-hist p{margin:0 0 8px;line-height:1.45}
+.st-hist b{margin-right:4px}
+.st-h-you{color:#a1a1aa}
+.st-menu{position:absolute;z-index:6;left:50%;bottom:72px;transform:translateX(-50%);min-width:240px;max-width:calc(100% - 24px);background:#18181b;border:1px solid rgb(255 255 255 / .16);border-radius:12px;padding:6px;display:flex;flex-direction:column}
+.st-mi{font:inherit;text-align:left;color:#f4f4f5;background:none;border:0;border-radius:8px;min-height:44px;padding:0 12px;cursor:pointer}
+.st-mi:hover,.st-mi[aria-checked=true]{background:#27272a}
+.st-mi[aria-checked=true]::after{content:" ✓"}
+
+/* portrait (the iPad upright, a phone): the rail along the bottom, scrolling sideways */
+@media (orientation:portrait){
+  .st-view{grid-template:"stage" 1fr "rail" auto "bar" auto/1fr}
+  .st-rail{flex-direction:row;height:min(26vh,200px);border-left:0;border-top:1px solid rgb(255 255 255 / .08);overflow-x:auto;overflow-y:hidden}
+  .st-f{height:100%}
+  .st-f>.st-fbox{height:calc(100% - 26px);width:auto}
+}
+@media (max-width:699px){
+  .st-bar{gap:6px;padding:8px}
+  .st-b{min-width:0;padding:0 12px}
+  .st-card{width:calc(100% - 24px)}
+  .st-text{font-size:var(--fs-body)}
+}
+@media (prefers-reduced-motion:reduce){
+  .st-f,.st-z,.st-marks{transition:none}
+  .st-f.st-in{transform:none;opacity:1}
+  .st-draw,g.st-draw,.st-dot.st-looking,.st-card.st-new,.st-f.st-pulse{animation:none;stroke-dashoffset:0;opacity:1}
+}
+
+/* the /call/ page's second button (call.html) */
+.cp-study{height:72px;background:#232328;font-size:22px;margin-top:-8px}

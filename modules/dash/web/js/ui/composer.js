@@ -19,6 +19,7 @@ import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
 import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
+import { startStudy } from "./study.js";
 import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
@@ -26,7 +27,8 @@ import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles } from "./ro
 import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
-import { thumb as inkThumb, sheetTitle } from "../ink/sheet.js";
+import { thumb as inkThumb, sheetTitle, openFocus } from "../ink/sheet.js";
+import { afterClose } from "./backclose.js";
 
 // menu: which of the bar's menus is open (to | add | aa | model), or false. mode: thread → "interrupt" while armed.
 // sent: thread → the interrupt just sent there ({who, it, at, seen}), for the live line's stopping → reading → normal.
@@ -868,7 +870,7 @@ const typing = n => n && n.nodeType === 1 && (n.isContentEditable || /^(INPUT|TE
 if (typeof document !== "undefined") document.addEventListener("paste", e => {
   if (e.defaultPrevented || typing(e.target)) return;
   const fs = pastedFiles(e); if (!fs.length) return;
-  const side = !!(e.target && e.target.closest && e.target.closest(".sc")) && CP.slot.side !== undefined;
+  const side = !!(e.target && e.target.closest && e.target.closest(".sc,aside.pv[data-kind=chat]")) && CP.slot.side !== undefined;
   const th = side ? CP.slot.side : CP.slot.main;
   if (th === undefined) return;   // no box on this page: nothing to attach to
   e.preventDefault();
@@ -1314,7 +1316,49 @@ function toolItems(then) {
   return list.length ? [menuSep("sep-tools"), menuHead("Your tools", "h-tools"), h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-tools-hint" }, tr("Each runs its tools in the side panel")),
     list.map(x => menuItem(x.name, null, then(() => Tools.openTool(x.name)), { ic: "plug", key: "tool:" + x.name, title: tr("Run its tools in the side panel") }))] : null;
 }
-/** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; on a phone, Text size (Aa is hidden there). */
+// + Start: a whiteboard or a document begun from the box, written in, then sent (the person, 12121943ae1e). In a chat the whiteboard
+// is that chat's own (Send puts it there) and the document's Ask the Hive answers there; at home the whiteboard is a new chat, as the
+// iPad app makes one (wb-<date>-<hex>: the first Send starts its agent, dash.py person_post).
+const today = () => { const t = new Date(), p = n => String(n).padStart(2, "0"); return [t.getFullYear(), p(t.getMonth() + 1), p(t.getDate())]; };
+// WB_DRAFT: the home whiteboard not sent yet. + › Whiteboard opens it again while its chat has no post, so one begun and left is
+// picked up, not left behind for a new chat each time; the first Send forgets it (review of 12-13, finding 2).
+const WB_DRAFT = "dash.wb.draft";
+addEventListener("cp:sent", e => { try { if (e.detail && localStorage.getItem(WB_DRAFT) === e.detail.th) localStorage.removeItem(WB_DRAFT); } catch (_) {} });
+function newBoard(th) {
+  if (th) { openFocus(th, "board"); return; }
+  // At home it opens on a new chat. The page opens once the address has moved there and the + menu is shut: a page change closes what
+  // is open over the page, a step at a time (ui/backclose.js), and would shut a Write page opened before it finished.
+  let last = null; try { last = localStorage.getItem(WB_DRAFT); } catch (e) {}
+  th = last && /^wb-\d{8}-[0-9a-f]{6}$/.test(last) && !(S.threads.get(last) || { posts: [] }).posts.length ? last
+    : "wb-" + today().join("") + "-" + [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("");
+  try { localStorage.setItem(WB_DRAFT, th); } catch (e) {}
+  addEventListener("hashchange", () => afterClose(() => requestAnimationFrame(() => openFocus(th, "board"))), { once: true });
+  go("comms", th);
+}
+// The document's name: the chat's first words and the date (Documents takes letters, digits, dots, dashes and underscores), a -2 on if
+// that name is taken. The chat it came from is kept for the writer (views/writer.js askThread), so its questions go back there.
+const MONTHS = `Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec`.split(" ");   // a file name's date, never shown as words (template literal: test/lang_left.mjs reads double-quoted strings)
+export const DOC_FROM = "dash.write.from";
+async function newDoc(th, d) {
+  const words = (th ? String(threadTitle(th) || "") : "").normalize("NFKD").replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 6).join("-").slice(0, 48);
+  const [, m, day] = today(), base = (words || "Notes") + "-" + MONTHS[+m - 1] + "-" + +day;
+  d.err = ""; refresh();
+  for (let n = 1; n <= 20; n++) {
+    try {
+      const r = await post("/api/write", { do: "create", folder: "projects/writing", name: n === 1 ? base : base + "-" + n, kind: "md" });
+      if (th) try {
+        const all = JSON.parse(localStorage.getItem(DOC_FROM) || "{}"); delete all[r.path]; all[r.path] = th;
+        const ks = Object.keys(all); for (const k of ks.slice(0, Math.max(0, ks.length - 50))) delete all[k];   // the 50 newest
+        localStorage.setItem(DOC_FROM, JSON.stringify(all));
+      } catch (e) {}
+      go("docs", "w/" + r.path); return;
+    } catch (e) {
+      if (/already there/.test(e && e.message || "") && n < 20) continue;
+      d.err = tr("The document couldn't be made") + ": " + (e && e.message || e); refresh(); return;
+    }
+  }
+}
+/** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; Start a whiteboard or document; on a phone, Text size (Aa is hidden there). */
 function addPop(th, d, update) {
   const open = CP.menu === "add", then = f => (e, b) => { const cp = b.closest(".cp"); CP.menu = false; refresh(); f(cp); };
   // Off items say why (everyday E18f): the browser lends a microphone only to https or localhost, and voice may still be building or not on this install.
@@ -1332,7 +1376,11 @@ function addPop(th, d, update) {
       menuItem("Voice memo", voice ? "Transcribed on this computer" : sub(why(S.app && S.app.voice)), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),
       menuItem("A secret", "Saved on this computer; only its name is posted", then(() => secretClick(th)), { ic: "lock", key: "secret", off: !secretsOn() }),
       !callShown ? null : menuItem("Voice call", callWhy ? sub(callWhy) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
+      !callShown ? null : menuItem("Study call", callWhy ? sub(callWhy) : "Point a camera at your board and the Hive watches it with you", then(() => startStudy(th ? { thread: th } : {})), { ic: "eye", key: "study", cls: "cp-study", off: !call }),
       once ? h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-off" }, tr(once)) : null,
+      menuSep("sep-start"), menuHead("Start", "h-start"),
+      menuItem("Whiteboard", th ? "Opens this chat's whiteboard; Send puts your work here" : "Draw and write; Send starts a conversation with it", then(() => newBoard(th)), { ic: "whiteboard", key: "wb-new" }),
+      can("files") ? menuItem("Document", th ? "A page to write in; the Hive answers here" : "A page to write in, kept in Documents", then(() => newDoc(th, d)), { ic: "doc", key: "doc-new" }) : null,
       open ? toolItems(then) : null,
       !th && !simpleOn() ? [menuSep("sep-n"), menuItem("Name it…", "Otherwise it is called by its first words", then(() => { d.naming = true; refresh(); queueMicrotask(() => document.querySelector(".cp-name")?.focus()); }), { ic: "edit", key: "name" })] : null,
       h("div", { class: "only-phone", "data-key": "ph", role: "presentation" }, menuSep("sep-t"),

@@ -189,7 +189,6 @@ export default {
   "Saving the changes": "변경 사항을 저장하는 중",
   "Saving the delivery details": "배송 정보를 저장하는 중",
   "Saving the sign-in…": "로그인을 저장하는 중…",
-  "Select: circle something to ask about it": "선택: 궁금한 곳을 동그라미로 표시해 물어보세요",
   "Send work": "작업 보내기",
   "Sent: approve or decline it on Link's page, or in your Link app.": "보냈습니다. Link 페이지나 Link 앱에서 승인하거나 거절하세요.",
   "Sent: approve or decline the new prompt in your Link app.": "보냈습니다. Link 앱에서 새 알림을 승인하거나 거절하세요.",

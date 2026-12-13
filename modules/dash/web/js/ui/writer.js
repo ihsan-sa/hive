@@ -9,8 +9,9 @@ import { jget, post } from "../core/store.js";
 import { ago, plural } from "../core/format.js";
 import { href, threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
-import { aimReply } from "./composer.js";
+import { aimReply, DOC_FROM } from "./composer.js";
 import { button, seg } from "./kit.js";
+import { threadTitle } from "../core/model.js";
 import { mdStream } from "./markdown.js";
 
 const isMac = /Mac|iP(hone|ad)/.test(navigator.platform || navigator.userAgent);
@@ -155,7 +156,7 @@ function paint(w) {
   w.el.dataset.tab = w.tab;
   const st = !d ? null : w.err ? ["bad", "Not saved"] : w.conflict ? ["warn", "Changed in two places"] : w.saving ? ["quiet", "Saving…"] : dirty(w) ? ["quiet", "Edited"] : ["good", "Saved"];
   mount(w.head, h("div", { class: "wr-h" },
-    h("a", { class: "cm-back wr-back", href: href("docs") }, "‹ Documents"),
+    fromOf(w.path) ? h("a", { class: "cm-back wr-back", href: threadHref(fromOf(w.path)) }, "‹ Back to the chat") : h("a", { class: "cm-back wr-back", href: href("docs") }, "‹ Documents"),
     h("div", { class: "wr-title" }, h("h1", { class: "wr-name", title: w.path }, name), h("span", { class: "wr-path muted" }, w.path.slice(0, -name.length) || null),
       st ? h("span", { class: "wr-st", "data-tone": st[0], role: "status" }, st[1]) : null),
     d ? h("div", { class: "wr-acts" },
@@ -289,8 +290,24 @@ export function lineDiff(a, b) {
   return out;
 }
 
+// A document started from a chat's + menu (composer.js newDoc) remembers that chat: its Send goes back there, with or without a note.
+function fromOf(path) { try { return JSON.parse(localStorage.getItem(DOC_FROM) || "{}")[path] || null; } catch (e) { return null; } }
+// The tie is kept, so a second draft goes to the same chat as the first, and shown: the label names the chat, and "Ask in its own
+// conversation instead" lets it go (review of 12-13, finding 4). composer.js newDoc keeps the 50 newest.
+function dropFrom(path) { try { const all = JSON.parse(localStorage.getItem(DOC_FROM) || "{}"); delete all[path]; localStorage.setItem(DOC_FROM, JSON.stringify(all)); } catch (e) {} }
+// Send goes only with the text on disk: save() never throws (a clash or an error is kept on w and shown), and a save already on its way
+// is waited for, then the one typed after it. w.isSaved: nothing left unsaved, no clash, no error (review of 12-13, finding 3).
+async function saved(w) {
+  for (let i = 0; i < 3; i++) {
+    await save(w);
+    while (w.saving) await w.saving;
+    if (w.err || w.conflict || !dirty(w)) break;
+  }
+  w.isSaved = !w.err && !w.conflict && !dirty(w);
+}
+function askThread(w) { return fromOf(w.path) || w.d.thread; }   // an empty Send's words go to the agent as the person's, in English (template literal, like tutor.js's)
 function askForm(w) {
-  const th = w.d.thread;
+  const th = askThread(w), from = !!fromOf(w.path);
   // With root's signed box on, the ask is written there, in the file's conversation, so it counts as the person's word; the dash attaches
   // the file's path under it once it posts (aff3f 1201122454c8: "a path is context, not an instruction"; dash.py focus attach, kind "file").
   if (boxOrigin() && boxTakes(th)) return h("div", { class: "wr-askf" },
@@ -299,34 +316,40 @@ function askForm(w) {
     w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
     h("p", { class: "meta wr-ask-h" }, "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions."));
   return h("form", { class: "wr-askf", onsubmit: e => { e.preventDefault(); ask(w); } },
-    h("label", { class: "wr-ask-l", for: "wr-ask-in" }, "Ask the Hive"),
+    h("label", { class: "wr-ask-l", for: "wr-ask-in" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
     h("div", { class: "wr-ask-row" },
-      h("textarea", { class: "input wr-ask-in", id: "wr-ask-in", rows: "1", placeholder: "Write the conclusion from my notes, fix the build…", "data-key": "ask", value: w.ask,
+      h("textarea", { class: "input wr-ask-in", id: "wr-ask-in", rows: "1", placeholder: from ? "Add a note, or just send it" : "Write the conclusion from my notes, fix the build…", "data-key": "ask", value: w.ask,
         oninput: e => { w.ask = e.target.value; w.asked = false; }, onkeydown: e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(w); } } }),
       button(w.sending ? "Sending…" : "Send", null, { type: "submit", kind: "primary", size: "s", busy: w.sending })),
     w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
-    h("p", { class: "meta wr-ask-h" }, w.asked ? "Sent. An agent edits this file and its change shows up here. " : "An agent edits this file in place; every change is kept under Versions. ",
-      h("a", { href: threadHref(th) }, "Open the conversation")));
+    h("p", { class: "meta wr-ask-h" }, from ? "Sends this document to the chat you started it in. If an agent changes it, every version is kept here. " : w.asked ? "Sent. An agent edits this file and its change shows up here. " : "An agent edits this file in place; every change is kept under Versions. ",
+      h("a", { href: threadHref(th) }, "Open the conversation"),
+      from && !w.asked ? [" ", button("Ask in its own conversation instead", () => { dropFrom(w.path); paint(w); }, { kind: "quiet", size: "s", cls: "wr-ask-own" })] : null));
 }
 async function askBox(w) {
   if (w.sending) return;
   w.sending = true; w.askErr = null; paint(w);
-  try { await save(w); } catch (e) { w.askErr = "Couldn't save: " + e.message; w.sending = false; paint(w); return; }
+  try { await saved(w); } catch (e) { w.askErr = "Couldn't save: " + e.message; w.sending = false; paint(w); return; }
   w.sending = false;
+  if (!w.isSaved) { w.askErr = "Not sent: the document isn't saved yet"; paint(w); return; }
   const f = "~/" + w.path;
-  aimReply(w.d.thread, null, { who: "File editor", where: f, text: f, kind: "file" }, true);
-  go("comms", w.d.thread);
+  aimReply(askThread(w), null, { who: "File editor", where: f, text: f, kind: "file" }, true);
+  go("comms", askThread(w));
 }
 async function ask(w) {
-  const q = w.ask.trim(); if (!q || w.sending) return;
+  const from = fromOf(w.path), q = w.ask.trim() || (from ? `Here's my document.` : ""); if (!q || w.sending) return;
   w.sending = true; w.askErr = null; paint(w);
   try {
-    await save(w);
-    await post("/api/post", { text: q + "\n\n(About ~/" + w.path + ", open in the dash editor. Edit the file in place; the editor picks up the change and keeps every version.)", thread: w.d.thread });
+    await saved(w);
+    if (!w.isSaved) { w.askErr = "Not sent: the document isn't saved yet"; w.sending = false; paint(w); return; }
+    await post("/api/post", { text: q + "\n\n" + (from ? "(~/" + w.path + ", written in the dash editor. If you change it, edit the file in place; the editor keeps every version.)"
+      : "(About ~/" + w.path + ", open in the dash editor. Edit the file in place; the editor picks up the change and keeps every version.)"), thread: askThread(w) });
     w.ask = ""; w.asked = true;
     const box = w.askEl.querySelector("textarea"); if (box) box.value = "";
   } catch (e) { w.askErr = "Couldn't send: " + e.message; }
-  w.sending = false; paint(w);
+  w.sending = false;
+  if (from && w.asked) { go("comms", from); return; }
+  paint(w);
 }
 
 // ---- autocomplete: LaTeX commands, environments, the document's own labels and commands ----

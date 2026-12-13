@@ -364,6 +364,26 @@ def hold_hive(on, until=None, why="", post=None):
         print(f"(the hive hold wasn't {'set' if on else 'lifted'}: {type(e).__name__}: {e})", file=sys.stderr); return on
 
 
+def unplaced_running(d, ts=None):
+    """Timer jobs in no tier and not upkeep (TIER0) that are still armed: a tier pause never reaches them, so `pause all` would leave them
+    running (friction rung 12-12: on 12-07 the person found "other stuff is still running" after everything but PLL was paused, and the
+    17 such timers were placed only after they said so). ts: timers() rows, passed in by tests."""
+    ts = timers() if ts is None else ts
+    return sorted(j for t in ts if (j := t["unit"].removesuffix(".timer")) not in TIER0 and tier_of_job(d, j) is None
+                  and t.get("state") not in ("stopped", "done"))
+
+
+def say_unplaced(d, ts=None, brief=False):
+    """After a pause, say which timers it can't reach, so whoever paused can place them: all of them after `pause all`, a count
+    after a pause of some tiers."""
+    try: left = unplaced_running(d, ts)
+    except Exception: return
+    if not left: return
+    if brief: print(f"({len(left)} timers are in no tier and keep running through any tier pause: `hive tier jobs` lists them.)"); return
+    print(f"Still running, in no tier, so no tier pause reaches them ({len(left)}): {', '.join(left)}. "
+          "To hold one too: `hive tier set job:NAME N` (a paused tier), then `hive tier install`.")
+
+
 def cmd_pause(a, d):
     by = who(a)
     until = when_arg(a.until) if a.until else None
@@ -375,6 +395,7 @@ def cmd_pause(a, d):
         if kept: print(f"Kept running, in tier {tier(d, KEPT)['id']} {KEPT}: {', '.join(k.replace(':', ' ', 1) for k in kept)}")
         save(d, by, f"pause all except {kept} until {until} ({a.why}): {done}", a.post)
         if not keep: hold_hive(True, until, a.why, a.post)
+        say_unplaced(d)
         return
     if a.except_: sys.exit("hive tier: --except goes with `hive tier pause all`")
     for x in a.tiers:
@@ -384,6 +405,7 @@ def cmd_pause(a, d):
         t["paused"] = {"until": until, "why": a.why, "by": by, "at": time.time()}
         print(f"Tier {t['id']} {t['name']}: paused " + (f"until {when(until)}; it starts again by itself then" if until else "until `hive tier resume`"))
     save(d, by, f"pause {' '.join(a.tiers)} until {until} ({a.why})", a.post)
+    say_unplaced(d, brief=True)
 
 
 def cmd_resume(a, d):

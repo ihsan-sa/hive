@@ -5,6 +5,7 @@ import { S, jget, post, loadApp } from "./core/store.js";
 import { LOC } from "./core/format.js";
 import { tr } from "./core/dom.js";
 import { startCall, end, phoneInit, phoneReady, inCall } from "./ui/phone.js";
+import { startStudy } from "./ui/study.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -19,8 +20,9 @@ async function boot() {
   phoneInit();
   const b = $("cp-call");
   if (!phoneReady()) { $("cp-msg").textContent = tr(!(S.app && S.app.phone) ? "The call service isn't running, or this sign-in can't call." : "This browser can't use the microphone here."); }
-  else { b.disabled = false; }
+  else { b.disabled = false; $("cp-study").disabled = false; }
   b.onclick = () => { if (!inCall()) startCall({}); };
+  $("cp-study").onclick = () => { if (!inCall()) startStudy({}); };   // the camera on a board, the Hive watching with you (ui/study.js)
   recent(); chat(); setInterval(recent, 10000); setInterval(chat, 4000);
   $("cp-send").onsubmit = async e => {
     e.preventDefault(); const t = $("cp-text"), text = t.value.trim(); if (!text) return;

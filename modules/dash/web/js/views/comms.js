@@ -357,16 +357,18 @@ function loadShown(th, ctx) {
   const e = SH.get(th); if (!th || !app() || (e && now() - e.at < 5 * MIN)) return;
   // The first time a conversation opens, its messages wait for the rule (about a second) rather than draw in full and then fold
   // to a fifth of their height under the reader's eyes; past HOLD_MS, or if the rule fails, they draw in full.
-  const first = !(e && e.map), done = v => { const ok = v && v.posts; const late = first && !(SH.get(th) || {}).wait;
+  // A read again after a failed one finds the messages already drawn in full: it doesn't wait again, and its rule keeps the reader's place
+  // (a cold first read failed; 15 s later the rule landed as if on time and threw a reader scrolled up back to the end, 12122034da9c)
+  const first = !(e && e.map), done = v => { const ok = v && v.posts, held = !!(SH.get(th) || {}).wait, late = first && !held;
     // a failed read (the Hive away) keeps the last rule and tries again in 15 s, not after 5 min; a stale one (the server still deciding the newest posts) in 5 s
     SH.set(th, { map: ok ? v.posts : e ? e.map : null, at: ok && !v.stale ? now() : now() - 5 * MIN + (ok ? 5e3 : 15e3) });
     // the same rule again (a stale one is re-read every 5 s, a failed one every 15 s): nothing to redraw
-    if (!first && (!ok || JSON.stringify(v.posts) === JSON.stringify(e.map))) return;
+    if (!ok ? !held : !first && JSON.stringify(v.posts) === JSON.stringify(e.map)) return;   // a failure redraws only messages waiting on it
     // past the hold the chat is already drawn in full: a rule landing then folds the posts above the reader, so it keeps their place
     // (keep off sent a reader scrolling up back to the end, a43dd 113019313b30); at the end it stays at the end
     L.rebuild = true; L.keep = !first || (late && L.th === th && !L.stuck); ctx.update(); };
-  SH.set(th, { map: e ? e.map : null, at: now(), wait: first });
-  if (first) setTimeout(() => { const x = SH.get(th); if (x && x.wait) { x.wait = false; L.rebuild = true; ctx.update(); } }, HOLD_MS);
+  SH.set(th, { map: e ? e.map : null, at: now(), wait: first && !e });
+  if (first && !e) setTimeout(() => { const x = SH.get(th); if (x && x.wait) { x.wait = false; L.rebuild = true; ctx.update(); } }, HOLD_MS);
   jget("/api/thread-shown?thread=" + encodeURIComponent(th)).then(done).catch(() => done(null));
 }
 const HOLD_MS = 3000;
@@ -458,6 +460,9 @@ function rows(items) {
     if (openRun && i > openTo) { const r = openRun, k = r[0].id; out.push(lessRow("fold:" + k, "less:fold:" + k, () => { FOLD_OPEN.delete(k); for (const q of r) FOLD_WANT.delete(q.id); })); L.prev = null; openRun = null; }
     if (i === items.length) break;
     const p = items[i];
+    // R-1205-g3: helper folds and results go in before any row at a later time, a one-line, notes, event or folded row too; they were only added before a full message, so a run of them landed under a one-line post they came before and pushed it off screen (case 10, 12021708a922)
+    if (!L.opts.showThread && L.helpers) { const hs = helperFolds(p.th, p.t, L.helpers, L.opts); if (hs.length) { out.push(...hs); L.prev = null; } }   // side conversations fold where they began (R7)
+    if (!L.opts.showThread && L.helperRes) { const rs = helperResults(p.th, p.t, L.helperRes); if (rs.length) { out.push(...rs); L.prev = null; } }   // HA-28w: a helper's result at its own time
     const d = dayName(p.t);
     if (d !== L.day) { L.day = d; L.prev = null; out.push(h("div", { class: "cm-day", "data-key": "d:" + d }, h("span", null, d))); }
     if (p.ev) { out.push(evRow(p)); L.prev = null; continue; }
@@ -472,8 +477,6 @@ function rows(items) {
     if (dn) { out.push(notesRow(p, dn)); L.prev = null; continue; }
     if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) { out.push(lineRow(p, sh)); L.prev = null; continue; }
     L.names.add(p.from); for (const m of p.men) L.names.add(m);
-    if (!L.opts.showThread && L.helpers) { const hs = helperFolds(p.th, p.t, L.helpers, L.opts); if (hs.length) { out.push(...hs); L.prev = null; } }   // side conversations fold where they began (R7)
-    if (!L.opts.showThread && L.helperRes) { const rs = helperResults(p.th, p.t, L.helperRes); if (rs.length) { out.push(...rs); L.prev = null; } }   // HA-28w: a helper's result at its own time
     if (p.id === L.newId) { out.push(h("p", { class: "msg-new", role: "separator", "aria-label": "New messages", "data-key": "new:" + p.id }, "New")); L.prev = null; }
     const q = L.prev, cont = !!q && q.from === p.from && q.th === p.th && !p.reply_to && p.t - q.t < GROUP && sameTo(q, p) && sameSource(q, p);
     const pm = docNotes(p) ? { ...p, text: p.text.replace(/\n(?=(?:#\d+ |\d+\. ))/g, "\n\n") } : p;   // opened notes: one paragraph per comment, not one run-on block
@@ -567,6 +570,24 @@ function setJump() {
   if (!L.jump) return;
   L.jump.hidden = !L.unseen;
   L.jump.textContent = L.unseen ? tr(`${plural(L.unseen, "new message")} ↓`) : "";
+}
+// R-1205-g4: an agent often sends one message as two posts seconds apart, an update and then its "For you:" step (shown_rule.py SPLIT keeps
+// both whole). Opening at the end showed the step and cut off the update above it, where the figures were (case 10: 2.18 sat 103 px above
+// the screen). A first open whose newest For you post has such an update right above it starts at the update's top; the reader scrolls on.
+const OPEN_SPLIT = true, SPLIT_MS = 20e3, FOR_YOU = /^\s*(\*\*)?For you:/im;
+function splitOpen(box) {
+  if (!OPEN_SPLIT) return false;
+  const rows = [...box.children].filter(el => el.tagName === "ARTICLE" && el.dataset.key && S.byId[el.dataset.key]);
+  for (let i = rows.length - 1; i > 0; i--) {
+    const p = S.byId[rows[i].dataset.key];
+    if (p.from === "person") return false;   // the person wrote after it: the end is where they are
+    if (!isAgent(p.from) || !FOR_YOU.test(displayText(p) || "")) continue;
+    const up = rows[i - 1], q = S.byId[up.dataset.key];
+    if (q.from !== p.from || p.t - q.t > SPLIT_MS || p.t < q.t || rows[i].offsetTop + rows[i].offsetHeight - up.offsetTop <= box.clientHeight) return false;
+    box.scrollTop = Math.max(0, up.offsetTop - 24 - (lookA() ? headH : 0));
+    L.stuck = atEnd(box); return true;
+  }
+  return false;
 }
 function flash(box, el) {
   unpin();
@@ -708,7 +729,7 @@ function sync(c, ctx) {
     const isNew = box !== L.box;
     if (isNew) {
       if (L.ro) { L.ro.disconnect(); L.io.disconnect(); }
-      L.box = box; L.rebuild = true; L.stuck = true;
+      L.box = box; L.rebuild = true; L.stuck = true; L.splitWant = true;   // R-1205-g4: the first draw with its messages in may open at a split update
       box.addEventListener("scroll", () => {
         if (L.box !== box) return;
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
@@ -760,7 +781,9 @@ function sync(c, ctx) {
       syncOut(c, box);
       if (heldOpen(box)) { /* the message opened stays where it was */ }
       else if (fromEnd != null) { if (!putBack(box, at)) box.scrollTop = box.scrollHeight - fromEnd; L.stuck = atEnd(box); }
+      else if (L.splitWant && !L.jumpTo && splitOpen(box)) { /* opened at the top of a For you post's own update */ }
       else { box.scrollTop = box.scrollHeight; L.stuck = true; }
+      if (L.splitWant && !box.querySelector(":scope > .cm-held")) L.splitWant = false;   // once, on the first draw past Loading
       if (L.jumpTo) {
         const id = L.jumpTo, sel = `[data-key="${CSS.escape(id)}"]`, p = S.byId[id]; let el = box.querySelector(sel);
         if (!el && p) {   // older than what is drawn, or hidden by the Show setting: draw down to it (one more paint), or show everything
@@ -1329,12 +1352,46 @@ function topActs(th, menu) {
   for (const b of bs) { const go = b._on && b._on.click; (b._on ||= {}).click = e => { go && go(e); done(); }; }
   return h("span", { class: "cm-st-acts", role: "group", "aria-label": "Later or not needed" }, bs);
 }
+// R-1205-g: two lines the closed head adds, so a reader of the top learns what the messages under it bury (cases 3 and 10 of reading 20261205-1434:
+// an agent's message to the person sat among helper posts and the reader said the page didn't say).
+//   toYou: the newest agent message written to the person since the summary (to them alone, or the first answer after their own message), cut to
+//          about 200 characters, with its time.
+//   lanes: the side conversations an agent is on now (kidStand "run"), up to 4, each its title and the line its own head leads with.
+// localStorage "headLanes" = "0" turns both off.
+const HEAD_LANES = (() => { try { return localStorage.getItem("headLanes") !== "0"; } catch (e) { return true; } })();
+function toYouLine(th, s) {
+  const d = HEAD_LANES && S.threads.get(th); if (!d || !d.posts.length) return null;
+  const at = s && !s.bare ? s.at : now() - DAY;
+  // The newest agent post to the person since the summary; one that carries a "For you:" line (a step only they can take) wins over a later plain reply.
+  let pick = null;
+  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > at; i--) {
+    const p = d.posts[i]; if (!isAgent(p.from)) continue;
+    const tos = (p.men || []).filter(m => m !== "new" && m !== p.from), prev = d.posts[i - 1];
+    if (!(tos.length === 1 && tos[0] === "person") && !(prev && prev.from === "person")) continue;
+    const raw = displayText(p) || ""; let t = mdPlain(raw).replace(/\s+/g, " ").trim(); if (app()) t = scrub(t);
+    if (!t) continue;
+    const ask = /^\s*(\*\*)?For you:/im.test(raw);
+    if (!pick) pick = { p, t };
+    if (ask) { pick = { p, t }; break; }
+  }
+  if (!pick) return null;
+  const t = inConversation(th, () => labelCodes(pick.t, new Map()));
+  return h("span", { class: "cm-st-you", title: t }, `To you, ${clock(pick.p.t)}: ${short(t, 200)}`);
+}
+function lanesLine(th) {
+  if (!HEAD_LANES) return null;
+  const ks = threadChildren(th).filter(k => kidStand(k) === "run").sort((a, b) => S.threads.get(b).last - S.threads.get(a).last);
+  if (!ks.length) return null;
+  const one = k => { const st = stand(k); return `${threadTitle(k)}: ${[st && st.word, st && st.text].filter(Boolean).join(" · ")}`; };
+  return h("span", { class: "cm-st-lanes" }, `On now: ${ks.slice(0, 4).map(one).join("; ")}${ks.length > 4 ? `; and ${ks.length - 4} more` : ""}`);
+}
 function statusBar(th) {
   const s = th && stand(th); if (!s) return null;
   if (jobsFold(th)) return foldedHead(th, s);
   // The head opens to the whole summary. With no summary it opens only when its one line may be cut short (a second fact, which a narrow bar
   // drops, or a long line): a bare "Working · started 5m ago" is all there, so it is not a button that does nothing.
-  const opens = !s.bare || !!s.also || s.text.length > 60, open = opens && stOpen.has(th), r = (S.threadStatus || {})[th];
+  const you = toYouLine(th, s), lanes = lanesLine(th);
+  const opens = !s.bare || !!s.also || s.text.length > 60 || !!you || !!lanes, open = opens && stOpen.has(th), r = (S.threadStatus || {})[th];
   if (can("tier") && !simpleOn()) loadTiers(L.ctx && L.ctx.update);
   // Paused (ad748, friction-redesign): a "Paused" chip and Resume in place of the tier chip, so stopping it again is one press.
   const tierChip = can("tier") && !simpleOn() ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) || threadTierChip(th, focusOf(th)) : null;
@@ -1345,7 +1402,7 @@ function statusBar(th) {
       // the state and its one line stay together; the second fact is dropped first when the row is short (chat.css)
       h("span", { class: "cm-st-main" }, statusDot(s.key, { live: s.running }), h("span", { class: "cm-st-w" }, s.word), s.text ? h("span", { class: "cm-st-t" }, " · ", s.text) : null),
       // data-dup: the open summary says this line already, so it shows only while the bar is closed
-      s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null),
+      you, s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null, lanes),
     s.more.length ? h("span", { class: "cm-strip-b" }, s.more.map(l => h("span", { class: "cm-st-l" }, l))) : null,
     // The work tier, only when it isn't its focus's (a9179, rung WT-1): the focus card already says the focus's.
     tierChip,
@@ -1372,7 +1429,7 @@ function foldedHead(th, s) {
       s.text && !(s.bare && on && runs.length === 1 && /^started /.test(s.text)) ? h("span", { class: "cm-st-t cm-st-line" }, " · ", s.text) : null),
       // HA-28v (a5515): the second fact (the summary's newest finished result) shows here as in statusBar. Without it a queued run's head read
       // "Waiting to start · <its Waiting line>" and the Done line saying the Project page was built sat behind ⋯ (case 4 of reading 20261202-0434).
-      s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null),
+      toYouLine(th, s), s.also ? h("span", { class: "cm-st-also", "data-dup": s.dup ? "" : null }, s.also) : null, lanesLine(th)),
     tierChip, topActs(th),
     s.bare ? null : h("span", { class: "meta cm-st-age", title: stBy(s, th) }, stAge(s)),
     jobsToggle(th));

@@ -55,7 +55,6 @@ const SELF = {
   "Redo": "Rétablir",
   "Reload page": "Recharger la page",
   "Remove the loop": "Enlever la boucle",
-  "Select: circle something to ask about it": "Sélection : entourez quelque chose pour poser une question",
   "Send work": "Envoyer le travail",
   "Show it where it was drawn": "Le montrer là où il a été dessiné",
   "Show where": "Montrer où",

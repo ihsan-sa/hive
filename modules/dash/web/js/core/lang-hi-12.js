@@ -189,7 +189,6 @@ export default {
   "Saving the changes": "बदलाव सहेजे जा रहे हैं",
   "Saving the delivery details": "डिलीवरी का विवरण सहेजा जा रहा है",
   "Saving the sign-in…": "साइन-इन सहेजा जा रहा है…",
-  "Select: circle something to ask about it": "चुनें: किसी चीज़ के बारे में पूछने के लिए उसे घेरें",
   "Send work": "काम भेजें",
   "Sent: approve or decline it on Link's page, or in your Link app.": "भेज दिया गया: इसे Link के पेज पर या अपने Link ऐप में स्वीकृत या अस्वीकृत करें।",
   "Sent: approve or decline the new prompt in your Link app.": "भेज दिया गया: अपने Link ऐप में नए संकेत को स्वीकृत या अस्वीकृत करें।",

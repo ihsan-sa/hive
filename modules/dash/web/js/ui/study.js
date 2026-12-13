@@ -1,0 +1,461 @@
+// The study call (projects/study-call/DESIGN.md): the Hive watches the person's whiteboard or blackboard through the camera, like a
+// tutor beside them in the library. The call itself (the mic, the voice, the events, the call's key) is ui/phone.js
+// startCall({study: true}); this draws the study screen over the page: the camera full screen and never mirrored, the tutor's card in
+// the corner (its last remark, two lines; a tap opens the history; the pill sets Voice / Card / Silent), and the frames it marked
+// sliding into a rail beside the video (right in landscape, along the bottom in portrait).
+// Frames (DESIGN 3): a small grey copy of the camera is compared every 400 ms. A frame is sent when the board changed and then stayed
+// still for 2 s (settled), when the person starts talking after a change (keep: held for their words), on Look now, and once after 90 s
+// with no change (stuck). At least 8 s between automatic frames, at most 240 an hour, none in Silent. Frames live in this page's memory
+// only (blob URLs, revoked as they leave and when the call ends); Save on an enlarged frame is the only way one outlives the call.
+// The tutor's MARK events draw on the frame they name, never on the live video (the board may have moved on: DESIGN 5).
+import { tr } from "../core/dom.js";
+import { ago } from "../core/format.js";
+import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, phoneReady, inCall } from "./phone.js";
+
+// Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
+export const T = {
+  tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.004, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
+  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000,
+  dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
+};
+const MODES = ["voice", "card", "quiet"];
+const MODE_WORD = { voice: "Voice", card: "Card", quiet: "Silent" };   // "quiet" is the mode's name to the call
+const COL = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", orange: "#f59e0b" };
+const SW = 64, SH = 48;   // the detector's grey copy
+const FW = 320, FH = 240; // the framing check's copy (the blur measure needs this many pixels)
+const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+let V = null;   // the open study screen (null when closed)
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const btn = (cls, text, on) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", on); return b; };
+const SVGNS = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+/** A Study call button (the /call/ page, the whiteboard's Write page header). thread: the board thread the call belongs to. */
+export function studyButton({ thread = null, cls = "btn", size = null } = {}) {   // size: kit.js's data-size ("s" in a header)
+  const b = btn(cls, tr("Study call"), () => startStudy({ thread }));
+  b.dataset.study = "1"; if (size) b.dataset.size = size; b.title = tr("Point a camera at your board and the Hive watches it with you");
+  return b;
+}
+
+/** Open the study screen: the framing step first, then the call on Start. */
+export async function startStudy({ thread = null } = {}) {
+  if (V) return;
+  build(thread);
+  if (!phoneReady()) return fail(tr("The call service isn't running, or this sign-in can't call."));
+  if (inCall()) return fail(tr("End the other call first."));
+  await camera(mem.get("h2.study.cam"));
+}
+
+// ---- the screen ----
+function build(thread) {
+  const root = el("div", "st-view"); root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", tr("Study call"));
+  const video = el("video", "st-video"); video.muted = true; video.playsInline = true; video.autoplay = true; video.setAttribute("playsinline", "");
+  const stage = el("div", "st-stage"); stage.append(video);
+  const guide = el("div", "st-guide"); stage.append(guide);
+  const card = el("div", "st-card"); card.setAttribute("aria-live", "polite");
+  const dot = el("span", "st-dot"); dot.title = tr("Watching the board");
+  const text = el("p", "st-text", tr("Point the camera at your board."));
+  text.tabIndex = 0; text.setAttribute("role", "button"); text.setAttribute("aria-label", tr("The tutor's last remark. Open the history"));
+  text.addEventListener("click", () => history(true)); text.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); history(true); } });
+  const pill = btn("st-pill", "", () => setMode(MODES[(MODES.indexOf(V.mode) + 1) % MODES.length]));
+  const head = el("div", "st-card-h"); head.append(dot, el("b", "st-who", tr("Tutor")), pill);
+  card.append(head, text);
+  const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
+  const bar = el("div", "st-bar");
+  const look = btn("st-b", tr("Look now"), () => { if (Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); sendFrame("look"); });   // a double tap is one look
+  const mute = btn("st-b", tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); mute.setAttribute("aria-pressed", String(on)); mute.textContent = on ? tr("Unmute") : tr("Mute"); });
+  mute.setAttribute("aria-pressed", "false");
+  const cam = btn("st-b", tr("Camera"), () => camMenu());
+  const modeB = btn("st-b st-mode", "", () => setMode(MODES[(MODES.indexOf(V.mode) + 1) % MODES.length]));
+  const stop = btn("st-b st-end", tr("End"), () => close());
+  bar.append(look, mute, cam, modeB, stop);
+  const frame = el("div", "st-frame");   // the framing step: advice and Start
+  const advice = el("p", "st-advice", tr("Starting the camera…")); advice.setAttribute("role", "status");
+  const go = btn("st-go", tr("Start"), () => begin());
+  const cancel = btn("st-b", tr("Cancel"), () => close());
+  const fr = el("div", "st-frame-b"); fr.append(go, cancel);
+  frame.append(advice, fr);
+  const hist = el("div", "st-hist"); hist.hidden = true; hist.setAttribute("role", "log");
+  const big = el("div", "st-big"); big.hidden = true;
+  const menu = el("div", "st-menu"); menu.hidden = true; menu.setAttribute("role", "menu");
+  root.append(stage, rail, card, bar, frame, hist, big, menu);
+  document.body.append(root);
+  const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
+  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, modeB, frame, advice, go, hist, big, menu, thread,
+    cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
+    mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
+    stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
+    lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, camSeq: 0, stuckArmed: false, shakeSince: 0,
+    lines: [], timers: [], off: null, audio: null };
+  V.root.dataset.phase = "framing"; drawMode();
+  V.off = onCallEvent(onEvent);
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", onVis);
+  root.addEventListener("h2back", onBack);
+  V.timers.push(setInterval(framing, T.frame), setInterval(ages, 5000));
+  wake();
+  look.disabled = true; go.focus();
+}
+const setText = (t, cls = "") => { if (!V) return; V.text.textContent = t; V.text.className = "st-text" + (cls ? " " + cls : ""); };
+function fail(msg) {
+  if (!V) return;
+  setText(msg, "st-err"); V.root.dataset.phase = "error"; V.advice.textContent = msg; V.go.hidden = true;
+}
+
+// ---- the camera ----
+async function camera(want) {
+  if (!V) return;
+  stopTracks();
+  const seq = V.camSeq = (V.camSeq || 0) + 1, stale = () => !V || V.phase === "closed" || V.camSeq !== seq;   // a newer pick, End or Close while asking
+  const base = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const tries = [];
+  if (want) { const d = (await devices()).find(d => d.label === want || d.deviceId === want); if (d) tries.push({ ...base, deviceId: { exact: d.deviceId } }); }
+  else { const d = pickDefault(await devices()); if (d) tries.push({ ...base, deviceId: { exact: d.deviceId } }); }
+  tries.push({ ...base, facingMode: { ideal: "environment" } }, true);
+  let err = null, stream = null;
+  for (const video of tries) {
+    if (stale()) return;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); break; } catch (e) { err = e; }
+  }
+  if (stale()) { if (stream) for (const t of stream.getTracks()) t.stop(); return; }   // nobody wants this camera now: let its light go off
+  V.stream = stream;
+  if (!V.stream) return fail(err && err.name === "NotAllowedError" ? tr("The browser didn't allow the camera.") : tr("No camera found on this device."));
+  const track = V.stream.getVideoTracks()[0];
+  V.camId = track.getSettings().deviceId || null;
+  try { const c = track.getCapabilities ? track.getCapabilities() : {}; if (c.focusMode && c.focusMode.includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch {}
+  track.addEventListener("ended", () => { if (V && !document.hidden) camera(mem.get("h2.study.cam")); });
+  V.video.srcObject = V.stream;
+  try { await V.video.play(); } catch {}
+}
+async function devices() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); } catch { return []; } }
+// The last one picked, else a camera that isn't the laptop's own (an external webcam pointed at the board), else none (facingMode decides).
+function pickDefault(list) { return list.length > 1 ? list.find(d => d.label && !/integrated|front|facetime|user/i.test(d.label)) : null; }
+function stopTracks() { if (V && V.stream) { for (const t of V.stream.getTracks()) t.stop(); V.stream = null; } }
+async function camMenu() {
+  const m = V.menu; m.replaceChildren();
+  const list = await devices();
+  for (const d of list) {
+    const b = btn("st-mi", d.label || tr("Camera"), () => { m.hidden = true; mem.set("h2.study.cam", d.label || d.deviceId); camera(d.label || d.deviceId); });
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(d.deviceId === V.camId)); m.append(b);
+  }
+  const chk = btn("st-mi", tr("Check framing"), () => { m.hidden = true; V.root.dataset.check = "1"; V.frame.hidden = false; V.go.textContent = tr("Done"); });
+  chk.setAttribute("role", "menuitem"); m.append(chk);
+  m.hidden = false; (m.querySelector("[aria-checked=true]") || m.firstChild).focus();
+}
+// The screen stays on while the study screen is open: a locked iPad stops the camera and the call.
+async function wake() { try { if (V && !V.lock && !document.hidden && navigator.wakeLock) { V.lock = await navigator.wakeLock.request("screen"); V.lock.addEventListener("release", () => { if (V) V.lock = null; }); } } catch {} }
+function onVis() { if (V && !document.hidden) wake(); if (V && !document.hidden && V.stream && V.stream.getVideoTracks().every(t => t.readyState === "ended")) camera(mem.get("h2.study.cam")); }
+
+// ---- the framing step (DESIGN 2) ----
+function framing() {
+  if (!V || document.hidden || V.video.readyState < 2) return;
+  if (V.phase !== "framing" && !V.root.dataset.check) return;
+  V.fx.drawImage(V.video, 0, 0, FW, FH);
+  const g = grey(V.fx.getImageData(0, 0, FW, FH).data);
+  const r = judge(g, V.fprev); V.fprev = g;
+  const now = Date.now();
+  if (r.shake) { V.shakeSince ||= now; } else V.shakeSince = 0;
+  const say = r.dark ? tr("Too dark: turn on a light or move closer")
+    : r.glare ? tr("Glare on the board: tilt the camera a little")
+    : V.shakeSince && now - V.shakeSince > T.shakeFor ? tr("The camera is moving: prop it up")
+    : r.blur ? tr("Blurry: hold still or tap the board to focus") : tr("Looks good");
+  if (V.advice.textContent !== say) V.advice.textContent = say;
+  V.root.dataset.good = say === tr("Looks good") ? "1" : "";
+}
+const grey = d => { const g = new Float32Array(d.length / 4); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; return g; };
+/** The framing checks on a 320x240 grey copy: dark, glare, blur (Laplacian variance over contrast, judged only when there is something on the board), shake. */
+export function judge(g, prev) {
+  let sum = 0, sq = 0, hot = 0;
+  for (const v of g) { sum += v; sq += v * v; if (v > T.glare) hot++; }
+  const n = g.length, mean = sum / n, varL = sq / n - mean * mean;
+  let ls = 0, lq = 0, ln = 0;
+  for (let y = 1; y < FH - 1; y++) for (let x = 1; x < FW - 1; x++) {
+    const i = y * FW + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - FW] - g[i + FW]; ls += l; lq += l * l; ln++;
+  }
+  const lap = lq / ln - (ls / ln) ** 2;
+  let moving = 0;
+  if (prev) for (let i = 0; i < n; i += 4) if (Math.abs(g[i] - prev[i]) > T.motion) moving++;
+  return { mean, varL, lap, dark: mean < T.dark, glare: hot / n > T.glareShare, blur: varL > T.flat && lap / varL < T.blur, shake: !!prev && moving / (n / 4) > T.shake };
+}
+
+// ---- the call ----
+async function begin() {
+  if (!V) return;
+  if (V.root.dataset.check) { delete V.root.dataset.check; V.frame.hidden = true; V.go.textContent = tr("Start"); return; }
+  V.phase = "starting"; V.root.dataset.phase = "starting"; V.go.disabled = true;
+  setText(tr("Calling the tutor…"));
+  try { V.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}   // unlocked in this tap, for the card's tick
+  await startCall({ study: true, thread: V.thread });
+}
+function live() {
+  V.phase = "live"; V.root.dataset.phase = "live"; V.frame.hidden = true; V.look.disabled = false;
+  setText(tr("Watching. Work as usual; I'll speak up when it helps."));
+  if (V.mode !== "voice") post("mode", { mode: V.mode });
+  V.timers.push(setInterval(detect, T.tick));
+  setTimeout(() => sendFrame("settled"), 600);   // the board as it is now
+}
+const post = (kind, body) => fetch(callUrl(kind), { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body) }).catch(() => {});
+
+function onEvent(e) {
+  if (!V) return;
+  const k = e.kind;
+  if (k === "started") { if (V.phase === "starting") live(); }
+  else if (k === "failed") fail(tr(e.err || "The call didn't start."));   // phone.js hands over English: the screen translates
+  else if (k === "ended" || k === "end") { if (V.phase !== "closed") finish(e.err); }
+  else if (k === "speech") { if (V.phase === "live" && V.sent && Date.now() - V.lastSent >= T.keepGap && diff(thumb(), V.sent, T.change) > T.changeShare) sendFrame("keep"); }
+  else if (k === "look") { V.dot.classList.add("st-looking"); }
+  else if (k === "thinking") { V.card.classList.toggle("st-thinking", !!e.on); }
+  else if (k === "turn_done" || k === "quiet") { V.dot.classList.remove("st-looking"); V.card.classList.remove("st-thinking"); }
+  else if (k === "say" || k === "card") remark(e.text, k === "card");
+  else if (k === "heard") V.lines.push({ who: "you", text: e.text });
+  else if (k === "mark") mark(e);
+  else if (k === "show") show(e);
+  else if (k === "mode") { if (MODES.includes(e.mode)) { V.mode = e.mode; drawMode(); } }
+  else if (k === "error") setText(e.text, "st-err");
+  else if (k === "unreachable") { V.was = [V.text.textContent, V.text.className.replace(/^st-text ?/, "")]; setText(tr("Can't reach the Hive. Trying again…"), "st-err"); }   // phone.js: no answer for 4 s; the call stays up and keeps trying
+  else if (k === "reachable") { if (V.was) setText(...V.was); V.was = null; }
+}
+function remark(t, quietly) {
+  V.lines.push({ who: "tutor", text: t }); setText(t); V.card.classList.remove("st-thinking");
+  V.card.classList.remove("st-new"); void V.card.offsetWidth; V.card.classList.add("st-new");
+  if (quietly && !callInfo().muted && V.audio) tick();
+  if (!V.hist.hidden) history(false);
+}
+function tick() {   // a soft tick for a new card line (Card and Silent modes have no voice to say something came)
+  try { const a = V.audio, o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.04, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.12); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.13); } catch {}
+}
+function setMode(m) {
+  V.mode = m; mem.set("h2.study.mode", m); drawMode();
+  if (m === "quiet") hush();
+  if (V.phase === "live") post("mode", { mode: m });
+}
+function drawMode() {
+  const w = tr(MODE_WORD[V.mode]);
+  V.pill.textContent = w; V.modeB.textContent = w;
+  V.pill.setAttribute("aria-label", `${tr("Mode")}: ${w}`); V.modeB.setAttribute("aria-label", `${tr("Mode")}: ${w}`);
+  V.root.dataset.mode = V.mode;
+  V.dot.title = V.mode === "quiet" ? tr("Not watching (Silent): press Look now") : tr("Watching the board");
+}
+function history(toggle) {
+  if (toggle) V.hist.hidden = !V.hist.hidden;
+  if (V.hist.hidden) return;
+  V.hist.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" " + l.text)); return p; }) : [el("p", "", tr("Nothing said yet."))]),
+    btn("st-b", tr("Close"), () => { V.hist.hidden = true; V.text.focus(); }));
+}
+
+// ---- the change detector (DESIGN 3) ----
+function thumb() {
+  if (!V || V.video.readyState < 2) return null;
+  V.cx.drawImage(V.video, 0, 0, SW, SH);
+  const g = grey(V.cx.getImageData(0, 0, SW, SH).data);
+  let m = 0; for (const v of g) m += v; m /= g.length;
+  for (let i = 0; i < g.length; i++) g[i] -= m;   // a light coming on or the auto-exposure moving isn't a change
+  return g;
+}
+/** The share of cells that moved by more than lim between two grey copies (1 when either is missing). */
+export const diff = (a, b, lim) => { if (!a || !b) return 1; let c = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > lim) c++; return c / a.length; };
+function detect() {
+  if (!V || V.phase !== "live" || document.hidden) return;
+  const now = Date.now(), g = thumb(); if (!g) return;
+  const moving = diff(g, V.prev, T.motion) > T.motionShare; V.prev = g;
+  if (moving) V.lastMotion = now;
+  const changed = diff(g, V.sent, T.change) > T.changeShare;
+  V.changeTicks = changed ? V.changeTicks + 1 : 0;
+  if (V.changeTicks === 1) V.changeSince = now;
+  for (const n of V.railed) { const f = V.frames.get(n), mv = diff(g, f.thumb, T.change) > T.moved; if (mv !== f.moved) { f.moved = mv; f.fig.classList.toggle("st-moved", mv); ages(); } }
+  V.autos = V.autos.filter(t => now - t < 3600000);
+  const room = V.mode !== "quiet" && now - V.lastAuto >= T.minGap && V.autos.length < T.perHour;
+  if (V.changeTicks >= T.hold && room && (now - V.lastMotion >= T.settle || now - V.changeSince >= T.never)) return sendFrame("settled");
+  if (V.stuckArmed && room && !changed && now - V.lastSent >= T.stuck) { V.stuckArmed = false; return sendFrame("stuck"); }
+}
+
+/** Grab the board, keep it in memory and send it to the tutor. why: settled / keep / look / stuck. */
+async function sendFrame(why) {
+  if (!V || V.phase !== "live" || V.video.readyState < 2) return;
+  const vw = V.video.videoWidth, vh = V.video.videoHeight, s = Math.min(1, T.long / Math.max(vw, vh)), w = Math.round(vw * s), h = Math.round(vh * s);
+  const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  c.getContext("2d").drawImage(V.video, 0, 0, w, h);
+  const g = thumb(), now = Date.now(), n = ++V.n;
+  V.sent = g; V.changeTicks = 0; V.lastSent = now; V.stuckArmed = why !== "stuck";
+  if (why === "settled" || why === "stuck") { V.lastAuto = now; V.autos.push(now); }
+  const blob = await new Promise(f => c.toBlob(f, "image/jpeg", T.q));
+  if (!V || V.phase !== "live" || !blob) return;   // the call ended while encoding: keep nothing, send nothing
+  V.frames.set(n, { n, url: URL.createObjectURL(blob), w, h, thumb: g, at: now, marks: [], why, fig: null, moved: false });
+  V.order.push(n); prune();
+  V.dot.classList.add("st-sent"); setTimeout(() => V && V.dot.classList.remove("st-sent"), 500);
+  try { await fetch(callUrl("frame", `n=${n}&why=${why}`), { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Hive-Dash": "1" }, body: blob }); } catch {}
+}
+function prune() {   // keep the newest T.keep frames and every frame in the rail; the rest are freed
+  const keep = new Set([...V.order.slice(-T.keep), ...V.railed]);
+  for (const n of V.order) if (!keep.has(n)) { const f = V.frames.get(n); if (f) URL.revokeObjectURL(f.url); V.frames.delete(n); }
+  V.order = V.order.filter(n => keep.has(n));
+}
+
+// ---- the rail and the marks (DESIGN 5) ----
+function toRail(f) {
+  if (!f.fig) {
+    const fig = el("figure", "st-f st-in"); fig.tabIndex = 0; fig.setAttribute("role", "button");
+    const box = el("div", "st-fbox"), img = el("img"); img.src = f.url; img.alt = tr("Your board"); img.draggable = false; box.style.setProperty("--ar", (f.w / f.h).toFixed(4));
+    const svg = sv("svg", { viewBox: `0 0 ${f.w} ${f.h}`, class: "st-marks", "aria-hidden": "true" });
+    const cap = el("figcaption", "st-cap");
+    const z = el("div", "st-z"); z.append(img, svg); box.append(z); fig.append(box, cap);
+    fig.addEventListener("click", () => tapFrame(f)); fig.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapFrame(f); } });
+    Object.assign(f, { fig, box: z, svg, cap });
+    setTimeout(() => fig.classList.remove("st-in"), 320);
+  }
+  V.railed = [f.n, ...V.railed.filter(n => n !== f.n)];
+  const out = V.railed.slice(T.rail); V.railed = V.railed.slice(0, T.rail);
+  for (const n of out) { const o = V.frames.get(n); if (o && o.fig) { o.fig.remove(); o.fig = null; } }
+  V.rail.prepend(f.fig);
+  prune(); ages();
+  if (matchMedia("(max-width: 699px)").matches && V.big.hidden) { enlarge(f); V.bigT = setTimeout(() => { if (V && V.bigN === f.n) shut(); }, 3000); }
+}
+function mark(m) {
+  const f = V.frames.get(m.f); if (!f || f.marks.length >= 3) return;
+  f.marks.push(m);
+  if (!f.fig || V.railed[0] !== f.n) toRail(f);
+  const i = f.marks.length - 1;
+  for (const svg of [f.svg, V.bigN === f.n ? V.bigSvg : null]) if (svg) svg.append(markEl(m, f, i, true));
+}
+/** One mark as SVG: a hand-drawn stroke in frame pixels (pathLength 1 so CSS can draw it in), or a label tag. */
+function markEl(m, f, i, anim) {
+  const col = COL[m.c] || COL.orange, sw = 0.03 * Math.min(f.w, f.h);
+  if (m.k === "label") {
+    const g = sv("g", { class: "st-label" + (anim ? " st-draw" : "") }), fs = 0.045 * Math.min(f.w, f.h), x = m.x * f.w, y = m.y * f.h;
+    const t = sv("text", { x: x + fs * 0.4, y: y + fs * 0.35, "font-size": fs, fill: "#fff", "font-weight": "600" }); t.textContent = m.t;
+    const w = fs * 0.58 * m.t.length + fs * 0.8;
+    g.append(sv("rect", { x, y: y - fs * 0.75, width: w, height: fs * 1.5, rx: fs * 0.4, fill: col, opacity: 0.92 }), t);
+    if (anim) g.style.animationDelay = `${i * 400}ms`;
+    return g;
+  }
+  const p = sv("path", { d: pathFor(m, f, f.n * 7 + i), stroke: col, "stroke-width": sw, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.9, pathLength: 1, class: anim ? "st-draw" : "" });
+  if (anim) p.style.animationDelay = `${i * 400}ms`;
+  return p;
+}
+const rnd = seed => () => { seed = (seed * 16807 + 11) % 2147483647; return (seed % 1000) / 1000 - 0.5; };
+/** The path for a mark: an ellipse that overshoots its start, a slightly crooked box, two strokes for a tick or cross, an arrow with a head. */
+export function pathFor(m, f, seed) {
+  const r = rnd(seed + 1), W = f.w, H = f.h, cx = m.x * W, cy = m.y * H, rx = (m.w || 0.08) * W / 2, ry = (m.h || 0.06) * H / 2, j = v => (v + r() * 0.06 * Math.min(W, H) * 0.1).toFixed(1);
+  if (m.k === "circle") {
+    const pts = [], a0 = -2.2 + r() * 0.4, rx2 = rx * 1.15, ry2 = ry * 1.2;
+    for (let k = 0; k <= 26; k++) { const a = a0 + k / 24 * Math.PI * 2 * 1.05, s = 1 + r() * 0.06; pts.push(`${(cx + Math.cos(a) * rx2 * s).toFixed(1)} ${(cy + Math.sin(a) * ry2 * s).toFixed(1)}`); }
+    return "M" + pts.join(" L");
+  }
+  if (m.k === "box") { const x0 = cx - rx * 1.1, x1 = cx + rx * 1.1, y0 = cy - ry * 1.15, y1 = cy + ry * 1.15; return `M${j(x0)} ${j(y0)} L${j(x1)} ${j(y0)} L${j(x1)} ${j(y1)} L${j(x0)} ${j(y1)} L${j(x0)} ${j(y0 - ry * 0.1)}`; }
+  if (m.k === "tick") return `M${j(cx - rx)} ${j(cy)} L${j(cx - rx * 0.25)} ${j(cy + ry)} L${j(cx + rx)} ${j(cy - ry)}`;
+  if (m.k === "cross") return `M${j(cx - rx)} ${j(cy - ry)} L${j(cx + rx)} ${j(cy + ry)} M${j(cx + rx)} ${j(cy - ry)} L${j(cx - rx)} ${j(cy + ry)}`;
+  if (m.k === "underline") return `M${j(cx - rx)} ${j(cy + ry)} Q${j(cx)} ${j(cy + ry * 1.3)} ${j(cx + rx)} ${j(cy + ry * 0.9)}`;
+  if (m.k === "arrow") {
+    const x2 = m.x2 * W, y2 = m.y2 * H, a = Math.atan2(y2 - cy, x2 - cx), hl = 0.05 * Math.min(W, H);
+    const h1 = [x2 - hl * Math.cos(a - 0.45), y2 - hl * Math.sin(a - 0.45)], h2 = [x2 - hl * Math.cos(a + 0.45), y2 - hl * Math.sin(a + 0.45)];
+    return `M${j(cx)} ${j(cy)} Q${j((cx + x2) / 2 + r() * 20)} ${j((cy + y2) / 2 + r() * 20)} ${x2.toFixed(1)} ${y2.toFixed(1)} M${h1[0].toFixed(1)} ${h1[1].toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${h2[0].toFixed(1)} ${h2[1].toFixed(1)}`;
+  }
+  return "";
+}
+function show(e) {
+  const f = V.frames.get(e.f); if (!f) return;
+  toRail(f);
+  f.fig.classList.remove("st-pulse"); void f.fig.offsetWidth; f.fig.classList.add("st-pulse");
+  if (e.w > 0 && e.h > 0) zoom(f, e); else zoom(f, null);
+}
+function zoom(f, z) {
+  f.zoom = z;
+  const set = box => { if (!box) return; if (!z) { box.style.transform = ""; return; }
+    const s = Math.min(4, 1 / Math.max(z.w, z.h, 0.05)), x = Math.max(0, Math.min(1 - 1 / s, z.x + z.w / 2 - 0.5 / s)), y = Math.max(0, Math.min(1 - 1 / s, z.y + z.h / 2 - 0.5 / s));
+    box.style.transform = `scale(${s.toFixed(3)}) translate(${(-x * 100).toFixed(2)}%, ${(-y * 100).toFixed(2)}%)`; };
+  set(f.box); if (V.bigN === f.n) set(V.bigBox);
+}
+function tapFrame(f) { if (f.zoom) return zoom(f, null); enlarge(f); }
+function enlarge(f) {
+  clearTimeout(V.bigT);
+  const box = el("div", "st-fbox"), img = el("img"); img.src = f.url; img.alt = tr("Your board, enlarged"); box.style.setProperty("--ar", (f.w / f.h).toFixed(4));
+  const svg = sv("svg", { viewBox: `0 0 ${f.w} ${f.h}`, class: "st-marks", "aria-hidden": "true" });
+  f.marks.forEach((m, i) => svg.append(markEl(m, f, i, false)));
+  const z = el("div", "st-z"); z.append(img, svg); box.append(z); box.addEventListener("click", () => shut());
+  const bar = el("div", "st-big-b");
+  bar.append(btn("st-b", tr("Save"), () => save(f)), btn("st-b", tr("Close"), () => shut()));
+  V.big.replaceChildren(box, bar); V.big.hidden = false; V.bigN = f.n; V.bigSvg = svg; V.bigBox = z;
+  if (f.zoom) zoom(f, f.zoom);
+  V.big.setAttribute("aria-label", tr("Frame, enlarged")); bar.lastChild.focus();
+}
+function shut() { if (!V) return; V.big.hidden = true; V.big.replaceChildren(); const f = V.frames.get(V.bigN); V.bigN = null; V.bigSvg = V.bigBox = null; if (f && f.fig) f.fig.focus(); }
+/** Save an enlarged frame as a PNG with its marks (the only way a frame outlives the call). */
+async function save(f) {
+  const c = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h }), x = c.getContext("2d");
+  const img = new Image(); img.src = f.url; await img.decode().catch(() => {});
+  x.drawImage(img, 0, 0, f.w, f.h);
+  x.lineCap = x.lineJoin = "round"; x.globalAlpha = 0.9;
+  for (const [i, m] of f.marks.entries()) {
+    const col = COL[m.c] || COL.orange;
+    if (m.k === "label") {
+      const fs = 0.045 * Math.min(f.w, f.h), px = m.x * f.w, py = m.y * f.h, w = fs * 0.58 * m.t.length + fs * 0.8;
+      x.fillStyle = col; x.beginPath(); x.roundRect ? x.roundRect(px, py - fs * 0.75, w, fs * 1.5, fs * 0.4) : x.rect(px, py - fs * 0.75, w, fs * 1.5); x.fill();
+      x.fillStyle = "#fff"; x.font = `600 ${fs}px system-ui, sans-serif`; x.fillText(m.t, px + fs * 0.4, py + fs * 0.35);
+    } else { x.strokeStyle = col; x.lineWidth = 0.03 * Math.min(f.w, f.h); x.stroke(new Path2D(pathFor(m, f, f.n * 7 + i))); }
+  }
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  const a = el("a"), u = URL.createObjectURL(blob); a.href = u; a.download = `board-${new Date(f.at).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+function ages() {   // each railed frame's caption: how old it is, and "board moved" when the live board no longer matches it
+  if (!V) return;
+  for (const n of V.railed) {
+    const f = V.frames.get(n); if (!f || !f.cap) continue;
+    const age = tr(ago(f.at));
+    const t = f.moved ? `${age} · ${tr("board moved")}` : age;
+    if (f.cap.textContent !== t) f.cap.textContent = t;
+  }
+}
+
+// ---- keys, ending ----
+function onKey(e) {
+  if (!V || e.key !== "Escape") return;
+  if (!V.menu.hidden) { V.menu.hidden = true; V.cam.focus(); }
+  else if (!V.big.hidden) shut();
+  else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}
+/** The browser's Back (backclose.js): the camera menu, the enlarged frame or the history closes first, as Escape closes them; on the bare
+ *  screen Back is End (Cancel while framing), so the camera never stays on behind a page the person went back to. */
+function onBack(e) {
+  if (!V) return;
+  e.preventDefault();
+  if (!V.menu.hidden) { V.menu.hidden = true; V.cam.focus(); }
+  else if (!V.big.hidden) shut();
+  else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
+  else close();
+}
+/** End (the button, Cancel): hang up if a call is on, then take the screen down. */
+function close() {
+  if (!V) return;
+  if (V.phase === "live" || V.phase === "starting") { if (inCall()) end(true); else finish(); }   // end() fires "ended", which runs finish
+  else finish();
+  if (V && V.phase !== "error") teardown();
+}
+/** The call ended (the tutor or the service ended it, or End): stop the camera, free every frame, say so, then go. An error stays with Close. */
+function finish(err) {
+  if (!V || V.phase === "closed") return;
+  const was = V.phase; V.phase = "closed"; V.root.dataset.phase = "ended";
+  stopTracks(); for (const t of V.timers) clearInterval(t); V.timers = [];
+  for (const f of V.frames.values()) URL.revokeObjectURL(f.url);
+  V.frames.clear(); V.order = []; V.railed = []; V.rail.replaceChildren(); shut();
+  if (err) { setText(tr(err), "st-err"); V.bar.replaceChildren(btn("st-b", tr("Close"), () => teardown())); V.bar.firstChild.focus(); return; }
+  setText(tr("Call ended."));
+  if (was !== "framing") setTimeout(teardown, 1200); else teardown();
+}
+function teardown() {
+  if (!V) return;
+  if (V.phase !== "closed") finish();
+  if (!V) return;
+  if (V.off) V.off();
+  document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVis);
+  try { V.audio && V.audio.close(); } catch {}
+  try { V.lock && V.lock.release(); } catch {}
+  V.root.remove(); V = null;
+}
+
+/** For test/drive_study.mjs: the screen's state, the tuning, and a hand on the clock. */
+export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.textContent, advice: V.advice.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };

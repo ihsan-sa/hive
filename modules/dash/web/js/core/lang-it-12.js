@@ -180,7 +180,6 @@ const SELF = {
   "Redo": "Ripeti",
   "Reload page": "Ricarica la pagina",
   "Remove the loop": "Rimuovi il cerchio",
-  "Select: circle something to ask about it": "Seleziona: cerchia qualcosa per chiedere informazioni",
   "Send work": "Invia il lavoro",
   "Show it where it was drawn": "Mostralo dove è stato disegnato",
   "Show where": "Mostra dove",

@@ -1,0 +1,16 @@
+// de: the + menu's Start words (ui/composer.js: a new Whiteboard or Document) and a document that goes back to the chat it was started in
+// (ui/writer.js), thread 12121943ae1e, 2026-12-13. Exact English keys. Generated together for all 9 languages.
+export default {
+  "A page to write in, kept in Documents": "Eine Seite zum Schreiben, abgelegt in Dokumente",
+  "A page to write in; the Hive answers here": "Eine Seite zum Schreiben; der Hive antwortet hier",
+  "Opens this chat's whiteboard; Send puts your work here": "Öffnet das Whiteboard dieses Chats; Senden stellt deine Arbeit hier ein",
+  "Draw and write; Send starts a conversation with it": "Zeichnen und schreiben; Senden beginnt damit eine Unterhaltung",
+  "Add a note, or just send it": "Notiz hinzufügen oder einfach senden",
+  "Send to the chat": "An den Chat senden",
+  "Sends this document to the chat you started it in. If an agent changes it, every version is kept here.": "Sendet dieses Dokument an den Chat, in dem du es begonnen hast. Ändert ein Agent es, wird jede Version hier aufbewahrt.",
+  "The document couldn't be made": "Das Dokument konnte nicht erstellt werden",
+  "‹ Back to the chat": "‹ Zurück zum Chat",
+  "Open the whiteboard": "Whiteboard öffnen",
+  "Not sent: the document isn't saved yet": "Nicht gesendet: Das Dokument ist noch nicht gespeichert",
+  "Ask in its own conversation instead": "Stattdessen in seiner eigenen Unterhaltung fragen",
+};

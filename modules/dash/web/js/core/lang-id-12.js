@@ -190,7 +190,6 @@ export default {
   "Saving the changes": "Menyimpan perubahan",
   "Saving the delivery details": "Menyimpan data pengiriman",
   "Saving the sign-in…": "Menyimpan login…",
-  "Select: circle something to ask about it": "Pilih: lingkari sesuatu untuk menanyakannya",
   "Send work": "Kirim pekerjaan",
   "Sent: approve or decline it on Link's page, or in your Link app.": "Terkirim: setujui atau tolak di halaman Link, atau di aplikasi Link Anda.",
   "Sent: approve or decline the new prompt in your Link app.": "Terkirim: setujui atau tolak permintaan baru di aplikasi Link Anda.",

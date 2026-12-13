@@ -35,5 +35,6 @@ const W = {
   "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "जब तक आप फिर शुरू नहीं करते, उनके एजेंटों की Claude कॉल \"paused by the owner\" के साथ मना कर दी जाती हैं। Hives, उनकी फ़ाइलें और मेहमान बने रहते हैं।",
   "% of this account's week (100 = no cap)": "इस खाते के हफ़्ते का % (100 = कोई सीमा नहीं)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "डेमो Hives मिलकर इस खाते के हफ़्ते का इतना हिस्सा इस्तेमाल कर लें तो इससे लेना बंद कर देती हैं; कॉल बाकी खातों पर जाती हैं।",
+  "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "यह बॉक्स चिपकाई गई तस्वीर तभी लेता है जब कर्सर उसके अंदर हो। कर्सर अब उसमें है: फिर से Ctrl+V दबाएँ।",
 };
 export default W;

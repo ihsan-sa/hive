@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """tier-gate UNIT: the ExecCondition= in front of each placed timer job (hive tier install). Exit 0: run. Exit 1: skip this firing
 (systemd logs "condition failed"; the timer stays armed and fires again at its next time, so the job comes back by itself when
-its tier runs again). A job not placed in a tier runs unless a hive hold stands (hive pause or the dash's Pause all, core/holds.py, while config holds_on). Fails closed: when ~/.hive/tiers.json can't be read, a placed job is
+its tier runs again). A hive hold (hive pause or the dash's Pause all, core/holds.py, while config holds_on) skips every job behind this gate. The gate stands
+only in front of placed jobs, so a timer in no tier is reached by no pause at all; `hive tier pause` names those (tiers.say_unplaced). Fails closed: when ~/.hive/tiers.json can't be read, a placed job is
 skipped and ~/.hive/tier-gate.err says why (the watchdog reports it). Prints no usage figure."""
 import sys, time
 from pathlib import Path

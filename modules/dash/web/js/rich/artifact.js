@@ -168,6 +168,13 @@ export function tabDoc(code, title) {
     + `<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head>`
     + `<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;
 }
+// E376: the page as it goes behind a share link of its own (ui/share.js sharePageDialog): as in a tab of its own, minus the seal, which
+// the dash puts on (share.page) along with the link page's own CSP. It follows the reader's system theme.
+export const shareDoc = code => `<!doctype html><meta charset="utf-8"><style>html{color-scheme:light dark}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>`
+  + `<script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
+function sharePage(code, title, th) {
+  import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "", thread: th || "" }));
+}
 function openTab(code, title) {
   let url = TABS.get(code);
   if (!url) {
@@ -321,6 +328,9 @@ function drawArtifact(code, title, st, box, ver) {
   const tab = h("button", { type: "button", class: "rc-t", "data-arttab": "", title: "Open this page in a new tab", onclick: () => openTab(code, title) }, "New tab");
   close.hidden = true; tab.hidden = true;
   box.querySelector(".rc-tools")?.prepend(tab, close);
+  // Share this page (E376): a link to just this page, for the person (who can make links); the version shown is the one shared
+  const shTh = ver?.th || VIEW || CUR?.th || "";   // the chat it is in, as drawn (VIEW and CUR hold it only while drawing)
+  if (can("post")) box.querySelector(".rc-tools")?.append(h("button", { type: "button", class: "rc-t", "data-artshare": "", title: "Share this page: a link that opens just this page, running", onclick: () => sharePage(code, title, shTh) }, "Share"));
   wrap.append(card, vals);
   if (ver) {
     const bar = h("div", { class: "rc-artv", hidden: true });
