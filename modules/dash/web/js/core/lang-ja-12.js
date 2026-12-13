@@ -441,6 +441,8 @@ export default {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, "積み上げは最大 $1 列までです。小さいものを1つの「Other」列にまとめてください。"],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `${what(w)}の読み取りに応答がありませんでした${d ? "。" : ""}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `${what(w)}の読み取りに失敗しました: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["作業中のエージェント", 1], ["アクティビティ", 0], ["スレッド", 1], ["ページの一部", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "応答がありません" : why; return `${p}を読み込めませんでした: ${r}${d ? "。" : ""}`; }],
     [/^It is (\d+) characters over what one approval can hold\.$/, "1回の承認に収まる量を$1文字超えています。"],
     [/^To (\S+@\S+)$/, "宛先: $1"],
     [/^Reject the email to (\S+@\S+)\?$/, "$1 宛てのメールを却下しますか?"],

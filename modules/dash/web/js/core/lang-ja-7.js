@@ -299,7 +299,6 @@ export default {
   "Type x first": "先にxと入力してください",
   "Approve this": "これを承認",
   "Deny": "拒否",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "設計済み、未実装: サーバーに、1つのスレッド内のすべてのエージェントを停止する手段が必要です",
   "This conversation's files, beside it": "このスレッドのファイルを横に表示",
   "A link that opens this conversation": "このスレッドを開くリンク",
 

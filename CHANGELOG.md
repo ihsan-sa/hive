@@ -4,6 +4,12 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-13
+
+- When the Hive is out of reach, the Reconnecting line says in plain words what didn't load ("The conversations didn't load: no answer."), and on a phone it still shows what time the screen is from.
+- Share this result starts with Include pictures ticked, keeps Cancel and Save in view on a phone, and no longer says the page is one file when you pick a link.
+- When an agent needs a decision from you, it posts its result first, then one short question with the options.
+
 ## The study page on a phone shows the whole problem and every help, 2026-12-13
 
 - On a phone, the Write page no longer opens with the problem's first line hidden under the header.

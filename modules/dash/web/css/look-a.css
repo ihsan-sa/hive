@@ -612,9 +612,11 @@ html[data-look=a] .banner.reconn{min-height:30px;padding:4px var(--s4,16px);just
 html[data-look=a] .banner.reconn .banner-t{flex:0 1 auto;text-align:center}
 html[data-look=a] .banner.reconn b{font-weight:var(--w-med);color:var(--ink-2)}
 html[data-look=a] .banner.reconn .btn{margin-left:0}
+html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short time; the wide line says it in full (design pass 12-13 #7) */
 @media (max-width:700px){   /* the ≡ sits at the left of the line: one short line, the rest is for the wide screen */
   html[data-look=a] .banner.reconn{padding-left:56px;padding-right:var(--s3,12px)}
   html[data-look=a] .banner.reconn .reconn-more{display:none}
+  html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
   html[data-look=a] .banner.reconn .banner-t{text-align:left;flex:1}
   html[data-look=a] .banner.reconn .btn{margin-left:auto}
 }

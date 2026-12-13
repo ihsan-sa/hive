@@ -47,7 +47,7 @@ export async function shareDialog(th) {
   // no reply, or one without its messages (an older dash, a fixture): say so in the window rather than open nothing
   if (!pv || !Array.isArray(pv.items)) return confirm({ title: "Share this result", body: ["Nothing to share here yet."], ok: "Close", onOk: () => {} });
   pv.files = pv.files || []; pv.agents = pv.agents || [];
-  const gone = new Set(), withFiles = h("input", { type: "checkbox", checked: "" });
+  const gone = new Set(), withFiles = h("input", { type: "checkbox", checked: true });   // on, as share.py builds it: `checked: ""` came out off once dom.js set() made it !!v (design pass 12-13 #3)
   const rows = pv.items.map(i => {
     const text = h("div", { class: "sh-text", "data-content": "" }, i.text || (i.files || []).map(f => "File: " + f.name).join(", "));
     const b = button("Remove", () => { gone.has(i.id) ? gone.delete(i.id) : gone.add(i.id); row.toggleAttribute("data-gone", gone.has(i.id)); b.textContent = tr(gone.has(i.id) ? "Put back" : "Remove"); }, { size: "s", kind: "quiet", title: "Leave this message out of the page" });
@@ -82,14 +82,14 @@ export async function shareDialog(th) {
   list.hidden = true;
   const got = jget("/api/share-links?thread=" + encodeURIComponent(th)).then(r => {
     base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
-    if (localOnly()) for (const v of ["anyone", "people"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
-    for (const l of r?.links || []) list.append(linkRow(l)); list.hidden = !list.querySelector(".sh-link");
     if (r?.live) how.append(pick("chat", "Live chat with these people", "they sign in, see this whole conversation as it goes on, and can write in it"));
+    if (localOnly()) for (const v of ["anyone", "people", "chat"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
+    for (const l of r?.links || []) list.append(linkRow(l)); list.hidden = !list.querySelector(".sh-link");
   }).catch(() => {});
   const dlg = confirm({
     title: "Share this result", ok: "Save the page", failText: "Not done",
     body: [h("p", { class: "sh-notice" }, pv.notice), how, onlyHere, peopleRow, list,
-      h("p", { class: "meta" }, `${pv.agents.length} agent${pv.agents.length === 1 ? "" : "s"}, ${pv.items.length} messages. The page is one file; you choose where to put it.`),
+      h("p", { class: "meta" }, `${pv.agents.length} agent${pv.agents.length === 1 ? "" : "s"}, ${pv.items.length} messages.`),   // "one file" is Save the page's own note; it was wrong under a link (design pass 12-13 #4)
       hasFiles ? h("label", { class: "opt" }, withFiles, "Include pictures and small text files you were sent") : null,
       h("div", { class: "sh-list", tabindex: "0", "aria-label": "Messages on the page" }, rows)],
     onOk: async () => {
@@ -108,6 +108,11 @@ export async function shareDialog(th) {
       return saveFile(await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked }));
     },
   });
+  // Cancel and Save stay in view (design pass 12-13 #5): the result line and the buttons sit in a footer pinned to the window's
+  // bottom, and only the window scrolls (.sh-dlg in components.css), not the message list inside it as well.
+  dlg.classList.add("sh-dlg");
+  const err = dlg.querySelector(".dlg-err"), act = dlg.querySelector(".dlg-a");
+  if (err && act) { const foot = h("div", { class: "sh-foot" }); act.before(foot); foot.append(err, act); }
   return dlg;
 }
 

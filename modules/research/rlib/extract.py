@@ -327,15 +327,21 @@ def catalog_date(page, today=None):
     import datetime as dt
     page = page or {}
     if page.get("date"): return ""
-    head = f"{page.get('title') or ''}\n{str(page.get('text') or '')[:1500]}"
-    for m in CATALOG_YEAR.finditer(head):
-        y1, y2 = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-        if (int(y1) + 1) % 100 != int(y2[-2:]): continue
+    # A title identifies this page's edition; otherwise all header matches must agree.
+    # Returning the first match lets an archive menu's ordering decide whether staff are current.
+    for head in (str(page.get("title") or ""), str(page.get("text") or "")[:1500]):
+        years = set()
+        for m in CATALOG_YEAR.finditer(head):
+            y1, y2 = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            if (int(y1) + 1) % 100 == int(y2[-2:]): years.add(int(y1))
+        if len(years) > 1: return ""
+        if not years: continue
         today = today or dt.date.today()
-        d = dt.date(int(y1), 8, 1)
-        if d > today: d = dt.date(int(y1), 1, 1)
+        d = dt.date(years.pop(), 8, 1)
+        if d > today: d = dt.date(d.year, 1, 1)
         return "" if d > today else d.isoformat()
     return ""
+
 
 
 def domain_of(url):

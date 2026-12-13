@@ -456,6 +456,8 @@ const SELF = {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, 'Ein Stapel fasst höchstens $1 Spalten. Fasse die kleinen in einer Spalte „Other“ zusammen.'],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `Beim Lesen ${what(w)} kam keine Antwort${d}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `Das Lesen ${what(w)} ist fehlgeschlagen: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["Die arbeitenden Agenten", 1], ["Die Aktivität", 0], ["Die Gespräche", 1], ["Ein Teil der Seite", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "keine Antwort" : why; return `${p} ${pl ? "wurden" : "wurde"} nicht geladen: ${r}${d}`; }],
     [/^Stop .+ now and send this, without waiting for its step to end$/, () => "Jetzt stoppen und das hier senden, ohne auf das Ende seines Schritts zu warten"],
     [/^It is (\d+) characters over what one approval can hold\.$/, "Sie ist $1 Zeichen länger, als eine Genehmigung fassen kann."],
     [/^To (\S+@\S+)$/, "An $1"],

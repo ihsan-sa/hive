@@ -443,6 +443,8 @@ export default {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, "Tumpukan menampung paling banyak $1 kolom. Gabungkan yang kecil ke dalam satu kolom \"Other\"."],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `Pembacaan ${what(w)} tidak mendapat jawaban${d}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `Pembacaan ${what(w)} gagal: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["Agen yang bekerja", 1], ["Aktivitas", 0], ["Percakapan", 1], ["Sebagian halaman", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "tidak ada jawaban" : why; return `${p} tidak dimuat: ${r}${d}`; }],
     [/^It is (\d+) characters over what one approval can hold\.$/, "Panjangnya $1 karakter melebihi yang muat dalam satu persetujuan."],
     [/^To (\S+@\S+)$/, "Kepada $1"],
     [/^Reject the email to (\S+@\S+)\?$/, "Tolak email ke $1?"],

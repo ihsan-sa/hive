@@ -442,6 +442,8 @@ export default {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, "एक स्टैक में अधिकतम $1 कॉलम हो सकते हैं। छोटे कॉलमों को एक \"Other\" कॉलम में जोड़ दें।"],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `${what(w)} पढ़ने पर कोई जवाब नहीं मिला${d ? "।" : ""}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `${what(w)} पढ़ना विफल रहा: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["काम कर रहे एजेंट", 1], ["गतिविधि", 0], ["बातचीतें", 1], ["पेज का एक हिस्सा", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "कोई जवाब नहीं" : why; return `${p}: लोड नहीं हुआ, ${r}${d ? "।" : ""}`; }],
     [/^It is (\d+) characters over what one approval can hold\.$/, "एक स्वीकृति में जितना आ सकता है, यह उससे $1 अक्षर ज़्यादा है।"],
     [/^To (\S+@\S+)$/, "$1 को"],
     [/^Reject the email to (\S+@\S+)\?$/, "$1 को भेजा जाने वाला ईमेल अस्वीकार करें?"],

@@ -833,6 +833,7 @@ def cmd_show(a):
 
 # ---------- scoreboard ----------
 
+LOGIN_RETRY_S = 3600  # starter AUTH_HOLD_S: a rejected login is tried again within the hour
 DELIBERATE_END = ("finished", "woken", "moved", "reaped", "person_killed", "pause_stopped")  # "limit" ends count apart as runs_limited
 
 def run_attempts(log, t1):
@@ -884,16 +885,29 @@ def runs_in(log, t0, t1):
     for start, end in attempts:
         if start.get("rewake") == "login" and end is not None and end.get("exit") == 0:
             successful_retries.setdefault((start.get("name"), start.get("session")), []).append(start.get("at", ""))
+    # The starter holds every run on a rejected login until the login answers again (starter AUTH_HOLD_S, up to an hour),
+    # so its retry comes when the hold lifts, not within 3 minutes: 12-13 04:32Z five runs were rejected, held, and
+    # retried on the same login at 04:40 (377-443 s); a75c0's and aabe2's retries finished 0 yet read as 2 lost runs.
+    # A same-login retry counts when it is the session's very next start (nothing else ran in between) within that hour.
+    session_starts = {}
+    for start, end in attempts:
+        session_starts.setdefault((start.get("name"), start.get("session")), []).append(start.get("at", ""))
     moved_at = {}
     for r in log:
         if r.get("event") == "moved" and r.get("name") and r.get("at", "") <= t1: moved_at.setdefault(r["name"], []).append(r.get("at", ""))
     def taken_up(e):
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
         except ValueError: return False
-        for a in moved_at.get(e.get("name"), []) + successful_retries.get((e.get("name"), e.get("session")), []):
+        for a in moved_at.get(e.get("name"), []):
             try: ta = dt.datetime.fromisoformat(a).timestamp()
             except ValueError: continue
             if 0 <= ta - te <= 180: return True
+        key = (e.get("name"), e.get("session"))
+        after = [a for a in session_starts.get(key, []) if a > e.get("at", "")]
+        if after and min(after) in successful_retries.get(key, []):
+            try: ta = dt.datetime.fromisoformat(min(after)).timestamp()
+            except ValueError: return False
+            if 0 <= ta - te <= LOGIN_RETRY_S: return True
         return False
     def resumed(e):
         if e.get("by") == "login_rejected": return taken_up(e)
@@ -922,7 +936,8 @@ def runs_in(log, t0, t1):
             except ValueError: continue
             if 0 <= ta - te <= 60: return True
         return False
-    bad = [r for r in ends if r.get("exit") not in (0, None) and not resumed(r)]
+    # a rejected-login end can carry no exit code (12-13: 3 of 5 had exit None); its "by" still makes it a failure
+    bad = [r for r in ends if (r.get("exit") not in (0, None) or r.get("by") == "login_rejected") and not resumed(r)]
     nlim = sum(1 for r in bad if limited(r))
     # a move (move=True: parked on a login that ran out, ended so it resumes on another) is logged as reaped but is no stuck run;
     # 4 of the 15 reaps on 11-24/25 were moves (i0441 read-back), so they count apart as runs_moved

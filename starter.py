@@ -570,6 +570,18 @@ def cpu_of(name, skip):
 
 work = {}  # name -> [t of last sample, cpu then, t last seen working]
 
+def _carries(pid, key, depth=8):
+    """pid or one of its parents (up to `depth` up) has `key` in its environment. A script can set its own HIVE_NAME for the jobs it
+    sends to heavy (a7f3a 2026-12-13 03:20Z: bench.py's jobs ran as rsi-basebench, so the hop gate missed them and the hop fired
+    3 min later); its parent chain still reaches the agent's shell. The walk stops at pid 1 or at a process it can't read."""
+    for _ in range(depth + 1):
+        if pid <= 1: return False
+        try:
+            if key in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"): return True
+            pid = int(next(l for l in Path(f"/proc/{pid}/status").read_text().splitlines() if l.startswith("PPid:")).split()[1])
+        except (OSError, ValueError, StopIteration): return False
+    return False
+
 def queued_heavy(name):
     """A job of this agent's waits in the `heavy` queue (tickets w.<ns>.<pid>, f.<pid>) or holds a heavy slot. A waiter uses no CPU,
     but it isn't stuck: reaping it kills the ticket and sends the job to the back of a queue that can take an hour,
@@ -581,12 +593,12 @@ def queued_heavy(name):
     # job's own timeout, and a SIGKILLed holder leaves a dead pid, which this skips.
     for q in (STATE / "heavy").glob("*.pid"):
         try:
-            if key in Path(f"/proc/{int(q.read_text().split()[0])}/environ").read_bytes().split(b"\0"): return True
+            if _carries(int(q.read_text().split()[0]), key): return True
         except (OSError, ValueError, IndexError): pass
     for q in (STATE / "heavy").glob("[wf].*"):
         try:
-            if key in Path(f"/proc/{q.name.rsplit('.', 1)[-1]}/environ").read_bytes().split(b"\0"): return True
-        except OSError: pass
+            if _carries(int(q.name.rsplit('.', 1)[-1]), key): return True
+        except (OSError, ValueError): pass
     for q in (HOME / "projects" / ".heavy").glob("w.*"):  # the server module's queue: a waiter rewrites its ticket every 2 s with its agent's name, since a sandbox has its own pids
         try:
             if time.time() - q.stat().st_mtime < 30 and q.read_text() == name: return True
