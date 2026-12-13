@@ -1345,6 +1345,7 @@ export class Sheet {
   }
   down(e) {
     if (!this.th) return;
+    if (wbOwns(e)) return;   // the app's own pen layer has this one; its points come as one stroke through wbPencil.stroke
     lag(e, "down"); mark("down " + e.pointerType);
     // the Pencil on the paper (or any touch on the Write page) leaves a text field that still had the cursor: the strokes'
     // preventDefault kept it focused, and iOS then put its Paste menu on the next finger tap (the person, 121221141593)
@@ -2048,7 +2049,9 @@ export function hiveBoard() {
     document.documentElement.setAttribute("data-hive-board", "");
     wbLast = K.TOOL.t;
     addEventListener("ink:tool", () => { if (K.TOOL.t !== wbLast) { wbPrev = wbLast; wbLast = K.TOOL.t; } });
-    window.wbPencil = Object.freeze({ tap: a => pencilDo(a), squeeze: (a, x, y) => pencilDo(a, x, y) });
+    wbNative = window.__hbNativeInk === 1;   // set by the app before the page loads, only while its "Draw the stroke natively" switch is on
+    window.wbPencil = Object.freeze({ tap: a => pencilDo(a), squeeze: (a, x, y) => pencilDo(a, x, y), ...(wbNative ? { stroke: wbStroke } : {}) });
+    if (wbNative) wbWatch();
     // Done, Close or Esc: back to the app's list, unless another sheet opened in its place
     addEventListener("ink:focusclosed", e => setTimeout(() => { if (!FOCUS) toApp({ type: "close", th: e.detail && e.detail.th }); }, 0));
     toApp({ type: "ready" });
@@ -2063,8 +2066,77 @@ export function hiveBoard() {
     if (!fresh && !have && !S.history && Date.now() - t0 < 20000) return setTimeout(go, 150);
     openFocus(th, sid);
     toApp({ type: "open", th, sid, title: FOCUS ? FOCUS.sheet.model().title : sid, found: have || fresh });
+    wbTool();
   };
   go();
+}
+/* The app's native pen (projects/hive-board HiveBoard/NativeInk.swift, behind its hidden switch, off by default). The app draws the
+ * stroke in flight itself, from the Pencil's coalesced and predicted touches, where the page says a pen writes; the page tells it
+ * the tool and where the paper is ({type:"tool", pen, color, width, alpha, area, holes}, all in CSS pixels of the window), and
+ * the finished points come back as wbPencil.stroke([{x, y, p, t}...]), played through the sheet's own down, move and up so the
+ * stroke is saved the way a Pencil's is. It answers the points the stroke kept, or false (no page, not a pen, a selection up):
+ * the app then stops taking strokes until the page sends the tool again. A real Pencil press where the app takes strokes is left
+ * to the app (wbOwns), so a stroke is never saved twice. */
+const WB_PID = 9999, WB_MAX = 20000;
+let wbNative = false, wbSent = null, wbSentAt = "", wbRaf = 0;
+const wbIn = (x, y, r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+function wbOwns(e) {
+  const m = wbSent;
+  return !!(wbNative && m && m.pen && e.pointerType === "pen" && e.pointerId !== WB_PID && wbIn(e.clientX, e.clientY, m.area) && !m.holes.some(r => wbIn(e.clientX, e.clientY, r)));
+}
+function wbHex(v) {
+  const el = h("span", { style: `position:absolute;visibility:hidden;color:${v}` }); (FOCUS ? FOCUS.page : document.body).append(el);
+  const c = getComputedStyle(el).color; el.remove();
+  const n = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(c);
+  return n ? "#" + n.slice(1, 4).map(x => (+x).toString(16).padStart(2, "0")).join("") : "#000000";
+}
+const wbBox = r => [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+function wbToolNow() {
+  if (!FOCUS || !wbNative) return { type: "tool", pen: false };
+  const s = FOCUS.sheet, t = K.TOOL.t, sc = s.c.closest(".ink-focus-s"), r = s.c.getBoundingClientRect(), v = sc ? sc.getBoundingClientRect() : r;
+  // the paper as far as it shows: the sheet inside its scroller, inside the window
+  const area = [Math.max(r.left, v.left, 0), Math.max(r.top, v.top, 0), Math.min(r.right, v.right, innerWidth), Math.min(r.bottom, v.bottom, innerHeight)];
+  const pen = !!s.th && (t === "pen" || t === "hl") && !s.sel && !s.drag && area[2] - area[0] > 20 && area[3] - area[1] > 20;
+  if (!pen) return { type: "tool", pen: false };
+  // where a Pencil does something else: the bars and menus over the paper, and the pictures, live blocks and buttons on it
+  const over = [...FOCUS.page.children].filter(el => el !== sc && !el.contains(sc)), on = [...s.c.parentElement.querySelectorAll("a, button, input, .rc-im, .ink-emb, .ink-selm")];
+  const holes = over.concat(on, [...document.querySelectorAll(".ink-tb, .ink-wb-pal")]).map(el => el.getBoundingClientRect())
+    .filter(b => b.width > 0 && b.height > 0 && b.right > area[0] && b.left < area[2] && b.bottom > area[1] && b.top < area[3])
+    .sort((a, b) => b.width * b.height - a.width * a.height).slice(0, 16).map(wbBox);
+  const hl = t === "hl", key = K.toolColour(t);
+  return { type: "tool", pen: true, color: wbHex(hl ? (K.HLS[key] || K.HLS["hl-yellow"]) : (K.PENS[key] || K.PENS.ink)), width: Math.round(K.toolWidth(t) * r.width / W * 100) / 100, alpha: hl ? .45 : 1, area: area.map(Math.round), holes };
+}
+/** Tell the app the tool and the paper, when it changed (the next frame, so a burst of scrolls sends one). */
+function wbTool(now) {
+  if (!wbNative) return;
+  const send = () => { wbRaf = 0; const m = wbToolNow(), j = JSON.stringify(m); if (j !== wbSentAt) { wbSent = m; wbSentAt = j; toApp(m); } };
+  if (now) { cancelAnimationFrame(wbRaf); return send(); }
+  wbRaf ||= requestAnimationFrame(send);
+}
+function wbWatch() {
+  const re = () => wbTool();
+  for (const t of ["ink:tool", "resize", "ink:focusclosed"]) addEventListener(t, re);
+  addEventListener("scroll", re, { capture: true, passive: true });
+  addEventListener("pointerup", re, { capture: true });   // a selection made or let go, a bar opened
+  addEventListener("keyup", re, { capture: true });
+  if (window.visualViewport) visualViewport.addEventListener("resize", re);
+  new ResizeObserver(re).observe(document.documentElement);
+}
+function wbStroke(pts) {
+  if (!wbNative || !FOCUS || !Array.isArray(pts) || !pts.length || pts.length > WB_MAX) return false;
+  const s = FOCUS.sheet, t = K.TOOL.t;
+  if (!s.th || (t !== "pen" && t !== "hl") || s.sel || s.drag) { wbTool(true); return false; }
+  const ok = pts.filter(q => q && Number.isFinite(q.x) && Number.isFinite(q.y)).map(q => ({ x: q.x, y: q.y, p: Number.isFinite(q.p) ? Math.max(0, Math.min(1, q.p)) : .5 }));
+  if (!ok.length) return false;
+  const ev = (q, b) => ({ pointerId: WB_PID, pointerType: "pen", isPrimary: true, button: 0, buttons: b, clientX: q.x, clientY: q.y, pressure: q.p, width: 1, height: 1,
+    target: s.c, preventDefault() {}, stopPropagation() {}, getCoalescedEvents: () => [], getPredictedEvents: () => [] });
+  s.down(ev(ok[0], 1));
+  if (!s.cur || s.pid !== WB_PID) return false;
+  for (const q of ok.slice(1)) s.move(ev(q, 1));
+  const n = s.cur.p.length;
+  s.up(ev(ok.at(-1), 0));
+  wbTool();
+  return n;
 }
 function pencilDo(a, x, y) {
   if (!FOCUS) return false;

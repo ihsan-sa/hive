@@ -26,6 +26,20 @@ function linkRowOf(l, env) {
   return row;
 }
 
+// A built page ({ html, name }) to the person: a phone hands the file to its share sheet (Messages, Mail, Files); a computer, or a
+// phone that says no, saves it to downloads. Returns what the window says.
+async function saveFile(r) {
+  const file = typeof File === "function" ? new File([r.html], r.name, { type: "text/html" }) : null;
+  if (file && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: r.name }); return `Shared ${r.name}. It is a single page that works offline.`; }
+    catch (e) { if (e?.name === "AbortError") return "Not shared."; }
+  }
+  const u = URL.createObjectURL(new Blob([r.html], { type: "text/html;charset=utf-8" }));
+  const a = h("a", { href: u, download: r.name }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+  return `Saved as ${r.name} in your downloads. It is a single page that works offline.`;
+}
+
 export async function shareDialog(th) {
   let pv;
   try { pv = await jget("/api/share-preview?thread=" + encodeURIComponent(th)); }
@@ -91,17 +105,7 @@ export async function shareDialog(th) {
         if (localOnly()) return (copied ? "Link made and copied. " : "Link made. ") + "It opens only on this computer, since this app has no public address set up. To send the page to someone, choose Save the page. Turn off ends the link.";
         return (copied ? "Link made and copied. " : "Link made. ") + (mode() === "people" ? "Send it with Email it; only those emails can open it." : "Anyone who has it can read the page.") + " It shows the conversation as it is now; Turn off ends it.";
       }
-      const r = await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked });
-      // A phone hands the file to its share sheet (Messages, Mail, Files); a computer, or a phone that says no, saves it to downloads.
-      const file = typeof File === "function" ? new File([r.html], r.name, { type: "text/html" }) : null;
-      if (file && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: r.name }); return `Shared ${r.name}. It is a single page that works offline.`; }
-        catch (e) { if (e?.name === "AbortError") return "Not shared."; }
-      }
-      const u = URL.createObjectURL(new Blob([r.html], { type: "text/html;charset=utf-8" }));
-      const a = h("a", { href: u, download: r.name }); document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 5000);
-      return `Saved as ${r.name} in your downloads. It is a single page that works offline.`;
+      return saveFile(await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked }));
     },
   });
   return dlg;
@@ -110,6 +114,8 @@ export async function shareDialog(th) {
 // E376: Share this page. One page on its own (an html block in a chat, an html file in the preview) behind a link of its own: /s/ID
 // opens just that page running, sealed off with no network, with no ask, steps, replay or footer around it. The dash scrubs it like
 // a page on a share page (share.page) and refuses one where something private would still show.
+// E378: or Save the page, the same sealed, scrubbed page as one file (/api/share-page-build), for an install with no public address,
+// where a link opens only on this computer: there Save is picked first, since it is the one way that reaches someone.
 export const PAGE_MAX = 1000000;
 export async function sharePageDialog({ html, title = "", thread = "" }) {
   if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", onOk: () => {} });
@@ -122,12 +128,23 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
   const people = h("input", { class: "input", type: "email", multiple: "", autocomplete: "email", placeholder: "name@example.com, another@example.com", "aria-label": "Emails that may open the link" });
   const peopleRow = h("label", { class: "field sh-people", hidden: "" }, h("span", { class: "field-l" }, "Who may open it (they sign in with this email)"), people);
   const mode = () => how.querySelector("input:checked")?.value || "anyone";
-  const onlyHere = h("p", { class: "meta sh-local", hidden: "" }, tr("This app has no public address set up, so a link opens only on this computer. To send the page to someone, save the file and send it."));
-  const sync = () => { peopleRow.hidden = mode() !== "people"; onlyHere.hidden = !localOnly(); };
-  const pick = (v, label, note) => { const r = h("input", { type: "radio", name: "sh-page-how", value: v }); if (v === "anyone") r.checked = true; r.addEventListener("change", sync); return h("label", { class: "opt" }, r, h("span", null, h("b", null, label), " ", h("span", { class: "meta" }, note))); };
-  how.append(pick("anyone", "Anyone with the link", "whoever has it can open the page"), pick("people", "Only these people", "each signs in with their email first"));
+  const onlyHere = h("p", { class: "meta sh-local", hidden: "" }, tr("This app has no public address set up, so a link opens only on this computer. To send the page to someone, choose Save the page and send the file."));
+  let touched = false;
+  const sync = () => {
+    peopleRow.hidden = mode() !== "people"; onlyHere.hidden = !(localOnly() && mode() !== "file");
+    const ok = document.querySelector("dialog.dlg .dlg-a button[type=submit]");
+    if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
+  };
+  const pick = (v, label, note) => { const r = h("input", { type: "radio", name: "sh-page-how", value: v }); if (v === "anyone") r.checked = true; r.addEventListener("change", () => { touched = true; sync(); }); return h("label", { class: "opt" }, r, h("span", null, h("b", null, label), " ", h("span", { class: "meta" }, note))); };
+  how.append(pick("anyone", "Anyone with the link", "whoever has it can open the page"), pick("people", "Only these people", "each signs in with their email first"),
+    pick("file", "Save the page", "one file to send, that runs in any browser"));
   const got = jget("/api/share-links?thread=" + encodeURIComponent(thread)).then(r => {
-    base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : ""; sync();
+    base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
+    if (localOnly()) {
+      for (const v of ["anyone", "people"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
+      if (!touched) how.querySelector("input[value=file]").checked = true;
+    }
+    sync();
   }).catch(() => {});
   return confirm({
     title: "Share this page", ok: "Make the link", failText: "Not done",
@@ -135,6 +152,7 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
       how, onlyHere, peopleRow, list],
     onOk: async () => {
       await got;
+      if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title }));
       const emails = mode() === "people" ? people.value : "";
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
       const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails });
