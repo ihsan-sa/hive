@@ -4470,6 +4470,7 @@ html[data-has-bubble] body .msg-tools{visibility:hidden}
    nib after 3 s), and the Write page's bottom bar */
 .ink-tb{position:fixed;z-index:60;display:flex;align-items:center;gap:2px;height:var(--ink-tb-h);padding:2px 6px;border-radius:var(--r-pill);background:var(--surface);box-shadow:var(--e2)}
 .ink-tb[data-dock=float]{top:calc(var(--bar-h) + 56px);right:16px;bottom:auto}
+.ink-wb-pal{z-index:70;height:auto;padding:6px 8px;border-radius:var(--r-l)}   /* the Hive Board app: the Pencil's squeeze opens the tools where the Pencil is (ink/sheet.js palOpen) */
 :root[data-ink-focus] .ink-tb[data-dock=float]{display:none}
 /* The top area put away (the person, 112720497dfd): no app bar, no conversation header or status line; one small button at the top brings them back.
    A lost connection keeps the bar, which says so. :has() ties it to an open conversation, so leaving it brings the bar back. */
@@ -4625,6 +4626,18 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-reply[data-live] .ink-reply-b{white-space:pre-wrap}
 .ink-reply-b>:first-child{margin-top:0}.ink-reply-b>:last-child{margin-bottom:0}
 @media (max-width:640px){.ink-reply{width:calc(100% - 28px);top:100px}}
+/* the tab that brings the closed card back: a small round button at the paper's left edge, under where the card sat, in the agent's pen;
+   only the mark, so it covers no more of the paper than a margin note would (the agent's name is in its title) */
+.ink-reply-tab{position:absolute;z-index:3;top:62px;left:8px;display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:var(--surface);box-shadow:var(--e1);color:var(--ink-2);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.ink-reply-tab[hidden]{display:none}
+.ink-reply-tab:hover{box-shadow:var(--e2)}
+.ink-reply-tab:focus-visible{outline:2px solid var(--focus,var(--ag,var(--ag-1)));outline-offset:2px}
+.ink-reply-tab-i{position:relative;display:flex;flex:none;color:var(--ag,var(--ag-1))}
+.ink-reply-tab-i .ic{width:18px;height:18px}
+.ink-reply-tab[data-live] .ink-reply-tab-i::after{--go:var(--ag,var(--ag-1));content:"";position:absolute;top:-3px;right:-4px;width:7px;height:7px;border-radius:50%;background:var(--go);animation:ink-live 1.6s ease-out infinite}
+.ink-reply-tab b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.ink-reply-tab[data-live] .ink-reply-tab-i::after{animation:none}}
+@media (max-width:640px){.ink-reply-tab{top:100px}}
 .ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
 .ink-focus-tb .ink-t{width:44px;height:44px}
 /* settled on an edge (sheet.js movable): flat along the top or bottom, upright on a side; it glides there when let go */

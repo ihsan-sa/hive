@@ -2064,6 +2064,7 @@ class Hunt:
                 r["note"] = "; ".join(x for x in (str(r.get("note") or ""), f"the organisation is the one the person's page names (it was {r['organisation']})") if x)
                 r["organisation"] = own
         for r in (*self.leads.values(), *self.near.values()): self.member_fix(r)
+        for r in (*self.leads.values(), *self.near.values()): self.publisher_fix(r)
         for d in (self.leads, self.near):  # a page on another school's part of a shared domain is no page of the row's organisation (Hall on es.vccs.edu filed as Reynolds', Hardaway on gsep.pepperdine.edu as Seaver's, fnwords130)
             for k, r in list(d.items()):
                 pg = self.case.page_at(r.get("source_url", "")) if r.get("official_site") == "yes" else None
@@ -2306,6 +2307,36 @@ class Hunt:
             o = re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split()))
             if len(o.split()) >= 2 and not not_an_org(o) and (label_names(o, reg) or re.sub(r"[^a-z0-9]", "", reg.split(".")[0]) == "".join(people.org_words(o))): seen[o] += 1  # harvard.edu spells Harvard College by its one distinctive word
         return seen.most_common(1)[0][0] if seen else org
+
+    def publisher_org(self, name, org, page):
+        """The college whose own press release quotes the person, when that is not the organisation they were searched under: the page's domain spells it (label_names or site_spells), the sentence that names the person names it too and does not name the searched one. Koermer's "Carroll Community College is proud ...," said Dr. Kelly Koermer, Vice President of Workforce, on carrollcc.edu, came up under the angle "Howard Community College" (a partner the story names) and was filed as Howard's (1r18 review shape 4). Else org."""
+        if not org or not page or page.get("status", "ok") != "ok": return org
+        url = page.get("final_url") or page.get("url") or ""
+        reg = registrable(domain_of(url))
+        if not reg or site_spells(org, reg) or people.official(org, url, self.domains, "", page.get("title")): return org
+        near = people.name_regex(name)
+        for ln in str(page.get("text") or "").split("\n"):
+            if not near.search(fold(ln)): continue
+            sents = []
+            for x in re.split(r"(?<=[.!?])[”\"']?\s+(?=[“\"A-Z])", ln):   # "said Dr. Kelly Koermer" is one sentence: a title's or an initial's stop does not end it
+                if sents and re.search(r"(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|St|Jr|Sr|[A-Z])\.$", sents[-1]): sents[-1] += " " + x
+                else: sents.append(x)
+            for sent in sents:
+                if not near.search(fold(sent)) or people.names_org(org, sent) or not re.search(r"\b(?:said|says|stated|added|noted)\b|[“”\"]", sent): continue
+                named = {re.sub(r"^(?:The|At|From|In|Of|By|And|For|With)\s+", "", " ".join(m.group(0).split())) for m in self.pattern.finditer(sent)}
+                hits = [o for o in named if len(o.split()) >= 2 and not not_an_org(o) and site_spells(o, reg) and fold(o) != fold(org)]
+                if len(hits) == 1: return hits[0]
+        return org
+
+    def publisher_fix(self, r):
+        """A stored row quoted on another college's own press release (publisher_org) takes that college as its organisation and is checked again on the page as that college's; the note says what it was."""
+        page = self.case.page_at(r.get("source_url", "")) if self.case else None
+        if not page or (own := self.publisher_org(r.get("name", ""), r.get("organisation", ""), page)) == r.get("organisation"): return False
+        res = people.check(page, r["name"], r.get("title", ""), own, self.domains)
+        r["note"] = "; ".join(x for x in (str(r.get("note") or ""), f"the organisation is the college whose own page quotes them (it was {r['organisation']})") if x)
+        r["organisation"] = own
+        if res["status"] in ("verified", "secondary"): r.update(check_status=res["status"], check_quote=res["quote"], page_date=res["page_date"] or r.get("page_date", ""), official_site="yes" if res["official"] else "no")
+        return True
 
     def member_listing(self, name, page):
         """(the member institution a page lists the person under, [the titles beside each listing of them]) on a page that groups people under institutions' names: a line that is only an institution's name (org_pattern), then the person's name alone on the next line, then their title. The Alabama Community College System's employer page lists each member college's contacts so, Al Moore twice under "Bevill State Community College", and his row was filed under "Alabama Community College" with the older of his two titles (fnwords158-zr review, WRONG; rung 6z12zu). Only on a page with at least three such institution lines, and only when every listing of the person sits under the same one; ('', titles) otherwise."""
@@ -4508,6 +4539,10 @@ class Hunt:
                     r2 = people.check(page, per["name"], t, org, self.domains)
                     if r2["status"] == "verified": per, res = dict(per, title=t), r2; break
             org, res, ptext = self.member_view(per["name"], per["title"], org, page, res)
+            if (pub := self.publisher_org(per["name"], org, page)) != org:   # quoted on another college's own press release: theirs, not the searched partner's (Koermer, 1r18 review shape 4)
+                self.log(f"  organisation: {per['name']} is quoted on {pub}'s own page; filed under {pub}, not {org}")
+                org, res = pub, people.check(page, per["name"], per["title"], pub, self.domains)
+                if res["official"] and not self.domains.get(org): self.learned.setdefault(org, own_site(org, people.domain_of(page.get("final_url") or page["url"])))
             res = undated_down(res, page.get("final_url") or page["url"])
             if res["status"] not in ("verified", "secondary") and not res.get("left") and not res.get("other_employer") and not res.get("stale"): continue
             near = people.name_regex(per["name"])

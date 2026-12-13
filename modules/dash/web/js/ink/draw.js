@@ -45,37 +45,120 @@ export function outlineOf(st) {
   DONE.set(st.p, d);
   return d;
 }
-/** A stroke's outline: a closed path to fill, width from pressure (a pen) or from speed (a mouse, whose pressure is flat). */
+/** A stroke's outline: a filled path whose width follows the pressure (a pen) or the speed (a mouse, whose pressure is flat).
+ *  It is a union of pieces that all wind the same way, so the default nonzero fill can't cut holes where they overlap: strips
+ *  along the stretches that bend gently, and a round nib (a circle) at both ends and at each sharp turn. The old single outline
+ *  turned inside out at a corner or at the little hook where the pen lifts, and its end caps flipped into notches, so writing
+ *  looked grainy, like chalk (the person, thread 12121943ae1e, 12 Dec). Coordinates are relative and to .01 of a unit, so the
+ *  path is no longer than before and stays smooth at the Write page's 4× zoom. */
 export function outline(st) {
-  const raw = st.p || [], hl = st.t === "hl", base = st.w || (hl ? 16 : 2.8);
-  if (!raw.length) return "";
-  // a light smoothing pass: each point half-way to the next one's pull, so a trembling hand reads as a line
-  const pts = [raw[0]];
-  for (let i = 1; i < raw.length; i++) { const a = pts[i - 1], b = raw[i]; pts.push([a[0] + (b[0] - a[0]) * .6, a[1] + (b[1] - a[1]) * .6, b[2] ?? .5]); }
-  if (raw.length > 1) pts.push(raw.at(-1));
-  const flat = pts.every(p => Math.abs((p[2] ?? .5) - .5) < .01);
-  const ws = pts.map((p, i) => {
-    if (hl) return base / 2;
-    if (!flat) return base * (.3 + .95 * Math.min(1, p[2] ?? .5)) / 2;
-    const q = pts[Math.max(0, i - 1)], v = Math.hypot(p[0] - q[0], p[1] - q[1]);
-    return base * (1.05 - Math.min(.45, v / 30)) / 2;
-  });
-  // taper the first and last few points a little, as a pen lands and lifts
-  if (!hl) for (let i = 0; i < Math.min(3, ws.length); i++) { const k = .55 + .15 * i; ws[i] *= k; ws[ws.length - 1 - i] *= Math.max(k, .7); }
-  const bb = bbox(pts);
-  if (pts.length < 3 || Math.max(bb.w, bb.h) < 1) {   // a dot
-    const [x, y] = pts[0], r = Math.max(ws[0], base * .45);
-    return `M${P(x - r, y)} a${f1(r)},${f1(r)} 0 1,0 ${f1(2 * r)},0 a${f1(r)},${f1(r)} 0 1,0 ${f1(-2 * r)},0Z`;
+  const raw = st.p || [], hl = st.t === "hl", base = st.w || (hl ? 16 : 2.8), n0 = raw.length;
+  if (!n0) return "";
+  // a light smoothing pass, as before: each point 60% of the way from the last one to the pen, and the pen's own last point
+  const sx = [raw[0][0]], sy = [raw[0][1]], sp = [raw[0][2] ?? .5];
+  for (let i = 1; i < n0; i++) { const k = sx.length - 1; sx.push(sx[k] + (raw[i][0] - sx[k]) * .6); sy.push(sy[k] + (raw[i][1] - sy[k]) * .6); sp.push(raw[i][2] ?? .5); }
+  if (n0 > 1) { sx.push(raw[n0 - 1][0]); sy.push(raw[n0 - 1][1]); sp.push(raw[n0 - 1][2] ?? .5); }
+  const n1 = sx.length;
+  // pressure: a pen's 0 is a missing reading (the tip landing or lifting), filled from its neighbours; then the median of three,
+  // which takes out a lone spike (strokes saved before this read a missing 0 as .5), and a soft blur
+  let f = -1; for (let i = 0; i < n1; i++) if (sp[i] > 0) { f = i; break; }
+  if (f < 0) sp.fill(.5); else for (let i = 0, last = sp[f]; i < n1; i++) { if (sp[i] > 0) last = sp[i]; else sp[i] = last; }
+  const flat = sp.every(p => Math.abs(p - .5) < .01);
+  const med = (a, b, c) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+  const blur = a => a.map((v, i) => (a[Math.max(0, i - 1)] + 2 * v + a[Math.min(a.length - 1, i + 1)]) / 4);
+  const pr = n1 < 3 ? sp : blur(sp.map((_, i) => { const j = Math.min(n1 - 2, Math.max(1, i)); return med(sp[j - 1], sp[j], sp[j + 1]); }));
+  const width = (p, v) => hl ? base / 2 : !flat ? base * (.3 + .95 * Math.min(1, p)) / 2 : base * (1.05 - Math.min(.45, v / 30)) / 2;
+  // a dot: one point, or a stroke smaller than a unit
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  for (let i = 0; i < n1; i++) { if (sx[i] < bx0) bx0 = sx[i]; if (sx[i] > bx1) bx1 = sx[i]; if (sy[i] < by0) by0 = sy[i]; if (sy[i] > by1) by1 = sy[i]; }
+  if (n0 < 2 || Math.max(bx1 - bx0, by1 - by0) < 1) return circ(sx[0], sy[0], Math.max(width(pr[0], 0) * (hl ? 1 : .55), base * .5));
+  // drop points closer than a quarter unit to the last one kept: a zero-length step has no direction
+  const kx = [sx[0]], ky = [sy[0]], kw = [width(pr[0], 0)];
+  for (let i = 1; i < n1; i++) {
+    const m = kx.length - 1, v = Math.hypot(sx[i] - kx[m], sy[i] - ky[m]);
+    if (v >= .25) { kx.push(sx[i]); ky.push(sy[i]); kw.push(width(pr[i], v)); }
+    else if (i === n1 - 1 && m > 0) { kx[m] = sx[i]; ky[m] = sy[i]; }
   }
-  const L = [], R = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    let dx = b[0] - a[0], dy = b[1] - a[1]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
-    const w = ws[i]; L.push([pts[i][0] - dy * w, pts[i][1] + dx * w]); R.push([pts[i][0] + dy * w, pts[i][1] - dx * w]);
+  if (kx.length < 2) return circ(sx[0], sy[0], Math.max(kw[0] * (hl ? 1 : .55), base * .5));
+  const kv = flat && !hl ? blur(blur(kw)) : kw;   // a mouse's width comes from its speed, which jumps from one event to the next
+  // long steps (a fast stroke, a mouse) are filled in along a centripetal Catmull-Rom curve, so a quick loop stays round
+  const X = [kx[0]], Y = [ky[0]], R = [kv[0]], nk = kx.length;
+  for (let i = 0; i < nk - 1; i++) {
+    const d = Math.hypot(kx[i + 1] - kx[i], ky[i + 1] - ky[i]);
+    if (d > 3) {
+      const p1 = [kx[i], ky[i]], p2 = [kx[i + 1], ky[i + 1]];
+      const p0 = i ? [kx[i - 1], ky[i - 1]] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
+      const p3 = i + 2 < nk ? [kx[i + 2], ky[i + 2]] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+      const n = Math.ceil(d / 2);
+      for (let k = 1; k < n; k++) { const q = cr(p0, p1, p2, p3, k / n); X.push(q[0]); Y.push(q[1]); R.push(kv[i] + (kv[i + 1] - kv[i]) * k / n); }
+    }
+    X.push(kx[i + 1]); Y.push(ky[i + 1]); R.push(kv[i + 1]);
   }
-  const side = arr => { let d = ""; for (let i = 1; i < arr.length - 1; i++) d += ` Q${P(...arr[i])} ${P((arr[i][0] + arr[i + 1][0]) / 2, (arr[i][1] + arr[i + 1][1]) / 2)}`; return d + ` L${P(...arr.at(-1))}`; };
-  const rEnd = ws.at(-1), rStart = ws[0];
-  return `M${P(...L[0])}${side(L)} A${f1(rEnd)},${f1(rEnd)} 0 0,1 ${P(...R.at(-1))}${side(R.slice().reverse())} A${f1(rStart)},${f1(rStart)} 0 0,1 ${P(...L[0])}Z`;
+  const m = X.length, seg = new Array(m).fill(0);   // seg[i]: the length of the step that ends at point i
+  let S = 0; for (let i = 1; i < m; i++) { seg[i] = Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]); S += seg[i]; }
+  // the nib lands a little thin and lifts a little thin, over a stretch of the stroke's length (it was over 3 points, whatever their gap)
+  if (!hl) for (let i = 0, s = 0; i < m; i++) {
+    s += seg[i];
+    R[i] *= Math.min(.55 + .45 * Math.min(1, s / (base * 1.6)), .7 + .3 * Math.min(1, (S - s) / (base * 1.2)));
+  }
+  // and the width changes no faster than a third of a unit for each unit along, both ways, so no spike pinches or bulges
+  for (let i = 1; i < m; i++) R[i] = Math.max(base * .1, Math.min(R[i], R[i - 1] + .35 * seg[i]));
+  for (let i = m - 2; i >= 0; i--) R[i] = Math.min(R[i], R[i + 1] + .35 * seg[i + 1]);
+  // where it turns sharply (past 35°, or so tight the inner edge would fold back) a strip ends, and a circle rounds the corner
+  const ux = new Array(m), uy = new Array(m);   // the direction of the step that starts at point i
+  for (let i = 0; i < m - 1; i++) { const d = seg[i + 1] || 1; ux[i] = (X[i + 1] - X[i]) / d; uy[i] = (Y[i + 1] - Y[i]) / d; }
+  const out = new Path();
+  out.circle(X[0], Y[0], R[0]);
+  let a = 0;   // the first point of the strip being built
+  for (let i = 1; i < m; i++) {
+    let brk = i === m - 1, ox = 0, oy = 0;
+    if (!brk) {
+      const c = ux[i - 1] * ux[i] + uy[i - 1] * uy[i];
+      const t = Math.sqrt(Math.max(0, (1 - c) / (1 + c)));   // tan of half the turn
+      brk = c < .82 || R[i] * t > .5 * Math.min(seg[i], seg[i + 1]);
+      if (!brk) { const bx = ux[i - 1] + ux[i], by = uy[i - 1] + uy[i], bn = Math.hypot(bx, by), k = R[i] / Math.sqrt((1 + c) / 2) / bn; ox = -by * k; oy = bx * k; }
+    }
+    if (brk) { out.strip(X, Y, R, ux, uy, a, i); out.circle(X[i], Y[i], R[i]); a = i; }
+    else out.off[i] = [ox, oy];
+  }
+  return out.d;
+}
+/** The point at t (0..1) between p1 and p2 on a centripetal Catmull-Rom curve (Barry-Goldman): no loops or cusps at uneven gaps. */
+function cr(p0, p1, p2, p3, t) {
+  const k = (a, b) => Math.max(1e-4, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+  const t1 = k(p0, p1), t2 = t1 + k(p1, p2), t3 = t2 + k(p2, p3), T = t1 + (t2 - t1) * t;
+  const L = (a, b, ta, tb) => [a[0] + (b[0] - a[0]) * (T - ta) / (tb - ta), a[1] + (b[1] - a[1]) * (T - ta) / (tb - ta)];
+  const A1 = L(p0, p1, 0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+  return L(L(A1, A2, 0, t2), L(A2, A3, t1, t3), t1, t2);
+}
+const r2 = n => Math.round(n * 100) / 100;
+const nf = n => { const s = String(r2(n)); return s.startsWith("0.") ? s.slice(1) : s.startsWith("-0.") ? "-" + s.slice(2) : s; };
+/** A circle, wound the same way as the strips (sweep 0). */
+function circ(x, y, r) {
+  const rr = Math.max(.05, r2(r)), k = nf(rr) + "," + nf(rr) + " 0 1 0 ";
+  return `M${nf(x - rr)},${nf(y)}a${k}${nf(2 * rr)},0a${k}${nf(-2 * rr)},0z`;
+}
+/** A path built from strips and circles, in relative steps from the rounded pen position (so the rounding never drifts). */
+class Path {
+  constructor() { this.d = ""; this.x = 0; this.y = 0; this.off = []; }
+  M(x, y) { x = r2(x); y = r2(y); this.d += "M" + nf(x) + "," + nf(y); this.x = x; this.y = y; }
+  l(x, y) { x = r2(x); y = r2(y); this.d += "l" + nf(x - this.x) + "," + nf(y - this.y); this.x = x; this.y = y; }
+  q(x1, y1, x, y) { x1 = r2(x1); y1 = r2(y1); x = r2(x); y = r2(y); this.d += "q" + nf(x1 - this.x) + "," + nf(y1 - this.y) + " " + nf(x - this.x) + "," + nf(y - this.y); this.x = x; this.y = y; }
+  circle(x, y, r) { this.d += circ(x, y, r); }
+  /** The strip from point a to point b: out along one side and back along the other, each side a quadratic B-spline through the
+   *  offset points (its corners at the points, its knots half-way between), square at both ends where a circle meets it. */
+  strip(X, Y, R, ux, uy, a, b) {
+    const L = [], Rt = [];
+    for (let i = a; i <= b; i++) {
+      let ox, oy;
+      if (i === a) { ox = -uy[a] * R[i]; oy = ux[a] * R[i]; }
+      else if (i === b) { ox = -uy[b - 1] * R[i]; oy = ux[b - 1] * R[i]; }
+      else [ox, oy] = this.off[i];
+      L.push([X[i] + ox, Y[i] + oy]); Rt.push([X[i] - ox, Y[i] - oy]);
+    }
+    const side = s => { for (let i = 1; i < s.length - 1; i++) this.q(s[i][0], s[i][1], (s[i][0] + s[i + 1][0]) / 2, (s[i][1] + s[i + 1][1]) / 2); this.l(...s.at(-1)); };
+    this.M(...L[0]); side(L); this.l(...Rt.at(-1)); side(Rt.reverse()); this.d += "z";
+  }
 }
 export function bbox(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

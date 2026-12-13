@@ -3924,6 +3924,7 @@ POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/kill": "
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft"}  # who may do what is never changed from outside, whatever outside.can says
 
 GET_CAP["/api/tip"] = "read"
+GET_CAP["/api/sheets"] = "read"   # SheetIndex: the whiteboards here, for the Hive Board iPad app
 POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
@@ -4568,6 +4569,98 @@ SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent 
 INK_FILE = re.compile(r"ink-[A-Za-z0-9_-]{1,64}\.(?:json|png)")
 INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows their strokes on what they drew on, with rulers in an 800-unit-wide space. "
             "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like text, circle, arrow, check, graph, stems, as `hive help ink` lists; draw a list of values as stems and a function as a graph, not only in words; for anything else plain words work too")
+
+# ---------- the whiteboards here (GET /api/sheets): the list the Hive Board iPad app opens on ----------
+# A sheet is what the board's posts say (web/js/ink/store.js fold): an agent's ```ink fence with no on= offers one (id=, else <post>.<n>),
+# an ```ink on=<id> marks it, and the person's ink-<id>.json files are their writing on it. "board" is a thread's own whiteboard.
+# Ink on a message (m-<post>) or on a file's page (f-...) isn't a whiteboard, so it isn't listed. The rules below mirror grammar.js.
+INK_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*ink(?=\s|$)(.*)$", re.I)
+INK_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*$")
+INK_ARG = re.compile(r'(\w+)=(?:"([^"]*)"|\u201c([^\u201d]*)\u201d|(\S+))')
+INK_JSF = re.compile(r"ink-(.+)\.json")
+INK_SAID = re.compile(r'\u270e Wrote on sheet (\S+) "([^"\n]{0,200})"')
+_JS_PROTO = {"constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__", "isPrototypeOf",
+             "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"}
+
+def ink_clean(s):
+    v = re.sub(r"[^A-Za-z0-9_-]", "", str(s or ""))[:40]
+    return "s" + v if v in _JS_PROTO else v
+
+def ink_target(on):
+    s = re.sub(r"^m[:-]", "", str(on or "").strip())
+    if re.fullmatch(r"[0-9a-fA-F]{12}", s): return "m-" + s.lower()
+    if re.fullmatch(r"wb|board|whiteboard", s, re.I): return "board"
+    return ink_clean(s)
+
+def ink_infos(text):
+    """The info strings of the ```ink fences in a post, in order, each as {key: value} (grammar.js fences and inkInfo)."""
+    out, ls = [], str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    i = 0
+    while i < len(ls):
+        m = INK_OPEN.match(ls[i]); i += 1
+        if not m: continue
+        f = m[1]
+        while i < len(ls):
+            c = INK_CLOSE.match(ls[i]); i += 1
+            if c and c[1][0] == f[0] and len(c[1]) >= len(f): break
+        a = {}
+        for k, q1, q2, bare in INK_ARG.findall(m[2]):
+            a[k.lower()] = q1 or q2 or bare
+        out.append(a)
+    return out
+
+class SheetIndex:
+    """Every whiteboard on the board, read only as far as the board has grown: (thread, sheet) -> what the list shows."""
+    def __init__(self): self.off, self.sheets, self.lock = 0, {}, threading.Lock()
+
+    def _see(self, th, sid, at, **kw):
+        if not sid or sid.startswith(("m-", "f-")): return
+        s = self.sheets.setdefault((th, sid), {"thread": th, "sid": sid, "title": None, "at": "", "made": at, "by": None, "sends": 0})
+        if at > s["at"]: s["at"] = at
+        for k, v in kw.items():
+            if k == "sends": s["sends"] += v
+            elif v and (k != "title" or not s["title"] or kw.get("offer")): s[k] = v
+
+    def refresh(self):
+        with self.lock:
+            end, lines, start = tail_lines(BOARD, self.off)
+            if start < self.off: self.sheets = {}   # the board was replaced: read it again from the top
+            self.off = end
+            for ln in lines:
+                if "ink" not in ln: continue
+                try: p = json.loads(ln)
+                except ValueError: continue
+                if not isinstance(p, dict): continue
+                th, at, who = str(p.get("thread") or p.get("id") or ""), str(p.get("at") or ""), str(p.get("from") or "")
+                if not th: continue
+                if who == PERSON:
+                    said = dict(INK_SAID.findall(str(p.get("text") or "")))
+                    for f in p.get("files") or []:
+                        m = INK_JSF.fullmatch(str((f or {}).get("name") or "")) if isinstance(f, dict) else None
+                        if m: self._see(th, m[1], at, title=said.get(m[1]), sends=1)
+                    continue
+                n = 0
+                for a in ink_infos(p.get("text")):
+                    if a.get("on"): self._see(th, ink_target(a["on"]), at)
+                    else:
+                        sid = ink_clean(a["id"]) if a.get("id") else f"{p.get('id')}.{n}"; n += 1
+                        self._see(th, sid, at, title=(a.get("title") or "")[:200] or None, by=who.lower() or None, offer=True)
+
+    def list(self, limit=200):
+        """Newest first: [{thread, sid, title, at, made, by, sends, name}]. name is the conversation's name where one is known."""
+        self.refresh()
+        names = thread_names()
+        try: meta = thread_meta() or {}
+        except Exception: meta = {}
+        out = []
+        for s in sorted(self.sheets.values(), key=lambda s: s["at"], reverse=True)[:limit]:
+            m = meta.get(s["thread"]) if isinstance(meta, dict) else None
+            nm = (m.get("title") if isinstance(m, dict) else None) or names.get(s["thread"])
+            out.append({**{k: v for k, v in s.items() if k != "offer"}, "title": s["title"] or ("Whiteboard" if s["sid"] == "board" else s["sid"]), "name": nm})
+        return out
+
+
+SHEETS = SheetIndex()
 
 # /btw QUESTION in a conversation: a side question. It goes to a new thread btw-<parent>-<4 hex>, so the parent's agent never gets it
 # (its inbox hook hands over only its own thread and its name), and starts a fresh agent there with the brief below in the head.
@@ -9477,6 +9570,8 @@ def serve(port):
             frames = ""
             if self.route != "open" and ct.startswith("text/html") and "post" in self.can and (rb := word_shell("word_composer")): frames += " " + " ".join(rb)   # root's box in place of the composer (k3014)
             self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'".replace("frame-src 'self'", "frame-src 'self'" + frames) + framing)
+            # camera and mic for calls and the study call (study.js) on this site only; no screen capture, and nothing framed here gets them
+            self.send_header("Permissions-Policy", "camera=(self), microphone=(self), display-capture=()")
             if self.route != "open": self.send_header("Referrer-Policy", "no-referrer")
             if gz: self.send_header("Content-Encoding", "gzip")
             self.end_headers()
@@ -10264,6 +10359,8 @@ def serve(port):
                 except KeyError: self.send_error(404)
             elif u.path == "/api/share-links":
                 self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full")}).encode(), J)   # live: the dialog offers a live chat link
+            elif u.path == "/api/sheets":
+                self.send(json.dumps({"sheets": SHEETS.list()}).encode(), J)
             elif u.path == "/api/thread-names":
                 self.send(json.dumps(thread_names()).encode(), J)
             elif u.path == "/api/thread-meta":

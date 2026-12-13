@@ -158,7 +158,10 @@ def decidable_lines(text):
         # shown above it (`paste that line into the box` after a `yes:` word block): 2 of the 6 false decidables of 2026-11-25, thread meta-person
         at = text.find(l)
         if at >= 0: block += "\n" + text[at + len(l):].split("\n\n", 1)[0]
-        if re.search(r"\b(?:that|this|the) (?:line|word|command|block)\b", l, re.I): block += "\n" + "\n".join(m.group(0) for m in FENCE.finditer(text))
+        if re.search(r"\b(?:that|this|the) (?:line|word|command|block)\b", l, re.I):
+            block += "\n" + "\n".join(m.group(0) for m in FENCE.finditer(text))
+            # the word is a one-line backticked `yes:` for the Approve card, not a fenced block, and a word is always theirs (a47dc 12122020d109, 2026-12-13: "approve this word")
+            if ASKED.search(text) or WORD_OUT.search(text): block += "\nyes: line"
         # "do the three steps in the post above": the steps are in the prose before the line (a34aa 113015303a2e, 2026-11-30: a key, a terminal on the machine)
         if at >= 0 and re.search(r"\b(?:steps?|post|ones?) (?:just )?above\b|\bin (?:the|my) (?:post|message) above\b", l, re.I): block += "\n" + text[:at]
         out.append(decidable(l) and not THEIRS.search(block))

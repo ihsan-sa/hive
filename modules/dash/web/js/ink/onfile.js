@@ -50,7 +50,7 @@ export function inkOnFile(it, th, { body, key }) {
   };
   const paint = () => { if (!raf) raf = requestAnimationFrame(() => paintAll(false)); };
 
-  const unit = (sh, e) => { const r = cur && cur.sh === sh ? cur.r : sh.getBoundingClientRect(), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? (e.pressure || .5) : .5]; };
+  const unit = (sh, e) => { const r = cur && cur.sh === sh ? cur.r : sh.getBoundingClientRect(), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? e.pressure : .5]; };
   function liveDraw() {
     if (!LIVE || !LIVE.isConnected) {
       const H = Math.round(cur.r.height * W / cur.r.width);

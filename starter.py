@@ -2649,17 +2649,33 @@ def modules_note():
     modules_seen = (time.time(), text)
     return text
 
-def recall_note(name, posts):
+SMALL_MODELS = ("sonnet", "haiku")
+def small_model(model): return any(m in str(model or "").lower() for m in SMALL_MODELS)
+
+KB_FIRST = ("\n\nYou are on a smaller model, and the Hive's memory is in the knowledge base, not in you: before your first change or answer, "
+            "run `kb find` with 2 to 4 key words of this task (and again when you hit a name, error or tool you don't know), "
+            "`kb open PATH:LINE` the hits that bear on it, and follow what they say. Skipping this is the most common reason smaller-model runs "
+            "redo or contradict earlier work.")
+
+def recall_note(name, posts, inline=False):
     """Pointers to our own notes that share words with the posts being handed over (`kb recall`), so related notes turn up
     without the agent searching: a few lines, or nothing when kb isn't sure. The starter's own posts (keeper, improver,
     notes) get none. Never holds up or fails a start."""
     ids = [p["id"] for p in posts if p.get("id") and str(p.get("from", "")).lower() not in ("starter", "watchdog")][:5]
     if not ids: return ""
     try:
-        r = subprocess.run([sys.executable, "-I", str(CORE / "kb.py"), "recall", "--for", name, *(x for i in ids for x in ("--post", i))],
+        r = subprocess.run([sys.executable, "-I", str(CORE / "kb.py"), "recall", "--for", name, *(["--inline"] if inline else []), *(x for i in ids for x in ("--post", i))],
                            capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError): return ""
     return "\n\n" + r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else ""
+
+def gotcha_note(posts):
+    """The person's gotchas (gotchas.py) their posts in this start touch, plus an ask to file a repeated correction; resumes too,
+    since the fact matters whatever the run remembers. Never holds up or fails a start."""
+    texts = [str(p.get("text", "")) for p in posts if str(p.get("from", "")).lower() == "person"]
+    if not texts: return ""
+    try: import gotchas; return gotchas.note(texts)
+    except Exception: return ""
 
 def thread_alone(tid, tail=262144, most=4000):
     """The text of post tid if it is still the only post in its thread (read from the board's tail), else None.
@@ -3097,14 +3113,16 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
     pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
     ahead = {"modules": pool.submit(modules_note)} if kind != "warden" and not w else {}
+    small = small_model(w["model"] if w else start_model(c, posts))   # Sonnet and Haiku get the passages themselves and an ask to search first (the person, 1212203700b5)
     if kind != "warden" and not resume:  # used below only if the start isn't `asked` too
-        ahead |= {"recall": pool.submit(lambda: recall_note(name, posts)), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
+        ahead |= {"recall": pool.submit(lambda: recall_note(name, posts, inline=small) + (KB_FIRST if small else "")), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
         ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts))
     pool.shutdown(wait=False)
     hook_inbox(c)  # a login can be added to config.json while the starter runs
     wire_deny(c)
     wire_precompact(c)
     wire_cite(c)
+    wire_prewait(c)
     sid = w["sid"] if w else resume or str(uuid.uuid4())  # the claude session id, so `claude --resume <session>` works
     first = posts[0]
     model = w["model"] if w else start_model(c, posts)
@@ -3179,9 +3197,12 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         # the live context goes only where the person's facts may go (memory_note's rule: a provider other than Claude or a Codex login gets neither)
         prompt += ahead["recall"].result() + ahead["neighbours"].result() + (ahead["livectx"].result() if not prov or prov[1].get("harness") == "codex" else "")
     if kind != "warden": prompt += group_note(first, fresh=not resume)
+    # the gotchas are the person's facts: only where memory_note's provider rule lets them go, and a session given them holds them
+    gn = gotcha_note(posts) if kind != "warden" and (not prov or prov[1].get("harness") == "codex") else ""
+    prompt += gn
     mem = memory_note(first, prov, name) if kind != "warden" else ""
     prompt += mem
-    held = FACTS_HEAD in mem or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
+    held = FACTS_HEAD in mem or "person-gotchas.md; hive post checks" in gn or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
     if kind != "warden": prompt += page_edit_note(name, first)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
         prompt += (f" An earlier run of @{name} on {left['model']} stopped at that model's usage limit with this work under way, and you have none of its memory. "
@@ -3918,6 +3939,23 @@ def wire_cite(c):
         s.setdefault("hooks", {}).setdefault("PreToolUse", []).append({"matcher": "Bash", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
         f.write_text(json.dumps(s, indent=2) + "\n")
 
+def wire_prewait(c):
+    """With config.json "prewait_note": "on", make sure each login's settings.json runs bin/cc-prewait-hook before a Bash or Agent
+    call: a long foreground call started while the person is talking to the agent is sent back once with a run_in_background
+    pointer (inbox.prewait). Off: the hook is taken out again, so no login pays its start-up on each call."""
+    cmd = str(CORE / "bin/cc-prewait-hook")
+    on = c.get("prewait_note") == "on" and (CORE / "bin/cc-prewait-hook").exists()
+    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
+        f = Path(login).expanduser() / "settings.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try: s = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError: continue
+        wired = "cc-prewait-hook" in json.dumps(s.get("hooks", {}))
+        if wired == on: continue
+        if on: s.setdefault("hooks", {}).setdefault("PreToolUse", []).append({"matcher": "Bash|Agent|Task", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
+        else: s["hooks"]["PreToolUse"] = [h for h in s["hooks"].get("PreToolUse", []) if "cc-prewait-hook" not in json.dumps(h)]
+        f.write_text(json.dumps(s, indent=2) + "\n")
+
 DENY_SEEN = None
 def wire_deny(c):
     """When ~/.cc/github-deny is there, the GitHub orgs on it are refused (bin/cc-github-deny has the layers). The list is
@@ -4229,6 +4267,7 @@ def main():
     wire_deny(cfg())
     wire_precompact(cfg())
     wire_cite(cfg())
+    wire_prewait(cfg())
     st = first_state()
     efforts[0] = st.setdefault("efforts", {})
     effort_picks[0] = st.setdefault("effort_picks", {})

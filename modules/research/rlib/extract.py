@@ -321,6 +321,23 @@ def doc_date(page, url=""):
 
 
 
+CATALOG_YEAR = re.compile(r"(?<!\d)(20\d\d)\s*[-\u2013/]\s*(?:20)?(\d\d)\s+(?:academic\s+)?catalog\b|\bcatalog\s*[:,]?\s*(20\d\d)\s*[-\u2013/]\s*(?:20)?(\d\d)(?!\d)", re.I)
+def catalog_date(page, today=None):
+    """An undated catalog's academic year, from its header ("2026-2027 Catalog" in the title or the page's first lines), as the start of that year (August 1, or January 1 while August is still to come), or '': CCM's catalog staff page lists Bell under its 2026-2027 header and no date, so she stood on an undated page (1r18 review shape 3, rung 6z12zzzzzzu10). Only a pair of years one apart, and only when the page has no date of its own."""
+    import datetime as dt
+    page = page or {}
+    if page.get("date"): return ""
+    head = f"{page.get('title') or ''}\n{str(page.get('text') or '')[:1500]}"
+    for m in CATALOG_YEAR.finditer(head):
+        y1, y2 = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        if (int(y1) + 1) % 100 != int(y2[-2:]): continue
+        today = today or dt.date.today()
+        d = dt.date(int(y1), 8, 1)
+        if d > today: d = dt.date(int(y1), 1, 1)
+        return "" if d > today else d.isoformat()
+    return ""
+
+
 def domain_of(url):
     h = (urllib.parse.urlsplit(url).hostname or "").lower()
     return h[4:] if h.startswith("www.") else h

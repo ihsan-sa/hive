@@ -43,7 +43,7 @@ let stylusAt = 0;
 // the frame's place is read once a stroke, not on every point: each read made the browser lay the page out again (k3335). A
 // scroll, a resize or any change that redraws the ink (draw below) reads it afresh.
 const frameRect = art => { if (cur && cur.art === art) return cur.fr || (cur.fr = frameOf(art).getBoundingClientRect()); return frameOf(art).getBoundingClientRect(); };
-const unitPt = (art, e) => { const r = frameRect(art), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? (e.pressure || .5) : .5]; };
+const unitPt = (art, e) => { const r = frameRect(art), k = W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, e.pointerType === "pen" ? e.pressure : .5]; };
 const wants = e => K.TOOL.t !== "text" && (e.pointerType === "pen" || (e.pointerType === "mouse" && K.TOOL.pen && e.button === 0));
 
 document.addEventListener("pointerdown", e => {

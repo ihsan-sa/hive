@@ -9,7 +9,7 @@ import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { laterKey } from "../core/needs.js";
-import { answer, actions, replyTo, focusComposer, aimReply } from "./composer.js";
+import { answer, actions, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
@@ -17,6 +17,7 @@ import { button } from "./kit.js";
 import { icon } from "./icons.js";
 import { when } from "./when.js";
 import { outFor, outButtons } from "./outyes.js";
+import { wordAsked, cardOrigin, openApproval, THREAD_ID } from "./rootword.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
 const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null, convTh: null };
@@ -41,15 +42,16 @@ export function openQuick(w, opener) {
  *  "make the comment button bring up the chat in side panel with thread selected/in reply quoted"). The page under it stays put; the panel
  *  is the chat's own (ui/sidechat.js, its conv mode): every message, drafts on their way, and the chat's own box, signed or not.
  *  With that conversation already on screen, its own box answers instead. */
-function openConv(w, g, opener) {
+function openConv(w, g, opener, yn = false) {
   const mine = w.src === "reply";   // Reply on a focus page's For you here: a message, not something waiting, so no Later or Not needed
   const q = g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: mine ? "" : "Needs you", text: w.text });
   const on = /^#comms\/([^/?]+)/.exec(location.hash);
-  if (on && decodeURIComponent(on[1]) === g.th) return g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to);
+  if (on && decodeURIComponent(on[1]) === g.th) { g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to); if (yn && g.reply) yesNoFor(g.th, g.reply.id); return; }
   if (Q.w) closeQuick();
   const o = opener instanceof Element ? opener : document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
   const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
+  if (yn && g.reply) yesNoFor(g.th, g.reply.id);   // Approve or Deny: root's box shows its Yes and No under the reply; Comment doesn't
   Q.conv = me; Q.convTh = g.th;   // the thread it opened: a summary line's item has none of its own (target() finds it), so quickIs checks this one
   // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
   const onclose = () => { if (Q.conv === me) Q.conv = null; if (o && o.isConnected && o.hasAttribute("aria-expanded")) o.setAttribute("aria-expanded", "false"); undo(); };
@@ -122,6 +124,21 @@ export const yesNo = w => needKind(w) === "yn";
 const WORD = { true: "Approved", false: "Denied", done: "Done" };
 /** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
  *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
+/** The root word a yes/no row stands for, or null: {th, a}. A row whose post (or, for a summary line with none, the newest agent post in its
+ *  conversation from the last 3 days, or since its post when that asks none) asks a backticked `yes: ...` line. Its Approve opens root's card with those words, as the post's own
+ *  button does: "Approved." sent as a message is no word (the person, 12122044e3a2: "clicking approve should make it be approved"). */
+export function rowWord(w) {
+  if (!cardOrigin()) return null;
+  const g = target(w); let p = g.post || (w.post && S.byId[w.post]) || null;
+  // the row's post asks none (an earlier ask the agent has since put as a yes: line): a newer post in the same conversation that does
+  if (p && !wordAsked(p)) p = null;
+  const own = g.post || (w.post && S.byId[w.post]) || null;
+  if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3;
+    for (let i = S.posts.length - 1; i >= 0; i--) { const q = S.posts[i]; if (q.th !== g.th) continue; if (q.t < since) break; if (agentish(q.from) && wordAsked(q)) { p = q; break; } } }
+  const a = p && agentish(p.from) && THREAD_ID.test(p.th || "") ? wordAsked(p) : null;
+  return a ? { th: p.th, a } : null;
+}
+const wordTitle = rw => `Approve: opens root's card showing "${rw.a}". Confirm there makes it your approval.`;
 /** A row's words and its post's, where an email it points at is named (ui/outyes.js). */
 const rowText = w => { const p = w.post && S.byId[w.post]; return [w.text, p && p.text].filter(Boolean).join("\n"); };
 /** A waiting row's actions. When the row points at an email waiting on the person (ui/outyes.js), its Yes and No come first, in place of
@@ -135,12 +152,13 @@ export function decideBar(w, open) {
     h("span", null, d.state === "failed" ? `Couldn't send ${WORD[d.yes]}${d.err ? ": " + d.err : ""}` : `${WORD[d.yes]} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const lat = laterButtons(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w);
-  return h("span", { class: "dec", "data-kind": kind },
+  const lat = laterButtons(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w), rw = kind === "yn" ? rowWord(w) : null;
+  return h("span", { class: "dec", "data-kind": kind, "data-word": rw ? "" : null },
     out.length ? outButtons(out) : null,
     kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
     kind === "cards" ? cardsButton(w, stop) : null,
-    kind === "yn" ? [button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
+    kind === "yn" ? [rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { size: "s", cls: "dec-yes", icon: "check", title: wordTitle(rw) })
+      : button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
       button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
     h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, lat));
@@ -148,11 +166,11 @@ export function decideBar(w, open) {
 /** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the
  *  question, and the box's own Yes (held 0.6 s: a signed approve: of that post) and No answer it (the person, 11291600: "chat and premade yes no
  *  boxes that send signed yes no"). A row with no post of its own (a summary line) opens its conversation with the cursor in the box. */
-function boxReply(w, opener) {
+function boxReply(w, opener, yn = false) {
   const g = target(w);
-  if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
+  if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener, yn);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
   const p = w.post && S.byId[w.post];
-  if (p && agentish(p.from)) return replyTo(p);
+  if (p && agentish(p.from)) { replyTo(p); if (yn) yesNoFor(p.th, p.id); return; }
   // no agent post to reply to (a summary line, a status bar): its words go quoted over the box, and the dash attaches them once the signed
   // message posts (composer.js "loose"); before, the conversation opened with nothing to say what was answered (the person, 1201005353aa)
   if (g.th) { aimReply(g.th, null, g.quote || { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }, true, g.to); go("comms", g.th); focusComposer(); }
@@ -187,8 +205,9 @@ function signedBar(w) {
     out.length ? outButtons(out) : null,
     kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { size: "s", cls: "dec-done", icon: "check", title: "Done: puts a one-line \u201cdone\u201d in the conversation and clears the card" }) : null,
     kind === "cards" ? cardsButton(w, stop) : null,
-    yn ? [button("Approve", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-yes", icon: "check", title: hold }),
-      button("Deny", stop((e, n) => boxReply(w, n || (e && e.target))), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
+    yn ? [(rw => rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { size: "s", cls: "dec-yes", icon: "check", title: wordTitle(rw) })
+      : button("Approve", stop((e, n) => boxReply(w, n || (e && e.target), true)), { size: "s", cls: "dec-yes", icon: "check", title: hold }))(rowWord(w)),
+      button("Deny", stop((e, n) => boxReply(w, n || (e && e.target), true)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
     h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop((e, n) => boxReply(w, n || (e && e.target))) }, icon("chat"), h("span", null, "Comment")),
     h("span", { class: "dec-later" }, laterButtons(w)));
 }

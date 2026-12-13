@@ -602,3 +602,18 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
   html[data-look=a] :is(a.av,.hv-title,.crumbs a,.kb-crumbs a)::after,
   html[data-look=a] :is(input[type=checkbox]:not(.switch),input[type=radio],.tier-pick)::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
 }
+
+/* ---- out of reach: not the old bar, one quiet line (the person, 1212194579d3: "when hive disconnected old UI bar comes up"). The lost band keeps #top on screen so its words can be read; in look A on a page that has no bar, the wordmark, tabs and pill stay away and only the line shows ---- */
+html[data-look=a][data-has-maincm][data-has-reconn] body #top .top-in,
+html[data-look=a][data-has-maincm][data-has-reconn] body #top .top-sub{display:none}
+html[data-look=a][data-has-reconn] body #top{background:var(--bg);border-bottom:0}
+html[data-look=a] .banner.reconn{min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:var(--bg);border:0;color:var(--ink-3);font-size:var(--fs-meta)}
+html[data-look=a] .banner.reconn .banner-t{flex:0 1 auto;text-align:center}
+html[data-look=a] .banner.reconn b{font-weight:var(--w-med);color:var(--ink-2)}
+html[data-look=a] .banner.reconn .btn{margin-left:0}
+@media (max-width:700px){   /* the ≡ sits at the left of the line: one short line, the rest is for the wide screen */
+  html[data-look=a] .banner.reconn{padding-left:56px;padding-right:var(--s3,12px)}
+  html[data-look=a] .banner.reconn .reconn-more{display:none}
+  html[data-look=a] .banner.reconn .banner-t{text-align:left;flex:1}
+  html[data-look=a] .banner.reconn .btn{margin-left:auto}
+}

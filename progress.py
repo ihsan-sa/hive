@@ -983,6 +983,8 @@ def board_in(posts, t0, t1):
 
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")
 
+AUTO_NOTIFY = re.compile(r"\A\s*heavy: `.*\(auto notify\)", re.S)
+
 def reply_s(posts, t0, t1):
     """Seconds from each of the person's posts in the window that names an agent to that agent's next post in the thread, sorted.
     A post with no reply yet is left out (not a number), so the count is the answered ones. The person says "hello?" after a minute.
@@ -1001,6 +1003,8 @@ def reply_s(posts, t0, t1):
         except (KeyError, ValueError): continue
         for j, q in by_th.get(th, []):
             if j <= i or str(q.get("from", "")).lower() != to[0]: continue
+            # heavy's "finished rc N (auto notify)" goes out in the agent's name but answers nobody: 12-12, a5977's 494 s "reply" was one, the real answer came at 600 s
+            if AUTO_NOTIFY.search(str(q.get("text", ""))): continue
             try: d = dt.datetime.fromisoformat(q["at"]).timestamp() - tp
             except (KeyError, ValueError): break
             k = q.get("id") or j

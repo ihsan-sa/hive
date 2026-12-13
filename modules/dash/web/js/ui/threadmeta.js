@@ -136,7 +136,7 @@ function approvalCard(th, update, reply) {
   const inBox = !!(boxOrigin() && boxTakes(th));
   const answer = async (a, yes) => {
     const p = askOf(a); APPROVE_ERR.delete(th);
-    if (inBox && reply) { reply(p); APPROVE_SENT.set(a.id, "box"); update(); return; }
+    if (inBox && reply) { reply(p, true); APPROVE_SENT.set(a.id, "box"); update(); return; }   // true: the box shows its Yes and No under this reply
     try { await post("/api/post", { text: yes ? "Yes" : "No", thread: th, reply_to: p.id }); APPROVE_SENT.set(a.id, yes ? "yes" : "no"); }
     catch (e) { APPROVE_ERR.set(th, `Couldn't send that: ${e.message}. Nothing changed.`); }
     emit({ live: true }); update();

@@ -39,7 +39,29 @@ def spans(path=None, until=None):
             out.append((_t(start["at"]), _t(r["at"]), start.get("why", ""), start.get("post"))); start = None
     if start is not None: out.append((_t(start["at"]), until, start.get("why", ""), start.get("post")))
     out += [(_t(r["from"]), _t(r.get("to")) or until, r.get("why", ""), r.get("post")) for r in rows if "from" in r and _t(r["from"])]
+    out += hold_spans(Path(path or PAUSES).with_name("holds.jsonl"), until)
     return sorted(out)
+
+
+def hold_spans(log, until):
+    """Whole-hive holds (hive pause, the dashboard's Settings pause: core/holds.py) from their log beside pauses.jsonl, as spans.
+    Since 12-06 the person's Settings pause is a hive hold, not a login pause, so it never reached pauses.jsonl: the week to
+    12-12T22 read paused_share 0.0 over 49 h held (12-06 06:52..12-07 03:38, 12-11 17:21..12-13 00:41). A lapsed hold ends at its `until`."""
+    out, open_ = [], {}
+    for r in _rows(log):
+        h = r.get("hold") or {}
+        if h.get("scope") != "hive" or not _t(h.get("at")): continue
+        k = h["at"]
+        if r.get("event") == "paused": open_[k] = h
+        elif r.get("event") == "lifted" and _t(r.get("at")):
+            h = open_.pop(k, h); end = _t(r["at"])
+            if _t(h.get("until")): end = min(end, _t(h["until"]))
+            out.append((_t(h["at"]), end, h.get("why", ""), h.get("post")))
+    for h in open_.values():
+        end = until
+        if _t(h.get("until")): end = min(until, _t(h["until"]))
+        out.append((_t(h["at"]), end, h.get("why", ""), h.get("post")))
+    return [x for x in out if x[1] > x[0] and x[0] < until]
 
 
 def share(a, b, path=None, sp=None):
