@@ -390,10 +390,10 @@ html[data-read="1.3"]{--read-scale:1.3}
 .cp-top{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0;min-width:0}
 .cp-top>*{min-width:0}
 .cp-top .cp-files,.cp-top .cp-secret,.cp-top .cp-name-row,.cp-top .cp-ssay{width:100%;padding:0}
-.cp-reply,.cp-quote{display:flex;align-items:center;gap:8px;width:100%;margin:0;padding:6px 6px 6px 10px;border:0;border-radius:var(--r-m);background:var(--sunken);font-size:var(--fs-meta);color:var(--ink-3)}
+.cp-reply,.cp-quote{display:flex;align-items:flex-start;gap:8px;width:100%;margin:0;padding:6px 6px 6px 10px;border:0;border-radius:var(--r-m);background:var(--sunken);font-size:var(--fs-meta);color:var(--ink-3)}
 .cp-reply>.ic{flex:none;width:14px;height:14px}
 .cp-reply b{color:var(--ink-2);font-weight:var(--w-bold)}
-.cp-reply>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-reply>span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.4}   /* the start and the end of the post (excerpt), so it wraps instead of cutting the end off */
 .cp-reply q{quotes:"“" "”";color:var(--ink-2)}
 .cp-int{display:flex;align-items:flex-start;gap:8px;width:100%;height:auto;margin:0;padding:8px 6px 8px 10px;border-radius:var(--r-m);background:var(--accent-bg);font-size:var(--fs-meta);color:var(--ink);line-height:1.45}
 .cp-int>.ic{flex:none;width:14px;height:14px;margin-top:2px;color:var(--accent-ink)}

@@ -27,6 +27,8 @@ import http.client, socket, socketserver
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import study   # the study call's tutor (projects/study-call/DESIGN.md)
 
 HOME = Path.home()
 MOD = Path(__file__).resolve().parent
@@ -659,6 +661,10 @@ class Call:
         self.voice_at = 0.0      # the last moment the person's voice came in
         self.stt_busy = 0        # their turns still being transcribed: words on the way
         self.say_until = 0.0     # when what we've sent should have finished playing
+        self.study = False       # a study call (study.py): the brain watches the board; no summon, transfer or keep_turn
+        self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
+        self.key = None          # study call: the per-call key every route of it needs (?k=)
+        self.said_at = 0.0       # the last line spoken aloud
         self.limited = False     # a limited sign-in's call (the dash's X-Hive-Via header): its posts go out via limited and its brains go without the person's facts (G1d)
 
     # events --------------------------------------------------------------
@@ -678,10 +684,18 @@ class Call:
             return self.events[after:]
 
     # speech --------------------------------------------------------------
+    def study_line(self, text, brain, spoken):
+        """A study tutor's line: spoken (TTS, as say) or for the card only."""
+        if brain is not self.brain or self.ended: return
+        if spoken: return self.say(text, brain)
+        self.lines.append((self.agent, text))
+        self.emit("card", text=text, agent=self.agent)
+
     def say(self, text, brain):
         with self.saying:
             if brain is not self.brain or brain is self.leaving or self.ended: return
             self.lines.append((self.agent, text))
+            self.said_at = time.time()
             t0 = time.time()
             spd = get_speed()
             try: audio = base64.b64encode(tts_wav(text, speed=spd)).decode()
@@ -858,7 +872,7 @@ class Call:
         spoken = [(s, t) for s, t in self.lines if s != "system" or True]
         if not any(s == "person" for s, _ in spoken): return
         mins = max(1, round((time.time() - self.started) / 60))
-        body = f"Phone call, about {mins} min" + (f", answered from {self.ring['from']}'s ring" if self.ring else "") + (", from a limited sign-in" if self.limited else "") + ". Transcript:\n\n"
+        body = f"{'Study call' if self.study else 'Phone call'}, about {mins} min" + (f", answered from {self.ring['from']}'s ring" if self.ring else "") + (", from a limited sign-in" if self.limited else "") + ". Transcript:\n\n"
         body += "\n".join(f"{'person' if s == 'person' else s}: {t}" if s != "system" else f"({t})" for s, t in spoken)
         agents = [a for a in dict.fromkeys(s for s, _ in spoken if s not in ("person", "system", "Hive"))]
         thread = self.thread or (self.ring or {}).get("thread") or (thread_of(agents[-1]) if agents else None)
@@ -903,12 +917,26 @@ def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False):
     return c
 
 
+def start_study(quiet=False, thread=None):
+    """A study call (projects/study-call/DESIGN.md): the brain is a StudyBrain on the login with the most room, nobody is summoned.
+    Raises study.NoLogin when no login has room."""
+    c = Call(); c.quiet = bool(quiet); c.study = True; c.agent = "Tutor"; c.thread = thread
+    c.key = secrets.token_urlsafe(18)
+    c.brain = study.StudyBrain(c)
+    with _glock: CALLS[c.id] = c
+    c.state = "talking"
+    c.emit("connected", agent=c.agent, study=True)
+    print(f"phone: study call {c.id} on {Path(c.brain.login).name}", flush=True)
+    return c
+
+
 def reaper():
     while True:
         time.sleep(15)
         now = time.time()
         for c in list(CALLS.values()):
-            if not c.ended and now - c.last > 900: c.end("quiet for 15 minutes")
+            if not c.ended and not c.study and now - c.last > 900: c.end("quiet for 15 minutes")
+            if not c.ended and c.study and now - c.last > 3600: c.end("no board or words for an hour")
             if c.ended and now - c.last > 3600: CALLS.pop(c.id, None)
         for k, r in list(RINGS.items()):
             if now - r["at"] > RING_TTL: RINGS.pop(k, None)
@@ -934,10 +962,20 @@ class H(BaseHTTPRequestHandler):
         try: return json.loads(self.body() or b"{}")
         except ValueError: return {}
 
-    def call(self, cid):
+    def call(self, cid, lim=False):
+        """The call CID, or None after answering 404. A study call also needs its key (?k=) and refuses a limited sign-in (DESIGN 6)."""
         c = CALLS.get(cid)
-        if not c: self.out({"error": "no such call"}, 404)
+        if (not c or c.study) and self.command == "POST" and not (c and self._key_ok(c, lim)): self.body()   # a refusal still reads the body, so it isn't parsed as the next request
+        if not c: self.out({"error": "no such call"}, 404); return None
+        if c.study:
+            k = (parse_qs(urlparse(self.path).query).get("k") or [""])[0]
+            if lim or self.headers.get("X-Hive-Via") == "limited": self.out({"error": "study calls aren't open to limited sign-ins"}, 403); return None
+            if not secrets.compare_digest(k.encode(), (c.key or "").encode()): self.out({"error": "no such call"}, 404); return None
         return c
+
+    def _key_ok(self, c, lim=False):
+        k = (parse_qs(urlparse(self.path).query).get("k") or [""])[0]
+        return not (lim or self.headers.get("X-Hive-Via") == "limited") and secrets.compare_digest(k.encode(), (c.key or "").encode())
 
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path.rstrip("/")
@@ -948,7 +986,7 @@ class H(BaseHTTPRequestHandler):
             try: rows = [json.loads(l) for l in (Path.home() / ".hive" / "phone-calls.jsonl").read_text().splitlines()[-40:]]
             except (OSError, ValueError): rows = []
             return self.out({"calls": [{**r, "lines": r["lines"][-60:]} for r in reversed(rows)][:20]})
-        if p == "/calls": return self.out({"calls": [c.view() for c in CALLS.values() if not c.ended and (not c.quiet or q.get("all"))]})
+        if p == "/calls": return self.out({"calls": [c.view() for c in CALLS.values() if not c.ended and not c.study and (not c.quiet or q.get("all"))]})
         m = re.fullmatch(r"/call/(\w+)/listen", p)
         if m and (c := self.call(m[1])):
             line = c.brain if isinstance(c.brain, AgentLine) and c.brain.name == q.get("name", [""])[0] else None
@@ -968,6 +1006,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/call":
             b = self.jbody()
             th = str(b.get("thread") or "").strip() or None
+            if b.get("study"):
+                if lim: return self.out({"error": "study calls aren't open to limited sign-ins"}, 403)
+                try: c = start_study(b.get("quiet"), th)
+                except study.NoLogin as e: return self.out({"error": str(e)}, 503)
+                return self.out({"id": c.id, "agent": c.agent, "key": c.key, "study": True})
             c = start_call(b.get("ring"), (b.get("to") or "").strip() or None, b.get("quiet"), th, limited=lim)
             return self.out({"id": c.id, "agent": c.agent})
         if p == "/settings":
@@ -999,9 +1042,9 @@ class H(BaseHTTPRequestHandler):
             return self.out({"text": text or "", "seconds": round(len(pcm) / 32000, 1), **({"why": "not the enrolled voice"} if info.get("not_person") else {})})
         m = re.fullmatch(r"/ring/(\w+)/decline", p)
         if m: RINGS.pop(m[1], None); return self.out({"ok": True})
-        m = re.fullmatch(r"/call/(\w+)/(turn|partial|text|transfer|end|interrupt|answer|say|hangup|mute|playback)", p)
+        m = re.fullmatch(r"/call/(\w+)/(turn|partial|text|transfer|end|interrupt|answer|say|hangup|mute|playback|frame|mode)", p)
         if not m: return self.out({"error": "not found"}, 404)
-        c = self.call(m[1])
+        c = self.call(m[1], lim)
         if not c: return
         if lim: c.limited = True   # sticky: once a limited sign-in has spoken on a call, the rest of it is theirs too
         if c.ended: return self.out({"error": "call ended"}, 410)
@@ -1011,7 +1054,7 @@ class H(BaseHTTPRequestHandler):
             if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
             if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it
             print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s heard {text!r}", flush=True)
-            if os.environ.get("PHONE_DEBUG") or (not text and len(pcm) > 32000 * 1.5) or len(pcm) > 32000 * 20 or info.get("kept", 1) < 1: keep_turn(c.id, pcm)
+            if not c.study and (os.environ.get("PHONE_DEBUG") or (not text and len(pcm) > 32000 * 1.5) or len(pcm) > 32000 * 20 or info.get("kept", 1) < 1): keep_turn(c.id, pcm)
             if text: threading.Thread(target=c.heard, args=(text,), daemon=True).start()
             return self.out({"text": text})
         if m[2] == "partial":
@@ -1034,7 +1077,26 @@ class H(BaseHTTPRequestHandler):
             with open(PLAYBACK_LOG, "a") as f: f.write(json.dumps({"at": time.time(), "call": c.id, "why": why}) + "\n")
             return self.out({"ok": True})
         if m[2] == "interrupt":
-            c.voice_at = time.time(); c.lines.append(("system", "the person cut in")); return self.out({"ok": True})
+            c.voice_at = time.time(); c.lines.append(("system", "the person cut in"))
+            if c.study and c.brain: c.brain.cancel()
+            return self.out({"ok": True})
+        if m[2] == "frame":   # study call: one JPEG of the board (DESIGN 3); kept in memory only
+            if not c.study: self.body(); return self.out({"error": "not a study call"}, 400)
+            jpeg = self.body()
+            if not jpeg.startswith(b"\xff\xd8") or len(jpeg) > 2_000_000: return self.out({"error": "body: one JPEG under 2 MB"}, 400)
+            q = parse_qs(u.query)
+            try: n = int((q.get("n") or ["0"])[0])
+            except ValueError: n = 0
+            why = (q.get("why") or ["settled"])[0]
+            c.last = time.time()
+            if c.brain and not c.brain.dead: c.brain.look(n, jpeg, why)
+            return self.out({"ok": True, "n": n})
+        if m[2] == "mode":
+            if not c.study: self.body(); return self.out({"error": "not a study call"}, 400)
+            mode = str(self.jbody().get("mode") or "")
+            if mode not in study.MODES: return self.out({"error": "mode: voice, card or quiet"}, 400)
+            c.mode = mode; c.emit("mode", mode=mode); return self.out({"ok": True, "mode": mode})
+        if c.study and m[2] in ("transfer", "answer", "say", "hangup"): self.body(); return self.out({"error": "not on a study call"}, 400)
         if m[2] == "transfer":
             b = self.jbody(); to = str(b.get("to") or "").strip()
             if not to: return self.out({"error": "to: an agent name"}, 400)

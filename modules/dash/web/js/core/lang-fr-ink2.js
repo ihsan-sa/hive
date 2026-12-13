@@ -22,6 +22,7 @@ const W = {
   "Go to the sheet · double-click to open the whiteboard": "Aller à la feuille · double-clic pour ouvrir le tableau blanc",
   "Grid": "Quadrillage",
   "Hide the answer": "Masquer la réponse",
+  "Show the answer": "Afficher la réponse",
   "Hint": "Indice",
   "Move the toolbar": "Déplacer la barre d'outils",
   "New ink": "Nouvelle encre",

@@ -659,7 +659,8 @@ export class Sheet {
             const u = picSrc(at, post); if (!u) return all;
             pics.push(h("img", { class: "ink-pic", src: u, alt: alt || "Picture", draggable: "false" })); return `\uE010${pics.length - 1}\uE011`;
           });
-          let el; try { el = m.markdown(src, (post && post.files) || [], post); } catch (e) { return; }
+          const d = post && S.threads.get(post.th);   // files: a name -> where map, as the chat passes it (an array threw on a bare file name)
+          let el; try { el = m.markdown(src, m.filesNamed(d ? d.posts : post ? [post] : []), (post && post.t) || true); } catch (e) { return; }
           if (pics.length) {
             const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ts = []; while (w.nextNode()) if (w.currentNode.data.includes("\uE010")) ts.push(w.currentNode);
             for (const t of ts) t.replaceWith(...t.data.split(/\uE010(\d+)\uE011/).map((x, i) => i % 2 ? pics[+x] : x).filter(x => x !== ""));
@@ -954,7 +955,7 @@ export class Sheet {
     const k = W / r.width; let x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     // in a message a stroke stops at the sheet's edges (more paper is on the Write page)
     if (this.mode !== "focus" && this.box) { x = Math.max(this.box[0], Math.min(this.box[2], x)); y = Math.max(this.box[1], y); }
-    return [x, y, e.pointerType === "pen" ? (e.pressure || .5) : .5];
+    return [x, y, e.pointerType === "pen" ? e.pressure : .5];
   }
   down(e) {
     if (!this.th) return;
@@ -1494,4 +1495,67 @@ export function closeFocus() {
   document.documentElement.removeAttribute("data-ink-focus");
   import("../ui/sidechat.js").then(m => m.paint()).catch(() => {});   // the side-chat marks waited while the page was open
   dispatchEvent(new CustomEvent("ink:change", { detail: { th: FOCUS_TH, pendOnly: true } }));   // what waited under the page draws now
+  dispatchEvent(new CustomEvent("ink:focusclosed", { detail: { th: FOCUS_TH } }));   // the Hive Board app goes back to its list (hiveBoard below)
+}
+
+/* ---------- Hive Board, the iPad app (projects/hive-board) ----------
+ * It opens a sheet as /?wb=<sheet>#comms/<thread> (&new=1: a whiteboard made just now on a thread nobody has posted in) and wants
+ * the Write page alone. Its Pencil's double-tap and squeeze come in as window.wbPencil.tap(action) / .squeeze(action, x, y), the
+ * action being what the person's Pencil settings say: "eraser" (switch to the eraser and back), "previous" (back to the last tool),
+ * "palette" (the tools and colours where the Pencil is) or "ignore". wbPencil is made only where the app's message handler
+ * (webkit.messageHandlers.hiveBoard) is, so a browser never has it; app.js loads this part only there or with ?wb= in the address. */
+const WB_SID = /^[\w.-]{1,60}$/;
+let wbPrev = "pen", wbLast = null, wbPal = null;
+const toApp = m => { try { window.webkit.messageHandlers.hiveBoard.postMessage(m); } catch (e) {} };
+export function hiveBoard() {
+  const app = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hiveBoard);
+  if (app && !window.wbPencil) {
+    document.documentElement.setAttribute("data-hive-board", "");
+    wbLast = K.TOOL.t;
+    addEventListener("ink:tool", () => { if (K.TOOL.t !== wbLast) { wbPrev = wbLast; wbLast = K.TOOL.t; } });
+    window.wbPencil = Object.freeze({ tap: a => pencilDo(a), squeeze: (a, x, y) => pencilDo(a, x, y) });
+    // Done, Close or Esc: back to the app's list, unless another sheet opened in its place
+    addEventListener("ink:focusclosed", e => setTimeout(() => { if (!FOCUS) toApp({ type: "close", th: e.detail && e.detail.th }); }, 0));
+    toApp({ type: "ready" });
+  }
+  const q = new URLSearchParams(location.search), sid = q.get("wb"), m = /^#comms\/(.+)$/.exec(location.hash);
+  if (!sid || !m || !WB_SID.test(sid)) return;
+  let th; try { th = decodeURIComponent(m[1]); } catch (e) { return; }
+  const t0 = Date.now(), fresh = q.get("new") === "1";
+  // An old sheet waits for its posts: the first read holds about a day of the board, the rest comes after (core/store.js backfill)
+  const go = () => {
+    const have = K.fold(th).sheets.has(sid);
+    if (!fresh && !have && !S.history && Date.now() - t0 < 20000) return setTimeout(go, 150);
+    openFocus(th, sid);
+    toApp({ type: "open", th, sid, title: FOCUS ? FOCUS.sheet.model().title : sid, found: have || fresh });
+  };
+  go();
+}
+function pencilDo(a, x, y) {
+  if (!FOCUS) return false;
+  const T = K.TOOL.t;
+  if (wbPal && a !== "palette") palShut();
+  if (a === "eraser") K.setTool("t", T === "eraser" ? (wbPrev && wbPrev !== "eraser" ? wbPrev : "pen") : "eraser");
+  else if (a === "previous") K.setTool("t", wbPrev && wbPrev !== T ? wbPrev : T === "pen" ? "eraser" : "pen");
+  else if (a === "palette") { wbPal ? palShut() : palOpen(x, y); }
+  else return false;
+  return true;
+}
+function palShut() { if (wbPal) { wbPal.ac.abort(); wbPal.el.remove(); wbPal = null; } }
+function palOpen(x, y) {
+  const ac = new AbortController();
+  const el = h("div", { class: "ink-tb ink-wb-pal", "data-dock": "focus", role: "toolbar", "aria-label": "Pen" });
+  wbPal = { el, ac };
+  import("./toolbar.js").then(m => {
+    if (wbPal?.el !== el) return;
+    el.replaceChildren(...m.toolRow(FOCUS ? FOCUS.sheet.th : null, { dock: "focus" }));
+    (FOCUS ? FOCUS.page : document.body).append(el);
+    const r = el.getBoundingClientRect(), px = Number.isFinite(x) ? x : innerWidth / 2, py = Number.isFinite(y) ? y : innerHeight / 2;
+    el.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, px - r.width / 2)) + "px";
+    el.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, py - r.height - 24)) + "px";
+    // a pick closes it (after the button did its work); so does a touch anywhere else
+    el.addEventListener("click", e => { if (e.target.closest("button") && !e.target.closest("[data-u]")) setTimeout(palShut, 0); }, { signal: ac.signal });
+    addEventListener("pointerdown", e => { if (!el.contains(e.target)) palShut(); }, { capture: true, signal: ac.signal });
+    addEventListener("ink:focusclosed", palShut, { signal: ac.signal });
+  }).catch(() => palShut());
 }

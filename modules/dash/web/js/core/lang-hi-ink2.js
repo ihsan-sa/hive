@@ -22,6 +22,7 @@ const W = {
   "Go to the sheet · double-click to open the whiteboard": "शीट पर जाएँ · व्हाइटबोर्ड खोलने के लिए डबल-क्लिक करें",
   "Grid": "ग्रिड",
   "Hide the answer": "जवाब छिपाएँ",
+  "Show the answer": "जवाब दिखाएँ",
   "Hint": "संकेत",
   "Move the toolbar": "टूलबार हिलाएँ",
   "New ink": "नई स्याही",

@@ -22,6 +22,7 @@ const W = {
   "Go to the sheet · double-click to open the whiteboard": "Ke lembar · klik dua kali untuk membuka papan tulis",
   "Grid": "Kisi",
   "Hide the answer": "Sembunyikan jawaban",
+  "Show the answer": "Tampilkan jawaban",
   "Hint": "Petunjuk",
   "Move the toolbar": "Pindahkan bilah alat",
   "New ink": "Tinta baru",

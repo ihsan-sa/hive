@@ -22,6 +22,7 @@ const W = {
   "Go to the sheet · double-click to open the whiteboard": "시트로 이동 · 두 번 클릭하면 화이트보드가 열림",
   "Grid": "모눈",
   "Hide the answer": "답 숨기기",
+  "Show the answer": "답 보기",
   "Hint": "힌트",
   "Move the toolbar": "도구 모음 이동",
   "New ink": "새 잉크",

@@ -34,7 +34,7 @@ LEADS = STATE / "leads.json"
 CROWD_AGENTS, CROWD_THREADS, CROWD_HOT, HOT_S, LEAD_H = 8, 6, 3, 3 * 3600, 48
 CROWD_SHARED = 3   # some one file in the area changed by this many agents: 8 agents each on files of their own is parallel work
 # (projects/hive-meta 12-02: 8 agents, 7 ladders, no file past 2; the dash 11-30: dash.py 13), not a crowd
-COORD = ("WORKLIST.md", "goals.md", "person.md")   # lists many agents are meant to write (claims, ticked rungs, one section each):
+COORD = ("WORKLIST.md", "goals.md", "person.md", "CHANGELOG.md")   # lists many agents are meant to write (claims, ticked rungs, one section each):
 # not a crowd, and no co-edit note (45% of the note's fires 11-28..12-01 were on these, 19 of 515 followed: person.md, 12-01)
 def shared(paths): return [p for p in paths if os.path.basename(str(p)) not in COORD]
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)

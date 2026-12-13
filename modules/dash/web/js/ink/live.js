@@ -14,6 +14,7 @@ import { agentLabel, capFirst } from "../core/model.js";
 import { fences, parseInk } from "./grammar.js";
 import * as K from "./store.js";
 import { span, mark } from "./stall.js";
+import { icon } from "../ui/icons.js";
 
 // an ink fence to its closing line, or to the end of the text while it is still being written (no m flag: $ is the text's end)
 const FENCE = /(^|\n) {0,3}(`{3,}|~{3,})[ \t]*ink(?=\s)[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\2[ \t]*(?=\n|$)|$)|$)/gi;
@@ -52,23 +53,40 @@ export function liveBoard(sheet, page, th, sid) {
   const dot = h("div", { class: "ink-live-dot", hidden: "", role: "status", "aria-live": "polite" }, h("span", { class: "ink-live-d" }), h("span", { class: "ink-live-l" }));
   // ---- the reply card ----
   const card = h("div", { class: "ink-reply", hidden: "" });
-  page.append(dot, card);
-  let cardFor = null, cardShut = null;
+  // ---- the tab that brings the card back (the person, 12122049516d: "should have a way of bringing back the little mini chat
+  // window in the corner after ie dismissed it"): it sits where the card was while the card is closed and there is an answer to show ----
+  const tab = h("button", { type: "button", class: "ink-reply-tab", hidden: "", title: tr("Show the answer"), "aria-label": tr("Show the answer"),
+    onclick: () => { if (!last) return; cardShut = null; showCard(last.who, last.text, last.live); const x = card.querySelector(".ink-reply-x"); if (x && !card.hidden) x.focus({ preventScroll: true }); } },
+  h("span", { class: "ink-reply-tab-i" }, icon("chat")), h("b", {}));
+  page.append(dot, card, tab);
+  let cardFor = null, cardShut = null, last = null;   // last: the answer the card shows, or would show if it were open
+  const syncTab = () => {
+    const can = !!last && card.hidden;
+    tab.hidden = !can;
+    if (!can) return;
+    tab.style.setProperty("--ag", K.agentPen(th, last.who));
+    const nm = capFirst(agentLabel(last.who) || last.who);
+    tab.lastChild.textContent = nm; tab.title = tr("Show the answer") + " · " + nm;
+    tab.toggleAttribute("data-live", !!last.live);
+  };
   const showCard = (who, text, live) => {
     const words = prose(text);
-    if (!words) { if (live) return; card.hidden = true; return; }
+    if (!words) { if (live) return; card.hidden = true; syncTab(); return; }
     const key = (live ? "d:" : "p:") + who;
-    if (cardShut === key) return;   // the person closed it; the next reply opens it again
+    last = { who, text, live };
+    if (cardShut === key) { syncTab(); return; }   // the person closed it; the next reply opens it again, and the tab does now
     cardFor = key; card.hidden = false;
     card.style.setProperty("--ag", K.agentPen(th, who));
     const body = h("div", { class: "ink-reply-b" });
     if (live) body.textContent = words.length > 600 ? "…" + words.slice(-600) : words;
-    else import("../ui/markdown.js").then(m => { try { body.replaceChildren(m.markdown(words, (shown && shown.files) || [], shown)); } catch (e) { body.textContent = words; } }).catch(() => { body.textContent = words; });
+    // files: a name -> where map (filesNamed), as the chat passes it; the post's array made markdown throw on a bare file name and the card fell back to raw ** and $
+    else import("../ui/markdown.js").then(m => { try { body.replaceChildren(m.markdown(words, m.filesNamed(postsIn(th)), (shown && shown.t) || true)); } catch (e) { body.textContent = words; } }).catch(() => { body.textContent = words; });
     card.replaceChildren(
       h("div", { class: "ink-reply-h" }, h("b", {}, capFirst(agentLabel(who) || who)), h("span", {}, live ? "writing…" : "answered"),
-        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { cardShut = cardFor; card.hidden = true; } }, "×")),
+        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { cardShut = cardFor; card.hidden = true; syncTab(); tab.focus({ preventScroll: true }); } }, "×")),
       body);
     card.toggleAttribute("data-live", !!live);
+    syncTab();
   };
 
   const setDot = () => {
@@ -117,7 +135,10 @@ export function liveBoard(sheet, page, th, sid) {
     };
     tick();
   }
+  // the chat's last answer before the board opened: closed, but one tap on the tab away
+  const prev = postsIn(th).filter(p => p.from !== "person" && !/^(hive|system|starter)$/.test(p.from) && prose(p.text)).at(-1);
+  if (prev) { shown = prev; last = { who: prev.from, text: prev.text, live: false }; cardShut = "p:" + prev.from; syncTab(); }
   setDot(); poll();
-  return { dot, card };
+  return { dot, card, tab };
 }
 function postsIn(th) { const d = S.threads.get(th); return d ? d.posts : []; }

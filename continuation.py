@@ -656,6 +656,25 @@ def job_marker(line):
                 return None if f.exists() or not said else str(f)
     return None
 
+HELPER_START = re.compile(r"(?<![\w`@])@(?:new|opus|sonnet|haiku|fable|reviewer)\b", re.I)
+CHECK_FILE = re.compile(r"`?((?:~/|/)?[\w.-]+(?:/[\w.-]+)+\.\w{1,5}|[\w.-]+\.(?:md|json|jsonl|csv|txt|log))`?\s+(?:exists|is written|lands|is there)\b", re.I)
+def helper_file(r, line):
+    """The file a Next's check waits on when the run started a helper to write it, as a path that does not exist yet, or None. afba5 1210 12:03Z
+    started an Opus review and ended "Next: Live rehearsal, reviewed. Check: projects/demo-hives/REVIEW-live-rehearsal.md exists ...": carried on 4 s
+    later, it could only say the review was still running, graded nothing (hive-meta "Not-due wakes, reading", 12-05..12-10). Only when the run itself
+    posted a helper start (@new, @opus, @sonnet, @haiku, @fable, @reviewer, outside backticks) anywhere on the board, so "write X. check: X exists"
+    still launches now. A `when:` gate of the step's own wins. Held JOB_CAP at most, as a job marker is."""
+    if when_gate(line): return None
+    parts = re.split(r"check:", line or "", maxsplit=1, flags=re.I)
+    if len(parts) < 2 or not (m := CHECK_FILE.search(parts[1])): return None
+    tok = os.path.expanduser(m.group(1))
+    f = Path(tok) if tok.startswith("/") else (PROJECTS.parent if tok.startswith("projects/") else HOME) / tok
+    if f.exists() or not f.parent.is_dir(): return None
+    name = str(r.get("name", "")).lower()
+    for p in recent_posts(epoch(r.get("at", "")) or 0):
+        if str(p.get("from", "")).lower() == name and HELPER_START.search(re.sub(r"`[^`]*`", "", str(p.get("text", "")))): return str(f)
+    return None
+
 JOB_ETA = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
 # The same estimate in the person's clock, as agents now write it to the person: "likely before 1 am Toronto time", "around 6:30 pm Toronto"
 # (a12a5 12-04 02:57Z, hive-meta moving.md 11: the only job-class early hop of 11-29..12-05 had its end that way).
@@ -816,7 +835,7 @@ def _on_run_end(r, c, st, alive):
     chain, hop = chain_of(r, got["post"])
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": got["post"], "name": r.get("name"), "thread": r.get("thread"), "line": got["line"], "since": got["since"], "at": iso()}
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
-    if (wf := job_marker(got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
+    if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
     if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)

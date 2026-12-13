@@ -22,6 +22,7 @@ const W = {
   "Go to the sheet · double-click to open the whiteboard": "シートへ移動 · ダブルクリックでホワイトボードを開く",
   "Grid": "方眼",
   "Hide the answer": "答えを隠す",
+  "Show the answer": "答えを表示",
   "Hint": "ヒント",
   "Move the toolbar": "ツールバーを移動",
   "New ink": "新しいインク",

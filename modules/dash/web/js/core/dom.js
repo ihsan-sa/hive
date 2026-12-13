@@ -109,6 +109,12 @@ function morphKids(a, b) {
   }
   while (cur) { const n = real(cur.nextSibling); cur.remove(); cur = n; }
 }
+/** Morph the container's children into nodes, matched by data-key: what didn't change stays the same node, so a picture, maths or a
+ *  chart already drawn isn't drawn again and the reader's place doesn't move (the chat's full redraw, views/comms.js paint). */
+export function morphInto(container, nodes) {
+  const b = container.cloneNode(false); b.append(...nodes);
+  morphKids(container, b);
+}
 /** Put tree into container, morphing over what is there. */
 export function mount(container, tree) {
   if (container.firstChild && !container.firstChild.nextSibling) morph(container.firstChild, tree);

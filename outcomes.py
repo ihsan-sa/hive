@@ -110,7 +110,7 @@ def runs(log, since="", until=""):
         if not s or not s.get("post"): continue
         # a parked run restarted for new posts keeps the post it was first started on; "woke" lists the ones that actually woke it
         out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), "post": (s.get("woke") or [s.get("post")])[0],
-                    "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}),
+                    "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}), **({"rewake": s["rewake"]} if s.get("rewake") and not s.get("woke") else {}),
                     "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}),
                     **({"next": v[i]} if (i := bisect.bisect_right(v := by_name.get(s.get("name"), []), s.get("at", ""))) < len(v) else {})})
     return out
@@ -446,6 +446,13 @@ def continued(run, post, by_id, lines):
     base = post or by_id.get(str(run["post"]).removeprefix("run-end ")) or {}
     return {**base, "from": base.get("from") or run["name"], "text": f"(the starter carried this agent on from the Next: line of its own last post; that line is this run's ask: {clip(line, 600)})\n\nits post: {clip(base.get('text'), 900)}"}
 
+def resumed_ask(run, post):
+    """A run the starter's resume loop started again (start record `rewake`: after a pause, limit, reap or move) with no new post: its
+    ask is still the first wake's post, and it says so. Shown bare, an old post the earlier run had already answered reads as asking
+    nothing (hive-meta L189c: a7fdd's 9 resumes of 120317201445). None for any other run."""
+    if not run.get("rewake") or not post: return None
+    return {**post, "text": f"(the starter resumed this agent after a {run['rewake']} stop, with no new post; this post is still its ask, and the posts it made before the stop count toward it)\n\n{post.get('text', '')}"}
+
 def origin(run, post, log, by_id, hops=5):
     """For a run woken by its own switch post: the post that woke the run which made the switch, with the switch line under it. The grade is then against
     what was asked, not against "Switching to sonnet: ...", which the model read as asking nothing (4 of 8 such runs were not_asked up to 2026-11-11).
@@ -520,7 +527,8 @@ def reply_back(run, post, posts):
 
 RETRACT_S = 600
 RETRACT = re.compile(r"\b(by (?:mistake|accident)|accidental(?:ly)?|without backticks|nothing (?:is )?(?:asked of you|here for you|for you to do)|"
-                     r"end (?:your|the) turn without posting|stop (?:now )?without posting)", re.I)
+                     r"end (?:your|the) turn without posting|stop (?:now )?without posting|"
+                     r"change of plan|won't run|(?:landed|applied|merged|fixed|did|handled|took|ran) (?:\S+ ){0,3}myself)", re.I)   # or did the work itself: a1831 -> aabe2 12-08 03:40, "Change of plan: ... `aabe2` won't run. I landed a1831-wrap-text-blocks.diff myself"; aabe2's pause resume on it 12-10 ($53) was graded nothing
 
 def retracted(run, post, posts):
     """The waker took the mention back: within RETRACT_S of the waking post it said, in the same thread and naming this run's agent, that the
@@ -540,7 +548,7 @@ def retracted(run, post, posts):
     return False
 
 def mechanical(run, post, mine, posts=()):
-    if mine: return "not_asked" if contentless(post) else None   # "???" answered with where things stand was graded nothing on 2026-11-04
+    if mine: return "not_asked" if contentless(post) or retracted(run, post, posts) else None   # "???" answered with where things stand was graded nothing on 2026-11-04; a taken-back ask leaves nothing to grade its posts against
     if retracted(run, post, posts): return "quiet"
     return "quiet" if not named(run, post) or reply_back(run, post, posts) and asks_nothing(post.get("text")) else "silent"   # a question or an opening order in the reply keeps it silent
 
@@ -716,6 +724,7 @@ def cmd_grade(a):
         post, mine, after = posts_of(r, posts, by_id)
         ask = origin(r, post, log, by_id) if post and carried(post, r["name"]) else post   # resumed after a switch or woken by its own job notice: graded on the ask carried over
         if (cont := continued(r, ask, by_id, nexts)): ask = cont; r = {**r, "continued": True}
+        elif (ra := resumed_ask(r, ask)): ask = ra
         r = {**r, **({"root": root[r["key"]]} if root.get(r["key"], r["key"]) != r["key"] else {}), **({"completion_wake": True} if completion_wake(r, by_id, mine, ticks) else {}), **({"self_wake": True} if post and self_wake(r, post) else {}), **({"round": True} if ask and ROUND.search(str((post if ask is not post and job_notice(post, r["name"]) else ask).get("text", ""))[:80]) else {})}   # marks for the spot-check and the step-up; the grade doesn't look at them
         if (ro := reap_origin(r, log)):   # resumed after a reap: the reaped run's posts are this run's too, the ask counted once
             r = {**r, "reap_of": ro}; post, mine, after = posts_of({**r, "started": ro}, posts, by_id)
@@ -737,7 +746,7 @@ def cmd_grade(a):
         g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine, posts)
         if g:
             why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
-                else "the post asked nothing" if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else " on a reply to its own post by name, as the starter allows" if named(r, post) else "")
+                else ("the waker took the ask back within 10 min" if retracted(r, post, posts) else "the post asked nothing") if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else " on a reply to its own post by name, as the starter allows" if named(r, post) else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1
         else: model_runs.append((r, post, mine, after))
@@ -1158,6 +1167,7 @@ def rerule_found(rows, log, posts, since):
         mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
         if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
         elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")
+        elif mine and retracted(r, by_id.get(r.get("post")) or {}, posts): found[r["key"]] = ("retracted", "the waker took the ask back within 10 min")
         elif reap_resumed(r, log): found[r["key"]] = ("reap_resumed", "reaped on a background wait and resumed on the same post; that run carries the ask")
         elif mine and (lc := limit_cut(r, log, until)):
             found[r["key"]] = ("limit_resumed", "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log)

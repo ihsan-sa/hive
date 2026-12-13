@@ -4,6 +4,50 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smoother pinch and pan on the whiteboard, 2026-12-12
+
+- Two-finger zoom and pan keep the paper under your fingers. It no longer jumps when a finger lifts, when a third finger lands, or when a pinch reaches the edge of the paper.
+- Pinching with a thumb held still while the other finger spreads now zooms. Before, it often did almost nothing.
+- Panning with one finger no longer drifts away from where you put it down.
+- A hand resting on the screen while you write no longer zooms or moves the page.
+
+## Dark paper on the whiteboard in one tap, 2026-12-12
+
+- A sun/moon button beside the Paper button flips a sheet between light and dark paper, whatever the dashboard's own theme is. It flips from what the sheet shows now, on the sheet in the chat and on the Write page. Your pick is kept on this device for that sheet and becomes the paper for sheets you haven't set yet. Theme, Light, Soft and Dark are all still in the Paper menu.
+- On dark paper, black ink turns near-white, the colours take their darker-paper shades, highlighters still show, and the lines and dots stay quiet. The Hive's marks and pictures stay readable, and the picture the Hive gets of your sheet is always on light paper.
+- On a phone, the Write page no longer comes out wider than the screen. The tutor's buttons and Study call now wrap to a second line under the title.
+- The Hive's highlights and pictures no longer disappear on a sheet when the dashboard is in dark mode.
+
+## Chats stay still while you read them, 2026-12-12
+
+- A chat no longer redraws itself every few seconds. While the Hive was still deciding which messages to fold to one line, it checked again every 5 seconds, and every check rebuilt every message on the page: pictures, maths and charts were drawn again, a text selection was lost, and the page could jump. Now a check that changes nothing leaves the chat alone. When a message does fold, only that message changes; the others, and the one you are reading, stay where they are.
+- Opening a long conversation when your Hive is slow to answer no longer throws you back to the bottom about 15 seconds later if you have scrolled up to read.
+
+## Paste a screenshot anywhere, and replies that just send, 2026-12-12
+
+- Ctrl+V of a picture (Win+Shift+S, then paste) now works in every message box: the conversation's, the side chat's and root's box, with the cursor in the box or anywhere else on the page, and while a Reply or quote is showing. The picture shows as a file chip and goes out with the message, in the right conversation, as a reply to the right message.
+- Reply and quote chips show the start and the end of a long message instead of refusing it, and the message always goes as ordinary chat. A picture pasted from the dashboard is marked as drafted by the dashboard, so it can never be a signed approval.
+
+## Study call: the Hive watches your whiteboard with you, 2026-12-12
+
+- A new **Study call** (in the + menu beside Voice call, on the call page and in the whiteboard's header) opens your camera full screen. Point it at a real whiteboard or blackboard and work: the Hive watches like a tutor beside you, stays quiet while you write, and speaks up in one short sentence when a finished line has a slip, when you ask it something, or when you seem stuck.
+- What it says also shows on a small card in the corner, and the frame it looked at slides in beside the video with its marks (a circle, a tick, an arrow). Tap a frame to enlarge it or save it.
+- The pill switches between **Voice**, **Card** (written answers only) and **Silent** (it only looks when you press **Look now**). Pictures of your board are never saved; the transcript is posted afterwards like any call. Each look costs about a cent on the Claude login you already have; no new key is needed.
+
+## Whiteboards on an iPad app, 2026-12-12
+
+- The whiteboard can now open in Hive Board, a small iPad app that lists the whiteboards from your Hives, newest first, and opens one full screen. Squeezing or double-tapping the Apple Pencil does what the iPad's Pencil settings say: switch to the eraser and back, go back to the last tool, or show the tools and colours where the Pencil is. In a browser nothing changes: the whiteboard only listens for the Pencil when the app is there.
+- The dashboard has a new read-only list of whiteboards for the app, at `/api/sheets`, behind the same sign-in as the rest of the dashboard.
+
+## When the Hive can't be reached, one quiet line, 2026-12-12
+
+- In the new look, losing contact no longer brings the old top bar (the wordmark, the tabs and the "Not connected" pill) back over your chat. The chat stays as it was, your draft stays in the box, and a single quiet "Reconnecting…" line shows at the top with a Try now button. On a phone the line is just "Reconnecting…" so it clears the menu button. When contact returns the line goes and nothing reloads. The red "Can't reach your Hive" band and the sign-in-expired notice are unchanged. "Reconnecting…" is translated into all nine languages.
+
+## Smoother handwriting, and replies without Yes/No, 2026-12-12
+
+- Handwriting on the whiteboard, on files and over messages is now drawn as a clean, smooth line. Before, the ends of a stroke could split into little notches and sharp corners could fold inside out, so writing looked grainy, like chalk. A pen reading of zero (the tip landing or lifting) no longer makes a blob.
+- Replying to a message no longer offers Yes and No buttons. Your reply is your answer, written in your own words.
+
 ## Smaller fixes, 2026-12-10
 
 - Answers now give pay as a range from two or more named sources with the year, and as an hourly figure when pay is asked as a rate.

@@ -27,5 +27,6 @@ const W = {
   "Their agents' calls to Claude are refused with \"paused by the owner\" until you resume. The Hives, their files and their guests stay.": "Las llamadas de sus agentes a Claude se rechazan con \"paused by the owner\" hasta que las reanudes. Las Hives, sus archivos y sus invitados se quedan.",
   "% of this account's week (100 = no cap)": "% de la semana de esta cuenta (100 = sin límite)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Las Hives de demo dejan de usar esta cuenta cuando entre todas gastan esta parte de su semana; las llamadas van a las otras cuentas.",
+  "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "Este cuadro solo acepta una imagen pegada con el cursor dentro. El cursor ya está dentro: pulsa Ctrl+V otra vez.",   // ui/rootbox.js boxFiles
 };
 export default W;

@@ -36,6 +36,8 @@ export const clock = fmt({ hour: "numeric", minute: "2-digit" });
 export const dayName = fmt({ weekday: "short", month: "short", day: "numeric" });
 export const stamp = t => dayName(t) + " " + clock(t);
 export const hourLabel = fmt({ hour: "numeric" });
+/** The start and the end of a text as one line for a reply or quote chip: the first 140 characters, " … ", the last 60 (all of it up to 201). Never cuts mid-character. */
+export function excerpt(s) { const f = Array.from(String(s || "").replace(/\s+/g, " ").trim()); return f.length <= 201 ? f.join("") : f.slice(0, 140).join("").trimEnd() + " … " + f.slice(-60).join("").trimStart(); }
 export function short(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length <= n ? s : s.slice(0, n - 1) + "…"; }
 export const money = c => (c == null ? "–" : c >= 100 ? "$" + int(c) : "$" + fix(c, c < 10 ? 2 : 1));
 export const money$ = v => (v == null ? "?" : v > 0 && v < 0.01 ? "<$0.01" : "$" + (v < 10 ? fix(v, 2) : fix(v, 0)));

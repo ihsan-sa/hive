@@ -14,7 +14,7 @@ import { button, waiting, figPending, icon, staleNote } from "../ui/kit.js";
 import { killButton, askStopLine } from "../actions.js";
 import { loginRow, leftAnswer, providerRow } from "./usage.js";
 import { hiveStopped } from "../ui/shell.js";
-import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "../ui/worktiers.js";
+import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS, pauseOf, askPause } from "../ui/worktiers.js";
 import { nowSay, askedLine, onWords, forYouRows } from "./now.js";
 import agentsView, { agentRows } from "./agents.js";
 import meshView from "./mesh.js";
@@ -131,6 +131,13 @@ function stopWord(name) {
   return b;
 }
 
+/** Pause or resume one project from its heading here (the person, 121219517005 "should be possible to pause projects from here"): the same dialog as its project page. */
+function projPause(fid, ctx) {
+  const pz = fid ? pauseOf("focus", fid) : null; if (!pz) return null;
+  const name = focusName(fid);
+  return button(pz.held ? "Resume" : "Pause…", () => askPause("focus", fid, null, ctx.update), { cls: "hv-btn hv-ppause", title: pz.held ? `Let agents start on ${name} again` : `Pause ${name}: nothing new starts in it until you resume it` });
+}
+
 // Agents grouped by the work, not by the chat they were started in (the person, 113015135e2a): each under the project, then the track, it has put
 // itself on (focus track F ID --join), else the track or project of its conversation. One on several tracks shows under each of them (R-1205-f),
 // counted once in each project; "also on" names its tracks in other projects.
@@ -175,7 +182,7 @@ function working(ctx) {
   };
   return [pauseRow(ctx), totals(ctx), more(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
     h("section", { class: "hv-proj", "data-key": "p:" + (g.focus || "") },
-      h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent"))),
+      h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
       g.tracks.map(t => t.track
         ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows, (g.focus || "") + "|" + t.track.key))
         : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(liveLoose())];

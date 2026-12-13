@@ -226,6 +226,10 @@ hive resume [hive|FOCUS|THREAD|all]: lift a hold `hive pause` made; the held pos
 
 hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief of what was made, decided, needs you and broke; --full for all of it
 
+## hive gotchas
+
+hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)
+
 ## hive mcp
 
 hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. Asked for a tool, skill or own tool that any new chat can use: connect it this way, not with a memory note. The sentence you give the person must be one you ran word for word in a new chat, copied from that test with nothing added such as "say which tool"; if you did not run it, say so. The page: hive mcp guide (core/mcptool.py)

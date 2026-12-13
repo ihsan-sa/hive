@@ -7,7 +7,7 @@
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
-import { h, morph, tr, replaceKeep } from "../core/dom.js";
+import { h, morph, tr, morphInto } from "../core/dom.js";
 import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget, emit, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
@@ -50,7 +50,7 @@ import { pendingCount, openApprovals } from "../ui/approvals.js";   // Approvals
 import { runMeta } from "../ui/runmeta.js";
 import { currentPlan, planAt } from "../rich/plan_parse.js";
 import { stageWords } from "../rich/plan.js";
-import { composer, interruptButton, cancelReply, replyTo, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
+import { composer, interruptButton, cancelReply, replyTo, yesNoFor, say, outFor, outSig, actions as outActions, dropZone, recipient, hasDraft, quoteRef, prefill, boxAgent } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
 const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
 
@@ -360,6 +360,8 @@ function loadShown(th, ctx) {
   const first = !(e && e.map), done = v => { const ok = v && v.posts; const late = first && !(SH.get(th) || {}).wait;
     // a failed read (the Hive away) keeps the last rule and tries again in 15 s, not after 5 min; a stale one (the server still deciding the newest posts) in 5 s
     SH.set(th, { map: ok ? v.posts : e ? e.map : null, at: ok && !v.stale ? now() : now() - 5 * MIN + (ok ? 5e3 : 15e3) });
+    // the same rule again (a stale one is re-read every 5 s, a failed one every 15 s): nothing to redraw
+    if (!first && (!ok || JSON.stringify(v.posts) === JSON.stringify(e.map))) return;
     // past the hold the chat is already drawn in full: a rule landing then folds the posts above the reader, so it keeps their place
     // (keep off sent a reader scrolling up back to the end, a43dd 113019313b30); at the end it stays at the end
     L.rebuild = true; L.keep = !first || (late && L.th === th && !L.stuck); ctx.update(); };
@@ -542,18 +544,24 @@ function paint(box, ctx) {
   pagesOf(all);
   L.day = ""; L.prev = null; L.names = new Set(); L.shown = shown.length; L.helpers = new Set(); L.helperRes = new Set();
   if (older && shown.length && !L.opts.showThread) { helperFolds(shown[0].th, shown[0].t - 1, L.helpers); helperResults(shown[0].th, shown[0].t - 1, L.helperRes); }   // the ones begun before what is drawn stay with it
-  L.io.disconnect(); L.outSig = "";   // a fresh .cm-out: syncOut must fill it again
-  L.out = h("div", { class: "cm-out", "data-key": "out" });
-  L.jump = h("button", { type: "button", class: "cm-jump", hidden: true, onclick: () => { unpin(); box.scrollTop = box.scrollHeight; } });
+  L.io.disconnect(); L.near.clear();
+  const out = h("div", { class: "cm-out", "data-key": "out", "data-own": "", "data-sig": "own" }), drafts = h("div", { class: "cm-drafts", "data-key": "drafts", "aria-live": "polite", "data-own": "", "data-sig": "own" });
+  L.jump = h("button", { type: "button", class: "cm-jump", "data-key": "jump", hidden: true, onclick: () => { unpin(); box.scrollTop = box.scrollHeight; } });
   const q = C.q.trim();   // a search narrows the messages: say so where they are, so a sent one never seems lost (11040214d468)
-  replaceKeep(box,
+  // Morphed by key, not replaced: a redraw (the one-line rule re-read, a run ending, a focus named) used to make every message a new node,
+  // so pictures, maths and charts drew again and the place the reader was reading moved (the person, 12121943ae1e: "they need to act static").
+  morphInto(box, [
     ...(q ? [h("div", { class: "cm-qbar", role: "status" }, h("span", null, `Showing ${plural(L.all.length, "match", "matches")} for “${short(q, 40)}”`),
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
     ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
       : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
-    L.out, L.drafts = h("div", { class: "cm-drafts", "data-key": "drafts", "aria-live": "polite" }), L.jump);
-  L.draftSig = ""; L.early = [];
+    out, drafts, L.jump]);
+  const at = k => box.querySelector(`:scope > [data-key="${k}"]`);
+  L.out = at("out"); L.drafts = at("drafts"); L.jump = at("jump");
+  if (L.out === out) L.outSig = "";   // a fresh .cm-out: syncOut must fill it again
+  L.draftSig = "";   // steps placed above a message (L.early) were children of the list: syncDrafts puts the same nodes back
+  for (const a of box.querySelectorAll(":scope > article")) { a._head = L.heads; L.io.observe(a); }
 }
 function setJump() {
   if (!L.jump) return;
@@ -2619,7 +2627,7 @@ function frame(ctx, c, pane) {
           h("div", { class: "ink-over", "data-key": "ink", "data-own": "", "data-sig": "ink", "aria-hidden": "true" }),   // ink on the messages (ink/over.js)
           c.thread && INK.pen && can("post") ? penStrip(c.thread) : null),
         c.thread && app() && !(post && c.thread) ? strip(c.thread) : null,
-        c.thread && app() ? openCard(c.thread, { jump: jumpTo, answer: p => replyTo(p), update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
+        c.thread && app() ? openCard(c.thread, { jump: jumpTo, answer: (p, yn) => { replyTo(p); if (yn) yesNoFor(p.th, p.id); }, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
         c.thread && !can("post") ? readOnly(c.thread) : null,   // §5b: where this address can't post, say so in the composer's place
         post && c.thread ? composer({ thread: c.thread, update: ctx.update, top: app() ? strip(c.thread) : null }) : null,
         post && c.all ? h("p", { class: "cm-hint meta", "data-key": "hint" }, "To start something new, use New conversation.") : null]);

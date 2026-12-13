@@ -40,6 +40,7 @@ html[data-look=a] .la-hive .hv-proj-h a{color:inherit;text-decoration:none}
 @media (max-width:640px){html[data-look=a] .la-hive .hv-proj-h a{display:inline-flex;align-items:center;min-height:44px}}   /* a 44 px target on a phone (app_a11y_pages at 390: it was 23) */
 html[data-look=a] .la-hive .hv-proj-h a:hover{text-decoration:underline}
 html[data-look=a] .la-hive .hv-n{white-space:nowrap;font-size:12px;font-weight:400;color:var(--ink-3)}
+html[data-look=a] .la-hive .btn.hv-ppause{margin-left:auto;align-self:center}   /* a project's Pause… sits over its agents' Stop column (121219517005) */
 html[data-look=a] .la-hive .hv-track+.hv-track{margin-top:12px}
 html[data-look=a] .la-hive .hv-track-h{margin:0 0 2px;font-size:12px;font-weight:500;color:var(--ink-3);text-transform:none}
 html[data-look=a] .la-hive .hv-agent{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;column-gap:16px;align-items:center;min-height:64px;margin:0 -12px;padding:8px 12px;border-radius:12px;cursor:pointer}

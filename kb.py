@@ -660,6 +660,8 @@ def fold_copies(top, pool, c=None):
     return keep
 
 SNIP_TOP = 260
+INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
+
 def snippet(c, h, words, width=130):
     r = c.execute("SELECT head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
     if not r: return "", ""
@@ -1200,7 +1202,14 @@ def cmd_recall(a):
     if a.who: seen = recall_shown(a.who); hits = [h for h in hits if h["path"] not in seen]
     if hits:
         print("Notes that may bear on this (matched on its words, not checked; `kb open PATH:LINE` reads one):")
-        for h in hits: print("- %s:%d  %s" % (fmt_path(h["path"]), h["line"], re.sub(r"\s+", " ", h["head"])[:90]))
+        for h in hits:
+            print("- %s:%d  %s" % (fmt_path(h["path"]), h["line"], re.sub(r"\s+", " ", h["head"])[:90]))
+            if a.inline:   # the passage itself under its pointer: Sonnet and Haiku starts rarely open a pointer or search on their own (load.md L187b: 65% against 85% ran any kb at all), so the note has to arrive in the prompt (the person, 1212203700b5)
+                try:
+                    r = c.execute("SELECT chunk.id FROM chunk JOIN doc ON doc.id=chunk.doc WHERE doc.path=? AND chunk.line<=? ORDER BY chunk.line DESC LIMIT 1", (h["path"], h["line"])).fetchone()
+                    t = snippet(c, {"id": r[0], "line": h["line"]}, h.get("words") or recall_words(text), INLINE_W)[0] if r else ""
+                except Exception: t = ""
+                if t: print("  > " + t)
     rec = {"recall": a.post or "stdin", "top": [h["path"] for h in hits], "ms": int((time.time() - t0) * 1000)}
     if sender: rec["sender"] = sender  # kbuse.stale keys on it
     if held: rec.update(held=len(held), held_paths=[fmt_path(h["path"]) for h in held])
@@ -1413,7 +1422,7 @@ def main():
     p = sp.add_parser("file"); p.add_argument("title"); p.add_argument("--to"); p.add_argument("--supersedes", metavar="PATH"); p.add_argument("--from", dest="from_", metavar="POST", help="the board post this comes from: a link back, and the note is listed on that post's focus page"); p.add_argument("--focus", help="list it on this focus's page"); p.add_argument("--force", action="store_true"); p.set_defaults(f=cmd_file)
     p = sp.add_parser("alias"); p.add_argument("words", nargs="+"); p.set_defaults(f=cmd_alias)
     p = sp.add_parser("miss"); p.add_argument("question", nargs="+"); p.set_defaults(f=cmd_miss)
-    p = sp.add_parser("recall"); p.add_argument("--post", action="append"); p.add_argument("-n", type=int, default=5); p.add_argument("--for", dest="who"); p.add_argument("--midrun", action="store_true", help="searched and logged, nothing shown"); p.set_defaults(f=cmd_recall)
+    p = sp.add_parser("recall"); p.add_argument("--post", action="append"); p.add_argument("--inline", action="store_true", help="print each note's best passage under its pointer"); p.add_argument("-n", type=int, default=5); p.add_argument("--for", dest="who"); p.add_argument("--midrun", action="store_true", help="searched and logged, nothing shown"); p.set_defaults(f=cmd_recall)
     p = sp.add_parser("due"); p.add_argument("--mark", action="store_true"); p.set_defaults(f=cmd_due)
     p = sp.add_parser("stats"); p.set_defaults(f=cmd_stats)
     p = sp.add_parser("drafts"); p.set_defaults(f=cmd_drafts)

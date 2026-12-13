@@ -15,14 +15,14 @@ import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go } from "../core/router.js";
 import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState } from "../core/model.js";
-import { short, mdPlain, now, fix } from "../core/format.js";
+import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
 import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { run as eggRun } from "../core/easter.js";
 import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
-import { rootBox, boxOrigin, boxTakes, boxSides, focusBox } from "./rootbox.js";
+import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles } from "./rootbox.js";
 import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage } from "../ink/store.js";
@@ -120,8 +120,14 @@ window.addEventListener("storage", e => {
   refresh();
 });
 
+// thread -> the post whose reply shows root's Yes and No: only after the person pressed Approve or Deny on that post's card (ui/quick.js).
+// A plain Reply, Quote or Comment never does (the person, 1212194579d3: "I dont need to 'yes no' approval when i reply to a message").
+const YN = new Map();
+/** Root's box answering post id in thread th shows its Yes and No (the card's Approve or Deny was pressed). */
+export function yesNoFor(th, id) { if (th && id) { YN.set(th, id); refresh(); } }
 /** Start a reply to a post from anywhere: opens its thread and puts the cursor in the composer. */
 export function replyTo(p) {
+  YN.delete(p.th);
   const d = draft(p.th); d.reply = p; d.replyId = p.id; d.to = null;
   if (boxOrigin() && d.quote && d.quote.post && d.quote.post !== p.id) d.quote = null;   // another post's marked words don't go with this reply
   keep(d);
@@ -142,6 +148,7 @@ export const focusComposer = () => { CP.focus = true; refresh(); };
 /** Ready th's box to answer: replying to post p, or with quote q over it when there is no post to reply to ({who, where, text}), the cursor there.
  *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
 export function aimReply(th, p, q, focus = true, to = null) {
+  YN.delete(th);
   const d = draft(th), was = { reply: d.reply, replyId: d.replyId, quote: d.quote, to: d.to };
   if (p) { d.reply = p; d.replyId = p.id; d.quote = null; } else if (q) { d.reply = null; d.replyId = null; d.quote = { who: q.who || "", where: q.where || "", text: String(q.text || ""), code: false, ...(q.kind ? { kind: q.kind } : {}), ...(Array.isArray(q.files) && q.files.length ? { files: q.files.filter(x => typeof x === "string").slice(0, 20), at: +q.at || Date.now() } : {}) }; }
   d.to = to || null; keep(d); if (focus) CP.focus = th; refresh();
@@ -847,6 +854,28 @@ async function takeShared() {
   } catch (e) { /* no caches here: the box stays as it was */ }
 }
 if (typeof location !== "undefined" && /[?&]shared=/.test(location.search)) setTimeout(takeShared, 0);
+// A screenshot from Win+Shift+S then Ctrl+V: the files of a paste, from clipboardData.files or, where a browser lists it only there, its items.
+const pastedFiles = e => {
+  const c = e.clipboardData; if (!c) return [];
+  const fs = [...(c.files || [])];
+  return fs.length ? fs : [...(c.items || [])].filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
+};
+const pasteName = f => { if (!/^image\.\w+$/i.test(f.name)) return f; const t = new Date(), p = n => String(n).padStart(2, "0"); return new File([f], `pasted-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${f.name.split(".").pop()}`, { type: f.type }); };
+const typing = n => n && n.nodeType === 1 && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));
+// Ctrl+V with the cursor anywhere on the page but a field (on a message, a chip, a button, the page itself: after a Reply or a quote it is often
+// there) attaches the picture to the box on screen: the side chat's if the paste came from inside it, else the conversation's. Root's box gets it
+// as a message (boxFiles); the page's own box takes it as if pasted there. A paste inside a field is that field's own (its onpaste, or the box's frame).
+if (typeof document !== "undefined") document.addEventListener("paste", e => {
+  if (e.defaultPrevented || typing(e.target)) return;
+  const fs = pastedFiles(e); if (!fs.length) return;
+  const side = !!(e.target && e.target.closest && e.target.closest(".sc")) && CP.slot.side !== undefined;
+  const th = side ? CP.slot.side : CP.slot.main;
+  if (th === undefined) return;   // no box on this page: nothing to attach to
+  e.preventDefault();
+  const named = fs.map(pasteName);
+  if (boxOrigin() && (side ? boxSides(boxOrigin()) && boxTakes(sideMain(th) || th) : boxTakes(th))) { if (boxFiles(side ? "side" : "main", named)) return; }
+  addFiles(th, named); CP.focus = side ? aim(th) : true; refresh();
+});
 const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
 /** Props for the element files can be dropped on (the whole conversation). */
 export function dropZone(th) {
@@ -1370,17 +1399,16 @@ function intNote(th, who) {
     h("span", null, h("b", null, `Interrupt ${said(th, who)}.`), " It stops its current step and reads this at once. Work in that step may be done again. Esc goes back to an ordinary message."),
     h("button", { type: "button", class: "cp-x", title: "Cancel the interrupt (Esc)", "aria-label": "Cancel the interrupt", onclick: () => disarm(th) }, "×"));
 }
-const firstWords = t => short(t.replace(/\s+/g, " ").trim(), 60);
 function replyChip(d) {
   const p = d.reply;
   return h("div", { class: "cp-reply", "data-key": "reply" }, icon("reply"),
-    h("span", null, h("b", null, "Replying to " + (p.from === "person" ? "yourself" : simpleOn() ? hiveName() : p.from)), " · ", h("q", null, firstWords(mdPlain(displayText(p))))),
+    h("span", null, h("b", null, "Replying to " + (p.from === "person" ? "yourself" : simpleOn() ? hiveName() : p.from)), " · ", h("q", null, excerpt(mdPlain(displayText(p))))),
     h("button", { type: "button", class: "cp-x", title: "Cancel the reply (Esc)", "aria-label": "Cancel the reply", onclick: () => { d.reply = null; d.replyId = null; keep(d); refresh(); } }, "×"));
 }
 function quoteChip(d) {
-  const q = d.quote, first = q.text.split("\n").find(l => l.trim()) || "";
+  const q = d.quote, first = q.text;
   return h("div", { class: "cp-reply cp-quote", "data-key": "quote" }, icon("reply"),
-    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, firstWords(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
+    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, excerpt(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
     h("button", { type: "button", class: "cp-x", title: "Remove the quote (Esc)", "aria-label": "Remove the quote", onclick: () => { d.quote = null; keep(d); refresh(); } }, "×"));
 }
 function filesRow(th, d) {
@@ -1421,16 +1449,17 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
         cb: { refresh, dropReply: () => { if (post && !NOREPLY.has(key)) { NOREPLY.add(key); refresh(); } } } });
     }
     const d = draft(th);
-    // a reply to an agent's post gets the box's Yes and No (signed approve: / plain No; root judges each Yes), the person, 11291600: "approve on a
-    // post just by replying ... chat and premade yes no boxes that send signed yes no"
+    // A Reply is just a reply: the box shows its Yes and No only after Approve or Deny on that post's card (YN). The person, 1212194579d3: "I dont
+    // need to 'yes no' approval when i reply to a message.. I can just say myself". Typed words that name an action are still filed by root as
+    // plain words (projects/word-shell/BOX.md).
     // words quoted from a post (highlight then Reply, Ask, Quote) go along as the marked part of a reply to it; this box draws no quote of its own
     const rid = d.reply ? d.reply.id : d.replyId, q = d.quote && d.quote.post && (!rid || rid === d.quote.post) ? d.quote : null;
-    const reply = rid || (q && q.post), rp = d.reply || (reply && S.byId[reply]);
+    const reply = rid || (q && q.post);
     // A quote with no post of its own (a Needs-you summary line's Comment): root's box takes no quote, so its chip shows over the box and,
     // once the person's signed message posts, the dash attaches the words to it as a reply (rootbox.js posted, dash.py focus_do attach).
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
-    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(rp && agentish(rp.from)), hints: shellHints(th), top: loose || d.err ? [top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null] : top, place,
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th) === reply), hints: shellHints(th), top: loose || d.err ? [top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null] : top, place,
       cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
@@ -1501,7 +1530,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.ctrlKey || e.metaKey || !listEnter(th, n)) send(th); }
         },
         onscroll: (e, n) => { const bd = n.parentNode.querySelector(".cp-bd"); if (bd) bd.scrollTop = n.scrollTop; },
-        onpaste: e => { const fs = e.clipboardData && [...e.clipboardData.files]; if (fs && fs.length) { e.preventDefault(); addFiles(th, fs); } } })),
+        onpaste: e => { const fs = pastedFiles(e); if (fs.length) { e.preventDefault(); addFiles(th, fs); } } })),
       h("div", { class: "cp-bar", "data-key": "bar" },
         h("input", { type: "file", multiple: true, hidden: true, class: "cp-pick", onchange: e => { addFiles(th, e.target.files); e.target.value = ""; } }),
         addPop(th, d, side ? null : update),

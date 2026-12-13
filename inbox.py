@@ -164,6 +164,17 @@ def person_note(ps):
             "if you have it, else what you heard and what you'll do about it. Then carry on. They expect a reply within a minute, "
             "and until you post, the dash shows that thread waiting on you.")
 
+def gotcha_note(ps, name=""):
+    """The person's gotchas (core/gotchas.py) that their posts here touch, and an ask to file a repeated correction. Person posts only;
+    never at the person's door or to a warden (recall_note's rule)."""
+    if os.environ.get("HIVE_DOOR") or WARDEN.fullmatch(name or ""): return ""
+    texts = [str(p.get("text", "")) for p in ps if str(p.get("from", "")).lower() == "person"]
+    if not texts: return ""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import gotchas
+        return gotchas.note(texts)
+    except Exception: return ""
+
 NAMED = re.compile(r"[a-z][0-9a-f]{4}|hives")
 
 def waker(rec, name):
@@ -989,12 +1000,18 @@ def held_note(name, rec, payload, ps):
     a test suite or build given a 5 min+ timeout. 11-29 read (a4f6b): 9 of the day's 11 replies over 90 s were aabe2's
     foreground dash test runs (timeouts 330-1850 s) in a thread the person was talking in; person_reply_p90_s went 80 to 126.
     Once a run, say so and point at run_in_background, which lets posts through at the next tool call."""
-    if payload.get("tool_name") != "Bash": return ""
     ti = payload.get("tool_input") or {}
-    if ti.get("run_in_background") or POLL.search(str(ti.get("command", ""))): return ""
-    try:
-        if float(ti.get("timeout") or 0) < 300000: return ""
-    except (TypeError, ValueError): return ""
+    # a foreground Agent-tool helper holds posts the same way, for as long as it runs: 2026-12-12, a5977's router helper sat in an
+    # 11-minute heavy call and the person's post waited 10 min (helper_hook can only tell a helper at its next tool call)
+    helper = payload.get("tool_name") in ("Agent", "Task")
+    if helper:
+        if ti.get("run_in_background"): return ""
+    elif payload.get("tool_name") != "Bash": return ""
+    else:
+        if ti.get("run_in_background") or POLL.search(str(ti.get("command", ""))): return ""
+        try:
+            if float(ti.get("timeout") or 0) < 300000: return ""
+        except (TypeError, ValueError): return ""
     def age(p):
         try:
             t = dt.datetime.fromisoformat(str(p.get("at", "")))
@@ -1006,9 +1023,65 @@ def held_note(name, rec, payload, ps):
     if f.exists(): return ""
     try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
     except OSError: pass
+    if helper:
+        return (f"\n\nThe person's post waited {int(max(held) // 60)} min behind that helper: posts reach you only when a tool call ends, and a "
+                "foreground helper is one call for as long as it runs. While the person is talking to you, start a helper that may take "
+                "minutes with run_in_background: true, and answer; you are told when it finishes.")
     return (f"\n\nThe person's post waited {int(max(held) // 60)} min behind that command: posts reach you only when a tool call ends. "
             "While the person is talking to you, start a test run or build that takes over a minute with run_in_background: true, "
             "and carry on or answer; you are told when it finishes.")
+
+PREWAIT_S = 1800
+def prewait_on():
+    """config.json "prewait_note": "on" turns on bin/cc-prewait-hook (and the starter wires it into each login). Off unless set."""
+    try: return json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("prewait_note") == "on"
+    except (OSError, ValueError): return False
+
+def prewait_note(name, rec, payload, posts=None):
+    return prewait(name, rec, payload, posts)[0]
+
+def prewait(name, rec, payload, posts=None):
+    """Before the wait, not after it: held_note only speaks once a post has already waited. 12-13 read (a4b60): the 224 s and 128 s
+    replies in person_reply_p90_s 128 were a4ce3's foreground test loops (timeout 600000) started while the person was talking to it,
+    after held_note had already fired for that run. So when a foreground Bash call that may run 5 min+ (no poll loop: wait_note and
+    `hive wait` cover those) or a foreground Agent helper starts within PREWAIT_S of a person post to this agent or in its thread,
+    return (a note pointing at run_in_background, the newest such post's id), else ("", ""); bin/cc-prewait-hook refuses once per
+    post. `posts` is for tests; by default the board's last 512 KB."""
+    ti = payload.get("tool_input") or {}
+    if ti.get("run_in_background") or payload.get("agent_id"): return "", ""
+    tool = payload.get("tool_name")
+    if tool == "Bash":
+        if POLL.search(str(ti.get("command", ""))): return "", ""
+        try: mins = float(ti.get("timeout") or 0) / 60000
+        except (TypeError, ValueError): return "", ""
+        if mins < 5: return "", ""
+    elif tool not in ("Agent", "Task"): return "", ""
+    if posts is None:
+        posts = []
+        try:
+            with BOARD.open("rb") as fh:
+                fh.seek(0, 2); cut = fh.tell() > 524288; fh.seek(max(0, fh.tell() - 524288))
+                for ln in fh.read().decode(errors="replace").splitlines()[cut:]:  # past a cut, the first line is a fragment
+                    try: posts.append(json.loads(ln))
+                    except ValueError: pass
+        except OSError: return "", ""
+    posts = [p for p in posts if isinstance(p, dict)]
+    def age(p):
+        try:
+            t = dt.datetime.fromisoformat(str(p.get("at", "")))
+            return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except ValueError: return None
+    hits = [(a, str(p.get("id", ""))) for p in posts if str(p.get("from", "")).lower() == "person"
+            and (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
+            and (a := age(p)) is not None and -60 < a < PREWAIT_S]
+    if not hits: return "", ""
+    newest = min(hits)
+    ago = max(1, int(newest[0] // 60))
+    what = (f"this command runs in the foreground for up to {int(mins)} min" if tool == "Bash"
+            else "this helper runs in the foreground for as long as it works")
+    return (f"The person posted to you {ago} min ago, and {what}: posts reach you only when a tool call ends, so their next post "
+            "would wait behind it. Send it again with run_in_background: true, then carry on or answer; you are told when it "
+            "finishes. If it truly must hold the foreground, send it again and it goes through (this note comes once per post).", newest[1])
 
 def stopped_note(payload, ps):
     """A foreground wait loop that ended as a failure with the person's post waiting: the starter stopped it so the post could
@@ -1242,7 +1315,7 @@ def main():
         return
     note = person_note(ps)
     msg = ("New on the board for you while you work (you'll get these automatically; answer with "
-           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + focus_hint(ps) + note + model_note(name, rec, ps))
+           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + gotcha_note(ps, name) + focus_hint(ps) + note + model_note(name, rec, ps))
     if event == "Stop":
         print(json.dumps({"decision": "block", "reason": msg}))
     else:

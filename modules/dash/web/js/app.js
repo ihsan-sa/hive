@@ -218,6 +218,7 @@ start().then(() => {
   const lapsed = S.app.setup?.has_posts && S.app.settings?.setup_done !== false;   // a Hive already in use whose login has expired isn't a first run: it lands on the chat, with the band saying what to do
   if (S.app.app && !location.hash && !setupDone() && !lapsed && can("post")) return go(simpleOn() && S.app.settings?.setup_done !== false && !needsAccount() ? "comms" : "start");   // first run lands on setup; simple mode's first page is the chat, with its ideas
   route(); render(true);
-  import("./ui/preview.js").then(m => m.fromAddress());   // ?panel=: the side panel the address names opens again (a reload, a shared link)
+  import("./ui/preview.js").then(m => m.fromAddress());
+  if (/[?&]wb=/.test(location.search) || window.webkit?.messageHandlers?.hiveBoard) import("./ink/sheet.js").then(m => m.hiveBoard()).catch(e => console.warn("hive board", e));   // the iPad app (ink/sheet.js hiveBoard)   // ?panel=: the side panel the address names opens again (a reload, a shared link)
 });
 route();

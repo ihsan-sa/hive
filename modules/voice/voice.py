@@ -20,6 +20,7 @@ MODEL = os.environ.get("VOICE_MODEL", "large-v3-turbo")
 SUMMARY_MODEL = os.environ.get("VOICE_SUMMARY_MODEL", "sonnet")
 # Words it should know. Hotwords, because they reach every 30 s window; an initial_prompt without carried-over text reaches only the first.
 PROMPT_HINT = os.environ.get("VOICE_HINT", "Hive, Hive, the board, warden, rootwarden, keeper, Claude, Claude Code, Codex, Fable, Sonnet, Opus, Haiku, Whisper, Kokoro, GPU, PCB, FPGA, SPICE, Verilog, PLL, BOM, DRC, LVS, KiCad, Gerbers, JLCPCB, Bambu, Tiny Tapeout, Digi-Key, Telnyx, OpenRouter, GitHub, kb.")
+CATCHUP = float(os.environ.get("VOICE_CATCHUP_H", "6"))   # hours back a (re)started service still answers memos it missed
 OTHER = "[other voice?]"   # marks a segment that doesn't sound like the enrolled person
 
 _model = None
@@ -254,7 +255,17 @@ def selftest():
 
 
 def watch(once=False):
-    if not once: selftest()
+    if not once:
+        selftest()
+        # The heartbeat beats on its own thread: a long memo on the CPU held the loop for minutes, the app read voice as off
+        # (status over 2 minutes old) and its mic fell back to dictation into the box (the person, 1212203700b5).
+        import threading
+        def beat():
+            while True:
+                time.sleep(30)
+                try: status(True, device=_model.device, model=MODEL)
+                except Exception as e: print(f"voice: heartbeat failed: {e}", file=sys.stderr)
+        threading.Thread(target=beat, daemon=True).start()
     done = done_set()
     if not done and not once and not STATE.exists():  # first run: don't process the backlog
         for line in BOARD.read_text().splitlines()[-2000:]:
@@ -263,16 +274,21 @@ def watch(once=False):
             for f in p.get("files") or []: done.add(f"{p['id']}:{Path(f.get('path', '')).name}")
         save_done(done)
     pos = BOARD.stat().st_size if not once else 0
+    if not once:   # memos sent while the service was down or restarting: answer those from the last CATCHUP hours (they were lost before, the person 1212203700b5)
+        cut = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - CATCHUP * 3600))
+        for line in BOARD.read_text(errors="replace").splitlines()[-3000:]:
+            try: p = json.loads(line)
+            except Exception: continue
+            if p.get("from") == "person" and p.get("files") and str(p.get("at", "")) >= cut:
+                handle(p, done); save_done(done)
     if once:
         for line in BOARD.read_text().splitlines()[-300:]:
             try: p = json.loads(line)
             except Exception: continue
             if p.get("from") == "person": handle(p, done)
         save_done(done); return
-    beat = time.time()
     while True:
         time.sleep(3)
-        if time.time() - beat > 30: beat = time.time(); status(True, device=_model.device, model=MODEL)
         size = BOARD.stat().st_size
         if size < pos: pos = 0
         if size == pos: continue

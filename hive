@@ -725,6 +725,15 @@ def cmd_post(a):
             with open(STATE / "headsup-refused.jsonl", "a") as f: f.write(json.dumps({"at": now(), "from": os.environ.get("HIVE_NAME", ""), "thread": a.thread, "len": len(text)}) + "\n")
         except OSError: pass
         sys.exit(w)
+    # The person's gotchas (core/gotchas.py, rules in ~/kb/person-gotchas.md): an agent's post in the person's thread that hands them an
+    # instruction the hive already learned fails for them (2026-12-12: a bare `ssh -L` for their laptop, the 6th repeat of a 11-05 lesson,
+    # thread person-fact-recall). config.json "person_gotchas": off, warn (posted, then the fact on stderr) or refuse; --as-written passes.
+    gotcha_warn = None
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and c.get("person_gotchas", "off") in ("warn", "refuse"):
+        try: import gotchas as _gt; gw = _gt.check_post(text, a.thread, posts, to, c.get("person_gotchas"), os.environ.get("HIVE_NAME", ""), bool(getattr(a, "as_written", False)))
+        except Exception: gw = None   # a broken rules file or a copied hive with no gotchas.py: posting still works
+        if gw and gw[1]: sys.exit(gw[0])
+        if gw: gotcha_warn = gw[0]
     # goal-to-board G6c: the person's intake answers stay off the board; each run on their job, a helper woken in a thread opened from it
     # included, gets them in its brief (memory.profile()), so a post never needs the line itself. Behind config.json "profile-quiet".
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_:
@@ -788,6 +797,7 @@ def cmd_post(a):
         if v["kind"] == "focus": print(f"hive post: for focus {n}" + (f", kept by {v['to']}" if v["to"] else ", which nobody keeps yet"), file=sys.stderr)
     # Agents only, and only a warning: the post is on the board already (hive-meta P3).
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and (w := foryou.warning(text)) and not (getattr(a, "as_written", False) and foryou.refusal(text)): print(w, file=sys.stderr, flush=True)
+    if gotcha_warn: print(gotcha_warn, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_for_you", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := waits_say("on_repeat", text, p["thread"], pid)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
@@ -2596,6 +2606,8 @@ if sys.argv[1:2] == ["judge"]: cmd_judge(argparse.Namespace(rest=sys.argv[2:]))
 if sys.argv[1:2] == ["goals"]: cmd_goals(argparse.Namespace(rest=sys.argv[2:]))
 if sys.argv[1:2] == ["improve"]: cmd_progress(argparse.Namespace(rest=sys.argv[2:] or ["list"]))  # their own flags: handed over whole; bare lists (af3f2 2026-11-20)
 if sys.argv[1:2] == ["mcp"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "mcptool.py")] + sys.argv[2:])
+sp.add_parser("gotchas", help="hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)")
+if sys.argv[1:2] == ["gotchas"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "gotchas.py")] + sys.argv[2:])
 if sys.argv[1:2] == ["fresh"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "fresh.py")] + sys.argv[2:])
 if sys.argv[1:2] == ["progress"]: cmd_progress(argparse.Namespace(rest=["progress"] + sys.argv[2:]))
 if sys.argv[1:2] == ["steer"]: cmd_progress(argparse.Namespace(rest=["steer", "--"] + sys.argv[2:]))  # the lab's index, flags handed over whole
