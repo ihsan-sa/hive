@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## A chat's top is back to one summary line, 2026-12-13
+
+- A chat's top shows only its summary again. The two extra lines under it, the newest message to you and the side chats running now, are off. A test asked 14 real "where does this stand?" questions with and without them, and they helped on none. To turn them back on, set `headLanes` to `1` in the browser's local storage. If they are on, a step the Hive asked you to take no longer shows as waiting once you've replied.
+
 ## The Hive's notes on a whiteboard look handwritten, 2026-12-13
 
 - What the Hive writes on a whiteboard now looks like real handwriting. Letters sit a little off the line and tip slightly, the spacing is a bit uneven, and a note's lines lean together, a touch uphill or down. It stays easy to read, and maths pieces such as fractions and powers still line up.
