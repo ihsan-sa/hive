@@ -442,6 +442,8 @@ export default {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, "누적 차트는 열을 최대 $1개까지 담을 수 있습니다. 작은 열은 하나의 \"Other\" 열로 합치세요."],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `${what(w)} 읽기에서 응답이 없었습니다${d}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `${what(w)} 읽기에 실패했습니다: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["작업 중인 에이전트", 1], ["활동", 0], ["대화", 1], ["페이지 일부", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "응답 없음" : why; return `${p}: 불러오지 못했습니다 (${r})${d}`; }],
     [/^It is (\d+) characters over what one approval can hold\.$/, "승인 한 번에 담을 수 있는 분량보다 $1자 많습니다."],
     [/^To (\S+@\S+)$/, "받는 사람: $1"],
     [/^Reject the email to (\S+@\S+)\?$/, "$1에게 보내는 이메일을 거절할까요?"],

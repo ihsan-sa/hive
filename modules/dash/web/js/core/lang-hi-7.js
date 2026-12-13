@@ -298,7 +298,6 @@ export default {
   "Type x first": "पहले x लिखें",
   "Approve this": "इसे स्वीकृत करें",
   "Deny": "अस्वीकार करें",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "डिज़ाइन किया गया, अभी बनाया नहीं गया: सर्वर को एक बातचीत के हर एजेंट को रोकने का तरीका चाहिए",
   "This conversation's files, beside it": "इस बातचीत की फ़ाइलें, इसके बगल में",
   "A link that opens this conversation": "इस बातचीत को खोलने वाला लिंक",
 

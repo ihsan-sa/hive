@@ -2325,7 +2325,12 @@ class Hunt:
                 if not near.search(fold(sent)) or people.names_org(org, sent) or not re.search(r"\b(?:said|says|stated|added|noted)\b|[“”\"]", sent): continue
                 named = {re.sub(r"^(?:The|At|From|In|Of|By|And|For|With)\s+", "", " ".join(m.group(0).split())) for m in self.pattern.finditer(sent)}
                 hits = [o for o in named if len(o.split()) >= 2 and not not_an_org(o) and site_spells(o, reg) and fold(o) != fold(org)]
-                if len(hits) == 1: return hits[0]
+                if len(hits) == 1:
+                    own, text = hits[0], str(page.get("text") or "")
+                    # A guest can praise the publisher; an explicit employer elsewhere on the page wins over that quote.
+                    employers = (people.employer_after(text, name, own), people.employer_before(text, name, own), people.employer_listed(text, name, own, True))
+                    if any(other and people.names_org(org, other) for other in employers): return org
+                    return own
         return org
 
     def publisher_fix(self, r):
@@ -2333,6 +2338,7 @@ class Hunt:
         page = self.case.page_at(r.get("source_url", "")) if self.case else None
         if not page or (own := self.publisher_org(r.get("name", ""), r.get("organisation", ""), page)) == r.get("organisation"): return False
         res = people.check(page, r["name"], r.get("title", ""), own, self.domains)
+        if res.get("other_employer"): return False   # a contradictory recheck cannot relabel a stored row
         r["note"] = "; ".join(x for x in (str(r.get("note") or ""), f"the organisation is the college whose own page quotes them (it was {r['organisation']})") if x)
         r["organisation"] = own
         if res["status"] in ("verified", "secondary"): r.update(check_status=res["status"], check_quote=res["quote"], page_date=res["page_date"] or r.get("page_date", ""), official_site="yes" if res["official"] else "no")

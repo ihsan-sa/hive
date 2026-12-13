@@ -61,4 +61,4 @@ You can also leave it open: *"Look at how the Hive has been working this week an
 - Want to see the machinery? [Use it from a terminal](08-terminal.md).
 - The short version is in the guide's [For the curious](../guide.md#for-the-curious).
 
-<!-- Checked against orientation.md 2026-12-11: the changes since 12-05 are how answers are written and that a post naming the person stays short; nothing above changes. -->
+<!-- Checked against orientation.md 2026-12-13: the change since 12-11 is how agents post a question for the person; nothing above changes. -->

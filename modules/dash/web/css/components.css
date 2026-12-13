@@ -2652,6 +2652,9 @@ html[data-has-menu] body :is(.ph-call,.ph-rings){z-index:1}
 /* ---- share this result (ui/share.js) ---- */
 .sh-notice{color:var(--ink)!important;font-weight:var(--w-bold);border-left:3px solid var(--accent);padding-left:var(--s3)}
 .sh-list{max-height:min(46vh,24rem);overflow:auto;border:1px solid var(--line);border-radius:var(--r-m,8px);margin-top:var(--s3)}
+/* design pass 12-13 #5: in Share only the window scrolls, and its result line and buttons stay pinned to its bottom (share.js .sh-foot) */
+.dlg.sh-dlg{padding-bottom:0}.dlg.sh-dlg .sh-list{max-height:none;overflow:visible}
+.sh-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);box-shadow:0 -1px 0 var(--line);padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px))}
 .sh-row{padding:var(--s2) var(--s3);border-bottom:1px solid var(--line)}.sh-row:last-child{border-bottom:0}
 .sh-who{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);font-size:var(--fs-meta);color:var(--ink-3)}
 .sh-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-small);color:var(--ink-2);max-height:7.5em;overflow:hidden}

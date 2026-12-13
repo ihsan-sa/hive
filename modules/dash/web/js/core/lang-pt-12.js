@@ -454,6 +454,8 @@ const SELF = {
     [/^A stack holds at most (\d+) columns\. Add the small ones into one "Other" column\.$/, 'Uma pilha comporta no máximo $1 colunas. Some as pequenas em uma única coluna "Other".'],
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `A leitura ${what(w)} não obteve resposta${d}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `A leitura ${what(w)} falhou: ${r}`],
+    // core/store.js failWords since 12-13 (design pass #6): "<what> didn't load: no answer." / "...: <why>."
+    [/^(The agents at work|The activity|The conversations|Part of the page) didn't load: (.*?)(\.?)$/, (_, w, why, d) => { const [p, pl] = [["Os agentes em ação", 1], ["A atividade", 0], ["As conversas", 1], ["Uma parte da página", 0]][['The agents at work', 'The activity', 'The conversations', 'Part of the page'].indexOf(w)]; const r = why === "no answer" ? "sem resposta" : why; return `${p}: não foi possível carregar, ${r}${d}`; }],
     [/^Stop .+ now and send this, without waiting for its step to end$/, () => "Parar agora e enviar isto, sem esperar o fim da etapa"],
     [/^It is (\d+) characters over what one approval can hold\.$/, "Tem $1 caracteres a mais do que cabe em uma aprovação."],
     [/^To (\S+@\S+)$/, "Para $1"],

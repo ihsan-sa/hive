@@ -68,7 +68,6 @@ export default {
   "Major change:": "Cambio importante:",
   "Approve": "Aprobar",
   "Deny": "Denegar",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "Diseñado, aún no construido: el servidor necesita una forma de detener a todos los agentes de una conversación",
   "This conversation's files, beside it": "Los archivos de esta conversación, a su lado",
   "A link that opens this conversation": "Un enlace que abre esta conversación",
 

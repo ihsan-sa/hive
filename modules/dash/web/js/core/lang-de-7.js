@@ -288,7 +288,6 @@ export default {
   "Type x first": "Gib zuerst x ein",
   "Approve this": "Das genehmigen",
   "Deny": "Ablehnen",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "Entworfen, noch nicht gebaut: der Server braucht eine Möglichkeit, alle Agenten einer Unterhaltung zu stoppen",
   "This conversation's files, beside it": "Die Dateien dieser Unterhaltung, daneben",
   "A link that opens this conversation": "Ein Link, der diese Unterhaltung öffnet",
   "Waiting for the browser's yes": "Warte auf das Ja des Browsers",

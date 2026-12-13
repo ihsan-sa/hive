@@ -308,7 +308,6 @@ export default {
   "Type x first": "Ketik x dulu",
   "Approve this": "Setujui ini",
   "Deny": "Tolak",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "Sudah dirancang, belum dibuat: server memerlukan cara untuk menghentikan semua agen dalam satu percakapan",
   "This conversation's files, beside it": "Berkas percakapan ini, di sampingnya",
   "A link that opens this conversation": "Tautan yang membuka percakapan ini",
 

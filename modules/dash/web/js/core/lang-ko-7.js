@@ -299,7 +299,6 @@ export default {
   "Type x first": "먼저 x를 입력하세요",
   "Approve this": "이것을 승인",
   "Deny": "거부",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "설계만 됨, 아직 구현되지 않음: 서버에 한 대화의 모든 에이전트를 중지하는 방법이 필요합니다",
   "This conversation's files, beside it": "이 대화의 파일, 대화 옆에 표시",
   "A link that opens this conversation": "이 대화를 여는 링크",
 

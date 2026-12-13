@@ -209,7 +209,9 @@ async function backfill(boardUpto, logUpto) {
 let polling = false, lastSig = "", lastEmit = 0;
 // Which read failed and how, for the band ("Can't reach your Hive" alone left nobody able to tell a lapsed sign-in from a broken read).
 const named = (p, what) => p.catch(e => { e.what = what; throw e; });
-const failWords = e => e && e.what ? (e.unreached ? `The ${e.what} read got no answer.` : `The ${e.what} read failed: ${e.message || "no reason given"}.`) : (e && e.message) || null;
+// Plain words, not "the agents read failed" (design pass 12-13 #6): what didn't load, then no answer or the reason.
+const READ_WORDS = { agents: "The agents at work", activity: "The activity", conversations: "The conversations" };
+const failWords = e => e && e.what ? `${READ_WORDS[e.what] || "Part of the page"} didn't load: ${e.unreached ? "no answer" : e.message || "no reason given"}.` : (e && e.message) || null;
 // Behind Cloudflare Access, a lapsed sign-in turns every read into a redirect to the Access sign-in, which fetch can't follow across sites, so it looks like no answer.
 // A read with redirect: "manual" tells the two apart; reloading the page then goes through the sign-in.
 async function signInLapsed() {

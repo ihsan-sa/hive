@@ -308,7 +308,6 @@ export default {
   "Type x first": "Prima scrivi x",
   "Approve this": "Approva questo",
   "Deny": "Nega",
-  "Designed, not built yet: the server needs a way to stop every agent in one conversation": "Progettato, non ancora realizzato: il server ha bisogno di un modo per fermare tutti gli agenti di una conversazione",
   "This conversation's files, beside it": "I file di questa conversazione, accanto ad essa",
   "A link that opens this conversation": "Un collegamento che apre questa conversazione",
 
