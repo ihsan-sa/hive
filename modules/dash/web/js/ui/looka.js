@@ -158,13 +158,14 @@ const setOn = () => can("config") || can("modules") || can("logins");   // as vi
 const PAGES = [["now", "Agents"], ["now/usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
 // Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.
 function menu() {
-  const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
+  const act = (key, label, fn, kbd) => h("button", { type: "button", class: "la-mi", role: "menuitem", "data-key": key, onclick: () => { M.open = false; upd && upd(); fn(); } },
     h("span", null, label), kbd ? h("kbd", { class: "la-kbd" }, kbd) : null);
-  return h("div", { class: "la-menu", "data-key": "la-menu" },
-    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", href: href(...p[0].split("/")), "data-key": p[0], onclick: () => { M.open = false; } }, h("span", null, p[1]),
+  // role=menu, as the button says aria-haspopup=menu: popup.js gives it arrow keys and focus return, and the menu checks find it (R-1211-i made it a menu button; 12-11 nightly).
+  return h("div", { class: "la-menu", role: "menu", "aria-label": "Settings, every page and help", "data-key": "la-menu" },
+    PAGES.map((p, i) => !p ? h("div", { class: "la-sep", role: "separator", "data-key": "sep" + i }) : !p[2] || p[2]() ? h("a", { class: "la-mi", role: "menuitem", href: href(...p[0].split("/")), "data-key": p[0], onclick: () => { M.open = false; } }, h("span", null, p[1]),
       p[0] === "modules" && mailN() ? h("span", { class: "la-n la-mailn", title: "Mail since you last opened it", "aria-label": `${mailN()} new in Mail` }, String(mailN())) : null) : null),
-    h("div", { class: "la-sep", "data-key": "sep-help" }),
-    h("a", { class: "la-mi", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
+    h("div", { class: "la-sep", role: "separator", "data-key": "sep-help" }),
+    h("a", { class: "la-mi", role: "menuitem", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
     S.app && S.app.app ? act("tour", "Take the tour", startTour) : null,
     act("shortcuts", "Keyboard shortcuts", openShortcuts, "?"),
     canFeedback() ? act("feedback", "Send feedback", openFeedback, FEEDBACK_KEY) : null);

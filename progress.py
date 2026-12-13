@@ -835,32 +835,62 @@ def cmd_show(a):
 
 DELIBERATE_END = ("finished", "woken", "moved", "reaped", "person_killed", "pause_stopped")  # "limit" ends count apart as runs_limited
 
+def run_attempts(log, t1):
+    """Pair each start with at most one end, through t1. A resumed session is a new run.
+
+    Modern logs carry pid on both events; older ends without it use the latest
+    unmatched start of their session. An unmatched end never creates a run.
+    """
+    attempts, pending = [], {}
+    for r in sorted(log, key=lambda r: r.get("at", "")):
+        if r.get("at", "") > t1 or not r.get("session"): continue
+        sid = r["session"]
+        if r.get("event") == "start":
+            attempts.append([r, None])
+            pending.setdefault(sid, []).append(len(attempts) - 1)
+        elif r.get("event") == "end":
+            candidates = pending.get(sid, [])
+            for i in reversed(candidates):
+                start = attempts[i][0]
+                if r.get("pid") is not None and start.get("pid") is not None and r["pid"] != start["pid"]: continue
+                if r.get("name") and start.get("name") and r["name"] != start["name"]: continue
+                attempts[i][1] = r
+                candidates.remove(i)
+                break
+    return attempts
+
+
 def runs_in(log, t0, t1):
-    starts = {r["session"]: r for r in log if r.get("event") == "start" and t0 <= r.get("at", "") <= t1 and r.get("session")}
-    ends = [r for r in log if r.get("event") == "end" and r.get("session") in starts and t0 <= r.get("at", "") <= t1]
-    # The starter's own kill-and-resume (a parked run woken for a post, or a run moved to a model) ends with -9/143 and
-    # starts the same name again within moments: that is not a failure, so an end with a "woken" event on its session,
-    # or a start for the same name within 3 min after it, doesn't count.
-    woken = {r.get("session") for r in log if r.get("event") in ("woken", "wake_resumed", "moved")}
+    # Start cohort, inclusive endpoints as elsewhere in progress: count every start
+    # in the window and only its own end observed by t1. Runs still open at t1 are
+    # in the denominator, not failures. Starts before t0 cannot contribute failures,
+    # even if the same session starts again inside the window. Reaps are event counts.
+    attempts = run_attempts(log, t1)
+    starts = [s for s, e in attempts if t0 <= s.get("at", "") <= t1]
+    ends = [e for s, e in attempts if e is not None and t0 <= s.get("at", "") <= t1]
     by_name = {}
     for r in log:
-        if r.get("event") == "start" and r.get("name"): by_name.setdefault(r["name"], []).append(r.get("at", ""))
+        if r.get("event") == "start" and r.get("name") and r.get("at", "") <= t1: by_name.setdefault(r["name"], []).append(r.get("at", ""))
     # Since late Nov the starter writes why a run ended ("by") on its end event; when it is there it decides, because the
-    # woken set above never expires: one wake excused every later kill of that session, so fail_pct read 0.0 every week since 11-06
+    # old woken set never expired: one wake excused every later kill of that session, so fail_pct read 0.0 every week since 11-06
     # while 8 runs died on a rejected login and 1 on an unexplained SIGTERM (improve-survey 12-05). A kill the starter
     # meant (woken, moved, reaped: counted as runs_reaped, person_killed, pause_stopped) is no failure; login_rejected,
     # signal_N and any cause not listed are.
-    # A rejected login the starter took up (a "moved" event for the same name within 3 min, then a start on another
-    # login) lost no work: 8 of the 9 failures on 12-10 were one login's 6-minute OAuth refresh failure, every run
-    # resumed on the next login, while the watchdog already stopped counting these (ae7a9). The rejections stay
-    # visible as runs_login_rejected; a rejection nothing took up is still a failure.
+    # A rejection moved by the starter within 3 minutes is handled. A same-login
+    # retry has no moved event: require an explicit login retry of this session
+    # within that grace, and its own successful end observed by t1. Merely starting
+    # unrelated work (or another rejected retry) is not evidence of recovery.
+    successful_retries = {}
+    for start, end in attempts:
+        if start.get("rewake") == "login" and end is not None and end.get("exit") == 0:
+            successful_retries.setdefault((start.get("name"), start.get("session")), []).append(start.get("at", ""))
     moved_at = {}
     for r in log:
-        if r.get("event") == "moved" and r.get("name"): moved_at.setdefault(r["name"], []).append(r.get("at", ""))
+        if r.get("event") == "moved" and r.get("name") and r.get("at", "") <= t1: moved_at.setdefault(r["name"], []).append(r.get("at", ""))
     def taken_up(e):
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
         except ValueError: return False
-        for a in moved_at.get(e.get("name"), []):
+        for a in moved_at.get(e.get("name"), []) + successful_retries.get((e.get("name"), e.get("session")), []):
             try: ta = dt.datetime.fromisoformat(a).timestamp()
             except ValueError: continue
             if 0 <= ta - te <= 180: return True
@@ -882,7 +912,7 @@ def runs_in(log, t0, t1):
     # on Codex's limit read as fail_pct 0.0 -> 8.2.)
     lim = {}
     for r in log:
-        if r.get("event") == "limited" and r.get("name"): lim.setdefault(r["name"], []).append(r.get("at", ""))
+        if r.get("event") == "limited" and r.get("name") and r.get("at", "") <= t1: lim.setdefault(r["name"], []).append(r.get("at", ""))
     def limited(e):
         if e.get("by"): return e["by"] == "limit"
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
