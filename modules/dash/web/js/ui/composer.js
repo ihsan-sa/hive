@@ -394,7 +394,8 @@ export function boxSettle(it, how, id) {
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
 export function outFor(th) { prune(); return OUT.filter(x => x.th === (th || null)); }
-export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.uploading ? "u" : "")).join();   // a quiet resend looks as it did: no redraw
+// A quiet resend looks as it did: no redraw. The net mark redraws one the Hive refused on its way back: it kept "goes by itself" and never went (2026-12-13).
+export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "")).join();
 
 // quiet: a resend that goes by itself (netRetry). Its bubble keeps "Not sent … goes by itself" while it tries (message.js), it tries once with
 // no waits (netRetry has its own), and a file shows no "Uploading…": after a reload with the Hive down the bubble said "Uploading…" for 30 s.

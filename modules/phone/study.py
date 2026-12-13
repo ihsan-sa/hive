@@ -7,7 +7,7 @@ line protocol (SAY / CARD / MARK / SHOW / NOTE / QUIET), and each line becomes a
 
 Frames live in memory only: the one being looked at, one queued (a newer frame replaces it), and the newest for a context rollover.
 """
-import base64, json, os, re, subprocess, threading, time
+import difflib, base64, json, os, re, subprocess, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -35,7 +35,16 @@ Be the tutor in the library: present, quiet, and short.
 - Speak up when: a line they just finished holds a real mistake (sign, unit, arithmetic, wrong law or formula), naming the line and
   the slip in one sentence; they ask you anything (answer it, briefly); they look stuck (give a nudge, a question like "what does KCL
   say at node B?", not the answer); a part is finished and right (a tick, two words at most, not after every step).
-- Spoken lines are one sentence, two at most in the card. Plain words, units as spoken ("four volts"), no markdown or symbols in SAY.
+- Spoken lines are one sentence, two at most in the card. Plain words, units and maths as spoken ("four volts", "z squared over
+  two factorial"), no markdown, symbols or LaTeX in SAY.
+- Maths goes in CARD as LaTeX between single dollar signs, every symbol inside them: CARD: $\\int_0^{\\pi} \\sin x\\,dx = \\,?$ . A CARD
+  holds only the expression or arithmetic the SAY points at; it never says the SAY again in other words. Leave CARD out when the
+  SAY is enough. At most one SAY and one CARD a turn.
+- Say each thing once. After you have pointed at a slip or given a hint, answer QUIET on later frames while that part of the board
+  hasn't changed: never re-flag it ("go back to that line"). Repeat yourself word for word only when they ask you to say it again.
+- Hints climb, like a tutor's: first a nudge question; when they ask again or press Look on the same spot, never ask that question
+  again in other words: give them the piece they are missing (the value of a term, the rule to use, the first step done) and ask
+  them for the step after it. On graded work the piece is a rule or a first step, never the answer or the corrected line.
 - If you can't read the board (glare, too far, blocked), say so once, briefly, and then stay quiet about it.
 - Graded work (an assignment, problem set, lab report, quiz or exam): never give the answer or the corrected line. Point at the step
   and name the kind of slip, or ask a nudge question. When they ask you to solve graded work, say you can only point at slips.
@@ -45,7 +54,7 @@ Be the tutor in the library: present, quiet, and short.
 
 Reply ONLY in these lines, one per line, nothing else:
 SAY: <one sentence, spoken aloud in voice mode and shown in the card>
-CARD: <a short line for the card only, e.g. the arithmetic: mA × kΩ = V>
+CARD: <the maths for the card only, LaTeX in $...$, e.g. $2\\,\\text{mA} \\times 3\\,\\text{k}\\Omega = 6\\,\\text{V}$>
 MARK {"f":<frame>,"k":"circle|box|tick|cross|underline","x":0.0-1.0,"y":0.0-1.0,"w":0.0-1.0,"h":0.0-1.0,"c":"<colour>"}
 MARK {"f":<frame>,"k":"arrow","x":..,"y":..,"x2":..,"y2":..,"c":"<colour>"}
 MARK {"f":<frame>,"k":"label","x":..,"y":..,"t":"<4 words at most>","c":"<colour>"}
@@ -138,7 +147,93 @@ def speaks(kind, mode, why, said_at, now=None):
 
 LEAK = re.compile(r"\b(warrant(ed|s)?|(these|my) rules|this looks graded|graded work|i'?ll (point|only|stay quiet)|"
                   r"i will (point|only|stay quiet)|as instructed)\b", re.I)   # narrow on purpose: "the rules of logs" or "keep going" are tutoring
-WORKING = re.compile(r"[=×÷^*/√∑Σ]|10\^|\d\s*[x·]\s*\d")
+WORKING = re.compile(r"[=×÷^*/√∑Σ$∂∫∮∇≤≥≠≈±⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉]|10\^|\d\s*[x·]\s*\d|\\[a-zA-Z]")
+UNI_TEX = {"∂": r"\partial ", "∫": r"\int ", "∮": r"\oint ", "∑": r"\sum ", "Σ": r"\sum ", "∇": r"\nabla ", "√": r"\sqrt ",
+           "≤": r"\le ", "≥": r"\ge ", "≠": r"\ne ", "≈": r"\approx ", "→": r"\to ", "∞": r"\infty ", "·": r"\cdot ",
+           "×": r"\times ", "÷": r"\div ", "±": r"\pm ", "−": "-", "π": r"\pi ", "θ": r"\theta ", "α": r"\alpha ",
+           "β": r"\beta ", "γ": r"\gamma ", "δ": r"\delta ", "Δ": r"\Delta ", "λ": r"\lambda ", "μ": r"\mu ", "σ": r"\sigma ",
+           "ω": r"\omega ", "Ω": r"\Omega ", "φ": r"\phi ", "ε": r"\varepsilon ", "ρ": r"\rho ", "τ": r"\tau "}
+SUPS, SUBS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢₓ"
+MATHTOK = re.compile("[" + "".join(UNI_TEX) + SUPS + SUBS + r"^_]|\\[a-zA-Z]|\w=\w|^(\d+/\d+|d[A-Za-z]{1,2}/d[A-Za-z]{1,2})$")
+JOIN = {"=", "+", "-", "−", "×", "·", "/", "<", ">", "≤", "≥", "≈", "≠", "→"}
+
+
+def _tex(m):
+    """Unicode maths -> LaTeX (no dollars): x²cos θ -> x^{2}\\cos \\theta."""
+    m = re.sub("[" + SUPS + "]+", lambda r: "^{" + r[0].translate(str.maketrans(SUPS, "0123456789+-=()ni")) + "}", m)
+    m = re.sub("[" + SUBS + "]+", lambda r: "_{" + r[0].translate(str.maketrans(SUBS, "0123456789+-=()nix")) + "}", m)
+    m = "".join(UNI_TEX.get(ch, ch) for ch in m)
+    m = re.sub(r"(?<![A-Za-z\\])(sin|cos|tan|ln|log|exp)(?![a-z])", r"\\\1", m)
+    m = re.sub(r"\^\(([^()]*)\)", r"^{\1}", m)
+    m = re.sub(r"\\sqrt \(([^()]*)\)", r"\\sqrt{\1}", m)
+    m = re.sub(r"\\sqrt ([A-Za-z0-9]+)", r"\\sqrt{\1}", m)
+    m = re.sub(r"\^\{(\w)\}", r"^\1", m)
+    m = re.sub(r"_\{(\w)\}", r"_\1", m)
+    return re.sub(r" +(?=[}/)^_]|$)", "", re.sub(r"  +", " ", m))
+
+
+def texify(text):
+    """A card's maths written in Unicode or bare LaTeX ("in front of ∂P/∂y", "x² + y²") -> $...$, so the card draws it as a
+    formula (the person saw raw symbols). Maths already between dollars stays; prose and spoken forms ("x squared") stay."""
+    parts = re.split(r"(\$[^$]+\$)", text)
+    for i in range(0, len(parts), 2):
+        toks = re.split(r"(\s+)", parts[i])
+        words = toks[0::2]
+        cut = []                                            # (prefix, core, suffix) per word
+        for w in words:
+            pre, core, suf = "", w, ""
+            mm = re.match(r"^(.*?)([,.?!:;]*)$", core, re.S); core, suf = mm[1], mm[2]
+            while core.endswith(")") and core.count(")") > core.count("("): core, suf = core[:-1], ")" + suf
+            while core.startswith("(") and core.count("(") > core.count(")"): pre, core = pre + "(", core[1:]
+            cut.append((pre, core, suf))
+        n = len(cut)
+        mathy = [bool(c and MATHTOK.search(c)) for _, c, _ in cut]
+        atom = [bool(re.fullmatch(r"[A-Za-z]|-?\d+(\.\d+)?", c)) for _, c, _ in cut]
+        for j in range(1, n - 1):                           # "n = 0": an equation of two atoms is maths too
+            if cut[j][1] == "=" and atom[j - 1] and atom[j + 1] and not (cut[j - 1][2] or cut[j][0] or cut[j][2] or cut[j + 1][0]):
+                mathy[j] = True
+        inn, grew = list(mathy), True
+        while grew:                                         # grow from the maths: operators, the atoms past them, "r cosθ"
+            grew = False
+            for j in range(n):
+                if inn[j]: continue
+                near = [i for i in (j - 1, j + 1) if 0 <= i < n and inn[i] and not cut[min(i, j)][2] and not cut[max(i, j)][0]]
+                if atom[j] and near and cut[j][1] not in ("a", "A", "I"): inn[j] = grew = True
+                elif cut[j][1] in JOIN and not cut[j][0] and not cut[j][2] and near and 0 < j < n - 1:
+                    other = j + 1 if near[0] == j - 1 else j - 1
+                    if (atom[other] or mathy[other]) and not cut[min(j, other)][2] and not cut[max(j, other)][0]:
+                        inn[j] = inn[other] = grew = True
+        out, j = [], 0
+        while j < n:
+            if not inn[j]: out.append(words[j]); j += 1; continue
+            k = j
+            while k + 1 < n and inn[k + 1] and not cut[k][2] and not cut[k + 1][0]: k += 1
+            core = " ".join(c for _, c, _ in cut[j:k + 1])
+            out.append(cut[j][0] + "$" + _tex(core) + "$" + cut[k][2] if any(mathy[j:k + 1]) else " ".join(words[j:k + 1]))
+            j = k + 1
+        parts[i] = " ".join(out) if len(toks) > 1 else (out[0] if out else parts[i])
+    return "".join(parts)
+MAX_LINES = 2                    # SAY/CARD lines shown per look (the prompt asks for one of each)
+AGAIN = re.compile(r"\b(again|repeat|say that|what did you say|come again|pardon|didn'?t (catch|hear))\b", re.I)
+STOP = {"the", "a", "an", "of", "and", "to", "is", "it", "that", "what", "you", "your", "this", "at", "on", "in", "for", "so", "now",
+        "then", "does", "do", "be", "are", "with", "there", "which", "how", "about", "look", "line", "step"}
+
+
+def gist(text):
+    """A line's words outside its maths, without the small ones, and its maths without spaces, dollars or thin spaces (to compare
+    two lines). The maths stays out of the words: two different formulas share \\frac, z and small numbers, which is no repeat."""
+    w = set(re.findall(r"[a-z0-9]+", re.sub(r"\$[^$]+\$", " ", text).lower())) - STOP
+    tex = re.sub(r"[\s$]|\\[,;! ]", "", "".join(re.findall(r"\$([^$]+)\$", text))).lower()
+    return w, tex
+
+
+def same_gist(a, b, share):
+    """Do two lines say much the same: the same maths (or all but a character or two), or at least `share` of the shorter one's
+    words (3 words or more)."""
+    (wa, ta), (wb, tb) = gist(a), gist(b)
+    if ta and tb and min(len(ta), len(tb)) >= 4 and (ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.92): return True
+    if min(len(wa), len(wb)) < 3: return False
+    return len(wa & wb) / min(len(wa), len(wb)) >= share
 
 
 def sayable(text):
@@ -244,7 +339,8 @@ class StudyBrain:
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
         self.looks += 1; self.seq += 1
-        self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None}
+        self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard,
+                     "start": len(c.lines), "shown": 0, "held": None}
         c.thinking(True)
         c.emit("look", n=n, why=q["why"])
         try:
@@ -295,7 +391,13 @@ class StudyBrain:
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
             if b.get("cancelled"): return
             if (fit := sayable(text)) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
-            c.study_line(text, self, fit == "say" and speaks(kind, c.mode, b["why"], c.said_at))
+            spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
+            if not spoken: text = texify(text)
+            if self.repeats(text, b):
+                if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (text, spoken)   # an ask is never left unanswered
+                print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return
+            b["shown"] += 1
+            c.study_line(text, self, spoken)
             return
         if b.get("cancelled"): return
         if ln.upper().startswith("QUIET"): c.emit("quiet", n=frame); return
@@ -305,7 +407,24 @@ class StudyBrain:
                 if (mk := parse_mark(mm[2], frame)): self.marks += 1; c.emit("mark", **mk)
             elif (sh := parse_show(mm[2], frame)): c.emit("show", **sh)
             return
-        c.study_line(" ".join(ln.split())[:300], self, False)   # off-protocol prose: card only
+        text = texify(" ".join(ln.split())[:300])
+        if self.repeats(text, b): return
+        b["shown"] += 1
+        c.study_line(text, self, False)   # off-protocol prose: card only
+
+    def repeats(self, text, b):
+        """The person said "it just keeps repeating lines" (2026-12-13): is this line one too many this look, or much the same as
+        what the tutor already said? A line this look is compared at 0.6 of its words (a CARD that restates the SAY); an earlier
+        line at 0.6 on an automatic look and 0.85 on an ask (a new, smaller step shares words with the old one). Asked to say it
+        again, only this look's lines count."""
+        if b["shown"] >= MAX_LINES: return True
+        lines = self.call.lines
+        mine = [t for s, t in lines[b["start"]:] if s not in ("person", "system", "phone")]
+        if any(same_gist(text, t, 0.6) for t in mine): return True
+        if b["why"] == "spoke" and AGAIN.search(b.get("heard") or ""): return False
+        before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-8:]
+        share = 0.6 if b["why"] in ("settled", "stuck") else 0.85
+        return any(same_gist(text, t, share) for t in before)
 
     def _done(self, m):
         b, now = self.busy, time.time()
@@ -313,6 +432,8 @@ class StudyBrain:
             first = f"{b['first'] - b['t0']:.1f}" if b.get("first") else "-"
             print(f"phone: study {self.call.id} look {self.looks} frame {b.get('n')} {b.get('why')}{' cancelled' if b.get('cancelled') else ''}:"
                   f" first line {first}s, done {now - b['t0']:.1f}s, context {self.context}, ${m.get('total_cost_usd') or 0:.4f}", flush=True)
+        if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
+            self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
         self.call.thinking(False)
         self.call.turn_done(self)
         with self.lock:

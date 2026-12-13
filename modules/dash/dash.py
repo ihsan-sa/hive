@@ -3611,7 +3611,7 @@ def share_link(d, by=""):
     if isinstance(d.get("page"), str):   # E376: one page on its own (an html block or file), from its Share button; a file may be in no conversation
         if d.get("kind") not in ("anyone", "people"): raise ValueError("a page is shared with anyone who has the link or with named people")
         m = _share(); title = m.scrub(re.sub(r"\s+", " ", str(d.get("title") or "")))[:120].strip() or "A page"
-        return SHARE_LINKS.make(HOME, th if isinstance(th, str) else "", m.page(d["page"], title), title, d["kind"], d.get("emails") or [], by, what="page")
+        return SHARE_LINKS.make(HOME, th if isinstance(th, str) else "", m.page(d["page"], title), title, d["kind"], d.get("emails") or [], by, what="page", model_cap=page_cap(d))
     if not isinstance(th, str) or not th: raise ValueError("which conversation?")
     if d.get("kind") == "chat":   # a live chat link: no snapshot, the guest page reads the conversation as it goes (live_feed)
         if not live_share_on(): raise ValueError("live chat links are off on this app (web.json live_share)")
@@ -3623,7 +3623,16 @@ def share_link(d, by=""):
         return SHARE_LINKS.make(HOME, th, "", title, "chat", d.get("emails") or [], by)
     rm = [x for x in d.get("remove") or [] if isinstance(x, str)]
     m = _share(); page, pv = m.build(th, rm, d.get("files") is not False, HOME, (thread_names() or {}).get(th))
+    if d.get("model_cap") not in (None, "", 0, "0"): raise ValueError("only a page shared on its own can ask the model")
     return SHARE_LINKS.make(HOME, th, page, pv.get("title"), d.get("kind"), d.get("emails") or [], by)
+
+
+def page_cap(d):
+    """E379: the Share dialog's questions-a-day for a people link's page; refused while page_model is off on this app."""
+    v = d.get("model_cap")
+    if v in (None, "", 0, "0"): return 0
+    if not page_model_on(): raise ValueError("pages can't ask the model on this app (web.json page_model)")
+    return v
 
 
 # Live chat links (share_links kind "chat"): /si/ID/ is a small chat page (web/guest.html, js/guest.js) for the emails on the link, signed in
@@ -3652,6 +3661,59 @@ def share_base(web):
 def live_share_on():
     w = web_cfg()
     return bool(isinstance(w, dict) and not w.get("broken") and w.get("live_share") is True)
+
+
+# E379: a page shared with named people may ask a small model, one question at a time (page_model.py: one Messages API request with no
+# tools, to an API provider in config.json, behind its spend guard). Only behind the /si/ door that asks for sign-in: /si/ID is then a
+# wrapper page that holds the stored page in a sandboxed frame (/si/ID/frame, the same page and headers as /s/ID, with window.askModel(q)
+# put in front); the frame has no origin and no network, so it asks the wrapper by postMessage, and the wrapper posts to /si/ID/ask.
+# Each question needs an email on the link, counts against the link's own daily cap (share_links.may_ask) and is logged with that email.
+# Off unless web.json has "page_model": true.
+def _page_model():
+    spec = importlib.util.spec_from_file_location("page_model", Path(__file__).resolve().with_name("page_model.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+PAGE_MODEL = _page_model()
+
+
+def page_model_on():
+    w = web_cfg()
+    return bool(isinstance(w, dict) and not w.get("broken") and w.get("page_model") is True)
+
+
+def page_asks(rec):
+    """This link's page may ask the model: on for the app, a page shared on its own with named people, and a cap the owner set."""
+    return rec.get("kind") == "people" and rec.get("what") == "page" and int(rec.get("model_cap") or 0) > 0 and page_model_on()
+
+
+ASK_SHIM = ('<script>(function(){var n=0,w={};window.askModel=function(q){return new Promise(function(ok,no){'
+            'if(typeof q!=="string"||!q.trim()||q.length>1000){no(new Error("A question is 1 to 1000 characters."));return}'
+            'var id=++n;w[id]=[ok,no];parent.postMessage({h2ask:1,id:id,q:q},"*")})};'
+            'addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data||{},p=w[d.id];if(d.h2answer!==1||!p)return;'
+            'delete w[d.id];typeof d.answer==="string"?p[0](d.answer):p[1](new Error(String(d.error||"No answer.")))})})();</script>')
+
+
+def ask_frame(page):
+    """The stored page with window.askModel(q) in front (after its doctype, so the page keeps standards mode)."""
+    m = re.match(r"\s*<!doctype[^>]*>", page, re.I)
+    return page[:m.end()] + ASK_SHIM + page[m.end():] if m else ASK_SHIM + page
+
+
+def ask_wrapper(sid, title, nonce):
+    """The /si/ID page when its page may ask: the page in a sandboxed frame, and the one script that passes its questions on."""
+    esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    js = ('(function(){var f=document.getElementById("f"),busy=false;addEventListener("message",function(e){'
+          'if(e.source!==f.contentWindow)return;var d=e.data;if(!d||d.h2ask!==1||typeof d.q!=="string")return;var id=d.id;'
+          'function reply(m){m.h2answer=1;m.id=id;f.contentWindow.postMessage(m,"*")}'
+          'if(busy){reply({error:"One question at a time."});return}'
+          'if(!d.q.trim()||d.q.length>1000){reply({error:"A question is 1 to 1000 characters."});return}busy=true;'
+          f'fetch("/si/{sid}/ask",{{method:"POST",credentials:"same-origin",headers:{{"Content-Type":"application/json","X-Hive-Dash":"1"}},body:JSON.stringify({{q:d.q}})}})'
+          '.then(function(r){return r.json().catch(function(){return{error:"No answer ("+r.status+")."}})})'
+          '.then(function(j){reply(typeof j.answer==="string"?{answer:j.answer}:{error:String(j.error||"No answer.")})},function(){reply({error:"No answer: the network failed."})})'
+          '.then(function(){busy=false})})})();')
+    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
+            f'<title>{esc(title or "A page")}</title><style>html,body{{margin:0;height:100%}}iframe{{border:0;display:block;width:100%;height:100%}}</style>'
+            f'<iframe id="f" title="{esc(title or "A page")}" sandbox="allow-scripts allow-popups" src="/si/{sid}/frame"></iframe>'
+            f'<script nonce="{nonce}">{js}</script>')
 
 
 # Files on a live chat link: the dashboard's own preview panel (ui/preview.js) reads a project file through the link, at
@@ -9829,9 +9891,13 @@ def serve(port):
             if route == "refused": return self.deny(403, "this address isn't one of this app's")
             rec, page_ = L.get(HOME, sid)
             if not rec: return note(404, "This link is off", "Whoever shared this turned the link off, or it never existed.")
-            chat = rec.get("kind") == "chat"
+            chat, asks = rec.get("kind") == "chat", page_asks(rec)
             if chat and not live_share_on(): return note(404, "This link is off", "Live chat links are switched off on this app.")
-            if (sub is not None or post) and not chat: return note(404, "Not here", "This link opens one page.")
+            if sub in ("/ask", "/frame"):   # E379: a page that may ask the model, only behind the /si/ door (never a live chat link's post)
+                if chat or not asks or not door_si or post != (sub == "/ask"): return note(404, "Not here", "This link opens one page.")
+            elif (sub is not None or post) and not chat: return note(404, "Not here", "This link opens one page.")
+            if asks and not door_si:   # its page asks as a signed-in person: always at /si/ID
+                self.send_response(302); self.send_header("Location", f"/si/{sid}"); self.send_header("Content-Length", "0"); self.send_header("Cache-Control", "no-store"); self.end_headers(); return
             if chat and (not door_si or sub is None) and not post:   # always behind the door that asks for sign-in, at /si/ID/
                 self.send_response(302); self.send_header("Location", f"/si/{sid}/"); self.send_header("Content-Length", "0"); self.send_header("Cache-Control", "no-store"); self.end_headers(); return
             owner, email = route in ("open", "local", "tailnet"), ""
@@ -9857,12 +9923,58 @@ def serve(port):
             if why == "signin": return note(401, "Sign in to open this", "This link is for named people. Open it again and sign in with the email it was shared with.")
             if why == "other": return note(403, "This link is for someone else", f"You're signed in as {email}, which isn't one of the emails this was shared with.")
             if chat: return self.live(rec, sid, sub, owner, email, route, hd, q or {}, post)
-            if not owner: L.opened(HOME, sid)
+            if sub == "/ask": return self.page_ask(rec, sid, email, route, hd)
+            hds = L.HEADERS
+            if asks and sub is None:   # the wrapper: the page in a sandboxed frame, asking through the wrapper's one script
+                nonce = secrets.token_urlsafe(16)
+                page_ = ask_wrapper(sid, rec.get("title"), nonce)
+                hds = {**L.HEADERS, "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; connect-src 'self'; "
+                                                               f"frame-src {self.own_src(f'/si/{sid}/frame')}; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
+            elif sub == "/frame":   # only the wrapper on this host may hold the frame
+                page_ = ask_frame(page_)
+                hds = {**L.HEADERS, "Content-Security-Policy": L.HEADERS["Content-Security-Policy"] + f"; frame-ancestors {self.own_src()}"}
+            if not owner and sub is None: L.opened(HOME, sid)
             b = page_.encode()
             self.send_response(200)
-            for k, v in L.HEADERS.items(): self.send_header(k, v)
+            for k, v in hds.items(): self.send_header(k, v)
             self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers()
             if self.command != "HEAD": self.wfile.write(b)
+
+        def own_src(self, path=""):
+            """E379: this request's Host as a CSP host-source (no scheme, so it keeps the page's own), path added; 'self' if the Host is odd."""
+            h = self.headers.get("Host") or ""
+            return h + path if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(?::\d{1,5})?|\[[0-9A-Fa-f:.]+\](?::\d{1,5})?", h) else "'self'"
+
+        def page_ask(self, rec, sid, email, route, hd):
+            """E379: POST /si/ID/ask, one question from a people link's page to the small model, after shared() checked the reader.
+            The asker must be an email on the link (the owner asks in the app), under the link's daily cap; each call is logged."""
+            self.route, self.can, self.signed = route, (), False   # send() reads these: no capability, so frame-ancestors 'none'
+            J = "application/json"
+            def err(code, words): return self.send(json.dumps({"error": words}).encode(), J, status=code)
+            if not same_origin(hd) or self.headers.get("X-Hive-Dash") != "1": return err(403, "not from this page")
+            try: n = int(self.headers.get("Content-Length") or 0)
+            except ValueError: n = -1
+            if not 0 < n <= 20_000: return err(413, "too long")
+            try: d = json.loads(self.rfile.read(n))
+            except ValueError: return err(400, "that wasn't JSON")
+            question = (d if isinstance(d, dict) else {}).get("q")
+            if not isinstance(question, str) or not question.strip() or len(question) > PAGE_MODEL.MAX_Q: return err(400, f"a question is 1 to {PAGE_MODEL.MAX_Q} characters")
+            w = web_cfg() or {}
+            pc, why = PAGE_MODEL.ready(HOME, w)
+            if pc is None:   # a paused or missing provider, no key or a spent month takes nothing off the link's cap
+                SHARE_LINKS.log_ask(HOME, sid, email, question, False, why)
+                return err(503, why)
+            tot = w.get("page_model_daily")
+            got = SHARE_LINKS.may_ask(HOME, sid, email, total=tot if isinstance(tot, int) and 0 < tot <= 10_000 else SHARE_LINKS.ASK_DAILY)
+            if got:
+                SHARE_LINKS.log_ask(HOME, sid, email, question, False, got[1])
+                return err(*got)
+            answer, why, cost = None, "The page's model didn't answer.", True
+            try: answer, why, cost = PAGE_MODEL.ask(HOME, w, question.strip(), rec.get("title") or "")
+            finally:
+                SHARE_LINKS.ask_done(HOME, sid, refund=not cost)   # the next question may go; one that cost nothing gives its count back
+                SHARE_LINKS.log_ask(HOME, sid, email, question, bool(answer), why or "")
+            return self.send(json.dumps({"answer": answer}).encode(), J) if answer else err(502, why)
 
         def live(self, rec, sid, sub, owner, email, route, hd, q, post):
             """A live chat link's own routes, after shared() checked the reader. Nothing else of the app answers here."""
@@ -10044,7 +10156,7 @@ def serve(port):
             shown = re.fullmatch(r"(.+?)(/light|/dark)?/?", u.path)   # a display page takes /light or /dark on the end
             display = bool(shown) and shown[1] in DISPLAY_PAGES
             page = u.path in ("/", "/index.html", "/login", "/old", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
-            if (sm := SHARE_SUB.fullmatch(u.path)) and (sm[3] is None or sm[1]): return self.shared(sm[2], sm[3], bool(sm[1]), q)   # before admit: a share link opens for whom the link says, not the app's list
+            if (sm := SHARE_SUB.fullmatch(u.path)) and (sm[3] is None or sm[1] or sm[3] in ("/frame", "/ask")): return self.shared(sm[2], sm[3], bool(sm[1]), q)   # before admit: a share link opens for whom the link says, not the app's list
             if not self.admit(u.path, page=page): return
             if page and is_visit(u.path, display, getattr(self, "mode", None)): note_visit()
             if u.path == "/api/proof":   # before sign-in on purpose: the asker has not sent the key yet, and learns nothing it could use as one
@@ -10383,7 +10495,7 @@ def serve(port):
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
             elif u.path == "/api/share-links":
-                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full"),
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
                                             "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
             elif u.path == "/api/sheets":
                 self.send(json.dumps({"sheets": SHEETS.list()}).encode(), J)
@@ -10440,6 +10552,7 @@ def serve(port):
             try: n = int(self.headers.get("Content-Length") or 0)
             except ValueError: n = -1
             if (sm := SHARE_SUB.fullmatch(u.path)) and sm[1] and sm[3] == "/api/post": return self.shared(sm[2], sm[3], True, None, post=True)   # a live chat link's guest writing: its own door, not the app's list
+            if (sm := SHARE_SUB.fullmatch(u.path)) and sm[3] == "/ask": return self.shared(sm[2], sm[3], bool(sm[1]), None, post=True)   # E379: a shared page's question; shared() refuses it at /s/
             if not self.admit(u.path): return
             if u.path == "/share-in":   # a phone share the app's worker didn't catch (E118): open a new conversation, take nothing from the form
                 self.send_response(303); self.send_header("Location", "/#comms/~new"); self.send_header("Content-Length", "0"); self.end_headers(); return

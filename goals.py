@@ -873,6 +873,8 @@ def edit_rung(txt, words, op, arg="", date=None):
     strike (`[-]` with STRUCK and why), add (insert the rung text `arg` after it; any rung, ticked ones too). Returns (new text, changed line)."""
     lines = txt.split("\n"); day = (date or now().astimezone().date().isoformat())[5:10]
     arg = " ".join(str(arg).split())
+    # the starter copies rung text into every round post, so a bare @name in a rung or note woke that agent each round (a495e, 12130700b161: `@a495e`/`@a03cb` in improve-survey rung 204)
+    arg = re.sub(r"(?<![`\w@])@([A-Za-z][\w-]*)", r"`@\1`", arg)
     if op == "add":
         i = pick_rung(lines, words, " x!-")
         if not arg: raise ValueError("--add-after needs the new rung's text")

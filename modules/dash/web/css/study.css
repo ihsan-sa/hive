@@ -5,6 +5,8 @@
 .st-view{position:fixed;inset:0;z-index:80;display:grid;grid-template:"stage rail" 1fr "bar rail" auto/1fr minmax(220px,min(30vw,380px));
   background:#000;color:#f4f4f5;color-scheme:dark;font-size:var(--fs-body);overscroll-behavior:contain;
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+/* the page under the call stays put: no scrollbar at the side, and a finger on the video doesn't scroll the chat behind it */
+html:has(> body > .st-view){overflow:hidden}
 .st-view[data-phase=framing],.st-view[data-phase=starting],.st-view[data-phase=error]{grid-template:"stage" 1fr "bar" auto/1fr}
 .st-view[data-phase=framing] .st-rail,.st-view[data-phase=starting] .st-rail,.st-view[data-phase=error] .st-rail{display:none}
 .st-stage{grid-area:stage;position:relative;min-height:0;overflow:hidden;display:grid;place-items:center}
@@ -78,7 +80,7 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
 .st-fbox img{height:100%;object-fit:fill}
 .st-big>.st-fbox{width:min(100%,calc((100dvh - 120px) * var(--ar,1.78)));overflow:hidden;border-radius:10px}
 .st-big-b{display:flex;gap:8px}
-.st-hist{position:absolute;z-index:4;top:12px;left:12px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 96px);overflow:auto;background:rgb(15 15 18 / .95);border:1px solid rgb(255 255 255 / .14);border-radius:14px;padding:12px}
+.st-hist{position:absolute;z-index:4;top:12px;left:12px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 96px);overflow:auto;background:#0f0f12;border:1px solid rgb(255 255 255 / .14);border-radius:14px;padding:12px}
 .st-hist p{margin:0 0 8px;line-height:1.45}
 .st-hist b{margin-right:4px}
 .st-h-you{color:#a1a1aa}

@@ -155,6 +155,7 @@ html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
 /* k3342: the messages reach the top of the window and scroll under the head, as in the Claude app; the head fades them out (comms.js sets --cm-head-h) */
 html[data-look=a] .cm-convo>.cm-head{position:absolute;top:0;left:0;right:12px;background:linear-gradient(var(--bg) 70%,color-mix(in oklch,var(--bg) 0%,transparent))}
 html[data-look=a] .cm-convo>.cm-head:has(>.cm-status){background:linear-gradient(var(--bg) calc(100% - 8px),color-mix(in oklch,var(--bg) 0%,transparent))}   /* the status row says where it stands (comms.js foldedHead): solid under it, so a scrolled message doesn't show through its words */
+html[data-look=a] .cm-convo>.cm-head:has(>.cm-menu){z-index:46}   /* the open title menu and its dim above the floating ≡ (z 45, below), under the drawer (59/60); design pass 12-13 #1 */
 html[data-look=a] .cm-convo>.cm-mw>.cm-msgs{padding-top:calc(var(--cm-head-h,64px) + 4px);scroll-padding-top:var(--cm-head-h,64px)}
 html[data-look=a] .cm-convo>.cm-mw::before{display:none}
 html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
