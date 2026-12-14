@@ -867,8 +867,9 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   // other Hive. The app keeps when it first saw that, says it once a (shortened) day later, and its click shows that Hive.
   const reminders = () => app.evaluate(() => (globalThis.said || []).filter(n => n.title === 'Your Hive is waiting for you').map(n => n.body));
   assert.ok(await setup.locator(`#tile-${rid}.on`).count(), 'the window shows the other Hive');
+  const remindAt = inboxLog().length;   // app.log outlives a pass on Windows and the Mac (forgetHives keeps it): only this step's lines
   setupAnswer = { settings: { setup_done: false } };
-  await until(() => inboxLog().includes('setup left before Finish'), 'the app sees setup was left');
+  await until(() => inboxLog().slice(remindAt).includes('setup left before Finish'), 'the app sees setup was left');
   assert.ok(JSON.parse(hivesJson()).setupFalseSince > 0, 'and keeps when, in hives.json');
   await until(async () => (await reminders()).length, 'the reminder once the day is up');
   assert.deepStrictEqual(await reminders(), ["Your Hive's setup isn't finished yet. Click to pick up where you left off. This note won't come again."]);
