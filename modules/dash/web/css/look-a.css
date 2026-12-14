@@ -605,18 +605,19 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
 }
 
 /* ---- out of reach: not the old bar, one quiet line (the person, 1212194579d3: "when hive disconnected old UI bar comes up"). The lost band keeps #top on screen so its words can be read; in look A on a page that has no bar, the wordmark, tabs and pill stay away and only the line shows ---- */
-html[data-look=a][data-has-maincm][data-has-reconn] body #top .top-in,
-html[data-look=a][data-has-maincm][data-has-reconn] body #top .top-sub{display:none}
-html[data-look=a][data-has-reconn] body #top{background:var(--bg);border-bottom:0}
-html[data-look=a] .banner.reconn{min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:var(--bg);border:0;color:var(--ink-3);font-size:var(--fs-meta)}
-html[data-look=a] .banner.reconn .banner-t{flex:0 1 auto;text-align:center}
-html[data-look=a] .banner.reconn b{font-weight:var(--w-med);color:var(--ink-2)}
-html[data-look=a] .banner.reconn .btn{margin-left:0}
+/* the signed-out band too (the person, 12130854e5d2 and 120213115592: "when youre signed out the old ui comes back"): in look A every .lost band is this line, reconnecting or signed out */
+html[data-look=a][data-has-maincm][data-has-lost] body #top .top-in,
+html[data-look=a][data-has-maincm][data-has-lost] body #top .top-sub{display:none}
+html[data-look=a][data-has-lost] body #top{background:var(--bg);border-bottom:0}
+html[data-look=a] .banner.lost{min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:var(--bg);border:0;color:var(--ink-3);font-size:var(--fs-meta)}
+html[data-look=a] .banner.lost .banner-t{flex:0 1 auto;text-align:center}
+html[data-look=a] .banner.lost b{font-weight:var(--w-med);color:var(--ink-2)}
+html[data-look=a] .banner.lost .btn{margin-left:0}
 html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short time; the wide line says it in full (design pass 12-13 #7) */
 @media (max-width:700px){   /* the ≡ sits at the left of the line: one short line, the rest is for the wide screen */
-  html[data-look=a] .banner.reconn{padding-left:56px;padding-right:var(--s3,12px)}
+  html[data-look=a] .banner.lost{padding-left:56px;padding-right:var(--s3,12px)}
   html[data-look=a] .banner.reconn .reconn-more{display:none}
   html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
-  html[data-look=a] .banner.reconn .banner-t{text-align:left;flex:1}
-  html[data-look=a] .banner.reconn .btn{margin-left:auto}
+  html[data-look=a] .banner.lost .banner-t{text-align:left;flex:1}
+  html[data-look=a] .banner.lost .btn{margin-left:auto}
 }

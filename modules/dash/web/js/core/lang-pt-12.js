@@ -420,6 +420,11 @@ const SELF = {
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "Travou? Pergunte em",
+  // core/store.js READ_WORDS (design pass 12-13 #6): the names that start the failWords line, kept as keys so the coverage check sees them.
+  "The agents at work": "Os agentes em ação",
+  "The activity": "A atividade",
+  "The conversations": "As conversas",
+  "Part of the page": "Uma parte da página",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Login feito aqui ${w === "just now" ? "agora mesmo" : "há " + w.replace(/ ago$/, "")}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Os agentes podem pedir até ${c === "the cap" ? "o limite" : c} por compra. Cada uma espera por você no app Link; nada aqui aprova nenhuma.`],

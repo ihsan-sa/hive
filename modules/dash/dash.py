@@ -3596,7 +3596,7 @@ def share_page_build(d):
     return {"html": page, "name": (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "page") + ".html"}
 
 
-# ---------- share links (POST /api/share-link, /api/share-unlink, GET /api/share-links, GET /s/ID): share_links.py ----------
+# ---------- share links (POST /api/share-link, /api/share-unlink, /api/share-update, GET /api/share-links, GET /s/ID): share_links.py ----------
 # The same page as Save the page, kept as a snapshot behind a link for anyone or for listed emails. Who gets past the app's
 # outside door at all is the door's (Cloudflare Access) business; /s/ID only ever shows that one page.
 def _share_links():
@@ -3611,7 +3611,7 @@ def share_link(d, by=""):
     if isinstance(d.get("page"), str):   # E376: one page on its own (an html block or file), from its Share button; a file may be in no conversation
         if d.get("kind") not in ("anyone", "people"): raise ValueError("a page is shared with anyone who has the link or with named people")
         m = _share(); title = m.scrub(re.sub(r"\s+", " ", str(d.get("title") or "")))[:120].strip() or "A page"
-        return SHARE_LINKS.make(HOME, th if isinstance(th, str) else "", m.page(d["page"], title), title, d["kind"], d.get("emails") or [], by, what="page", model_cap=page_cap(d))
+        return SHARE_LINKS.make(HOME, th if isinstance(th, str) else "", m.page(d["page"], title), title, d["kind"], d.get("emails") or [], by, what="page", model_cap=page_cap(d), src=d.get("src"))
     if not isinstance(th, str) or not th: raise ValueError("which conversation?")
     if d.get("kind") == "chat":   # a live chat link: no snapshot, the guest page reads the conversation as it goes (live_feed)
         if not live_share_on(): raise ValueError("live chat links are off on this app (web.json live_share)")
@@ -3624,7 +3624,28 @@ def share_link(d, by=""):
     rm = [x for x in d.get("remove") or [] if isinstance(x, str)]
     m = _share(); page, pv = m.build(th, rm, d.get("files") is not False, HOME, (thread_names() or {}).get(th))
     if d.get("model_cap") not in (None, "", 0, "0"): raise ValueError("only a page shared on its own can ask the model")
-    return SHARE_LINKS.make(HOME, th, page, pv.get("title"), d.get("kind"), d.get("emails") or [], by)
+    return SHARE_LINKS.make(HOME, th, page, pv.get("title"), d.get("kind"), d.get("emails") or [], by, opts={"remove": rm, "files": d.get("files") is not False})
+
+
+def share_update(d):
+    """E377: Update link. The same address shows a new snapshot: a chat's page built again from the chat as it is now, leaving out what
+    its owner removed when they made the link (the record's opts; a link made before links kept them can't be remade, since building
+    it without them could put a removed message back); a page on its own from d.page, the page as its Share dialog holds it now, scrubbed
+    and checked like a new one. KeyError: no such link."""
+    rec, _ = SHARE_LINKS.get(HOME, d.get("id"))
+    if not rec: raise KeyError(d.get("id"))
+    if rec.get("kind") == "chat": raise ValueError("a live chat link already shows the conversation as it goes")
+    m = _share()
+    if rec.get("what") == "page":
+        if not isinstance(d.get("page"), str): raise ValueError("open the page and choose Share to update its link")
+        return SHARE_LINKS.update(HOME, rec["id"], m.page(d["page"], rec.get("title") or "A page"))
+    opts = rec.get("opts")
+    if isinstance(d.get("remove"), list):   # the chat's Share dialog sends what it leaves out now, and that becomes the link's new opts
+        opts = {"remove": [x for x in d["remove"] if isinstance(x, str)], "files": d.get("files") is not False}
+    if not isinstance(opts, dict): raise ValueError("this link was made before links remembered what you removed: make a new one and turn this off")
+    th = rec.get("thread") or ""
+    page, pv = m.build(th, [x for x in opts.get("remove") or [] if isinstance(x, str)], opts.get("files") is not False, HOME, (thread_names() or {}).get(th))
+    return SHARE_LINKS.update(HOME, rec["id"], page, pv.get("title"), opts=opts)
 
 
 def page_cap(d):
@@ -4016,7 +4037,7 @@ POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
 GET_CAP["/api/recap"] = "read"
-GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = "post"   # share_links.py
+GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = POST_CAP["/api/share-update"] = "post"   # share_links.py
 GET_CAP["/api/files/list"] = GET_CAP["/api/files/get"] = GET_CAP["/api/files/zip"] = "files"   # the Files page (files_list, files_get): and a full sign-in, checked in do_GET
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
 
@@ -10495,7 +10516,9 @@ def serve(port):
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
             elif u.path == "/api/share-links":
-                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, (q.get("thread") or [None])[0]), "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
+                th_q = (q.get("thread") or [None])[0]
+                if not th_q: th_q = None if "config" in self.can else ""   # E377: every link at once (Settings) is the full sign-in's; another gets the links made outside a chat
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, th_q), "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
                                             "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
             elif u.path == "/api/sheets":
                 self.send(json.dumps({"sheets": SHEETS.list()}).encode(), J)
@@ -10616,7 +10639,7 @@ def serve(port):
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21, "/api/share-page-build": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
@@ -10683,10 +10706,19 @@ def serve(port):
                 try: return self.send(json.dumps((share_page_build if u.path == "/api/share-page-build" else share_build)(d)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/share-link", "/api/share-unlink"):   # only the app's own person makes or ends a link: the main profile or a site in
+            if u.path in ("/api/share-link", "/api/share-unlink", "/api/share-update"):   # only the app's own person makes, remakes or ends a link: the main profile or a site in
                 if self.route == "outside" and not self.own_site: return self.deny(403, "links are made from the owner's own sign-in")
-                if u.path == "/api/share-unlink":
+                if u.path == "/api/share-update" or d.get("all") is True:   # E377: Settings' Turn off all and Update link are the full sign-in's, as Settings is
+                    if "config" not in self.can: return self.deny(403, "only a full sign-in turns every link off or updates one")
+                if u.path == "/api/share-unlink":   # E377: {"all": true} from Settings turns every link off
+                    if d.get("all") is True: return self.send(json.dumps({"off": SHARE_LINKS.off_all(HOME)}).encode(), J)
                     return self.send(json.dumps({"off": SHARE_LINKS.off(HOME, d.get("id"))}).encode(), J)
+                if u.path == "/api/share-update":
+                    try:
+                        r = share_update(d)
+                        return self.send(json.dumps(r).encode(), J) if r else self.send_error(404)
+                    except KeyError: return self.send_error(404)
+                    except ValueError as e: return self.deny(400, str(e))
                 if d.get("kind") == "chat" and "config" not in self.can: return self.deny(403, "a live chat link is made from a full sign-in")
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)

@@ -408,6 +408,11 @@ export default {
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "अटक गए? यहाँ पूछें:",
+  // core/store.js READ_WORDS (design pass 12-13 #6): the names that start the failWords line, kept as keys so the coverage check sees them.
+  "The agents at work": "काम कर रहे एजेंट",
+  "The activity": "गतिविधि",
+  "The conversations": "बातचीतें",
+  "Part of the page": "पेज का एक हिस्सा",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `यहाँ साइन इन है, ${w === "just now" ? "अभी-अभी" : dh(w.replace(/ ago$/, "")) + " पहले"}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `एजेंट हर खरीदारी के लिए ${c === "the cap" ? "अधिकतम सीमा" : c} तक का अनुरोध कर सकते हैं। हर अनुरोध Link ऐप में आपका इंतज़ार करता है; यहाँ से कुछ भी स्वीकृत नहीं होता।`],

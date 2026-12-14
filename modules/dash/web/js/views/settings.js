@@ -1,6 +1,6 @@
 // Settings: Everyday, Accounts, Buying, Power and sandbox, Data sharing, Secrets, This device, Set once, Connectors, Modules, Access from outside (R7). Shown only where can() allows each part.
 import { status as st } from "../core/status.js";
-import { h, s } from "../core/dom.js";
+import { h, s, tr } from "../core/dom.js";
 import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
@@ -29,6 +29,7 @@ import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
 import { tryBlock, loadTry, forgetTry } from "../ui/mcptry.js";
 import { CONN_STATE, CONN_HINT, SHOP_STATE } from "../ui/toolwords.js";
+import { BASE_OK, linkUrl, updateLink } from "../ui/share.js";
 
 // Everything the person is typing lives here, so a poll never loses it.
 // T: words typed here and not saved yet (the style, the Hive name). enter() clears F; T lasts the session, so coming back to Settings shows them
@@ -981,6 +982,53 @@ function slackSetup(ctx) {
     msg("slack"));
 }
 
+// E377: Share links. Every link this Hive keeps (share_links.py, /api/share-links with no thread): the chats' and the pages shared on
+// their own, a file's too, made in no chat. Each says what it opens, who may open it, when it was made and how often it was opened, with
+// Copy and Turn off; a chat's snapshot made since links remember what was removed (remade) gets Update link, the same address showing
+// the chat as it is now. A page's own link is updated from its Share dialog, where the page is. Turn off all ends every one, after a confirm.
+const SH = { links: null, err: null, base: "", turn: 0, say: {} };   // say: each row's last result line by id, kept across re-renders
+async function loadShares(ctx) {
+  if (!can("config")) return;
+  const turn = ++SH.turn;
+  try { const r = await jget("/api/share-links"); if (turn !== SH.turn) return; SH.links = Array.isArray(r?.links) ? r.links : []; SH.base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : ""; SH.err = null; }
+  catch (e) { if (turn !== SH.turn) return; SH.err = e.message; }
+  ctx.update();
+}
+function shareRow(l, ctx) {
+  const url = linkUrl(l, SH.base), said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || ""), id = "share-off-" + l.id;
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"));
+  const when = tr("Made") + " " + ago((l.made_at || 0) * 1000) + (l.updated_at ? " · " + tr("updated") + " " + ago(l.updated_at * 1000) : "") + ` · ${tr("opened")} ${l.opened || 0}×`;
+  const off = () => act(id, "Turning off a share link", async () => { await post("/api/share-unlink", { id: l.id }); SH.links = (SH.links || []).filter(x => x.id !== l.id); }, ctx.update)
+    .catch(e => { SH.say[l.id] = said.textContent = tr("Not turned off: ") + e.message; });
+  // Update puts the chat as it is now behind the link, leaving out what was removed when it was made; anything written since shows too
+  const upd = () => confirm({ title: "Update this link?", body: ["Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out."], ok: "Update link",
+    onOk: async () => { await updateLink(l, {}, said); SH.say[l.id] = said.textContent; loadShares(ctx); } });
+  return h("li", { class: "sh-set-row", "data-key": "share-" + l.id, "data-id": l.id },
+    h("div", null, h("b", { "data-content": "" }, l.title || "Untitled"), " · ", l.thread ? h("span", { class: "meta", "data-content": "" }, threadTitle(l.thread)) : h("span", { class: "meta" }, "Made outside a chat")),
+    h("p", { class: "meta" }, who, " · ", when),
+    h("code", { class: "sh-set-url" }, url),
+    h("div", { class: "sh-link-a" },
+      copyButton(url),
+      l.remade ? button("Update link", upd, { size: "s", title: "Same link, the chat as it is now" }) : null,
+      button("Turn off", off, { size: "s", kind: "quiet", busy: isBusy(id), title: "The link stops working for everyone" })),
+    l.what === "page" ? h("p", { class: "meta" }, "To update it, open the page and choose Share.") : l.kind !== "chat" && !l.remade ? h("p", { class: "meta" }, "Made before links could be updated: make a new one to update.") : null,
+    said);
+}
+function sharesSection(ctx) {
+  if (!can("config")) return null;
+  const L = SH.links;
+  const all = () => confirm({ title: "Turn off every share link?", body: ["Every link stops working for everyone who has it. This can't be undone; Share makes new ones."], ok: "Turn off all", kind: "danger",
+    onOk: async () => { await post("/api/share-unlink", { all: true }); SH.links = []; SH.say = {}; ctx.update();
+      // the button is gone with the list: focus goes to what took its place, so a keyboard or screen reader isn't left on nothing
+      setTimeout(() => { const n = document.querySelector("#main .sh-none"); if (n) { n.tabIndex = -1; n.focus(); } }, 0); } });
+  return section({ title: "Share links", key: "share-links", info: "Links made with Share in a chat or on a page. A link shows the page as it was when made, until you update it; turning it off deletes it." },
+    L == null ? (SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links:", " ", SH.err) : waiting()) :
+    !L.length ? Object.assign(empty("No share links. Share in a chat or on a page makes one."), { className: "empty sh-none" }) :
+    [SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links again:", " ", SH.err) : null,
+      h("ul", { class: "sh-set", "aria-label": "Share links" }, L.map(l => shareRow(l, ctx))),
+      h("div", { class: "sh-link-a" }, button("Turn off all", all, { size: "s", kind: "danger", title: "Every link stops working" }))]);
+}
+
 function accessSection(ctx) {
   const o = S.app.route === "local" && S.app.outside;
   if (!o) return null;
@@ -1155,7 +1203,7 @@ function saRender(ctx, slug, row) {
   const E = src.everyday, V = src.view, O = src.setOnce;
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
-  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export", "logs"))];
+  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export", "logs")), part("shares", "Share links", kids(sharesSection(ctx)))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap", "msg-hive")];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
   const hiveName = take(O, "name", "logo", "msg-brand"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
@@ -1201,10 +1249,10 @@ function saRender(ctx, slug, row) {
 
 export default {
   id: "settings", label: "Settings", about: "accounts, modules, access", tab: () => S.app.app && (can("config") || can("modules") || can("logins")),
-  enter(ctx) { F.navShown = null; F.keysOpen = null; F.flash = {}; F.ed = null; F.lost = false; F.name = null; F.saved = null; if (!F.accessTyped) F.access = null;   /* unsaved access edits stay for the session (3.3.7) */ F.acctOpen = null; F.accessOpen = null; F.sitesOpen = null; F.say = {}; clearSignin(); forget(); F.upLast = F.up || F.upLast; F.up = null; loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); watchUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update);
+  enter(ctx) { F.navShown = null; F.keysOpen = null; F.flash = {}; F.ed = null; F.lost = false; F.name = null; F.saved = null; if (!F.accessTyped) F.access = null;   /* unsaved access edits stay for the session (3.3.7) */ F.acctOpen = null; F.accessOpen = null; F.sitesOpen = null; F.say = {}; clearSignin(); forget(); F.upLast = F.up || F.upLast; F.up = null; loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); watchUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update);
     if (!S.projects && !PM.tried) { PM.tried = true; loadProjects().then(ctx.update); }   // the project list (a read) asks beside the page's other reads, not after /api/app answers: on a slow link that was a second wait (drive_app_slow)
   },
-  back(ctx) { loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update); },   // what enter reads, without enter's clearing: what the person is typing stays
+  back(ctx) { loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update); },   // what enter reads, without enter's clearing: what the person is typing stays
   leave() { F.goTo = null; clearTimeout(shopTimer); shopTimer = null; F.shopTurn = (F.shopTurn || 0) + 1; F.shops = null; clearInterval(upTimer); upTimer = null; clearTimeout(voiceTimer); voiceTimer = null; forget(); forgetSecrets(); buyTurn++; if (Buy) Buy.forgetBuying(); F.connIn = {}; forgetTry(); },   // tokens typed in Connectors but not saved don't outlive the screen
   render(ctx) {
     if (S.app.can == null) return h("div", { class: "page", "data-width": "narrow" }, waiting(S.failed));   // /api/app hasn't answered: don't say "only in the app" yet
@@ -1216,7 +1264,7 @@ export default {
       if (!logins.some(l => l.signed_in) && !isBusy("signin")) queueMicrotask(() => startSignin("login-first", name, false, ctx.update)); }   // never over a working account: a signed-in Hive just shows Accounts
     if (saOn()) return saRender(ctx, slug, row);
     const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
-    const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), kbWipeSection(ctx)].filter(Boolean);
+    const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), sharesSection(ctx), kbWipeSection(ctx)].filter(Boolean);
     const header = pageHeader({ title: "Settings" });
     if (!secs.length) return form({ header, sections: [empty("This connection can't change any settings.")] });
     const nav = secs.map(n => n.dataset.name || n.getAttribute("aria-label")), label = new Map(secs.map(n => [n.dataset.name || n.getAttribute("aria-label"), n.getAttribute("aria-label") || n.dataset.name])),   // data-name: the English title, which the interface language (core/lang.js) leaves alone, so #settings/this-device works in any language

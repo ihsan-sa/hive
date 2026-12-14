@@ -218,9 +218,10 @@ export function nearStroke(st, x, y, r) {
 }
 
 // ---------- the agents' pen ----------
-const circleP = (cx, cy, rx, ry, r, over = .18) => {
-  const a0 = r.u(200, 235) * Math.PI / 180, n = 14, pts = [];
-  for (let i = 0; i < n + 3; i++) { const t = a0 + 2 * Math.PI * (1 + over) * i / (n + 2), w = 1 + r.u(-.05, .06) + .05 * i / n; pts.push([cx + rx * w * Math.cos(t), cy + ry * w * Math.sin(t)]); }
+// e: the ring's shape, 2 an ellipse and more a squarer loop (|x/rx|^e + |y/ry|^e = 1); j: how far the hand strays, 1 the usual
+const circleP = (cx, cy, rx, ry, r, over = .18, e = 2, j = 1) => {
+  const a0 = r.u(200, 235) * Math.PI / 180, n = 14, pts = [], q = v => e === 2 ? v : Math.sign(v) * Math.abs(v) ** (2 / e);
+  for (let i = 0; i < n + 3; i++) { const t = a0 + 2 * Math.PI * (1 + over) * i / (n + 2), w = 1 + r.u(-.05, .06) * j + .05 * i / n * j; pts.push([cx + rx * w * q(Math.cos(t)), cy + ry * w * q(Math.sin(t))]); }
   return [smooth(pts)];
 };
 const boxP = (x, y, w, h, r) => {
@@ -234,6 +235,26 @@ const arrowP = (pts, bow = .12) => {
   const qx = mx - dy * bow, qy = my + dx * bow;
   return [`M${P(x1, y1)} Q${P(qx, qy)} ${P(x2, y2)}`, headP(x2, y2, Math.atan2(y2 - qy, x2 - qx))];
 };
+/** How far a two-point arrow bows, and to which side: the usual .12 unless that runs through the person's writing, then the bow
+ *  (either side, up to .32) that crosses the least of it, as a tutor's pen curves round a word on its way. A long arrow ran straight
+ *  through a word between its note and its target (study bench SB-23, real answer 121023462795: through "copper"). The strokes at
+ *  its two ends are what it points from and at, so they don't count. own: the person's stroke boxes. */
+export function arrowBow(pts, own = []) {
+  const [[x1, y1], [x2, y2]] = pts, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+  if (!own.length || L < 60) return .12;
+  const inB = (b, x, y, g) => x > b.x - g && x < b.x + b.w + g && y > b.y - g && y < b.y + b.h + g;
+  const near = own.filter(b => b.x < Math.max(x1, x2) + L * .2 && b.x + b.w > Math.min(x1, x2) - L * .2 && b.y < Math.max(y1, y2) + L * .2 && b.y + b.h > Math.min(y1, y2) - L * .2);
+  const live = near.filter(b => !inB(b, x1, y1, 20) && !inB(b, x2, y2, 20)), n = Math.max(16, Math.ceil(L / 8));
+  if (!live.length) return .12;
+  const cost = bow => {   // the share of the arrow's length that runs through writing (a 4-unit margin round each stroke)
+    const qx = (x1 + x2) / 2 - dy * bow, qy = (y1 + y2) / 2 + dx * bow; let c = 0;
+    for (let i = 1; i < n; i++) { const t = i / n, u = 1 - t, x = u * u * x1 + 2 * u * t * qx + t * t * x2, y = u * u * y1 + 2 * u * t * qy + t * t * y2; if (live.some(b => inB(b, x, y, 4))) c++; }
+    return c;
+  };
+  let best = .12, bc = cost(.12);
+  for (const b of [-.12, .22, -.22, .32, -.32]) { if (!bc) break; const c = cost(b); if (c < bc) { best = b; bc = c; } }
+  return best;
+}
 const checkP = (x, y, s = 1.25) => [`M${P(x - 9 * s, y - 2 * s)} Q${P(x - 5 * s, y + 2 * s)} ${P(x - 2 * s, y + 8 * s)} Q${P(x + 5 * s, y - 8 * s)} ${P(x + 16 * s, y - 16 * s)}`];
 const crossP = (x, y, s = 1.15) => [`M${P(x - 8 * s, y - 8 * s)} Q${P(x, y - 1)} ${P(x + 8 * s, y + 9 * s)}`, `M${P(x + 8 * s, y - 9 * s)} Q${P(x + 1, y)} ${P(x - 8 * s, y + 8 * s)}`];
 const underP = (x1, y, x2, r, wob = 1.6) => { const pts = []; for (let i = 0; i < 7; i++) pts.push([x1 + (x2 - x1) * i / 6, y + r.u(-wob, wob) + i / 6 * 1.5]); return [smooth(pts)]; };
@@ -464,8 +485,9 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
     let cur = null;
     for (let w of texWords(flatTex(para))) {
       SUPRE.lastIndex = SUBRE.lastIndex = 0;
-      // a short name with a short index (v_in, R_L, V_cc, x_n) is a subscript; a longer word with an underscore is just a word
-      w = w.replace(/^([(\[]?[A-Za-z]{1,2})_(\d+(?![a-z0-9_{])|[A-Za-z0-9]{1,4}(?![A-Za-z0-9_{]))/, "$1_{$2}");   // H_2O: the 2, not 2O
+      // a short name with a short index (v_in, R_L, V_cc, x_n, τ_load, ω_ss) is a subscript; a longer word with an underscore is just a word
+      // (the real sheets, 11 Dec: a Greek name was left out, so τ_load and ω_ss drew with a raw underscore)
+      w = w.replace(/^([(\[]?[A-Za-zα-ωΑ-Ω]{1,2})_(\d+(?![a-z0-9_{])|[A-Za-z0-9]{1,4}(?![A-Za-z0-9_{]))/, "$1_{$2}");   // H_2O: the 2, not 2O
       const b = isTex(w) ? layRow(texTree(unscript(w)), n) : { w: noteW(w, n), asc: n * ASC, desc: n * DESC, items: [{ x: 0, y: 0, n, s: w }], paths: [] };
       b.text = isTex(w) ? texText(w) : w;
       if (cur && cur.w + sp + b.w > maxW) { lines.push(cur); cur = null; }
@@ -532,6 +554,84 @@ export const NOTE = 22;   // a note's size in sheet units
 /** z: notes drawn that much bigger (ink over a narrow message, snap.js zoomOf), so they are placed at that size. */
 // marks that place their own words (a chart's caption, a part's value, a block's name): the generic label beside the mark is not added
 const OWN_LABEL = new Set(["text", "graph", "stems", "axes", "resistor", "capacitor", "inductor", "diode", "vsource", "isource", "wire", "brace", "block", "table"]);
+/** A ring round the person's ink that runs through none of their other strokes (the study bench's SB-14: padded 12 across and 10 up
+ *  and down, with the hand's wobble on top, it cut the letter just before the words it was aimed at, where handwriting leaves 2 to 8
+ *  between letters, and the line above's subscripts, 13 away). A stroke on its line that sits mostly inside the ink it rings is
+ *  part of that ink (a letter the snap's grace split). Each other stroke the ring would cut moves that side of the ring in, to the
+ *  middle of the gap and never into the ink it rings; a ring squeezed that way is drawn squarer, so the ends of the words stay
+ *  inside, and with a steadier hand. hits: the stroke boxes it rings; own: all of the person's. Returns {cx, cy, rx, ry, e, j} for
+ *  circleP, and hits: the strokes it ended up ringing. */
+export function ringFit(hits, own, aim = null) {
+  hits = [...hits];
+  const un = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
+  const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
+  const gx = (b, u) => Math.max(b.x - u.x1, u.x - b.x - b.w), gy = (b, u) => Math.max(b.y - u.y1, u.y - b.y - b.h);
+  const clash = (b, u) => gx(b, u) < 3 && gy(b, u) < 3;   // too close on both axes for a ring to pass between
+  const most = (b, u) => Math.max(0, Math.min(b.x + b.w, u.x1) - Math.max(b.x, u.x) + 1) * Math.max(0, Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) + 1) > .5 * (b.w + 1) * (b.h + 1);
+  const meant = b => !aim || (b.x + b.w / 2 >= aim.x && b.x + b.w / 2 <= aim.x + aim.w && b.y + b.h / 2 >= aim.y && b.y + b.h / 2 <= aim.y + aim.h);
+  const dist = (a, b) => Math.hypot(Math.max(0, gx(a, { x: b.x, y: b.y, x1: b.x + b.w, y1: b.y + b.h })), Math.max(0, gy(a, { x: b.x, y: b.y, x1: b.x + b.w, y1: b.y + b.h })));
+  // settle what the ring takes in: ink it can't pass without cutting is either taken in (it was aimed at, or sits inside the ringed ink, or
+  // touches it on its line) or, when only the snap's grace reached it, the grace strokes that brought the ring there are let go
+  let u = un(hits);
+  const gone = new Set(), lw = Math.max(aim ? aim.w : 0, u.x1 - u.x) + 40, lh = Math.max(aim ? aim.h : 0, u.y1 - u.y) + 30;
+  const room = b => { const v = un([...hits, b]); return v.x1 - v.x <= lw && v.y1 - v.y <= lh; };   // a ring never grows onto a whole other line
+  // let go of the grace strokes nearest b until neither b nor any let go is too close to what is left. Strokes whose boxes overlap go
+  // as one (a letter's strokes), and a letter with any stroke that was aimed at stays
+  const tangled = (o, v) => gx(o, v) < 0 && gy(o, v) < 0, bx = o => ({ x: o.x, y: o.y, x1: o.x + o.w, y1: o.y + o.h });
+  const letters = () => {
+    const g = hits.map(h => [h]);
+    for (let i = 0; i < g.length; i++) for (let k = g.length - 1; k > i; k--) if (g[i].some(p => g[k].some(q => tangled(p, bx(q))))) { g[i].push(...g[k]); g.splice(k, 1); k = g.length; }
+    return g;
+  };
+  const ac = aim ? [aim.x + aim.w / 2, aim.y + aim.h / 2] : null, at = h => ac ? Math.hypot(Math.max(0, h.x - ac[0], ac[0] - h.x - h.w), Math.max(0, h.y - ac[1], ac[1] - h.y - h.h)) : 0;
+  const loosen = (b, hard) => {
+    const out = [b], ls = letters(), core = ls.reduce((c, L) => Math.min(...L.map(at)) < Math.min(...c.map(at)) ? L : c, ls[0] || []);
+    for (const L of ls.filter(L => hard ? L !== core : !L.some(meant)).sort((p, q) => Math.min(...p.map(h => dist(h, b))) - Math.min(...q.map(h => dist(h, b))))) {
+      if (!out.some(o => clash(o, un(hits)))) break;
+      const rest = hits.filter(x => !L.includes(x));
+      if (!rest.length) break;
+      hits = rest; out.push(...L);
+    }
+    return out;
+  };
+  for (let k = 0; k < 24; k++) {
+    const b = own.find(b => !hits.includes(b) && !gone.has(b) && (most(b, u) || clash(b, u)));
+    if (!b) break;
+    const keep = [...hits];
+    if (!most(b, u) && !meant(b)) {
+      const out = loosen(b), v = un(hits);
+      if (!out.some(o => clash(o, v))) { out.forEach(o => gone.add(o)); u = v; continue; }
+      hits = keep;   // one let go still overlaps the ink that was aimed at (a letter of it): take b in instead, if there's room
+    }
+    if (room(b)) hits.push(b);
+    else { gone.add(b); loosen(b, true).forEach(o => gone.add(o)); }   // too big to take in (a fraction's bar): the ring keeps to the aimed side of it
+    u = un(hits);
+  }
+  const others = own.filter(b => !hits.includes(b));
+  const py = u.y1 - u.y < 40 ? 10 : 8;
+  let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1;
+  // how far out a box sits on the ring at cx, cy (1: on it), at its nearest point and at its farthest corner
+  const nrm = (dx, dy, g) => ((dx / g.rx) ** g.e + (dy / g.ry) ** g.e) ** (1 / g.e);
+  const near = (b, g) => nrm(Math.max(0, b.x - g.cx, g.cx - b.x - b.w), Math.max(0, b.y - g.cy, g.cy - b.y - b.h), g);
+  const far = (b, g) => nrm(Math.max(Math.abs(b.x - g.cx), Math.abs(b.x + b.w - g.cx)), Math.max(Math.abs(b.y - g.cy), Math.abs(b.y + b.h - g.cy)), g);
+  const ring = () => ({ cx: (L + R) / 2, cy: (T + B) / 2, rx: (R - L) / 2, ry: (B - T) / 2, e });
+  for (let k = 0; k < 6; k++) {
+    for (e of [2, 2.5, 3, 4, 6]) { const g = ring(); if (hits.every(b => far(b, g) <= 1)) break; }   // squarer until the ink it rings is inside
+    const g = ring(), out = 1 + .12 * j, inn = 1 - .05 * j;   // the band the hand strays in (circleP)
+    let moved = false;
+    for (const b of others) {
+      if (near(b, g) >= out || far(b, g) <= inn) continue;   // clear of the ring, or wholly inside it
+      const was = [L, R, T, B];
+      if (row(b, u)) { if (b.x + b.w / 2 < g.cx) L = Math.max(L, Math.min(u.x - 2, (b.x + b.w + u.x) / 2)); else R = Math.min(R, Math.max(u.x1 + 2, (u.x1 + b.x) / 2)); }
+      else if (b.y + b.h / 2 < g.cy) T = Math.max(T, Math.min(u.y - 2, (b.y + b.h + u.y) / 2)); else B = Math.min(B, Math.max(u.y1 + 2, (u.y1 + b.y) / 2));
+      if ([L, R, T, B].some((v, i) => v !== was[i])) { moved = true; j = .25; }
+    }
+    if (!moved) break;
+  }
+  for (e of [2, 2.5, 3, 4, 6]) { const g = ring(); if (hits.every(b => far(b, g) <= 1)) break; }
+  return { ...ring(), j, hits };
+}
+
 export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   const r = rnd(seed), k = m.k, N = (m.size ? Math.max(12, Math.min(72, m.size)) : NOTE) * z;
   let pts = (m.pts || []).map(p => [Math.max(-FAR, Math.min(W + FAR, p[0])), Math.max(-FAR, Math.min(Math.max(h + 400, 4000), p[1]))]);
@@ -545,7 +645,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     else if (k === "box" || k === "hl") rect = { x, y, w: m.w || 120, h: m.h || 36 };
     else if (k === "underline" || k === "strike") { const x2 = pts[1] ? pts[1][0] : x + (m.w || 120); rect = { x: Math.min(x, x2), y: k === "underline" ? y - 28 : y - 10, w: Math.abs(x2 - x), h: k === "underline" ? 28 : 20 }; }
   }
-  let fit = !!m.anchor;   // fitted round something found (words or the person's ink): pad it; else draw as written
+  let fit = !!m.anchor, hits = null, aim = rect;   // fitted round something found (words or the person's ink): pad it; else draw as written
   if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {
     // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at
     // one line and fitted the ring round both (the study bench's SB-14)
@@ -553,12 +653,14 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     if (hit.length) {
       const u = hit.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
       const ur = { x: u.x, y: u.y, w: u.x1 - u.x, h: u.y1 - u.y };
-      if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written
+      if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; hits = hit; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written
     }
   }
-  let paths = [], box = rect, hl = 0, note = null, texts = null;
+  let paths = [], box = rect, hl = 0, note = null, texts = null, bow = .12;
   switch (k) {
-    case "circle": { const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
+    case "circle": {
+      if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
+      const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
     case "box": { const p = fit ? 6 : 0; box = { x: rect.x - p, y: rect.y - p, w: rect.w + 2 * p, h: rect.h + 2 * p }; paths = boxP(box.x, box.y, box.w, box.h, r); break; }
     case "hl": { hl = Math.max(10, rect.h); paths = [`M${P(rect.x, rect.y + rect.h / 2)} L${P(rect.x + rect.w, rect.y + rect.h / 2 + r.u(-1, 1))}`]; break; }
     case "underline": { const y = rect.y + rect.h + 4; paths = underP(rect.x, y, rect.x + rect.w, r); box = { x: rect.x, y: y - 4, w: rect.w, h: 8 }; break; }
@@ -566,7 +668,12 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     case "arrow": case "line": {
       if (!rect && pts.length < 2) return null;
       if (m.anchor && rect) { const to = [rect.x - 6, rect.y + rect.h / 2]; pts = pts.length ? [pts[0], to] : [[rect.x - 90, rect.y + rect.h / 2 + 40], to]; }
-      paths = k === "arrow" ? arrowP(pts, m.straight ? 0 : .12) : [pts.length > 2 ? smooth(pts) : `M${P(...pts[0])} L${P(...pts[1])}`]; box = bbox(pts); break;
+      bow = k === "arrow" && pts.length === 2 ? (m.straight ? 0 : arrowBow(pts, own)) : .12;
+      paths = k === "arrow" ? arrowP(pts, bow) : [pts.length > 2 ? smooth(pts) : `M${P(...pts[0])} L${P(...pts[1])}`]; box = bbox(pts);
+      if (k === "arrow" && pts.length === 2 && bow !== .12 && bow) {   // bowed round writing: its box takes in the bend
+        const [[x1, y1], [x2, y2]] = pts, c = [(x1 + x2) / 2 - (y2 - y1) * bow / 2, (y1 + y2) / 2 + (x2 - x1) * bow / 2]; box = bbox([...pts, c]);
+      }
+      break;
     }
     case "check": case "cross": { const [x, y] = rect ? [rect.x + rect.w + 16, rect.y + rect.h / 2] : pts[0] || [0, 0]; paths = (k === "check" ? checkP : crossP)(x, y); box = { x: x - 12, y: y - 20, w: 34, h: 32 }; break; }
     case "path": { if (pts.length < 2) return null; paths = [smooth(pts)]; box = bbox(pts); break; }
@@ -622,7 +729,10 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   // the line styles: dashed, and a light fill inside a ring or a box
   if (m.dash) paths = paths.map(d => typeof d === "string" ? { d, dash: true } : { ...d, dash: true });
   if (m.fill && (k === "circle" || k === "box")) paths = [{ d: paths[0].d || paths[0], fill: true }, ...paths];
-  if (m.both && k === "arrow" && pts.length >= 2) { const a = pts[0], b = pts[1]; paths.push(headP(a[0], a[1], Math.atan2(a[1] - b[1], a[0] - b[0]))); }
+  if (m.both && k === "arrow" && pts.length >= 2) {   // the head at the tail points back along the curve's own start
+    const a = pts[0], b = pts.length === 2 ? [(a[0] + pts[1][0]) / 2 - (pts[1][1] - a[1]) * bow, (a[1] + pts[1][1]) / 2 + (pts[1][0] - a[0]) * bow] : pts[1];
+    paths.push(headP(a[0], a[1], Math.atan2(a[1] - b[1], a[0] - b[0])));
+  }
   return { k, paths, note, box, hl, texts };
 }
 

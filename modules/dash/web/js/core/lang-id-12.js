@@ -409,6 +409,11 @@ export default {
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "Macet? Tanyakan di",
+  // core/store.js READ_WORDS (design pass 12-13 #6): the names that start the failWords line, kept as keys so the coverage check sees them.
+  "The agents at work": "Agen yang bekerja",
+  "The activity": "Aktivitas",
+  "The conversations": "Percakapan",
+  "Part of the page": "Sebagian halaman",
   __patterns: [
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Sudah masuk di sini ${agoId(w)}`],
     [/^Agents may ask for up to (.+) a buy\. Each waits for you in the Link app; nothing here approves one\.$/, (_, c) => `Agen boleh meminta hingga ${c === "the cap" ? "batasnya" : c} per pembelian. Masing-masing menunggu Anda di aplikasi Link; tidak ada di sini yang menyetujuinya.`],

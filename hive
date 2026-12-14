@@ -1996,7 +1996,7 @@ def set_paused(path, on):
     except Exception: pass
 
 def login_limits():
-    """Per-login stop lines (~/.hive/login_limits.json): {login path: {"weekly": N, "five_hour": N}}. See starter.stop_lines."""
+    """Per-login stop lines (~/.hive/login_limits.json): {login path: {"weekly": N, "five_hour": N, "weekly_hard": N, "five_hour_hard": N}}. See starter.stop_lines, starter.line_over."""
     try:
         v = json.loads((STATE / "login_limits.json").read_text())
         return v if isinstance(v, dict) else {}
@@ -2016,7 +2016,11 @@ def set_limit(path, key, v):
 def lines_text(c, path):
     m = login_limits().get(path) or {}
     w, h = m.get("weekly"), m.get("five_hour")
-    return f"stop at {pct(w) if w is not None else str(c.get('usage_stop_pct', '?')) + '% (global)'} weekly, " + (f"{pct(h)} 5-hour" if h is not None else "no 5-hour stop")
+    hw, hh = m.get("weekly_hard"), m.get("five_hour_hard")
+    hw = hw if hw is not None else c.get("usage_hard_pct")
+    hard = ", ".join(x for x in ((f"{pct(hw)} weekly" if hw is not None else ""), (f"{pct(hh)} 5-hour" if hh is not None else "")) if x)
+    return (f"stop at {pct(w) if w is not None else str(c.get('usage_stop_pct', '?')) + '% (global)'} weekly, " + (f"{pct(h)} 5-hour" if h is not None else "no 5-hour stop")
+            + (f"; hard stop at {hard}" if hard else ""))
 
 def login_add(name, paused=False):
     c = read_cfg()
@@ -2146,17 +2150,24 @@ def cmd_login(a):
         return
     if a.do == "limit":
         hit = [l for l in c["logins"] if a.name == login_name(c, l)]
-        if not hit or (a.weekly is None and a.five_hour is None):
-            sys.exit("Usage: hive login limit NAME [--weekly N|off] [--five-hour N|off]. Stop giving NAME runs at N% of its weekly "
-                     "or 5-hour limit (off: weekly back to the global line, no 5-hour stop). A line above the global "
+        if not hit or all(v is None for v in (a.weekly, a.five_hour, a.hard_weekly, a.hard_five_hour)):
+            sys.exit("Usage: hive login limit NAME [--weekly N|off] [--five-hour N|off] [--hard-weekly N|off] [--hard-five-hour N|off]. "
+                     "Stop line (soft): at N% of its weekly or 5-hour limit NAME gets no new runs, and with config line_stop its running "
+                     "agents end at their next step (off: weekly back to the global line, no 5-hour stop). Hard line: its running agents "
+                     "are stopped at once (off: none). Both carry on in the same session once an account has room. A line above the global "
                      f"{c['usage_stop_pct']}% is the person's to set, not an agent's.")
         path = str(Path(hit[0]).expanduser())
-        for key, v in (("weekly", a.weekly), ("five_hour", a.five_hour)):
+        for key, v in (("weekly", a.weekly), ("five_hour", a.five_hour), ("weekly_hard", a.hard_weekly), ("five_hour_hard", a.hard_five_hour)):
             if v is None: continue
             if v.lower() in ("off", "none", "-"): set_limit(path, key, None); continue
             try: set_limit(path, key, float(v.rstrip("%")))
             except ValueError: sys.exit(f"{v} isn't a number or off.")
         print(f"{a.name}: {lines_text(c, path)}. Your own posts still start runs past these lines, up to a real limit.")
+        m = login_limits().get(path, {})
+        for soft, hard, word in (("weekly", "weekly_hard", "weekly"), ("five_hour", "five_hour_hard", "5-hour")):
+            sv = m.get(soft, c.get("usage_stop_pct") if soft == "weekly" else None)
+            if m.get(hard) is not None and sv is not None and m[hard] < sv:
+                print(f"Note: the {word} hard line ({m[hard]:g}%) is below the stop line ({sv:g}%), so it acts only once the stop line is passed too.")
         return
     if a.do == "rename":
         if not a.name or not a.new: sys.exit("Usage: hive login rename OLD NEW")
@@ -2576,7 +2587,9 @@ p = sp.add_parser("stalled", help="hive stalled [--quiet 2h] [--within 3d] [--al
 p.add_argument("--quiet", default="2h"); p.add_argument("--within", default="3d"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_stalled)
 p = sp.add_parser("login", help="hive login list | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
 p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit"]); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
-p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
+p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off")
+p.add_argument("--hard-weekly", dest="hard_weekly", help="with limit: stop running agents at once at N%% weekly, or off")
+p.add_argument("--hard-five-hour", dest="hard_five_hour", help="with limit: stop running agents at once at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
 p = sp.add_parser("feedback-draft", help="hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the makers; the dashboard opens the Send feedback window prefilled and the person presses Send. Not for board posts")
 p.add_argument("text", nargs="?"); p.set_defaults(f=cmd_feedback_draft)
 p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing). ask --setup KIND --test CMD --parked TEXT: a setup card for a step only the person can take, cleared once CMD passes")

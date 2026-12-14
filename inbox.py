@@ -1223,6 +1223,25 @@ def pause_end(name, rec, t=None):
     who = "the person" if str(p.get("by", "")).lower() in ("person", "") else str(p.get("by"))
     return f"paused by {who}: still going {int(t - told)} s after it was asked to stop"
 
+def line_stop_on():
+    """config.json "line_stop": stop lines reach runs already going (starter.stop_line_runs). Off unless set."""
+    try: return bool(json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("line_stop"))
+    except (OSError, ValueError): return False
+
+def line_end(name, rec, t=None):
+    """The soft stop line reaching a run already going (starter.stop_line_runs, config "line_stop"): the starter marks a run whose
+    account passed its stop line "soft <epoch> <login>" in ~/.hive/line-stop/<run key>, and its turn ends at this tool call, once (the
+    mark becomes "ended ..."); the starter then resumes it in the same session on an account with room. Returns the stop reason, or None."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("at") or WARDEN.fullmatch(name) or rec.get("by") == "phone" or rec.get("from") == "person": return None
+    if not line_stop_on(): return None
+    mark = STATE / "line-stop" / _run_key(name, rec)
+    try: m = mark.read_text().split()
+    except OSError: return None
+    if not m or m[0] != "soft": return None
+    t = time.time() if t is None else t
+    _mark(mark, " ".join(["ended", str(int(t))] + m[2:3]))
+    return "its account passed its stop line: it carries on in this session once an account has room"
+
 def overlap_note(name, rec, payload):
     """Logs this call's edits; says so when another agent in another thread changed the same files in the last day (core/overlap.py)."""
     if os.environ.get("HIVE_DOOR"): return ""
@@ -1264,6 +1283,9 @@ def main():
         try: pe = pause_end(name, rec)
         except Exception: pe = None  # never holds up a tool call
         if pe: print(json.dumps({"continue": False, "stopReason": pe})); return
+        try: le = line_end(name, rec)
+        except Exception: le = None
+        if le: print(json.dumps({"continue": False, "stopReason": le})); return
     lines, done = read_new(name, rec)
     ps = new_posts(name, rec, seen, lines)
     if ps and not os.environ.get("HIVE_DOOR"): ps = memory_wall(name, rec, ps)   # before the delivered mark: a held-back post stays in the starter's queue
@@ -1281,6 +1303,11 @@ def main():
             if (lc := livecheck.check(payload)): check = "\n\n".join(x for x in (lc, check) if x)
         except Exception: pass
     if event == "PostToolUse": check = "\n\n".join(x for x in (check, overlap_note(name, rec, payload)) if x) or None
+    if event == "PostToolUse":  # a hand read of a goals.md: point at hive goals --show/--outline once a run, on arm of the ~/.hive/goals_hint.json trial (goalshint.py, L199h)
+        try:
+            import goalshint
+            if (gh := goalshint.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, gh.strip()) if x)
+        except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure"):  # a pause made after this run began reaches it here, once (pause_note)
         try: pn = pause_note(name, rec)
         except Exception: pn = None  # a note never holds up a tool call

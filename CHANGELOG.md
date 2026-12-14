@@ -9,6 +9,24 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - When the Hive is out of reach, the Reconnecting line says in plain words what didn't load ("The conversations didn't load: no answer."), and on a phone it still shows what time the screen is from.
 - Share this result starts with Include pictures ticked, keeps Cancel and Save in view on a phone, and no longer says the page is one file when you pick a link.
 - When an agent needs a decision from you, it posts its result first, then one short question with the options.
+- Signed out in the new look, a chat no longer brings back the old top bar with its logo, tabs and status. One quiet line says "Your sign-in has run out." with a Sign in again button, as the Reconnecting line does.
+- On the whiteboard, when the Hive circles something you wrote, the ring goes round it through the gaps between your letters instead of cutting through the letter before it or the line above.
+- The Hive's written notes go beside or below a photo you dropped on the Write page instead of on top of the question in it. Rings, arrows and ticks still go on the photo, and a photo dropped after the answer moves nothing.
+- When the Hive writes on a sheet the chat doesn't have, it draws a blank sheet with its marks instead of a "No sheet" card.
+- A Greek name with an index, like ω_n or τ_load, draws with a small index below the letter, as Latin names already did.
+- On a phone, the menu for a selection on the whiteboard opens below the selection when there's no room above, so Copy, Colour and Delete can be tapped.
+- Settings › Share links lists every share link you've made, from every chat and from pages shared outside a chat, with who may open it and how often it was opened. Each has Copy and Turn off, a chat link can be updated to the chat as it is now at the same address, and Turn off all ends every link at once after asking.
+
+## The whiteboard holds still and opens where you left off, 2026-12-13
+
+- Closing the whiteboard and opening it again brings you back to where you were, at the same zoom. If you wrote somewhere that view no longer shows, it opens at your latest writing instead of the top of the sheet.
+- Zooming no longer throws the view somewhere else. The paper stays under your fingers through a pinch, also when the header changes size mid-pinch, the iPad is turned, or the board is still sliding to new ink when you start the pinch.
+- The tutor's notes land where they were aimed, also when their maths finishes drawing a moment later.
+- Chats hold still: a new message, a reply still being written, maths or an ink card drawn late, a picture, or the keyboard opening no longer moves what you are reading, and a swipe on the iPad is no longer thrown back.
+- The study call follows your Aa text size.
+- On the Write page, the tutor's answer card opens just under the header on every screen, and on a phone it no longer covers the tutor's buttons. Those buttons and the card's × are finger-sized on touch screens, and a tapped tool on the iPad no longer stays grey as if it were chosen.
+- The answer card keeps off the tutor's own notes in that answer, not just off the printed problem.
+- The tutor's arrows bend round your writing instead of running through it.
 
 ## The study page on a phone shows the whole problem and every help, 2026-12-13
 

@@ -112,7 +112,7 @@ hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with
 
 ## hive login
 
-hive login list | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs) Flags: `--paused`: with add: add it paused; `--weekly`: with limit: stop at N% weekly, or off; `--five-hour`: with limit: stop at N% of the 5-hour limit, or off.
+hive login list | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs) Flags: `--paused`: with add: add it paused; `--weekly`: with limit: stop at N% weekly, or off; `--five-hour`: with limit: stop at N% of the 5-hour limit, or off; `--hard-weekly`: with limit: stop running agents at once at N% weekly, or off; `--hard-five-hour`: with limit: stop running agents at once at N% of the 5-hour limit, or off.
 
 ## hive feedback-draft
 

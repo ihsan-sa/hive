@@ -7,6 +7,11 @@ const SELF = {
   "Fold this to its title bar, or open it again": "Pliégalo a su barra de título, o ábrelo otra vez",
   "Text file": "Archivo de texto",
   "Your edits aren't saved. Leave them?": "Tus cambios no están guardados. ¿Salir sin guardarlos?",
+  // core/store.js READ_WORDS (design pass 12-13 #6): the names that start the failWords line, kept as keys so the coverage check sees them.
+  "The agents at work": "Los agentes en marcha",
+  "The activity": "La actividad",
+  "The conversations": "Las conversaciones",
+  "Part of the page": "Una parte de la página",
   __patterns: [
     [/^The (\w+) read got no answer(\.?)$/, (_, w, d) => `La lectura de ${what(w)} no obtuvo respuesta${d}`],
     [/^The (\w+) read failed: (.*)$/, (_, w, r) => `La lectura de ${what(w)} falló: ${r}`],

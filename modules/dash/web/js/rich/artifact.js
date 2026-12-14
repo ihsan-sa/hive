@@ -173,7 +173,8 @@ export function tabDoc(code, title) {
 export const shareDoc = code => `<!doctype html><meta charset="utf-8"><style>html{color-scheme:light dark}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>`
   + `<script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
 function sharePage(code, title, th) {
-  import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "", thread: th || "" }));
+  const t = title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";   // a titled block is the same page across its versions (same title=); an untitled one has no src
+  import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: t, thread: th || "", src: t.trim() ? "block:" + t.trim() : "" }));
 }
 function openTab(code, title) {
   let url = TABS.get(code);

@@ -336,6 +336,13 @@ export function fold(th) {
       }
     }
   }
+  // An agent's fence on a sheet the chat doesn't have (the tutor named one for a pasted picture, which has none; study bench divider-1,
+  // 13 Dec): its post offers a blank sheet under that name, so the marks draw there instead of a "No sheet" card with nothing on it.
+  for (const s of sheets.values()) {
+    const l = s.layers[0];
+    if (s.offers.length || !l || l.own || /^m-|^board$|^f-/.test(s.sid)) continue;
+    s.offers.push({ post: l.post, who: l.who, n: -1, parsed: parseInk("", ""), code: "" }); s.home = l.post; s.homeN = -1; s.by = l.who; s.adopted = true;
+  }
   const out = { n: posts.length, last: (posts.at(-1) || {}).id, sheets, agents, byPost };
   FOLD.set(th, out);
   return out;
