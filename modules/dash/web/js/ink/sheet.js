@@ -358,7 +358,9 @@ function fillEmbed(el, e) {
 }
 
 // ---------- thumbnails (cards, chips) ----------
-/** A small picture of part of a sheet: own strokes and the given marks, cropped to them. */
+/** A small picture of part of a sheet: own strokes and the given marks, cropped to them. A card's marks are what it is about, so
+ *  its picture is cropped to them and shows only the person's writing near them, fainter (H4 audit T4): a card of a busy sheet was
+ *  the whole sheet at 72 px, a grey smudge with the marks a fleck in it, and each card carried every stroke's outline. */
 /** Marks tied to words (`underline @"cos(x²)"`) have no words to find in a thumbnail, so each gets a stand-in word box,
  *  one under the other: the card shows the mark's shape rather than an empty picture (R-1125-s). */
 const THUMBS = new Map();   // th\0sid -> {key, by: pen -> {d: outlines, b: boxes}}: the same sheet's strokes, outlined once for all its cards
@@ -374,13 +376,23 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
     for (const st of own) { const k = (st.t === "hl" ? "hl" : "pen") + "|" + (st.c || "ink"), e = by.get(k) || by.set(k, { d: [], b: [] }).get(k); e.d.push(outlineOf(st)); e.b.push(bbox(st.p)); }
     if (th) THUMBS.set(th + "\0" + sid, { key, by });
   }
-  for (const [k, e] of by) { const [t, c] = k.split("|"); sv.append(s("path", { class: "ink-s", d: e.d.join(""), "data-tool": t === "hl" ? "hl" : null, style: K.inkStyle({ t, c }) })); boxes.push(...e.b); }
-  if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, stand, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { sv.append(r.g); boxes.push(r.box); } } }
+  const gs = [], mb = [];
+  if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, stand, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
+  // cropped to the marks, unless one is tied to words: its stand-in sits at the top left, not where the mark is, so the card
+  // keeps the whole sheet as before. A crop is at least NEAR units wide, so a lone tick comes with the line it judges.
+  const near = mb.length > 0 && row === 0, NEAR = 320;
+  if (!near) for (const e of by.values()) boxes.push(...e.b);
+  boxes.push(...mb);
   let bb = boxes.length ? boxes.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 }) : { x: 0, y: 0, x1: W, y1: 160 };
-  let bw = Math.max(80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
+  let bw = Math.max(near ? NEAR : 80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
   if (bw / bh > asp) bh = bw / asp; else bw = bh * asp;
-  const cx = (bb.x + bb.x1) / 2, cy = (bb.y + bb.y1) / 2;
-  sv.setAttribute("viewBox", `${Math.round(cx - bw / 2)} ${Math.round(cy - bh / 2)} ${Math.round(bw)} ${Math.round(bh)}`);
+  const cx = (bb.x + bb.x1) / 2, cy = (bb.y + bb.y1) / 2, vb = { x: Math.round(cx - bw / 2), y: Math.round(cy - bh / 2), w: Math.round(bw), h: Math.round(bh) };
+  for (const [k, e] of by) {
+    const [t, c] = k.split("|"), d = near ? e.d.filter((_, j) => hitBox(e.b[j], vb, 0)).join("") : e.d.join("");
+    if (d) sv.append(s("path", { class: "ink-s", d, "data-tool": t === "hl" ? "hl" : null, "data-near": near ? "" : null, style: K.inkStyle({ t, c }) }));
+  }
+  sv.append(...gs);
+  sv.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   return sv;
 }
 

@@ -145,7 +145,8 @@ def when_ok(cmd):
     return _WHEN[cmd][1]
 # a `pgrep -f PAT` (or `pkill -f`, `ps ... | grep PAT`) gate whose PAT matches its own text matches the `bash -c` line that runs it, so the process
 # always looks alive: L195's `! pgrep -f "python3 sc_resume.py"` on meta-load could never open (a0a5b's not-due-wakes replay, 12-05). `[p]ython3` does not match itself.
-_PG = re.compile(r"\b(?:pgrep|pkill)\s+(?:-\w*\s+)*?-\w*f\w*\s+(?:-\w+\s+)*(\"[^\"]+\"|'[^']+'|\S+)|\bps\b[^|]*\|\s*grep\s+(?:-\w+\s+)*(\"[^\"]+\"|'[^']+'|\S+)")
+_PGO = r"(?:-[dgGPstuUF]\s+[^\s;|&]+\s+|-\w*\s+)"   # `-u $USER`, `-P 123` take a value: `! pgrep -u $USER -f X` (inbox's own example) slipped through
+_PG = re.compile(r"\b(?:pgrep|pkill)\s+" + _PGO + r"*?-\w*f\w*\s+" + _PGO + r"*(\"[^\"]+\"|'[^']+'|\S+)|\bps\b[^|]*\|\s*grep\s+(?:-\w+\s+)*(\"[^\"]+\"|'[^']+'|\S+)")
 def gate_lint(cmd):
     """Why a gate CHECK can never give the answer its author meant, or "" if no known shape: today, a process match that matches its own command line."""
     for m in _PG.finditer(cmd or ""):
@@ -951,6 +952,7 @@ def goals_file(arg):
     f = Path(arg).expanduser()
     if not f.is_absolute() and not f.exists() and (HOME / f).exists(): f = HOME / f   # paths are written from ~; a run cd'd elsewhere (12-07, 1207024189a2) still means ~/projects/...
     if "/" not in arg and not f.exists(): f = PROJECTS / arg / "goals.md"
+    if f.is_dir(): f = f / "goals.md"   # a project folder (projects/x) means its goals.md, as --help says (12-14: IsADirectoryError)
     if not f.exists(): raise ValueError(f"no goals.md at {f}")
     return f
 

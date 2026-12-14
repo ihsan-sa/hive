@@ -4353,6 +4353,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-svg-live{will-change:transform}   /* its own layer: the stroke being written repaints only itself (sheet.js svgLive) */
 .ink-svg path,.ink-mark path,.ink-thumb path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .ink-svg .ink-s,.ink-mark .ink-s,.ink-thumb .ink-s{fill:currentColor;stroke:none}
+.ink-thumb .ink-s[data-near]{opacity:.45}   /* a card's picture: the person's writing near the marks, fainter, so the marks read first (sheet.js thumb) */
 .ink-s[data-tool=hl]{fill:var(--hl,var(--pen-hl));mix-blend-mode:multiply}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ink-s[data-tool=hl]{mix-blend-mode:screen}}
 [data-theme=dark] .ink-s[data-tool=hl]{mix-blend-mode:screen}
@@ -4430,7 +4431,9 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-focus{grid-template-columns:minmax(0,1fr)}   /* the column is the screen: a wide header no longer widens the whole page */
 @media (max-width:520px){.ink-focus .ink-focus-h{flex-wrap:wrap;height:auto;min-height:52px;row-gap:6px;padding-block:8px}
 .ink-focus-h>b{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ink-focus-h .ink-tutor{order:9;flex:0 1 auto;min-width:0}.ink-focus-h .ink-study{order:10}.ink-focus-h .ink-tq-row{min-width:0;overflow-x:auto;scrollbar-width:none}
+.ink-focus-h .ink-tutor{order:9;flex:1 1 55%;min-width:0}.ink-focus-h .ink-study{order:10}.ink-focus-h .ink-tq-row{min-width:0;overflow-x:auto;scrollbar-width:none}
+/* the tutor's basis is 55% of the line: too wide to join the title's line, and it grows into what Study call leaves beside it, the helps
+   scrolling sideways (Watch peeks at the edge). At flex:0 1 auto all five helps (12-13) sent Study call to a third line: a 149px header */
 .ink-focus-h .ink-zoom-gap{display:none}
 .ink-focus-h>:not(b,.ink-tutor){flex:none}
 .ink-focus .ink-reply,.ink-focus .ink-reply-tab{top:8px}}   /* the answer card and its tab sit 8px under the header, two lines or three (they are placed in the paper's grid row: .ink-reply below) */
@@ -4687,7 +4690,9 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-live-d::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--go);opacity:.5;animation:ink-ring 1.6s ease-out infinite;will-change:transform,opacity}
 @keyframes ink-ring{to{transform:scale(2.6);opacity:0}}
 .ink-live-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@keyframes ink-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--go) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+/* the side chat's "still writing" dot breathes (opacity only: the compositor runs it, where a box-shadow ring repainted every frame,
+   and the reply header's ring drew nothing at all, as --go is set only on the pen-live dot; H4 audit B6) */
+@keyframes ink-live{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.ink-live-d::after{animation:none;opacity:0}}
 /* the card and its tab are placed in the Write page's second grid row (the paper), so their top counts from under the header however tall it
    wraps: on a phone the study row made it three lines (161px) and a fixed top:112px put the card over the tutor's helps */
@@ -4714,7 +4719,7 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-reply-tab-i .ic{width:18px;height:18px}
 .ink-reply-tab[data-live] .ink-reply-tab-i::after{--go:var(--ag,var(--ag-1));content:"";position:absolute;top:-3px;right:-4px;width:7px;height:7px;border-radius:50%;background:var(--go);animation:ink-live 1.6s ease-out infinite}
 .ink-reply-tab b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media (prefers-reduced-motion:reduce){.ink-reply-tab[data-live] .ink-reply-tab-i::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.ink-reply-tab[data-live] .ink-reply-tab-i::after,.ink-reply[data-live] .ink-reply-h span::after{animation:none}}
 @media (max-width:640px){.ink-reply-tab{top:48px}}
 .ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
 .ink-focus-tb .ink-t{width:44px;height:44px}

@@ -4676,7 +4676,7 @@ SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent 
 # It must end "plain words work too": memory.py INK_PART and starter.py WEB_HEAD match the head whole by that ending (test_memory checks).
 INK_FILE = re.compile(r"ink-[A-Za-z0-9_-]{1,64}\.(?:json|png)")
 INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows their strokes on what they drew on, with rulers in an 800-unit-wide space. "
-            "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like text, circle, arrow, check, graph, stems, as `hive help ink` lists; draw a list of values as stems and a function as a graph, not only in words; for anything else plain words work too")
+            "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like text, circle, arrow, check, graph, stems, as `hive help ink` lists; draw a list of values as stems and a function as a graph, not only in words; your words show as a card on the board, so keep them to two short sentences and put the steps on the board; if they sent their own working with no question, tick what's right and ring the first slip, as `hive help ink` says; for anything else plain words work too")
 
 # ---------- the whiteboards here (GET /api/sheets): the list the Hive Board iPad app opens on ----------
 # A sheet is what the board's posts say (web/js/ink/store.js fold): an agent's ```ink fence with no on= offers one (id=, else <post>.<n>),

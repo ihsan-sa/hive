@@ -357,7 +357,8 @@ def remote_waits_open(name, rec, pids=None):
         return (f"Your background shell (pid {', '.join(map(str, local))}) is a sleep loop waiting on a file or a job, and uses no CPU itself. "
                 "If you end now, the starter kills it 15 min after your turn ends and wakes you only to look. A job you started with nohup/setsid "
                 f"keeps running. Kill the loop (`kill PID`) and end with `hive remind at +20m \"check WHAT\" --to {name} --if \"TEST\"`, where TEST is "
-                "the loop's done test (e.g. `test -f ~/x/DONE` or `! pgrep -u $USER -f JOBNAME`): it wakes you, with your memory, once it passes. "
+                "the loop's done test (e.g. `test -f ~/x/DONE` or `! pgrep -u $USER -f '[J]OBNAME'`; the brackets keep pgrep from matching the --if itself): "
+                "it wakes you, with your memory, once it passes. "
                 "If the wait really must stay a shell, end again and the stop goes through.")
     stop_log(name, rec, "remote_wait", pids=live)
     return (f"Your background shell (pid {', '.join(map(str, live))}) only waits on GitHub or a web page. If you end now, the starter kills it "

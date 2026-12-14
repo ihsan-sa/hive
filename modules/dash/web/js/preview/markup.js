@@ -270,7 +270,7 @@ export function markup(it, thread, { root, body, key, where }) {
     const who = agentOf(thread), ns = notes.slice(), text = textOf(ns, who);
     sending = true; err = null; paint();
     try { const files = await pictures(ns); await post("/api/post", { text, thread, ...(files.length ? { files } : {}) }); notes = notes.filter(n => !ns.includes(n)); save(K, notes); open = false; boxes(); hint = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : ""); setTimeout(() => { if (!notes.length) { hint = null; paint(); } }, 6000); }
-    catch (e) { err = tr("Couldn't send") + ": " + e.message; }
+    catch (e) { err = tr("Couldn't send") + ": " + tr(e.message); }
     sending = false; paint();
   }
 

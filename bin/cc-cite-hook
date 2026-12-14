@@ -61,18 +61,31 @@ def web_fetch(cmd, own=None):
 # extract comparator"`, abb68 `pgrep -f "abb68-r1126c"`): each waited idle until the starter killed it 15 min later.
 # A bracket in the pattern (`[c]9_search`) can't match itself, so it passes.
 LOOPCOND = re.compile(r"\b(?:while|until)\b((?:(?!\bdo\b).)*?)\bdo\b", re.S)
-PGREPF = re.compile(r"\bpgrep\s+(?:-\w+\s+)*?-\w*f\w*\s+(?:-\w+\s+)*(?:\"([^\"]+)\"|'([^']+)'|([^\s;|&)'\"]+))")
+# pgrep's options that take a value (`-u NAME`, `-P 123`): without them `pgrep -u $USER -f X` slipped through, and 6 of the 19
+# reaps 12-07..12-14 were that shape (a75c0 twice, a7f3a, ab095, ae687 twice).
+_OPT = r"(?:-[dgGPstuUF]\s+[^\s;|&]+\s+|-\w+\s+)"
+PGREPF = re.compile(r"\bpgrep\s+" + _OPT + r"*?-\w*f\w*\s+" + _OPT + r"*(?:\"([^\"]+)\"|'([^']+)'|([^\s;|&)'\"]+))")
+# the other two loop shapes from those reaps: `for p in $(pgrep -f X); do tail --pid=$p ...` (the list holds the loop's own
+# shell, so the tail never ends) and a body line `pgrep -f X >/dev/null || break` (never breaks)
+FORLIST = re.compile(r"\bfor\s+\w+\s+in\b((?:(?!\bdo\b).)*?)\bdo\b", re.S)
+BREAKS = re.compile(r"[^;\n]*?(?:\|\||&&)\s*break\b")
+SHC = re.compile(r"\b(?:ba|da|z)?sh\s+-c\b")
 
 
 def self_wait(cmd):
-    """The pattern of a `while/until <pgrep -f PATTERN> ...; do` loop condition that would match its own shell, or None."""
+    """The pattern of a `pgrep -f PATTERN` that would match its own shell where a loop waits on it (a while/until condition,
+    a for list, or `|| break` in the body), or None."""
     cmd = cmd.replace("\\", "")  # `bash -c "while pgrep -f \"x\" ..."`: the escapes are not part of the pattern
-    for c in LOOPCOND.finditer(cmd):
-        if "<<" in cmd[:c.start()]: continue  # a loop in a heredoc (a script written to a file, `bash <<X`) is not on any argv
-        for m in PGREPF.finditer(c.group(1)):
-            pat = next(g for g in m.groups() if g)
-            # `^...` is anchored to the start of a command line, which for the loop's shell is bash, not the job
-            if not any(ch in pat for ch in "[$") and not pat.startswith("^"): return pat
+    spans = [c.span(1) for r in (LOOPCOND, FORLIST) for c in r.finditer(cmd)]
+    for m in PGREPF.finditer(cmd):
+        if "<<" in cmd[:m.start()]: continue  # a loop in a heredoc (a script written to a file, `bash <<X`) is not on any argv
+        if not (any(a <= m.start() < b for a, b in spans) or BREAKS.match(cmd, m.end())): continue
+        pat = next(g for g in m.groups() if g)
+        # `^...` is anchored to the start of a command line, which for the loop's shell is bash, not the job; `X$` is anchored too
+        if "[" in pat or pat.startswith("^") or pat.endswith("$"): continue
+        # a variable in the pattern is not on the outer shell's line, but a `sh -c` child holds it expanded (ab095's '$TMPDIR')
+        if "$" in pat and not SHC.search(cmd, 0, m.start()): continue
+        return pat
     return None
 
 
