@@ -5,7 +5,8 @@
 //  - while an agent works in the chat its reply is read as it is written (/api/drafts, as the chat does) and the marks of any
 //    ```ink on=<this sheet> in it are drawn as each line is finished, so the board fills in as the agent writes;
 //  - a dot in the agent's pen sits in the board's top right corner while an agent works here, and the reply's words show in a
-//    small card under the header, so the person can read the answer without leaving the board.
+//    small card above the Tutor pill, so the person can read the answer without leaving the board. The Tutor button opens and
+//    shuts it, and shows a dot when an answer came while it was shut.
 // Nothing here may cost the pen a frame: every repaint waits while the Pencil writes (Sheet.penBusy), and the draft poll stops when
 // nobody works here.
 import { h, tr } from "../core/dom.js";
@@ -53,20 +54,26 @@ export function liveBoard(sheet, page, th, sid) {
   const dot = h("div", { class: "ink-live-dot", hidden: "", role: "status", "aria-live": "polite" }, h("span", { class: "ink-live-d" }), h("span", { class: "ink-live-l" }));
   // ---- the reply card ----
   const card = h("div", { class: "ink-reply", hidden: "" });
-  // ---- the tab that brings the card back (the person, 12122049516d: "should have a way of bringing back the little mini chat
-  // window in the corner after ie dismissed it"): it sits where the card was while the card is closed and there is an answer to show ----
-  const tab = h("button", { type: "button", class: "ink-reply-tab", hidden: "", title: tr("Show the answer"), "aria-label": tr("Show the answer"),
-    onclick: () => { if (!last) return; cardShut = null; asked = true; showCard(last.who, last.text, last.live); const x = card.querySelector(".ink-reply-x"); if (x && !card.hidden) x.focus({ preventScroll: true }); } },
-  h("span", { class: "ink-reply-tab-i" }, icon("chat")), h("b", {}));
-  page.append(dot, card, tab);
-  let cardFor = null, cardShut = null, last = null;   // last: the answer the card shows, or would show if it were open
+  // It belongs to the Tutor pill (tutor.js), opening above it; until the pill is built it waits on the page.
+  page.append(dot, card);
+  let cardFor = null, cardShut = null, last = null, seen = null;   // last: the answer the card shows, or would show if it were open
+  const home = () => { const pill = page.querySelector(".ink-tutor"); if (pill && card.parentNode !== pill) pill.append(card); };
+  addEventListener("ink:tutorbar", () => { home(); sync(); }, { signal: sig });
+  home();   // tutor.js and this file load side by side: when the pill came first its event went by unheard, and the card stayed on the page
+  // ---- bringing it back (the person, 12122049516d: "should have a way of bringing back the little mini chat window in the corner
+  // after ie dismissed it"): the Tutor button. With an answer to show it opens and shuts the card; an answer that came while the
+  // card was shut, or had nowhere clear to go, puts a dot on it until the card is opened ----
+  const tutorB = () => page.querySelector(".ink-tutor-b");
+  const open = () => { if (!last) return false; cardShut = null; asked = true; showCard(last.who, last.text, last.live); return !card.hidden; };
+  const shut = (quiet = false) => { if (card.hidden) return; cardShut = cardFor; card.hidden = true; delete card.dataset.at; if (last) seen = last.text; sync(quiet); };
+  sheet.reply = { has: () => !!last, shown: () => !card.hidden, open, shut, toggle: () => { if (card.hidden) { if (open()) card.querySelector(".ink-reply-x")?.focus({ preventScroll: true }); } else { shut(); tutorB()?.focus({ preventScroll: true }); } } };
   // ---- where the card sits: never on the printed problem or on the answer's own marks, and off the person's own writing where it
   // can. On a new sheet it covered the problem's first words, and the person had to close it to read what to do (the study bench's
   // SB-2); with the problem across the top and the tutor's notes at the paper's foot it dropped to the foot, onto the notes, and the
-  // tab opened it there (the bench's econ and divider cases, 20261214). So it looks for a clear spot: its corner, where it went last
+  // old tab opened it there (the bench's econ and divider cases, 20261214). So it looks for a clear spot: its corner, where it went last
   // time (so it doesn't hop as the paper scrolls), the top right, the foot above the pen's tools, the foot's right, then down the
   // right side and down the left. A spot clear of the problem, the notes, the person's strokes and earlier answers' notes first,
-  // then one clear of the problem and the notes; where none is clear it folds into its tab, and the tab opens it where it covers
+  // then one clear of the problem and the notes; where none is clear it folds away, the Tutor button gets a dot, and opening it from there puts it where it covers
   // least. Checked again as the paper scrolls and the window turns, so it comes back to its corner once the problem is out of the way.
   let asked = false, placeF = 0, tbSeen = null, spot = null;   // spot: where it last had to go, as its left and top in px
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => placeSoon()) : null;
@@ -133,20 +140,22 @@ export function liveBoard(sheet, page, th, sid) {
   };
   const place = () => {
     placeF = 0;
-    if (gone || !last || (card.hidden && card.dataset.at !== "fold")) return;   // shut by the person: the tab stays
-    card.hidden = false; card.style.top = card.style.bottom = card.style.left = ""; delete card.dataset.at;
+    if (gone || !last || (card.hidden && card.dataset.at !== "fold")) return;   // shut by the person: the Tutor button brings it back
+    home(); card.hidden = false; card.style.top = card.style.bottom = card.style.left = card.style.right = card.style.width = ""; delete card.dataset.at;
     const r0 = card.getBoundingClientRect(), pg = page.getBoundingClientRect(), paper = sheet.sc ? sheet.sc.getBoundingClientRect() : pg;
     const cur = answerLays(), hard = [printedBox(), ...markBoxes(cur)].filter(Boolean), soft = [...ownBoxes(paper), ...oldBoxes(paper, cur)];
     const GAP = 4, box = (l, t) => ({ left: l - GAP, top: t - GAP, right: l + r0.width + GAP, bottom: t + r0.height + GAP });
     const clear = (r, bl) => !bl.some(b => overlap(r, b));
-    if (clear(box(r0.left, r0.top), hard) && clear(box(r0.left, r0.top), soft)) { spot = null; syncTab(); return; }
-    // the pen's tools float at the foot of the page (.ink-focus-tb): the card sits above them
-    const tb = page.querySelector(".ink-focus-tb"), tr0 = tb && !tb.hidden ? tb.getBoundingClientRect() : null;
-    if (tb && tb !== tbSeen && ro) { ro.observe(tb); tbSeen = tb; }   // the tools grow (colours open, a second row): place again
+    // first choice: its own place, above the Tutor pill
+    if (clear(box(r0.left, r0.top), hard) && clear(box(r0.left, r0.top), soft)) { spot = null; sync(); return; }
+    // the dock (the pen's tools and the Tutor pill) sits at the foot of the page: the card stays above it
+    const tb = page.querySelector(".ink-dock") || page.querySelector(".ink-focus-tb"), tr0 = tb && !tb.hidden && tb.offsetHeight ? tb.getBoundingClientRect() : null;
+    if (tb && tb !== tbSeen && ro) { ro.observe(tb); tbSeen = tb; }   // the dock grows (the pen bar docked again, a second row): place again
     const cs = getComputedStyle(card), dx = r0.left - (parseFloat(cs.left) || 0), dy = r0.top - (parseFloat(cs.top) || 0), cb = r0.bottom + (parseFloat(cs.bottom) || 0);
     const footLine = tr0 && tr0.height && tr0.top < pg.bottom ? tr0.top - 10 : pg.bottom - 14;
     const rightEdge = Math.min(pg.right, sheet.sc ? paper.left + sheet.sc.clientWidth : pg.right);
-    const x0 = r0.left, x1 = rightEdge - (x0 - dx) - r0.width, yTop = Math.max(r0.top, paper.top), yFoot = footLine - r0.height;
+    // its own place hangs off the Tutor pill; elsewhere it keeps 14 px from the paper's sides
+    const x0 = Math.max(pg.left, paper.left) + 14, x1 = rightEdge - 14 - r0.width, yTop = Math.max(Math.min(r0.top, paper.top + 10), paper.top), yFoot = footLine - r0.height;
     const sides = x1 - x0 >= 8 ? [x1, x0] : [x0], down = yFoot >= yTop;
     const cands = [{ at: "", l: r0.left, t: r0.top }];
     if (spot) { const l = spot.l + dx, t = spot.t + dy; if (l >= x0 - 1 && l <= Math.max(x0, x1) + 1 && t >= yTop - 1 && t <= Math.max(yTop, yFoot) + 1) cands.push({ at: spot.at, l, t }); }
@@ -154,20 +163,20 @@ export function liveBoard(sheet, page, th, sid) {
     if (down) { cands.push({ at: "foot", l: x0, t: yFoot }); if (sides.length > 1) cands.push({ at: "foot-right", l: x1, t: yFoot }); }
     if (down) { const step = Math.max(16, (yFoot - yTop) / 40); for (const l of sides) for (let t = yTop + step; t < yFoot; t += step) cands.push({ at: "side", l, t }); }
     let pick = cands.find(c => clear(box(c.l, c.t), hard) && clear(box(c.l, c.t), soft)) || cands.find(c => clear(box(c.l, c.t), hard));
-    if (!pick && asked) {   // opened from the tab, and no spot is clear: where it covers least (the notes and problem count more)
+    if (!pick && asked) {   // opened from the Tutor button, and no spot is clear: where it covers least (the notes and problem count more)
       const area = (r, bl) => bl.reduce((a, b) => a + (overlap(r, b) ? (Math.min(r.right, b.right) - Math.max(r.left, b.left)) * (Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) : 0), 0);
       let best = Infinity;
       for (const c of cands.slice(1)) { const r = box(c.l, c.t), v = 4 * area(r, hard) + area(r, soft); if (v < best) { best = v; pick = c; } }
       pick ||= cands[0];
     }
-    if (!pick) { spot = null; card.dataset.at = "fold"; card.hidden = true; syncTab(); return; }
+    if (!pick) { spot = null; card.dataset.at = "fold"; card.hidden = true; sync(); return; }
     if (pick.at) {
       const l = Math.round(pick.l - dx), t = Math.round(pick.t - dy);
-      card.style.left = l + "px"; card.dataset.at = pick.at; spot = { at: pick.at, l, t };
+      card.style.left = l + "px"; card.style.right = "auto"; card.style.width = Math.round(r0.width) + "px"; card.dataset.at = pick.at; spot = { at: pick.at, l, t };
       // at the foot it hangs above the tools, so a card that grows (its answer filled in, a wider font) grows up, not into them
-      if (pick.at.startsWith("foot")) { card.style.top = "auto"; card.style.bottom = Math.round(cb - pick.t - r0.height) + "px"; } else card.style.top = t + "px";
+      if (pick.at.startsWith("foot")) { card.style.top = "auto"; card.style.bottom = Math.round(cb - pick.t - r0.height) + "px"; } else { card.style.top = t + "px"; card.style.bottom = "auto"; }
     } else spot = null;
-    syncTab();
+    sync();
   };
   const placeSoon = () => { if (!placeF) placeF = requestAnimationFrame(place); };
   if (sheet.sc) sheet.sc.addEventListener("scroll", placeSoon, { passive: true, signal: sig });
@@ -175,21 +184,22 @@ export function liveBoard(sheet, page, th, sid) {
   // the iPad's keyboard and pinch zoom change the visual viewport, not the window: the card is placed again then too
   if (window.visualViewport) visualViewport.addEventListener("resize", placeSoon, { signal: sig });
   if (ro) { ro.observe(card); if (sheet.p) ro.observe(sheet.p); sig.addEventListener("abort", () => ro.disconnect()); }
-  const syncTab = () => {
-    const can = !!last && card.hidden;
-    tab.hidden = !can;
-    if (!can) return;
-    tab.style.setProperty("--ag", K.agentPen(th, last.who));
-    const nm = capFirst(agentLabel(last.who) || last.who);
-    tab.lastChild.textContent = nm; tab.title = tr("Show the answer") + " · " + nm;
-    tab.toggleAttribute("data-live", !!last.live);
+  /** The Tutor button says whether the card is open, and has a dot for an answer not yet seen. quiet: closing it was the
+   *  person's own doing, so what it showed counts as read. */
+  const sync = () => {
+    const b = tutorB(), up = !!last && !card.hidden;
+    if (up) seen = last.text;
+    if (!b) return;
+    if (page.querySelector(".ink-tutor-m[hidden]") || !page.querySelector(".ink-tutor-m")) b.setAttribute("aria-expanded", String(up));
+    b.toggleAttribute("data-unread", !!last && !up && seen !== last.text);
+    if (last) { const nm = capFirst(agentLabel(last.who) || last.who); b.title = tr(up ? "Hide the answer" : "Show the answer") + " · " + nm; }
   };
   const showCard = (who, text, live) => {
     const words = prose(text);
-    if (!words) { if (live) return; card.hidden = true; syncTab(); return; }
+    if (!words) { if (live) return; card.hidden = true; sync(); return; }
     const key = (live ? "d:" : "p:") + who;
     last = { who, text, live };
-    if (cardShut === key) { syncTab(); return; }   // the person closed it; the next reply opens it again, and the tab does now
+    if (cardShut === key) { sync(); return; }   // the person closed it; the next reply opens it again, and the Tutor button does now
     cardFor = key; card.hidden = false; if (card.dataset.at === "fold") delete card.dataset.at;
     card.style.setProperty("--ag", K.agentPen(th, who));
     const body = h("div", { class: "ink-reply-b" });
@@ -197,8 +207,10 @@ export function liveBoard(sheet, page, th, sid) {
     // files: a name -> where map (filesNamed), as the chat passes it; the post's array made markdown throw on a bare file name and the card fell back to raw ** and $
     else import("../ui/markdown.js").then(m => { try { body.replaceChildren(m.markdown(words, m.filesNamed(postsIn(th)), (shown && shown.t) || true)); } catch (e) { body.textContent = words; } }).catch(() => { body.textContent = words; });
     card.replaceChildren(
-      h("div", { class: "ink-reply-h" }, h("b", {}, capFirst(agentLabel(who) || who)), h("span", {}, live ? "writing…" : "answered"),
-        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { cardShut = cardFor; card.hidden = true; delete card.dataset.at; syncTab(); tab.focus({ preventScroll: true }); } }, "×")),
+      h("div", { class: "ink-reply-h" }, h("b", {}, capFirst(agentLabel(who) || who)), h("span", { class: "ink-reply-s" }, live ? "writing…" : "answered"),
+        // a new tutor: the course picker, from here as from the Tutor button on a fresh sheet
+        h("button", { type: "button", class: "ink-course", "aria-haspopup": "dialog", title: tr("Start a new tutor: pick a course and a topic"), onclick: () => sheet.tutorMenu?.() }, h("span", {}, tr("Course")), icon("chevron-down")),
+        h("button", { type: "button", class: "ink-reply-x", "aria-label": "Hide the answer", title: "Hide the answer", onclick: () => { shut(); tutorB()?.focus({ preventScroll: true }); } }, icon("close"))),
       body);
     card.toggleAttribute("data-live", !!live);
     place();
@@ -250,10 +262,10 @@ export function liveBoard(sheet, page, th, sid) {
     };
     tick();
   }
-  // the chat's last answer before the board opened: closed, but one tap on the tab away
+  // the chat's last answer before the board opened: closed, and already read, but one tap on the Tutor button away
   const prev = postsIn(th).filter(p => p.from !== "person" && !/^(hive|system|starter)$/.test(p.from) && prose(p.text)).at(-1);
-  if (prev) { shown = prev; last = { who: prev.from, text: prev.text, live: false }; cardShut = "p:" + prev.from; syncTab(); }
+  if (prev) { shown = prev; last = { who: prev.from, text: prev.text, live: false }; seen = prev.text; cardShut = "p:" + prev.from; sync(); }
   setDot(); poll();
-  return { dot, card, tab };
+  return { dot, card };
 }
 function postsIn(th) { const d = S.threads.get(th); return d ? d.posts : []; }

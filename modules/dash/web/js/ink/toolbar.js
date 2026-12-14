@@ -16,6 +16,15 @@ const COLS = [["ink", "Black"], ["blue", "Blue"], ["red", "Red"], ["green", "Gre
 const SZS = ["Fine", "Medium", "Broad"];
 const LMS = [["free", "Freeform: draw round it", "lasso"], ["box", "Boxed: drag a box", "marquee"]];
 const HLC = [["hl-yellow", "Yellow highlighter"], ["hl-green", "Green highlighter"], ["hl-pink", "Pink highlighter"], ["hl-blue", "Blue highlighter"]];
+/** The Write page's four quick colours: the four pen colours used last, most recent first (shown in the palette's order, so
+ *  they don't jump about). The rest, and the sizes, are in the popover behind the colour button. */
+const RK = "h2.ink.recent";
+let RECENT = (() => { try { const v = JSON.parse(localStorage.getItem(RK)); if (Array.isArray(v)) { const ok = [...new Set(v.filter(k => K.PENS[k] && COLS.some(c => c[0] === k)))].slice(0, 4); if (ok.length === 4) return ok; } } catch (e) {} return ["ink", "blue", "red", "green"]; })();
+function used(k) {
+  if (!COLS.some(c => c[0] === k)) return;
+  RECENT = [k, ...RECENT.filter(x => x !== k)].slice(0, 4);
+  try { localStorage.setItem(RK, JSON.stringify(RECENT)); } catch (e) {}
+}
 const thNow = () => { const b = document.querySelector("#main .cm-msgs"), k = b && b.dataset.key || ""; return k.startsWith("m:") && k.length > 2 && can("post") ? k.slice(2) : null; };
 const focusTh = () => { const f = document.querySelector(".ink-focus"); return f && f.dataset.th; };
 const inkTh = () => focusTh() || thNow();
@@ -23,7 +32,7 @@ const inkTh = () => focusTh() || thNow();
 /** The tool row: Write text (once a Pencil has been used), Pen, Highlighter, Eraser, Select | eight colours (the highlighter's four
  *  while it is in hand) | Undo, Redo. dock: "head", "float" or "focus". */
 export function toolRow(th, { dock = "head" } = {}) {
-  const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: key ? `${label} (${key})` : label, "aria-pressed": String(K.TOOL.t === k),
+  const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: key ? `${label} (${key})` : label, "aria-pressed": String(shownT() === k),
     style: `--c:${toolCss()}`, onclick: () => pick(k) }, icon(ic));
   const hl = K.TOOL.t === "hl";
   const c = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-c": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.c === k), hidden: hl ? "" : null, style: `--c:${K.PENS[k]}`, onclick: () => colour(k) });
@@ -32,17 +41,43 @@ export function toolRow(th, { dock = "head" } = {}) {
   // the pen's and the highlighter's three sizes, while one of them is in hand; the lasso's two modes, while it is
   const sz = (label, i) => h("button", { type: "button", class: "ink-sz", "data-sz": i, "aria-label": label, title: label, "aria-pressed": String(szOf() === i), style: `--c:${toolCss()}`, onclick: () => size(i) });
   const lm = ([k, label, ic]) => h("button", { type: "button", class: "ink-t ink-lm", "data-lm": k, "aria-label": label, title: label, "aria-pressed": String(K.TOOL.lasso === k), onclick: () => { K.setTool("lasso", k); if (K.TOOL.t !== "lasso") pick("lasso"); } }, icon(ic));
-  const t0 = K.TOOL.t;
+  const t0 = shownT(), szs = () => h("span", { class: "ink-szs", role: "group", "aria-label": "Size", hidden: t0 === "pen" || t0 === "hl" ? null : "" }, ...SZS.map(sz));
+  const sws = q => { const g = h("span", { class: "ink-sws", role: "group", "aria-label": "Colour", "data-quick": q ? "" : null }, ...COLS.map(c), ...HLC.map(hc));
+    if (q) for (const b of g.querySelectorAll(".ink-sw[data-c]")) b.hidden = hl || !RECENT.includes(b.dataset.c);   // the quick four from the start, as mark() keeps them
+    return g; };
+  // the Write page: four quick colours, then the colour button with all eight and the sizes behind it
+  const colours = dock === "focus" ? [sws(true), cmore(sws, szs)] : [sws(false), szs()];
   return [...TOOLS.filter(x => x[0] !== "text" || K.TOOL.pencil).map(t),   // Write text needs a Pencil (ink/type.js)
     h("span", { class: "ink-lms", role: "group", "aria-label": "Select", hidden: t0 === "lasso" ? null : "" }, ...LMS.map(lm)),
-    h("hr"), h("span", { class: "ink-sws", role: "group", "aria-label": "Colour" }, ...COLS.map(c), ...HLC.map(hc)),
-    h("span", { class: "ink-szs", role: "group", "aria-label": "Size", hidden: t0 === "pen" || t0 === "hl" ? null : "" }, ...SZS.map(sz)), h("hr"),
+    h("hr"), ...colours, h("hr"),
     // Photo, on the Write page: the camera or the photo library on an iPad, a file on a computer (a paste or a drop works too)
     ...(dock === "focus" ? [h("button", { type: "button", class: "ink-t", "data-a": "photo", "aria-label": "Photo", title: "Put in a photo or picture (or paste or drop one)",
       onclick: () => import("./sheet.js").then(m => { const s = m.focusSheet(); if (s) s.pickPhoto(s.viewMid()); }) }, icon("image"))] : []),
     u("undo", "Undo", "undo", "⌘Z"), u("redo", "Redo", "redo", "⇧⌘Z")];
 }
+/** The colour button and its popover: all eight colours (the highlighter's four while it is in hand) and the sizes. A pick
+ *  in it closes it; so do Escape and a touch outside. */
+function cmore(sws, szs) {
+  const pop = h("div", { class: "ink-cpop", role: "dialog", "aria-label": "Colours and sizes", hidden: "" }, sws(false), szs());
+  const b = h("button", { type: "button", class: "ink-csw", "aria-label": "More colours and sizes", title: "More colours and sizes", "aria-haspopup": "dialog", "aria-expanded": "false" });
+  { const hl = K.TOOL.t === "hl"; b.style.setProperty("--c", hl ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c]); b.toggleAttribute("data-cur", !hl && !RECENT.includes(K.TOOL.c)); }   // as mark() keeps it
+  const w = h("span", { class: "ink-cw" }, b, pop);
+  let ac = null;
+  const shut = (back = false) => { if (pop.hidden) return; pop.hidden = true; b.setAttribute("aria-expanded", "false"); ac?.abort(); ac = null; if (back) b.focus({ preventScroll: true }); };
+  const open = () => {
+    pop.hidden = false; b.setAttribute("aria-expanded", "true"); ac = new AbortController();
+    addEventListener("pointerdown", e => { if (!w.contains(e.target)) shut(); }, { capture: true, signal: ac.signal });
+    addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); } }, { capture: true, signal: ac.signal });
+    (pop.querySelector(".ink-sw[aria-pressed=true]:not([hidden])") || pop.querySelector(".ink-sw:not([hidden])"))?.focus({ preventScroll: true });
+  };
+  b.onclick = () => pop.hidden ? open() : shut();
+  pop.addEventListener("click", e => { if (e.target.closest(".ink-sw,.ink-sz")) setTimeout(() => shut(), 0); });
+  return w;
+}
 function pick(k) {
+  // on the Write page tapping Select again swaps freeform and boxed (its button wears the mode), so the pen bar keeps one width
+  // whatever is in hand: two mode buttons coming and going moved every tool under the finger and could wrap the dock
+  if (k === "lasso" && K.TOOL.t === "lasso" && document.querySelector(".ink-focus-tb .ink-t[data-t=lasso]")) { K.setTool("lasso", K.TOOL.lasso === "box" ? "free" : "box"); return; }
   // the eraser and select are one-shot from the colour's point of view; picking a tool turns the pen on (a mouse needs it to draw)
   K.setTool("t", k);
   if (k !== "text" && !K.TOOL.pen && !K.TOOL.pencil && !focusTh()) pen(true);
@@ -53,11 +88,15 @@ function pick(k) {
 function colour(k) {
   const hl = !!K.HLS[k];
   if (!dispatchEvent(new CustomEvent("ink:colour", { detail: { k }, cancelable: true }))) { wake(); return; }
+  if (!hl) used(k);
   if (hl) { K.setTool("hc", k); if (K.TOOL.t !== "hl") K.setTool("t", "hl"); }
   else { K.setTool("c", k); if (K.TOOL.t !== "pen" && K.TOOL.t !== "hl") K.setTool("t", "pen"); else if (K.TOOL.t === "hl") K.setTool("hc", K.colourFor("hl", k)); }
   wake();
 }
 const szOf = () => K.TOOL.sz[K.TOOL.t === "hl" ? "hl" : "pen"];
+// Write text with no Pencil writes as the pen (sheet.js draws any tool but the eraser, select and highlighter as the pen), and it is
+// the tool a page starts with: the bar shows the pen in hand then, with its sizes, rather than no tool at all
+const shownT = () => K.TOOL.t === "text" && !K.TOOL.pencil ? "pen" : K.TOOL.t;
 /** A size dot: the pen's (or the highlighter's, while it is in hand) line width. */
 function size(i) {
   const k = K.TOOL.t === "hl" ? "hl" : "pen";
@@ -65,7 +104,7 @@ function size(i) {
   if (K.TOOL.t !== "pen" && K.TOOL.t !== "hl") K.setTool("t", "pen");
   wake();
 }
-const toolCss = () => K.TOOL.t === "eraser" || K.TOOL.t === "lasso" || K.TOOL.t === "text" ? "var(--ink)" : K.TOOL.t === "hl" ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c];
+const toolCss = () => K.TOOL.t === "eraser" || K.TOOL.t === "lasso" || shownT() === "text" ? "var(--ink)" : K.TOOL.t === "hl" ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c];
 
 /** Pen on or off: a mouse draws on the chat only while it is on. */
 export function pen(on = !K.TOOL.pen) {
@@ -102,10 +141,15 @@ export function penStrip(th) {
 function mark() {
   const th = inkTh();
   const hl = K.TOOL.t === "hl";
-  for (const b of document.querySelectorAll(".ink-t[data-t]")) { b.setAttribute("aria-pressed", String(K.TOOL.t === b.dataset.t)); b.style.setProperty("--c", toolCss()); }
-  for (const b of document.querySelectorAll(".ink-sw[data-c]")) { b.setAttribute("aria-pressed", String(K.TOOL.c === b.dataset.c)); b.hidden = hl; }
+  for (const b of document.querySelectorAll(".ink-t[data-t]")) { b.setAttribute("aria-pressed", String(shownT() === b.dataset.t)); b.style.setProperty("--c", toolCss()); }
+  for (const b of document.querySelectorAll(".ink-sw[data-c]")) { b.setAttribute("aria-pressed", String(K.TOOL.c === b.dataset.c)); b.hidden = hl || (!!b.parentNode.closest("[data-quick]") && !RECENT.includes(b.dataset.c)); }
+  // the colour button shows the colour in hand, ringed, when it isn't one of the quick four in sight (a phone shows none of them)
+  const cur = hl ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c], off = hl || !RECENT.includes(K.TOOL.c);
+  for (const b of document.querySelectorAll(".ink-csw")) { b.style.setProperty("--c", cur); b.toggleAttribute("data-cur", off && !hl); }
+  // with Select in hand, its button shows the mode it is in (on the Write page, a second tap swaps them)
+  for (const b of document.querySelectorAll(".ink-focus-tb .ink-t[data-t=lasso]")) { const m = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0]; if (b.dataset.lm !== m[0]) { b.dataset.lm = m[0]; b.replaceChildren(icon(m[2])); } }
   for (const b of document.querySelectorAll(".ink-sw[data-hc]")) { b.setAttribute("aria-pressed", String(K.TOOL.hc === b.dataset.hc)); b.hidden = !hl; }
-  for (const g of document.querySelectorAll(".ink-szs")) g.hidden = K.TOOL.t !== "pen" && K.TOOL.t !== "hl";
+  for (const g of document.querySelectorAll(".ink-szs")) g.hidden = shownT() !== "pen" && shownT() !== "hl";
   for (const b of document.querySelectorAll(".ink-sz")) { b.setAttribute("aria-pressed", String(szOf() === +b.dataset.sz)); b.style.setProperty("--c", toolCss()); }
   for (const g of document.querySelectorAll(".ink-lms")) g.hidden = K.TOOL.t !== "lasso";
   for (const b of document.querySelectorAll(".ink-lm")) b.setAttribute("aria-pressed", String(K.TOOL.lasso === b.dataset.lm));

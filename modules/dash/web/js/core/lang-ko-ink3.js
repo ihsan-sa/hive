@@ -33,4 +33,17 @@ export default {
   "Teal": "청록",
   "Size": "크기",
   "Medium": "중간",
+  // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
+  "Colours and sizes": "색과 크기",
+  "More colours and sizes": "더 많은 색과 크기",
+  "Fit page": "페이지 맞춤",
+  "Narrow": "좁히기",
+  "Course": "과목",
+  "Dark paper": "어두운 종이",
+  "Light paper": "밝은 종이",
+  "Paper, widen and collapse": "종이, 넓히기, 접기",
+  "Paper, zoom and more": "종이, 확대/축소 등",
+  "Put a picture on the sheet": "시트에 그림 넣기",
+  "Start a new tutor: pick a course and a topic": "새 튜터 시작: 과목과 주제 선택",
+  "All your work in view (Home)": "작업 전체 보기 (Home)",
 };

@@ -658,6 +658,25 @@ def post_upkeep(a, p, pid):
         if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone", file=sys.stderr, flush=True)
     return bad
 
+def card_precheck(a):
+    """--card-line and --card-done tried on the card before anything is posted (hive-meta, card-line refusals): 7 days of post --end
+    calls to 12-14 failed 13.4 %, the card line's refusals (line over the cap, card over the cap, two Now lines sharing a topic, no
+    topic) among them, each after the post was out so the line was run again alone. The lines run in order on one copy of each card,
+    as post_upkeep runs them. Returns the refusal, or None when every line would go in."""
+    cards = [(cl, "--card-line") for cl in getattr(a, "card_line", None) or []] + [(cd, "--card-done") for cd in getattr(a, "card_done", None) or []]
+    if not cards: return None
+    try: import focus; st = focus.state()
+    except Exception: return None   # the step itself still reports what it finds
+    texts = {}
+    for cl, flag in cards:
+        foc, _, txt = cl.partition(":")
+        f = focus.find(st, foc.strip())
+        if not f: return f"{flag} {cl[:80]!r}: no focus {foc.strip()!r} (hive focus list)"
+        cur = texts.get(f["id"], (f.get("summary") or {}).get("text") or "")
+        try: texts[f["id"]] = (focus.card_done if flag == "--card-done" else focus.card_line)(cur, txt.strip())[0]
+        except ValueError as e: return f"{flag} {cl[:80]!r}: {e}"
+    return None
+
 def cmd_post(a):
     text = " ".join(a.text) if a.text and a.text != ["-"] else sys.stdin.read()   # a lone - means stdin; agents write it, and it once went out as the whole message
     if SHELL_BODY.fullmatch(text.strip()):
@@ -680,6 +699,8 @@ def cmd_post(a):
         sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done, --status and --track don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line, hive status and hive focus track F ID --post POST as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "as_written": bool(getattr(a, "as_written", False)), "text": text}, a.file or [])
+    if (why := card_precheck(a)):
+        sys.exit(f"hive post: nothing posted. {why}. Fix the line and send the post again with it.")
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
     if (tr := getattr(a, "track", None)):
         foc, _, tid = tr.strip().lstrip("#").lower().partition("/"); tid = tid.lstrip("#")

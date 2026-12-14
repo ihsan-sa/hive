@@ -453,11 +453,12 @@ def close_leftovers(a):
     print(f"reconciling {len(ids)} open leftovers against later posts")
     cmd_reconcile(argparse.Namespace(ids=ids, all=False, model=a.model, dry=False, chars=9000))
 
-def login_dir(skip=()):
+def login_dir(skip=(), room_only=False):
     """The Claude login with the most weekly room, judged the way the starter does (pick_login): ~/.hive/usage.json and usage_5h.json
     (its readings), login_limits.json (the person's stop lines), paused.json, and starter.json's limits (logins held on a hit limit).
     The first login in config order was wrong half the time: a weekly-limited one answers 429 to every call, silently, 2026-11-04.
-    skip: login dirs not to pick (the rsi bench asks for another account when its own login is at its limit)."""
+    skip: login dirs not to pick (the rsi bench asks for another account when its own login is at its limit).
+    room_only: None when no login has room, not the fallback login (the rsi project lane made a dead call on the held ~/.claude, 12-14)."""
     try: cfg = json.loads((CORE / "config.json").read_text())
     except (OSError, ValueError): cfg = {}
     def state(name, default):
@@ -476,6 +477,7 @@ def login_dir(skip=()):
         if h is not None and isinstance(f, (int, float)) and f >= h: continue
         ok.append((v is None, v or 0, d))
     if ok: return min(ok)[2]
+    if room_only: return None
     return os.environ.get("CLAUDE_CONFIG_DIR") or str(HOME / ".claude")
 
 # the sign-in half is starter.AUTH_TEXT's words: an expired login on an installed Hive failed its hourly asks unit (2026-11-26)

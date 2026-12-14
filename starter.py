@@ -17,6 +17,7 @@ MENTION = re.compile(r"(?<![\w.])@([a-z0-9][a-z0-9_-]*)", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)  # a name in backticks is being written about, not called
 MEMINFO, PSI_MEM = "/proc/meminfo", "/proc/pressure/memory"
 last_start = [0.0]  # when this process last started a run, for under_pressure
+resumed_at = [0.0]  # when usage last had room again after a pause, for under_pressure's resume_gap_s
 recent_starts = []  # when, for under_pressure: runs too young to show in MemAvailable
 efforts = [{}]  # st["efforts"], {agent: level}: what start() reads, it has no st of its own
 effort_picks = [{}]  # st["effort_picks"], {agent: {"effort", "at", "post", "by", "asked"}}: when a held xhigh or max was picked
@@ -73,7 +74,7 @@ def _claude_models():
     return tuple(m) if isinstance(m, list) and m and all(isinstance(x, str) and re.fullmatch(r"[a-z][a-z0-9.-]*", x) for x in m) else ("haiku", "sonnet", "opus", "fable")
 CLAUDE_MODELS = _claude_models()
 # words that start a fresh agent: prefix of its code, and how its model is chosen (see main)
-CODEX_DEFAULT = "codex:gpt-6-astra"
+CODEX_DEFAULT = "codex:astra"  # a family word: providers.codex_model runs its newest listed model
 MODEL_WORDS = {**{m: m for m in CLAUDE_MODELS}, "astra": CODEX_DEFAULT}  # @opus: a new agent on that model (the person, 2026-11-04)
 SPAWN = {"new": "a", "claude": "a", "codex": "c", "free": "f", **{w: "c" if m.startswith("codex:") else "a" for w, m in MODEL_WORDS.items()}}
 
@@ -2323,10 +2324,14 @@ def under_pressure(c, posts=()):
     machine can take it, however many are running (2026-11-02: 44 starts in 20 min took swap to full and load to 292).
     Runs start at once while memory lasts (the person, 2026-11-03: a fan-out should all spawn instantly). A run started
     moments ago doesn't show in MemAvailable yet, so each one counts as start_reserve_mb until start_settle_s has passed:
-    without that a burst reads the same free memory for every start. start_gap_s, off by default, spaces starts as well.
+    without that a burst reads the same free memory for every start. start_gap_s, off by default, spaces starts as well, and
+    resume_gap_s (off) spaces them for resume_window_s after a usage pause lifts.
     The person, the box and the warden never wait."""
     if any(p.get("from") == "person" or p.get("from") == "hives" for p in posts): return None
     if time.time() - last_start[0] < c.get("start_gap_s", 0): return "gap"
+    # resume_gap_s, off by default: for resume_window_s after a usage pause lifts, starts go this far apart, so the queued wakes don't all
+    # start in one minute (2026-12-14: 52 of 106 burst starts came within 10 min of a resume; a 60 s gap replays the day at 30.6 % from 38.1 %)
+    if time.time() - resumed_at[0] < c.get("resume_window_s", 600) and time.time() - last_start[0] < c.get("resume_gap_s", 0): return "resume gap"
     try:
         avail = int(re.search(r"MemAvailable:\s+(\d+)", Path(MEMINFO).read_text())[1]) // 1024
         stall = float(re.search(r"full avg10=\S+ avg60=([\d.]+)", Path(PSI_MEM).read_text())[1])
@@ -4539,6 +4544,7 @@ def main():
             paused = not paused; st["all_paused"] = paused
             if paused: st["pause_at"], st["pause_told"] = time.time(), False  # told below once it has lasted PAUSE_TELL s, so a flaky pause that flips on and off says nothing
             elif st.pop("pause_told", False): post("Usage has room again; starting sessions.", ["person"])  # "room again" only for a pause that was told
+            if not paused: resumed_at[0] = time.time()
             log(event="paused" if paused else "resumed", usage=u)
         if paused and not st.get("pause_told") and time.time() - st.get("pause_at", 0) >= PAUSE_TELL:
             st["pause_told"] = True

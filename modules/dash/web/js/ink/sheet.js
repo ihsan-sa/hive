@@ -62,7 +62,9 @@ export function setTone(th, sid, v) {
 // the sun/moon by the Paper button: one tap flips the paper between light and dark from what it shows now
 const dkSync = b => { const [th, sid] = b.inkKey, d = darkPaper(th, sid), l = d ? "Light paper" : "Dark paper";
   if (b.dataset.dark === String(d)) return;
-  b.dataset.dark = String(d); b.replaceChildren(icon(d ? "sun" : "moon")); b.title = l; b.setAttribute("aria-label", l); };
+  b.dataset.dark = String(d);
+  if (b.classList.contains("ink-mi")) { b.replaceChildren(icon("moon"), h("span", {}, tr("Dark paper"))); b.setAttribute("aria-checked", String(d)); return; }   // a ⋯ row: one label, checked when dark
+  b.replaceChildren(icon(d ? "sun" : "moon")); b.title = l; b.setAttribute("aria-label", l); };
 let DKON = false;
 const dkWatch = () => {
   if (DKON) return; DKON = true;
@@ -79,19 +81,30 @@ export function setPaper(th, sid, v, key = PAPER) {
   try { localStorage.setItem(key, JSON.stringify(all)); } catch (e) {}
   dispatchEvent(new CustomEvent("ink:paper", { detail: { th, sid } }));
 }
-/** The paper picker: a button that opens four swatches (ruled, grid, dots, blank) and the paper's tone under them. */
-export function paperPick(th, sid) {
-  const menu = h("div", { class: "ink-pp-m", role: "menu", "aria-label": "Paper", hidden: "" });
-  const opts = PAPERS.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-o", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v); shut(); } },
+/** The paper picker: a button that opens four swatches (ruled, grid, dots, blank) and the paper's tone under them. With rows (in a
+ *  ⋯ menu) the swatches and tones show inline under a "Paper" heading, and Dark paper is a row of its own. */
+export function paperPick(th, sid, { rows = false } = {}) {
+  const menu = h("div", rows ? { class: "ink-pp-m", role: "group", "aria-label": "Paper" } : { class: "ink-pp-m", role: "menu", "aria-label": "Paper", hidden: "" });
+  const opts = PAPERS.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-o", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v); rows ? mark() : shut(); } },
     h("span", { class: "ink-pp-sw", "data-paper": v }), h("span", {}, label)));
-  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setTone(th, sid, v); mark(); } }, label));
+  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setTone(th, sid, v); mark(); if (rows) dkSync(dk); } }, label));
   menu.append(h("div", { class: "ink-pp-r", role: "group", "aria-label": "Pattern" }, ...opts), h("div", { class: "ink-pp-tr", role: "group", "aria-label": "Tone" }, ...tones));
+  let cell = null;
   const mark = () => { const cur = paperOf(th, sid, cell.dataset.cur), tone = toneOf(th, sid); for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.v === cur)); for (const o of tones) o.setAttribute("aria-checked", String(o.dataset.v === tone)); };
+  const dkFlip = e => { e.stopPropagation(); setTone(th, sid, darkPaper(th, sid) ? "light" : "dark"); dkSync(dk); if (rows || !menu.hidden) mark(); };
+  const dk = rows ? h("button", { type: "button", role: "menuitemcheckbox", class: "ink-mi ink-pp-dk", onclick: dkFlip }, icon("moon"), h("span", {}, tr("Dark paper")))
+    : button("Dark paper", dkFlip, { kind: "icon", size: "s", icon: "moon", cls: "ink-pp-dk" });
+  dk.inkKey = [th, sid]; dkSync(dk); dkWatch();
+  if (rows) {
+    cell = h("div", { class: "ink-pp ink-pp-rows" }, h("div", { class: "ink-mh" }, icon("layers"), h("span", {}, tr("Paper"))), menu, dk);
+    cell.mark = mark; cell.shut = () => {};
+    addEventListener("ink:paper", () => { if (cell.isConnected) mark(); });
+    requestAnimationFrame(mark);
+    return cell;
+  }
   const b = button("Paper", () => menu.hidden ? open() : shut(), { kind: "icon", size: "s", icon: "layers", cls: "ink-pp-b" });
   b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
-  const dk = button("Dark paper", e => { e.stopPropagation(); setTone(th, sid, darkPaper(th, sid) ? "light" : "dark"); dkSync(dk); if (!menu.hidden) mark(); }, { kind: "icon", size: "s", icon: "moon", cls: "ink-pp-dk" });
-  dk.inkKey = [th, sid]; dkSync(dk); dkWatch();
-  const cell = h("span", { class: "ink-pp" }, dk, b, menu);
+  cell = h("span", { class: "ink-pp" }, dk, b, menu);
   let ac = null;
   const shut = () => { if (menu.hidden) return; menu.hidden = true; b.setAttribute("aria-expanded", "false"); if (ac) ac.abort(); ac = null; };
   const open = () => {
@@ -108,6 +121,32 @@ export function paperPick(th, sid) {
   cell.shut = shut;
   return cell;
 }
+/** A ⋯ menu: b opens and shuts menu; a tap outside cell, or Escape, shuts it (Escape then goes no further, so the page stays).
+ *  Arrow keys move between its rows. */
+export function popMenu(b, menu, cell = b.parentNode) {
+  let ac = null;
+  const rows = () => [...menu.querySelectorAll("button:not([disabled])")].filter(x => x.offsetParent);
+  const shut = (back = false) => { if (menu.hidden) return; menu.hidden = true; b.setAttribute("aria-expanded", "false"); if (ac) ac.abort(); ac = null; if (back) b.focus({ preventScroll: true }); };
+  const open = () => {
+    if (!menu.hidden) return;
+    menu.hidden = false; b.setAttribute("aria-expanded", "true"); menu.dispatchEvent(new Event("ink:open"));
+    ac = new AbortController();
+    const box = cell || b.parentNode;
+    addEventListener("pointerdown", e => { if (!box.isConnected || !box.contains(e.target)) shut(); }, { capture: true, signal: ac.signal });
+    addEventListener("keydown", e => { if (!box.isConnected) { shut(); return; } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); } }, { capture: true, signal: ac.signal });
+    const r = rows(); (menu.querySelector("[aria-checked=true]") || r[0])?.focus({ preventScroll: true });
+  };
+  b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
+  b.addEventListener("click", () => menu.hidden ? open() : shut());
+  menu.addEventListener("keydown", e => {
+    const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return;
+    const r = rows(), i = r.indexOf(document.activeElement); if (!r.length) return;
+    e.preventDefault(); r[(i + d + r.length) % r.length].focus();
+  });
+  return { open, shut };
+}
+const moreBtn = (cls, title) => h("button", { type: "button", class: cls, "aria-label": tr("More"), title: tr(title) }, icon("more"));
+const menuRow = (ic, label, on, cls = "") => h("button", { type: "button", role: "menuitem", class: ("ink-mi " + cls).trim(), onclick: on }, icon(ic), h("span", {}, tr(label)));
 
 const BLOCK = "p,li,div,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,dd,dt";
 /** Where printed words are in root (an @"words" anchor): their client rect, or null. The text is read as shown: runs of space
@@ -427,7 +466,13 @@ export class Sheet {
       this.foldB = button("Collapse", () => this.setFold(this.fold === "shut" ? "" : "shut"), { kind: "icon", size: "s", icon: "chevron-up", cls: "ink-fold" });
       this.wideB = button("Widen", () => this.setFold(this.fold === "wide" ? "" : "wide"), { kind: "icon", size: "s", icon: "expand", cls: "ink-wide" });
       this.wideB.dataset.hold = "";   // the chat holds the sheet still while it widens, as it does a fold (comms.js PIN_SEL)
-      tools.push(paperPick(th, sid), this.wideB, this.foldB, button("Open", () => openFocus(th, sid), { kind: "quiet", size: "s", icon: "open", cls: "ink-write", title: "Open full screen to write" }));
+      // in a narrow chat the paper, widen and collapse go into a ⋯ (the same rows as the Write page's ⋯)
+      const moreB = button("More", null, { kind: "icon", size: "s", icon: "more", cls: "ink-more-b" }); moreB.title = tr("Paper, widen and collapse");
+      const wideR = menuRow("expand", "Widen", () => { m.shut(); this.wideB.click(); }), foldR = menuRow("chevron-up", "Collapse", () => { m.shut(); this.foldB.click(); });
+      const moreM = h("div", { class: "ink-more-m", role: "menu", "aria-label": "More", hidden: "" }, paperPick(th, sid, { rows: true }), h("hr"), wideR, foldR);
+      moreM.addEventListener("ink:open", () => { wideR.lastChild.textContent = tr(this.fold === "wide" ? "Narrow" : "Widen"); foldR.lastChild.textContent = tr(this.fold === "shut" ? "Expand" : "Collapse"); });
+      const moreC = h("span", { class: "ink-sheet-more" }, moreB, moreM), m = popMenu(moreB, moreM, moreC);
+      tools.push(paperPick(th, sid), this.wideB, this.foldB, moreC, button("Write", () => openFocus(th, sid), { kind: "quiet", size: "s", icon: "open", cls: "ink-write", title: "Open the Write page" }));
     }
     this.head = h("div", { class: "ink-sheet-h" }, this.title, this.who, ...tools);
     this.p = h("div", { class: "ink-sheet-p" });
@@ -604,7 +649,8 @@ export class Sheet {
     this.sc = sc; this.fit(); this.measure(); this.paint();
     const s = this.base / W, sw = Math.ceil(sc.clientWidth / s / G) * G, sh = Math.ceil(sc.clientHeight / s / G) * G;
     this.view = union(this.view, [-sw, -sh, W + sw, this.H + sh]); this.lay();
-    sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s;
+    // the sheet's top 16 px under the header, as Fit page leaves it: flush, the tutor's ring round the first line was cut by the header
+    sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s - 16;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
     sc.addEventListener("scroll", () => { this.rc = null; this.roam(); }, { passive: true, signal: this.ac.signal });
     // a hand on the board (a finger, the Pencil, the wheel, a pinch) stops a glide where it is: glideBy()
@@ -1861,6 +1907,12 @@ function restoreView(sheet) {
     const x = z <= 1 + 1e-3 && b[0] >= 0 && b[2] <= W ? W / 2 : (b[0] + b[2]) / 2;
     return [z, x, (b[1] + b[3]) / 2, .45];
   }
+  // the view left shows next to none of the sheet at this window's size (left on a wide screen and opened on a phone, or the iPad
+  // turned): it opened on bare ruled paper with the work out of sight. Its middle is brought onto the sheet, centred across when
+  // the sheet fits
+  const hw = cw / 2 / s, hh = ch / 2 / s, H = sheet.H || 0, m = 48 / s;
+  if (Math.min(W, sv.x + hw) - Math.max(0, sv.x - hw) < m || Math.min(H, sv.y + hh) - Math.max(0, sv.y - hh) < Math.min(m, H))
+    return [z, W * s <= cw ? W / 2 : Math.max(0, Math.min(W, sv.x)), Math.max(0, Math.min(H, sv.y)), .5];
   return [z, sv.x, sv.y, .5];
 }
 // The view chosen, held there while the page settles: on a phone the helps arrive a moment after the sheet opens and wrap the header
@@ -1879,11 +1931,18 @@ export function openFocus(th, sid, post = null) {
   const sheet = new Sheet(th, sid, { mode: "focus" });
   const done = () => closeFocus();
   const bar = h("div", { class: "ink-focus-tb", role: "toolbar", "aria-label": "Pen" });
+  // the dock: the pen bar and the tutor's pill (tutor.js) side by side at the foot; the pen bar can be lifted out to an edge (movable)
+  const dock = h("div", { class: "ink-dock" }, bar);
   const sc = h("div", { class: "ink-focus-s" }, h("div", { class: "ink-pad" }, sheet.el));
   const back = document.activeElement;
+  // the top bar holds four things: Done, the title, Study call and ⋯ (paper, zoom, fit, and on a phone Picture)
+  const study = studyButton({ thread: th, cls: "ink-hb ink-study" });
+  { const l = study.textContent; study.replaceChildren(icon("phone"), h("span", { class: "ink-hb-l" }, l)); study.setAttribute("aria-label", l); }
+  const doneB = h("button", { type: "button", class: "ink-hb ink-done", title: tr("Back to the chat; what you wrote stays"), onclick: done }, icon("chevron-left"), h("span", {}, tr("Done")));
+  const moreB = moreBtn("ink-hb ink-more-b", "Paper, zoom and more"), moreM = h("div", { class: "ink-more-m", role: "menu", "aria-label": "More", hidden: "" });
+  const head = h("div", { class: "ink-focus-h" }, doneB, h("b", {}, sheet.model().title), study, moreB, moreM);
   const page = h("div", { class: "ink-focus", role: "dialog", "aria-modal": "true", tabindex: "-1", "data-th": th, "aria-label": "Write on " + sheet.model().title },
-    h("div", { class: "ink-focus-h" }, h("b", {}, sheet.model().title), studyButton({ thread: th, cls: "btn ink-study", size: "s" }), button("Done", done, { kind: "primary", size: "s", cls: "ink-done" })),
-    sc, bar);
+    head, sc, dock);
   // Send keeps the board open: the answer writes itself on here (live.js), with its words in a card under the header (the person,
   // 120116155d82). Done or Close goes back to the chat.
   const send = sheet.send = button("Send", () => {
@@ -1922,10 +1981,8 @@ export function openFocus(th, sid, post = null) {
     note.style.top = (page.firstChild.offsetHeight + 8) + "px"; note.hidden = false;
   }, { signal: sheet.ac.signal });
   page.append(note);
-  const place = movable(bar, page, sheet.ac.signal);
-  // a way out that is always on screen, wherever the header ends up
-  const shut = button("Close", done, { kind: "icon", size: "s", icon: "close", cls: "ink-close", title: "Close the Write page (what you wrote stays)" });
-  import("./toolbar.js").then(m => { bar.replaceChildren(place.grip, ...m.toolRow(th, { dock: "focus" }), h("hr"), send, shut); place(); }).catch(() => {});
+  const place = movable(bar, page, sheet.ac.signal, { dock });
+  import("./toolbar.js").then(m => { bar.replaceChildren(place.grip, ...m.toolRow(th, { dock: "focus" }), h("hr"), send); place(); }).catch(() => {});
   const key = e => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".ink-bubble")) { e.preventDefault(); done(); } };
   addEventListener("keydown", key, { signal: sheet.ac.signal });
   // the selection's keys, as in drawing apps: Ctrl/⌘ with C X V D, Delete, and Escape lets it go. Copy, Cut and Paste go through
@@ -1990,11 +2047,16 @@ export function openFocus(th, sid, post = null) {
   const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
   zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
   sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", tr(`Zoom ${n}%, back to the sheet's width`)); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
-  const homeB = zb("Home: all your work in view", "home"); homeB.onclick = () => sheet.home();
-  // Home at the far end, apart from −: next to −, a slightly wide tap on zoom-out sent the person to the top (1205154232b3)
-  const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin, h("span", { class: "ink-zoom-gap", "aria-hidden": "true" }), homeB);
-  page.firstElementChild.insertBefore(zg, page.firstElementChild.lastElementChild);
-  const pp = paperPick(th, sid); sheet.ppx = [pp]; page.firstElementChild.insertBefore(pp, zg); sheet.paint();
+  // the ⋯ menu: paper, zoom, Fit page (all your work in view; a row of its own, away from −: next to −, a slightly wide tap on
+  // zoom-out sent the person to the top, 1205154232b3), and on a phone Picture, which leaves the pen bar there
+  const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin);
+  const pp = paperPick(th, sid, { rows: true }); sheet.ppx = [pp];
+  const more = popMenu(moreB, moreM, head);
+  moreM.append(pp, h("hr"), h("div", { class: "ink-mi ink-mi-zoom" }, icon("search"), h("span", {}, tr("Zoom")), zg),
+    menuRow("fit", "Fit page", () => { more.shut(); sheet.home(); }, "ink-mi-home"),
+    menuRow("image", "Picture", () => { more.shut(); bar.querySelector("[data-a=photo]")?.click(); }, "ink-mi-pic"));
+  moreM.lastChild.title = tr("Put a picture on the sheet"); moreM.querySelector(".ink-mi-home").title = tr("All your work in view (Home)");
+  sheet.paint();
   sc.addEventListener("wheel", e => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); const r = sc.getBoundingClientRect();
@@ -2055,17 +2117,21 @@ export function openFocus(th, sid, post = null) {
 /** The Write page's toolbar sits on an edge of the page: dragged (by its grip or any bare part of it) it follows the hand, and let
  *  go it slides to the nearest edge, lying along it (the person, 113021176091: "make the palette bar snap to edges"). On the left
  *  or right it stands upright. The place is kept as {edge, t}: t the share along the edge, so it survives a turned iPad. Arrow
- *  keys on the grip move it along its edge, or across to the edge they point at. */
+ *  keys on the grip move it along its edge, or across to the edge they point at.
+ *  With a dock, the bottom is the dock: there the bar is docked, in the dock's flow beside the tutor (no data-edge, no inline
+ *  place), and a drag lifts it out; let go near the bottom, it goes back in. */
 const TB = "dash.ink.tb", EDGES = ["top", "right", "bottom", "left"], M = 12;
-export function movable(bar, page, signal, { key = TB, top: headOf = () => page.firstElementChild.offsetHeight, fallback = { edge: "bottom", t: .5 } } = {}) {
+export function movable(bar, page, signal, { key = TB, top: headOf = () => page.firstElementChild.offsetHeight, fallback = { edge: "bottom", t: .5 }, dock = null } = {}) {
   const grip = h("button", { type: "button", class: "ink-grip", "aria-label": "Move the toolbar", title: "Drag to move the toolbar; it settles on the nearest edge" });
   let at = null, from = null, hand = null;
   try {
     const v = JSON.parse(localStorage.getItem(key));
-    if (v && EDGES.includes(v.edge) && Number.isFinite(v.t)) at = { edge: v.edge, t: Math.max(0, Math.min(1, v.t)) };
+    if (v && (EDGES.includes(v.edge) || (dock && v.edge === "dock")) && Number.isFinite(v.t)) at = { edge: v.edge, t: Math.max(0, Math.min(1, v.t)) };
     else if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) at = { edge: v[1] < .25 ? "top" : "bottom", t: v[0] };   // the old free place
   } catch (e) {}
   at ||= { ...fallback };
+  if (dock && at.edge === "bottom") at = { edge: "dock", t: .5 };   // with a dock, the bottom is the dock
+  const docked = () => dock && bar.parentNode === dock;
   const area = () => { const top = headOf(); return { l: 0, t: top, w: page.clientWidth, h: page.clientHeight - top }; };
   const xy = (edge, t) => {
     const A = area(), w = bar.offsetWidth, hh = bar.offsetHeight, inset = edge === "bottom" ? M + safeBottom() : M;
@@ -2074,7 +2140,21 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
   };
   const put = ([x, y]) => Object.assign(bar.style, { left: Math.round(x) + "px", top: Math.round(y) + "px", bottom: "auto", translate: "none" });
   const side = e => (bar.dataset.edge = e, e === "left" || e === "right" ? bar.setAttribute("aria-orientation", "vertical") : bar.setAttribute("aria-orientation", "horizontal"));
+  /** Into the dock, first, before the tutor: no edge and no place of its own. */
+  const toDock = () => {
+    if (!docked()) dock.prepend(bar);
+    delete bar.dataset.edge; bar.setAttribute("aria-orientation", "horizontal");
+    for (const p of ["left", "top", "bottom", "translate"]) bar.style.removeProperty(p);
+  };
+  /** Out of the dock, onto the page, where it was on screen. */
+  const lift = () => {
+    if (!docked()) return;
+    const r = bar.getBoundingClientRect(), p = page.getBoundingClientRect();
+    page.append(bar); put([r.left - p.left, r.top - p.top]);
+  };
   const place = (glide = false) => {
+    if (at.edge === "dock") { bar.removeAttribute("data-gliding"); return toDock(); }
+    if (docked()) lift();
     side(at.edge);
     const go = () => put(xy(at.edge, at.t));
     if (!glide || matchMedia("(prefers-reduced-motion: reduce)").matches) { bar.removeAttribute("data-gliding"); return go(); }
@@ -2090,9 +2170,10 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
     const d = { top: cy - A.t, bottom: A.t + A.h - cy, left: (cx - A.l) * 1.4, right: (A.l + A.w - cx) * 1.4 };
     return { A, cx, cy, edge: EDGES.reduce((a, e) => d[e] < d[a] ? e : a, "bottom") };
   };
-  /** Settle on the nearest edge, at the share along it where the bar was let go. */
+  /** Settle on the nearest edge, at the share along it where the bar was let go; the bottom, with a dock, is the dock. */
   const snap = () => {
     const { A, cx, cy, edge } = nearest();
+    if (dock && edge === "bottom") { at = { edge: "dock", t: .5 }; keep(); place(); return; }
     side(edge);   // upright or flat first: its size along the edge depends on it
     const w = bar.offsetWidth, hh = bar.offsetHeight, cl = n => Math.max(0, Math.min(1, n));
     const t = edge === "top" || edge === "bottom" ? cl((cx - w / 2 - A.l - M) / Math.max(1, A.w - w - 2 * M)) : cl((cy - hh / 2 - A.t - M) / Math.max(1, A.h - hh - 2 * M));
@@ -2108,7 +2189,10 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
   bar.addEventListener("pointermove", e => {
     if (!from || e.pointerId !== from[0]) return;
     if (!from[5] && Math.hypot(e.clientX - from[3], e.clientY - from[4]) < 4) return;
-    if (!from[5]) { from[5] = true; bar.setAttribute("data-dragging", ""); }
+    if (!from[5]) {
+      from[5] = true; bar.setAttribute("data-dragging", "");
+      if (docked()) { lift(); try { bar.setPointerCapture(from[0]); } catch (er) {} }   // moving it in the page keeps the capture, but make sure
+    }
     const p = page.getBoundingClientRect(), w = bar.offsetWidth, hh = bar.offsetHeight, top = headOf();
     put([Math.max(0, Math.min(page.clientWidth - w, e.clientX - p.left - from[1])), Math.max(top, Math.min(page.clientHeight - hh, e.clientY - p.top - from[2]))]);
     hand = [e.clientX, e.clientY]; page.dataset.snapTo = nearest().edge;   // the edge it will settle on lights while it is carried
@@ -2118,10 +2202,13 @@ export function movable(bar, page, signal, { key = TB, top: headOf = () => page.
   grip.addEventListener("keydown", e => {
     const k = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" }[e.key]; if (!k) return;
     e.preventDefault();
-    const flat = at.edge === "top" || at.edge === "bottom", along = flat ? k === "left" || k === "right" : k === "top" || k === "bottom";
-    if (along) at = { edge: at.edge, t: Math.max(0, Math.min(1, at.t + (k === "left" || k === "top" ? -.1 : .1))) };
-    else if (k !== at.edge) at = { edge: k, t: .5 };
-    keep(); place(true);
+    if (at.edge === "dock") { if (k === "bottom") return; at = { edge: k, t: .5 }; }   // out of the dock to the edge it points at
+    else {
+      const flat = at.edge === "top" || at.edge === "bottom", along = flat ? k === "left" || k === "right" : k === "top" || k === "bottom";
+      if (along) at = { edge: at.edge, t: Math.max(0, Math.min(1, at.t + (k === "left" || k === "top" ? -.1 : .1))) };
+      else if (k !== at.edge) at = dock && k === "bottom" ? { edge: "dock", t: .5 } : { edge: k, t: .5 };
+    }
+    keep(); place(true); grip.focus({ preventScroll: true });   // moving between dock and page drops the focus
   }, { signal });
   addEventListener("resize", () => place(), { signal });
   place.grip = grip; place.at = () => ({ ...at }); return place;
@@ -2277,7 +2364,8 @@ function palOpen(x, y) {
     el.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, px - r.width / 2)) + "px";
     el.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, py - r.height - 24)) + "px";
     // a pick closes it (after the button did its work); so does a touch anywhere else
-    el.addEventListener("click", e => { if (e.target.closest("button") && !e.target.closest("[data-u]")) setTimeout(palShut, 0); }, { signal: ac.signal });
+    // (the colour well and its popover open in place: they leave the palette open)
+    el.addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.closest("[data-u],.ink-csw,.ink-cpop")) setTimeout(palShut, 0); }, { signal: ac.signal });
     addEventListener("pointerdown", e => { if (!el.contains(e.target)) palShut(); }, { capture: true, signal: ac.signal });
     addEventListener("ink:focusclosed", palShut, { signal: ac.signal });
   }).catch(() => palShut());

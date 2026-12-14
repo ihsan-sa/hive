@@ -33,4 +33,17 @@ export default {
   "Teal": "टील",
   "Size": "आकार",
   "Medium": "मध्यम",
+  // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
+  "Colours and sizes": "रंग और आकार",
+  "More colours and sizes": "और रंग और आकार",
+  "Fit page": "पेज फ़िट करें",
+  "Narrow": "संकरा करें",
+  "Course": "कोर्स",
+  "Dark paper": "गहरा काग़ज़",
+  "Light paper": "हल्का काग़ज़",
+  "Paper, widen and collapse": "काग़ज़, चौड़ा करें और समेटें",
+  "Paper, zoom and more": "काग़ज़, ज़ूम और अधिक",
+  "Put a picture on the sheet": "शीट पर चित्र लगाएँ",
+  "Start a new tutor: pick a course and a topic": "नया ट्यूटर शुरू करें: कोर्स और विषय चुनें",
+  "All your work in view (Home)": "आपका सारा काम दिखे (Home)",
 };

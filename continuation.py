@@ -184,15 +184,19 @@ def carry_on(r):
     """A run that ended `Done:` or on no line at all, with a rung still open on its ladder: the next rung is the step, so the agent finishing it keeps the thread going rather than
     leaving it for a floor start (the person, 2026-11-07, k1303). `Blocked:`, `Needs the person:`, `Waiting:` and `Told to stop:` stay stops; a run that posted nothing isn't carried on."""
     _, posts, said = own_said(r)
+    lone = True   # no closing line at all, in a post or the status bar
     for _, _, kind, x in said:
         got = post_line(x) if kind == "post" else status_line(x)
         if not got: continue
         if not got[1].lower().startswith("done:"): return None
-        break
+        lone = False; break
     rung = open_rung(r.get("thread")) if posts else None
     if rung and (who := others_rung(rung, posts[-1].get("text") or "", r.get("name"))):
         drop({"thread": r.get("thread"), "post": posts[-1]["id"], "name": r.get("name"), "line": rung_line(rung)}, f"others_rung:{who}"); return None
-    return {"line": rung_line(rung), "post": posts[-1]["id"], "since": epoch(posts[-1].get("at")) or 0} if rung else None
+    if not rung: return None
+    out = {"line": rung_line(rung), "post": posts[-1]["id"], "since": epoch(posts[-1].get("at")) or 0}
+    if lone and out["since"] and (n := job_len(posts[-1].get("text") or "")): out["job_len_hold"] = out["since"] + min(n, JOB_CAP)   # read in _on_run_end only when hold_job_len is on
+    return out
 
 OWNED_BY = re.compile(r"`?\b([a-z][0-9a-f]{4})\b`?['’]s\b")
 def others_rung(rung, text, name):
@@ -245,10 +249,10 @@ def wait_holds(line, base, running, cap=7200):
     when = wait_until(line, base)
     return min(when, base + cap) if when else None
 
-def waits(threads, running, t, cap=7200):
+def waits(threads, running, t, cap=7200, c=None):
     """{thread: seconds} until which a `Waiting:` holds the floor off it. Only a wait that says who or when holds: a running or queued agent named in the line, or a time; a bare one
     ("for the next keeper round"), or one on an agent that isn't coming, carries on now. Newest of the last agent post and the status bar decides, but a plain bar (no Next, stop or Waiting line) says where things stand and doesn't cancel the post's wait, the rule find_next applies: 37 of 700 floor starts on 2026-11-04..11 were that. No wait outlasts cap after the last agent post, however often the bar is rewritten."""
-    out, last = {}, {}
+    out, last, seen = {}, {}, {}
     try:
         with BOARD.open("rb") as fh:
             fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL)); data = fh.read()
@@ -257,7 +261,7 @@ def waits(threads, running, t, cap=7200):
         try: p = json.loads(ln)
         except ValueError: continue
         th = isinstance(p, dict) and (p.get("thread") or p.get("id"))
-        if th in threads and AGENT.match(str(p.get("from", ""))): last[th] = p
+        if th in threads and AGENT.match(str(p.get("from", ""))): last[th] = p; seen.setdefault(th, []).append(p)
     bars = {s.get("thread"): s for s in jsonl(STATUS) if s.get("thread") in threads and isinstance(s.get("at"), (int, float))}
     for th in threads:
         p, bar = last.get(th), bars.get(th)
@@ -270,6 +274,40 @@ def waits(threads, running, t, cap=7200):
         until = wait_holds(lines[-1], base, running, cap) or 0
         if (r := reminded(th, {str(x.get("from", "")).lower() for x in (p, bar if bar_says else None) if x}, base)): until = max(until, min(r, base + cap))
         if until: out[th] = until
+    if floor_sees_hold(c if c is not None else config()):
+        for th, until in held_hops(threads, seen, t, cap).items(): out[th] = max(out.get(th, 0), until)
+    return out
+
+# The floor starts a focus ladder after 5 min of quiet (floor_focus_gap_s), so a carry-on hop held for the job its run left going (hold_job_len, R111c) is
+# overtaken: the brief starts the same step while the job runs, and its run's post then drops the hop as superseded, the a7f3a 12-13 pattern from the floor's side.
+# 12-01..12-14, 5 of the 13 hops held 4 h or less were superseded, 3 of them after a floor start (a0a5b 12-02, aabe2 12-11, a4b60 12-13). With
+# continue_pilot.floor_sees_hold on, waits() holds the floor off a thread while a hop for it is held until at most JOB_CAP after its post. A longer hold is
+# a dated Next the floor may move before its date: superseded() ends those by design, and those floor briefs delivered 34 of 39 graded, beside 16 of 18 for
+# held hops launched after their hold (hive-meta R111e). It covers every near hold, not only job lengths: a dated Next, a rung gate, a job ETA, a judge wait;
+# each is a time the hop itself wakes. Turn it on and off together with hold_job_len: that hold alone is overtaken by the floor (R111f review).
+def floor_sees_hold(c): return bool(((c or {}).get("continue_pilot") or {}).get("floor_sees_hold"))
+def config():
+    try: return json.loads(CONFIG.read_text())
+    except (OSError, ValueError): return {}
+HOLD_GRACE_S = 120   # enqueue runs just before floor() in a pass, on its own clock: a hop due between the two launches on the next pass, so the floor waits this much more (R111f review)
+def held_hops(threads, posts, t, cap=None):
+    """{thread: until} for each thread in threads with a carry-on hop held past t until at most JOB_CAP after its post, not yet launched, and not superseded
+    by a newer agent post (posts: {thread: [agent posts]}; check() applies the same rule at launch). The hold runs HOLD_GRACE_S past the hop's time and
+    no more than cap after its post (the floor's own cap for the thread). A file that is not a well-formed intent holds nothing."""
+    out = {}
+    for f in DIR.glob("*.json"):
+        try:
+            k = json.loads(f.read_text())
+            th, nb, since = k.get("thread"), float(k.get("not_before") or 0), float(k.get("since") or 0)
+            if not isinstance(th, str) or th not in threads or not since or not since < nb <= since + JOB_CAP: continue
+            if (DIR / "done" / safe(k.get("key") or k.get("post"))).exists(): continue
+            mine = epoch(k.get("at", "")) or 0
+            if any(p.get("id") != k.get("post") and (epoch(p.get("at")) or 0) > since and not (str(p.get("from", "")).lower() == k.get("name") and (epoch(p.get("at")) or 0) <= mine)
+                   for p in posts.get(th, ())): continue
+        except Exception: continue
+        # a capped end that has passed is still returned while the hop's own hold runs: the starter merges an ask thread's 2 h call over its 72 h one with
+        # dict.update, so leaving it out would keep the longer hold (R111f re-check); the floor compares the time itself
+        if nb + HOLD_GRACE_S > t: out[th] = max(out.get(th, 0), min(nb + HOLD_GRACE_S, since + (cap or JOB_CAP)))
     return out
 
 REMIND_GRACE_S = 600       # the reminder's post wakes its agent within a minute or two; the floor waits this much past it
@@ -719,6 +757,34 @@ def job_eta(line, t=None):
     if when <= t: when = (day + dt.timedelta(days=1)).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
     return when if when - t <= JOB_ETA_MAX else None
 
+# A post with no closing line that gives the job it left running a length from now: carry_on's hop waits that long after the post (JOB_CAP at most).
+# a7f3a 12-13 03:20 was carried on from post 121222199e97 one minute after it said "The guard runs after it, about 1 to 1.5 h", and graded nothing;
+# of the 4 graded no-line hops 11-10..12-14 whose post gave such a length, 3 delivered nothing (hive-meta R111c). Off unless config.json has
+# continue_pilot.hold_job_len true; while off, the intent log still records the hold it would have set (job_len_hold).
+JOB_LEN = re.compile(r"(?:\babout|\baround|\broughly|~|\bin|\bunder|\btakes?|\banother)\s*(\d+(?:\.\d+)?)(?:\s*(?:to|-|–)\s*(\d+(?:\.\d+)?))?(?:\s*(h|hrs?|hours?|mins?|minutes?)\b|((?-i:m))\b(?!\s*(?:rows?|tokens?|steps?|params?|parameters?|lines?|records?|samples?|items?|words?|users?|files?|bytes?)\b))", re.I)
+JOB_LEN_RUN = re.compile(r"\b(?:running|started|starting|kicked off|launched|queued|in progress|underway|runs?|takes?|left|remaining|to go|finish(?:es)?|ends?|done)\b", re.I)
+JOB_LEN_PAST = re.compile(r"\b(?:took|ran|lasted|ago|earlier|was|were|spent|had|has (?:run|been running))\b|\b(?:the )?(?:last|past) ~?\d|\bafter (?:about )?\d", re.I)
+# near the length (JOB_LEN_NEAR characters either side), words that make it no running job's time left: a negation, a login or limit window, a step not
+# yet started, a per-item or typical figure (reviewer of R111c, 12-14: "Not run locally: it takes about 4 h", "about 2 h left in its 5-hour window",
+# "resets in 3 h", "The full guard run (about 1 h) is the next step", "median run takes 9 min"); a reminder or someone being back is no job either, and a bare
+# "m" is minutes only on the number and not before a count ("about 50 m steps", "2m rows") (R111f review)
+JOB_LEN_NOT = re.compile(r"\b(?:not|never|no|didn'?t|won'?t|isn'?t|window|resets?|sign-?in|next|each|per|median|average|typical(?:ly)?|usually)\b|n't\b", re.I)
+JOB_LEN_NOT_PRE = re.compile(r"\breminders?\b|(?:\b(?:is|are|be)|'s|'re)\s+back\b", re.I)   # only before the length: "the person is back in 2 h", "the reminder is in 3 h", not "about 35 min; reminder set" (R111f re-check)
+JOB_LEN_NEAR = 40
+def job_len(text):
+    """The longest length from now a post gives a job it has running, as seconds, or None: the far end of a range ("about 1 to 1.5 h", "20-40 min"), read
+    only from sentences that say a job runs ("runs", "takes", "queued", "running", "left") and not that it ran ("took", "was", "ago", "has run", "the last 24 h"),
+    with no JOB_LEN_NOT word within JOB_LEN_NEAR characters of the length. Code spans don't count; lengths in a row are not added (the longest wins)."""
+    best = None
+    for s in re.split(r"(?<=[.!?])\s+|\n", re.sub(r"```.*?```|`[^`\n]*`", " ", str(text), flags=re.S)):
+        if JOB_LEN_PAST.search(s) or not JOB_LEN_RUN.search(s): continue
+        for m in JOB_LEN.finditer(s):
+            if JOB_LEN_NOT.search(s[max(0, m.start() - JOB_LEN_NEAR):m.end() + JOB_LEN_NEAR]) or JOB_LEN_NOT_PRE.search(s[max(0, m.start() - JOB_LEN_NEAR):m.start()]): continue
+            n = float(m[2] or m[1]) * (3600 if (m[3] or m[4])[0].lower() == "h" else 60)
+            if n > 0 and (best is None or n > best): best = n
+    return best
+def hold_job_len(c): return bool(((c or {}).get("continue_pilot") or {}).get("hold_job_len"))
+
 CI_RUN = re.compile(r"(?:actions/runs/|\brun (?:view |watch )?(?:id )?#?)(\d{10,12})\b", re.I)
 CI_REPO = re.compile(r"(?:github\.com/|(?:-R|--repo) )([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?=/|[\s`)\"'.,;]|$)")
 CI_TAIL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/actions/runs/|gh run \w+ \d+ (?:-R|--repo) ([\w.-]+/[\w.-]+)")
@@ -850,7 +916,10 @@ def _on_run_end(r, c, st, alive):
     if not claim(DIR / "done" / f"run-{safe(r.get('name'))}-{safe(r.get('at'))}"): drop(seen, "run_claimed"); return None
     chain, hop = chain_of(r, got["post"])
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": got["post"], "name": r.get("name"), "thread": r.get("thread"), "line": got["line"], "since": got["since"], "at": iso()}
+    if (jl := got.get("job_len_hold")) and jl > now().timestamp(): intent["job_len_hold"] = jl   # logged on or off, so the hold can be read before it is turned on
+    else: jl = None
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
+    if jl and hold_job_len(c) and jl > (intent.get("not_before") or 0): intent["not_before"] = jl   # a carried-on hop waits for the job its post left running (R111c)
     if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
     if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
@@ -860,7 +929,7 @@ def _on_run_end(r, c, st, alive):
         claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
     DIR.mkdir(parents=True, exist_ok=True)
     tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
-    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "wait_file", "wait_ci", "wait_when", "after_queued") if k in intent})
+    record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "job_len_hold", "wait_file", "wait_ci", "wait_when", "after_queued") if k in intent})
     return intent
 
 def enqueue(st, c, alive, stays_on):
@@ -931,6 +1000,8 @@ def wake_note(k, thread, heir):
             "End your result post with the next `Next: <one concrete step, with its check>` if there is one you can take, or with a `Done:`, `Blocked:`, `Needs the person:` or `Waiting:` line if not; when that post is your last act, send it with `hive post --end` so the run stops there. "
             # improve-survey 11-30: 2 of 11-29's 4 bare reaps were hops that parked on a background shell under a Next: or Done: line
             "If you end the turn on a background shell instead, that last line is `Waiting:` naming the job and about when, not `Next:` or `Done:`. "
+            # hive-meta R111b (ab3be 12-14): 3 of 7 long-job misses 12-12..12-14 were hops woken on a Next whose step opened with a 20 min to 3 h job, which only started it
+            "If the next step opens with a job that runs longer than about 15 min, you can start it before your post (in `heavy`, which posts here when it ends, or with an `hive remind --if` reminder) and end `Waiting:` on it in place of `Next:`, so the next hop wakes to its result instead of only starting it. "
             # improve-survey 11-30: abea9's hop at 11-30 01:12 and we406's at 11-29 10:07 were woken on Next steps that could not run yet (a window not closed, one rung a day), both graded nothing
             "A Next step that cannot run before a date or time (a window that closes later, a once-a-day limit) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its words, so the next hop waits for it instead of waking now. A step that waits on an event (a tag cut, a release, a timer, another agent's post) carries `when:`CHECK`` with a shell check that passes once the event happened.\n"
             f"Before you write that line, re-read the ladder in {ladder_path(thread)} against what you just learned: tick what is done, and add, split or strike rungs if the goal "

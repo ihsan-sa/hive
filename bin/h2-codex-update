@@ -1,0 +1,19 @@
+#!/bin/sh
+# Keep this account's codex CLI current (hive-codex-update.timer, daily). OpenAI lists a CLI only the models it knows, so an old CLI hides
+# new ones (gpt-6.3-astra was invisible to 0.153). Installs into ~/.local (first on the starter's PATH), rolls back if the new one
+# won't start, then refreshes ~/.codex/models_cache.json so providers.codex_model sees the new list. Uses no model usage.
+set -u
+PREFIX="$HOME/.local"
+old=$("$PREFIX/bin/codex" --version 2>/dev/null | awk '{print $2}')
+latest=$(npm view @openai/codex version 2>/dev/null) || { echo "npm view failed"; exit 1; }
+if [ "$old" != "$latest" ]; then
+  npm install -g --prefix "$PREFIX" "@openai/codex@$latest" >/dev/null 2>&1 || { echo "install $latest failed"; exit 1; }
+  if ! "$PREFIX/bin/codex" --version >/dev/null 2>&1; then
+    echo "codex $latest won't start; back to $old"
+    [ -n "$old" ] && npm install -g --prefix "$PREFIX" "@openai/codex@$old" >/dev/null 2>&1
+    exit 1
+  fi
+  echo "codex $old -> $latest"
+fi
+timeout 60 "$PREFIX/bin/codex" debug models >/dev/null 2>&1 || echo "model list refresh failed"
+python3 -I -c 'import json,os;d=json.load(open(os.path.expanduser("~/.codex/models_cache.json")));print("listed:", " ".join(m["slug"] for m in d["models"] if m.get("visibility")=="list"))'

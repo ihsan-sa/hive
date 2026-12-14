@@ -11,7 +11,7 @@
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 /* the page under the call stays put: no scrollbar at the side, and a finger on the video doesn't scroll the chat behind it (study.js
    also sets it on build, for browsers without :has) */
-html:has(> body > .st-view){overflow:hidden}
+html:has(> body > .st-view){overflow:hidden;scrollbar-gutter:auto}   /* the call covers the whole window: a page that keeps a gutter for its scrollbar (base.css, html[data-has-top]) showed a strip of itself beside the call on a desktop */
 .st-view[data-phase=framing],.st-view[data-phase=starting],.st-view[data-phase=error]{grid-template:"card" auto "stage" minmax(0,1fr) "bar" auto / minmax(0,1fr)}
 .st-view[data-phase=framing] .st-rail,.st-view[data-phase=starting] .st-rail,.st-view[data-phase=error] .st-rail{display:none}
 .st-stage{grid-area:stage;position:relative;min-height:0;overflow:hidden;display:grid;place-items:center}

@@ -154,13 +154,14 @@ html[data-look=a] .cm-convo{background:var(--bg)}
 html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
 /* k3342: the messages reach the top of the window and scroll under the head, as in the Claude app; the head fades them out (comms.js sets --cm-head-h) */
 html[data-look=a] .cm-convo>.cm-head{position:absolute;top:0;left:0;right:12px;background:linear-gradient(var(--bg) 70%,color-mix(in oklch,var(--bg) 0%,transparent))}
-html[data-look=a] .cm-convo>.cm-head:has(>.cm-status){background:linear-gradient(var(--bg) calc(100% - 8px),color-mix(in oklch,var(--bg) 0%,transparent))}   /* the status row says where it stands (comms.js foldedHead): solid under it, so a scrolled message doesn't show through its words */
+html[data-look=a] .cm-convo>.cm-head:has(>.cm-status){background:var(--bg)}   /* the status row says where it stands (comms.js foldedHead): solid to its foot, so a scrolled message never shows half-cut letters against its words; the fade sits under it instead (.cm-mw::before below) */
 html[data-look=a] .cm-convo>.cm-head:has(>.cm-menu){z-index:46}   /* the open title menu and its dim above the floating ≡ (z 45, below), under the drawer (59/60); design pass 12-13 #1 */
 html[data-look=a] .cm-convo>.cm-mw>.cm-msgs{padding-top:calc(var(--cm-head-h,64px) + 4px);scroll-padding-top:var(--cm-head-h,64px)}
 html[data-look=a] .cm-convo>.cm-mw::before{display:none}
 html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
 html[data-look=a] .cm-mw::before{top:0;background:linear-gradient(var(--bg),transparent)}
 html[data-look=a] .cm-mw::after{bottom:0;background:linear-gradient(transparent,var(--bg))}
+html[data-look=a] .cm-convo:has(>.cm-head>.cm-status)>.cm-mw::before{display:block;top:var(--cm-head-h,64px)}   /* under a head with a status row the messages fade in below its foot, as they fade out above the composer (design pass 12-13 #6); at rest the first message starts 28px lower, so it covers nothing */
 /* the head's tools fold behind More at every width (they were folded under 600 px only): title, search, panel, More */
 html[data-look=a] .cm-more-b{display:inline-flex}
 html[data-look=a] .cm-head:not([data-more]) .cm-tools>:is(.avs-w,.cm-files,.cm-showall,button.cm-aside-b,.rc-railbtn,.cm-board-b,.cm-tophide,.ink-pen[aria-pressed=false],.ink-eye:not([data-off])){display:none}
