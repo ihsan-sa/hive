@@ -33,4 +33,17 @@ export default {
   "Teal": "Hijau toska",
   "Size": "Ukuran",
   "Medium": "Sedang",
+  // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
+  "Colours and sizes": "Warna dan ukuran",
+  "More colours and sizes": "Warna dan ukuran lainnya",
+  "Fit page": "Paskan halaman",
+  "Narrow": "Sempitkan",
+  "Course": "Mata kuliah",
+  "Dark paper": "Kertas gelap",
+  "Light paper": "Kertas terang",
+  "Paper, widen and collapse": "Kertas, lebarkan, dan ciutkan",
+  "Paper, zoom and more": "Kertas, zoom, dan lainnya",
+  "Put a picture on the sheet": "Taruh gambar di lembar",
+  "Start a new tutor: pick a course and a topic": "Mulai tutor baru: pilih mata kuliah dan topik",
+  "All your work in view (Home)": "Semua pekerjaanmu terlihat (Home)",
 };

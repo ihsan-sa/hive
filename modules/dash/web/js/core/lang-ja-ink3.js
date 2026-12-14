@@ -33,4 +33,17 @@ export default {
   "Teal": "ティール",
   "Size": "サイズ",
   "Medium": "中",
+  // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
+  "Colours and sizes": "色とサイズ",
+  "More colours and sizes": "その他の色とサイズ",
+  "Fit page": "ページに合わせる",
+  "Narrow": "狭める",
+  "Course": "コース",
+  "Dark paper": "暗い用紙",
+  "Light paper": "明るい用紙",
+  "Paper, widen and collapse": "用紙、広げる、折りたたむ",
+  "Paper, zoom and more": "用紙、ズームなど",
+  "Put a picture on the sheet": "シートに画像を置く",
+  "Start a new tutor: pick a course and a topic": "新しいチューターを始める：コースとトピックを選ぶ",
+  "All your work in view (Home)": "作業全体を表示 (Home)",
 };

@@ -8330,7 +8330,7 @@ def _agent_models():
     except Exception: m = None
     return tuple(m) if isinstance(m, list) and m and all(isinstance(x, str) for x in m) else ("haiku", "sonnet", "opus", "fable")
 AGENT_MODELS = _agent_models()  # the Claude models a post may ask for too (config.json "models", the starter's MODELS)
-PICK_MODELS = {**{m: m for m in AGENT_MODELS}, "astra": "codex:gpt-6-astra"}  # the message box's model menu
+PICK_MODELS = {**{m: m for m in AGENT_MODELS}, "astra": "codex:astra"}  # the message box's model menu
 SHARE_KEYS = ("failures", "usage", "everything", "github")
 _settings_lock = threading.Lock()
 

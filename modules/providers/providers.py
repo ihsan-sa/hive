@@ -12,7 +12,7 @@ The starter (~/core/starter.py) loads this file when a providers entry names it 
 pc is that provider's config.json entry. Keys are read from pc["key_file"] and never logged or posted.
 status(c) -> {provider: limits} for the dashboard (no keys in it), cached in ~/.hive/providers.json.
 """
-import json, os, subprocess, time, urllib.request
+import json, os, re, subprocess, time, urllib.request
 from pathlib import Path
 
 STATUS = Path.home() / ".hive" / "providers.json"
@@ -96,8 +96,23 @@ def command(pc, model, prompt, system, sid, resume):
             "here; use the shell for everything (hive, git, gh). Board posts for you arrive after tool calls as hook context.\n\n")
     return ["codex", "exec", *(["resume"] if resume else []), "--json", "--skip-git-repo-check",
             "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
-            *(["-m", model] if model and model != "default" else []),  # codex:default = the login's own default model
+            *(["-m", m] if (m := codex_model(pc, model)) and m != "default" else []),  # codex:default = the login's own default model
             "-c", "developer_instructions=" + json.dumps(note + system), *([sid] if resume else []), prompt]
+
+def codex_model(pc, model):
+    """A family word ("astra", "sol", "terra", "luna") means that family's newest model the login lists, so a new release is picked up with
+    no edit (the person, 2026-12-14: "make sure new models automatically get pulled in"). Read from CODEX_HOME/models_cache.json, which
+    every codex run refreshes; the codex CLI itself is kept current by hive-codex-update.timer, since OpenAI lists a CLI only the models it
+    knows. A full slug (gpt-6.3-astra) passes through as given; a family with nothing listed falls back to the login's default."""
+    if not model or not re.fullmatch(r"[a-z]+", model) or model == "default": return model
+    try: listed = json.loads((codex_home(pc) / "models_cache.json").read_text()).get("models") or []
+    except (OSError, ValueError, AttributeError): listed = []
+    found = []
+    for m in listed:
+        slug = str((m or {}).get("slug", "")) if isinstance(m, dict) else ""
+        v = re.fullmatch(r"gpt-(\d+(?:\.\d+)*)-" + re.escape(model), slug)
+        if v and m.get("visibility", "list") == "list": found.append((tuple(int(x) for x in v.group(1).split(".")), slug))
+    return max(found)[1] if found else "default"
 
 # ---- codex: its own ChatGPT login (`codex login --device-auth` as this account), limits read through `codex app-server`
 

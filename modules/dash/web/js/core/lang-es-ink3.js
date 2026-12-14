@@ -33,4 +33,17 @@ export default {
   "Teal": "Verde azulado",
   "Size": "Tamaño",
   "Medium": "Medio",
+  // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
+  "Colours and sizes": "Colores y tamaños",
+  "More colours and sizes": "Más colores y tamaños",
+  "Fit page": "Ajustar página",
+  "Narrow": "Estrechar",
+  "Course": "Curso",
+  "Dark paper": "Papel oscuro",
+  "Light paper": "Papel claro",
+  "Paper, widen and collapse": "Papel, ensanchar y contraer",
+  "Paper, zoom and more": "Papel, zoom y más",
+  "Put a picture on the sheet": "Poner una imagen en la hoja",
+  "Start a new tutor: pick a course and a topic": "Empezar un tutor nuevo: elige un curso y un tema",
+  "All your work in view (Home)": "Todo tu trabajo a la vista (Inicio)",
 };

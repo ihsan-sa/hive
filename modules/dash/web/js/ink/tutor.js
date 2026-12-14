@@ -10,6 +10,7 @@ import { h, tr } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
 import { button } from "../ui/kit.js";
+import { icon } from "../ui/icons.js";
 import * as K from "./store.js";
 
 // The course chips come from a setting, [[code, short name], ...] as JSON in localStorage "dash.ink.courses"; with none set, one chip
@@ -28,7 +29,7 @@ const working = th => [...(S.running || new Map()).values()].some(a => a.thread 
 function ask(th, text) { dispatchEvent(new CustomEvent("ink:ask", { detail: { th, text } })); }
 
 export function tutorBar(sheet, page, th, sid) {
-  const sig = sheet.ac.signal, head = page.firstElementChild;
+  const sig = sheet.ac.signal, dock = page.querySelector(".ink-dock") || page.firstElementChild;
   const say = (what, extra = "") => {
     const who = tutorOf(th, sid);
     ask(th, `${who ? "@" + who + " " : ""}[board: ${what}] sheet ${sid}${extra}`);
@@ -60,13 +61,24 @@ export function tutorBar(sheet, page, th, sid) {
   topic.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } });
   menu.append(h("div", { class: "ink-tc-r" }, ...chips), topic,
     h("div", { class: "ink-tm-f" }, h("span", {}, "A new tutor starts on this sheet, on a fast model, using your course notes."), button("Start", go, { kind: "primary", size: "s" })));
-  const open = button("Tutor", () => menu.hidden ? openM() : shut(), { kind: "quiet", size: "s", cls: "ink-tutor-b", title: "Start a tutor on this sheet: pick a course and a topic" });
-  const openM = () => { menu.hidden = false; open.setAttribute("aria-expanded", "true"); (menu.querySelector('.ink-tc[aria-pressed="true"]') || topic).focus({ preventScroll: true }); };
-  const shut = () => { menu.hidden = true; open.setAttribute("aria-expanded", "false"); };
-  addEventListener("pointerdown", e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== open && !open.contains(e.target)) shut(); }, { capture: true, signal: sig });
-  addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); shut(); } }, { capture: true, signal: sig });
-  const cell = h("span", { class: "ink-tutor" }, open, menu, row);
-  head.insertBefore(cell, head.querySelector(".ink-pp") || head.lastElementChild);
+  // Tutor: with an answer to show it opens and shuts the reply card (live.js; the card's "Course" starts a new tutor); with none
+  // yet, it opens the course picker, so a fresh sheet is one tap from a tutor
+  const open = h("button", { type: "button", class: "ink-tutor-b", "aria-label": tr("Tutor"), "aria-expanded": "false" }, icon("chat", { cls: "ink-tutor-ic" }), h("span", {}, tr("Tutor")));
+  // with an answer on the sheet the card's code titles the button (show or hide, and whose answer); a fresh sheet's says what a tap starts
+  const tip = () => { if (!sheet.reply?.has()) open.title = tr("Start a tutor on this sheet: pick a course and a topic"); };
+  open.onclick = () => { if (!menu.hidden) return shut(); if (sheet.reply?.has()) sheet.reply.toggle(); else openM(); tip(); };
+  open.addEventListener("pointerenter", tip, { signal: sig }); open.addEventListener("focus", tip, { signal: sig });
+  const openM = () => {
+    sheet.reply?.shut?.(true);   // the picker opens where the card was: one at a time
+    menu.hidden = false; open.setAttribute("aria-expanded", "true"); (menu.querySelector('.ink-tc[aria-pressed="true"]') || topic).focus({ preventScroll: true });
+  };
+  const shut = () => { if (menu.hidden) return; menu.hidden = true; open.setAttribute("aria-expanded", String(!!sheet.reply?.shown())); };
+  sheet.tutorMenu = openM;
+  addEventListener("pointerdown", e => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest?.(".ink-tutor-b,.ink-course")) shut(); }, { capture: true, signal: sig });
+  addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); shut(); open.focus({ preventScroll: true }); } }, { capture: true, signal: sig });
+  const cell = h("div", { class: "ink-tutor", role: "group", "aria-label": tr("Tutor") }, open, h("hr"), row, menu);
+  dock.append(cell);
+  tip(); dispatchEvent(new CustomEvent("ink:tutorbar", { detail: { sid } }));
   const name = () => { const w = tutorOf(th, sid); row.title = w ? tr(`Asks ${capFirst(agentLabel(w) || w)}`) : tr("Start a tutor first, or these go to the chat's agent"); };
   name(); addEventListener("ink:change", name, { signal: sig });
 

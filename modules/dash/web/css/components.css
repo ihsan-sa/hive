@@ -4331,6 +4331,11 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 :root{
   /* the person's pens: none of them is an agent colour */
   --pen-ink:var(--ink);
+  /* the tutor's pen and its pill, card and helps */
+  --tutor:var(--ag-1);
+  --tutor-ink:light-dark(oklch(42% .15 300),oklch(82% .1 300));
+  --tutor-bg:light-dark(oklch(50% .15 300 / .08),oklch(74% .12 300 / .14));
+  --tutor-line:light-dark(oklch(50% .15 300 / .30),oklch(74% .12 300 / .34));
   --pen-blue:light-dark(oklch(48% .16 255),oklch(74% .13 250));
   --pen-green:light-dark(oklch(50% .13 155),oklch(76% .13 155));
   --pen-red:light-dark(oklch(53% .2 25),oklch(70% .17 22));   /* the person's red: a little warmer than an agent's --mk-red */
@@ -4409,7 +4414,11 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 @keyframes ink-flash{0%,40%{box-shadow:0 0 0 2px var(--accent),var(--e2)}}
 .ink-sheet-h{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);padding:6px 6px 6px var(--s3);border-bottom:1px solid var(--line);font-size:var(--fs-small)}
 .ink-sheet-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--w-med);color:var(--ink)}
-.ink-sheet-h .btn{flex:none}
+.ink-sheet-h .btn{flex:none;min-height:var(--tap)}
+/* a narrow sheet in the chat: the paper, widen and collapse go into the header's ⋯ (sheet.js) */
+.ink-sheet-more{position:relative;display:none;flex:none}
+@container (max-width:480px){.ink-sheet-h>:is(.ink-pp,.ink-wide,.ink-fold){display:none}.ink-sheet-h .ink-sheet-more{display:inline-flex}}
+.ink-sheet-more>.ink-more-m{right:0}
 /* the printed problem: real text, selectable, readable by the agent; set in sheet units so each line sits on a rule */
 .ink-sheet-c{--rule-gap:4cqw;position:relative;aspect-ratio:800/var(--h,192);touch-action:pan-y pinch-zoom;cursor:crosshair}
 .ink-sheet-c,.ink-focus{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}   /* a resting palm or a slow stroke selected text or opened iOS's menu mid-writing */
@@ -4449,17 +4458,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-pp{gap:2px}
 .ink-pp-dk .ic{transition:transform .2s var(--ease)}
 .ink-pp-dk:active .ic{transform:rotate(-30deg)}
-/* a phone's Write page: title, paper, zoom and Done on the first line, the tutor's chips and Study call wrap to the line under them;
-   nothing pushes the page wider than the screen */
 .ink-focus{grid-template-columns:minmax(0,1fr)}   /* the column is the screen: a wide header no longer widens the whole page */
-@media (max-width:520px){.ink-focus .ink-focus-h{flex-wrap:wrap;height:auto;min-height:52px;row-gap:6px;padding-block:8px}
-.ink-focus-h>b{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ink-focus-h .ink-tutor{order:9;flex:1 1 55%;min-width:0}.ink-focus-h .ink-study{order:10}.ink-focus-h .ink-tq-row{min-width:0;overflow-x:auto;scrollbar-width:none}
-/* the tutor's basis is 55% of the line: too wide to join the title's line, and it grows into what Study call leaves beside it, the helps
-   scrolling sideways (Watch peeks at the edge). At flex:0 1 auto all five helps (12-13) sent Study call to a third line: a 149px header */
-.ink-focus-h .ink-zoom-gap{display:none}
-.ink-focus-h>:not(b,.ink-tutor){flex:none}
-.ink-focus .ink-reply,.ink-focus .ink-reply-tab{top:8px}}   /* the answer card and its tab sit 8px under the header, two lines or three (they are placed in the paper's grid row: .ink-reply below) */
 /* the sheet folded to a strip (the header and the top of the page, fading out; a click opens it where it is) or widened to the chat
    pane (sheet.js widen sets its width) — the person, 113021176091 */
 .ink-sheet-w{position:relative;min-width:0;overflow-anchor:none}
@@ -4470,26 +4469,34 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-sheet-h .ink-wide[aria-pressed=true]{color:var(--accent);background:var(--accent-bg)}
 /* the paper picker: four swatches under the header's paper button */
 .ink-pp{position:relative;flex:none;display:inline-flex}
-.ink-sheet:has(.ink-pp-m:not([hidden])){overflow:visible;z-index:5}   /* the paper menu hangs past a short or collapsed sheet */
-.ink-sheet:has(.ink-pp-m:not([hidden])) .ink-sheet-w{border-radius:0 0 var(--r-l) var(--r-l);overflow:clip}
+.ink-sheet:has(.ink-pp:not(.ink-pp-rows)>.ink-pp-m:not([hidden]),.ink-more-m:not([hidden])){overflow:visible;z-index:5}   /* the paper menu hangs past a short or collapsed sheet */
+.ink-sheet:has(.ink-pp:not(.ink-pp-rows)>.ink-pp-m:not([hidden]),.ink-more-m:not([hidden])) .ink-sheet-w{border-radius:0 0 var(--r-l) var(--r-l);overflow:clip}
 .ink-pp-m{position:absolute;right:0;top:calc(100% + 6px);z-index:20;display:grid;gap:4px;padding:4px;border-radius:var(--r-m);background:var(--surface);box-shadow:0 0 0 1px var(--line),var(--e2);animation:ink-pop .14s var(--ease)}
 .ink-pp-m[hidden]{display:none}
 .ink-pp-o{display:grid;justify-items:center;gap:4px;padding:6px 6px 4px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
-.ink-pp-o:hover{background:var(--hover);color:var(--ink)}
+@media (hover:hover){.ink-pp-o:hover{background:var(--hover);color:var(--ink)}}
 .ink-pp-o:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-pp-o[aria-checked=true]{color:var(--ink);background:var(--accent-bg)}
 .ink-pp-o[aria-checked=true] .ink-pp-sw{box-shadow:0 0 0 1.5px var(--accent)}
 .ink-pp-r{display:flex;gap:2px}
 .ink-pp-tr{display:flex;gap:2px;padding:3px;border-radius:var(--r-s);background:var(--sunken)}
 .ink-pp-t{flex:1;min-height:26px;padding:0 8px;border:0;border-radius:calc(var(--r-s) - 2px);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
-.ink-pp-t:hover{color:var(--ink)}
+@media (hover:hover){.ink-pp-t:hover{color:var(--ink)}}
 .ink-pp-t:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-pp-t[aria-checked=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .ink-pp-sw{display:block;width:40px;height:30px;border-radius:5px;background-color:var(--paper);box-shadow:0 0 0 1px var(--line)}
 .ink-pp-sw[data-paper=ruled]{background-image:linear-gradient(90deg,transparent 7px,var(--paper-margin) 7px 8px,transparent 8px),linear-gradient(transparent 6px,var(--paper-rule) 6px 7px,transparent 7px);background-size:100% 100%,100% 7px}
 .ink-pp-sw[data-paper=grid]{background-image:linear-gradient(var(--paper-grid) 1px,transparent 1px),linear-gradient(90deg,var(--paper-grid) 1px,transparent 1px);background-size:6px 6px}
 .ink-pp-sw[data-paper=dot]{background-image:radial-gradient(circle,var(--paper-dot) 1px,transparent 1.3px);background-size:6px 6px}
-.ink-focus-h .ink-pp-m{top:calc(100% + 8px)}
+/* the paper rows inside a ⋯ menu: the swatches and tones laid in the menu, not hanging under a button */
+.ink-mh{display:flex;align-items:center;gap:var(--s3);min-height:36px;padding:0 var(--s3);color:var(--ink-3);font-size:var(--fs-meta);font-weight:var(--w-med)}
+.ink-mh>.ic{width:20px;height:20px}
+.ink-pp-rows{display:flex;flex-direction:column}
+.ink-pp-rows .ink-pp-m{position:static;padding:0 var(--s2) 4px;box-shadow:none;background:none;animation:none}
+.ink-pp-rows .ink-pp-r{justify-content:space-between}
+.ink-pp-rows .ink-pp-t{min-height:36px}
+.ink-mi[aria-checked=true]{color:var(--ink);background:var(--tint)}
+.ink-mi[aria-checked=true]>.ic{color:var(--ink)}
 .ink-grow{position:absolute;left:0;right:0;bottom:0;height:var(--rule-gap);background:linear-gradient(transparent,color-mix(in oklab,var(--paper) 80%,transparent));pointer-events:none;opacity:0}
 .ink-sheet[data-writing] .ink-grow{opacity:1}
 .ink-sheet-f{display:flex;align-items:center;gap:var(--s2);min-height:36px;padding:4px 6px 4px var(--s3);border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--ink-3)}
@@ -4581,7 +4588,7 @@ html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:cal
 .ink-sz:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-tb[data-dock=head] .ink-sz{width:22px;height:var(--ctl)}
 .ink-focus-tb[data-edge=left] .ink-szs,.ink-focus-tb[data-edge=right] .ink-szs,.ink-focus-tb[data-edge=left] .ink-lms,.ink-focus-tb[data-edge=right] .ink-lms{flex-direction:column}
-.ink-focus-tb[data-edge=left] .ink-sws,.ink-focus-tb[data-edge=right] .ink-sws{display:grid;grid-template-columns:repeat(2,auto);gap:0}
+.ink-focus-tb[data-edge=left]>.ink-sws,.ink-focus-tb[data-edge=right]>.ink-sws{display:grid;grid-template-columns:repeat(2,auto);gap:0}
 .ink-tb[data-collapsed]{padding:2px}
 .ink-tb[data-collapsed]>:not(.ink-t[aria-pressed=true]){display:none}
 .ink-tb[data-collapsed]>.ink-t[aria-pressed=true]{color:var(--c,var(--ink));background:none}
@@ -4635,29 +4642,96 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
    ".cm-msgs 69", 542 ms after a send). content-visibility keeps its state (scroll places), only its rendering stops. */
 :root[data-ink-focus] #main,:root[data-ink-focus] #top{content-visibility:hidden}
 .ink-focus{position:fixed;inset:0;z-index:85;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg)}
-.ink-focus-h{display:flex;align-items:center;gap:var(--s2);height:52px;   /* its own height: --bar-h follows the top bar down to 0 when a look hides it, which folded this header and Done away (thread 112916208eee) */padding:0 var(--s2) 0 var(--s3);border-bottom:1px solid var(--line);background:var(--surface)}
-.ink-focus-h b{flex:1;min-width:0;font-size:var(--fs-title);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ink-focus-h{position:relative;z-index:5;display:flex;align-items:center;gap:var(--s1);height:var(--bar-t);box-sizing:content-box;   /* its own height: --bar-h follows the top bar down to 0 when a look hides it (thread 112916208eee) */
+  padding:env(safe-area-inset-top,0px) max(var(--s2),env(safe-area-inset-right,0px)) 0 max(var(--s2),env(safe-area-inset-left,0px));
+  border-bottom:1px solid var(--line);background:var(--surface)}
+.ink-focus-h b{flex:1 1 auto;min-width:6ch;padding:0 var(--s2);font-size:var(--fs-title);font-weight:var(--w-bold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ink-hb{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:var(--tap);height:var(--tap);padding:0 10px;border:0;border-radius:var(--r-m);
+  background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-body);font-weight:var(--w-med);cursor:pointer;flex:none}
+.ink-hb .ic{width:20px;height:20px}
+.ink-hb:active,.ink-hb[aria-expanded=true]{background:var(--tint);color:var(--ink)}
+@media (hover:hover){.ink-hb:hover{background:var(--hover);color:var(--ink)}}
+.ink-hb:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-done{color:var(--ink);font-weight:var(--w-bold);padding-left:4px}   /* Send is the only fill on the page */
+@media (max-width:520px){.ink-focus-h{height:52px}.ink-hb>.ink-hb-l{display:none}}   /* Study call keeps its icon and its aria-label */
+/* the ⋯ menu: Paper, Dark paper, Zoom, Fit page, and on a phone Picture (sheet.js openFocus); the chat sheet's ⋯ uses the same rows */
+.ink-more-m{position:absolute;z-index:6;top:calc(100% + 6px);right:var(--s2);width:min(320px,calc(100vw - 16px));box-sizing:border-box;display:flex;flex-direction:column;padding:6px;
+  border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2));animation:ink-pop .14s var(--ease)}
+.ink-more-m[hidden]{display:none}
+.ink-mi{display:flex;align-items:center;gap:var(--s3);min-height:var(--tap);padding:0 var(--s3);border:0;border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body);text-align:left;cursor:pointer}
+.ink-mi>.ic{flex:none;width:20px;height:20px;color:var(--ink-2)}
+.ink-mi>span{flex:1}
+button.ink-mi:active{background:var(--tint)}
+@media (hover:hover){button.ink-mi:hover{background:var(--hover)}}
+.ink-mi:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-more-m hr{margin:6px 0;border:0;border-top:1px solid var(--line)}
+.ink-mi-zoom{cursor:default;padding-right:0}
+.ink-more-m .ink-zoom{margin-left:auto}
+.ink-more-m .ink-zoom-b,.ink-more-m .ink-zoom-n{height:var(--tap)}
+.ink-more-m .ink-zoom-b{width:var(--tap)}
+.ink-mi-pic{display:none}
+@media (max-width:520px){.ink-more-m .ink-mi-pic{display:flex}}   /* on a phone Picture leaves the pen bar for here */
 /* the Write page: endless paper (sheet.js lay/roam sizes .ink-pad and places the sheet in it) under a toolbar that moves */
-.ink-focus-s{overflow:auto;overscroll-behavior:none;background:var(--paper);touch-action:none}
+.ink-focus-s{overflow:auto;overscroll-behavior:none;background:var(--paper);touch-action:none;scrollbar-width:none}   /* moved by fingers, pen and arrow keys: its scrollbars were noise */
+.ink-focus-s::-webkit-scrollbar{display:none}
 .ink-pad{position:relative;overflow:hidden}
 .ink-focus .ink-sheet{position:absolute;margin:0;overflow:visible;background:none;box-shadow:none}
 .ink-focus .ink-sheet-h,.ink-focus .ink-sheet-f,.ink-focus .ink-sheet-c::before,.ink-focus .ink-grow{display:none}
 .ink-focus .ink-sheet-c{touch-action:none}
-.ink-focus-tb{position:absolute;z-index:2;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));translate:-50% 0;width:max-content;max-width:calc(100% - 16px);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px;padding:4px 8px;border:1px solid var(--line-2);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e2);touch-action:none;cursor:grab}
-.ink-grip{align-self:stretch;width:28px;min-height:44px;border:0;border-radius:var(--r-s);background:radial-gradient(circle,var(--ink-3) 1.5px,transparent 2px) 50% 50%/8px 8px;background-clip:content-box;padding:10px 6px;cursor:grab;touch-action:none}
+/* the dock: one home at the foot of the page for the pen bar and the tutor's pill (sheet.js openFocus). wrap-reverse: on one line
+   the pen bar is left and the tutor right; when they don't fit (portrait, a phone) the tutor rides above the pen bar */
+.ink-dock{position:absolute;z-index:2;left:50%;translate:-50% 0;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 16px);
+  display:flex;flex-wrap:wrap-reverse;justify-content:center;align-items:flex-end;gap:var(--s2);pointer-events:none}
+.ink-dock>*{pointer-events:auto}
+@media (max-width:520px){.ink-dock{left:8px;right:8px;translate:none;width:auto;max-width:none}.ink-dock>*{flex:1 1 100%}}
+/* the pen bar: one row at every width; docked it sits in the flow of the dock, dragged out it rides on the page (sheet.js movable) */
+.ink-focus-tb{position:static;translate:none;display:flex;align-items:center;flex-wrap:nowrap;gap:2px;height:var(--bar-t);box-sizing:border-box;padding:5px;
+  border:1px solid var(--line-2);border-radius:var(--r-bar);background:var(--surface);box-shadow:var(--e2);touch-action:none;cursor:grab}
+.ink-focus>.ink-focus-tb,.ink-focus-tb[data-edge]{position:absolute;z-index:2}
+.ink-focus-tb .ink-t{width:var(--tap);height:var(--tap);border-radius:12px}
+.ink-focus-tb .ink-t[aria-pressed=true]{background:var(--tint)}
+.ink-focus-tb .ink-sw{width:var(--tap);height:var(--tap);border-radius:12px}
+.ink-focus-tb .ink-sw::before{width:22px;height:22px}
+.ink-focus-tb>.ink-szs,.ink-focus-tb>.ink-lms{display:none}   /* the sizes live in the colour popover; Select's two modes swap on a second tap (toolbar.js pick) */
+.ink-focus-tb hr{height:24px;margin:0 3px}
+.ink-grip{flex:none;align-self:stretch;width:var(--tap);min-height:var(--tap);border:0;border-radius:var(--r-s);background:radial-gradient(circle,var(--ink-3) 1.5px,transparent 2px) 50% 50%/8px 8px;background-clip:content-box;padding:10px 14px;cursor:grab;touch-action:none}
+/* More colours: the colour wheel, or the colour in hand ringed when it isn't one of the four quick ones; it opens the popover */
+.ink-cw{position:relative;display:inline-flex;flex:none}
+.ink-csw{position:relative;display:grid;place-items:center;width:var(--tap);height:var(--tap);padding:0;border:0;border-radius:12px;background:none;cursor:pointer}
+.ink-csw::before{content:"";width:22px;height:22px;border-radius:50%;background:conic-gradient(var(--pen-purple) 0 25%,var(--pen-orange) 0 50%,var(--pen-teal) 0 75%,var(--pen-pink) 0);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--ink) 15%,transparent)}
+.ink-csw[data-cur]::before{background:var(--c);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--c)}
+.ink-csw[aria-expanded=true]{background:var(--tint)}
+.ink-csw:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-cpop{position:absolute;z-index:7;bottom:calc(100% + 8px);left:50%;translate:-50% 0;display:grid;gap:6px;padding:10px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2));cursor:auto;animation:ink-pop .14s var(--ease)}
+.ink-cpop[hidden]{display:none}
+.ink-cpop .ink-sws{display:grid;grid-template-columns:repeat(4,var(--tap))}
+.ink-cpop .ink-sw{width:var(--tap);height:var(--tap)}
+.ink-cpop .ink-sw::before{width:26px;height:26px}
+.ink-cpop .ink-szs:not([hidden]){display:flex;justify-content:space-around;border-top:1px solid var(--line);padding-top:6px}
+.ink-cpop .ink-sz{width:var(--tap);height:var(--tap)}
+.ink-focus-tb[data-edge=top] .ink-cpop{bottom:auto;top:calc(100% + 8px)}
+.ink-focus-tb[data-edge=left] .ink-cpop,.ink-focus-tb[data-edge=right] .ink-cpop{bottom:auto;top:50%;translate:0 -50%}
+.ink-focus-tb[data-edge=left] .ink-cpop{left:calc(100% + 8px)}
+.ink-focus-tb[data-edge=right] .ink-cpop{left:auto;right:calc(100% + 8px)}
 .ink-grip:focus-visible{outline:none;box-shadow:var(--ring)}
-.ink-focus-tb .ink-send{height:36px;margin-left:4px}
+.ink-focus-tb .ink-send{flex:none;height:var(--tap);min-width:72px;margin-left:4px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:var(--on-ink);font:inherit;font-size:var(--fs-body);font-weight:var(--w-bold)}
+.ink-focus-tb .ink-send:disabled{background:var(--hover);color:var(--ink-3)}
 .ink-focus-tb .ink-send[data-state=sent]{background:var(--pen-green);border-color:transparent}
 .ink-focus-tb .ink-send[data-state=err]{background:var(--bad);border-color:transparent}
+@media (max-width:520px){
+  .ink-focus-tb{justify-content:space-between;gap:0;padding:3px}   /* 4 tools + colour + undo + redo + Send fit 390 with 8 px margins */
+  .ink-focus-tb .ink-grip,.ink-focus-tb hr,.ink-focus-tb [data-a=photo],.ink-focus-tb>.ink-sws .ink-sw{display:none}   /* Picture is in ⋯ */
+  .ink-focus-tb .ink-send{flex:0 1 auto;min-width:0;padding:0 10px;margin-left:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
 /* a send that didn't go (sheet.js openFocus): under the header, wherever the pen bar is, until it goes; amber for no connection (it goes by itself), red for a refusal */
 .ink-focus-note{position:absolute;z-index:3;left:50%;translate:-50% 0;width:max-content;max-width:min(440px,calc(100% - 24px));display:flex;align-items:center;gap:var(--s2);padding:8px 8px 8px 12px;border:1px solid var(--line-2);border-left:3px solid var(--bad);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2);font-size:var(--fs-small);line-height:1.35}
 .ink-focus-note[data-net="1"]{border-left-color:var(--warn)}
 .ink-focus-note[hidden]{display:none}
 .ink-focus-note .ink-note-retry{flex:none}
 /* the whiteboard live (ink/live.js): a dot in the agent's pen while it works, and the answer's words under the header */
-/* the Write page: "New ink" when an answer lands far from the view (sheet.js newInk), and the gap before Home */
+/* the Write page: "New ink" when an answer lands far from the view (sheet.js newInk), above the dock */
 .ink-newink{position:absolute;z-index:4;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:8px 14px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font:inherit;font-size:var(--fs-meta);font-weight:600;box-shadow:var(--e2);cursor:pointer}
-.ink-zoom-gap{display:inline-block;width:10px}
+@media (max-width:1000px){.ink-newink{bottom:calc(148px + env(safe-area-inset-bottom,0px))}}   /* the dock is two rows there: pen bar and tutor */
 /* the lasso (sheet.js select): a dashed loop while drawing; then what it went round, boxed, to drag, with a small menu */
 .ink-lasso{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-dasharray:6 5;stroke-linejoin:round;opacity:.85}
 .ink-selbox{fill:color-mix(in oklab,var(--accent) 7%,transparent);stroke:none;cursor:move}
@@ -4685,28 +4759,43 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-emb-x{padding:12px;color:var(--ink-3);font-size:var(--fs-meta)}
 .ink-embox{fill:none;stroke:none}
 .ink-sheet[data-mode=snap] .ink-embox{stroke:#8a8a8a;stroke-dasharray:6 5;stroke-width:1.5}
-/* the tutor (ink/tutor.js): Tutor with its course picker, and Hint / Check / Next / Show me / Auto in the Write page's header */
-.ink-tutor{position:relative;display:flex;align-items:center;gap:6px;min-width:0}
-.ink-tq-row{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
-.ink-tq{height:30px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med,500);cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
-.ink-tq:hover{background:var(--sunken);color:var(--ink)}
-.ink-tq[data-sent]{background:var(--pen-green);color:#fff}
-.ink-auto[aria-pressed=true]{background:color-mix(in oklab,var(--pen-green) 18%,transparent);color:var(--ink)}
-.ink-auto[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--pen-green);vertical-align:middle}
-.ink-tutor-m{position:absolute;z-index:6;top:calc(100% + 10px);left:0;width:min(420px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line-2);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2))}
+/* the tutor (ink/tutor.js): its pill in the dock, Tutor (opens the answer card, or the course picker on a fresh sheet), then
+   Hint / Check / Next / Show me / Watch in the tutor's violet */
+.ink-tutor{position:relative;display:flex;align-items:center;gap:2px;height:var(--bar-t);box-sizing:border-box;min-width:0;padding:5px;
+  border:1px solid var(--tutor-line);border-radius:var(--r-bar);background:color-mix(in oklab,var(--tutor) 4%,var(--surface));box-shadow:var(--e2)}
+.ink-tutor-b{position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;height:var(--tap);padding:0 12px 0 9px;border:0;border-radius:12px;background:none;color:var(--ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-bold);cursor:pointer}
+/* a chat bubble in the tutor's violet, not a bare dot: on a phone it is all the button shows, and it has to read as "the tutor's
+   card is here" once the card is shut */
+.ink-tutor-ic{width:20px;height:20px;color:var(--tutor);stroke-width:1.9}
+.ink-tutor-b[aria-expanded=true] .ink-tutor-ic{fill:color-mix(in oklab,var(--tutor) 22%,transparent)}
+/* an answer came while the card was shut: a badge on the bubble's corner, ringed so it holds on the violet and on dark paper */
+.ink-tutor-b[data-unread]::after{content:"";position:absolute;top:calc(50% - 13px);left:22px;width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+.ink-tutor-b[aria-expanded=true]{background:var(--tutor-bg)}
+@media (hover:hover){.ink-tutor-b:hover{background:var(--tutor-bg)}}
+.ink-tutor>hr{flex:none;width:1px;height:24px;margin:0 2px;border:0;background:var(--tutor-line)}
+.ink-tq-row{display:flex;gap:2px;min-width:0;padding:0;border:0;background:none}
+.ink-tq{height:var(--tap);padding:0 12px;border:0;border-radius:12px;background:none;color:var(--tutor-ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-bold);white-space:nowrap;cursor:pointer}
+.ink-tq:active{background:var(--tutor-bg)}
+@media (hover:hover){.ink-tq:hover{background:var(--tutor-bg)}}
+.ink-tq:focus-visible,.ink-tutor-b:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-tq[data-sent]{background:var(--tutor);color:var(--on-ink)}   /* not green: green means "right" on the sheet */
+.ink-auto[aria-pressed=true]{background:var(--tutor-bg);color:var(--tutor-ink)}
+@media (max-width:520px){
+  .ink-tutor{justify-content:space-between}
+  .ink-tutor-b{width:var(--tap);padding:0;justify-content:center}.ink-tutor-b>span{display:none}   /* the bubble alone; aria-label Tutor */
+  .ink-tutor-b[data-unread]::after{left:calc(50% + 4px)}
+  .ink-tq-row{flex:1;justify-content:space-between}.ink-tq{flex:1;padding:0 6px}
+}
+.ink-auto[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--tutor);vertical-align:middle}
+.ink-tutor-m{position:absolute;z-index:6;bottom:calc(100% + 8px);right:0;width:min(420px,calc(100vw - 16px));box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line-2);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2))}
 .ink-tutor-m[hidden]{display:none}
+@media (max-width:520px){.ink-tutor-m{left:0;right:0;width:auto}}
 .ink-tc-r{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
 .ink-tc{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .ink-tc small{color:var(--ink-3);font-size:var(--fs-micro)}
 .ink-tc[aria-pressed=true]{border-color:var(--pen-green);background:color-mix(in oklab,var(--pen-green) 10%,transparent)}
 .ink-tt{width:100%;box-sizing:border-box;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg);color:var(--ink);font:inherit}
 .ink-tm-f{display:flex;align-items:center;gap:10px}.ink-tm-f span{flex:1;color:var(--ink-3);font-size:var(--fs-micro)}
-/* on a phone all five helps stay: the row scrolls sideways in the Write page's header (.ink-focus-h .ink-tq-row) */
-@media (max-width:760px){.ink-tq{padding:0 7px}}
-/* a finger's size on touch screens (44px): the helps were 30px tall and the card's × 28px. The iPad header is 52px, so the helps fit in it;
-   a phone's header wraps the helps onto their own line, so there they grow to 36px, not 44, to keep the paper (it already loses 160px) */
-@media (pointer:coarse){.ink-tq{height:44px}}
-@media (pointer:coarse) and (max-width:520px){.ink-tq{height:36px}}
 .ink-live-dot{position:absolute;z-index:3;grid-row:2;top:10px;right:14px;display:flex;align-items:center;gap:6px;max-width:min(260px,60vw);padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);box-shadow:var(--e1);font-size:var(--fs-meta);color:var(--ink-2);pointer-events:none}
 .ink-live-dot[hidden]{display:none}
 .ink-live-d{--go:light-dark(oklch(62% .17 150),oklch(74% .17 150));position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--go)}
@@ -4717,43 +4806,36 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
    and the reply header's ring drew nothing at all, as --go is set only on the pen-live dot; H4 audit B6) */
 @keyframes ink-live{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.ink-live-d::after{animation:none;opacity:0}}
-/* the card and its tab are placed in the Write page's second grid row (the paper), so their top counts from under the header however tall it
-   wraps: on a phone the study row made it three lines (161px) and a fixed top:112px put the card over the tutor's helps */
-.ink-reply{position:absolute;z-index:3;grid-row:2;top:10px;left:14px;width:min(440px,calc(100% - 300px));min-width:min(280px,calc(100% - 28px));max-height:min(40vh,320px);display:flex;flex-direction:column;border:1px solid var(--line-2);border-left:3px solid var(--ag,var(--ag-1));border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2)}
+/* the tutor's answer card (ink/live.js): it belongs to the pill, above it at first, and moves off the printed problem and the newest
+   ink; the Tutor button shows and hides it, "Course" in its header starts a new tutor */
+.ink-reply{position:absolute;z-index:3;top:auto;left:auto;right:0;bottom:calc(100% + 8px);width:min(420px,calc(100vw - 16px));min-width:0;max-height:min(44vh,360px);box-sizing:border-box;
+  display:flex;flex-direction:column;border:1px solid var(--tutor-line);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2))}
 .ink-reply[hidden]{display:none}
-.ink-reply-h{display:flex;align-items:center;gap:8px;padding:6px 6px 4px 12px;font-size:var(--fs-meta);color:var(--ink-3)}
-.ink-reply-h b{color:var(--ink)}
-.ink-reply-h span{flex:1}
-.ink-reply[data-live] .ink-reply-h span::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--ag,var(--ag-1));vertical-align:middle;animation:ink-live 1.6s ease-out infinite}
-.ink-reply-x{flex:none;width:28px;height:28px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-3);font-size:18px;line-height:1;cursor:pointer}
-.ink-reply-x:hover{background:var(--hover,var(--sunken));color:var(--ink)}
-@media (pointer:coarse){.ink-reply-x{width:44px;height:44px;margin:-8px -6px -8px 0}}   /* the × at a finger's size; the margin keeps the card's head as it was */
-.ink-reply-b{overflow:auto;padding:0 12px 10px;font-size:var(--fs-body,15px);line-height:1.45;white-space:normal;overscroll-behavior:contain}
+.ink-reply-h{flex:none;display:flex;align-items:center;gap:8px;min-height:var(--tap);padding:0 4px 0 14px;font-size:var(--fs-meta);color:var(--ink-3)}
+.ink-reply-h b{color:var(--tutor-ink)}
+.ink-reply-h b::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--tutor);vertical-align:1px}
+.ink-reply-s{flex:1}
+.ink-course{flex:none;display:inline-flex;align-items:center;gap:2px;height:var(--tap);padding:0 8px;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med);cursor:pointer}
+.ink-course .ic{width:16px;height:16px}
+@media (hover:hover){.ink-course:hover{background:var(--hover);color:var(--ink)}}
+.ink-course:focus-visible,.ink-reply-x:focus-visible{outline:none;box-shadow:var(--ring)}
+.ink-reply[data-live] .ink-reply-s::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--ag,var(--ag-1));vertical-align:middle;animation:ink-live 1.6s ease-out infinite}
+.ink-reply-x{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-3);font-size:18px;line-height:1;cursor:pointer}
+@media (hover:hover){.ink-reply-x:hover{background:var(--hover,var(--sunken));color:var(--ink)}}
+.ink-reply-b{overflow:auto;padding:0 14px 14px;font-size:calc(var(--fs-read) * var(--read-scale));line-height:var(--lh-read);white-space:normal;overscroll-behavior:contain}
 .ink-reply[data-live] .ink-reply-b{white-space:pre-wrap}
 .ink-reply-b>:first-child{margin-top:0}.ink-reply-b>:last-child{margin-bottom:0}
-@media (max-width:640px){.ink-reply{width:calc(100% - 28px);top:48px}}
-/* the tab that brings the closed card back: a small round button at the paper's left edge, under where the card sat, in the agent's pen;
-   only the mark, so it covers no more of the paper than a margin note would (the agent's name is in its title) */
-.ink-reply-tab{position:absolute;z-index:3;grid-row:2;top:10px;left:8px;display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:var(--surface);box-shadow:var(--e1);color:var(--ink-2);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.ink-reply-tab[hidden]{display:none}
-.ink-reply-tab:hover{box-shadow:var(--e2)}
-.ink-reply-tab:focus-visible{outline:2px solid var(--focus,var(--ag,var(--ag-1)));outline-offset:2px}
-.ink-reply-tab-i{position:relative;display:flex;flex:none;color:var(--ag,var(--ag-1))}
-.ink-reply-tab-i .ic{width:18px;height:18px}
-.ink-reply-tab[data-live] .ink-reply-tab-i::after{--go:var(--ag,var(--ag-1));content:"";position:absolute;top:-3px;right:-4px;width:7px;height:7px;border-radius:50%;background:var(--go);animation:ink-live 1.6s ease-out infinite}
-.ink-reply-tab b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media (prefers-reduced-motion:reduce){.ink-reply-tab[data-live] .ink-reply-tab-i::after,.ink-reply[data-live] .ink-reply-h span::after{animation:none}}
-@media (max-width:640px){.ink-reply-tab{top:48px}}
-.ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
-.ink-focus-tb .ink-t{width:44px;height:44px}
+.ink-reply-b .katex{font-size:1.15em}
+@media (max-width:520px){.ink-reply{left:0;right:0;width:auto;max-height:min(30vh,240px)}}   /* a phone: the card keeps the page above the pen in view */
+@media (prefers-reduced-motion:reduce){.ink-reply[data-live] .ink-reply-s::after{animation:none}}
 /* settled on an edge (sheet.js movable): flat along the top or bottom, upright on a side; it glides there when let go */
 .ink-focus-tb[data-edge]{translate:none}
+.ink-focus-tb[data-edge=left],.ink-focus-tb[data-edge=right]{height:auto}
 .ink-focus-tb[data-edge=left],.ink-focus-tb[data-edge=right]{flex-direction:column;flex-wrap:nowrap;max-width:none;max-height:calc(100% - 76px);overflow-y:auto;padding:8px 4px;scrollbar-width:none}
 .ink-focus-tb[data-edge=left] hr,.ink-focus-tb[data-edge=right] hr{width:22px;height:1px;margin:4px 0}
 .ink-focus-tb[data-edge=left] .ink-grip,.ink-focus-tb[data-edge=right] .ink-grip{align-self:stretch;width:auto;min-height:0;height:28px;min-width:44px;padding:6px 10px}
 .ink-focus-tb[data-edge=left] .ink-send,.ink-focus-tb[data-edge=right] .ink-send{margin:4px 0 0;padding:0 8px}
-.ink-focus-tb[data-edge=left] .ink-close,.ink-focus-tb[data-edge=right] .ink-close{margin:2px 0 0}
-.ink-focus-tb[data-edge=left] .ink-sw,.ink-focus-tb[data-edge=right] .ink-sw{width:28px;height:32px}
+.ink-focus-tb[data-edge=left]>.ink-sws .ink-sw,.ink-focus-tb[data-edge=right]>.ink-sws .ink-sw{width:var(--tap);height:36px}
 .ink-focus-tb[data-gliding]{transition:left .22s var(--ease),top .22s var(--ease)}
 /* Space held (or the middle button) moves the page under a mouse */
 .ink-focus[data-pan] .ink-focus-s,.ink-focus[data-pan] .ink-sheet-c{cursor:grab}
@@ -4772,8 +4854,6 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
   .ink-bubble{left:12px!important;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));top:auto!important;justify-content:space-between}
   .ink-bubble .btn{height:40px}
   .ink-chip{height:44px}
-  .ink-focus-tb .ink-sw{width:28px}
-  .ink-focus-tb:not([data-edge=left]):not([data-edge=right]) hr:nth-of-type(2){flex:0 0 100%;width:auto;height:1px;margin:0}
 }
 @media print{.ink-tb,.ink-bubble,.ink-on,.ink-sheet-h .btn,.ink-pp{display:none}.ink-sheet[data-fold] .ink-sheet-w{max-height:none;mask:none}}
 /* the person's sent ink (ui/message.js inkLine): one quiet line under the message, however many sheets */
@@ -4813,10 +4893,10 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 /* the Write page's zoom: − 100% + beside Done (sheet.js openFocus) */
 .ink-zoom{display:flex;align-items:center;gap:2px}
 .ink-zoom-b{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
-.ink-zoom-b:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+@media (hover:hover){.ink-zoom-b:hover:not(:disabled){background:var(--hover);color:var(--ink)}}
 .ink-zoom-b:disabled{opacity:.35;cursor:default}
 .ink-zoom-n{min-width:52px;height:36px;padding:0 4px;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-variant-numeric:tabular-nums;cursor:pointer}
-.ink-zoom-n:hover{background:var(--hover);color:var(--ink)}
+@media (hover:hover){.ink-zoom-n:hover{background:var(--hover);color:var(--ink)}}
 @media (max-width:420px){.ink-zoom-n{min-width:44px}}
 
 .check input[type=checkbox][data-mixed]:not(.switch){background:var(--ink);border-color:var(--ink)}

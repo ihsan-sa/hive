@@ -13,6 +13,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Before the call starts, the advice ("Keep the whole board inside the frame") and Cancel / Start sit under the picture, not on it.
 - The chat behind the call holds still while the call is open, and scrolls again when you end it.
 - If the call can't start (no tutor free, say), the reason shows in the card in plain text, not in the "Looks good" green, and Close is right there in the bar with the focus on it.
+- On a computer the call covers the whole window: a thin strip of the page no longer shows down its right edge.
 
 ## A quoted tutor reply reads as a card, 2026-12-14
 
@@ -22,6 +23,11 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - A long quote shows its first three lines with "Show more" under it. Tap it to read the whole quote, and "Show less" to fold it again. A short quote has no button.
 - Notes you type as "> Lecture, 10:30:" also read as a card, and with Show more none of your lines is hidden.
 - "(ink)" inside code stays as you typed it.
+
+## The chat's status line stays clear of what you scroll, 2026-12-14
+
+- When a chat shows where it stands under its title ("Waiting on others · the brief"), the messages you scroll up now fade out just under that line, the way they fade into the box you type in. Before, a scrolled line ran hard against the status words and could look like part of them, or show with its letters cut off.
+- At the top of a chat nothing moves: the first message still starts a little below the title.
 
 ## The answer card finds a clear spot, 2026-12-14
 

@@ -467,9 +467,10 @@ function ages() {   // each railed frame's caption: the words of its label marks
       f.capTags = key;
       f.cap.replaceChildren(...tags.map(t => { const s = el("span", "st-tag"); s.style.setProperty("--c", COL[f.marks.find(m => m.t === t).c] || COL.orange); s.append(...rich(t)); return s; }), f.time = el("time"));
     }
-    const age = tr(ago(f.at)), t = f.moved ? `${age} · ${tr("board moved")}` : age;
+    const age = tr(ago(f.at));
+    const when = f.moved ? `${age} · ${tr("board moved")}` : age;
     f.time.dateTime = new Date(f.at).toISOString();
-    if (f.time.textContent !== t) f.time.textContent = t;
+    if (f.time.textContent !== when) f.time.textContent = when;
   }
 }
 
