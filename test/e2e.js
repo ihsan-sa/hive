@@ -151,6 +151,7 @@ exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
   else if (req.url.startsWith('/app-first/')) { firstAsked.push(req.url); res.statusCode = 404; res.end(); }   // how the first screen ended (the real site 404s too)
   else if (req.url.startsWith('/app-open/')) { openAsked.push(req.url); res.statusCode = 404; res.end(); }   // whether the Hive opened after an install
   else if (req.url.startsWith('/app-install/')) { installAsked.push(req.url); res.statusCode = 404; res.end(); }   // how an install the app ran ended
+  else if (req.url === '/api/app' && setupAnswer) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(setupAnswer)); }
   else if (req.url === '/file.txt') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-disposition', 'attachment; filename="notes.txt"'); res.end('hello from the hive'); }
   else if (req.url === '/away') { res.statusCode = 302; res.setHeader('location', 'https://example.com/'); res.end(); }
   else if (req.url === '/thread') { res.setHeader('content-type', 'text/html'); res.end('<h1 id="thread">A thread</h1>'); }
@@ -295,12 +296,13 @@ const remote = http.createServer((req, res) => {
 // A wait for the installer to run: a cold runner under emulation (HIVE_TEST_SLOW=1, Windows on ARM) starts PowerShell slowly, each time.
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
 let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
+let setupAnswer = null;   // this computer's Hive's /api/app answer (the setup reminder, SETUP-REMIND.md); null answers 404 as before
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
 const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [], openAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_REMIND_MS: '3000', HIVE_APP_REMIND_EVERY_MS: '1000', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -861,6 +863,23 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   await new Promise(r => setTimeout(r, 3500));
   assert.strictEqual((await notices()).length, 1, 'the post was said once');
   console.log('ok no double push');
+  // The setup reminder (SETUP-REMIND.md): this computer's Hive says its setup was left before Finish while the window shows the
+  // other Hive. The app keeps when it first saw that, says it once a (shortened) day later, and its click shows that Hive.
+  const reminders = () => app.evaluate(() => (globalThis.said || []).filter(n => n.title === 'Your Hive is waiting for you').map(n => n.body));
+  assert.ok(await setup.locator(`#tile-${rid}.on`).count(), 'the window shows the other Hive');
+  setupAnswer = { settings: { setup_done: false } };
+  await until(() => inboxLog().includes('setup left before Finish'), 'the app sees setup was left');
+  assert.ok(JSON.parse(hivesJson()).setupFalseSince > 0, 'and keeps when, in hives.json');
+  await until(async () => (await reminders()).length, 'the reminder once the day is up');
+  assert.deepStrictEqual(await reminders(), ["Your Hive's setup isn't finished yet. Click to pick up where you left off. This note won't come again."]);
+  assert.ok(JSON.parse(hivesJson()).remindedSetup > 0, 'marked as said, in hives.json');
+  await app.evaluate(() => globalThis.said.find(n => n.title === 'Your Hive is waiting for you').click());
+  await setup.waitForSelector('#tile-local.on', { timeout: WAIT });
+  await new Promise(r => setTimeout(r, 3500));
+  assert.strictEqual((await reminders()).length, 1, 'said once, never again');
+  setupAnswer = null;
+  await setup.click(`#tile-${rid}`); await setup.waitForSelector(`#tile-${rid}.on`);   // back as the next steps want it
+  console.log('ok setup reminder');
   // Step 8c: a labelled Menu button on the rail opens the Hives menu (each Hive, Connect, Manage, the sidebar's fold).
   const viewX = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.at(-1).getBounds().x);
   assert.strictEqual((await setup.locator('#rail-menu').textContent()).trim(), 'Menu', 'the button says Menu');

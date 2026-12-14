@@ -1257,6 +1257,7 @@ let inboxAgain = false;
 async function inboxTick() {
   if (inboxBusy) { inboxAgain = true; return; }
   inboxBusy = true; inboxLast = Date.now();
+  remindTick().catch(e => log('setup reminder: ' + e.message));
   try { await Promise.all(hives().map(h => inboxAsk(h))); }
   finally { inboxBusy = false; inboxShow(); if (inboxAgain) { inboxAgain = false; setImmediate(() => inboxTick()); } }
 }
@@ -1298,6 +1299,45 @@ async function inboxOne(h) {
   st.seen = seen;
   const looking = all().some(W => W.chosen === h && !W.aside && W.bw.isFocused() && !W.bw.isMinimized());
   if (!looking) for (const p of fresh) notice(h, o, p);
+}
+// The setup reminder (SETUP-REMIND.md): this computer's Hive left before Finish gets one notice, once, a day after the app first
+// saw it so, while no window shows it. Read from its /api/app at most once an hour off the inbox tick; the tests shorten both.
+const REMIND_MS = () => Number(process.env.HIVE_APP_REMIND_MS) || lib.REMIND_AFTER;
+const REMIND_EVERY_MS = () => Number(process.env.HIVE_APP_REMIND_EVERY_MS) || 3600 * 1000;
+let remindLast = 0, remindBusy = false, remindNote = null;
+async function remindTick() {
+  if (store.extra.remindedSetup || remindBusy || !hiveUrl || store.error) return;
+  if (Date.now() - remindLast < REMIND_EVERY_MS()) return;
+  remindBusy = true; remindLast = Date.now();
+  try {
+    let o; try { o = new URL(hiveUrl).origin; } catch { return; }
+    const r = await sessionFor(local).fetch(o + '/api/app', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (r.status !== 200 || Number(r.headers.get('content-length') || 0) > 64000) return;
+    const b = await r.text(); if (b.length > 64000) return;
+    let v; try { v = JSON.parse(b); } catch { return; }
+    const setup = lib.setupState(v);
+    if (setup === null || store.extra.remindedSetup) return;
+    const looking = all().some(W => W.chosen === local && !W.aside && W.bw.isFocused() && !W.bw.isMinimized());
+    const st = { since: store.extra.setupFalseSince, reminded: !!store.extra.remindedSetup };
+    const { since, fire } = lib.setupRemind(st, setup, Date.now(), looking, REMIND_MS());
+    if (setup === false && since !== store.extra.setupFalseSince) { store.extra.setupFalseSince = since; saveHives(); log('setup left before Finish'); }
+    if (fire) remindShow();
+  } finally { remindBusy = false; }
+}
+function remindShow() {
+  const mark = () => { if (!store.extra.remindedSetup) { store.extra.remindedSetup = Date.now(); saveHives(); } };
+  const click = () => showApp(local);
+  if (testing()) { (globalThis.said = globalThis.said || []).push({ title: lib.REMIND_TITLE, body: lib.REMIND_BODY, click }); mark(); log('setup reminder shown'); return; }
+  const { Notification } = require('electron');
+  if (!Notification.isSupported()) return void log('notification not supported');
+  const n = new Notification({ title: lib.REMIND_TITLE, body: lib.REMIND_BODY });
+  remindNote = n;   // kept so its click still arrives
+  // Marked only once it has really shown, so a launch where it couldn't show tries again at the next look.
+  n.on('show', () => { mark(); log('setup reminder shown'); });
+  n.on('failed', (_e, err) => { remindNote = null; log('setup reminder failed: ' + String(err).slice(0, 200)); });
+  n.on('click', () => { remindNote = null; click(); });
+  n.on('close', () => { remindNote = null; });
+  n.show();
 }
 function noticeKeep(n) {
   inboxNotices.add(n);

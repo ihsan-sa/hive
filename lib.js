@@ -282,6 +282,27 @@ function newerApp(mine, text) {
   for (let i = 0; i < 3; i++) if (b[i] !== a[i]) return b[i] > a[i] ? v : null;
   return null;
 }
+// The setup reminder (SETUP-REMIND.md): one notice, once, for this computer's Hive when its setup was left before Finish.
+// setupState reads the Hive's /api/app: false only when its settings say setup_done is exactly false (a fresh install's mark,
+// core install.sh), true for anything else a Hive says (finished, no settings, an older Hive the dash reads as finished), and
+// null for an answer that isn't the Hive's (no settings key at all: not signed in, or not a Hive).
+const REMIND_AFTER = 24 * 3600 * 1000;
+function setupState(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !('settings' in v)) return null;
+  const s = v.settings;
+  return !(s && typeof s === 'object' && s.setup_done === false);
+}
+// One look: st is what the app keeps ({since: when it first saw setup left, reminded}), setup what setupState said, looking
+// whether a focused, unminimized window shows that Hive. Returns the since to keep (the first sighting; a clock that went back
+// starts it again) and whether to show the notice now. Never fires twice, never before a whole `after` of setup left.
+function setupRemind(st, setup, now, looking, after = REMIND_AFTER) {
+  const kept = Number.isFinite(st && st.since) && st.since > 0 ? st.since : 0;
+  if ((st && st.reminded) || setup !== false) return { since: kept, fire: false };
+  const since = kept && kept <= now ? kept : now;
+  return { since, fire: now - since >= after && !looking };
+}
+const REMIND_TITLE = 'Your Hive is waiting for you';
+const REMIND_BODY = "Your Hive's setup isn't finished yet. Click to pick up where you left off. This note won't come again.";
 // The page's #update part says how to update on each system; the update notice opens there.
 // How the app's first screen ended, as the address the app asks once (main.js firstEnded): one of four words, nothing else.
 const FIRST_ENDS = ['install', 'connect', 'notnow', 'closed'];
@@ -738,4 +759,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

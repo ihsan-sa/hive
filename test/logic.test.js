@@ -740,3 +740,26 @@ t('signed from the start: the device key signs, and a Hive takes only its own fr
   assert.strictEqual(lib.keptRead(Array(lib.KEPT_MAX + 5).fill(good)).length, lib.KEPT_MAX);
   console.log('ok kept posts read');
 }
+{
+  // The setup reminder (SETUP-REMIND.md): what a Hive's /api/app says, and when the one notice shows.
+  const S = lib.setupState;
+  assert.strictEqual(S({ settings: { setup_done: false } }), false, 'setup left before Finish');
+  for (const v of [{ settings: { setup_done: true } }, { settings: {} }, { settings: null }, { settings: { setup_done: 'false' } }, { settings: { setup_done: 0 } }])
+    assert.strictEqual(S(v), true, 'anything else a Hive says is finished: ' + JSON.stringify(v));
+  for (const v of [null, undefined, 'x', [], { app: 1 }, 5]) assert.strictEqual(S(v), null, 'not a Hive\'s answer: ' + JSON.stringify(v));
+  const H = 3600 * 1000, now = Date.parse('2026-12-13T12:00:00Z'), R = lib.setupRemind;
+  assert.strictEqual(lib.REMIND_AFTER, 24 * H);
+  assert.deepStrictEqual(R({}, false, now, false), { since: now, fire: false }, 'first sighting starts the day');
+  assert.deepStrictEqual(R({ since: now - 23 * H }, false, now, false), { since: now - 23 * H, fire: false }, '23 hours: not yet');
+  assert.deepStrictEqual(R({ since: now - 25 * H }, false, now, false), { since: now - 25 * H, fire: true }, '25 hours: shows');
+  assert.deepStrictEqual(R({ since: now - 24 * H }, false, now, false), { since: now - 24 * H, fire: true }, 'a whole day: shows');
+  assert.deepStrictEqual(R({ since: now - 25 * H }, false, now, true), { since: now - 25 * H, fire: false }, 'not while a window shows it');
+  assert.deepStrictEqual(R({ since: now - 25 * H, reminded: true }, false, now, false), { since: now - 25 * H, fire: false }, 'never twice');
+  assert.deepStrictEqual(R({ since: now - 25 * H }, true, now, false), { since: now - 25 * H, fire: false }, 'finished: no notice');
+  assert.deepStrictEqual(R({ since: now - 25 * H }, null, now, false), { since: now - 25 * H, fire: false }, 'no answer: no notice');
+  assert.deepStrictEqual(R({ since: now + 5 * H }, false, now, false), { since: now, fire: false }, 'a clock that went back starts again');
+  for (const bad of ['x', -1, NaN, Infinity]) assert.deepStrictEqual(R({ since: bad }, false, now, false), { since: now, fire: false }, 'a bad mark starts again: ' + bad);
+  assert.deepStrictEqual(R({ since: now - 2000 }, false, now, false, 1000), { since: now - 2000, fire: true }, 'the tests shorten the day');
+  assert(lib.REMIND_TITLE === 'Your Hive is waiting for you' && /won't come again/.test(lib.REMIND_BODY));
+  console.log('ok setup reminder');
+}
