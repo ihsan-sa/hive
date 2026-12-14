@@ -61,6 +61,39 @@ function quoteCopy(q) {
   return h("blockquote", { class: "md-q" }, h("button", { class: "md-qcopy", type: "button", title: "Copy this text", "aria-label": "Copy this text",
     onclick: (e, b) => copyText(raw).then(() => { b.dataset.done = ""; b.title = tr("Copied"); setTimeout(() => { delete b.dataset.done; b.title = tr("Copy this text"); }, 1500); }, () => {}) }, icon("copy")), blocks(q));
 }
+// A quote made with Quote (composer.js quotePrefix: "> Hive, 10:31 AM:" then its lines) reads as a card: who in bold and when, the
+// words held to three lines, and a drawing the quote names by fenceWords ("(ink)") as a chip, so a quoted tutor reply reads as its
+// words with "ink" where it drew (study design pass 12-13 #13). A quote with no such first line stays a plain quote.
+const QHEAD = /^([^,\n]{1,40}), ((?:[^\n]{0,24}\d{1,2}[:.h]\d{2}[^\n]{0,8})|summary):[ \t]*$/;
+function quoteCard(q) {
+  const m = q.length > 1 && QHEAD.exec(q[0].trim());
+  if (!m || !q.slice(1).some(l => l.trim())) return null;
+  const t = h("div", { class: "q-t" }, blocks(q.slice(1)));
+  inkChips(t);
+  if (qRO) qRO.observe(t);
+  // data-you, not data-own: morph (core/dom.js) reads data-own as "leave my children alone" and would keep an edited quote's old words
+  // Show more opens a card the three lines cut (qRO marks it data-cut); data-keep holds what the click set through a re-render
+  return h("blockquote", { class: "q-ag", "data-keep": "data-open data-cut", ...(/^(you|person)$/i.test(m[1]) || m[1] === tr("You") ? { "data-you": "" } : {}) },
+    h("span", { class: "q-who" }, h("b", null, m[1]), " · " + (m[2] === "summary" ? tr("summary") : m[2])), t,
+    h("button", { type: "button", class: "q-more", "aria-expanded": "false", "data-keep": "aria-expanded", onclick: (e, b) => {
+      const bq = b.closest("blockquote"), open = !bq.hasAttribute("data-open"); bq.toggleAttribute("data-open", open); b.setAttribute("aria-expanded", String(open)); } },
+      h("span", { class: "q-more-a" }, tr("Show more")), h("span", { class: "q-more-b" }, tr("Show less"))));
+}
+// a card whose words run past three lines says so with Show more (a long quote, or notes typed as "> Lecture, 10:30:" that read as a card)
+const qRO = typeof ResizeObserver === "function" ? new ResizeObserver(es => { for (const { target: t } of es) {
+  const bq = t.parentNode; if (bq && !bq.hasAttribute("data-open")) bq.toggleAttribute("data-cut", t.scrollHeight > t.clientHeight + 1); } }) : null;
+// "(ink)" or (ink, "title"), as fenceWords names the tutor's marks, becomes a small pen chip
+function inkChips(el) {
+  const w = tr("ink"), re = new RegExp("\\(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:, \"[^\"\\n]*\")?\\)", "g");
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), hits = [];
+  for (let n; (n = walk.nextNode());) { re.lastIndex = 0; if (re.test(n.data) && !n.parentNode.closest("code,pre,.katex")) hits.push(n); }   // "(ink)" in code stays code
+  for (const n of hits) {
+    const parts = []; let at = 0;
+    n.data.replace(re, (x, i) => { parts.push(n.data.slice(at, i), h("span", { class: "q-ink" }, icon("pen"), w)); at = i + x.length; return x; });
+    parts.push(n.data.slice(at));
+    n.replaceWith(...parts.filter(x => x !== ""));
+  }
+}
 const slugOf = s => s.toLowerCase().replace(/[`*_~]|\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
 const here = (slug, ...kids) => h("a", { href: "#" + slug, onclick: (e, a) => { e.preventDefault(); const t = [...(a.closest(".md") || document).querySelectorAll("[data-anchor]")].find(x => x.dataset.anchor === slug); if (t) t.scrollIntoView({ block: "start", behavior: "smooth" }); } }, ...kids);
 // A post's file, written as ~/files/<post id>/<name>: a link that opens it in the preview panel (preview.js handles the click).
@@ -273,7 +306,7 @@ function blocks(ls) {
     }
     if ((m = l.match(HEAD))) { const hd = h("h" + Math.min(m[1].length + 1, 6), { class: "md-h" + m[1].length }, inline(m[2])); if (slugs) { const b = slugOf(m[2]), n = slugs.get(b) || 0; slugs.set(b, n + 1); hd.dataset.anchor = n ? b + "-" + n : b; } out.push(hd); i++; continue; }   // one level down: the page or file around it owns the h1 (WCAG 1.3.1); md-hN keeps the look of the level written
     if (HR.test(l)) { out.push(h("hr")); i++; continue; }
-    if (QUOTE.test(l)) { const q = []; for (; i < ls.length && QUOTE.test(ls[i]); i++) q.push(ls[i].replace(QUOTE, "")); out.push(base ? quoteCopy(q) : h("blockquote", null, blocks(q))); continue; }
+    if (QUOTE.test(l)) { const q = []; for (; i < ls.length && QUOTE.test(ls[i]); i++) q.push(ls[i].replace(QUOTE, "")); out.push(base ? quoteCopy(q) : quoteCard(q) || h("blockquote", null, blocks(q))); continue; }
     if ((m = l.match(ITEM))) {
       const ord = /\d/.test(m[2]), pad = m[1].length, items = [];
       while (i < ls.length) {

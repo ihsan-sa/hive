@@ -34,7 +34,7 @@
   --lh:1.5; --lh-tight:1.25; --lh-read:1.6;
   --w-med:500; --w-bold:600;
   --track-tight:-.011em;  /* headings 17px and up */
-  --read-scale:1;         /* Aa: .9, 1, 1.15, 1.3; set on .cm by the composer's text-size menu */
+  --read-scale:1;         /* Aa: .9, 1, 1.15, 1.3; set on html by the composer's text-size menu (composer.js, chat.css) */
 
   /* space: 4px grid */
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px; --s9:96px;
@@ -144,4 +144,15 @@
   --ask-pick-h:36px;    /* one-tap answer buttons; 44px hit area on a phone (phone.css) */
   --undo-ms:10000;      /* how long a one-tap answer can be undone before it is final (read by JS, HANDOFF §1) */
   --banner-age:6h;      /* a dismissable banner leaves on its own after this (read by JS, HANDOFF §9) */
+}
+
+/* Touch pages (the Write page, the study call), study redesign 2026-12-13. Added; no existing value changes. */
+:root{
+  --tap:44px;            /* the smallest touch target, iPad and phone */
+  --bar-t:56px;          /* the Write page's top bar and its two floating bars */
+  --r-bar:18px;          /* a floating bar's corner: its 12 px buttons + 6 px padding */
+  --st-ink:#f4f4f5;      /* the study call's text (always dark) */
+  --st-band:#0b0b0d;     /* the call's bands: card row, rail, bar */
+  --st-raise:#1c1c21;    /* a control or card on the band */
+  --st-edge:rgb(255 255 255 / .14);
 }

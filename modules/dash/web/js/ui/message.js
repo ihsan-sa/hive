@@ -185,7 +185,7 @@ function attachment(p, f) {
   // a guest link that may not open files: the same card, saying what the file is, with nothing to click
   if (GUEST() && !GUEST().files) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + " (files don't open from this link)" },
     h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[kindOf(f.name)] || badgeOf(f.name) + " file", fsize(f.size)].filter(Boolean).join(" · "))));
+    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[kindOf(f.name)] || (f.name.includes(".") ? badgeOf(f.name) + " file" : "File"), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
     h("img", { src: fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
   const k = kindOf(f.name);
@@ -194,7 +194,7 @@ function attachment(p, f) {
   // A card, the way Claude shows a file it made: a page with the type on it, the name, type and size, and Open.
   // A file the panel can't show (a zip, a binary) downloads straight away instead (the person, 2026-11-07).
   const body = [h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[k] || badgeOf(f.name) + " file", fsize(f.size)].filter(Boolean).join(" · ")))];
+    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[k] || (f.name.includes(".") ? badgeOf(f.name) + " file" : "File"), fsize(f.size)].filter(Boolean).join(" · ")))];
   if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
   return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, onclick: () => viewFile(p, f) },

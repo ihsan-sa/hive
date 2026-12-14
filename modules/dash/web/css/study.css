@@ -1,65 +1,82 @@
-/* The study call (js/ui/study.js; projects/study-call/DESIGN.md 1 and 5). The camera fills the screen, never mirrored; the tutor's card
-   sits top left (two lines, a tap opens the history); the frames the tutor marked slide into a rail, on the right in landscape and along
-   the bottom in portrait; the controls sit along the bottom of the video. It is always dark: it is a video screen, and the board's
+/* The study call (js/ui/study.js; projects/study-call/DESIGN.md 1 and 5). Card, picture, rail and bar each have their own grid row, so
+   nothing covers the board: the tutor's card is the band above the picture (a tap opens the history, which takes the card's place), the
+   picture keeps object-fit:contain (the tutor is sent the whole frame, so the student sees the whole frame), the frames the tutor marked
+   slide into a rail (right in landscape, a row under the picture in portrait; no rail until a frame is marked), and the controls are the
+   band below. While framing, the advice and Cancel / Start take the bar's row. It is always dark: it is a video screen, and the board's
    own colours are what the person reads. Above the call strip (.ph-call, z 60), which study.js hides during a study call anyway. */
-.st-view{position:fixed;inset:0;z-index:80;display:grid;grid-template:"stage rail" 1fr "bar rail" auto/1fr minmax(220px,min(30vw,380px));
-  background:#000;color:#f4f4f5;color-scheme:dark;font-size:var(--fs-body);overscroll-behavior:contain;
+.st-view{position:fixed;inset:0;z-index:80;display:grid;
+  grid-template:"card rail" auto "stage rail" minmax(0,1fr) "bar rail" auto / minmax(0,1fr) auto;
+  background:#000;color:var(--st-ink);color-scheme:dark;font-size:var(--fs-body);overscroll-behavior:contain;
   --fs-read:calc(15px * var(--read-scale,1));   /* the Aa text size (chat.css html[data-read]) reaches the call too, not only .cm */
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-/* the page under the call stays put: no scrollbar at the side, and a finger on the video doesn't scroll the chat behind it */
+/* the page under the call stays put: no scrollbar at the side, and a finger on the video doesn't scroll the chat behind it (study.js
+   also sets it on build, for browsers without :has) */
 html:has(> body > .st-view){overflow:hidden}
-.st-view[data-phase=framing],.st-view[data-phase=starting],.st-view[data-phase=error]{grid-template:"stage" 1fr "bar" auto/1fr}
+.st-view[data-phase=framing],.st-view[data-phase=starting],.st-view[data-phase=error]{grid-template:"card" auto "stage" minmax(0,1fr) "bar" auto / minmax(0,1fr)}
 .st-view[data-phase=framing] .st-rail,.st-view[data-phase=starting] .st-rail,.st-view[data-phase=error] .st-rail{display:none}
 .st-stage{grid-area:stage;position:relative;min-height:0;overflow:hidden;display:grid;place-items:center}
-.st-video{width:100%;height:100%;object-fit:contain;background:#000}
-.st-guide{position:absolute;inset:6%;border:2px dashed rgb(255 255 255 / .35);border-radius:12px;pointer-events:none;display:none}
+.st-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}   /* fills the stage's row, never sizes it */
+.st-guide{position:absolute;inset:4%;border:2px dashed rgb(255 255 255 / .35);border-radius:12px;pointer-events:none;display:none}
 .st-view[data-phase=framing] .st-guide,.st-view[data-check] .st-guide{display:block}
 .st-view[data-good="1"] .st-guide{border-color:color-mix(in oklch,var(--good) 80%,transparent);border-style:solid}
 
-/* the card: the tutor's last remark, top left over the video */
-.st-card{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));width:min(440px,calc(100% - 24px));
-  background:rgb(15 15 18 / .82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgb(255 255 255 / .12);border-radius:14px;padding:8px 12px 10px;box-shadow:0 6px 24px rgb(0 0 0 / .4)}
-.st-card-h{display:flex;align-items:center;gap:8px;font-size:var(--fs-meta);color:#c4c4cc}
+/* the card: the tutor's last remark, a band across the top */
+.st-card{grid-area:card;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 12px;min-width:0;
+  padding:10px 16px 12px;background:var(--st-band);border-bottom:1px solid var(--st-edge)}
+.st-card-h{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:var(--fs-small);color:#c4c4cc}
 .st-who{font-weight:var(--w-bold);margin-right:auto}
 .st-dot{width:9px;height:9px;border-radius:50%;background:var(--good);flex:none;transition:background .2s,transform .2s}
 .st-view[data-mode=quiet] .st-dot{background:#71717a}
 .st-dot.st-looking{background:var(--accent);animation:st-blink 1s ease-in-out infinite}
 .st-dot.st-sent{transform:scale(1.6)}
 @keyframes st-blink{50%{opacity:.35}}
-.st-pill{font:inherit;font-size:var(--fs-meta);color:#f4f4f5;background:rgb(255 255 255 / .1);border:1px solid rgb(255 255 255 / .2);border-radius:var(--r-pill);padding:2px 10px;min-height:28px;cursor:pointer}
-.st-pill:hover{background:rgb(255 255 255 / .18)}
-@media (pointer:coarse){.st-pill{position:relative}.st-pill::after{content:"";position:absolute;inset:-8px -4px -4px}}   /* a 44px touch area round the 28px pill, without making the card taller */
-.st-text{margin:4px 0 0;min-height:24px;font-size:var(--fs-read);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-clamp:2;overflow:hidden;cursor:pointer}
+/* the one mode control: opens the Voice / Card only / Silent menu; 44 px tall, its row's negative margin keeps the band low */
+.st-pill{display:inline-flex;align-items:center;gap:8px;height:var(--tap);padding:0 14px 0 16px;margin:-8px -8px -8px 0;border:1px solid var(--st-edge);border-radius:var(--r-pill);
+  background:var(--st-raise);color:var(--st-ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-med);cursor:pointer}
+.st-pill::after{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;rotate:45deg;translate:0 -2px}
+.st-pill[aria-expanded=true]::after{rotate:225deg;translate:0 2px}
+@media (hover:hover){.st-pill:hover{background:#2a2a31}}
+.st-text{grid-column:1/-1;margin:0;max-width:72ch;min-height:24px;font-size:calc(var(--fs-read) * 17 / 15);line-height:1.5;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-clamp:3;overflow:hidden;cursor:pointer}
+.st-text .katex{font-size:1.2em}   /* a fraction was drawn at 0.6 of the line; now it reads */
+.st-text .katex .mfrac .vlist-t{padding:2px 0}
 .st-text.st-err{color:#fca5a5}
 .st-card.st-thinking .st-text{opacity:.7}
 .st-card.st-new{animation:st-new .5s ease-out}
-@keyframes st-new{from{box-shadow:0 0 0 3px color-mix(in oklch,var(--accent) 70%,transparent)}}
+@keyframes st-new{from{box-shadow:inset 0 0 0 3px color-mix(in oklch,var(--accent) 70%,transparent)}}
 
-/* the controls: along the bottom of the video */
-.st-bar{grid-area:bar;display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#0b0b0d;border-top:1px solid rgb(255 255 255 / .08)}
-.st-b{font:inherit;font-size:var(--fs-small);color:#f4f4f5;background:#232328;border:1px solid rgb(255 255 255 / .14);border-radius:var(--r-pill);min-height:44px;min-width:64px;padding:0 16px;cursor:pointer}
-.st-b:hover:not(:disabled){background:#2e2e35}
+/* the controls: the band under the picture. Four buttons, each an icon then its word */
+.st-bar{grid-area:bar;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;min-height:72px;padding:12px;box-sizing:border-box;
+  background:var(--st-band);border-top:1px solid var(--st-edge)}
+.st-view:has(> .st-frame:not([hidden])) .st-bar{display:none}   /* framing (and Check framing): the advice and Start have the row */
+.st-b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;min-width:var(--tap);padding:0 18px;border:1px solid var(--st-edge);
+  border-radius:var(--r-pill);background:var(--st-raise);color:var(--st-ink);font:inherit;font-size:var(--fs-body);font-weight:var(--w-med);cursor:pointer}
+.st-b .ic{width:20px;height:20px}
 .st-b:disabled{opacity:.45;cursor:default}
-.st-b[aria-pressed=true]{background:#f4f4f5;color:#0b0b0d}
-.st-end{background:#b91c1c;border-color:#b91c1c}
-.st-end:hover:not(:disabled){background:#991b1b}
+.st-b[aria-pressed=true]{background:var(--st-ink);color:#0b0b0d}
+.st-end{background:#b91c1c;border-color:#b91c1c;color:#fff}
+@media (hover:hover){.st-b:hover:not(:disabled){background:#2a2a31}.st-end:hover:not(:disabled){background:#991b1b}}
 .st-view :is(button,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-/* the framing step: the advice and Start, over the bottom of the video */
-.st-frame{position:absolute;z-index:3;left:50%;bottom:84px;transform:translateX(-50%);width:min(460px,calc(100% - 24px));text-align:center;
-  background:rgb(15 15 18 / .86);border:1px solid rgb(255 255 255 / .14);border-radius:16px;padding:14px 16px}
+/* the framing step: the advice and Cancel / Start, in the bar's row; the board is never covered */
+.st-frame{grid-area:bar;display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 16px;box-sizing:border-box;
+  background:var(--st-band);border-top:1px solid var(--st-edge)}
 .st-frame[hidden]{display:none}
-.st-advice{margin:0 0 12px;font-size:var(--fs-lead);font-weight:var(--w-med)}
-.st-view[data-good="1"] .st-advice{color:#86efac}
-.st-frame-b{display:flex;gap:8px;justify-content:center}
-.st-go{font:inherit;font-size:var(--fs-lead);font-weight:var(--w-bold);color:#0b0b0d;background:var(--accent);border:0;border-radius:var(--r-pill);min-height:52px;padding:0 36px;cursor:pointer}
+.st-advice{flex:1;min-width:0;margin:0;font-size:var(--fs-lead);font-weight:var(--w-med)}
+.st-advice small{display:block;margin-top:2px;font-size:var(--fs-small);font-weight:400;color:#a1a1aa}
+.st-view[data-good="1"] .st-adv-t{color:#86efac}
+.st-view[data-phase=error] .st-advice small{display:none}
+.st-frame-b{display:flex;gap:8px;flex:none}
+.st-go,.st-frame-b .st-b{min-height:48px;padding:0 24px;border-radius:var(--r-pill);font:inherit;font-size:var(--fs-body);font-weight:var(--w-bold)}
+.st-go{background:var(--accent);color:var(--on-accent);border:1px solid var(--accent);cursor:pointer}
 .st-go:disabled{opacity:.6;cursor:default}
 .st-go[hidden]{display:none}
 
-/* the rail: the frames the tutor marked, newest first */
-.st-rail{grid-area:rail;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:auto;background:#0b0b0d;border-left:1px solid rgb(255 255 255 / .08)}
-.st-rail:empty::before{content:"";flex:1}
-.st-f{margin:0;flex:none;cursor:pointer;border-radius:10px;background:#18181b;border:1px solid rgb(255 255 255 / .1);overflow:hidden;transition:transform .3s ease-out,opacity .3s}
+/* the rail: the frames the tutor marked, newest first; none until the first */
+.st-rail{grid-area:rail;width:clamp(200px,22vw,280px);display:flex;flex-direction:column;gap:12px;padding:12px;box-sizing:border-box;overflow:auto;
+  background:var(--st-band);border-left:1px solid var(--st-edge)}
+.st-rail:empty{display:none}
+.st-f{margin:0;flex:none;cursor:pointer;border-radius:12px;background:var(--st-raise);border:1px solid var(--st-edge);overflow:hidden;transition:transform .3s ease-out,opacity .3s}
 .st-f.st-in{transform:translateX(40px);opacity:0}
 .st-f.st-pulse{animation:st-pulse .9s ease-out}
 @keyframes st-pulse{from{box-shadow:0 0 0 4px var(--accent)}}
@@ -68,41 +85,57 @@ html:has(> body > .st-view){overflow:hidden}
 .st-fbox img{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
 .st-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .4s}
 .st-f.st-moved .st-marks{opacity:.4}
-.st-cap{font-size:var(--fs-meta);color:#a1a1aa;padding:4px 8px 6px}
-.st-f.st-moved .st-cap{color:#fcd34d}
+/* the caption: the words of the frame's labels (what you read; the tag on the frame stays), then its age */
+.st-cap{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:36px;padding:6px 10px;box-sizing:border-box;font-size:var(--fs-small);color:#a1a1aa}
+.st-tag{padding:2px 8px;border-radius:var(--r-pill);border:1px solid var(--c,#f59e0b);background:color-mix(in oklch,var(--c,#f59e0b) 28%,#18181b);
+  color:#fff;font-weight:var(--w-bold);font-size:var(--fs-read);line-height:1.3}
+.st-tag .katex{font-size:1.05em}
+.st-cap time{margin-left:auto;white-space:nowrap}
+.st-f.st-moved .st-cap time{color:#fcd34d}
 .st-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:st-ink .4s ease-out forwards}
 g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards}
 @keyframes st-ink{to{stroke-dashoffset:0}}
 @keyframes st-tag{to{opacity:1}}
 
-/* an enlarged frame, the history, the camera menu */
+/* an enlarged frame, the history, the menus */
 .st-big{position:absolute;inset:0;z-index:5;background:rgb(0 0 0 / .92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
 .st-big[hidden],.st-hist[hidden],.st-menu[hidden]{display:none}
 .st-fbox{aspect-ratio:var(--ar,16/9)}
 .st-fbox img{height:100%;object-fit:fill}
 .st-big>.st-fbox{width:min(100%,calc((100dvh - 120px) * var(--ar,1.78)));overflow:hidden;border-radius:10px}
 .st-big-b{display:flex;gap:8px}
-.st-hist{position:absolute;z-index:4;top:12px;left:12px;width:min(440px,calc(100% - 24px));max-height:calc(100% - 96px);overflow:auto;background:#0f0f12;border:1px solid rgb(255 255 255 / .14);border-radius:14px;padding:12px}
-.st-hist p{margin:0 0 8px;line-height:1.45;font-size:calc(var(--fs-body) * var(--read-scale,1))}
+/* the history takes the card's row (the card hides), so no line or pill shows through it */
+.st-hist{grid-area:card;position:relative;z-index:4;max-height:min(50dvh,420px);overflow:auto;padding:12px 16px;box-sizing:border-box;
+  background:var(--st-band);border-bottom:1px solid var(--st-edge)}
+.st-view:has(> .st-hist:not([hidden])) .st-card{display:none}
+.st-hist p{margin:0 0 8px;max-width:72ch;line-height:1.45;font-size:var(--fs-read)}
 .st-hist b{margin-right:4px}
 .st-h-you{color:#a1a1aa}
-.st-menu{position:absolute;z-index:6;left:50%;bottom:72px;transform:translateX(-50%);min-width:240px;max-width:calc(100% - 24px);background:#18181b;border:1px solid rgb(255 255 255 / .16);border-radius:12px;padding:6px;display:flex;flex-direction:column}
-.st-mi{font:inherit;text-align:left;color:#f4f4f5;background:none;border:0;border-radius:8px;min-height:44px;padding:0 12px;cursor:pointer}
-.st-mi:hover,.st-mi[aria-checked=true]{background:#27272a}
-.st-mi[aria-checked=true]::after{content:" ✓"}
+.st-menu{position:absolute;z-index:6;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);min-width:240px;max-width:calc(100% - 24px);background:#18181b;
+  border:1px solid rgb(255 255 255 / .16);border-radius:12px;padding:6px;display:flex;flex-direction:column;box-shadow:0 8px 28px rgb(0 0 0 / .5)}
+.st-menu[data-for=mode]{left:auto;right:max(12px,env(safe-area-inset-right,0px));top:calc(var(--card-h,96px) + 4px);bottom:auto;transform:none;width:min(320px,calc(100% - 24px))}
+.st-mi{display:grid;align-content:center;gap:1px;font:inherit;text-align:left;color:var(--st-ink);background:none;border:0;border-radius:8px;min-height:52px;padding:6px 12px;cursor:pointer}
+.st-mi small{color:#a1a1aa;font-size:var(--fs-meta)}
+.st-mi[aria-checked=true]{background:var(--st-raise);box-shadow:inset 3px 0 0 var(--accent)}
+@media (hover:hover){.st-mi:hover{background:#27272a}}
 
-/* portrait (the iPad upright, a phone): the rail along the bottom, scrolling sideways */
+/* portrait (the iPad upright, a phone): the rail is a row under the picture, scrolling sideways */
 @media (orientation:portrait){
-  .st-view{grid-template:"stage" 1fr "rail" auto "bar" auto/1fr}
-  .st-rail{flex-direction:row;height:min(26vh,200px);border-left:0;border-top:1px solid rgb(255 255 255 / .08);overflow-x:auto;overflow-y:hidden}
-  .st-f{height:100%}
-  .st-f>.st-fbox{height:calc(100% - 26px);width:auto}
+  .st-view{grid-template:"card" auto "stage" minmax(0,1fr) "rail" auto "bar" auto / minmax(0,1fr)}
+  .st-rail{width:auto;flex-direction:row;padding:10px 12px;border-left:0;border-top:1px solid var(--st-edge);overflow-x:auto;overflow-y:hidden}
+  .st-f{width:clamp(180px,34vw,260px)}
 }
 @media (max-width:699px){
-  .st-bar{gap:6px;padding:8px}
-  .st-b{min-width:0;padding:0 12px}
-  .st-card{width:calc(100% - 24px)}
-  .st-text{font-size:calc(var(--fs-body) * var(--read-scale,1))}
+  .st-card{padding:8px 12px 10px}
+  .st-text{font-size:var(--fs-read)}
+  .st-bar{gap:6px;padding:10px 8px;flex-wrap:nowrap}
+  .st-b{flex:1;min-width:0;padding:0 8px;font-size:var(--fs-small)}
+  .st-b .ic{display:none}
+  .st-frame{flex-wrap:wrap;padding:12px}
+  .st-advice{flex:1 1 100%}
+  .st-frame-b{flex:1 1 100%}
+  .st-frame-b>*{flex:1}
+  .st-f{width:clamp(150px,42vw,220px)}
 }
 @media (prefers-reduced-motion:reduce){
   .st-f,.st-z,.st-marks{transition:none}

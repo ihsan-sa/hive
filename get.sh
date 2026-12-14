@@ -8,11 +8,12 @@
 # Everything is inside main, so a download cut short runs nothing, and nothing below reads the rest of this script from stdin.
 set -eu
 
-die() { tick_stop; line_end; DIED="$*"; echo "hive: $*" >&2; exit 1; }
+# A stop before begin has no EXIT trap yet, so it asks the install-step address itself, with NOW the check it stopped at.
+die() { tick_stop; line_end; DIED="$*"; echo "hive: $*" >&2; [ "$BEGUN" = 1 ] || step_ping 1; exit 1; }
 
 # What you see: one numbered line per step, a dot every few seconds while it works. What the commands print goes to fd 3, a log, and it's shown when something fails.
 # HIVE_INSIDE=1: another installer is around this one (Windows, Mac) and has its own steps and ending, so this prints plain lines, and NOTE: on what it should show.
-OPEN=0; HELD=""; TICK=""; STEP=0; STEPS=0; LOG=""; INSIDE=${HIVE_INSIDE:-}; OLD_SAID=""; NOW=""; DIED=""; TAG=""
+OPEN=0; HELD=""; TICK=""; STEP=0; STEPS=0; LOG=""; INSIDE=${HIVE_INSIDE:-}; OLD_SAID=""; NOW=""; DIED=""; TAG=""; BEGUN=0
 tick_stop() { [ -z "$TICK" ] || { kill "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; TICK=""; }; }
 line_end() {
   [ "$OPEN" = 0 ] || { echo; OPEN=0; }
@@ -27,6 +28,7 @@ begin() {
     (umask 077; : >"$LOG") 2>/dev/null || LOG=$(mktemp)
     exec 3>>"$LOG"
   fi
+  BEGUN=1; NOW=""
   trap on_exit EXIT; trap 'exit 130' INT TERM HUP
 }
 step() {
@@ -127,7 +129,7 @@ report_failure() {
 }
 
 # Each run of the install line asks the site once when it ends, so a run that never brings a Hive still shows where it stopped:
-# the OS family and done, stopped (Ctrl-C) or the failed step's name, in the address and nothing else (no id, no log, no answer
+# the OS family and done (updated when it updated a Hive already there), stopped (Ctrl-C) or the failed step's name (or, for a stop before the steps, the check it stopped at), in the address and nothing else (no id, no log, no answer
 # read). HIVE_REPORT=0 sends nothing, and a run the desktop app started sends nothing here (the app counts its own runs).
 STEP_URL="${HIVE_STEP_URL:-https://hivelab.ca/install-step}"
 step_ping() {
@@ -135,7 +137,7 @@ step_ping() {
   [ "${HIVE_REPORT:-}" != 0 ] && [ "${HIVE_FROM_APP:-}" != 1 ] && command -v curl >/dev/null 2>&1 || return 0
   case "${HIVE_HOST:-}" in windows | mac) fam=$HIVE_HOST ;; *) fam=linux ;; esac
   case "$1" in
-    0) how='done' ;;
+    0) how='done'; [ "${UPD:-}" != 1 ] || how=updated ;;
     130) how=stopped ;;
     *) how=failed-$(printf %s "${NOW:-before the steps}" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/^-*//; s/-*$//') ;;
   esac
@@ -384,10 +386,10 @@ old_report() {
 
 ask_yes() {
   [ "${HIVE_ACCEPT:-}" != 1 ] || return 0
-  ( : </dev/tty ) 2>/dev/null || die "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"
+  ( : </dev/tty ) 2>/dev/null || { NOW="no terminal"; die "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; }
   printf "Type yes to %s: " "$1" >/dev/tty
   read -r answer </dev/tty
-  [ "$answer" = yes ] || die "nothing changed"
+  [ "$answer" = yes ] || { NOW=declined; die "nothing changed"; }
 }
 
 # The state file is replaced rather than written through, so a link there points nowhere new, and one left by root's write in an older installer still goes.
@@ -445,16 +447,17 @@ old_exit_note() { [ "$OLD_HALF" != 1 ] || echo "The old Hive is stopped${OLD_ROO
 
 # The Hive in a folder of this account, as this user. No sudo. It's the same user, so the warning has to be plain.
 this_account() {
+  NOW="this account"
   [ "$(id -u)" != 0 ] || die "--this-account is for your own account, and this is root. Log in as yourself, or use the line without it to make a separate user"
   H="${HIVE_DIR:-$HOME/hive}"; H="${H%/}"
   case "$H" in /*) ;; *) die "HIVE_DIR must be a full path, not $H" ;; esac
   case "$H" in *[!A-Za-z0-9_./-]*) die "$H has a space or a character the service files can't hold. Pick another folder: HIVE_DIR=/path" ;; esac
   [ "$H" != "${HOME%/}" ] || die "the Hive needs a folder of its own, not your home folder"
-  missing=""
+  missing=""; NOW="missing tools"
   for t in git python3 curl; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
   [ -z "$missing" ] || die "install$missing with your package manager, then run this again. This line doesn't use sudo"
-  command -v systemctl >/dev/null 2>&1 || die "the Hive runs its agents under systemd, and there's no systemctl here"
-  [ ! -e "$HOME/.hive-installed" ] || die "this whole account is already a Hive"
+  NOW="no systemd"; command -v systemctl >/dev/null 2>&1 || die "the Hive runs its agents under systemd, and there's no systemctl here"
+  NOW="this account"; [ ! -e "$HOME/.hive-installed" ] || die "this whole account is already a Hive"
   ROOT=""; HIVE_OWN=1
   old_scan "$(id -un)"
   old_preflight "" "$H"
@@ -552,32 +555,33 @@ pin_again() {
   quietly $ROOT env HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" --pin-app "$U" || note "Couldn't pin the app's key just now, so this Hive's posts show as unproved. Run the same line again to try once more."
 }
 update_it() {
-  step "Updating the Hive"
+  step "Updating the Hive"; UPD=1
   UPDATED="The Hive was already here, and it's up to date."
   rc=0; quietly in_hive 'hive update' || rc=$?
   [ "$rc" = 0 ] || { UPDATED="The Hive was already here."; note "Couldn't update it just now, so it stays on the version it has. What it said is in ${LOG:-the lines above}."; }
 }
 
 main() {
-  OWN=0
+  OWN=0; NOW="options"
   for a in "$@"; do case "$a" in --this-account) OWN=1 ;; *) die "unknown option $a" ;; esac; done
   REPO="${HIVE_REPO:-https://github.com/ihsan-sa/hive}"; BRANCH="${HIVE_BRANCH:-v2}"; U="${HIVE_USER:-hive}"
   case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name other than root, not $U" ;; esac
 
   case "$(uname -s)" in
     Linux) ;;
-    Darwin) die "macOS isn't supported yet. A test build exists that has never run on a real Mac, so it may not work. To try it anyway:
+    Darwin) NOW=macos; die "macOS isn't supported yet. A test build exists that has never run on a real Mac, so it may not work. To try it anyway:
   curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh" ;;
-    *) die "this is the Linux installer. On Windows, in PowerShell: irm https://hivelab.ca/install.ps1 | iex" ;;
+    *) NOW="not linux"; die "this is the Linux installer. On Windows, in PowerShell: irm https://hivelab.ca/install.ps1 | iex" ;;
   esac
   # A hive user under plain WSL can read the Windows drives through /mnt/c, so its own account would protect nothing.
-  if [ -d /mnt/c/Windows ] && [ -z "${HIVE_SHARE_WINDOWS:-}" ]; then
-    die "this WSL system can see your Windows files, and so could the agents. In PowerShell, run: irm https://hivelab.ca/install.ps1 | iex
+  if [ -d "${HIVE_WINDOWS_DIR:-/mnt/c/Windows}" ] && [ -z "${HIVE_SHARE_WINDOWS:-}" ]; then
+    NOW="wsl windows drives"; die "this WSL system can see your Windows files, and so could the agents. In PowerShell, run: irm https://hivelab.ca/install.ps1 | iex
 It makes a separate Linux system with the Windows drives switched off. To install here anyway, set HIVE_SHARE_WINDOWS=1."
   fi
-  [ -d "${HIVE_SYSTEMD_DIR:-/run/systemd/system}" ] || die "the Hive runs its agents under systemd, and this system isn't running it"
+  NOW="no systemd"; [ -d "${HIVE_SYSTEMD_DIR:-/run/systemd/system}" ] || die "the Hive runs its agents under systemd, and this system isn't running it"
 
   if [ "$OWN" = 1 ]; then this_account; return 0; fi
+  NOW="no sudo"
 
   if [ "$(id -u)" = 0 ]; then ROOT=""
   elif command -v sudo >/dev/null 2>&1; then ROOT="sudo"; echo "The Hive gets its own Linux user, which takes sudo once."
@@ -588,9 +592,9 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
   fi
 
   # Asked here, and not halfway through a step. An old Hive can't be looked for without it.
-  $ROOT true </dev/null || die "couldn't get root through sudo. Nothing changed"
+  NOW="sudo refused"; $ROOT true </dev/null || die "couldn't get root through sudo. Nothing changed"
   # The account the old Hive may be in: named, this one, or the one you run this from.
-  old_scan "${HIVE_OLD_USER:-}" "$U" "${SUDO_USER:-$(id -un)}"
+  NOW="old hive"; old_scan "${HIVE_OLD_USER:-}" "$U" "${SUDO_USER:-$(id -un)}"
   [ -z "${HIVE_OLD_USER:-}" ] || [ "$OLD_A" = "$HIVE_OLD_USER" ] || die "found no old Hive in the account $HIVE_OLD_USER. Nothing changed"
   UH=$(getent passwd "$U" | cut -d: -f6 || true)
   old_preflight "$U" "${UH:-/home/$U}"

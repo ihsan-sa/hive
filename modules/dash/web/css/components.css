@@ -791,6 +791,29 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 .md pre{margin:.45em 0;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sunken);overflow:auto;white-space:pre;overflow-wrap:normal}
 .md pre code{padding:0;background:none;font-size:var(--fs-meta);line-height:1.4}
 .md blockquote{margin:.45em 0;padding-left:10px;border-left:3px solid var(--line-2);color:var(--ink-2)}
+/* a quoted message (composer Quote, read back by markdown.js quoteCard): who and when, the words held to three lines, the tutor's
+   drawing as a pen chip; it sits on the sunken surface so it reads as a reference, not as the reply (design pass 12-13 #13) */
+.msg .md blockquote.q-ag{margin:0 0 var(--s2);padding:var(--s2) var(--s3);border:0;border-radius:var(--r-m);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-small);line-height:var(--lh)}
+.msg .md blockquote.q-ag>.q-who{display:block;margin-bottom:2px;font-size:var(--fs-meta);color:var(--ink-3)}
+.msg .md blockquote.q-ag>.q-who b{color:var(--ink);font-weight:var(--w-bold)}
+.msg .md blockquote.q-ag[data-you]>.q-who b{color:var(--ink-2)}
+/* where the person's own words sit on --sunken the card lifts to --surface so it still reads as a card: a bubble straight under .msg (a message
+   still sending, chat.css 201) and the developer route, whose whole message is --sunken with its .md inside it (chat.css 189); the bubble in
+   .msg-c (chat.css 254) is --surface already and keeps the --sunken card, and so does a flat one */
+.msg[data-who=me]>.msg-b .md blockquote.q-ag,:root[data-dev] .msg[data-who=person] .md blockquote.q-ag{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+html[data-look=a][data-sub=flat] .msg[data-who=me]>.msg-b .md blockquote.q-ag{background:var(--sunken);box-shadow:none}
+.msg .md blockquote.q-ag>.q-t{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.msg .md blockquote.q-ag[data-open]>.q-t{display:block;overflow:visible}
+/* Show more, under words the three lines cut (markdown.js qRO sets data-cut): a quiet link-like button whose tap area reaches 44px */
+.msg .md blockquote.q-ag>.q-more{display:none;position:relative;user-select:none;margin:2px 0 0;padding:0;border:0;background:none;color:var(--ink-3);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med);cursor:pointer}
+.msg .md blockquote.q-ag:is([data-cut],[data-open])>.q-more{display:inline-block}
+.msg .md blockquote.q-ag>.q-more::after{content:"";position:absolute;inset:-13px -10px}
+.msg .md blockquote.q-ag>.q-more:hover{color:var(--ink)}
+.msg .md blockquote.q-ag>.q-more:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-s)}
+.msg .md blockquote.q-ag:not([data-open])>.q-more>.q-more-b,.msg .md blockquote.q-ag[data-open]>.q-more>.q-more-a{display:none}
+.msg .md blockquote.q-ag>.q-t>*{margin:0;max-width:none}
+.msg .md blockquote.q-ag .q-ink{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:var(--r-pill);background:var(--hover);color:var(--ink-2);font-size:var(--fs-meta);vertical-align:1px}
+.msg .md blockquote.q-ag .q-ink svg{width:11px;height:11px}
 .md hr{border:0;border-top:1px solid var(--line-2);margin:.7em 0}
 .md-tw{overflow:auto;margin:.45em 0}
 .md table{border-collapse:collapse;font-size:var(--fs-small);white-space:normal}

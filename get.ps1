@@ -42,7 +42,7 @@ function Install-Hive {
     try { $p = Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait -PassThru }
     catch { Write-Host "WSL didn't install: $_"; Write-Host $manual; return }
     if ($p.ExitCode -ne 0) { $ui.code = $p.ExitCode; Write-Host "WSL didn't install (code $($p.ExitCode))."; Write-Host $manual; return }
-    Stage $null
+    Stage $null; $ui.restart = $true
     Write-Host 'WSL is installed. Restart Windows, then run the same line again.'
     return
   }
@@ -337,7 +337,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
 
 # How it talks: numbered steps, a dot every 5 seconds while one runs, and the commands' own output in the log.
 & {
-  $ui = @{ n = 0; total = 0; open = $false; tick = $null; show = $false; held = @(); stage = $null; why = ''; code = 1; ended = $false }
+  $ui = @{ n = 0; total = 0; open = $false; tick = $null; show = $false; held = @(); stage = $null; why = ''; code = 1; ended = $false; restart = $false }
   function Stop-Tick { if ($ui.tick) { try { $ui.tick.Stop(); $ui.tick.Dispose() } catch { }; $ui.tick = $null } }
   # In a runspace of its own, so it ticks while a program runs here. If Windows' policy refuses one, there are just no dots.
   function Start-Tick {
@@ -382,6 +382,16 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     try { Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body -TimeoutSec 20 | Out-Null; Say "Sent, thank you. If you open an issue, this is its reference: $ref" }
     catch { Say 'Could not send it just now.' }
   }
+  # A stop at one of these stages also asks the site once, as the Linux line does at its end: windows/failed-<stage>, or restart when WSL
+  # was just installed and Windows has to restart, in the address and nothing else (no id, no log, no answer read), with no question.
+  # HIVE_REPORT=0 sends nothing, nor does a run the desktop app started (it counts its own). The Linux line inside tells its own end.
+  function Send-Step {
+    $how = if ($ui.restart) { 'restart' } elseif ($ui.stage -and $ui.stage -ne 'vm-install') { "failed-$($ui.stage)" } else { return }
+    $url = if ($env:HIVE_STEP_URL) { $env:HIVE_STEP_URL } else { 'https://hivelab.ca/install-step' }
+    if ($url -notlike 'http*' -or $env:HIVE_REPORT -eq '0' -or $env:HIVE_FROM_APP -eq '1') { return }
+    $ErrorActionPreference = 'Continue'
+    & curl.exe -fsS -m 5 -o NUL "$url/windows/$how" *> $null
+  }
   function Say([string]$Text) { End-Line; Write-Host $Text }
   # Something to read in the middle of a step waits under that step's line, so the dots stay on one line.
   function Note([string]$Text) { if ($ui.open) { $ui.held += $Text } else { Write-Host $Text } }
@@ -414,7 +424,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   catch { if ($_.Exception -isnot [Management.Automation.PipelineStoppedException]) { $ui.ended = $true }; throw }
   finally {
     End-Line
-    if ($ui.ended) { try { Send-Stop } catch { } }
+    if ($ui.ended) { try { Send-Step } catch { }; try { Send-Stop } catch { } }
     if ($enc) { try { [Console]::OutputEncoding = $enc } catch { } }
   }
 }
