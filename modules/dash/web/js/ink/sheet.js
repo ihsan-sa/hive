@@ -39,6 +39,12 @@ const LIVE = new Map();   // th \0 sid -> {el, ghost, sheet}
 const COLORS = { red: "var(--mk-red)", violet: "var(--mk-violet)", purple: "var(--mk-violet)", teal: "var(--mk-teal)", orange: "var(--mk-orange)", blue: "var(--pen-blue)", green: "var(--pen-green)", black: "var(--ink)" };
 export const sheetTitle = (sh, sid) => sid === "board" ? "Whiteboard" : /^m-/.test(sid) ? msgName(S.byId[sid.slice(2)]) : /^f-/.test(sid) && sh && sh.name ? `${sh.name}, page ${sh.p || 1}` : (sh && sh.title) || "Writing space";
 const msgName = post => !post ? "a message" : K.isPerson(post.from) ? "your message" : capFirst(agentLabel(post.from) || post.from) + "'s message";
+/** A sheet named in a sentence ("Ink on your message and Problem 1"): the sheet's own title, the whiteboard, whose message. */
+export const placeName = (th, sid) => {
+  const sh = th ? K.fold(th).sheets.get(sid) : null, post = /^m-/.test(sid) ? S.byId[sid.slice(2)] : null;
+  return sid === "board" ? "the whiteboard" : /^m-/.test(sid) ? (!post ? "a message" : K.isPerson(post.from) ? "your message" : (agentLabel(post.from) || post.from) + "'s message")
+    : /^f-/.test(sid) ? (sh && sh.name ? `${sh.name}, page ${sh.p || 1}` : "a file") : (sh && sh.title) || "a writing space";
+};
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // Per-sheet choices kept on this device: the paper under the ink and how the sheet sits in the chat (the person, 113021176091)
@@ -400,12 +406,16 @@ function fillEmbed(el, e) {
 /** A small picture of part of a sheet: own strokes and the given marks, cropped to them. A card's marks are what it is about, so
  *  its picture is cropped to them and shows only the person's writing near them, fainter (H4 audit T4): a card of a busy sheet was
  *  the whole sheet at 72 px, a grey smudge with the marks a fleck in it, and each card carried every stroke's outline. */
-/** Marks tied to words (`underline @"cos(x²)"`) have no words to find in a thumbnail, so each gets a stand-in word box,
- *  one under the other: the card shows the mark's shape rather than an empty picture (R-1125-s). */
+/** Marks tied to words (`underline @"cos(x²)"`) find their words where the sheet shows them (thumbPlace), so the card is cropped
+ *  to the marks with the printed lines under them, drawn as faint bars; a word not found gets a stand-in word box, one under the
+ *  other, and the card keeps the whole sheet (R-1125-s). A card at 72 px is a tenth of the sheet's size: the marks keep a pen's
+ *  width there (css .ink-thumb), not a tenth of one, which left a card of tied marks nearly blank (#13, 14 Dec). */
 const THUMBS = new Map();   // th\0sid -> {key, by: pen -> {d: outlines, b: boxes}}: the same sheet's strokes, outlined once for all its cards
 export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = {}) {
-  let row = 0; const stand = a => ({ x: 40, y: 40 + 70 * row++, w: Math.min(W - 80, 16 * String(a).length + 24), h: 26 });
   const sv = s("svg", { class: "ink-thumb", "aria-hidden": "true" }), sh = th ? K.fold(th).sheets.get(sid) : null;
+  const place = thumbPlace(th, sid, sh), bars = place ? place.bars() : [];
+  let row = 0; const stand = a => ({ x: 40, y: 40 + 70 * row++, w: Math.min(W - 80, 16 * String(a).length + 24), h: 26 });
+  const find = a => (place && place.find(a)) || stand(a);
   const own = th ? K.ownStrokes(th, sid) : [], boxes = [];
   // one path per pen, not per stroke: a card shows its whole sheet, and 25 cards of a 1,500-stroke sheet put 38,000 paths in one
   // chat, which took seconds to open on an iPad (3 Dec). At 72 px wide, where strokes cross can't be told from one path or many.
@@ -416,16 +426,22 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
     if (th) THUMBS.set(th + "\0" + sid, { key, by });
   }
   const gs = [], mb = [];
-  if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, stand, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
-  // cropped to the marks, unless one is tied to words: its stand-in sits at the top left, not where the mark is, so the card
-  // keeps the whole sheet as before. A crop is at least NEAR units wide, so a lone tick comes with the line it judges.
+  if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, find, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
+  // cropped to the marks and the printed lines they sit on, whole, unless a word one is tied to wasn't found: its stand-in sits at
+  // the top left, not where the mark is, so the card keeps the whole sheet. A crop is at least NEAR units wide, so a lone tick
+  // comes with the line it judges. Marks on a problem's first lines sit in the card's middle, as other cards' do.
   const near = mb.length > 0 && row === 0, NEAR = 320;
-  if (!near) for (const e of by.values()) boxes.push(...e.b);
+  if (!near) { for (const e of by.values()) boxes.push(...e.b); boxes.push(...bars); }
+  else { const y0 = Math.min(...mb.map(b => b.y)), y1 = Math.max(...mb.map(b => b.y + b.h)); boxes.push(...bars.filter(b => !b.pic && b.y < y1 && b.y + b.h > y0)); }
   boxes.push(...mb);
   let bb = boxes.length ? boxes.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 }) : { x: 0, y: 0, x1: W, y1: 160 };
   let bw = Math.max(near ? NEAR : 80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
   if (bw / bh > asp) bh = bw / asp; else bw = bh * asp;
   const cx = (bb.x + bb.x1) / 2, cy = (bb.y + bb.y1) / 2, vb = { x: Math.round(cx - bw / 2), y: Math.round(cy - bh / 2), w: Math.round(bw), h: Math.round(bh) };
+  // the printed lines first, under everything: a bar each, as thick as half a line of text
+  const tb = bars.filter(b => !b.pic && hitBox(b, vb, 0)), pics = bars.filter(b => b.pic && hitBox(b, vb, 0)), r1 = v => Math.round(v);
+  if (tb.length) sv.append(s("path", { class: "ink-tp", "stroke-width": r1(tb.reduce((a, b) => a + b.h, 0) / tb.length), d: tb.map(b => `M${r1(b.x + b.h / 2)} ${r1(b.y + b.h / 2)}H${r1(Math.max(b.x + b.h / 2, b.x + b.w - b.h / 2))}`).join("") }));
+  if (pics.length) sv.append(s("path", { class: "ink-tp", "data-pic": "", d: pics.map(b => `M${r1(b.x)} ${r1(b.y)}h${r1(b.w)}v${r1(b.h)}h${-r1(b.w)}z`).join("") }));
   for (const [k, e] of by) {
     const [t, c] = k.split("|"), d = near ? e.d.filter((_, j) => hitBox(e.b[j], vb, 0)).join("") : e.d.join("");
     if (d) sv.append(s("path", { class: "ink-s", d, "data-tool": t === "hl" ? "hl" : null, "data-near": near ? "" : null, style: K.inkStyle({ t, c }) }));
@@ -433,6 +449,86 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
   sv.append(...gs);
   sv.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   return sv;
+}
+
+/** Where a thumbnail finds a mark's words and the printed lines, in sheet units: {find(words) -> box or null, bars() -> [box]}, or
+ *  null. Read off the sheet itself when it is on the page and laid out (ink on a message: off that message's body, as ink/snap.js
+ *  places it), else off the printed text laid out as the sheet lays it. Kept per element, width and text, so a chat redraw
+ *  doesn't measure the words again. */
+const PLACES = new WeakMap();   // element -> {key, bars, found}
+function thumbPlace(th, sid, sh) {
+  if (typeof document === "undefined") return null;
+  if (/^m-/.test(sid)) {
+    const art = document.querySelector(`#main article.msg[data-key="${CSS.escape(sid.slice(2))}"]`);
+    const fr = art && (art.querySelector(":scope > .msg-c > .msg-b") || art);
+    return fr ? domPlace(fr, ".ink-over,.sc-in,svg,.katex-mathml,button", art, fr) : null;
+  }
+  const v = th && LIVE.get(th + "\0" + sid), sheet = v && v.sheet;
+  const got = sheet && sheet.c.isConnected && sheet.k ? domPlace(sheet.c, ".katex-mathml", sheet.p, sheet.p) : null; if (got) return got;
+  const o = sh && sh.offers.length ? sh.offers.at(-1).parsed : null;
+  return o && o.printed ? laidOut(o.printed) : null;
+}
+/** frame: the box the sheet's units are laid on; words are looked for in root (as ink/snap.js looks), lines drawn from text. */
+function domPlace(frame, skip, root, text) {
+  const C = frame.getBoundingClientRect(); if (!C.width) return null;
+  const k = W / C.width, key = Math.round(C.width) + ":" + text.textContent.length, u = R => ({ x: (R.left - C.left) * k, y: (R.top - C.top) * k, w: R.width * k, h: R.height * k });
+  let c = PLACES.get(frame); if (!c || c.key !== key) PLACES.set(frame, c = { key, bars: null, found: new Map() });
+  return {
+    find: words => { if (!c.found.has(words)) { const R = wordsRect(root, words, skip); c.found.set(words, R ? u(R) : null); } return c.found.get(words); },
+    bars: () => c.bars || (c.bars = lineBars(text, skip, u)),
+  };
+}
+/** The lines of text under root as boxes, one per line, half a line box high (about the letters' x-height), and its pictures whole. */
+function lineBars(root, skip, u) {
+  const rows = [], r = document.createRange();
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && n.parentElement.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  for (let n; (n = walk.nextNode());) {
+    if (!n.nodeValue.trim()) continue;
+    r.selectNodeContents(n);
+    for (const q of r.getClientRects()) {
+      if (q.width < 1 || q.height < 1) continue;
+      const b = u(q), mid = b.y + b.h / 2, row = rows.find(o => Math.abs(o.mid - mid) < Math.max(o.h, b.h) / 2);
+      if (row) { row.x = Math.min(row.x, b.x); row.x1 = Math.max(row.x1, b.x + b.w); row.h = Math.max(row.h, b.h); } else rows.push({ x: b.x, x1: b.x + b.w, mid, h: b.h });
+    }
+  }
+  const out = rows.map(o => ({ x: o.x, y: o.mid - o.h * .25, w: o.x1 - o.x, h: o.h * .5 }));
+  for (const im of root.querySelectorAll("img")) { const q = im.getBoundingClientRect(); if (q.width && q.height) out.push({ ...u(q), pic: true }); }
+  return out;
+}
+/** Printed text laid out as .ink-sheet-p lays it, without a sheet on the page: 7% in, wrapped 3% short of the right edge, at 2.5%
+ *  of the width a letter and LINE a line (on a phone 3.6% and two lines). The words are measured in the page's own font; maths and
+ *  markdown are read as their plain text, so a word inside a formula may not be found (it then gets its stand-in). */
+let LCTX = null; const LAID = new Map();
+function laidOut(printed) {
+  const z = innerWidth <= 560, n = z ? W * .036 : W * .025, lh = z ? 2 * LINE : LINE, x0 = W * .07, wrap = W * .9, key = (z ? "z" : "") + printed;
+  let v = LAID.get(key);
+  if (!v) {
+    if (!LCTX) { try { LCTX = document.createElement("canvas").getContext("2d"); } catch (e) {} if (!LCTX) return null; }
+    LCTX.font = `${n}px ${getComputedStyle(document.body).fontFamily}`;
+    const mw = t => LCTX.measureText(t).width, ls = [];
+    const plain = String(printed).replace(/\$\$?|\\[()[\]]|\*\*|`/g, "").replace(/^\s*(?:[-*] |\d+[.)] |#{1,4} )/gm, "");
+    for (const para of plain.split("\n")) {
+      const words = para.trim().split(/\s+/).filter(Boolean); if (!words.length) continue;   // a blank line is an empty block, no height
+      let cur = ""; for (const wd of words) { const t = cur ? cur + " " + wd : wd; if (cur && mw(t) > wrap) { ls.push(cur); cur = wd; } else cur = t; }
+      ls.push(cur);
+    }
+    const lines = ls.map((t, i) => ({ t, y: i * lh, w: mw(t) })), flat = ls.join(" ").toLowerCase(), th = n * 1.2;
+    v = {
+      bars: () => lines.map(l => ({ x: x0, y: l.y + lh / 2 - n * .3, w: l.w, h: n * .6 })),
+      find: words => {
+        const want = String(words).replace(/\s+/g, " ").trim().toLowerCase(), i = want ? flat.indexOf(want) : -1; if (i < 0) return null;
+        let at = 0, a = null;
+        for (const l of lines) {   // the lines the words run over: from where they start to where they end
+          const s0 = Math.max(i, at), s1 = Math.min(i + want.length, at + l.t.length);
+          if (s1 > s0) { const x = x0 + mw(l.t.slice(0, s0 - at)), x1 = x0 + mw(l.t.slice(0, s1 - at)), y = l.y + (lh - th) / 2; a = a ? { x: Math.min(a.x, x), y: a.y, x1: Math.max(a.x1, x1), y1: y + th } : { x, y, x1, y1: y + th }; }
+          at += l.t.length + 1;
+        }
+        return a && { x: a.x, y: a.y, w: a.x1 - a.x, h: a.y1 - a.y };
+      },
+    };
+    if (LAID.size > 200) LAID.clear(); LAID.set(key, v);
+  }
+  return v;
 }
 
 // ---------- how far the paper reaches ----------

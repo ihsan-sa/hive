@@ -10,7 +10,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .cp-row button,#cp-send button{border:0;border-radius:10px;padding:10px 14px;background:#34a853;color:#fff;font-size:15px}
 .cp-tr{white-space:pre-wrap;font-size:14px;color:var(--muted,#bbb);margin-top:6px}
 .cp-post{padding:10px 12px;border-radius:12px;background:var(--surface,#262320);border:1px solid var(--line,#444);overflow-wrap:anywhere}
-.cp-post.me{background:#2d3b2f}.cp-post small{display:block;color:var(--muted,#aaa)}
+.cp-post.me{background:light-dark(#e3f4e6,#2d3b2f)}.cp-post small{display:block;color:var(--muted,#aaa)}
 .cp-post a{color:#7cc4ff}
 #cp-send{display:flex;gap:8px;margin-top:8px}#cp-text{flex:1;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line,#444);background:var(--surface,#262320);color:inherit}
 .callpage .ph-call{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:auto;max-height:70vh}

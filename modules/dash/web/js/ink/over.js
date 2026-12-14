@@ -224,9 +224,10 @@ function draw() {
   for (const [, art] of todo) steady(art);
   const placed = todo.map(([sid, art]) => [sid, art, place(art, art)]);
   for (const [, art, r] of placed) if (r) { seen(art); if (!(cur && cur.art === art)) follow(art); }
+  const built = [];
   for (const [sid, art, r] of placed) {
     if (!r) continue;
-    const sig = [th, f.n, f.last, K.pendVer(th, sid), Math.round(r.ar.width), r.H, hid(sid)].join("|");
+    const key = H => [th, f.n, f.last, K.pendVer(th, sid), Math.round(r.ar.width), H, hid(sid)].join("|"), sig = key(r.H);
     let m = MARKS.get(sid);
     if (!m || m.sig !== sig || m.svg.parentNode !== art) {
       const svg = inkLayerSvg(th, sid, r.H, { find: w => findIn(art, w, W / r.ar.width), play: true, z: r.z });
@@ -234,11 +235,12 @@ function draw() {
       // inside its message, placed against the message: it scrolls with the page itself, so it can't trail behind a fast scroll
       // (it was a layer over the list, moved on each scroll event, and on an iPad it lagged; person, thread 112515205dbf)
       if (m && m.svg.parentNode === art) m.svg.replaceWith(svg); else { if (m) m.svg.remove(); art.append(svg); }
-      m = { svg, sig }; MARKS.set(sid, m);
+      m = { svg, sig }; MARKS.set(sid, m); built.push({ m, art, r, key });
     }
     Object.assign(m.svg.style, r.css);
     keep.add(sid);
   }
+  room(built);
   for (const [sid, m] of MARKS) if (!keep.has(sid)) { m.svg.remove(); MARKS.delete(sid); }
   // under the pen, the pictures near the view load now, not when they scroll in: a stroke drawn beside one stays beside it
   if (K.TOOL.pen || K.TOOL.pencil) for (const img of b.querySelectorAll(".msg-thumb img[loading=lazy]")) {
@@ -246,6 +248,27 @@ function draw() {
   }
   seen(b); watch(b);
   if (BUB) BUB.place();
+}
+
+/** 5: a message grows to hold the agents' marks on it. A note under the last line of a one-line bubble hung out past the bubble's
+ *  bottom, across its border and onto the next message. Only the agents' marks count: the person's own ink never grows a message,
+ *  or the chat would shift under the pen. Reads, then writes; a mark sits in width units, so a taller frame doesn't move it, and
+ *  the layer's height is set to match here, so the next frame doesn't lay it out again (and cut short its write-on). */
+function room(built) {
+  if (!built.length || K.inkOff()) return;   // hidden ink keeps the room it had; CSS lets the message shrink meanwhile
+  const low = built.map(({ m, r }) => {
+    let b = null; try { b = m.svg.querySelector(".ink-layers").getBBox(); } catch (e) { /* not laid out */ }
+    return b && b.height > 0 ? Math.ceil((b.y + b.height) * r.k + 8) : 0;
+  });
+  built.forEach(({ m, art, r, key }, i) => {
+    const px = low[i], fr = frameOf(art), had = fr.hasAttribute("data-ink-h");
+    if (!px) { if (had) { fr.removeAttribute("data-ink-h"); fr.style.removeProperty("--ink-h"); } return; }
+    if (!had && px <= r.ar.height) return;
+    fr.setAttribute("data-ink-h", ""); fr.style.setProperty("--ink-h", px + "px");
+    if (px < r.ar.height) return;
+    const H = Math.max(1, Math.round(px / r.k));
+    m.svg.setAttribute("viewBox", `0 0 ${W} ${H}`); m.svg.style.height = px + "px"; m.sig = key(H);
+  });
 }
 
 // ---------- the ground under the ink ----------

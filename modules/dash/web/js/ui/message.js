@@ -15,6 +15,7 @@ import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
 import { replyTo, quoteRef } from "./composer.js";
+import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
@@ -202,24 +203,22 @@ function attachment(p, f) {
 }
 
 // Ink the person sent (ink/snap.js): ink-<sheet>.json (the strokes the page redraws) and ink-<sheet>.png (the picture the agent got)
-// show as one quiet line under the message, however many sheets the send touched: "Ink on 2 messages · Show 1 2", each number going
-// to the ink where it lies and the small picture beside it opening what the agent saw. The "✎ …" lines the post carries for the
-// agent don't show in the bubble (inkText), so a send of ink alone is that line and nothing else (person, thread 112515205dbf).
+// show as one quiet line under the message, however many sheets the send touched: "Ink on your message and Problem 1", each name
+// going to the ink where it lies and the small picture beside it opening what the agent saw. The "✎ …" lines the post carries for
+// the agent don't show in the bubble (inkText), so a send of ink alone is that line and nothing else (person, thread 112515205dbf).
+// The places are named, not numbered: "Show 1 2" said neither where the ink was nor which was which (#13, 14 Dec).
 const INKF = /^ink-(.+)\.(json|png)$/, INKL = /^✎ .*$\n?/gm;
 const inkFiles = (p, files) => p.from === "person" && files.some(f => INKF.test(f.name));
 const inkText = t => t.replace(INKL, "").replace(/\s+$/, "");
 function inkLine(p, ink, local = false) {
-  const kinds = [...ink.keys()].map(sid => /^m-/.test(sid) ? "m" : /^f-/.test(sid) ? "f" : sid === "board" ? "b" : "s");
-  const n = k => kinds.filter(x => x === k).length;
-  const what = [n("m") && (n("m") > 1 ? `${n("m")} messages` : "a message"), n("b") && "the whiteboard", n("f") && (n("f") > 1 ? `${n("f")} file pages` : "a file"), n("s") && (n("s") > 1 ? `${n("s")} writing spaces` : "a writing space")].filter(Boolean);
-  const one = ink.size === 1;
-  const go = sid => import("../ink/sheet.js").then(m => m.goSheet(p.th, sid, p.id)).catch(() => {});
+  const go = sid => import("../ink/sheet.js").then(m => m.goSheet(p.th, sid, p.id)).catch(() => {}), all = [...ink], last = all.length - 1;
   return h("div", { class: "ink-line", "data-sent": local ? null : "", "data-local": local ? "" : null, "data-key": "ink" }, icon("pen"),
-    h("span", { class: "ink-what", title: "Ink on " + (what.length > 1 ? what.slice(0, -1).join(", ") + " and " + what.at(-1) : what[0]) }, one ? "Ink on " + what[0] : `Ink in ${ink.size} places`),
-    one ? null : h("span", { class: "ink-sep", "aria-hidden": "true" }, "·", h("span", null, " Show")),
-    [...ink].map(([sid, o], i) => h("span", { class: "ink-one" },
-      h("button", { type: "button", class: "ink-go", title: "Show it where it was drawn", onclick: () => go(sid) }, one ? "Show where" : String(i + 1)),
-      o.png && !local ? h("button", { type: "button", class: "ink-pic", title: "The picture the agent got", "aria-label": `The picture the agent got${one ? "" : " (" + (i + 1) + ")"}`, onclick: () => viewFile(p, o.png) }, icon("file")) : null)));
+    h("span", { class: "ink-what" }, "Ink on"), " ",
+    all.flatMap(([sid, o], i) => [
+      i === 0 ? null : i < last ? ", " : h("span", { class: "ink-and" }, " ", "and", " "),
+      h("span", { class: "ink-one" },
+        h("button", { type: "button", class: "ink-go", title: "Show it where it was drawn", onclick: () => go(sid) }, h("span", null, placeName(p.th, sid))),
+        o.png && !local ? h("button", { type: "button", class: "ink-pic", title: "The picture the agent got", "aria-label": "The picture the agent got", onclick: () => viewFile(p, o.png) }, icon("file")) : null)]));
 }
 /** The ink in a message still on its way (composer.js packInk): sheet id -> {json, png}, from its file names. */
 function inkOf(files) {
