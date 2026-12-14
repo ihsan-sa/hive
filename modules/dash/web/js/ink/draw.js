@@ -323,7 +323,7 @@ function texTree(src) {
       if (w === "mathbb" || w === "Bbb") { const g = group(); out.push({ t: "s", s: g.map(x => BB[x.s] || x.s || "").join("") }); return; }
       if (["left", "right", "big", "Big", "bigg", "Bigg", "displaystyle", "limits"].includes(w)) return;
       if (w === "hat" || w === "bar" || w === "overline" || w === "vec" || w === "tilde") { const g = group(); const mk = { hat: "̂", bar: "̄", overline: "̄", vec: "⃗", tilde: "̃" }[w]; out.push({ t: "s", s: g.map(x => x.s || "").join("") + mk }); return; }
-      if (w === "," || w === ";" || w === "!" || w === " " || w === "quad") { out.push({ t: "s", s: " " }); return; }
+      if (w === "," || w === ";" || w === ":" || w === "!" || w === " " || w === "quad") { out.push({ t: "s", s: " " }); return; }
       if ("{}%#&$_".includes(w)) { out.push({ t: "s", s: w }); return; }
       if (OPW[w]) { out.push({ t: "op", s: OPW[w], sup: null, sub: null }); return; }
       out.push({ t: "s", s: SYM[w] ?? "\\" + w }); return;
@@ -470,7 +470,8 @@ function texWords(p) {
 // escaped twice): a doubled one is also TeX's row break, and a\\b in a matrix stays a break, not a \b
 const TEXW = new Set([...Object.keys(SYM), "frac", "dfrac", "tfrac", "sqrt", "mathbb", "Bbb", "mathrm", "text", "mathbf", "mathit", "operatorname",
   "textrm", "textbf", "mathcal", "hat", "bar", "overline", "vec", "left", "right", "big", "Big", "bigg", "Bigg", "begin", "end", "boxed", "displaystyle"]);
-const unesc = s => String(s || "").replace(/\\\\(?=([A-Za-z]+))/g, (m, w) => TEXW.has(w) || w[0] === "n" ? "\\" : m);
+const unesc = s => String(s || "").replace(/\\\\(?=([A-Za-z]+))/g, (m, w) => TEXW.has(w) || w[0] === "n" ? "\\" : m)
+  .replace(/\\\\(?=[,;:!])/g, "\\");   // \\, \\; \\: \\! (a thin space escaped twice, 10 Dec sheet a1) are spaces too, not a row break and a comma
 // a money dollar ("from $20 to $30", the rules run) is a dollar sign, not a fence: a $ before a digit that chat's rule for which
 // dollars are maths (rich/mathscan.js) doesn't take as one is escaped, so it draws as $ the way \$ does. $1$ and $x$ stay maths.
 const cash = p => {

@@ -4171,6 +4171,33 @@ def pause_notice(c, signed_in, st=None):
     else: fb = "There is no fallback provider set up on this install, so nothing starts until a login has room. "
     return head + when + fb + "You can unpause an account or raise its stop line under Settings > Accounts, or add an account."
 
+def fallback_held_now(c):
+    """During a pause: None if the hive's own work has no fallback, else True when every fallback provider is held too (False: one carries the work)."""
+    own = sorted({pv[0] for m in agents_chain(c) if (pv := provider_of(c, m)) and not pv[1].get("paused")})
+    if not own: return None
+    return all((pc := (c.get("providers") or {}).get(n)) and provider_room(c, n, pc, {}) for n in own)
+
+def pause_fallback_watch(c, st, paused, now_=None):
+    """Once the pause notice has gone out, keep its fallback line true: when the fallback goes from carrying the work to held (or back) and stays
+    so for PAUSE_TELL s, tell the person once. Codex was held 17:03-21:43Z on 2026-12-13 while the 16:45 notice said it carried the work.
+    Returns the text it posted, or None."""
+    now_ = now_ or time.time()
+    if not paused or not st.get("pause_told"):
+        for k in ("pause_fb_held", "pause_fb_flip", "pause_fb_at"): st.pop(k, None)
+        return None
+    if now_ - st.get("pause_fb_at", 0) < 60: return None
+    st["pause_fb_at"] = now_
+    try: h = fallback_held_now(c)
+    except Exception: return None
+    if h is None: return None
+    if "pause_fb_held" not in st: st["pause_fb_held"] = h; return None
+    if h == st["pause_fb_held"]: st.pop("pause_fb_flip", None); return None
+    since = st.setdefault("pause_fb_flip", now_)
+    if now_ - since < PAUSE_TELL: return None
+    st["pause_fb_held"] = h; st.pop("pause_fb_flip", None)
+    return ("The fallback has reached its own limit too, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room."
+            if h else "The fallback has room again and is carrying the work while the logins wait.")
+
 def back_at(c, st):
     """When the first login the person hasn't paused has room again: the later of its limit hold and the reset of each of its
     reads past its stop line. A datetime, or None if none names a time. Reads only; picks nothing."""
@@ -4516,6 +4543,9 @@ def main():
         if paused and not st.get("pause_told") and time.time() - st.get("pause_at", 0) >= PAUSE_TELL:
             st["pause_told"] = True
             post(pause_notice(c, bool(holder_of()) or any((Path(l).expanduser() / ".credentials.json").exists() for l in c["logins"]), st), ["person"])
+        try:
+            if (fbt := pause_fallback_watch(c, st, paused)): post(fbt, ["person"]); log(event="pause_fallback_changed", held=st.get("pause_fb_held"))
+        except Exception as e: log(event="pause_fallback_error", why=f"{type(e).__name__}: {e}"[:300])
         login = pick_login(c, room, st.get("limits"))  # None: every login is paused, past the stop line or held on a limit
         hold = box_holds() or launch_held(st) or daily_cap_holds(c, st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # a provider run held on its limit, asked since for a Claude model: its session can't move, so the post wakes it as a new run

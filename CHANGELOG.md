@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-14
+
+- When a task leaves an agent a choice that's easy to change later, it makes the choice without asking you and lists it in its result on a `Decided:` line.
+
 ## Smaller fixes, 2026-12-13
 
 - When the Hive is out of reach, the Reconnecting line says in plain words what didn't load ("The conversations didn't load: no answer."), and on a phone it still shows what time the screen is from.

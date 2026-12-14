@@ -115,4 +115,4 @@ A source that fails is named in the output, so a thin result says why it's thin.
 
 ## Tests
 
-`python3 tests/test_research.py` runs offline against a fake web on 127.0.0.1.
+`python3 tests/test_research.py` runs offline against a fake web on 127.0.0.1. Keep the `unittest.main()` entry point at the end of the file, after all test classes; classes defined below it are not run by this command.

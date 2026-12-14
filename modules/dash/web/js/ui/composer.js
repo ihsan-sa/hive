@@ -362,7 +362,7 @@ function landNotes() {
     LANDED.add(p.id);
     post("/api/focus", { attach: { th: d.th, post: p.id, who: q.who || "", where: q.where || "", text: q.text || "", kind: "notes", files: q.files } })
       .then(r => { if (!r || !r.ok) throw new Error(r && r.error || "the dash didn't take it"); if (d.quote === q) { d.quote = null; keep(d); } d.err = ""; refresh(); },
-        e => { d.err = tr("The pictures of your boxes didn't attach") + ": " + (e && e.message || e); refresh(); });
+        e => { d.err = tr("The pictures of your boxes didn't attach") + ": " + tr(String(e && e.message || e)); refresh(); });
   }
 }
 function prune() {
@@ -1426,7 +1426,7 @@ async function newDoc(th, d) {
       go("docs", "w/" + r.path); return;
     } catch (e) {
       if (/already there/.test(e && e.message || "") && n < 20) continue;
-      d.err = tr("The document couldn't be made") + ": " + (e && e.message || e); refresh(); return;
+      d.err = tr("The document couldn't be made") + ": " + tr(String(e && e.message || e)); refresh(); return;
     }
   }
 }
