@@ -4433,7 +4433,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-focus-h .ink-tutor{order:9;flex:0 1 auto;min-width:0}.ink-focus-h .ink-study{order:10}.ink-focus-h .ink-tq-row{min-width:0;overflow-x:auto;scrollbar-width:none}
 .ink-focus-h .ink-zoom-gap{display:none}
 .ink-focus-h>:not(b,.ink-tutor){flex:none}
-.ink-focus .ink-reply,.ink-focus .ink-reply-tab{top:112px}}   /* the answer card and its tab sit under the two-line header (it ends near 104px) */
+.ink-focus .ink-reply,.ink-focus .ink-reply-tab{top:8px}}   /* the answer card and its tab sit 8px under the header, two lines or three (they are placed in the paper's grid row: .ink-reply below) */
 /* the sheet folded to a strip (the header and the top of the page, fading out; a click opens it where it is) or widened to the chat
    pane (sheet.js widen sets its width) — the person, 113021176091 */
 .ink-sheet-w{position:relative;min-width:0;overflow-anchor:none}
@@ -4528,7 +4528,7 @@ html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:cal
 .ink-tb[data-dock=head]{position:static;height:var(--ctl);padding:0 2px;gap:0;border-radius:var(--r-m);box-shadow:0 0 0 1px var(--line)}
 .ink-t{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--r-pill);background:none;color:var(--ink-2);cursor:pointer}
 .ink-tb[data-dock=head] .ink-t{width:var(--ctl);height:var(--ctl);border-radius:var(--r-s)}
-.ink-t:hover{background:var(--hover);color:var(--ink)}
+@media (hover:hover){.ink-t:hover{background:var(--hover);color:var(--ink)}}   /* hover only where there is a mouse: on the iPad a tapped tool kept the hover grey, a second tool that looked chosen */
 .ink-t:disabled{opacity:.4;cursor:default;background:none}
 .ink-t[aria-pressed=true]{background:var(--tint);color:var(--ink)}
 .ink-t[aria-pressed=true]::after{content:"";position:absolute;bottom:4px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--c,var(--ink))}
@@ -4677,7 +4677,11 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-tm-f{display:flex;align-items:center;gap:10px}.ink-tm-f span{flex:1;color:var(--ink-3);font-size:var(--fs-micro)}
 /* on a phone all five helps stay: the row scrolls sideways in the Write page's header (.ink-focus-h .ink-tq-row) */
 @media (max-width:760px){.ink-tq{padding:0 7px}}
-.ink-live-dot{position:absolute;z-index:3;top:62px;right:14px;display:flex;align-items:center;gap:6px;max-width:min(260px,60vw);padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);box-shadow:var(--e1);font-size:var(--fs-meta);color:var(--ink-2);pointer-events:none}
+/* a finger's size on touch screens (44px): the helps were 30px tall and the card's × 28px. The iPad header is 52px, so the helps fit in it;
+   a phone's header wraps the helps onto their own line, so there they grow to 36px, not 44, to keep the paper (it already loses 160px) */
+@media (pointer:coarse){.ink-tq{height:44px}}
+@media (pointer:coarse) and (max-width:520px){.ink-tq{height:36px}}
+.ink-live-dot{position:absolute;z-index:3;grid-row:2;top:10px;right:14px;display:flex;align-items:center;gap:6px;max-width:min(260px,60vw);padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);box-shadow:var(--e1);font-size:var(--fs-meta);color:var(--ink-2);pointer-events:none}
 .ink-live-dot[hidden]{display:none}
 .ink-live-d{--go:light-dark(oklch(62% .17 150),oklch(74% .17 150));position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--go)}
 .ink-live-d::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--go);opacity:.5;animation:ink-ring 1.6s ease-out infinite;will-change:transform,opacity}
@@ -4685,7 +4689,9 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-live-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @keyframes ink-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--go) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media (prefers-reduced-motion:reduce){.ink-live-d::after{animation:none;opacity:0}}
-.ink-reply{position:absolute;z-index:3;top:62px;left:14px;width:min(440px,calc(100% - 300px));min-width:min(280px,calc(100% - 28px));max-height:min(40vh,320px);display:flex;flex-direction:column;border:1px solid var(--line-2);border-left:3px solid var(--ag,var(--ag-1));border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2)}
+/* the card and its tab are placed in the Write page's second grid row (the paper), so their top counts from under the header however tall it
+   wraps: on a phone the study row made it three lines (161px) and a fixed top:112px put the card over the tutor's helps */
+.ink-reply{position:absolute;z-index:3;grid-row:2;top:10px;left:14px;width:min(440px,calc(100% - 300px));min-width:min(280px,calc(100% - 28px));max-height:min(40vh,320px);display:flex;flex-direction:column;border:1px solid var(--line-2);border-left:3px solid var(--ag,var(--ag-1));border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2)}
 .ink-reply[hidden]{display:none}
 .ink-reply-h{display:flex;align-items:center;gap:8px;padding:6px 6px 4px 12px;font-size:var(--fs-meta);color:var(--ink-3)}
 .ink-reply-h b{color:var(--ink)}
@@ -4693,13 +4699,14 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-reply[data-live] .ink-reply-h span::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--ag,var(--ag-1));vertical-align:middle;animation:ink-live 1.6s ease-out infinite}
 .ink-reply-x{flex:none;width:28px;height:28px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-3);font-size:18px;line-height:1;cursor:pointer}
 .ink-reply-x:hover{background:var(--hover,var(--sunken));color:var(--ink)}
+@media (pointer:coarse){.ink-reply-x{width:44px;height:44px;margin:-8px -6px -8px 0}}   /* the × at a finger's size; the margin keeps the card's head as it was */
 .ink-reply-b{overflow:auto;padding:0 12px 10px;font-size:var(--fs-body,15px);line-height:1.45;white-space:normal;overscroll-behavior:contain}
 .ink-reply[data-live] .ink-reply-b{white-space:pre-wrap}
 .ink-reply-b>:first-child{margin-top:0}.ink-reply-b>:last-child{margin-bottom:0}
-@media (max-width:640px){.ink-reply{width:calc(100% - 28px);top:100px}}
+@media (max-width:640px){.ink-reply{width:calc(100% - 28px);top:48px}}
 /* the tab that brings the closed card back: a small round button at the paper's left edge, under where the card sat, in the agent's pen;
    only the mark, so it covers no more of the paper than a margin note would (the agent's name is in its title) */
-.ink-reply-tab{position:absolute;z-index:3;top:62px;left:8px;display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:var(--surface);box-shadow:var(--e1);color:var(--ink-2);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.ink-reply-tab{position:absolute;z-index:3;grid-row:2;top:10px;left:8px;display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border:1px solid var(--line-2);border-radius:50%;background:var(--surface);box-shadow:var(--e1);color:var(--ink-2);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .ink-reply-tab[hidden]{display:none}
 .ink-reply-tab:hover{box-shadow:var(--e2)}
 .ink-reply-tab:focus-visible{outline:2px solid var(--focus,var(--ag,var(--ag-1)));outline-offset:2px}
@@ -4708,7 +4715,7 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-reply-tab[data-live] .ink-reply-tab-i::after{--go:var(--ag,var(--ag-1));content:"";position:absolute;top:-3px;right:-4px;width:7px;height:7px;border-radius:50%;background:var(--go);animation:ink-live 1.6s ease-out infinite}
 .ink-reply-tab b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.ink-reply-tab[data-live] .ink-reply-tab-i::after{animation:none}}
-@media (max-width:640px){.ink-reply-tab{top:100px}}
+@media (max-width:640px){.ink-reply-tab{top:48px}}
 .ink-focus-tb .ink-close{width:36px;height:36px;margin-left:2px}
 .ink-focus-tb .ink-t{width:44px;height:44px}
 /* settled on an edge (sheet.js movable): flat along the top or bottom, upright on a side; it glides there when let go */
@@ -4818,3 +4825,5 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .sh-how{display:grid;gap:2px;margin-top:var(--s2)}.sh-people[hidden],.sh-links[hidden]{display:none}
 .sh-links{display:grid;gap:var(--s2);margin-top:var(--s3)}.sh-link{border:1px solid var(--line);border-radius:var(--r-m,8px);padding:var(--s2) var(--s3);display:grid;gap:6px;min-width:0}
 .sh-url{width:100%;min-width:0;font-family:var(--mono,monospace);font-size:.85em}.sh-link-a{display:flex;gap:var(--s2);flex-wrap:wrap}
+/* E377: Settings, Share links — every link the Hive keeps, one bordered row each (the dialog's .sh-link look), the address wrapping instead of widening the page. */
+.sh-said{font-size:var(--fs-meta);color:var(--ink-3);margin:0}.sh-said:empty{display:none}.sh-set{list-style:none;margin:0 0 var(--s3);padding:0;display:grid;gap:var(--s2)}.sh-set-row{border:1px solid var(--line);border-radius:var(--r-m,8px);padding:var(--s2) var(--s3);display:grid;gap:6px;min-width:0}.sh-set-row p{margin:0}.sh-set-url{font-family:var(--mono,monospace);font-size:.85em;overflow-wrap:anywhere;word-break:break-all}

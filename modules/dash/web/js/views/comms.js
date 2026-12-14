@@ -330,20 +330,25 @@ function markAt(b) {
   let el = null, top = 0;
   for (let i = lo; i < cs.length; i++) { const c = cs[i]; if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom > line) { el = c; top = r.top; break; } }
   if (!el) return null;
-  const key = el.dataset.key, rowTop = top;
+  const key = el.dataset.key, rowTop = top, row = el;
   for (let n = 0; top < line && n < 12; n++) {   // down into whatever crosses the line, to the first thing at or under it
     let next = null;
     if (el !== b && el.scrollHeight > el.clientHeight + 1 && el.children.length && /auto|scroll|hidden/.test(getComputedStyle(el).overflowY)) break;   // code and output that scroll inside themselves
     for (const c of el.children) { const r = c.getBoundingClientRect(); if (r.height && r.bottom > line && !/sticky|fixed/.test(getComputedStyle(c).position)) { next = c; top = r.top; break; } }
     if (!next) break; el = next;
   }
-  return { el, top, at: [key, rowTop], st: b.scrollTop, sh: b.scrollHeight };
+  // and the first row that starts under the line: when the thing marked is drawn again inside its row (maths or an ink card drawn late
+  // replaces what was there), that row holds still and the change grows upward out of sight (12121943ae1e: "chats in h4 keep jimping")
+  let below = null; if (rowTop < line) for (let r = row.nextElementSibling; r; r = r.nextElementSibling) if (r.dataset && r.dataset.key) { below = [r.dataset.key, r.getBoundingClientRect().top]; break; }
+  return { el, top, at: [key, rowTop], below, st: b.scrollTop, sh: b.scrollHeight };
 }
+// a finger on the list (a touchend on a row drawn again never comes back here, so a finger counts for 4 s from its last touch), or the glide after it
+const swiping = () => { const t = performance.now(); return (!!L.touch && t - L.touch < 4000) || t - (L.swipe || -1e9) < 200; };
 function holdMark(box, scrolled) {
   const m = L.mark; if (!m) return;
   // scrolled: the list scrolled since the mark, so the mark moved by that much on its own; only the rest is a shift from above
   if (m.el.isConnected && box.contains(m.el)) { const d = m.el.getBoundingClientRect().top - m.top + (scrolled ? box.scrollTop - m.st : 0); if (Math.abs(d) >= 0.5) box.scrollTop += d; }
-  else if (!scrolled) putBack(box, m.at);   // its message was drawn again: by its row (a scroll since then would be undone, so not then)
+  else if (!scrolled && !(m.below && putBack(box, m.below))) putBack(box, m.at);   // drawn again: by the row under the line, else its own (a scroll since then would be undone, so not then)
   L.mark = markAt(box);
 }
 const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); return (x && x.name + x.how) === (y && y.name + y.how); };
@@ -732,8 +737,9 @@ function sync(c, ctx) {
       L.box = box; L.rebuild = true; L.stuck = true; L.splitWant = true;   // R-1205-g4: the first draw with its messages in may open at a split update
       box.addEventListener("scroll", () => {
         if (L.box !== box) return;
+        if (swiping()) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
-        L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000));   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end
+        L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000) && !swiping());   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
         if (L.stuck && L.unseen) { L.unseen = 0; setJump(); }
         cardSeen(box);
         L.saved = L.stuck ? null : { key: L.key, fromEnd: box.scrollHeight - box.scrollTop };
@@ -742,10 +748,18 @@ function sync(c, ctx) {
         // Only when the list changed height since the mark: a plain scroll has nothing to put right, and on an iPad its scrollTop (a whole
         // number in WebKit) and where the message sits (half pixels) differ by 0.5, which the hold took for a shift and wrote scrollTop in the
         // middle of the reader's swipe: iOS stops the swipe and throws the list back (the person, 12130021fe1e: "still randomly jumps", H4)
-        if (!L.stuck && !L.pin && L.mark && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
+        if (!L.stuck && !L.pin && L.mark && !swiping() && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
         else L.mark = L.stuck || L.pin ? null : markAt(box);
       }, { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); }, { passive: true });
+      // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
+      // page writes scrollTop in it, and the hold above only knew a touch in the last second, so a finger that rested first, or the glide
+      // after it lifts, had scrollTop written under it. The swipe is a finger on the list, and the glide: scrolls each within 200 ms of the
+      // last, from a finger that moved the list. While it lasts nothing here writes scrollTop; what grew is taken where it is (marked again).
+      L.touch = 0; L.swipe = -1e9;
+      box.addEventListener("touchstart", () => { L.touch = performance.now(); }, { passive: true });
+      box.addEventListener("touchmove", () => { L.touch = L.swipe = performance.now(); }, { passive: true });
+      for (const t of ["touchend", "touchcancel"]) box.addEventListener(t, e => { L.touch = e.touches.length ? performance.now() : 0; if (performance.now() - L.swipe < 200) L.swipe = performance.now(); }, { passive: true });
       box.addEventListener("click", e => pinFrom(box, e), true);   // before the control's own click redraws anything
       box.addEventListener("toggle", e => { if (e.target.tagName === "DETAILS" && L.pin && performance.now() - L.pin.at < 100) heldOpen(box); }, true);
       // A wheel over a page in the chat (artifact.js) scrolls the chat without the chat hearing it; the page tells us, a moment late.
@@ -760,10 +774,13 @@ function sync(c, ctx) {
       // scroll took it, and holding it there as if nothing scrolled threw the reader back mid-swipe (12130021fe1e, a4ce3 121300404973).
       // So a scroll since the mark is counted as one, only when it can be the reader's (a touch or wheel in the last second, no browser
       // anchoring, which moves scrollTop itself); a mark whose row was drawn again still goes back by its row.
+      // the end owed while a swipe ran is caught up once it is over
+      const owe = () => { clearTimeout(L.owed); L.owed = setTimeout(() => { if (L.box !== box) return; if (swiping()) return owe(); if (L.stuck && !heldOpen(box)) box.scrollTop = box.scrollHeight; }, 250); };
+      L.owe = owe;
       const swiped = () => !!L.mark && L.mark.el.isConnected && box.scrollTop !== L.mark.st && performance.now() - L.hand < 1000 && getComputedStyle(box).overflowAnchor !== "auto";
-      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) holdMark(box, swiped()); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
+      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
       L.ro.observe(box);
-      box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) box.scrollTop = box.scrollHeight; }, true);   // a picture arriving grows the list
+      box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) { if (swiping()) owe(); else box.scrollTop = box.scrollHeight; } }, true);   // a picture arriving grows the list
       L.near = new Set();
       L.io = new IntersectionObserver(es => {
         for (const e of es) { if (e.isIntersecting) { L.near.add(e.target); refreshHead(e.target); } else L.near.delete(e.target); }
@@ -813,6 +830,7 @@ function sync(c, ctx) {
       const fresh = pageRows(L.pend); L.out.before(...fresh); fresh.forEach(el => el instanceof Element && L.ro.observe(el));
       L.shown += L.pend.length;
       if (heldOpen(box)) L.unseen += L.pend.filter(p => !p.ev && !OUTSIDE.has(p.from)).length, setJump();
+      else if (stick && swiping()) { L.stuck = true; L.owe && L.owe(); }
       else if (stick) box.scrollTop = box.scrollHeight;
       else { L.unseen += L.pend.filter(p => !p.ev && !OUTSIDE.has(p.from)).length; setJump(); }
     }

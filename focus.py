@@ -1439,7 +1439,10 @@ def main(argv=None):
             return
         if a.cmd == "show":
             s = f.get("summary")
-            print("\n".join(x for x in (f"## In short\n{cur['text']}\n" if cur else "", s["text"] if s else "" if cur else "(no summary yet)") if x)); return
+            print("\n".join(x for x in (f"## In short\n{cur['text']}\n" if cur else "", s["text"] if s else "" if cur else "(no summary yet)") if x))
+            if not sys.stdout.isatty():   # L172g: 81 of 244 shows went to a file for a hand edit, 112 grepped one line or to-do id (12-10..12-13)
+                print(f"(no show needed to change one thing: hive focus line {f['id']} \"Topic (#thread): text\" replaces the line whose topic words match; hive focus check done {f['id']} WORDS ticks the to-do they match)", file=sys.stderr)
+            return
         if a.cmd == "keeper": print(keeper(f, board_posts()) or "nobody"); return
         if a.cmd == "reader": print(reader(f, board_posts())); return
         if getattr(a, "still", None) is not None:   # rsi-lab pickups: a truthful "the card already says this" was still a tidy miss (a1f59 on 11-22)

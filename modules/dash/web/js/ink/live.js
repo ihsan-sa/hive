@@ -60,9 +60,9 @@ export function liveBoard(sheet, page, th, sid) {
   h("span", { class: "ink-reply-tab-i" }, icon("chat")), h("b", {}));
   page.append(dot, card, tab);
   let cardFor = null, cardShut = null, last = null;   // last: the answer the card shows, or would show if it were open
-  // ---- where the card sits: never on the printed problem. On a new sheet it covered the problem's first words, and the person
-  // had to close it to read what to do (the study bench's SB-2). Over the problem it goes to the foot of the paper, above the pen's
-  // tools; where that is not clear either it folds into its tab, and the tab opens it where it is. Checked again as the paper
+  // ---- where the card sits: never on the printed problem or on the answer's own marks. On a new sheet it covered the problem's
+  // first words, and the person had to close it to read what to do (the study bench's SB-2). Over either it goes to the foot of the
+  // paper, above the pen's tools; where that is not clear either it folds into its tab, and the tab opens it where it is. Checked again as the paper
   // scrolls and the window turns, so it comes back up once the problem is out of the way.
   let asked = false, placeF = 0, tbSeen = null;
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => placeSoon()) : null;
@@ -71,19 +71,44 @@ export function liveBoard(sheet, page, th, sid) {
     const rs = [sheet.p, sheet.gPrint].filter(e => e && e.isConnected && (e !== sheet.p || e.childNodes.length)).map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1);
     return rs.length ? { left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) } : null;
   };
+  // the answer's own marks: the card covered note 1 of the very answer it showed, on a sheet with the student's work (the study
+  // bench's SB-22, real answer 1210232839c7). Each note and stroke counts by its own box, and a long arrow or line by points along
+  // it, so a slanted arrow doesn't block all the paper it crosses. The marks of a reply still being written count too.
+  const answerBoxes = () => {
+    const L = sheet.gLayers; if (!last || !L) return [];
+    const q = sel => [...L.querySelectorAll(sel)].filter(l => !l.hasAttribute("data-hidden"));
+    let lays = !last.live && shown && shown.from === last.who ? q(`:scope > .ink-layer[data-post="${CSS.escape(String(shown.id))}"]`) : [];
+    if (!last.live && !lays.length) lays = q(`:scope > .ink-layer[data-who="${CSS.escape(last.who)}"]`).slice(-1);
+    if (sheet.gDraft) lays.push(...sheet.gDraft.querySelectorAll(":scope > .ink-layer"));
+    const out = [];
+    for (const l of lays) for (const g of l.children) {
+      if (g.hasAttribute("data-erased") || g.style.display === "none") continue;
+      const thin = g.dataset.k === "arrow" || g.dataset.k === "line";
+      for (const e of g.children) {
+        if (e.classList.contains("sh") || e.classList.contains("f")) continue;   // the pen's second pass and a ring's light fill lie inside the first
+        const r = e.getBoundingClientRect();
+        if (r.width < 1 && r.height < 1) continue;
+        const M = thin && e.tagName === "path" && r.width > 40 && r.height > 40 && e.getTotalLength ? e.getScreenCTM() : null, n0 = M ? e.getTotalLength() : 0;
+        if (!n0) { out.push(r); continue; }
+        const n = Math.min(48, Math.ceil(n0 / 16));
+        for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(n0 * i / n), v = new DOMPoint(p.x, p.y).matrixTransform(M); out.push({ left: v.x - 5, top: v.y - 5, right: v.x + 5, bottom: v.y + 5 }); }
+      }
+    }
+    return out;
+  };
   const place = () => {
     placeF = 0;
     if (gone || !last || (card.hidden && card.dataset.at !== "fold")) return;   // shut by the person: the tab stays
     card.hidden = false; card.style.top = card.style.bottom = ""; delete card.dataset.at;
-    const pr = printedBox();
-    if (!pr || !overlap(card.getBoundingClientRect(), pr)) { syncTab(); return; }
+    const bl = [printedBox(), ...answerBoxes()].filter(Boolean), hits = r => bl.some(b => overlap(r, b));
+    if (!hits(card.getBoundingClientRect())) { syncTab(); return; }
     // the pen's tools float at the foot of the page (.ink-focus-tb): the card sits above them
     const tb = page.querySelector(".ink-focus-tb"), pg = page.getBoundingClientRect(), tr0 = tb && !tb.hidden ? tb.getBoundingClientRect() : null;
     if (tb && tb !== tbSeen && ro) { ro.observe(tb); tbSeen = tb; }   // the tools grow (colours open, a second row): place again
     const foot = tr0 && tr0.height && tr0.top < pg.bottom ? pg.bottom - tr0.top + 10 : 14;
     card.style.top = "auto"; card.style.bottom = Math.round(foot) + "px"; card.dataset.at = "foot";
     const cr = card.getBoundingClientRect(), paper = sheet.sc ? sheet.sc.getBoundingClientRect() : pg;
-    if ((overlap(cr, pr) || cr.top < paper.top) && !asked) { card.style.top = card.style.bottom = ""; card.dataset.at = "fold"; card.hidden = true; }
+    if ((hits(cr) || cr.top < paper.top) && !asked) { card.style.top = card.style.bottom = ""; card.dataset.at = "fold"; card.hidden = true; }
     syncTab();
   };
   const placeSoon = () => { if (!placeF) placeF = requestAnimationFrame(place); };

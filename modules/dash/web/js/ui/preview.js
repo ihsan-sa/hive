@@ -359,7 +359,7 @@ async function sharePageFile(it) {
   const m = await import("./share.js"), th = decodeURIComponent((/^#comms\/([^/?#]+)/.exec(location.hash) || [])[1] || "");
   let html = "";
   try { const r = await fetch(viewHref(it), { credentials: "same-origin" }); if (r.ok) html = await r.text(); } catch (e) {}
-  return m.sharePageDialog({ html, title: it.label || it.name.replace(/\.html?$/i, ""), thread: th });
+  return m.sharePageDialog({ html, title: it.label || it.name.replace(/\.html?$/i, ""), thread: th, src: "file:" + viewHref(it) });
 }
 
 // The file's text as it stands: the editor's when the Edit tab shows, so Copy, Download and Save as take your edits.

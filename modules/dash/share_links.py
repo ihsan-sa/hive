@@ -8,7 +8,9 @@ deletes the snapshot. Nothing is sent anywhere: the app shows
 the link and the owner passes it on (copy, or their own mail app).
 
 Store: ~/.hive/shares/index.json {id: record} and ~/.hive/shares/ID.html (0600). Used by dash.py: POST /api/share-link,
-POST /api/share-unlink, GET /api/share-links, GET /s/ID. A page shared on its own with named people may carry model_cap (E379): its
+POST /api/share-unlink, POST /api/share-update, GET /api/share-links, GET /s/ID. E377: Settings lists every link (links with no thread),
+turns one or all off (off, off_all), and makes a snapshot again under the same address (update): a chat's page from the chat as it
+is now with the removals the owner chose (the record's opts), a page on its own from the page its Share dialog holds. A page shared on its own with named people may carry model_cap (E379): its
 page asks a small model at /si/ID/ask, up to that many questions a day (may_ask), each logged with the guest email in asks.jsonl. Tests: the share link checks in test_app.py and web/test/run_share.py."""
 import hashlib, json, os, re, secrets, tempfile, threading, time
 from pathlib import Path
@@ -58,8 +60,10 @@ def emails_of(v):
 
 def public(rec):
     """What the app shows about a link: never the page itself."""
-    return {k: rec.get(k) for k in ("id", "thread", "title", "kind", "what", "emails", "made_at", "made_by", "opened", "last_open", "sent", "model_cap", "asked")
-            if k not in ("what", "model_cap", "asked") or rec.get(k)}
+    out = {k: rec.get(k) for k in ("id", "thread", "title", "kind", "what", "emails", "made_at", "made_by", "opened", "last_open", "sent", "model_cap", "asked", "updated_at", "src")
+           if k not in ("what", "model_cap", "asked", "updated_at", "src") or rec.get(k)}
+    if isinstance(rec.get("opts"), dict) and rec.get("kind") in ("anyone", "people") and rec.get("what") != "page": out["remade"] = True   # E377: Update link can make it again from its chat
+    return out
 
 
 def model_cap_of(v):
@@ -71,10 +75,13 @@ def model_cap_of(v):
     return n
 
 
-def make(home, thread, html, title, kind, emails=(), by="", what="", model_cap=0):
+def make(home, thread, html, title, kind, emails=(), by="", what="", model_cap=0, opts=None, src=None):
     """A link. kind "chat" keeps no page (html is ignored): the guest page reads the conversation live.
     what "page" (E376): html is one page on its own (share.page), not the conversation's share page.
-    model_cap (E379): only on a people link, how many questions a day its page may ask the model (dash.py /si/ID/ask)."""
+    model_cap (E379): only on a people link, how many questions a day its page may ask the model (dash.py /si/ID/ask).
+    opts (E377): how a chat's page was built ({"remove": [post ids], "files": bool}), kept so Update link builds it the same way.
+    src (E377): on a page on its own, which page it is (a file's name, a titled block's title), so its Share dialog offers Update link
+    only on links to that same page; an untitled block has none and gets no Update link."""
     if kind not in KINDS: raise ValueError("who can open it: anyone, people or chat")
     model_cap = model_cap_of(model_cap)
     if model_cap and (kind != "people" or what != "page"): raise ValueError("only a page shared on its own with named people can ask the model")
@@ -91,8 +98,12 @@ def make(home, thread, html, title, kind, emails=(), by="", what="", model_cap=0
         with os.fdopen(fd, "w", encoding="utf-8") as o: o.write(html)
         rec = {"id": i, "thread": thread, "title": str(title or "")[:120], "kind": kind, "emails": emails,
                "made_at": int(time.time()), "made_by": str(by or "")[:80], "opened": 0, "last_open": None}
-        if what == "page" and kind != "chat": rec["what"] = "page"
+        if what == "page" and kind != "chat":
+            rec["what"] = "page"
+            if isinstance(src, str) and src.strip(): rec["src"] = src.strip()[:200]
         if model_cap: rec["model_cap"] = model_cap
+        if isinstance(opts, dict) and kind != "chat" and what != "page":
+            rec["opts"] = {"remove": [x for x in opts.get("remove") or [] if isinstance(x, str)][:2000], "files": opts.get("files") is not False}
         idx[i] = rec; _save(home, idx)
     return public(rec)
 
@@ -111,6 +122,42 @@ def off(home, i):
         try: (_dir(home) / f"{i}.html").unlink()
         except FileNotFoundError: pass
     return True
+
+
+def update(home, i, html, title=None, opts=None):
+    """E377: a snapshot link's page made again under the same id, so the address the owner sent shows the new page. The record stays
+    (who may open it, its opens); updated_at says when. A live chat link has no snapshot. None if there is no such link."""
+    if not isinstance(i, str) or not ID.fullmatch(i): return None
+    with LOCK:
+        idx = _load(home); rec = idx.get(i)
+        if not rec: return None
+        if rec.get("kind") == "chat": raise ValueError("a live chat link has no snapshot: it already shows the conversation as it goes")
+        d = _dir(home); fd, tmp = tempfile.mkstemp(dir=d, prefix=".page-")   # 0600, swapped in whole: a reader never gets half a page
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as o: o.write(html)
+            os.replace(tmp, d / f"{i}.html")
+        except BaseException:
+            try: os.unlink(tmp)
+            except FileNotFoundError: pass
+            raise
+        if title: rec["title"] = str(title)[:120]
+        if isinstance(opts, dict) and rec.get("what") != "page":
+            rec["opts"] = {"remove": [x for x in opts.get("remove") or [] if isinstance(x, str)][:2000], "files": opts.get("files") is not False}
+        rec["updated_at"] = int(time.time()); _save(home, idx)
+    return public(rec)
+
+
+def off_all(home):
+    """E377: every link off at once (Settings, Turn off all): the records and their pages are gone. How many there were."""
+    with LOCK:
+        idx = _load(home)
+        if not idx: return 0
+        _save(home, {})
+        for i in idx:
+            if not ID.fullmatch(str(i)): continue
+            try: (_dir(home) / f"{i}.html").unlink()
+            except FileNotFoundError: pass
+    return len(idx)
 
 
 def get(home, i):

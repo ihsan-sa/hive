@@ -188,13 +188,15 @@ function boxPoly([x0, y0], [x1, y1]) {
 }
 const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 /** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
- *  (a point of the stroke inside the box, not just its corners). null: nothing there. */
-function blocked(b, notes, ink) {
+ *  (a point of the stroke inside the box, not just its corners), or their pictures (anywhere on one). null: nothing there.
+ *  pics false: pictures don't count (a mark's label stays by its mark, which may be on a picture). */
+function blocked(b, notes, ink, pics = true) {
   let low = null;
   for (const o of notes) if (hitBox(b, o)) low = Math.max(low ?? -Infinity, o.y + o.h);
   for (const st of ink) {
+    if (st.pic && !pics) continue;
     if (!hitBox(b, st.b, 0)) continue;
-    if (st.p.some(q => q[0] > b.x - 2 && q[0] < b.x + b.w + 2 && q[1] > b.y - 2 && q[1] < b.y + b.h + 2)) low = Math.max(low ?? -Infinity, st.b.y + st.b.h);
+    if (st.pic || st.p.some(q => q[0] > b.x - 2 && q[0] < b.x + b.w + 2 && q[1] > b.y - 2 && q[1] < b.y + b.h + 2)) low = Math.max(low ?? -Infinity, st.b.y + st.b.h);
   }
   return low;
 }
@@ -223,7 +225,7 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
       // of other notes (the person, 12011654b6e6: a tick's label ran through a circle's); the person's ink doesn't move it
       let push = 0, b = r.nb;
       // clear of the person's writing too: a tick's label ran through the answer it was ticking (the person's ZX1, 22:10)
-      for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
+      for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink, false); if (low == null) break; push = low + 6 - b.y; }
       if (push > 0 && push < 2000) r = markG({ ...mm, ldy: push }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
     }
     if (!r) return;
@@ -279,7 +281,7 @@ const strokeP = (st, pend) => s("path", { class: "ink-s", d: outlineOf(st), "dat
  *  <svg class=ink-svg> 800 units wide and H high. find(words) places @"words" anchors; play starts fresh layers' write-on. */
 export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {}) {
   const gL = s("g", { class: "ink-layers" }), gO = s("g", { class: "ink-own" }), hid = K.hidden(th, sid);
-  const sh = K.fold(th).sheets.get(sid), own = K.ownStrokes(th, sid), sent = [];
+  const sh = K.fold(th).sheets.get(sid), own = K.ownStrokes(th, sid), pics = K.ownPics(th, sid), sent = [];
   const gone = new Set(); if (sh) for (const l of sh.layers) if (l.own) for (const e of l.erase) gone.add(e);
   const erased = K.erasedIds(th, sid), adj = K.adjOf(th, sid), notes = [], ink = [], nIn = new Map();
   const sentAt = new Map(); if (sh) for (const l of sh.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
@@ -288,7 +290,7 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
     if (l.cleared) continue;
     const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }), pen = K.agentPen(th, l.who);
     const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
-    layLayer(g, l, { own: sent.slice(), ink: inkBefore(own.map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || Date.now()) })), l.t), notes, find, H, pen, z, nth });
+    layLayer(g, l, { own: sent.slice(), ink: inkBefore(inkOf(own, pics, sentAt), l.t), notes, find, H, pen, z, nth });
     for (const c of g.children) { if (erased.has(c.dataset.id)) c.setAttribute("data-erased", ""); placeAg(c, adj.get(c.dataset.id)); }
     if (hid.has(l.who)) continue;
     if (play && K.shouldPlay(l.post)) { K.markPlayed(l.post); for (const c of g.children) c.setAttribute("data-new", ""); }
@@ -313,6 +315,10 @@ const drawnAt = (id, ref) => { const v = parseInt(String(id).slice(0, 5), 36); i
 /** The person's ink an answer posted at time t keeps clear of: every stroke drawn before t. */
 const inkBefore = (all, t) => all.filter(x => x.tm < t);
 const BB = new WeakMap(), bboxOf = p => { let b = BB.get(p); if (!b) BB.set(p, b = bbox(p)); return b; };   // a stroke's box, worked out once
+/** The person's strokes and pictures as notes keep clear of them ({id, p, b, tm}, pic: true for a picture, whose p is its two
+ *  corners), in the order drawn. tm: when drawn, from sentAt (stroke id -> when its post was sent), else now. A picture counts by
+ *  its whole box: a note on a photo of the question hid the part it was about (H4 found it; D4 in the H4 audit). */
+const inkOf = (own, pics, sentAt, now = Date.now()) => [...own, ...pics].map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || now), ...(st.k === "pic" ? { pic: true } : null) })).sort((a, b) => a.tm - b.tm);
 const strokeKey = st => st.id + ":" + st.p.length + ":" + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] : "");
 const polyD = pts => pts.length ? "M" + pts.map(q => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z" : "";
 /** Is (x, y) inside the polygon? (even-odd rule) */
@@ -481,8 +487,13 @@ export class Sheet {
     // maths and pictures arrive late; measured on the next frame: measured inside the observer, the repaint changed the size again and
     // looped ("ResizeObserver loop", six times in the person's log at 20:42 while they zoomed)
     this.ro = new ResizeObserver(() => { if (this.roRaf) return; this.roRaf = requestAnimationFrame(() => { this.roRaf = 0; if (!this.ac.signal.aborted) this.measure(); }); }); this.ro.observe(this.c); this.ro.observe(this.p);
+    // KaTeX draws the maths after the text is printed (lazy.js): the line gets narrower but often keeps its rows and size, so neither
+    // the observer above nor measure() saw it, and a mark on printed words (@"…") stayed where the source text had been (the student:
+    // "the agent writing appears in the wrong place"; drive_ink_tutorplace). A change inside the printed text lays those marks out again.
+    this.mo = new MutationObserver(() => { this.pv = (this.pv || 0) + 1; if (this.moRaf) return; this.moRaf = requestAnimationFrame(() => { this.moRaf = 0; if (!this.ac.signal.aborted) { this.figDone = false; this.paint(); } }); });
+    this.mo.observe(this.p, { childList: true, subtree: true, characterData: true });
     this.io = new IntersectionObserver(es => { for (const e of es) { this.seen = e.isIntersecting && mode !== "snap"; if (this.seen) this.play(); } }, { threshold: .25 }); this.io.observe(this.el);
-    this.ac.signal.addEventListener("abort", () => { this.ro.disconnect(); this.io.disconnect(); });
+    this.ac.signal.addEventListener("abort", () => { this.ro.disconnect(); this.io.disconnect(); this.mo.disconnect(); });
     this.paint();
   }
   toolAttr() { this.c.dataset.tool = K.TOOL.t; }
@@ -584,6 +595,10 @@ export class Sheet {
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
     sc.addEventListener("scroll", () => { this.rc = null; this.roam(); }, { passive: true, signal: this.ac.signal });
+    // a hand on the board (a finger, the Pencil, the wheel, a pinch) stops a glide where it is: glideBy()
+    for (const t of ["pointerdown", "wheel", "gesturestart"]) sc.addEventListener(t, () => this.halt(), { capture: true, passive: true, signal: this.ac.signal });
+    sc.addEventListener("pointermove", e => { if (e.pointerType === "pen") this.halt(); }, { capture: true, passive: true, signal: this.ac.signal });   // a Pencil held above the glass is about to write
+    this.ac.signal.addEventListener("abort", () => this.halt());
     addEventListener("resize", () => { this.rc = null; }, { signal: this.ac.signal });
     // the scroller's own size, not the window's: on a phone the bars around it settle after the resize event
     const ro = new ResizeObserver(() => this.turn()); ro.observe(sc); this.ac.signal.addEventListener("abort", () => ro.disconnect());
@@ -592,9 +607,13 @@ export class Sheet {
   /** A turned iPad or a resized window: what was in the middle of the view stays there. */
   turn() {
     this.lkey = null;   // lay() writes the page again
-    const sc = this.sc, [w, h] = this.size, s = this.base / W, v = this.view;
+    this.halt();   // a glide's distance was measured at the old size
+    const sc = this.sc, [w, h] = this.size;
     if (!sc.clientWidth || (sc.clientWidth === w && sc.clientHeight === h)) return;
     this.pinch = null; this.pan1 = null; if (this.zl) this.liveEnd();
+    // read the zoom and the view only after liveEnd(): mid-pinch it lays the sheet out at a new zoom and scroll, and the old ones
+    // put the wrong line at the top (the student, 2026-12-13: "zooming still sometimes makes me jump somewhere")
+    const s = this.base / W, v = this.view;
     // a turn (a new width) keeps the middle of what showed; a new height alone keeps its top line. The tutor's row lands in the header
     // after open(), and on a phone it wraps the header to two lines: keeping the middle slid the problem's first line under it
     const tall = sc.clientWidth === w, oy = tall ? 0 : h / 2;
@@ -784,11 +803,10 @@ export class Sheet {
     const keep = new Set(), sentBefore = [], ink = [], notes = [];
     // sent and unsent, erased left out, each with when it was drawn (from the post that sent it, or now), in time order; worked out
     // again only when the ink changes (each paint redid it for every answer: 40 ms a stroke at an iPad's pace on ZX1)
-    const inkKey = own.length + ":" + (own[0] && own[0].id) + ":" + (own.at(-1) && own.at(-1).id) + ":" + M.layers.length;
+    const inkKey = own.length + ":" + (own[0] && own[0].id) + ":" + (own.at(-1) && own.at(-1).id) + ":" + M.layers.length + ":" + pics.map(st => st.id).join(",");
     if (this.inkKey !== inkKey) {
       const sentAt = new Map(); for (const l of M.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
-      const nowT = Date.now();
-      this.allInk = own.map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p), tm: drawnAt(st.id, sentAt.get(st.id) || nowT) })).sort((a, b) => a.tm - b.tm);
+      this.allInk = inkOf(own, pics, sentAt);
       this.inkKey = inkKey;
     }
     const allInk = this.allInk, upTo = t => { let lo = 0, hi = allInk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (allInk[mid].tm < t) lo = mid + 1; else hi = mid; } return lo; };
@@ -802,7 +820,7 @@ export class Sheet {
       // a layer is laid out again when what it keeps clear of changed: the person's ink before it, the notes before it, the width
       const nsig = notes.length + ":" + Math.round(notes.reduce((a, b) => a + b.y + b.h + b.x * .01, 0));
       const nInk = upTo(l.t);
-      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + nInk + ":" + nsig + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + ":" + (l.code.includes("@") ? this.w || 0 : "") + ":" + l.code.length;   // width matters only to marks on printed words (@"…"): every zoom step laid out every answer again
+      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + nInk + ":" + nsig + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + ":" + (l.code.includes("@") ? (this.w || 0) + "/" + (this.pv || 0) : "") + ":" + l.code.length;   // width matters only to marks on printed words (@"…"): every zoom step laid out every answer again
       keep.add(key);
       let c = this.lg.get(key);
       if (!c || c.sig !== sig) {
@@ -952,10 +970,12 @@ export class Sheet {
       this.c.append(this.selM);
       this.selMW = null;
     }
-    // the menu sits above the selection, inside the sheet's width
+    // the menu sits above the selection, inside the sheet's width; where that is off the top of the screen (on a phone it wraps to
+    // three rows, so a selection near the sheet's top has no room above it), below the selection, clear of its handle
     const cw = this.c.clientWidth || 1, H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%";
     if (!this.selMW) this.selMW = [this.selM.offsetWidth * W / cw, this.selM.offsetHeight * W / cw];
-    const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), y = sel.box.y - mh - 8;
+    const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), up = sel.box.y - mh - 8;
+    const y = this.rect().top + up / k < 0 ? hy + 20 * k : up;
     Object.assign(this.selM.style, { left: pc(x / W), top: pc(Math.max(y, -2000) / H), translate: "", visibility: "" });
   }
   /** The person's pictures that are selected hide on the paper (the selection layer draws them). */
@@ -1286,7 +1306,7 @@ export class Sheet {
     // the marks that are new since the last read write themselves on
     const L = this.laid || { notes: [], ink: [], own: [] }, had = d ? d.n : 0;
     // an answer still being written keeps clear of all the ink on the sheet now
-    L.ink = this.th ? K.ownStrokes(this.th, this.sid).map(st => ({ id: st.id, p: st.p, b: bboxOf(st.p) })) : L.ink;
+    L.ink = this.th ? inkOf(K.ownStrokes(this.th, this.sid), K.ownPics(this.th, this.sid), new Map()) : L.ink;
     const g = s("g", { class: "ink-layer", "data-who": who });
     const others = [...all].filter(([w]) => w !== who).flatMap(([, x]) => x.notes || []), notes = [...L.notes, ...others], n0 = notes.length;
     layLayer(g, { who, post: "draft", marks }, { own: L.own.slice(), ink: L.ink.slice(), notes, find: w => this.find(w), H: Math.max(this.H, ...marks.flatMap(m => (m.pts || []).map(p => p[1] < FAR ? p[1] : 0))), pen: K.agentPen(this.th, who), z: this.z || 1, skip: had, idOf: () => null });   // marks below the paper drawn where written, not pulled up (paint gives them paper when the post lands)
@@ -1314,8 +1334,28 @@ export class Sheet {
     // there by itself, the view lurched across the sheet in the middle of a tap (the person, 1205154232b3: "clicking somewhere makes
     // it jump elsewhere"; on ZX1 the answers sit 4,000 units to the right of where they write).
     if (Math.abs(dy) > v.height * .75 || Math.abs(dx) > v.width * .75) { this.newInk(dx, dy); return; }
-    sc.scrollBy({ top: dy, left: dx, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    this.glideBy(dx, dy);
   }
+  /** Slide the Write page's scroller by (dx, dy), frame by frame. A hand on the board stops it where it is (the listeners in open(),
+   *  and the checks below for a pinch, a pan, the Pencil or a zoom), so the paper is still under the fingers when they take hold.
+   *  A native smooth scroll (behavior: "smooth") kept running under a pinch that began during it: the paper slid 12-21 px from
+   *  under the fingers (drive_ink_zoomjump). Paper laid above the view mid-glide (roam(), lay()) moves the start with it. */
+  glideBy(dx, dy) {
+    const sc = this.sc; this.halt(); if (!sc || (!dx && !dy)) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { sc.scrollBy(dx, dy); return; }
+    let x0 = sc.scrollLeft, y0 = sc.scrollTop; const t0 = performance.now(), T = Math.min(480, 220 + Math.hypot(dx, dy) * .5);
+    const G = this.glide = { x: x0, y: y0, raf: 0 };
+    const step = now => {
+      if (this.glide !== G) return;
+      if (this.pinch || this.pan1 || this.zl || this.penBusy()) { this.glide = null; return; }
+      x0 += sc.scrollLeft - G.x; y0 += sc.scrollTop - G.y;   // whatever moved it since the last frame (new paper above) carries the start along
+      const k = Math.min(1, (now - t0) / T), e = 1 - (1 - k) ** 3;
+      sc.scrollLeft = x0 + dx * e; sc.scrollTop = y0 + dy * e; G.x = sc.scrollLeft; G.y = sc.scrollTop;   // read back: rounded, or held at the edge
+      if (k < 1) G.raf = requestAnimationFrame(step); else this.glide = null;
+    };
+    G.raf = requestAnimationFrame(step);
+  }
+  halt() { if (this.glide) { cancelAnimationFrame(this.glide.raf); this.glide = null; } }
   /** "New ink" with an arrow toward it, on the Write page: a tap goes there. Gone once used, or after 30 s. */
   newInk(dx, dy) {
     const page = this.sc && this.sc.closest(".ink-focus"); if (!page) return;
@@ -1324,7 +1364,7 @@ export class Sheet {
     let b = page.querySelector(".ink-newink");
     if (!b) { b = h("button", { type: "button", class: "ink-newink" }); page.append(b); }
     b.textContent = tr("New ink") + " " + arrow;
-    b.onclick = () => { this.sc.scrollTo({ left: at[0], top: at[1], behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); b.remove(); };
+    b.onclick = () => { this.glideBy(at[0] - this.sc.scrollLeft, at[1] - this.sc.scrollTop); b.remove(); };
     clearTimeout(this.newInkT); this.newInkT = setTimeout(() => b.remove(), 30000);
   }
   /** Play a layer again (its card was clicked). */
@@ -1733,7 +1773,10 @@ export function inkFigure(code, { title, info } = {}) {
   if (!ctx || !ctx.th) return staticSheet(r);
   const th = ctx.th, post = S.byId[ctx.id];
   if (!post || K.isPerson(post.from)) return staticSheet(r);
-  if (r.info.on) return markCard(th, post, r);
+  if (r.info.on) {   // a sheet the chat lacked: this post offers it blank (store.js fold), so the sheet is drawn here, with the marks on it
+    const sh = K.fold(th).sheets.get(r.info.on);   // (no offer of its own: a real one posted later is what it then shows)
+    return sh && sh.adopted && sh.home === post.id ? liveEl(th, r.info.on, null) : markCard(th, post, r);
+  }
   const sid = K.offerId(post, info || "", code), sh = K.fold(th).sheets.get(sid);
   if (sh && sh.home && sh.home !== post.id) return homeCard(th, sid, sh);
   return liveEl(th, sid, r);
@@ -1777,6 +1820,48 @@ let FOCUS = null;
 /** The Write page's sheet, if it is open (snap.js waits for its Pencil to rest before taking a picture). */
 export const focusSheet = () => FOCUS && FOCUS.sheet;
 const typing = e => { const t = e.target; return t && t.closest && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])"); };
+// Where the Write page was on each sheet, kept on this device: it opens there again, or at the person's latest writing when that is
+// out of the view they left (the person, 12131010d824: "opening whiteboard after closing doesnt always bring me back to most recent
+// place i wrote"). It opened at the sheet's top, at its width, every time: fine for work near the top, lost for work further down.
+const VIEW = "dash.ink.view";
+function keepView(sheet) {
+  const sc = sheet.sc; if (!sc || !sheet.view || !sc.clientWidth || !sc.clientHeight || !sheet.th) return;
+  if (sheet.zl) try { sheet.liveEnd(); } catch (e) {}   // a pinch still live: where it was going
+  const all = kept(VIEW), [x, y] = sheet.paperAt(sc.clientWidth / 2, sc.clientHeight / 2);
+  all[sheet.th + "\0" + sheet.sid] = { z: +(sheet.zoom || 1).toFixed(3), x: Math.round(x), y: Math.round(y), t: Date.now() };
+  const ks = Object.keys(all); if (ks.length > 80) ks.sort((a, b) => (all[a].t || 0) - (all[b].t || 0)).slice(0, ks.length - 80).forEach(k => delete all[k]);
+  try { localStorage.setItem(VIEW, JSON.stringify(all)); } catch (e) {}
+}
+// where to open: [zoom, x, y on the paper, the share of the view's height that point sits at], or null for the sheet's top at its width
+function restoreView(sheet) {
+  const sc = sheet.sc, cw = sc.clientWidth, ch = sc.clientHeight; if (!cw || !ch) return null;
+  const v = kept(VIEW)[sheet.th + "\0" + sheet.sid], sv = v && [v.z, v.x, v.y].every(Number.isFinite) ? v : null;
+  const mine = K.ownStrokes(sheet.th, sheet.sid, true).filter(st => st.k !== "adj" && Array.isArray(st.p) && st.p.length), last = mine[mine.length - 1];
+  if (!sv && !last) return null;   // nothing written here and never left: the top of the sheet, at its width
+  const z = sv ? Math.max(ZMIN, Math.min(ZMAX, sv.z)) : 1, s = sheet.base / (sheet.zoom || 1) * z / W;
+  if (last) {
+    const xs = last.p.map(p => p[0]), ys = last.p.map(p => p[1]), b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const end = last.p[last.p.length - 1], m = 24 / s;
+    // the view left still shows where the latest stroke ended: back to exactly that view, zoom and all
+    if (sv && Math.abs(end[0] - sv.x) <= cw / 2 / s - m && Math.abs(end[1] - sv.y) <= ch / 2 / s - m) return [z, sv.x, sv.y, .5];
+    // else the latest stroke a little above the middle, at the zoom left; the sheet centred across when the stroke is on it and the
+    // sheet fits across
+    const x = z <= 1 + 1e-3 && b[0] >= 0 && b[2] <= W ? W / 2 : (b[0] + b[2]) / 2;
+    return [z, x, (b[1] + b[3]) / 2, .45];
+  }
+  return [z, sv.x, sv.y, .5];
+}
+// The view chosen, held there while the page settles: on a phone the helps arrive a moment after the sheet opens and wrap the header
+// to three rows, which takes about 90 px off the top of the scroller; the point chosen stays at its place in what is left. Held until
+// the person touches the sheet or a couple of seconds pass.
+function holdView(sheet, sc, sig) {
+  const to = restoreView(sheet); if (!to) return;
+  const [z, x, y, fy] = to, put = () => sc.clientWidth && sc.clientHeight && sheet.zoomTo(z, x, y, sc.clientWidth / 2, sc.clientHeight * fy);
+  put();
+  const ro = new ResizeObserver(put), off = () => { ro.disconnect(); clearTimeout(tm); }, tm = setTimeout(off, 2500);
+  ro.observe(sc); sig.signal.addEventListener("abort", off);
+  ["pointerdown", "wheel", "keydown"].forEach(t => sc.addEventListener(t, off, { once: true, passive: true, signal: sig.signal }));
+}
 export function openFocus(th, sid, post = null) {
   closeFocus();
   const sheet = new Sheet(th, sid, { mode: "focus" });
@@ -1876,6 +1961,10 @@ export function openFocus(th, sid, post = null) {
   dispatchEvent(new CustomEvent("ink:state", { detail: { th } }));   // ink from here still out (offline, or kept from before a reload): the note shows
   document.documentElement.setAttribute("data-ink-focus", "");
   sheet.open(sc);
+  try { holdView(sheet, sc, sheet.ac); } catch (e) { console.warn("ink view", e); }
+  // kept when it closes, and when the app goes to the background (an iPad may end it there without a close)
+  addEventListener("pagehide", () => keepView(sheet), sig);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keepView(sheet); }, sig);
   watchStalls(sheet, sheet.ac.signal);
   import("./tutor.js").then(m => { if (!sheet.ac.signal.aborted) m.tutorBar(sheet, page, th, sid); }).catch(e => console.warn("ink tutor", e));   // Tutor, Hint, Check, Next, Show, Auto   // notes what ran when the board stalls (stall.js); sent with the next ink
   import("./live.js").then(m => { if (!sheet.ac.signal.aborted) m.liveBoard(sheet, page, th, sid); }).catch(e => console.warn("ink live", e));
@@ -1906,7 +1995,8 @@ export function openFocus(th, sid, post = null) {
   // work (the person, 12011652739a). They count only where no touch pointer has been seen for a second (a Mac's trackpad).
   const fingersNow = () => (sheet.touches && sheet.touches.size) || Date.now() - (sheet.touchAt || 0) < 1000;
   sc.addEventListener("gesturestart", e => { e.preventDefault(); gz = null; if (fingersNow()) return; const p = gp(e); gz = { z: sheet.liveZ(), E: sheet.elAt(...p) }; }, { signal: sheet.ac.signal });
-  sc.addEventListener("gesturechange", e => { e.preventDefault(); if (gz && fingersNow()) { gz = null; sheet.liveEnd(); return; } if (gz && e.scale > 0) sheet.liveSet(gz.z * e.scale, gz.E, ...gp(e)); }, { signal: sheet.ac.signal });
+  // when fingers take over, their pinch (begun on the gesture's live zoom) starts again from the zoom kept, as when a finger is lost
+  sc.addEventListener("gesturechange", e => { e.preventDefault(); if (gz && fingersNow()) { gz = null; sheet.pinch = sheet.pan1 = null; sheet.liveEnd(); return; } if (gz && e.scale > 0) sheet.liveSet(gz.z * e.scale, gz.E, ...gp(e)); }, { signal: sheet.ac.signal });
   sc.addEventListener("gestureend", e => { e.preventDefault(); if (gz) { gz = null; sheet.liveEnd(); } }, { signal: sheet.ac.signal });
   addEventListener("keydown", e => {
     if (e.altKey || typing(e)) return;
@@ -2031,6 +2121,7 @@ const safeBottom = () => {
 };
 export function closeFocus() {
   if (!FOCUS) return;
+  try { keepView(FOCUS.sheet); } catch (e) {}
   const back = FOCUS.back, FOCUS_TH = FOCUS.sheet.th; FOCUS.sheet.ac.abort(); FOCUS.page.remove(); FOCUS = null;
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
   document.documentElement.removeAttribute("data-ink-focus");

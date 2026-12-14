@@ -4,16 +4,24 @@
 // Where the app allows it (/api/share-links live), a third kind: a live chat link (kind chat, /si/ID/), where the emails listed sign in,
 // read the conversation as it goes on and write in it as a guest (web/guest.html).
 import { h, tr } from "../core/dom.js";
-import { jget, post } from "../core/store.js";
+import { jget, post, can } from "../core/store.js";
 import { button } from "./kit.js";
 import { confirm } from "./dialog.js";
 
 // An email-only link goes to /si/ID: the same page behind a door that always asks the reader to sign in (/s/* lets anyone through).
-const linkUrl = (l, base) => (base || location.origin) + (l.kind === "people" ? "/si/" + l.id : l.kind === "chat" ? "/si/" + l.id + "/" : "/s/" + l.id);
-const BASE_OK = /^https:\/\/[a-z0-9.-]+(:\d+)?$/, isHere = () => /^(127\.|localhost$|\[::1\]$)/.test(location.hostname);
-// One link's row: its address, Copy, Email it and Turn off. env: { list, base(), localOnly() } of the dialog it is in.
+export const linkUrl = (l, base) => (base || location.origin) + (l.kind === "people" ? "/si/" + l.id : l.kind === "chat" ? "/si/" + l.id + "/" : "/s/" + l.id);
+export const BASE_OK = /^https:\/\/[a-z0-9.-]+(:\d+)?$/, isHere = () => /^(127\.|localhost$|\[::1\]$)/.test(location.hostname);
+// One link's row: its address, Copy, Email it, Update link where it can be made again, and Turn off.
+// env: { list, base(), localOnly(), update(l) } of the dialog it is in; update(l) gives, for a link that can be remade, a function
+// returning what to send at the click (what the dialog holds then), or nothing. Only a full sign-in updates a link (dash.py, config).
+// E377: Update link keeps the address and puts the page as it is now behind it (/api/share-update), so a link already sent shows the new one.
+export async function updateLink(l, body, said) {
+  said.textContent = tr("Updating…");
+  try { await post("/api/share-update", { id: l.id, ...body }); said.textContent = tr("Updated: the same link shows it as it is now."); return true; }
+  catch (e) { said.textContent = tr("Not updated: ") + (e?.message || ""); return false; }
+}
 function linkRowOf(l, env) {
-  const url = linkUrl(l, env.base());
+  const url = linkUrl(l, env.base()), body = env.update && can("config") ? env.update(l) : null, said = h("p", { class: "sh-said", role: "status" });
   const box = h("input", { class: "input sh-url", readonly: "", value: url, "aria-label": "Link" }); box.addEventListener("focus", () => box.select());
   const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
   const mail = "mailto:" + (l.kind === "people" || l.kind === "chat" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
@@ -22,7 +30,9 @@ function linkRowOf(l, env) {
     h("div", { class: "sh-link-a" },
       button("Copy", async () => { try { await navigator.clipboard.writeText(url); } catch { box.select(); document.execCommand?.("copy"); } }, { size: "s" }),
       h("a", { class: "btn", "data-size": "s", href: mail }, tr("Email it")),
-      button("Turn off", async () => { await post("/api/share-unlink", { id: l.id }); row.remove(); if (!env.list.querySelector(".sh-link")) env.list.hidden = true; }, { size: "s", kind: "quiet", title: "The link stops working for everyone" })));
+      body ? button("Update link", () => updateLink(l, body(), said), { size: "s", title: "Same link, the page as it is now" }) : null,
+      button("Turn off", async () => { await post("/api/share-unlink", { id: l.id }); row.remove(); if (!env.list.querySelector(".sh-link")) env.list.hidden = true; }, { size: "s", kind: "quiet", title: "The link stops working for everyone" })),
+    said);
   return row;
 }
 
@@ -77,7 +87,7 @@ export async function shareDialog(th) {
     if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
   }
   const list = h("div", { class: "sh-links", "aria-label": "Links to this conversation" });
-  const env = { list, base: () => base, localOnly };
+  const env = { list, base: () => base, localOnly, update: l => l.remade ? () => ({ remove: [...gone], files: withFiles.checked }) : null };   // as the dialog is set now: those removals become the link's
   const urlOf = l => linkUrl(l, base), linkRow = l => linkRowOf(l, env);
   list.hidden = true;
   const got = jget("/api/share-links?thread=" + encodeURIComponent(th)).then(r => {
@@ -122,13 +132,17 @@ export async function shareDialog(th) {
 // E378: or Save the page, the same sealed, scrubbed page as one file (/api/share-page-build), for an install with no public address,
 // where a link opens only on this computer: there Save is picked first, since it is the one way that reaches someone.
 export const PAGE_MAX = 1000000;
-export async function sharePageDialog({ html, title = "", thread = "" }) {
+// src: which page this is (a file's name, a titled block's title): links made from the same src are listed with Update link. An untitled
+// block has none, since every untitled page would look alike and Update could put one page behind another's link.
+export async function sharePageDialog({ html, title = "", thread = "", src = "" }) {
   if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", onOk: () => {} });
   if (html.length > PAGE_MAX) return confirm({ title: "Share this page", body: ["This page is too big to share (over 1 MB)."], ok: "Close", onOk: () => {} });
   let base = "";
   const here = isHere(), localOnly = () => !base && here;
   const list = h("div", { class: "sh-links", "aria-label": "Links to this page", hidden: "" });
-  const env = { list, base: () => base, localOnly };
+  const env = { list, base: () => base, localOnly, update: () => () => ({ page: html }) };
+  // E377: links made earlier to this page (same chat, same src, what page) are listed with Update link, which puts this page behind them
+  const same = l => !!src && l.what === "page" && l.src === src.trim().slice(0, 200) && (l.thread || "") === (thread || "") && l.kind !== "chat";
   const how = h("div", { class: "sh-how", role: "radiogroup", "aria-label": "Who may open it" });
   const people = h("input", { class: "input", type: "email", multiple: "", autocomplete: "email", placeholder: "name@example.com, another@example.com", "aria-label": "Emails that may open the link" });
   const peopleRow = h("label", { class: "field sh-people", hidden: "" }, h("span", { class: "field-l" }, "Who may open it (they sign in with this email)"), people);
@@ -151,6 +165,7 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
   const got = jget("/api/share-links?thread=" + encodeURIComponent(thread)).then(r => {
     base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
     asks = r?.page_model === true;
+    for (const l of (r?.links || []).filter(same)) list.append(linkRowOf(l, env)); list.hidden = !list.querySelector(".sh-link");
     if (localOnly()) {
       for (const v of ["anyone", "people"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
       if (!touched) how.querySelector("input[value=file]").checked = true;
@@ -168,7 +183,7 @@ export async function sharePageDialog({ html, title = "", thread = "" }) {
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
       const n = asks && mode() === "people" ? Math.trunc(Number(cap.value) || 0) : 0;
       if (n < 0 || n > 200) { cap.focus(); throw new Error("Questions a day: 0 to 200"); }
-      const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}) });
+      const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}), ...(src ? { src } : {}) });
       const row = linkRowOf(l, env); list.prepend(row); list.hidden = false;
       let copied = false; try { await navigator.clipboard.writeText(linkUrl(l, base)); copied = true; } catch {}
       row.querySelector(".sh-url").focus();

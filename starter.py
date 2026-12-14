@@ -1306,6 +1306,7 @@ WHY_WORDS["oom"] = "the machine ran out of memory and killed it"
 # culprit (a0ad9's re-check, 1125021150a6). "unseen": a run that outlived a starter restart (rc None) and ended mid-turn: its exit can't be read.
 WHY_WORDS["killed"] = "killed by a signal the starter didn't send, from another agent, a test or the system"
 WHY_WORDS["pause"] = "a pause on this work"
+WHY_WORDS["stop_line"] = "its account passed its stop line"
 WHY_WORDS["unseen"] = "ended mid-turn, most likely killed; it began before the starter's last restart, so the starter couldn't see how it ended"
 OOM_IDLE_PASSES = 3  # passes with an OOM kill counted and no run dead: it hit something else
 OOM_WINDOW_S = 300  # a run killed by signal 9 this soon after an OOM kill was counted is taken as that kill
@@ -1542,7 +1543,8 @@ def running(st=None, by_hand=False):
         gone = not c and run_gone(r)  # checked first: nothing below may signal a pid that isn't this run's
         if not gone and (kb := rss_kb(r["pid"])): run_rss[r["name"]] = kb
         # parked on a waiter on a login that has run out: it would only find out when the waiter ends, up to hours later
-        move = not gone and st is not None and out_of_room(cfg(), r.get("login"), st.get("limits")) and finished_but_alive(r, min(60, grace)) and only_waiters(r["pid"])
+        move = not gone and st is not None and (out_of_room(cfg(), r.get("login"), st.get("limits")) or (cfg().get("line_stop") and not line_exempt(r) and line_over(cfg(), r.get("login")))) \
+            and finished_but_alive(r, min(60, grace)) and only_waiters(r["pid"])
         if gone: pass
         elif move or (finished_but_alive(r, g) and not working(r, g)):
             bg = bg_tasks(r.get("out", ""))
@@ -1580,6 +1582,9 @@ def running(st=None, by_hand=False):
             elif died and r.get("boot") and r["boot"] != boot_id(): died = "restart"
             ended = pause_ended(r)   # its turn ended by a pause (inbox.pause_end): no carry-on, no relay of a half-way line
             if ended: died = None
+            lined = line_mark(r)[:1] in (["ended"], ["hard"])   # a stop line ended its turn (inbox.line_end) or stopped it (stop_line_runs)
+            if lined: died = None; ended = True; cause.setdefault(r["name"], "line_stopped")
+            (STATE / LINE_DIR / line_key(r)).unlink(missing_ok=True)
             if ended and pause_mark(r)[3:4] == ["stopped"]: cause.setdefault(r["name"], "pause_stopped")   # stop_paused_run
             by = end_cause(r, rc, cause.get(r["name"]), hit, authed, died, r["name"] in picks)
             run_rss.pop(r["name"], None)
@@ -1623,6 +1628,10 @@ def running(st=None, by_hand=False):
                 log(event="login_rejected", name=r["name"], login=login, **({"holder": True} if holder_of() else {}))
                 if not holder_of():  # a demo Hive has no sign-in: its holder refused (allowance spent), and the pause notice says so, not "sign in again"
                     st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
+            elif st is not None and lined and by_hand: stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
+            elif st is not None and lined and r["name"] not in st.get("resume", {}):   # carries on in the same session once a login has room
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "stop_line"}
+                log(event="line_resume_queued", name=r["name"], thread=r.get("thread"))
             elif st is not None and not died and r["name"] not in st.get("resume", {}) and queue_pause_resume(st, r, pause_mark(r)):
                 pass  # a pause stopped it: it comes back once when the pause lifts (pause_resumes, the resume loop)
             elif st is not None and "shells" not in st.get("resume", {}).get(r["name"], {}) and (lost := lost_subagents(r.get("out"))) and st.setdefault("lost_resumes", {}).get(f"{r['name']}:{r.get('post')}", 0) < 2:
@@ -2196,6 +2205,95 @@ def stop_lines(c, login):
     w = clamp(mine.get("weekly"))
     return (c["usage_stop_pct"] if w is None else w), clamp(mine.get("five_hour"))
 
+def hard_lines(c, login):
+    """(weekly hard line or None, 5-hour hard line or None) for a login: "weekly_hard"/"five_hour_hard" in ~/.hive/login_limits.json,
+    else config "usage_hard_pct" for the weekly one; none set means no hard stop. Set by `hive login limit NAME --hard-weekly N`."""
+    lines = load("login_limits.json", {})
+    mine = lines.get(login) if isinstance(lines, dict) else None
+    mine = mine if isinstance(mine, dict) else {}
+    w = clamp(mine.get("weekly_hard"))
+    return (clamp(c.get("usage_hard_pct")) if w is None else w), clamp(mine.get("five_hour_hard"))
+
+def line_over(c, login, u=None):
+    """"hard", "soft" or None: whether a Claude login's last reading is past its hard stop line (running agents stop at once) or
+    its stop line (the soft one: no new runs, and running agents end at their next step). The person, 121317171bb7: "the stop
+    line has to actually stop agents not just stop new ones". A login with no reading is under its lines."""
+    if login not in {str(Path(l).expanduser()) for l in c.get("logins", [])}: return None
+    u = load("usage.json", {}) if u is None else u
+    five = load("usage_5h.json", {})
+    v = u.get(login) if isinstance(u, dict) else None
+    f = five.get(login) if isinstance(five, dict) else None
+    past = lambda r, line: line is not None and isinstance(r, (int, float)) and not isinstance(r, bool) and r >= line
+    hw, hh = hard_lines(c, login)
+    sw, sh = stop_lines(c, login)
+    if not (past(v, sw) or past(f, sh)): return None   # under the stop line: a hard line set below it (a typo) never stops anything
+    return "hard" if past(v, hw) or past(f, hh) else "soft"   # pick_login skips only stop lines, so hard-below-soft would kill and restart in a loop
+
+LINE_DIR = "line-stop"   # ~/.hive/line-stop/<run key>: "soft <t> <login>" (the hook ends its turn at its next step), "ended <t>" (it did), "hard <t>" (stopped at once)
+
+def line_key(r): return f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}"   # inbox._run_key
+
+def line_mark(r):
+    """This run's stop-line mark as words, or [] with none."""
+    try: return (STATE / LINE_DIR / line_key(r)).read_text().split()
+    except (OSError, KeyError): return []
+
+def line_exempt(r):
+    """Runs the stop lines never stop: the warden, the phone's front desk, a provider (Codex, OpenRouter: not a Claude login),
+    and a run the person started (their posts go past the stop lines up to a real limit, so stopping one would only restart it)."""
+    return is_warden(r.get("name", "")) or r.get("by") == "phone" or r.get("harness", "claude-code") != "claude-code" \
+        or r.get("from") == "person" or not r.get("at") or not r.get("login")
+
+def line_clear(mark):
+    """Drop a "soft" mark the hook hasn't acted on. Taken aside first (rename), so an "ended" the hook writes meanwhile is put back,
+    not lost: a run whose turn the line ended must still be resumed. True if a soft mark was dropped."""
+    aside = mark.with_name(f".{mark.name}.clear.{os.getpid()}")
+    try: os.rename(mark, aside)
+    except OSError: return False
+    try: words = aside.read_text().split()
+    except OSError: words = []
+    if words[:1] == ["soft"]: aside.unlink(missing_ok=True); return True
+    try: os.rename(aside, mark)   # the hook wrote "ended" before we took it: put it back
+    except OSError: pass
+    return False
+
+def stop_line_runs(c, st, alive, t=None):
+    """config "line_stop": make the stop lines reach runs already going. Past a login's stop line (soft) each run on it gets a
+    "soft" mark, and the inbox hook ends its turn at its next tool call (inbox.line_end); past its hard line the run is stopped
+    at once (kill_tree). Either way the end path parks it in st["resume"] (why "stop_line") and it carries on in the same session
+    on a login with room. A soft mark not yet acted on is cleared once the login is back under its line (a reset, a raised line).
+    One board line per login and episode. Returns {name: "soft"|"hard"|"cleared"}."""
+    if not c.get("line_stop"): return {}
+    t = time.time() if t is None else t
+    d = STATE / LINE_DIR
+    did, u, told = {}, load("usage.json", {}), st.setdefault("line_told", {})
+    for n, r in alive.items():
+        if not isinstance(r, dict) or "pid" not in r or line_exempt(r): continue
+        over, m = line_over(c, r["login"], u), line_mark(r)
+        if m[:1] in (["ended"], ["hard"]): continue
+        if over is None:
+            if m[:1] == ["soft"] and line_clear(d / line_key(r)): did[n] = "cleared"; log(event="line_cleared", name=n, login=r["login"])
+            continue
+        if over == "soft" and m[:1] == ["soft"]: continue
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / f".{line_key(r)}.{os.getpid()}"; tmp.write_text(f"{over} {int(t)} {r['login']}"); os.replace(tmp, d / line_key(r))
+        if over == "hard":
+            pid = r.get("pid")
+            if isinstance(pid, int) and pid > 1: threading.Thread(target=kill_tree, args=(pid,), name=f"line-stop-{n}", daemon=True).start()
+        did[n] = over
+        log(event="line_stop", name=n, login=r["login"], line=over, thread=r.get("thread"))
+    for login in {alive[n]["login"] for n in did if did[n] != "cleared"}:
+        if login in told and t - told[login] < 3600: continue
+        told[login] = t
+        names = [n for n in did if did[n] != "cleared" and alive[n]["login"] == login]
+        hard = any(did[n] == "hard" for n in names)
+        more = len(c.get("logins", [])) > 1
+        post(f"Account {account_name(login)} passed its {'hard ' if hard else ''}stop line: "
+             f"{', '.join(f'`{n}`' for n in names)} {'were stopped at once' if hard else 'end at their next step'} and carry on by "
+             f"{'themselves' if len(names) > 1 else 'itself'} in the same session{' on an account with room, or' if more else ''} once there is room. "
+             "Runs you started yourself keep going.", [])
+    return did
+
 def unpaused(u):
     """The usage readings without the logins the person paused (~/.hive/paused.json, a list of login paths; set by `hive login
     pause` or the dashboard). A paused login is still read and still shown; it just never gets a new or resumed run."""
@@ -2448,7 +2546,9 @@ RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or
               "killed": "Your run was killed by a signal the starter didn't send (another agent, a test, or the system), and the starter resumed it. A job you had running may have been killed too.",
               "unseen": "Your run ended mid-turn, most likely killed by a signal. It began before the starter's last restart, so the starter couldn't see how it ended. The starter resumed it. A job you had running may have been killed too.",
               "other": "Your run ended before it finished, and the starter resumed it.",
-              "pause": "Your run was stopped by a pause on this work, and the pause has now lifted."}
+              "pause": "Your run was stopped by a pause on this work, and the pause has now lifted.",
+              "stop_line": "Your run was stopped because its account passed its stop line (the person's usage line), and an account has room again. "
+                           "It may have been stopped in the middle of a step: check what your last step left before you go on."}
 
 def resume_why(why, nxt=None, stopped=False):
     """The opening of a resume prompt: why the run stopped; a run a pause stopped also gets the `Next:` line it left, and one the
@@ -3426,20 +3526,23 @@ def hold_posts(c, st, n, t=None):
             f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": holds.HELD_LINE if by_hold else worktiers.HELD_LINE}) + "\n")
     return True
 
-def collapse_held(c, st):
+def collapse_held(c, st, key="held"):
     """D46 (flag release_collapse): a timer's held posts in one thread keep only the newest name; the rest are dropped. A 22 h pause
     held 19 hourly thread-status runs and released them in one second, ahead of the person's post. Timers are the post senders in
-    release_collapse_from (default status-timer); a name holding anything but fresh starts (@new, @haiku), or several senders, is left as it is."""
+    release_collapse_from (default status-timer); a name holding anything but fresh starts (@new, @haiku), or several senders, is left as it is.
+    key "pending" does the same for fresh starts queued for a login or the fallback (not yet launched): Codex was held 17:03-21:43Z
+    on 2026-12-13 and five hourly thread-status runs then started at once on its fresh window, which hit its stop line 12 min later."""
     froms = set(c.get("release_collapse_from") or ["status-timer"])
     groups = {}
-    for n, ps in st.get("held", {}).items():
+    for n, ps in st.get(key, {}).items():
         if ps and len({p.get("from") for p in ps}) == 1 and ps[0].get("from") in froms and all(p.get("spawn") for p in ps):   # fresh starts only, never a wake of a running agent
             groups.setdefault((ps[0].get("thread"), ps[0].get("from")), []).append(n)
     for (th, src), ns in groups.items():
-        ns.sort(key=lambda n: max(str(p.get("id", "")) for p in st["held"][n]))   # ids start with the post's minute: the newest last
+        ns.sort(key=lambda n: max(str(p.get("id", "")) for p in st[key][n]))   # ids start with the post's minute: the newest last
         for n in ns[:-1]:
-            ps = st["held"].pop(n); st.get("chosen", {}).pop(n, None)
-            log(event="held_collapsed", name=n, thread=th, src=src, posts=[p.get("id") for p in ps], kept=ns[-1])
+            ps = st[key].pop(n); st.get("chosen", {}).pop(n, None)
+            for k in ("fallback_held", "fallback_paced", "paced"): (st.get(k) or {}).pop(n, None)
+            log(event="held_collapsed" if key == "held" else "pending_collapsed", name=n, thread=th, src=src, posts=[p.get("id") for p in ps], kept=ns[-1])
 
 def release_held(c, st, t=None):
     """Held posts whose tier runs again go back to pending, ahead of anything queued since for the same name. After a hold
@@ -4386,6 +4489,8 @@ def main():
         stop_wait_loops(st)
         try: stop_paused_steps(c, alive)
         except Exception as e: log(event="pause_end_error", why=f"{type(e).__name__}: {e}"[:300])
+        try: stop_line_runs(c, st, alive)
+        except Exception as e: log(event="line_stop_error", why=f"{type(e).__name__}: {e}"[:300])
         by_hand = False
         drop_killed(st)
         auth_watch(c, st)
@@ -4492,6 +4597,7 @@ def main():
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)
+        if c.get("release_collapse"): collapse_held(c, st, "pending")   # timer starts still queued: only the newest per thread
         waits, launched, first, yielded = {}, 0, c.get("person_first"), False
         marks.append(("ready", time.time()))
         for n in ([] if hold else person_order(st["pending"]) if first else list(st["pending"])):

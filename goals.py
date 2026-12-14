@@ -739,7 +739,7 @@ Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.
 - A rung is work that needs nobody's sign-off and moves the measure in goals.md, with a `check:` someone else could run. Hard limits hold (no money, no acting in the person's name, no credentials handed out). Drafting, building, simulating and testing are all open while an account or a go waits.
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
-- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. They need no reading of the file to find the line, and no sed or python on it.
+- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. `hive goals --file PROJECT --outline` (with `--section "words"` for one section) prints the Measure lines and each section's counts, Weighed line and open rungs. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
 - A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed. A gate tests that the thing the rung reads exists (the first nightly's output after the patch, the result file itself, the day the tool takes the reading), not that what comes before it has happened: a gate that passes on the patch landing, on any new file in the folder, or on a date before the tool accepts it wakes a round with nothing to read. Run the gate once yourself and say what it printed.
@@ -865,6 +865,32 @@ def show_rungs(txt, words, states=" x!-"):
             if head and head != shown: out.append(head); shown = head
             out.append(l); ind = len(l) - len(l.lstrip()); j = i + 1
             while j < len(lines) and lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) > ind: out.append(lines[j]); j += 1
+    return "\n".join(out)
+
+def outline(txt, section=None, width=160):
+    """The file's shape with no grep or sed on goals.md: the Measure lines, then each `## ` heading with its open, blocked and done counts,
+    its Weighed or Parked line, and its open and blocked rungs, each cut to `width` chars. `section` (words from a heading) keeps one section.
+    L199f (acfed 12-13): of 767 hand reads of goals.md in keeper rounds 12-10..12-13, 25% looked for the Measure, the section heads, a
+    Weighed or Parked line or the open rungs, which --show (one rung by words) does not print."""
+    cut = lambda l: l if len(l) <= width else l[:width - 1] + "…"
+    out = []; secs = []; cur = None
+    for l in txt.split("\n"):
+        if l.startswith("## "): cur = [l, [], [0, 0, 0]]; secs.append(cur); continue
+        if cur is None:
+            if l.startswith("**Measure"): out.append(cut(l))
+            continue
+        m = re.match(r"\s*-\s+\[([ x!-])\]\s", l)
+        if m and len(l) - len(l.lstrip()) <= 1:
+            k = " !x-".find(m.group(1))
+            if k < 3: cur[2][k] += 1
+            if k < 2: cur[1].append(cut(l.strip()))
+        elif re.match(r"\s*(\*\*)?(Weighed|Parked|Park ended|Closed|\*\*Measure)", l): cur[1].insert(0, cut(l.strip()))
+    if section:
+        w = section.lower(); secs = [c for c in secs if w in c[0].lower()]
+        if not secs: raise ValueError(f"no `## ` heading holds {section!r}")
+        out = []
+    for h, body, (o, b, x) in secs:
+        out.append(f"{h}  ({o} open, {b} blocked, {x} done)"); out += ["  " + l for l in body]
     return "\n".join(out)
 
 def edit_rung(txt, words, op, arg="", date=None):
@@ -1062,6 +1088,7 @@ def main():
     ap.add_argument("--tick", metavar="POST", help="tick the rung --rung names, appending this result post's id after checking it is on the board")
     ap.add_argument("--rung", metavar="WORDS", help="with --tick: words from the rung's text, enough to pick one open rung")
     ap.add_argument("--show", metavar="WORDS", help="print every rung (any state) holding WORDS, with its heading and notes: read one rung with no grep or sed on goals.md (--file or --thread names it)")
+    ap.add_argument("--outline", action="store_true", help="print the Measure lines and each `## ` section with its counts, Weighed or Parked line and open and blocked rungs, cut to one line each (--section WORDS keeps one section; --file or --thread names the file)")
     ap.add_argument("--file", metavar="GOALS_MD", help="with --tick: the goals.md (default: the one whose ladder runs in the post's thread)")
     ed = ap.add_argument_group("rung edits (pick the rung by --rung WORDS as --tick does; --file names the goals.md or the project, default the one whose ladder runs in --thread)")
     ed.add_argument("--note", metavar="TEXT", help="append ` — TEXT` to the rung (a reading, a re-weigh)")
@@ -1076,6 +1103,16 @@ def main():
     ed.add_argument("--thread", metavar="THREAD", help="with an edit and no --file: the ladder's thread")
     a = ap.parse_args()
     edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
+    if a.outline and not edits and not a.tick:
+        if a.file:
+            try: fs = [goals_file(a.file)]
+            except ValueError as e: sys.exit(str(e))
+        elif a.thread: fs = [Path(p).expanduser() for p in tick_paths(goals()["rows"], a.thread)]
+        else: sys.exit("give --file (a path or project name) or --thread")
+        for f in fs:
+            try: print((f"{f}:\n" if len(fs) > 1 else "") + outline(f.read_text(errors="replace"), a.section))
+            except ValueError as e: sys.exit(f"{f}: {e}")
+        return
     if a.show is not None and not edits and not a.tick:
         if a.file:
             try: fs = [goals_file(a.file)]
