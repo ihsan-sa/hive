@@ -53,7 +53,16 @@ stop_report() {
   then echo "Sent, thank you. If you open an issue, this is its reference: $ref"
   else echo "Could not send it just now."; fi
 }
-on_exit() { rc=$?; trap - EXIT INT TERM HUP; [ -z "$STOP" ] || [ "$rc" = 0 ] || [ "$rc" -ge 128 ] || stop_report "$rc" || true; exit "$rc"; }
+# A stop at one of these stages also asks the site once, as the Linux line does at its end: mac/failed-<stage> in the address and nothing
+# else (no id, no log, no answer read), with no question. HIVE_REPORT=0 sends nothing, nor does a run the desktop app started (it counts its
+# own). A stop inside the VM's install is told by that install. After web-address the VM's install has already told done, so that run shows twice.
+STEP_URL="${HIVE_STEP_URL:-https://hivelab.ca/install-step}"
+step_ping() {
+  case "$STEP_URL" in http*) ;; *) return 0 ;; esac
+  [ "${HIVE_REPORT:-}" != 0 ] && [ "${HIVE_FROM_APP:-}" != 1 ] && [ "$STOP" != vm-install ] || return 0
+  curl -fsS -m 5 -o /dev/null "$STEP_URL/mac/failed-$STOP" </dev/null >/dev/null 2>&1 || true
+}
+on_exit() { rc=$?; trap - EXIT INT TERM HUP; [ -z "$STOP" ] || [ "$rc" = 0 ] || [ "$rc" -ge 128 ] || { step_ping; stop_report "$rc" || true; }; exit "$rc"; }
 trap on_exit EXIT
 trap 'exit 130' INT TERM HUP
 

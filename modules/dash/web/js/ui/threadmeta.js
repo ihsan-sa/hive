@@ -3,7 +3,7 @@
 // The "Open for you" card: at the end of a thread, what agents asked or told the person since they last wrote, so they needn't read back.
 import { h } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
-import { isAgent, threadTitle, FOR_YOU } from "../core/model.js";
+import { isAgent, threadTitle, FOR_YOU, agentLabel, inConversation } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
 import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
@@ -114,7 +114,7 @@ export function openCard(th, { jump, answer, update, atEnd }) {
     h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, q ? (q > 1 ? `${q} questions for you` : "A question for you") : "For you, further up"),
       button("Got it", () => { setDone(th, o.last); update(); }, { kind: "quiet", size: "s", cls: "tm-done", title: "Hide this until something new is for you" })),
     h("ul", { class: "tm-items" }, o.items.slice(0, 4).map(p => h("li", { "data-key": p.id, "data-ask": asks(p) ? "" : null },
-      h("span", { class: "tm-who" }, p.from), h("span", { class: "tm-say" }, forYouLine(p)), h("span", { class: "meta" }, ago(p.t)),
+      h("span", { class: "tm-who", title: p.from }, inConversation(th, () => agentLabel(p.from))), h("span", { class: "tm-say" }, forYouLine(p)), h("span", { class: "meta" }, ago(p.t)),   // the name the chat calls it ("Agent A"), not its code (design pass 12-13 #17); the code stays as the hover
       h("span", { class: "tm-act" },
         button("Show", () => jump(p.id), { kind: "quiet", size: "s", title: "Show this message in the conversation" }),
         can("post") ? button(asks(p) ? "Answer" : "Reply", () => answer(p), { kind: "quiet", size: "s", title: "Reply to this message" }) : null)))),

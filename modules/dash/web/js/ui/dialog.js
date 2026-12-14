@@ -6,10 +6,11 @@ import { button } from "./kit.js";
  * confirm({title, body:[nodes|strings], ok, kind:"primary"|"danger", typed, onOk})
  * typed: a code that must be typed exactly before OK enables (Kill). Tab completes it from its first letters.
  * busyText: shown under the text, with a spinner on OK, while onOk runs (for jobs that take a while).
+ * notice: a window that only tells (Share with nothing to share): its one button is OK, with no Cancel that does the same thing (design pass 12-13 #17).
  * onOk: async; throw to show "Nothing changed: <reason>." and keep the window open. Return a string to show it and keep open.
  *   Throw an Error with .whole set to show its message as it is, in the error colour, with only Close left.
  */
-export function confirm({ title, body = [], ok = "OK", kind = "primary", typed, failText = "Nothing changed", busyText, onOk }) {
+export function confirm({ title, body = [], ok = "OK", kind = "primary", typed, failText = "Nothing changed", busyText, notice, onOk }) {
   const err = h("div", { class: "dlg-err", role: "status" });
   const code = typed ? h("input", { class: "input", autocomplete: "off", spellcheck: "false", placeholder: typed, "aria-label": `Type ${typed} to confirm` }) : null;
   const yes = button(ok, null, { kind, type: "submit" });
@@ -19,7 +20,7 @@ export function confirm({ title, body = [], ok = "OK", kind = "primary", typed, 
     h("h2", null, title),
     body.filter(Boolean).map(b => (typeof b === "string" ? h("p", null, b) : b)),
     code ? h("label", { class: "field" }, h("span", { class: "field-l" }, "Type ", h("b", null, typed), " to confirm, or its first letters and Tab"), code) : null,
-    err, h("div", { class: "dlg-a" }, no, yes));
+    err, h("div", { class: "dlg-a" }, notice ? null : no, yes));
   const dlg = h("dialog", { class: "dlg", "aria-label": title }, form);
   const ready = () => { yes.disabled = !!code && code.value !== typed; };
   if (code) code.addEventListener("input", ready);

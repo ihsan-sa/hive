@@ -55,7 +55,7 @@ export async function shareDialog(th) {
   try { pv = await jget("/api/share-preview?thread=" + encodeURIComponent(th)); }
   catch { pv = null; }
   // no reply, or one without its messages (an older dash, a fixture): say so in the window rather than open nothing
-  if (!pv || !Array.isArray(pv.items)) return confirm({ title: "Share this result", body: ["Nothing to share here yet."], ok: "Close", onOk: () => {} });
+  if (!pv || !Array.isArray(pv.items)) return confirm({ title: "Share this result", body: ["Nothing to share here yet."], ok: "Close", notice: true, onOk: () => {} });
   pv.files = pv.files || []; pv.agents = pv.agents || [];
   const gone = new Set(), withFiles = h("input", { type: "checkbox", checked: true });   // on, as share.py builds it: `checked: ""` came out off once dom.js set() made it !!v (design pass 12-13 #3)
   const rows = pv.items.map(i => {
@@ -135,8 +135,8 @@ export const PAGE_MAX = 1000000;
 // src: which page this is (a file's name, a titled block's title): links made from the same src are listed with Update link. An untitled
 // block has none, since every untitled page would look alike and Update could put one page behind another's link.
 export async function sharePageDialog({ html, title = "", thread = "", src = "" }) {
-  if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", onOk: () => {} });
-  if (html.length > PAGE_MAX) return confirm({ title: "Share this page", body: ["This page is too big to share (over 1 MB)."], ok: "Close", onOk: () => {} });
+  if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", notice: true, onOk: () => {} });
+  if (html.length > PAGE_MAX) return confirm({ title: "Share this page", body: ["This page is too big to share (over 1 MB)."], ok: "Close", notice: true, onOk: () => {} });
   let base = "";
   const here = isHere(), localOnly = () => !base && here;
   const list = h("div", { class: "sh-links", "aria-label": "Links to this page", hidden: "" });

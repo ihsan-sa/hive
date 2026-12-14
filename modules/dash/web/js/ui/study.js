@@ -1,14 +1,15 @@
 // The study call (projects/study-call/DESIGN.md): the Hive watches the person's whiteboard or blackboard through the camera, like a
 // tutor beside them in the library. The call itself (the mic, the voice, the events, the call's key) is ui/phone.js
 // startCall({study: true}); this draws the study screen over the page: the camera full screen and never mirrored, the tutor's card in
-// the corner (its last remark, two lines; a tap opens the history; the pill sets Voice / Card / Silent), and the frames it marked
-// sliding into a rail beside the video (right in landscape, along the bottom in portrait).
+// the band above the picture (its last remark; a tap opens the history; the pill opens the Voice / Card only / Silent menu), and the
+// frames it marked sliding into a rail beside the video (right in landscape, under it in portrait; no rail until a frame is marked).
 // Frames (DESIGN 3): a small grey copy of the camera is compared every 400 ms. A frame is sent when the board changed and then stayed
 // still for 2 s (settled), when the person starts talking after a change (keep: held for their words), on Look now, and once after 90 s
 // with no change (stuck). At least 8 s between automatic frames, at most 240 an hour, none in Silent. Frames live in this page's memory
 // only (blob URLs, revoked as they leave and when the call ends); Save on an enlarged frame is the only way one outlives the call.
 // The tutor's MARK events draw on the frame they name, never on the live video (the board may have moved on: DESIGN 5).
 import { tr } from "../core/dom.js";
+import { icon } from "./icons.js";
 import { ago } from "../core/format.js";
 import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, phoneReady, inCall } from "./phone.js";
 import { mathScan } from "../rich/mathscan.js";
@@ -21,7 +22,8 @@ export const T = {
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
-const MODE_WORD = { voice: "Voice", card: "Card", quiet: "Silent" };   // "quiet" is the mode's name to the call
+// each mode's word (on the pill and in its menu) and what it does; "quiet" is the mode's name to the call
+const MODE_MENU = { voice: ["Voice", "The tutor talks and the card shows it"], card: ["Card only", "Words on the card, no voice"], quiet: ["Silent", "It stops watching until you press Look now"] };
 const COL = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", orange: "#f59e0b" };
 const SW = 64, SH = 48;   // the detector's grey copy
 const FW = 320, FH = 240; // the framing check's copy (the blur measure needs this many pixels)
@@ -33,6 +35,9 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const btn = (cls, text, on) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", on); return b; };
 const SVGNS = "http://www.w3.org/2000/svg";
 const sv = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+// A bar button: its icon, then its label in a span (Mute rewrites only the span). The camera icon is drawn here, on icons.js's 24 grid.
+const camIcon = () => { const g = sv("svg", { class: "ic", viewBox: "0 0 24 24", "aria-hidden": "true" }); for (const d of ["M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z", "M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"]) g.append(sv("path", { d })); return g; };
+const ibtn = (cls, ic, text, on) => { const b = btn(cls, null, on); b.append(ic, el("span", "st-bl", text)); return b; };
 
 /** A Study call button (the /call/ page, the whiteboard's Write page header). thread: the board thread the call belongs to. */
 export function studyButton({ thread = null, cls = "btn", size = null } = {}) {   // size: kit.js's data-size ("s" in a header)
@@ -61,36 +66,45 @@ function build(thread) {
   const text = el("p", "st-text", tr("Point the camera at your board."));
   text.tabIndex = 0; text.setAttribute("role", "button"); text.setAttribute("aria-label", tr("The tutor's last remark. Open the history"));
   text.addEventListener("click", () => history(true)); text.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); history(true); } });
-  const pill = btn("st-pill", "", () => setMode(MODES[(MODES.indexOf(V.mode) + 1) % MODES.length]));
+  const pill = btn("st-pill", "", () => (V.menu.hidden || V.menu.dataset.for !== "mode") ? modeMenu() : closeMenu());
+  pill.setAttribute("aria-haspopup", "menu"); pill.setAttribute("aria-expanded", "false");
   const head = el("div", "st-card-h"); head.append(dot, el("b", "st-who", tr("Tutor")), pill);
   card.append(head, text);
   const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
   const bar = el("div", "st-bar");
-  const look = btn("st-b", tr("Look now"), () => { if (Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); sendFrame("look"); });   // a double tap is one look
-  const mute = btn("st-b", tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); mute.setAttribute("aria-pressed", String(on)); mute.textContent = on ? tr("Unmute") : tr("Mute"); });
+  const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); sendFrame("look"); });   // a double tap is one look
+  const mute = ibtn("st-b", icon("mic"), tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); mute.setAttribute("aria-pressed", String(on)); mute.lastChild.textContent = on ? tr("Unmute") : tr("Mute"); });
   mute.setAttribute("aria-pressed", "false");
-  const cam = btn("st-b", tr("Camera"), () => camMenu());
-  const modeB = btn("st-b st-mode", "", () => setMode(MODES[(MODES.indexOf(V.mode) + 1) % MODES.length]));
+  const cam = ibtn("st-b", camIcon(), tr("Camera"), () => (V.menu.hidden || V.menu.dataset.for !== "cam") ? camMenu() : closeMenu());
+  cam.setAttribute("aria-haspopup", "menu"); cam.setAttribute("aria-expanded", "false");
   const stop = btn("st-b st-end", tr("End"), () => close());
-  bar.append(look, mute, cam, modeB, stop);
-  const frame = el("div", "st-frame");   // the framing step: advice and Start
-  const advice = el("p", "st-advice", tr("Starting the camera…")); advice.setAttribute("role", "status");
+  bar.append(look, mute, cam, stop);
+  const frame = el("div", "st-frame");   // the framing step: the advice and Cancel / Start, in the bar's row (the board is never covered)
+  const advice = el("p", "st-advice"); advice.setAttribute("role", "status");
+  const adviceT = el("span", "st-adv-t", tr("Starting the camera…"));
+  advice.append(adviceT, el("small", "", tr("Keep the whole board inside the frame")));
   const go = btn("st-go", tr("Start"), () => begin());
   const cancel = btn("st-b", tr("Cancel"), () => close());
-  const fr = el("div", "st-frame-b"); fr.append(go, cancel);
+  const fr = el("div", "st-frame-b"); fr.append(cancel, go);   // Cancel first: left of Start on screen and in Tab order
   frame.append(advice, fr);
   const hist = el("div", "st-hist"); hist.hidden = true; hist.setAttribute("role", "log");
   const big = el("div", "st-big"); big.hidden = true;
   const menu = el("div", "st-menu"); menu.hidden = true; menu.setAttribute("role", "menu");
+  menu.addEventListener("keydown", menuKey);
   root.append(stage, rail, card, bar, frame, hist, big, menu);
   document.body.append(root);
   const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
-  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, modeB, frame, advice, go, hist, big, menu, thread,
+  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, frame, advice, adviceT, go, hist, big, menu, menuFrom: null, thread,
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
     lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, camSeq: 0, stuckArmed: false, shakeSince: 0,
-    lines: [], timers: [], off: null, audio: null };
+    lines: [], timers: [], off: null, audio: null, overflow: document.documentElement.style.overflow, ro: null };
+  document.documentElement.style.overflow = "hidden";   // the page behind the call stays put (css :has() too; this is for browsers without it)
+  // The mode menu hangs from the card's bottom edge, wherever the card's height (the remark's lines, the text size) puts it.
+  const cardH = () => { if (V) root.style.setProperty("--card-h", `${Math.round(card.offsetTop + card.offsetHeight)}px`); };
+  if (window.ResizeObserver) { V.ro = new ResizeObserver(cardH); V.ro.observe(card); }
+  root.addEventListener("pointerdown", e => { if (V && !V.menu.hidden && !V.menu.contains(e.target) && !(V.menuFrom && V.menuFrom.contains(e.target))) closeMenu(false); });
   V.root.dataset.phase = "framing"; drawMode();
   V.off = onCallEvent(onEvent);
   document.addEventListener("keydown", onKey);
@@ -116,7 +130,7 @@ function rich(t) {
 const setText = (t, cls = "") => { if (!V) return; V.text.replaceChildren(...rich(t)); V.text.dataset.src = t; V.text.className = "st-text" + (cls ? " " + cls : ""); };
 function fail(msg) {
   if (!V) return;
-  setText(msg, "st-err"); V.root.dataset.phase = "error"; V.advice.textContent = msg; V.go.hidden = true;
+  setText(msg, "st-err"); V.root.dataset.phase = "error"; V.root.dataset.good = ""; V.adviceT.textContent = msg; V.go.hidden = true;
 }
 
 // ---- the camera ----
@@ -149,15 +163,44 @@ async function devices() { try { return (await navigator.mediaDevices.enumerateD
 function pickDefault(list) { return list.length > 1 ? list.find(d => d.label && !/integrated|front|facetime|user/i.test(d.label)) : null; }
 function stopTracks() { if (V && V.stream) { for (const t of V.stream.getTracks()) t.stop(); V.stream = null; } }
 async function camMenu() {
-  const m = V.menu; m.replaceChildren();
+  const m = V.menu; m.replaceChildren(); m.dataset.for = "cam"; m.setAttribute("aria-label", tr("Camera"));
   const list = await devices();
+  if (!V) return;
   for (const d of list) {
-    const b = btn("st-mi", d.label || tr("Camera"), () => { m.hidden = true; mem.set("h2.study.cam", d.label || d.deviceId); camera(d.label || d.deviceId); });
+    const b = btn("st-mi", d.label || tr("Camera"), () => { closeMenu(); mem.set("h2.study.cam", d.label || d.deviceId); camera(d.label || d.deviceId); });
     b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(d.deviceId === V.camId)); m.append(b);
   }
-  const chk = btn("st-mi", tr("Check framing"), () => { m.hidden = true; V.root.dataset.check = "1"; V.frame.hidden = false; V.go.textContent = tr("Done"); });
+  const chk = btn("st-mi", tr("Check framing"), () => { closeMenu(false); V.root.dataset.check = "1"; V.frame.hidden = false; V.go.textContent = tr("Done"); V.go.focus(); });
   chk.setAttribute("role", "menuitem"); m.append(chk);
-  m.hidden = false; (m.querySelector("[aria-checked=true]") || m.firstChild).focus();
+  openMenu(V.cam);
+}
+/** The mode menu, from the card's pill: Voice / Card only / Silent, each with a line saying what it does. */
+function modeMenu() {
+  const m = V.menu; m.dataset.for = "mode"; m.setAttribute("aria-label", tr("Mode"));
+  m.replaceChildren(...MODES.map(k => {
+    const b = btn("st-mi", null, () => { closeMenu(); if (k !== V.mode) setMode(k); });
+    b.append(el("span", "", tr(MODE_MENU[k][0])), el("small", "", tr(MODE_MENU[k][1])));
+    b.dataset.mode = k; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(k === V.mode)); return b;
+  }));
+  openMenu(V.pill);
+}
+function openMenu(from) {
+  if (V.menuFrom && V.menuFrom !== from) V.menuFrom.setAttribute("aria-expanded", "false");
+  V.menuFrom = from; from.setAttribute("aria-expanded", "true");
+  V.menu.hidden = false; (V.menu.querySelector("[aria-checked=true]") || V.menu.firstChild).focus();
+}
+/** Close the menu; focus goes back to the button that opened it (not on a tap elsewhere, which keeps its own focus). */
+function closeMenu(refocus = true) {
+  if (!V || V.menu.hidden) return;
+  V.menu.hidden = true;
+  const from = V.menuFrom; V.menuFrom = null;
+  if (from) { from.setAttribute("aria-expanded", "false"); if (refocus) from.focus(); }
+}
+function menuKey(e) {   // arrows, Home and End move through the items; Tab leaves and closes (Enter and Space press the item, Escape is onKey)
+  const items = [...V.menu.querySelectorAll(".st-mi")], i = items.indexOf(document.activeElement);
+  const to = e.key === "ArrowDown" ? (i + 1) % items.length : e.key === "ArrowUp" ? (i - 1 + items.length) % items.length : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : -1;
+  if (to >= 0) { e.preventDefault(); items[to].focus(); }
+  else if (e.key === "Tab") closeMenu(false);
 }
 // The screen stays on while the study screen is open: a locked iPad stops the camera and the call.
 async function wake() { try { if (V && !V.lock && !document.hidden && navigator.wakeLock) { V.lock = await navigator.wakeLock.request("screen"); V.lock.addEventListener("release", () => { if (V) V.lock = null; }); } } catch {} }
@@ -176,7 +219,7 @@ function framing() {
     : r.glare ? tr("Glare on the board: tilt the camera a little")
     : V.shakeSince && now - V.shakeSince > T.shakeFor ? tr("The camera is moving: prop it up")
     : r.blur ? tr("Blurry: hold still or tap the board to focus") : tr("Looks good");
-  if (V.advice.textContent !== say) V.advice.textContent = say;
+  if (V.adviceT.textContent !== say) V.adviceT.textContent = say;
   V.root.dataset.good = say === tr("Looks good") ? "1" : "";
 }
 const grey = d => { const g = new Float32Array(d.length / 4); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; return g; };
@@ -247,9 +290,9 @@ function setMode(m) {
   if (V.phase === "live") post("mode", { mode: m });
 }
 function drawMode() {
-  const w = tr(MODE_WORD[V.mode]);
-  V.pill.textContent = w; V.modeB.textContent = w;
-  V.pill.setAttribute("aria-label", `${tr("Mode")}: ${w}`); V.modeB.setAttribute("aria-label", `${tr("Mode")}: ${w}`);
+  const w = tr(MODE_MENU[V.mode][0]);
+  V.pill.textContent = w; V.pill.setAttribute("aria-label", `${tr("Mode")}: ${w}`);
+  for (const b of V.menu.querySelectorAll(".st-mi[data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === V.mode));
   V.root.dataset.mode = V.mode;
   V.dot.title = V.mode === "quiet" ? tr("Not watching (Silent): press Look now") : tr("Watching the board");
 }
@@ -317,7 +360,7 @@ function toRail(f) {
     const cap = el("figcaption", "st-cap");
     const z = el("div", "st-z"); z.append(img, svg); box.append(z); fig.append(box, cap);
     fig.addEventListener("click", () => tapFrame(f)); fig.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapFrame(f); } });
-    Object.assign(f, { fig, box: z, svg, cap });
+    Object.assign(f, { fig, box: z, svg, cap, capTags: null });
     setTimeout(() => fig.classList.remove("st-in"), 320);
   }
   V.railed = [f.n, ...V.railed.filter(n => n !== f.n)];
@@ -333,6 +376,7 @@ function mark(m) {
   if (!f.fig || V.railed[0] !== f.n) toRail(f);
   const i = f.marks.length - 1;
   for (const svg of [f.svg, V.bigN === f.n ? V.bigSvg : null]) if (svg) svg.append(markEl(m, f, i, true));
+  if (m.k === "label") ages();   // its words go in the caption too
 }
 /** One mark as SVG: a hand-drawn stroke in frame pixels (pathLength 1 so CSS can draw it in), or a label tag. */
 function markEl(m, f, i, anim) {
@@ -414,20 +458,25 @@ async function save(f) {
   const a = el("a"), u = URL.createObjectURL(blob); a.href = u; a.download = `board-${new Date(f.at).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
-function ages() {   // each railed frame's caption: how old it is, and "board moved" when the live board no longer matches it
+function ages() {   // each railed frame's caption: the words of its label marks (KaTeX for maths), how old it is, "board moved" when the board no longer matches
   if (!V) return;
   for (const n of V.railed) {
     const f = V.frames.get(n); if (!f || !f.cap) continue;
-    const age = tr(ago(f.at));
-    const t = f.moved ? `${age} · ${tr("board moved")}` : age;
-    if (f.cap.textContent !== t) f.cap.textContent = t;
+    const tags = f.marks.filter(m => m.k === "label" && m.t).map(m => m.t), key = tags.join("\n");
+    if (f.capTags !== key) {
+      f.capTags = key;
+      f.cap.replaceChildren(...tags.map(t => { const s = el("span", "st-tag"); s.style.setProperty("--c", COL[f.marks.find(m => m.t === t).c] || COL.orange); s.append(...rich(t)); return s; }), f.time = el("time"));
+    }
+    const age = tr(ago(f.at)), t = f.moved ? `${age} · ${tr("board moved")}` : age;
+    f.time.dateTime = new Date(f.at).toISOString();
+    if (f.time.textContent !== t) f.time.textContent = t;
   }
 }
 
 // ---- keys, ending ----
 function onKey(e) {
   if (!V || e.key !== "Escape") return;
-  if (!V.menu.hidden) { V.menu.hidden = true; V.cam.focus(); }
+  if (!V.menu.hidden) closeMenu();
   else if (!V.big.hidden) shut();
   else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
   else return;
@@ -438,7 +487,7 @@ function onKey(e) {
 function onBack(e) {
   if (!V) return;
   e.preventDefault();
-  if (!V.menu.hidden) { V.menu.hidden = true; V.cam.focus(); }
+  if (!V.menu.hidden) closeMenu();
   else if (!V.big.hidden) shut();
   else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
   else close();
@@ -457,7 +506,8 @@ function finish(err) {
   stopTracks(); for (const t of V.timers) clearInterval(t); V.timers = [];
   for (const f of V.frames.values()) URL.revokeObjectURL(f.url);
   V.frames.clear(); V.order = []; V.railed = []; V.rail.replaceChildren(); shut();
-  if (err) { setText(tr(err), "st-err"); V.bar.replaceChildren(btn("st-b", tr("Close"), () => teardown())); V.bar.firstChild.focus(); return; }
+  // the framing row hides the bar (study.css :has): a call that fails while starting must take it down, or its Close is never seen
+  if (err) { V.frame.hidden = true; setText(tr(err), "st-err"); V.bar.replaceChildren(btn("st-b", tr("Close"), () => teardown())); V.bar.firstChild.focus(); return; }
   setText(tr("Call ended."));
   if (was !== "framing") setTimeout(teardown, 1200); else teardown();
 }
@@ -466,6 +516,8 @@ function teardown() {
   if (V.phase !== "closed") finish();
   if (!V) return;
   if (V.off) V.off();
+  if (V.ro) V.ro.disconnect();
+  document.documentElement.style.overflow = V.overflow;
   document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVis);
   try { V.audio && V.audio.close(); } catch {}
   try { V.lock && V.lock.release(); } catch {}
@@ -473,4 +525,4 @@ function teardown() {
 }
 
 /** For test/drive_study.mjs: the screen's state, the tuning, and a hand on the clock. */
-export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.dataset.src ?? V.text.textContent, advice: V.advice.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };
+export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.dataset.src ?? V.text.textContent, advice: V.adviceT.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };

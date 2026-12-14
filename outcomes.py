@@ -111,7 +111,7 @@ def runs(log, since="", until=""):
         # a parked run restarted for new posts keeps the post it was first started on; "woke" lists the ones that actually woke it
         out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), "post": (s.get("woke") or [s.get("post")])[0],
                     "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}), **({"rewake": s["rewake"]} if s.get("rewake") and not s.get("woke") else {}),
-                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}),
+                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}), **({"line_stopped": True} if r.get("by") == "line_stopped" else {}),
                     **({"next": v[i]} if (i := bisect.bisect_right(v := by_name.get(s.get("name"), []), s.get("at", ""))) < len(v) else {})})
     return out
 
@@ -240,6 +240,13 @@ def reap_resumed(run, log):
             return r["at"]
     return None
 
+def line_stopped(run, log=()):
+    """The starter ended this run at a login's stop line (`end` by line_stopped, exit 0) and queued its resume: the same cut as a usage limit,
+    the ask carried by the resume. Graded alone, a1831's keeper round, stopped 12 s in at 12-14 08:47 and resumed on the same post at 14:31,
+    read silent ("posted nothing though named"), the day's only silent grade then (rsi-lab, 2026-12-14)."""
+    return bool(run.get("line_stopped")) or any(r.get("event") == "end" and r.get("by") == "line_stopped" and r.get("session") == run.get("session")
+                                                and r.get("at") == run.get("ended") for r in log)
+
 def limit_cut(run, log, until=None):
     """A usage limit stopped this run (exit non-zero, a `limited` event for its session within LIMIT_S of its end) after it had posted, and the
     same session's next start is on the same post, within PARK_WAIT_S (moved to another login, or at the reset). The ask runs on in that run,
@@ -248,14 +255,15 @@ def limit_cut(run, log, until=None):
     11-18 with resumes 32 and 13 min later. A lost connection (the starter's `died` event) counts the same: a33b1 and adadc died after a
     claim post on 2026-11-25 04:55, resumed on the same post 64 s later and delivered, and their cut runs read partial (hive-meta R82); an expired login the same (11-30 17:30, 9b). `not_run` covers the limited runs that posted nothing. Returns the resume's start, or None;
     with `until`, "" while no run has started since and PARK_WAIT_S hasn't passed (the reset may still bring it back: grade it later)."""
-    if run.get("exit") in (0, None): return None
+    ls = line_stopped(run, log)
+    if run.get("exit") in (0, None) and not ls: return None
     try: t1 = dt.datetime.fromisoformat(run["ended"])
     except (KeyError, TypeError, ValueError): return None
     end = iso(t1 + dt.timedelta(seconds=LIMIT_S))
     # by name too, as in limit_times: a Codex run's `limited` event carries Codex's own thread id, not the run's session (5 cut runs read nothing on 11-27 21:07)
     # an expired login (`login_rejected`, no session on the event) is the same cut: ad97d lost its login at 11-30 17:30, resumed on the same post
     # at 17:53 once it was renewed, and its cut run read nothing ("only announced taking the rung"), as did aabe2's (hive-meta moving.md 9b)
-    if not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
+    if not ls and not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
     if not nxt and (h := heir_start(run, log)): return h
@@ -735,7 +743,7 @@ def cmd_grade(a):
             post, mine, after = posts_of({**r, "started": so}, posts, by_id)
         sw = switch_only(r, mine, log) or switch_carried(r, mine, log); sup = not sw and superseded(r, log, by_id); pz = not (sw or sup) and person_paused(r, mine, pauses)
         rp = not (sw or sup or pz) and bool(reap_resumed(r, log)); pk = not (sw or sup or pz or rp) and bool(r.get("killed"))   # the person stopped it from the dashboard: its ask is theirs to drop
-        lc = None if sw or sup or pz or rp or pk or not mine else limit_cut(r, log, until)
+        lc = None if sw or sup or pz or rp or pk or not (mine or line_stopped(r)) else limit_cut(r, log, until)   # a stop-line cut is out of the score posted or not
         if lc == "": held.append(r["ended"]); continue   # cut by a limit, nothing resumed yet: graded on a later hour, once the reset brings it back or doesn't
         if parked(r, log):
             r = {**r, "parked": True}
@@ -745,7 +753,7 @@ def cmd_grade(a):
         post = ask
         g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine, posts)
         if g:
-            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
+            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("stopped at the login's stop line and resumed on the same post; that run carries the ask" if line_stopped(r) else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
                 else ("the waker took the ask back within 10 min" if retracted(r, post, posts) else "the post asked nothing") if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else " on a reply to its own post by name, as the starter allows" if named(r, post) else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1
@@ -907,7 +915,8 @@ def handoff_stats(rows, t=None):
     den = sum(1 for r in rows if r.get("grade") in GRADED); d = sum(1 for r in rows if r.get("grade") == "delivered")
     return {"handoffs_read": len(read), "handoffs_to_person": person, "handoffs_landed": landed, "handoff_landed_pct": round(100.0 * landed / judged, 1) if judged else None,
             "waiting_partials": sum(1 for r in rows_all if r.get("grade") == "partial" and r.get("by") != "rule" and _handoff_why(str(r.get("why") or ""))),
-            "delivered_pct_settled": round(100.0 * d / den, 1) if den else None, "delivered_pct_with_landed": round(100.0 * (d + landed) / den, 1) if den else None}
+            "delivered_pct_settled": round(100.0 * d / den, 1) if den else None, "delivered_pct_with_landed": round(100.0 * (d + landed) / den, 1) if den else None,
+            "settled_n": den}   # the settled runs both shares divide by: 14 on 12-14 00:52, when the window sat on 12-12 (no run ended) and read 78.6 (ad774)
 
 # R39 (ae868, 2026-11-14; from projects/hive-meta/followups.py, R37): a run that hands work on, promises it or starts a long job
 # is short at the moment of grading, so the delivered share can't tell "came an hour later" from "never came". The cause is read
@@ -1163,12 +1172,13 @@ def rerule_found(rows, log, posts, since):
     counted as 2 of the 11 nothing grades in `hive progress` (hive-meta R101)."""
     by_id = {p.get("id"): p for p in posts}; pauses = person_pauses(posts); until = iso(now() - dt.timedelta(seconds=SETTLE_S)); found = {}
     for r in rows:
-        if r.get("by") == "rule" or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
+        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and line_stopped(r, log))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
         mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
         if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
         elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")
         elif mine and retracted(r, by_id.get(r.get("post")) or {}, posts): found[r["key"]] = ("retracted", "the waker took the ask back within 10 min")
         elif reap_resumed(r, log): found[r["key"]] = ("reap_resumed", "reaped on a background wait and resumed on the same post; that run carries the ask")
+        elif line_stopped(r, log) and limit_cut(r, log, until): found[r["key"]] = ("limit_resumed", "stopped at the login's stop line and resumed on the same post; that run carries the ask")
         elif mine and (lc := limit_cut(r, log, until)):
             found[r["key"]] = ("limit_resumed", "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log)
                                else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask")
@@ -1271,7 +1281,7 @@ def cmd_stats(a):
     print(f"{s['outcomes_graded']} runs graded in the last {a.since}: delivered {s['outcome_delivered_pct']}% of the {sum(s['outcomes_' + g] for g in GRADED)} that were asked something "
           f"(delivered {s['outcomes_delivered']}, partial {s['outcomes_partial']}, nothing {s['outcomes_nothing']}, silent {s['outcomes_silent']}); quiet {s['outcomes_quiet']}, not asked {s['outcomes_not_asked']}, not run (limit) {s['outcomes_not_run']}")
     print(f"waiting partials (hand-offs or waits, read again 24 h on): {h['waiting_partials']}")
-    if h["handoffs_read"]: print(f"hand-offs read again 24 h on: {h['handoffs_landed']} of {h['handoffs_read'] - h['handoffs_to_person']} judged landed ({h['handoff_landed_pct']}%), {h['handoffs_to_person']} handed to the person; over runs ended 25 h+ ago delivered is {h['delivered_pct_settled']}%, {h['delivered_pct_with_landed']}% counting them (a side reading: the grades are not changed)")
+    if h["handoffs_read"]: print(f"hand-offs read again 24 h on: {h['handoffs_landed']} of {h['handoffs_read'] - h['handoffs_to_person']} judged landed ({h['handoff_landed_pct']}%), {h['handoffs_to_person']} handed to the person; over runs ended 25 h+ ago delivered is {h['delivered_pct_settled']}%, {h['delivered_pct_with_landed']}% counting them (of {h['settled_n']} settled runs) (a side reading: the grades are not changed)")
     print(f"completion wakes: {done} of {wakes} agent-code wakes ended in the span ({share}%); self-wakes: {own} ({own_share}%). Counts only, no grade follows from them")
 
 def main(argv=None):

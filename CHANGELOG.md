@@ -4,9 +4,35 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The study call keeps the board clear, 2026-12-14
+
+- In a study call the tutor's words sit in a band above the picture of your board, and the buttons sit in a band below it, so nothing covers what you wrote.
+- The frames the tutor marked line up beside the picture (under it when the iPad is upright), each with the words of its label and how long ago it was. Until the tutor marks one, the picture has the whole width.
+- The mode button opens a small menu: Voice, Card only or Silent, each with a line saying what it does. It works with a finger, a mouse or the keys.
+- The bar is Look now, Mute, Camera and End, each with an icon. Mute turns into Unmute and back.
+- Before the call starts, the advice ("Keep the whole board inside the frame") and Cancel / Start sit under the picture, not on it.
+- The chat behind the call holds still while the call is open, and scrolls again when you end it.
+- If the call can't start (no tutor free, say), the reason shows in the card in plain text, not in the "Looks good" green, and Close is right there in the bar with the focus on it.
+
+## A quoted tutor reply reads as a card, 2026-12-14
+
+- When you quote one of Hive's replies to ask about it, the quote shows as a small card: who said it and when, then the first three lines of what they said. Where the tutor drew, the card shows a small pen mark with "ink" instead of the word in brackets.
+- Quoting your own message works the same way, and in your own bubble the card stands out from the bubble.
+- Ordinary quotes, code quotes and quotes in notes look as they did.
+- A long quote shows its first three lines with "Show more" under it. Tap it to read the whole quote, and "Show less" to fold it again. A short quote has no button.
+- Notes you type as "> Lecture, 10:30:" also read as a card, and with Show more none of your lines is hidden.
+- "(ink)" inside code stays as you typed it.
+
+## The answer card finds a clear spot, 2026-12-14
+
+- The tutor's answer card no longer covers the notes it just wrote. When the problem fills the top of the page and the notes sit at the bottom, the card goes beside or above the notes. If nothing on the page is clear, it folds into its tab, and the tab opens it where it covers the least.
+- It also stays off your own writing and off an earlier answer's notes where it can, and it goes back to where it was last time instead of jumping as the paper scrolls.
+
 ## Smaller fixes, 2026-12-14
 
+- When the Hive is out of reach, the Reconnecting line now has a faint shade and darker words, so it stands out from the page, and on a wide screen the sidebar button sits inside the line instead of across its edge.
 - When a task leaves an agent a choice that's easy to change later, it makes the choice without asking you and lists it in its result on a `Decided:` line.
+- Agents that answer on your sheet now keep their words to a short card of two sentences, with the steps written on the board.
 
 ## Smaller fixes, 2026-12-13
 
