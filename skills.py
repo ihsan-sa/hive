@@ -182,15 +182,40 @@ def person_words(out):
         if mine: words.append(line.strip())
     return "\n".join(w for w in words if w and not w.startswith("✓ posted"))
 
+def ocr_on(): return config().get("skill_ask_pointer_ocr") is True
+
+OCR_CACHE = Path(os.environ.get("HIVE_OCR_CACHE", HOME / ".cache" / "hive-ocr"))
+IMAGES, OCR_MAX = (".png", ".jpg", ".jpeg"), 4
+
+def ocr(f):
+    """Tesseract's text of image F (30 s cap), cached by path, size and mtime so a re-read costs nothing. Letters reach Hive as
+    screenshots more often than as text: of the person's 142 images 12-02 to 12-14, 26 were letters the text pointer missed
+    (projects/hive-applications/ocr_replay.py, a2551). Empty on any failure."""
+    import hashlib, subprocess
+    try: st = f.stat()
+    except OSError: return ""
+    key = OCR_CACHE / (hashlib.sha1(f"{f}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest() + ".txt")
+    try: return key.read_text()
+    except OSError: pass
+    try: t = subprocess.run(["tesseract", str(f), "-", "--psm", "3"], capture_output=True, text=True, timeout=30).stdout[:20000]
+    except (OSError, subprocess.SubprocessError): return ""
+    try: OCR_CACHE.mkdir(parents=True, exist_ok=True); key.write_text(t)
+    except OSError: pass
+    return t
+
 def attached(paths):
-    """The text of the person's attached .md and .txt files under ~/files (20 KB each): a letter too long for the post comes this way."""
-    out = []
+    """The text of the person's attached .md and .txt files under ~/files (20 KB each): a letter too long for the post comes this way.
+    With config "skill_ask_pointer_ocr" true, the text of up to OCR_MAX attached screenshots (the latest) too."""
+    out, imgs = [], []
     for f in paths:
         f = Path(str(f))
-        if f.suffix.lower() not in (".md", ".txt") or HOME / "files" not in f.parents: continue
+        if HOME / "files" not in f.parents: continue
+        if f.suffix.lower() in IMAGES: imgs.append(f); continue
+        if f.suffix.lower() not in (".md", ".txt"): continue
         try: out.append(f.read_text(errors="replace")[:20000])
         except OSError: pass
-    return "\n".join(out)
+    if imgs and ocr_on(): out += [ocr(f) for f in imgs[-OCR_MAX:]]
+    return "\n".join(x for x in out if x)
 
 def thread_words(board, thread, since, tail=8 << 20):
     """The person's posts in THREAD from SINCE on, with their attached text files, read from the board's last 8 MB. `hive read ... |

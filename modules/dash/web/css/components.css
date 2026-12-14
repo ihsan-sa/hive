@@ -4382,6 +4382,13 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-svg path,.ink-mark path,.ink-thumb path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .ink-svg .ink-s,.ink-mark .ink-s,.ink-thumb .ink-s{fill:currentColor;stroke:none}
 .ink-thumb .ink-s[data-near]{opacity:.45}   /* a card's picture: the person's writing near the marks, fainter, so the marks read first (sheet.js thumb) */
+/* a card is a tenth of its sheet: an agent's marks keep a pen's width there, not a tenth of one, and the printed lines under them
+   are faint bars (sheet.js thumb) */
+.ink-thumb .ink-ag:not([data-k=hl]) path:not(.f){vector-effect:non-scaling-stroke;stroke-width:1.4px}
+.ink-thumb .ink-ag path.sh{display:none}
+.ink-thumb .ink-ag path.dash{stroke-dasharray:3 2.5}
+.ink-thumb .ink-tp{fill:none;stroke:var(--ink);stroke-linecap:round;opacity:.3}
+.ink-thumb .ink-tp[data-pic]{fill:var(--ink);stroke:none;opacity:.08}
 .ink-s[data-tool=hl]{fill:var(--hl,var(--pen-hl));mix-blend-mode:multiply}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ink-s[data-tool=hl]{mix-blend-mode:screen}}
 [data-theme=dark] .ink-s[data-tool=hl]{mix-blend-mode:screen}
@@ -4522,6 +4529,9 @@ body[data-ink-pen] #main .cm-msgs{cursor:crosshair;user-select:none;-webkit-user
 body[data-ink-pen][data-ink-tool=eraser] #main .cm-msgs{cursor:cell}
 body[data-ink-drawing]{user-select:none;-webkit-user-select:none}
 svg.ink-mark{position:absolute;overflow:visible;pointer-events:none;user-select:none;-webkit-user-select:none}
+/* a message holds the agents' marks on it (ink/over.js room): a note under a one-line bubble stays inside the bubble */
+[data-ink-h]{min-height:var(--ink-h)}
+body[data-ink-off] [data-ink-h]{min-height:0}
 svg.ink-live{will-change:transform}   /* the stroke being drawn on a layer of its own: redrawing it each move repaints nothing under it */
 /* ink over a message is measured in its body (snap.js frameOf), 800 units across a bubble maybe 290 px wide: --z keeps pen
    widths and notes about the size they have on a sheet */
@@ -4857,15 +4867,17 @@ button.ink-mi:active{background:var(--tint)}
 }
 @media print{.ink-tb,.ink-bubble,.ink-on,.ink-sheet-h .btn,.ink-pp{display:none}.ink-sheet[data-fold] .ink-sheet-w{max-height:none;mask:none}}
 /* the person's sent ink (ui/message.js inkLine): one quiet line under the message, however many sheets */
-.ink-line{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 6px;min-height:24px;font-size:var(--fs-small);color:var(--ink-3)}
-.ink-line>.ic{flex:none;width:14px;height:14px}
-.ink-line .ink-one{display:inline-flex;align-items:center}
-.ink-line button{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 4px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;cursor:pointer}
-.ink-line .ink-go{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+/* a sentence, wrapping as one: "Ink on your message and Problem 1", each place a button (ui/message.js inkLine) */
+.ink-line{display:block;min-height:24px;line-height:24px;font-size:var(--fs-small);color:var(--ink-3)}
+.ink-line>.ic{width:14px;height:14px;margin-right:6px;vertical-align:-2px}
+.ink-line .ink-one{white-space:nowrap}
+.ink-line button{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 4px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;vertical-align:middle;cursor:pointer}
+.ink-line .ink-go{margin-left:-4px;vertical-align:baseline;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.ink-line .ink-go>span{max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ink-line button:hover{background:var(--hover);color:var(--ink)}
 .ink-line .ink-pic .ic{width:14px;height:14px}
 .msg[data-ink-only] .msg-files{margin-top:0}
-@media (max-width:640px){.ink-line{gap:2px 4px}.ink-line button{min-width:30px;height:32px;padding:0 2px}.ink-line .ink-sep>span{display:none}}
+@media (max-width:640px){.ink-line{line-height:32px}.ink-line button{min-width:30px;height:32px;padding:0 2px}.ink-line .ink-go{margin-left:-2px}}
 /* the person's sent ink in their message (ui/message.js fileRow): one chip per sheet */
 .ink-chip[data-sent]>img{flex:none;width:44px;height:32px;border-radius:var(--r-s);background:var(--paper);box-shadow:0 0 0 1px var(--line);object-fit:cover;object-position:left top}
 .ink-chip[data-sent]>.ic{flex:none;width:32px;color:var(--ink-3)}

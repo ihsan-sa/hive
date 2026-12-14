@@ -2,7 +2,10 @@
 // A formula KaTeX refuses, or one too long to try, stays as its source with a quiet note.
 import { h, tr, copyText, selecting } from "../core/dom.js";
 import { lazyKind } from "./lazy.js";
-import { askButton } from "./ask.js";
+// Ask is loaded when it is pressed: ask.js pulls in the composer and the rest of the app, which pages that only show maths
+// (the call page, share pages) never need. In the app it is already loaded, so the press is not slowed.
+const askButton = (getText, label) => h("button", { type: "button", class: "rc-t rc-ask", "aria-label": label,
+  onclick: (e, b) => { const t = getText(b); import("./ask.js").then(m => m.askQuote(b, t)); } }, "Ask");
 
 const vendor = p => new URL("../../vendor/katex/" + p, import.meta.url).href;
 const MAXTEX = 4000;

@@ -1,6 +1,6 @@
 // Settings: Everyday, Accounts, Buying, Power and sandbox, Data sharing, Secrets, This device, Set once, Connectors, Modules, Access from outside (R7). Shown only where can() allows each part.
 import { status as st } from "../core/status.js";
-import { h, s, tr } from "../core/dom.js";
+import { h, s, tr, copyText } from "../core/dom.js";
 import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
@@ -29,7 +29,7 @@ import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
 import { tryBlock, loadTry, forgetTry } from "../ui/mcptry.js";
 import { CONN_STATE, CONN_HINT, SHOP_STATE } from "../ui/toolwords.js";
-import { BASE_OK, linkUrl, updateLink } from "../ui/share.js";
+import { BASE_OK, linkUrl, updateLink, isHere } from "../ui/share.js";
 
 // Everything the person is typing lives here, so a poll never loses it.
 // T: words typed here and not saved yet (the style, the Hive name). enter() clears F; T lasts the session, so coming back to Settings shows them
@@ -995,11 +995,18 @@ async function loadShares(ctx) {
   ctx.update();
 }
 function shareRow(l, ctx) {
-  const url = linkUrl(l, SH.base), said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || ""), id = "share-off-" + l.id;
-  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"));
+  const url = linkUrl(l, SH.base), said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || "");
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"))
+    + (!SH.base && isHere() ? " · " + tr("opens only on this computer: no public address is set up") : "");   // a loopback link reaches no one else: say so where the link is listed, as the Share dialog does
   const when = tr("Made") + " " + ago((l.made_at || 0) * 1000) + (l.updated_at ? " · " + tr("updated") + " " + ago(l.updated_at * 1000) : "") + ` · ${tr("opened")} ${l.opened || 0}×`;
-  const off = () => act(id, "Turning off a share link", async () => { await post("/api/share-unlink", { id: l.id }); SH.links = (SH.links || []).filter(x => x.id !== l.id); }, ctx.update)
-    .catch(e => { SH.say[l.id] = said.textContent = tr("Not turned off: ") + e.message; });
+  // Turn off can't be undone, so it asks first, as Turn off all does; focus then goes to the row that took its place (the button went with its row)
+  const off = () => confirm({ title: "Turn off this link?", body: ["It stops working for everyone who has it. This can't be undone; Share makes a new one."], ok: "Turn off", kind: "danger",
+    onOk: async () => { await post("/api/share-unlink", { id: l.id }); SH.links = (SH.links || []).filter(x => x.id !== l.id); delete SH.say[l.id]; ctx.update();
+      setTimeout(() => { const n = document.querySelector("#main .sh-set-row, #main .sh-none"); if (n) { n.tabIndex = -1; n.focus(); } }, 0); } });
+  // Copy is a labelled button that says in the row's status line whether it copied (the bare ⧉ said nothing to a screen reader)
+  // the word goes in SH.say, as Update's does: a redraw morphs the live row, so this row's own said may no longer be the one on the page
+  const say = t => { SH.say[l.id] = said.textContent = t; ctx.update(); setTimeout(() => { if (SH.say[l.id] === t) { delete SH.say[l.id]; ctx.update(); } }, 5000); };
+  const copy = () => copyText(url).then(() => say(tr("Copied")), e => say(e.message));
   // Update puts the chat as it is now behind the link, leaving out what was removed when it was made; anything written since shows too
   const upd = () => confirm({ title: "Update this link?", body: ["Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out."], ok: "Update link",
     onOk: async () => { await updateLink(l, {}, said); SH.say[l.id] = said.textContent; loadShares(ctx); } });
@@ -1008,9 +1015,9 @@ function shareRow(l, ctx) {
     h("p", { class: "meta" }, who, " · ", when),
     h("code", { class: "sh-set-url" }, url),
     h("div", { class: "sh-link-a" },
-      copyButton(url),
+      button("Copy", copy, { size: "s", title: "Copy the link" }),
       l.remade ? button("Update link", upd, { size: "s", title: "Same link, the chat as it is now" }) : null,
-      button("Turn off", off, { size: "s", kind: "quiet", busy: isBusy(id), title: "The link stops working for everyone" })),
+      button("Turn off", off, { size: "s", kind: "quiet", title: "The link stops working for everyone" })),
     l.what === "page" ? h("p", { class: "meta" }, "To update it, open the page and choose Share.") : l.kind !== "chat" && !l.remade ? h("p", { class: "meta" }, "Made before links could be updated: make a new one to update.") : null,
     said);
 }
@@ -1021,7 +1028,10 @@ function sharesSection(ctx) {
     onOk: async () => { await post("/api/share-unlink", { all: true }); SH.links = []; SH.say = {}; ctx.update();
       // the button is gone with the list: focus goes to what took its place, so a keyboard or screen reader isn't left on nothing
       setTimeout(() => { const n = document.querySelector("#main .sh-none"); if (n) { n.tabIndex = -1; n.focus(); } }, 0); } });
-  return section({ title: "Share links", key: "share-links", info: "Links made with Share in a chat or on a page. A link shows the page as it was when made, until you update it; turning it off deletes it." },
+  const info = "Links made with Share in a chat or on a page. A link shows the page as it was when made, until you update it; turning it off deletes it.";
+  // look A shows this section under its own part heading without the section's "i" (kids() drops .sec-h), so the sentence is shown as text there
+  return section({ title: "Share links", key: "share-links", info },
+    lookA() ? h("p", { class: "meta sh-info", "data-key": "share-info" }, info) : null,
     L == null ? (SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links:", " ", SH.err) : waiting()) :
     !L.length ? Object.assign(empty("No share links. Share in a chat or on a page makes one."), { className: "empty sh-none" }) :
     [SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links again:", " ", SH.err) : null,

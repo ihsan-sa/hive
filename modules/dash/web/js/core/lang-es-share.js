@@ -38,4 +38,8 @@ export default {
   "Update this link?": "¿Actualizar este enlace?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "Quien tenga el enlace verá el chat como está ahora, con los mensajes nuevos. Los mensajes que quitaste al hacerlo siguen fuera.",
   "Couldn't read the share links again:": "No se pudieron volver a leer los enlaces compartidos:",
+  "Turn off this link?": "¿Desactivar este enlace?",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "Deja de funcionar para quien lo tenga. No se puede deshacer; Compartir crea uno nuevo.",
+  "Copy the link": "Copiar el enlace",
+  "opens only on this computer: no public address is set up": "solo se abre en este ordenador: no hay una dirección pública configurada",
 };
