@@ -144,10 +144,10 @@ exec ${run} "$HIVE_USER" ${failRemove ? 1 : 0}
     res.end(require('crypto').createHmac('sha256', 'SECRETKEY').update(`proof:${port}:${req.url.split('n=')[1]}`).digest('hex'));
   } else if (req.url.startsWith('/login') && holdLogin > 0) { holdLogin--;   // left hanging: no answer, no close
   } else if (req.url.startsWith('/login')) { seen.push(req.url); res.setHeader('content-type', 'text/html'); res.end('<title>Hive web app</title><h1 id="app">The web app</h1><a id="out" href="https://example.com/">out</a><a id="in" href="/thread">in</a><a id="away" href="/away">away</a><a id="dl" href="/file.txt" download>file</a>'); }
-  else if (req.url === '/app-version.json' && appVersion === 'MOVED') { siteAsked.push(req.url); res.statusCode = 302; res.setHeader('location', '/v2.json'); res.end(); }
+  else if (req.url.split('?')[0] === '/app-version.json' && appVersion === 'MOVED') { siteAsked.push(req.url); res.statusCode = 302; res.setHeader('location', '/v2.json'); res.end(); }
   else if (req.url === '/v2.json') { res.setHeader('content-type', 'application/json'); res.end('{"version":"99.0.0"}'); }
-  else if (req.url === '/app-version.json' && !appVersion) { siteAsked.push(req.url); res.statusCode = 404; res.end(); }
-  else if (req.url === '/app-version.json' && appVersion) { siteAsked.push(req.url); res.setHeader('content-type', 'application/json'); res.end(appVersion); }
+  else if (req.url.split('?')[0] === '/app-version.json' && !appVersion) { siteAsked.push(req.url); res.statusCode = 404; res.end(); }
+  else if (req.url.split('?')[0] === '/app-version.json' && appVersion) { siteAsked.push(req.url + (/ HiveAppRunning\/1$/.test(req.headers['user-agent'] || '') ? ' ua' : '')); res.setHeader('content-type', 'application/json'); res.end(appVersion); }
   else if (req.url.startsWith('/app-first/')) { firstAsked.push(req.url); res.statusCode = 404; res.end(); }   // how the first screen ended (the real site 404s too)
   else if (req.url.startsWith('/app-open/')) { openAsked.push(req.url); res.statusCode = 404; res.end(); }   // whether the Hive opened after an install
   else if (req.url.startsWith('/app-install/')) { installAsked.push(req.url); res.statusCode = 404; res.end(); }   // how an install the app ran ended
@@ -1733,6 +1733,19 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   }
   console.log('ok no update notice');
   console.log('ok update notice');
+
+  // The app kept running asks again each day (HIVE_APP_NEWER_EVERY_MS here), marked ?running=1 and in its user agent (the site's
+  // counts see only the agent) so the launch count leaves it out; a version already said is not said again.
+  wipe(); appVersion = '{"version":"99.0.0"}'; { const asked0 = siteAsked.length;
+    ({ app, page } = await start({ HIVE_APP_NEWER_EVERY_MS: '1500' }));
+    await page.waitForFunction(() => document.querySelector('#newer'), null, { timeout: 40000 });
+    for (let i = 0; i < 100 && siteAsked.slice(asked0).filter(a => a === '/app-version.json?running=1 ua').length < 2; i++) await new Promise(r => setTimeout(r, 100));
+    const got = siteAsked.slice(asked0);
+    assert.strictEqual(got.filter(a => a === '/app-version.json').length, 1, 'one launch ask: ' + JSON.stringify(got));
+    assert.ok(got.filter(a => a === '/app-version.json?running=1 ua').length >= 2, 'asked again while running, marked in its agent: ' + JSON.stringify(got));
+    assert.strictEqual(await page.locator('#newer').count(), 1, 'said once while running');
+    await app.close(); }
+  console.log('ok update check while running');
   appVersion = '';
 
   // How the first screen ended is counted (2026-11-28: a Windows opener left it, and nobody could tell how): Install, Connect,

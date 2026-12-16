@@ -318,15 +318,22 @@ function trim(W) {
   }
 }
 
-// Once a launch, ask the site (and only the site) which app is current. A newer one is said on the setup screen and, once per
-// version, in a system notification that opens the download page. Nothing installs itself.
-function checkNewer() {
+// At each launch, and once a day while the app keeps running (it starts at login and stays in the tray, so a Mac that is rarely
+// logged out would otherwise never hear of a release), ask the site (and only the site) which app is current. A newer one is said
+// on the setup screen and, once per version, in a system notification that opens the download page. Nothing installs itself.
+// The daily asks add `?running=1` and nothing else, so the site's launch count can leave them out.
+const NEWER_EVERY_MS = () => Number(process.env.HIVE_APP_NEWER_EVERY_MS) || 24 * 3600 * 1000;
+let newerTimer = null;
+function checkNewerDaily() { if (!newerTimer) newerTimer = setInterval(() => checkNewer(true), NEWER_EVERY_MS()); }
+function checkNewer(running = false) {
   // Chromium's own fetch: it goes through the system's proxy and certificates as the browser does. No redirects, 10 s in all, 4 KB.
   // A failed or late first ask is logged and tried once more (a fresh Windows profile's first fetch can wait on proxy discovery:
   // run 46270513677 asked nothing within 10 s, and the silent catch left no trace).
   const { net } = require('electron');
   const t0 = Date.now();
-  const ask = ms => net.fetch(lib.SITE + '/app-version.json', { redirect: 'error', signal: AbortSignal.timeout(ms), cache: 'no-store' });
+  // A re-check while running also says so in its user agent: the site's counts can't see a query string, and these are not launches.
+  const ask = ms => net.fetch(lib.SITE + '/app-version.json' + (running ? '?running=1' : ''), { redirect: 'error', signal: AbortSignal.timeout(ms), cache: 'no-store',
+    ...(running ? { headers: { 'User-Agent': app.userAgentFallback + ' HiveAppRunning/1' } } : {}) });
   ask(10000)
     .catch(e => { log(`version check failed after ${Date.now() - t0} ms: ${String(e).slice(0, 200)}; trying once more`); return ask(20000); })
     .then(r => r.status === 200 && Number(r.headers.get('content-length') || 0) <= 4000 ? r.text() : '')
@@ -2164,7 +2171,7 @@ else {
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
     quickStart(); trayStart(); loginStart();
-    open(); checkNewer(); inboxSoon(true);
+    open(); checkNewer(); checkNewerDaily(); inboxSoon(true);
     if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
     app.on('activate', () => { if (!all().length) showApp(); });
   });

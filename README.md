@@ -29,7 +29,7 @@ The older shortcut (right-click, Open) no longer works on macOS 15. For someone 
 
 ## What the app asks hivelab.ca
 The app asks the site four things, each a fixed address with no id, no name and no log in it:
-- `/app-version.json` at each start, to tell you when a newer app is out.
+- `/app-version.json` at each start, and once a day while the app runs, to tell you when a newer app is out. The daily ask's user agent ends in `HiveAppRunning/1`, so the site's counts don't take it for a start.
 - `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow` or `closed`.
 - `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed`, `accept` (the warning before an install) or `restart` (Windows must restart first).
 - `/app-open/<how>` once after an install it ran, when it opens the Hive: `shown` (the Hive's page loaded) or `nostart` (the "didn't start" screen).
