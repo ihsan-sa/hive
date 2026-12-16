@@ -171,7 +171,9 @@ def ask_match(text):
     """The app skills whose ask pattern matches the person's words (the web app's '@x (from ...)' prefix stripped first)."""
     t = ASK_HEAD.sub("", text or "")
     hits = [n for n, r in ASK.items() if re.search(r, t, re.I)]
-    if "outreach" not in hits and (LETTER.search(t) or GREETING.search(t)): hits.append("outreach")
+    # A letter the person wrote is checked with `likeme check`, not the outreach tracker: of 17 runs the pointer reached 12-02 to
+    # 12-16, 2 loaded the outreach or jobs skill it named and 2 more loaded likeme (MAP.md "Gaps found by real runs", a2551).
+    if "outreach" not in hits and (LETTER.search(t) or GREETING.search(t)): hits.append("likeme")
     return hits
 
 def person_words(out):

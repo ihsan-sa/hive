@@ -54,22 +54,24 @@ const folds = () => kept(FOLD), papers = () => kept(PAPER);
 export const PAPERS = [["ruled", "Ruled"], ["grid", "Grid"], ["dot", "Dots"], ["blank", "Blank"]];
 // the paper's tone: the dash's own surface, white paper even in the dark (what a printout looks like), a soft grey that is easy on
 // the eyes, or near-black paper even in a light app (the person, 121221101fd3: "make it so I can change between light and dark").
-// A pick holds for its sheet and becomes this device's tone for sheets not set yet ("*"); "theme" keeps a sheet on the app's theme.
-export const TONES = [["", "Theme"], ["light", "Light"], ["soft", "Soft"], ["dark", "Dark"]];
+// A pick holds for its sheet and becomes this device's tone for sheets not set yet ("*"); "theme" keeps a sheet on the app's theme,
+// shown as Match app ("Theme" didn't say it follows the app: design pass 12-15 #8).
+export const TONES = [["", "Match app"], ["light", "Light"], ["soft", "Soft"], ["dark", "Dark"]];
 export const toneOf = (th, sid) => { const all = kept(TONE), v = all[th + "\0" + sid] || all["*"] || ""; return v === "theme" ? "" : v; };
 const appDark = () => { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches); };
-/** Whether a sheet's paper shows dark now: Dark, or Theme or Soft in a dark app. */
+/** Whether a sheet's paper shows dark now: Dark, or Match app or Soft in a dark app. */
 export const darkPaper = (th, sid) => { const t = toneOf(th, sid); return t === "dark" || (t !== "light" && appDark()); };
 export function setTone(th, sid, v) {
   const all = kept(TONE); all[th + "\0" + sid] = all["*"] = v || "theme";
   try { localStorage.setItem(TONE, JSON.stringify(all)); } catch (e) {}
   dispatchEvent(new CustomEvent("ink:paper", { detail: null }));   // every sheet: those not set follow the new default
 }
-// the sun/moon by the Paper button: one tap flips the paper between light and dark from what it shows now
+// the sun/moon by the Paper button: one tap flips the paper between light and dark from what it shows now. A ⋯ menu has none: its
+// Light and Dark chips are the one tap there, and a Dark paper row under them was a second switch for the same thing that read
+// checked while Match app was chosen too (design pass 12-15 #8).
 const dkSync = b => { const [th, sid] = b.inkKey, d = darkPaper(th, sid), l = d ? "Light paper" : "Dark paper";
   if (b.dataset.dark === String(d)) return;
   b.dataset.dark = String(d);
-  if (b.classList.contains("ink-mi")) { b.replaceChildren(icon("moon"), h("span", {}, tr("Dark paper"))); b.setAttribute("aria-checked", String(d)); return; }   // a ⋯ row: one label, checked when dark
   b.replaceChildren(icon(d ? "sun" : "moon")); b.title = l; b.setAttribute("aria-label", l); };
 let DKON = false;
 const dkWatch = () => {
@@ -88,26 +90,24 @@ export function setPaper(th, sid, v, key = PAPER) {
   dispatchEvent(new CustomEvent("ink:paper", { detail: { th, sid } }));
 }
 /** The paper picker: a button that opens four swatches (ruled, grid, dots, blank) and the paper's tone under them. With rows (in a
- *  ⋯ menu) the swatches and tones show inline under a "Paper" heading, and Dark paper is a row of its own. */
+ *  ⋯ menu) the swatches and tones show inline under a "Paper" heading, and the sun/moon is left out: the tones are right there. */
 export function paperPick(th, sid, { rows = false } = {}) {
   const menu = h("div", rows ? { class: "ink-pp-m", role: "group", "aria-label": "Paper" } : { class: "ink-pp-m", role: "menu", "aria-label": "Paper", hidden: "" });
   const opts = PAPERS.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-o", "data-v": v, onclick: e => { e.stopPropagation(); setPaper(th, sid, v); rows ? mark() : shut(); } },
     h("span", { class: "ink-pp-sw", "data-paper": v }), h("span", {}, label)));
-  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setTone(th, sid, v); mark(); if (rows) dkSync(dk); } }, label));
+  const tones = TONES.map(([v, label]) => h("button", { type: "button", role: "menuitemradio", class: "ink-pp-t", "data-v": v, onclick: e => { e.stopPropagation(); setTone(th, sid, v); mark(); } }, label));
   menu.append(h("div", { class: "ink-pp-r", role: "group", "aria-label": "Pattern" }, ...opts), h("div", { class: "ink-pp-tr", role: "group", "aria-label": "Tone" }, ...tones));
   let cell = null;
   const mark = () => { const cur = paperOf(th, sid, cell.dataset.cur), tone = toneOf(th, sid); for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.v === cur)); for (const o of tones) o.setAttribute("aria-checked", String(o.dataset.v === tone)); };
-  const dkFlip = e => { e.stopPropagation(); setTone(th, sid, darkPaper(th, sid) ? "light" : "dark"); dkSync(dk); if (rows || !menu.hidden) mark(); };
-  const dk = rows ? h("button", { type: "button", role: "menuitemcheckbox", class: "ink-mi ink-pp-dk", onclick: dkFlip }, icon("moon"), h("span", {}, tr("Dark paper")))
-    : button("Dark paper", dkFlip, { kind: "icon", size: "s", icon: "moon", cls: "ink-pp-dk" });
-  dk.inkKey = [th, sid]; dkSync(dk); dkWatch();
   if (rows) {
-    cell = h("div", { class: "ink-pp ink-pp-rows" }, h("div", { class: "ink-mh" }, icon("layers"), h("span", {}, tr("Paper"))), menu, dk);
+    cell = h("div", { class: "ink-pp ink-pp-rows" }, h("div", { class: "ink-mh" }, icon("layers"), h("span", {}, tr("Paper"))), menu);
     cell.mark = mark; cell.shut = () => {};
     addEventListener("ink:paper", () => { if (cell.isConnected) mark(); });
     requestAnimationFrame(mark);
     return cell;
   }
+  const dk = button("Dark paper", e => { e.stopPropagation(); setTone(th, sid, darkPaper(th, sid) ? "light" : "dark"); dkSync(dk); if (!menu.hidden) mark(); }, { kind: "icon", size: "s", icon: "moon", cls: "ink-pp-dk" });
+  dk.inkKey = [th, sid]; dkSync(dk); dkWatch();
   const b = button("Paper", () => menu.hidden ? open() : shut(), { kind: "icon", size: "s", icon: "layers", cls: "ink-pp-b" });
   b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
   cell = h("span", { class: "ink-pp" }, dk, b, menu);
@@ -153,6 +153,14 @@ export function popMenu(b, menu, cell = b.parentNode) {
 }
 const moreBtn = (cls, title) => h("button", { type: "button", class: cls, "aria-label": tr("More"), title: tr(title) }, icon("more"));
 const menuRow = (ic, label, on, cls = "") => h("button", { type: "button", role: "menuitem", class: ("ink-mi " + cls).trim(), onclick: on }, icon(ic), h("span", {}, tr(label)));
+const fitRow = on => {
+  // the key's name as the keyboard prints it, from the old title's translation ("Pos1" in German, "Inicio" in Spanish), set as text
+  // so lang() doesn't read it as the Home page (design pass 12-15 #9)
+  const r = menuRow("fit", "All your work in view", on, "ink-mi-home"), key = (/\(([^()]+)\)\s*$/.exec(tr("All your work in view (Home)")) || [])[1];
+  r.setAttribute("aria-keyshortcuts", "Home");
+  if (key) { const k = h("kbd", { "aria-hidden": "true" }); k.textContent = key; r.append(k); }
+  return r;
+};
 
 const BLOCK = "p,li,div,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,dd,dt";
 /** Where printed words are in root (an @"words" anchor): their client rect, or null. The text is read as shown: runs of space
@@ -175,8 +183,29 @@ export function wordsRect(root, words, skip = ".katex-mathml") {
   const i = flat.indexOf(want); if (i < 0) return null;
   const [a, ao] = map[i], [b, bo] = map[i + want.length - 1], r = document.createRange();
   try { r.setStart(a, ao); r.setEnd(b, Math.min(bo + 1, b.nodeValue.length)); } catch (e) { return null; }
-  const R = r.getBoundingClientRect(); return R.width || R.height ? R : null;
+  const R = r.getBoundingClientRect(); if (!R.width && !R.height) return null;
+  // the letters beside the words, on their line and the lines either side, near enough for a ring round them to run through
+  // (draw.js ringRound keeps off them: a ring round "sin(x²)" cut the = before it and the + after it). Words that wrap are left be
+  const hs = [...r.getClientRects()].map(q => q.height).filter(Boolean), near = [];
+  if (hs.length && R.height < 1.5 * Math.max(...hs)) {
+    const ax = R.height * 2, g = document.createRange();
+    for (let j = Math.max(0, i - 120); j < Math.min(flat.length, i + want.length + 120); j++) {
+      if ((j >= i && j < i + want.length) || flat[j] === " ") continue;
+      const [n, o] = map[j]; if (o >= n.nodeValue.length || /\s/.test(n.nodeValue[o])) continue;
+      try { g.setStart(n, o); g.setEnd(n, o + 1); } catch (e) { continue; }
+      const q = g.getBoundingClientRect();
+      if (q.width && q.right > R.left - ax && q.left < R.right + ax && q.bottom > R.top - R.height && q.top < R.bottom + R.height) near.push(q);
+    }
+  }
+  if (near.length) R.near = near;
+  return R;
 }
+/** A box on the page (a client rect) in sheet units: C the frame's rect, k units per pixel; with the letters beside it (wordsRect). */
+export const toUnits = (R, C, k) => {
+  const b = { x: (R.left - C.left) * k, y: (R.top - C.top) * k, w: R.width * k, h: R.height * k };
+  if (R.near) b.near = R.near.map(q => toUnits(q, C, k));
+  return b;
+};
 
 // ---------- an agent's layer as SVG ----------
 /** One mark as a <g class=ink-ag>: paths in its pen and its note, with write-on timing from `at` (ms). Returns {g, at} or null. */
@@ -260,6 +289,8 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
   l.marks.forEach((m, i) => {
     const fixed = m.anchor || m.exact;
     let mm = !fixed && steps.length ? shifted(m, f) : m;
+    // an arrow curves round the notes laid before it, as it does round the person's writing (draw.js arrowBow)
+    if (m.k === "arrow" && !m.anchor && !m.straight && (m.pts || []).length === 2 && notes.length) mm = { ...mm, avoid: notes.slice() };
     let r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
     if (r && r.nb && m.k === "text" && !fixed) {
       let push = 0, b = r.nb;
@@ -410,31 +441,44 @@ function fillEmbed(el, e) {
  *  to the marks with the printed lines under them, drawn as faint bars; a word not found gets a stand-in word box, one under the
  *  other, and the card keeps the whole sheet (R-1125-s). A card at 72 px is a tenth of the sheet's size: the marks keep a pen's
  *  width there (css .ink-thumb), not a tenth of one, which left a card of tied marks nearly blank (#13, 14 Dec). */
-const THUMBS = new Map();   // th\0sid -> {key, by: pen -> {d: outlines, b: boxes}}: the same sheet's strokes, outlined once for all its cards
+const THUMBS = new Map();   // th\0sid -> {key, ob: boxes, pens: [{t, c, sk: sketches, all: joined}]}: worked out once per sheet for all its cards
+/** A stroke as a thin line through about a dozen of its points: at 72 px wide a card can't show more. */
+const sketchOf = st => {
+  const p = st.p, n = p.length; if (!n) return "";
+  const k = Math.max(1, Math.ceil(n / 12)), r = q => `${Math.round(q[0])} ${Math.round(q[1])}`;
+  let d = "M" + r(p[0]); for (let i = k; i < n - 1; i += k) d += "L" + r(p[i]); return d + (n > 1 ? "L" + r(p[n - 1]) : "l0 0");
+};
 export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = {}) {
+  // A card is 72 px wide: it shows what its answer drew, with a light sketch of the person's strokes near it (every few points, as
+  // a line). Each card drawing the whole sheet as outlines (1,500 strokes, 25 cards) blocked an iPad-paced open of a chat for
+  // 5.4 s (6 Dec, and again after the 13 Dec update: a 10 s freeze on opening, 14:07). A card with no marks (a sheet's own card,
+  // the box's chip) shows the whole sheet as that sketch. Sketches, boxes and the joined lines are worked out once per sheet.
   const sv = s("svg", { class: "ink-thumb", "aria-hidden": "true" }), sh = th ? K.fold(th).sheets.get(sid) : null;
   const place = thumbPlace(th, sid, sh), bars = place ? place.bars() : [];
   let row = 0; const stand = a => ({ x: 40, y: 40 + 70 * row++, w: Math.min(W - 80, 16 * String(a).length + 24), h: 26 });
   const find = a => (place && place.find(a)) || stand(a);
-  const own = th ? K.ownStrokes(th, sid) : [], boxes = [];
-  // one path per pen, not per stroke: a card shows its whole sheet, and 25 cards of a 1,500-stroke sheet put 38,000 paths in one
-  // chat, which took seconds to open on an iPad (3 Dec). At 72 px wide, where strokes cross can't be told from one path or many.
-  const key = own.length + "|" + own.reduce((a, st) => a + st.id + (st.p[0] ? st.p[0][0] + "," + st.p[0][1] : "") + st.p.length + (st.c || "") + (st.t || "") + ";", ""), got = th && THUMBS.get(th + "\0" + sid);
-  const by = got && got.key === key ? got.by : new Map();
-  if (by !== (got && got.by)) {
-    for (const st of own) { const k = (st.t === "hl" ? "hl" : "pen") + "|" + (st.c || "ink"), e = by.get(k) || by.set(k, { d: [], b: [] }).get(k); e.d.push(outlineOf(st)); e.b.push(bbox(st.p)); }
-    if (th) THUMBS.set(th + "\0" + sid, { key, by });
+  const own = th ? K.ownStrokes(th, sid) : [];
+  const key = own.length ? own.length + "|" + own[0].id + "|" + own[own.length - 1].id + "|" + own[own.length - 1].p.length : "0", got = th && THUMBS.get(th + "\0" + sid);
+  let T = got && got.key === key ? got : null;
+  if (!T) {
+    const pens = new Map(), ob = [];
+    for (const st of own) {
+      const k = (st.t === "hl" ? "hl" : "pen") + "|" + (st.c || "ink"), e = pens.get(k) || pens.set(k, { t: st.t === "hl" ? "hl" : "pen", c: st.c, sk: [], at: [] }).get(k);
+      const b = bbox(st.p); ob.push(b); e.sk.push(sketchOf(st)); e.at.push(b);
+    }
+    for (const e of pens.values()) e.all = e.sk.join("");
+    T = { key, ob, pens: [...pens.values()] };
+    if (th) THUMBS.set(th + "\0" + sid, T);
   }
-  const gs = [], mb = [];
-  if (marks) { const ob = own.map(st => bbox(st.p)); let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, ob, find, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
-  // cropped to the marks and the printed lines they sit on, whole, unless a word one is tied to wasn't found: its stand-in sits at
-  // the top left, not where the mark is, so the card keeps the whole sheet. A crop is at least NEAR units wide, so a lone tick
-  // comes with the line it judges. Marks on a problem's first lines sit in the card's middle, as other cards' do.
+  const line = (e, d, light) => s("path", { class: "ink-sk", d, "vector-effect": "non-scaling-stroke", "data-tool": e.t === "hl" ? "hl" : null, "data-light": light ? "" : null, style: K.inkStyle(e) });
+  const mb = [], gs = [];
+  if (marks) { let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, T.ob, find, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
+  const span = bs => bs.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 });
+  // cropped to the marks and the printed lines they sit on, unless a word one is tied to wasn't found: its stand-in sits at the top
+  // left, not where the mark is, so the card keeps the whole sheet. A crop is at least NEAR units wide (release 2.3.277).
   const near = mb.length > 0 && row === 0, NEAR = 320;
-  if (!near) { for (const e of by.values()) boxes.push(...e.b); boxes.push(...bars); }
-  else { const y0 = Math.min(...mb.map(b => b.y)), y1 = Math.max(...mb.map(b => b.y + b.h)); boxes.push(...bars.filter(b => !b.pic && b.y < y1 && b.y + b.h > y0)); }
-  boxes.push(...mb);
-  let bb = boxes.length ? boxes.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 }) : { x: 0, y: 0, x1: W, y1: 160 };
+  const keep = near ? mb.concat(bars.filter(b => !b.pic && b.y < Math.max(...mb.map(x => x.y + x.h)) && b.y + b.h > Math.min(...mb.map(x => x.y)))) : T.ob.concat(bars, mb);
+  const bb = keep.length ? span(keep) : { x: 0, y: 0, x1: W, y1: 160 };
   let bw = Math.max(near ? NEAR : 80, bb.x1 - bb.x + 40), bh = Math.max(50, bb.y1 - bb.y + 40); const asp = w / hgt;
   if (bw / bh > asp) bh = bw / asp; else bw = bh * asp;
   const cx = (bb.x + bb.x1) / 2, cy = (bb.y + bb.y1) / 2, vb = { x: Math.round(cx - bw / 2), y: Math.round(cy - bh / 2), w: Math.round(bw), h: Math.round(bh) };
@@ -442,10 +486,11 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
   const tb = bars.filter(b => !b.pic && hitBox(b, vb, 0)), pics = bars.filter(b => b.pic && hitBox(b, vb, 0)), r1 = v => Math.round(v);
   if (tb.length) sv.append(s("path", { class: "ink-tp", "stroke-width": r1(tb.reduce((a, b) => a + b.h, 0) / tb.length), d: tb.map(b => `M${r1(b.x + b.h / 2)} ${r1(b.y + b.h / 2)}H${r1(Math.max(b.x + b.h / 2, b.x + b.w - b.h / 2))}`).join("") }));
   if (pics.length) sv.append(s("path", { class: "ink-tp", "data-pic": "", d: pics.map(b => `M${r1(b.x)} ${r1(b.y)}h${r1(b.w)}v${r1(b.h)}h${-r1(b.w)}z`).join("") }));
-  for (const [k, e] of by) {
-    const [t, c] = k.split("|"), d = near ? e.d.filter((_, j) => hitBox(e.b[j], vb, 0)).join("") : e.d.join("");
-    if (d) sv.append(s("path", { class: "ink-s", d, "data-tool": t === "hl" ? "hl" : null, "data-near": near ? "" : null, style: K.inkStyle({ t, c }) }));
-  }
+  if (near) {
+    // the person's strokes within reach of the answer's marks are drawn light behind
+    const nr = { x: bb.x - 240, y: bb.y - 160, x1: bb.x1 + 240, y1: bb.y1 + 160 };
+    for (const e of T.pens) { let d = ""; for (let i = 0; i < e.sk.length; i++) { const b = e.at[i]; if (b.x < nr.x1 && b.x + b.w > nr.x && b.y < nr.y1 && b.y + b.h > nr.y) d += e.sk[i]; } if (d) sv.append(line(e, d, true)); }
+  } else for (const e of T.pens) sv.append(line(e, e.all, false));
   sv.append(...gs);
   sv.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   return sv;
@@ -471,7 +516,7 @@ function thumbPlace(th, sid, sh) {
 /** frame: the box the sheet's units are laid on; words are looked for in root (as ink/snap.js looks), lines drawn from text. */
 function domPlace(frame, skip, root, text) {
   const C = frame.getBoundingClientRect(); if (!C.width) return null;
-  const k = W / C.width, key = Math.round(C.width) + ":" + text.textContent.length, u = R => ({ x: (R.left - C.left) * k, y: (R.top - C.top) * k, w: R.width * k, h: R.height * k });
+  const k = W / C.width, key = Math.round(C.width) + ":" + text.textContent.length, u = R => toUnits(R, C, k);
   let c = PLACES.get(frame); if (!c || c.key !== key) PLACES.set(frame, c = { key, bars: null, found: new Map() });
   return {
     find: words => { if (!c.found.has(words)) { const R = wordsRect(root, words, skip); c.found.set(words, R ? u(R) : null); } return c.found.get(words); },
@@ -682,8 +727,12 @@ export class Sheet {
     el.style.width = el.style.marginLeft = "";
     if (!this.paneRO && this.ac) { this.paneRO = new ResizeObserver(() => this.widen()); this.paneRO.observe(pane); this.ac.signal.addEventListener("abort", () => this.paneRO.disconnect()); }   // a sidebar or a split moves it too
     const B = pane.getBoundingClientRect(), P = { left: B.left + pane.clientLeft, width: pane.clientWidth }, E = el.getBoundingClientRect(), pad = Math.min(24, Math.max(8, P.width * .03));
-    const want = Math.min(1400, P.width - 2 * pad); if (want <= E.width + 8) return;
-    const left = Math.max(P.left + pad, Math.min(E.left, P.left + (P.width - want) / 2));
+    // the small Files card that opened by itself floats over the pane's right side (preview.js autoFiles): the sheet stops short of it,
+    // or its own "Back to the message's width" lands under the card (drive_ink_stress at 1280 wide, 12-16)
+    const card = document.querySelector("aside.pv[data-auto]"), cr = card && card.getClientRects().length ? card.getBoundingClientRect() : null;
+    const right = cr && cr.left > P.left + P.width / 2 ? Math.min(P.left + P.width - pad, cr.left - 16) : P.left + P.width - pad;
+    const want = Math.min(1400, right - P.left - pad); if (want <= E.width + 8) return;
+    const left = Math.min(right - want, Math.max(P.left + pad, Math.min(E.left, P.left + (P.width - want) / 2)));
     el.style.width = want + "px"; el.style.marginLeft = left - E.left + "px";
   }
   /** What the sheet is now: its offer, its layers, the person's ink. */
@@ -708,8 +757,7 @@ export class Sheet {
   find(words) {
     if (!this.c.isConnected || !this.k) return null;
     const R = wordsRect(this.p, words), C = this.c.getBoundingClientRect(); if (!R) return null;
-    const k = W / C.width;   // not this.k: a sheet zoomed out to hold wide ink is drawn smaller than it is laid out
-    return { x: (R.left - C.left) * k, y: (R.top - C.top) * k, w: R.width * k, h: R.height * k };
+    return toUnits(R, C, W / C.width);   // not this.k: a sheet zoomed out to hold wide ink is drawn smaller than it is laid out
   }
   /** Lay the drawing and the paper over what shows. In a message, ink past the sheet's edges zooms the whole sheet out to fit;
    *  on the Write page (this.view, grown by roam) the page scrolls over it, and what was in view stays put as it grows. */
@@ -745,7 +793,7 @@ export class Sheet {
     this.sc = sc; this.fit(); this.measure(); this.paint();
     const s = this.base / W, sw = Math.ceil(sc.clientWidth / s / G) * G, sh = Math.ceil(sc.clientHeight / s / G) * G;
     this.view = union(this.view, [-sw, -sh, W + sw, this.H + sh]); this.lay();
-    // the sheet's top 16 px under the header, as Fit page leaves it: flush, the tutor's ring round the first line was cut by the header
+    // the sheet's top 16 px under the header, as All your work in view leaves it: flush, the tutor's ring round the first line was cut by the header
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s - 16;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
     sc.addEventListener("scroll", () => { this.rc = null; this.roam(); }, { passive: true, signal: this.ac.signal });
@@ -1121,6 +1169,12 @@ export class Sheet {
         ink ? h("button", { type: "button", class: "btn ink-selcb", "data-kind": "quiet", "data-size": "s", "aria-pressed": String(col), onclick: () => { this.selCol = !this.selCol; this.selShow(); } }, tr("Colour")) : null,
         own ? b2("Duplicate", () => this.selDup(), "plus") : null, own ? b2("Cut", () => this.selCut()) : null, own ? b2("Copy", () => this.selCopy(), "copy") : null,
         b2("Delete", () => this.selDel(), "trash"), b2("Save as picture", () => this.selSave()), b2("Ask about it", () => this.selAsk()), b2("Done", () => this.unselect()), row);
+      // a Pencil tap on Delete, Ask or Done is clicked here on the lift: on the iPad its own click did not come, four taps on 13 Dec
+      // 01:59 left the selection up (freezewatch "dead pen"). The browser's click that may still follow is eaten, so it acts once.
+      const M = this.selM; let penAt = 0, penB = null;
+      M.addEventListener("pointerdown", e => { penB = e.pointerType === "pen" && e.target.closest ? e.target.closest("button") : null; });
+      M.addEventListener("pointerup", e => { const b = penB; penB = null; if (!b || e.pointerType !== "pen") return; const el = document.elementFromPoint(e.clientX, e.clientY); if (!el || b !== el.closest("button")) return; penAt = performance.now(); b.click(); });
+      M.addEventListener("click", e => { if (e.isTrusted && performance.now() - penAt < 800) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
       this.c.append(this.selM);
       this.selMW = null;
     }
@@ -1922,10 +1976,27 @@ export function goSheet(th, sid, post) {
 
 // ---------- the fence ----------
 /** ```ink: an offer draws the sheet; on= draws a card in the agent's post that jumps to the sheet. */
+/** The Write page outlines every stroke of its sheet on its first open: 2,552 strokes held the iPad for about 1 s (13 Dec 17:23),
+ *  2.9 s at 4x CPU in a test browser, 0.6 s once outlined. So a chat with sheets has their strokes outlined in small slices while
+ *  nothing else happens (outlineOf keeps each one), and the first open finds them done. Up to 5,000 strokes: its cache holds 6,000. */
+const WARMED = new Set();
+function warmSheets(th) {
+  if (WARMED.has(th)) return; WARMED.add(th);
+  let todo = null, i = 0;
+  const step = () => {
+    const w = K.inkWait(); if (w > 0) { setTimeout(step, w + 300); return; }   // the pen or the Write page comes first
+    if (!todo) { todo = []; try { for (const sid of K.fold(th).sheets.keys()) if (!String(sid).startsWith("m-")) todo.push(...K.ownStrokes(th, sid)); } catch (e) {} todo = todo.slice(-5000); }
+    const t0 = performance.now();
+    while (i < todo.length && performance.now() - t0 < 6) outlineOf(todo[i++]);
+    if (i < todo.length) setTimeout(step, 16);
+  };
+  setTimeout(step, 1500);
+}
 export function inkFigure(code, { title, info } = {}) {
   const r = parseInk(info || "", code), ctx = chatCtx();
   if (!ctx || !ctx.th) return staticSheet(r);
   const th = ctx.th, post = S.byId[ctx.id];
+  warmSheets(th);
   if (!post || K.isPerson(post.from)) return staticSheet(r);
   if (r.info.on) {   // a sheet the chat lacked: this post offers it blank (store.js fold), so the sheet is drawn here, with the marks on it
     const sh = K.fold(th).sheets.get(r.info.on);   // (no offer of its own: a real one posted later is what it then shows)
@@ -2143,15 +2214,17 @@ export function openFocus(th, sid, post = null) {
   const zin = zb("Zoom in", "plus"), zout = zb("Zoom out", "minus");
   zin.onclick = () => sheet.zoomAt(1.25, ...mid()); zout.onclick = () => sheet.zoomAt(.8, ...mid()); pct.onclick = () => sheet.zoomAt(1 / (sheet.zoom || 1), ...mid());
   sheet.onzoom = z => { const n = Math.round(z * 100); pct.textContent = n + "%"; pct.setAttribute("aria-label", tr(`Zoom ${n}%, back to the sheet's width`)); zin.disabled = z >= ZMAX - 1e-3; zout.disabled = z <= ZMIN + 1e-3; };
-  // the ⋯ menu: paper, zoom, Fit page (all your work in view; a row of its own, away from −: next to −, a slightly wide tap on
-  // zoom-out sent the person to the top, 1205154232b3), and on a phone Picture, which leaves the pen bar there
+  // the ⋯ menu: paper, zoom, All your work in view (a row of its own, away from −: next to −, a slightly wide tap on zoom-out sent
+  // the person to the top, 1205154232b3), and on a phone Picture, which leaves the pen bar there. The fit row says what it does in
+  // its label, not in a hover title a finger never sees, with the Home key beside it (design pass 12-15 #9); the key's name comes
+  // from the title's translation ("Pos1" in German), since the app's word "Home" is the Home page, not the key.
   const zg = h("span", { class: "ink-zoom", role: "group", "aria-label": "Zoom" }, zout, pct, zin);
   const pp = paperPick(th, sid, { rows: true }); sheet.ppx = [pp];
   const more = popMenu(moreB, moreM, head);
   moreM.append(pp, h("hr"), h("div", { class: "ink-mi ink-mi-zoom" }, icon("search"), h("span", {}, tr("Zoom")), zg),
-    menuRow("fit", "Fit page", () => { more.shut(); sheet.home(); }, "ink-mi-home"),
+    fitRow(() => { more.shut(); sheet.home(); }),
     menuRow("image", "Picture", () => { more.shut(); bar.querySelector("[data-a=photo]")?.click(); }, "ink-mi-pic"));
-  moreM.lastChild.title = tr("Put a picture on the sheet"); moreM.querySelector(".ink-mi-home").title = tr("All your work in view (Home)");
+  moreM.lastChild.title = tr("Put a picture on the sheet");
   sheet.paint();
   sc.addEventListener("wheel", e => {
     if (!e.ctrlKey && !e.metaKey) return;

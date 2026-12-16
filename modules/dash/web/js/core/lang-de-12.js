@@ -184,7 +184,6 @@ const SELF = {
   "Remove the loop": "Die Schlinge entfernen",
   "Send work": "Arbeit senden",
   "Show it where it was drawn": "Dort zeigen, wo es gezeichnet wurde",
-  "Show where": "Zeigen, wo",
   "Skipped:": "Übersprungen:",
   "The ink couldn't be packed:": "Die Tinte konnte nicht vorbereitet werden:",
   "The picture the agent got": "Das Bild, das der Agent bekommen hat",

@@ -1,5 +1,6 @@
 // ja: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "青の蛍光ペン",
   "Green highlighter": "緑の蛍光ペン",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "色とサイズ",
   "More colours and sizes": "その他の色とサイズ",
-  "Fit page": "ページに合わせる",
   "Narrow": "狭める",
   "Course": "コース",
   "Dark paper": "暗い用紙",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "シートに画像を置く",
   "Start a new tutor: pick a course and a topic": "新しいチューターを始める：コースとトピックを選ぶ",
   "All your work in view (Home)": "作業全体を表示 (Home)",
+  "Match app": "アプリと同じ",
+  "All your work in view": "作業全体を表示",
+  "Starting your tutor…": "チューターを起動しています…",
+  "Your tutor starts as soon as there's room": "空きができしだいチューターが始めます",
+  "Your tutor is finishing another step": "チューターが別の作業を仕上げています",
+  "Paused: Claude needs signing in again": "一時停止中：Claude に再ログインが必要です",
+  "Your tutor paused and carries on by itself": "チューターは一時停止中で、自動で再開します",
+  "Paused at a usage limit": "利用上限で一時停止中",
+  "Your tutor stopped with an error. Send again to retry": "チューターがエラーで止まりました。もう一度送ると再試行します",
+  "No tutor has started on this yet": "まだどのチューターも取りかかっていません",
+  "its login needs signing in again": "ログインのやり直しが必要",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "利用上限で一時停止中（$1 まで）"],
+  ],
 };

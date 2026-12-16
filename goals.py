@@ -989,7 +989,7 @@ def person_held_of(threads, board=None):
     after the person's "pause it" there (11170143212c, 2026-11-21 01:43 and 03:01). A later post of theirs that says resume clears it, and so does
     a later "unpause all the stuff" of theirs in any thread: their 1128135255c5 (in 11272117fa9e) left ui-redesign and 11241507a6b2 held for
     6 hours though it lifted their pauses there (keeper find 11282002ed64)."""
-    want, newest, resume_all = set(threads), {}, None
+    want, newest, resume_all, hive_paused = set(threads), {}, None, None
     try: sys.path.insert(0, str(CORE)); import continuation as _C
     except Exception: _C = None
     def _at(p):
@@ -998,13 +998,20 @@ def person_held_of(threads, board=None):
     try:
         with open(board or BOARD, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if '"person"' not in line: continue
+                if '"person"' not in line and '"Paused all work' not in line: continue
                 try: p = json.loads(line)
                 except ValueError: continue
+                # The starter's own whole-Hive pause tells the person to post "resume all"; that reply undoes the starter's pause, not their
+                # older thread stops. The 12-14 one (121416586dda, after a misread at 121416572e0c) lifted kspace-lab's 11-29 "and then stop",
+                # and the keeper handed it a rung within two hours (friction D63).
+                if p.get("from") == "starter" and str(p.get("text", "")).startswith("Paused all work"): hive_paused = p; continue
                 if p.get("from") != "person": continue
                 th = p.get("thread") or p.get("id")
                 if th in want: newest[th] = p
-                if _C is not None and _C.RESUME_ALL.search(_C.person_text(p)): resume_all = p
+                if _C is not None and _C.RESUME_ALL.search(_C.person_text(p)):
+                    hp, pa = (_at(hive_paused) if hive_paused else None), _at(p)
+                    if hp and pa and dt.timedelta(0) <= pa - hp <= dt.timedelta(days=2): hive_paused = None   # answers the starter's pause
+                    else: resume_all = p
     except OSError: pass
     out = {}
     try:

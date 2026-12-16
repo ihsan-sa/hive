@@ -4,6 +4,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## A shared cart's other items no longer mark an order out of stock, 2026-12-16
+
+- buy: a re-quote's dry run reads stock words only from the order's own item when its steps file names that item's block in `stock_in`. A part out of stock on another file in the same JLCPCB cart no longer makes this order read "out of stock". Where nothing matches, such as a checkout page that lists only the ticked items, the whole page is read as before.
+- jlc-cart: the example checkout steps carry `stock_in` for the cart item. Put your own file name in it, as in its `expect` lines.
+
 ## The study call keeps the board clear, 2026-12-14
 
 - In a study call the tutor's words sit in a band above the picture of your board, and the buttons sit in a band below it, so nothing covers what you wrote.

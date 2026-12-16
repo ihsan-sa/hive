@@ -235,7 +235,11 @@ html[data-look=a] .pj-story-main{display:none}
 @media (max-width:1000px){html[data-look=a] .pj-story-main{display:grid}html[data-look=a] .pj-story-side{display:none}}
 html[data-look=a] .pj ul.pj-story{margin:0;padding:0;list-style:none;display:grid;gap:var(--s2)}
 html[data-look=a] .pj-story li{overflow-wrap:anywhere;line-height:1.5}
-html[data-look=a] .pj-story-d{font-weight:600}
+html[data-look=a] .pj-story-d{font-weight:600;display:block}
+html[data-look=a] .pj ul.pj-story-ul{margin:var(--s1) 0 0;padding:0 0 0 1.1em;list-style:disc;display:grid;gap:var(--s1)}
+html[data-look=a] .pj-story-ul li{line-height:1.45}
+html[data-look=a] .pj-story-ul li::marker{color:var(--ink-3)}
+html[data-look=a] .pj-story-ul .pj-time{margin-left:var(--s2)}
 html[data-look=a] .pj-story-th{color:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}
 /* D25: agents on a track, and a track with no chat yet */
 html[data-look=a] .trk-agents{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:0 0 0 calc(12px + var(--s3));font-size:13px;color:var(--ink-2)}

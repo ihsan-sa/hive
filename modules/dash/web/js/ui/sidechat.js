@@ -521,9 +521,9 @@ function showInChat(th, postId, a) {
   const r = a && a.raw ? rangeAt(bodyOf(art), a) : null, rr = r && r.getBoundingClientRect(), br = box.getBoundingClientRect();
   const top = rr && rr.height ? rr.top : art.getBoundingClientRect().top;
   box.scrollTop += top - br.top - box.clientHeight / 3;
-  FLASH = th || "new"; paint();
+  FLASH = th || "new"; forcePaint();
   if (!th) { art.setAttribute("data-flash", ""); setTimeout(() => art.removeAttribute("data-flash"), 1800); }
-  setTimeout(() => { FLASH = null; paint(); }, 1600);
+  setTimeout(() => { FLASH = null; forcePaint(); }, 1600);
 }
 
 // ---- the marks in the chat: inside each message ----
@@ -532,6 +532,11 @@ function showInChat(th, postId, a) {
 let raf = 0;
 /** Draw the marks again (soon): after a render, a resize, a new side chat. */
 export function paint() { if (!raf) raf = requestAnimationFrame(drawMarks); }
+// Each chat redraw asked for the marks again, and each time every marked message was measured: scrolling up a big chat (older
+// messages loading) spent 1.5 s of an iPad-paced scroll here (6 Dec). Now they are measured again only when something they hang on
+// changed: the side chats or their anchors, the message elements, which one is open or flashing, or a size (the observer: force).
+let lastSig = null, force = true;
+const forcePaint = () => { force = true; paint(); };
 const RCACHE = new Map();   // thread -> {art, n, r}: the range found last time, while the message's text is the same
 function marksOf(th, a, art) {
   const root = bodyOf(art);
@@ -579,7 +584,11 @@ function drawMarks() {
       out.push(h("button", { type: "button", class: "sc-pin", "data-k": "pin:" + th, "data-th": th, "data-n": LA() ? null : String(num), "data-on": on, "data-flash": fl, "data-wait": waitingIn(th) ? "" : null, title: label, "aria-label": label,
         style: `left:${ar.width - 13}px;top:${y - 2}px`, onclick: e => { e.stopPropagation(); openSideChat(th, { main }); } }, LA() ? icon("chat") : null));
     };
-    sideChats(main).forEach((th, k) => { const a = !resolved(th) && anchorOf(th); if (a && a.post) add(th, k + 1, a); });
+    const list = sideChats(main).map((th, k) => [th, k, !resolved(th) && anchorOf(th)]).filter(x => x[2] && x[2].post);
+    const sig = [main, open, FLASH, cur && cur.it.chat, ...list.map(([th, k, a]) => { const art = box.querySelector(`article.msg[data-key="${CSS.escape(a.post)}"]`); return th + ":" + k + ":" + a.post + ":" + (art && art.querySelector(":scope > .sc-in") ? 1 : 0) + ":" + (waitingIn(th) ? 1 : 0); })].join("|");
+    if (!force && sig === lastSig) return;
+    lastSig = sig; force = false;
+    list.forEach(([th, k, a]) => add(th, k + 1, a));
     if (open === "new" && cur && cur.it.chat === "new" && cur.it.anchor) add("new", "+", cur.it.anchor);
   }
   for (const [art, out] of want) {
@@ -636,7 +645,7 @@ function watch() {
   mo = new MutationObserver(rs => { if (rs.every(ownRec)) return; RCACHE.clear(); paint(); });
   mo.observe(box, { childList: true, subtree: true, characterData: true });
   let w = -1;
-  ro = new ResizeObserver(es => { for (const e of es) if (e.target !== box || Math.round(e.contentRect.width) !== w) { if (e.target === box) w = Math.round(e.contentRect.width); RCACHE.clear(); paint(); return; } });
+  ro = new ResizeObserver(es => { for (const e of es) if (e.target !== box || Math.round(e.contentRect.width) !== w) { if (e.target === box) w = Math.round(e.contentRect.width); RCACHE.clear(); forcePaint(); return; } });
   ro.observe(box);
 }
 addEventListener("resize", () => { RCACHE.clear(); paint(); });

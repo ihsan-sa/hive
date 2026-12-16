@@ -996,7 +996,8 @@ async function loadShares(ctx) {
 }
 function shareRow(l, ctx) {
   const url = linkUrl(l, SH.base), said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || "");
-  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"))
+  // a chat link opens the whole chat, not one page, and keeps up with it: the list says so, as the Share dialog does when it is made (design pass 12-15 #14)
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") + (l.what === "page" ? "" : " · " + tr("opens the whole chat, as it goes on")) : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"))
     + (!SH.base && isHere() ? " · " + tr("opens only on this computer: no public address is set up") : "");   // a loopback link reaches no one else: say so where the link is listed, as the Share dialog does
   const when = tr("Made") + " " + ago((l.made_at || 0) * 1000) + (l.updated_at ? " · " + tr("updated") + " " + ago(l.updated_at * 1000) : "") + ` · ${tr("opened")} ${l.opened || 0}×`;
   // Turn off can't be undone, so it asks first, as Turn off all does; focus then goes to the row that took its place (the button went with its row)
@@ -1033,7 +1034,7 @@ function sharesSection(ctx) {
   return section({ title: "Share links", key: "share-links", info },
     lookA() ? h("p", { class: "meta sh-info", "data-key": "share-info" }, info) : null,
     L == null ? (SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links:", " ", SH.err) : waiting()) :
-    !L.length ? Object.assign(empty("No share links. Share in a chat or on a page makes one."), { className: "empty sh-none" }) :
+    !L.length ? Object.assign(empty("No share links yet. Use Share in a chat or on a page to make one."), { className: "empty sh-none" }) :
     [SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links again:", " ", SH.err) : null,
       h("ul", { class: "sh-set", "aria-label": "Share links" }, L.map(l => shareRow(l, ctx))),
       h("div", { class: "sh-link-a" }, button("Turn off all", all, { size: "s", kind: "danger", title: "Every link stops working" }))]);
@@ -1171,7 +1172,7 @@ function saAccountRow(U, l, ctx) {
     h("div", { class: "sa-acct-h" },
       h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null),
       saSignIn(l, ctx),
-      can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": "Don't use " + l.name, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),
+      can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": `${tr("Don't use this account")}: ${l.name}`, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),
     meter({ value: w.pct, stop: w.stop, label: l.name + " weekly" }),
     h("p", { class: "sa-dim sa-pct" }, w.pct == null ? "Weekly use not read yet" : `${w.value} of the week used`));
 }

@@ -1239,18 +1239,20 @@ def split_target(full, day):
     print(f"{os.path.relpath(full, H)} is an index page, so this goes to {os.path.relpath(month, H)}")
     return month
 
+RULE_LINE = re.compile(r"^\s*[-*]?\s*\**(Rule|Lesson|Fix|Never|Always|Gotcha|Do|Don't)\**\s*:", re.M | re.I)
+
 def cmd_file(a):
     text = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
     if not text: sys.exit("kb file: put the note on stdin, with a quoted heredoc")
     s = SECRET.search(text + " " + a.title)
     if s and not a.force: sys.exit(f"kb file: refused, this looks like a credential or private address: {s.group(0)[:6]}... ~/kb is read by outside models. Take it out; --force if it's a false alarm.")
     who, day = os.environ.get("HIVE_NAME", "?"), time.strftime("%Y-%m-%d", time.gmtime())
-    sup = ""
+    sup, tail = "", ""   # the person, thread 1214195913ea: a note opens with its lesson; where it came from goes last, so a pushed or recalled note reads the rule first
     src = None
     if a.from_:
         src = board_post(a.from_)
         if not src: sys.exit(f"kb file: --from {a.from_} isn't a post on the board")
-        sup += f"From post {src['id']} in thread `{src.get('thread') or '?'}`.\n\n"
+        tail = f"From post {src['id']} in thread `{src.get('thread') or '?'}`. "
     if a.supersedes:
         old = norm_path(a.supersedes)
         if not os.path.exists(os.path.join(H, old)): sys.exit(f"kb file: --supersedes {a.supersedes} doesn't exist (give the path under ~, like kb/NAME.md)")
@@ -1260,12 +1262,12 @@ def cmd_file(a):
         if not os.path.exists(full) and os.path.exists(os.path.join(H, a.to)): full = os.path.join(H, a.to)  # kb/NAME.md as well as NAME.md
         if not os.path.exists(full): sys.exit(f"kb file: {full} doesn't exist; leave off --to to start a note")
         full = split_target(full, day)
-        with open(full, "a") as f: f.write(f"\n## {a.title} ({day}, {who})\n{sup}{text}\n")
+        with open(full, "a") as f: f.write(f"\n## {a.title} ({day}, {who})\n{sup}{text}\n" + (f"\n{tail.strip()}\n" if tail else ""))
     else:
         slug = re.sub(r"[^a-z0-9]+", "-", a.title.lower()).strip("-")[:60] or "note"
         full = os.path.join(NOTES, slug + ".md"); i = 2
         while os.path.exists(full): full = os.path.join(NOTES, f"{slug}-{i}.md"); i += 1
-        with open(full, "w") as f: f.write(f"# {a.title}\n\n{sup}Filed {day} by {who}.\n\n{text}\n")
+        with open(full, "w") as f: f.write(f"# {a.title}\n\n{sup}{text}\n\n{tail}Filed {day} by {who}.\n")
     c = connect()
     # similar notes, before this one enters the index, from the title and the note's rarest words
     words, _ = terms(a.title + " " + text[:600])
@@ -1280,6 +1282,8 @@ def cmd_file(a):
         print(f"this reads as a lesson about the {', '.join(mods)} module: put it in the module too (a PR to its docs or a fix, else an issue titled `Lesson: ...`) and add the link here, so other Hives get it")
     if kbuse and kbuse.RARE_KIND.search(a.title + " " + text) and not kbuse.KEEP.search(text):
         print("if this is read rarely and matters when it is (a price, supplier terms, where a credential lives, how to recover something), add a line `kb-keep: why` so the weekly pass never retires it")
+    if not RULE_LINE.search(text[:300]):
+        print("tip: open the note with the lesson itself, a line like `Rule: ...` (or Fix:, Never:, Gotcha:); lessons pushed into folders and recall show the first lines, so a story-first note hides its point")
     log({"filed": os.path.relpath(full, H), "to": bool(a.to)})
     if src or a.focus:  # the focus page lists what was filed under it (core/focus.py file)
         cmd = [sys.executable, "-I", os.path.join(H, "core", "focus.py"), "file", os.path.relpath(full, H)] + (["--post", src["id"]] if src else []) + (["--focus", a.focus] if a.focus else [])

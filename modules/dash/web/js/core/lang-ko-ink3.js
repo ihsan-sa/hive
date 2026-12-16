@@ -1,5 +1,6 @@
 // ko: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "파란 형광펜",
   "Green highlighter": "초록 형광펜",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "색과 크기",
   "More colours and sizes": "더 많은 색과 크기",
-  "Fit page": "페이지 맞춤",
   "Narrow": "좁히기",
   "Course": "과목",
   "Dark paper": "어두운 종이",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "시트에 그림 넣기",
   "Start a new tutor: pick a course and a topic": "새 튜터 시작: 과목과 주제 선택",
   "All your work in view (Home)": "작업 전체 보기 (Home)",
+  "Match app": "앱과 같게",
+  "All your work in view": "작업 전체 보기",
+  "Starting your tutor…": "튜터를 시작하는 중…",
+  "Your tutor starts as soon as there's room": "자리가 나는 대로 튜터가 시작합니다",
+  "Your tutor is finishing another step": "튜터가 다른 단계를 마무리하는 중입니다",
+  "Paused: Claude needs signing in again": "일시 중지됨: Claude에 다시 로그인해야 합니다",
+  "Your tutor paused and carries on by itself": "튜터가 잠시 멈췄으며 알아서 이어 갑니다",
+  "Paused at a usage limit": "사용 한도로 일시 중지됨",
+  "Your tutor stopped with an error. Send again to retry": "튜터가 오류로 멈췄습니다. 다시 보내면 재시도합니다",
+  "No tutor has started on this yet": "아직 이 일을 시작한 튜터가 없습니다",
+  "its login needs signing in again": "로그인을 다시 해야 함",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "사용 한도로 $1까지 일시 중지됨"],
+  ],
 };

@@ -8,7 +8,7 @@ const ago = t => (t === "just now" ? "たった今" : `${when(t)}に`);
 const nm = n => (n === "Your Hive" ? "あなたのHive" : who(n));
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "Claudeに接続できません", "the machine restarted": "マシンが再起動しました", "went silent with nothing running": "何も動かないまま応答がなくなりました",
-  "ended before it finished": "完了前に終了しました", "reached its budget or turn limit": "予算またはターン数の上限に達しました" };
+  "ended before it finished": "完了前に終了しました", "reached its budget or turn limit": "予算またはターン数の上限に達しました", "the machine ran out of memory and killed it": "マシンのメモリが不足したため、強制終了されました", "killed by a signal the starter didn't send": "スターターが送っていないシグナルで強制終了されました", "ended mid-turn, most likely killed": "ターンの途中で終了しました。おそらく強制終了されたと思われます", "its login needs signing in again": "ログインのやり直しが必要" };
 const THEN = "、その後あなたのメッセージを読みます";
 const LABEL = { "Asked": "依頼", "Asked earlier": "以前の依頼", "Earlier": "以前", "Later": "後で", "Not needed": "不要" };
 const LIMIT = { "Weekly": "週間", "5-hour": "5時間" };

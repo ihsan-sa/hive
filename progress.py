@@ -97,13 +97,18 @@ CHECK_TIMEOUT_S = 900  # was 120: a check over a week of transcripts (~35 GB) re
 AUTOJUDGE_FRESH_S = 3600  # list --due runs the checks itself only when the hourly autojudge hasn't run in this long
 PAUSED_MAX = 0.25  # a pause over more than this share of a check's before or after window: the number reads the pause, not the change
 
+def pause_spans(t):
+    """Every stretch before t the hive stood still: login pauses and holds (~/.hive/pauses.jsonl, holds.jsonl) and usage pauses (log.jsonl)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
+    return pauses, sorted(pauses.spans(STATE / "pauses.jsonl", until=t) + pauses.usage_spans(LOG, t), key=lambda x: x[:2])
+
+
 def paused_windows(e, t):
     """(before, after) paused shares of row e's windows: after is landing to the read at t; before is the same planned
     length ahead of landing, which the baseline read. ~/.hive/pauses.jsonl (core/pauses.py)."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
+        pauses, sp = pause_spans(t)
         at, due = dt.datetime.fromisoformat(e["at"]), dt.datetime.fromisoformat(e.get("due_at") or e["at"])
-        sp = pauses.spans(STATE / "pauses.jsonl", until=t)
         return pauses.share(at - max(due - at, dt.timedelta(hours=24)), at, sp=sp), pauses.share(at, t, sp=sp)
     except (ImportError, KeyError, ValueError, TypeError): return 0.0, 0.0
 
@@ -112,8 +117,7 @@ def recent_paused(t):
     """The larger paused share of the 24 h before t and of the last full UTC day before t. Over PAUSED_MAX, autojudge
     waits: many checks print yesterday's number, and a paused day's number is the pause, not the change."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
-        sp, d = pauses.spans(STATE / "pauses.jsonl", until=t), t.replace(hour=0, minute=0, second=0, microsecond=0)
+        (pauses, sp), d = pause_spans(t), t.replace(hour=0, minute=0, second=0, microsecond=0)
         return max(pauses.share(t - dt.timedelta(days=1), t, sp=sp), pauses.share(d - dt.timedelta(days=1), d, sp=sp))
     except (ImportError, KeyError, ValueError, TypeError): return 0.0
 
@@ -121,8 +125,8 @@ def recent_paused(t):
 def paused_share(t0, t1):
     """The paused share of [t0, t1] (aware datetimes), 0..1; 0 when there is no record."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
-        return round(pauses.share(t0, t1, path=STATE / "pauses.jsonl"), 3)
+        pauses, sp = pause_spans(t1)
+        return round(pauses.share(t0, t1, sp=sp), 3)
     except (ImportError, ValueError, TypeError): return 0.0
 
 
@@ -1380,7 +1384,7 @@ def text(cur, prev):
             mark = "better" if better else "worse"
         lines.append(f"| {k} | {'-' if b is None else b} | {'-' if a is None else a} | {mark} |")
     ps = [(n, w.get("paused_share") or 0) for n, w in (("this", cur), ("the one before", prev))]
-    if any(v for _, v in ps): lines.append("\nPaused: " + ", ".join(f"{n} window {round(100 * v)}%" for n, v in ps if v) + " (~/.hive/pauses.jsonl), so its moves read the pause, not a change.")
+    if any(v for _, v in ps): lines.append("\nPaused: " + ", ".join(f"{n} window {round(100 * v)}%" for n, v in ps if v) + " (by hand or on usage), so its moves read the pause, not a change.")
     if cur.get("overdue_ids"): lines.append(f"\nOverdue for judgement: {', '.join(cur['overdue_ids'])} (`hive improve list --due`)")
     if cur.get("asks_orphaned"): lines.append(f"Asks of the person nobody is moving: {cur['asks_orphaned']} (`hive asks check`)")
     if cur.get("leftovers_orphaned"): lines.append(f"Work agents left undone that nobody is moving: {cur['leftovers_orphaned']} (`hive asks check`, kind leftover)")

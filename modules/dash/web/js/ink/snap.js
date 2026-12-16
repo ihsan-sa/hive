@@ -7,7 +7,7 @@ import { agentLabel, capFirst } from "../core/model.js";
 import { wordsIn } from "../ui/sidechat.js";
 import { W, LINE } from "./grammar.js";
 import * as K from "./store.js";
-import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect, focusSheet } from "./sheet.js";
+import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet } from "./sheet.js";
 
 // The picture for the agent is built in short pieces with the page free in between, and only while the Pencil rests: built in one
 // go it held the page 0.5 to 0.7 s on a desktop, 2 s and more on the person's iPad, right after Send while they wrote on (live log
@@ -248,8 +248,7 @@ export const zoomOf = el => { const w = el.getBoundingClientRect().width; return
 /** @"words" over a message: their box in that message's units. */
 function findIn(art, words, k) {
   const R = wordsRect(art, words, ".ink-over,.sc-in,svg,.katex-mathml,button"); if (!R) return null;
-  const A = frameOf(art).getBoundingClientRect();
-  return { x: (R.left - A.left) * k, y: (R.top - A.top) * k, w: R.width * k, h: R.height * k };
+  return toUnits(R, frameOf(art).getBoundingClientRect(), k);
 }
 export { findIn };
 const fontsIn = () => (document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 400))]) : Promise.resolve());

@@ -64,6 +64,27 @@ def hold_spans(log, until):
     return [x for x in out if x[1] > x[0] and x[0] < until]
 
 
+def usage_spans(log, until):
+    """Usage pauses as spans: the starter's "paused" -> "resumed" events in log.jsonl (every login at its limit, so nothing
+    starts). Not part of spans(): the lab's away readings count these hours apart (steer/roots.py limit_hours). For judging,
+    a stopped day is a stopped day whoever stopped it: 12-15 sat 19 of 24 h in one and read as 0% paused."""
+    out, start = [], None
+    try: f = open(log)
+    except OSError: return out
+    with f:
+        for l in f:
+            if '"paused"' not in l and '"resumed"' not in l: continue
+            try: r = json.loads(l)
+            except ValueError: continue
+            if not isinstance(r, dict) or r.get("event") not in ("paused", "resumed"): continue
+            t = _t(r.get("at"))
+            if not t: continue
+            if r["event"] == "paused": start = start or t
+            elif start: out.append((start, min(t, until), "usage", None)); start = None
+    if start: out.append((start, until, "usage", None))
+    return [x for x in out if x[1] > x[0]]
+
+
 def share(a, b, path=None, sp=None):
     """The fraction of the window [a, b] that a pause covers, 0..1 (overlapping spans counted once)."""
     a, b = (_t(a) if isinstance(a, str) else a), (_t(b) if isinstance(b, str) else b)

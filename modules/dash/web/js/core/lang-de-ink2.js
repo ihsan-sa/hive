@@ -14,7 +14,6 @@ const W = {
   "Back to the sheet's width": "Zurück zur Blattbreite",
   "Blank": "Leer",
   "Check": "Prüfen",
-  "Close the Write page (what you wrote stays)": "Schreibseite schließen (was du geschrieben hast, bleibt)",
   "Collapsed: click to open": "Eingeklappt: zum Öffnen klicken",
   "Dots": "Punkte",
   "Drag to move the toolbar; it settles on the nearest edge": "Ziehen, um die Leiste zu verschieben; sie rastet am nächsten Rand ein",

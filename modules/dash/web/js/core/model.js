@@ -260,8 +260,8 @@ export function agentState(a) {
   if (unseen) return { key: "stuck", text: `quiet ${dur(q)}, hasn't seen ${unseen} new post${unseen > 1 ? "s" : ""} for it` };
   return { key: "quiet", text: "quiet " + dur(q) + (S.app.app ? "" : ", no job in the queue") };
 }
-/** Why the starter stopped a run it will resume by itself (the "died" log event's why), in the starter's own words (core/starter.py WHY_WORDS). */
-const RETRY_WORDS = { connection: "no connection to Claude", restart: "the machine restarted", stalled: "went silent with nothing running", other: "ended before it finished", budget: "reached its budget or turn limit", oom: "the machine ran out of memory and killed it", killed: "killed by a signal the starter didn't send", unseen: "ended mid-turn, most likely killed" };
+/** Why the starter stopped a run it will resume by itself (the "died" log event's why; "login" when its login needs signing in again, store.js login_rejected), in the starter's own words (core/starter.py WHY_WORDS). */
+const RETRY_WORDS = { connection: "no connection to Claude", restart: "the machine restarted", stalled: "went silent with nothing running", other: "ended before it finished", budget: "reached its budget or turn limit", oom: "the machine ran out of memory and killed it", killed: "killed by a signal the starter didn't send", unseen: "ended mid-turn, most likely killed", login: "its login needs signing in again" };
 export const retryWords = why => RETRY_WORDS[why] || RETRY_WORDS.other;
 /** Whether a run is parked: it stopped at a usage limit, or broke off in a way the starter retries, and the starter will carry it on by itself. */
 const parkedSess = s => !!(s && s.end && ((s.limited && S.limitedNow.has(s.session)) || (s.retry && S.diedNow.has(s.session))));
@@ -755,6 +755,9 @@ export function postKind(p) {
   if (p.from === "person" || p.men.includes("person") || p.stopped) return p.lv = SHOW.you;   // E203c: the line saying the person stopped a run is theirs to see
   if (SYS.has(p.from) || OPS.has(p.from) || HOUSE.has(p.th)) return p.lv = SHOW.comms;
   if (p.men.some(m => m !== p.from && !OUTSIDE.has(m))) return p.lv = SHOW.comms;
+  // A note an agent leaves itself (heavy's "finished rc 0 (auto notify) @a1831", a remind) wakes that agent, not the person: behind the scenes, though
+  // it lands in their chat (the person, 2026-12-16, post 121600562ca7: "these kinds of updates aka the scripts dont need to be sent to the user").
+  if (p.men.length && p.men.every(m => m === p.from)) return p.lv = SHOW.comms;
   // A warden run the person goes on talking to (we406, thread 11241110ade5) answers them like any agent: its replies were Behind the scenes, so with that off
   // they were typed out as drafts and then vanished (the person, 11261959d0d0). Its rulings and notes to agents stay Behind the scenes.
   if (isWarden(p.from)) return p.lv = answersPerson(p) ? SHOW.you : SHOW.comms;
@@ -1044,7 +1047,10 @@ export function threadStand(th, read, waits) {
     // above the composer says it is working), that is why it waits; else the word stands alone. "Waiting to start · about to carry on from the
     // summary · Done: …" said three states at once (a0ad9's re-check, friction-dash-review2).
     const busyElse = cur.key === "queued" && cur.who && (S.live ? S.live.agents : []).some(a => a.name === cur.who && a.thread !== th);
-    const w = RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} finishes what it's on first` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
+    // Busy elsewhere, nothing here is about to start: the usual case is a lead whose helper finished and wrote its result to it (the starter holds
+    // posts for a running agent until its run ends, starter.py "posts waiting for a running agent are no extra run"). "Waiting to start" on five
+    // finished helpers read as five stuck agents (the person, fusion lab 2026-12-15).
+    const w = busyElse ? "Waiting on others" : RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} reads this when it finishes what it's on` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
     // Nothing written yet: when this run began is the one fact there is (the line under it names the agent and its step). One still waiting to
     // start has no fact to add, so its word stands alone.
     if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `this run started ${ago(began)}` : "on it now", offAlso);   // "started 56m ago" didn't say what started (review-1204 item 4)

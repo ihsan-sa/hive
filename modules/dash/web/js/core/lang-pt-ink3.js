@@ -1,5 +1,6 @@
 // pt: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "Marca-texto azul",
   "Green highlighter": "Marca-texto verde",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "Cores e tamanhos",
   "More colours and sizes": "Mais cores e tamanhos",
-  "Fit page": "Ajustar página",
   "Narrow": "Estreitar",
   "Course": "Curso",
   "Dark paper": "Papel escuro",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "Colocar uma imagem na folha",
   "Start a new tutor: pick a course and a topic": "Começar um novo tutor: escolha um curso e um tema",
   "All your work in view (Home)": "Todo o seu trabalho à vista (Home)",
+  "Match app": "Igual ao app",
+  "All your work in view": "Todo o seu trabalho à vista",
+  "Starting your tutor…": "Iniciando seu tutor…",
+  "Your tutor starts as soon as there's room": "Seu tutor começa assim que houver espaço",
+  "Your tutor is finishing another step": "Seu tutor está terminando outra etapa",
+  "Paused: Claude needs signing in again": "Pausado: é preciso entrar no Claude de novo",
+  "Your tutor paused and carries on by itself": "Seu tutor fez uma pausa e continua sozinho",
+  "Paused at a usage limit": "Pausado: limite de uso atingido",
+  "Your tutor stopped with an error. Send again to retry": "Seu tutor parou com um erro. Envie de novo para tentar outra vez",
+  "No tutor has started on this yet": "Nenhum tutor começou isto ainda",
+  "its login needs signing in again": "o login dele precisa ser feito de novo",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "Pausado até $1: limite de uso atingido"],
+  ],
 };

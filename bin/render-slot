@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# render-slot CMD [ARGS...] — run CMD holding one of the box's render slots, so headless Chrome, Playwright and vite renders
+# run one or two at a time instead of thirty (2026-12-10: ~30 agents with headless Chrome took load to ~168, 126 OOM kills).
+# Slots: "render_slots" in ~/core/config.json (default 2), or HIVE_RENDER_SLOTS. Locks are flock(1) files in ~/.hive/render,
+# held by an open fd that CMD inherits: the slot frees when CMD and everything it started that keeps the fd have exited.
+# Waits up to HIVE_RENDER_WAIT seconds (default 900) for a slot, then exits 75 (EX_TEMPFAIL) without running CMD.
+# HIVE_RENDER_HELD=1 in the environment (set here) means a slot is already held: nested calls run straight through.
+[ $# -gt 0 ] || { echo "usage: render-slot CMD [ARGS...]" >&2; exit 64; }
+if [ "${HIVE_RENDER_HELD:-}" = 1 ]; then exec "$@"; fi
+n=${HIVE_RENDER_SLOTS:-$(sed -n 's/.*"render_slots"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HOME/core/config.json" 2>/dev/null | head -1)}
+case $n in ''|*[!0-9]*|0) n=2;; esac
+d=$HOME/.hive/render; mkdir -p "$d"
+wait_s=${HIVE_RENDER_WAIT:-900}; t0=$SECONDS; said=
+while :; do
+  for ((i = 0; i < n; i++)); do
+    exec 9>>"$d/slot$i.lock"
+    if flock -n 9; then
+      export HIVE_RENDER_HELD=1
+      echo "$$ ${HIVE_NAME:-?} $(date -u +%FT%TZ) $*" > "$d/slot$i.who" 2>/dev/null
+      exec "$@"
+    fi
+    exec 9>&-
+  done
+  if [ -z "$said" ]; then echo "render-slot: all $n render slots are busy; waiting (up to ${wait_s}s)" >&2; said=1; fi
+  (( SECONDS - t0 >= wait_s )) && { echo "render-slot: no render slot after ${wait_s}s; not run. Try again later." >&2; exit 75; }
+  sleep 1
+done

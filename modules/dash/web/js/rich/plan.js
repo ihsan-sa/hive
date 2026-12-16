@@ -7,6 +7,7 @@ import { S, subscribe } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { statusDot } from "../ui/kit.js";
 import { codeBlock } from "./code.js";
+import { sigOf } from "./math.js";
 import { parsePlan, planAt } from "./plan_parse.js";
 
 const postOf = el => { const m = el && el.closest && el.closest("article.msg"); return m ? S.byId[m.dataset.key] : null; };
@@ -29,11 +30,13 @@ export function planCard(code) {
   let d;
   try { d = parsePlan(code); } catch (e) { return codeBlock("plan", null, code); }
   const a = planAt(d);
-  const root = h("div", { class: "rc-buy rc-pl", role: "group", "data-block": "plan", "aria-label": `${tr("Plan")}${d.title ? ": " + d.title : ""}, ${stageWords(a)}` });
-  let shown;   // the newer post this card folds under ("" for none), so a poll that changes nothing leaves it alone
+  const root = h("div", { class: "rc-buy rc-pl", role: "group", "data-block": "plan", "data-own": "", "data-sig": sigOf(code), "data-keep": "data-old", "aria-label": `${tr("Plan")}${d.title ? ": " + d.title : ""}, ${stageWords(a)}` });
+  // data-own (choose.js): a redraw of the conversation morphed a fresh, unplaced copy's unfolded stages onto this card, and the poll's
+  // repaint saw nothing new and left them. Owned, it keeps what it drew (and its data-old, which morph would strip); drawn catches a changed fence that still swapped the inside.
+  let shown, drawn;   // the newer post this card folds under ("" for none), so a poll that changes nothing leaves it alone
   function paint() {
     const p = postOf(root), later = p && newerPlan(p, d.title), key = later ? later.id : "";
-    if (key === shown) return;
+    if (key === shown && root.firstChild === drawn) return;
     shown = key;
     root.toggleAttribute("data-old", !!later);
     const chip = later ? tr("Updated below") : stageWords(a);
@@ -43,6 +46,7 @@ export function planCard(code) {
       later ? "" : h("ol", { class: "rc-pl-l" }, d.stages.map((s, i) => h("li", { "data-state": s.state, "aria-current": i === a.i ? "step" : null },
         h("span", { class: "rc-pl-m", title: tr(SAY[s.state]) }, MARK[s.state]()),
         h("span", { class: "rc-pl-n" }, h("span", { class: "vh" }, tr(SAY[s.state]) + ": "), s.name, s.note ? h("span", { class: "rc-pl-note" }, s.note) : null)))));
+    drawn = root.firstChild;
   }
   paint();
   requestAnimationFrame(paint);   // once in its message it can see whether a newer plan follows

@@ -37,6 +37,7 @@ CROWD_SHARED = 3   # some one file in the area changed from this many threads: 8
 # (projects/hive-meta 12-02: 8 agents, 7 ladders, no file past 2; the dash 11-30: dash.py 13), not a crowd
 COORD = ("WORKLIST.md", "goals.md", "person.md", "CHANGELOG.md")   # lists many agents are meant to write (claims, ticked rungs, one section each):
 # not a crowd, and no co-edit note (45% of the note's fires 11-28..12-01 were on these, 19 of 515 followed: person.md, 12-01)
+CONTRACTS = ("INTERFACES.md",)   # many write a split's contract: not the file that makes a crowd (projects/fusion 12-14); still co-edit noted
 def shared(paths): return [p for p in paths if os.path.basename(str(p)) not in COORD]
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)
 SCOPE = ("core/", "modules/", "projects/", "kb/", "dist/", "bin/", ".claude/")   # a scratch file or the board is nobody's work
@@ -180,7 +181,7 @@ def crowds(t=None, log=None):
         if os.path.basename(e.get("path", "")) in COORD: continue
         a = area(e.get("path", ""))
         A.setdefault(a, set()).add(e["agent"]); T.setdefault(a, set()).add(e.get("thread"))
-        F.setdefault(a, {}).setdefault(e.get("path"), set()).add(e.get("thread") or e["agent"])
+        F.setdefault(a, {}).setdefault(e.get("path"), set()).update(() if os.path.basename(e.get("path", "")) in CONTRACTS else (e.get("thread") or e["agent"],))
         if e["t"] >= t - HOT_S: H.setdefault(a, set()).add(e["agent"])
     out = [(a, sorted(A[a]), sorted(x for x in T[a] if x), sorted(H.get(a, ()))) for a in A
            if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT

@@ -129,6 +129,8 @@ html[data-look=a] .la-pill{display:flex;align-items:center;gap:8px;min-width:0;f
 html[data-look=a] .la-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .la-pill>.la-pill-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none;line-height:24px;border-radius:var(--r-s,4px)}
 html[data-look=a] .la-pill>.la-pill-t:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+html[data-look=a] .la-pill-h{display:block;line-height:16px;color:var(--ink-3)}
+html[data-look=a] .la-pill>.la-pill-t:has(>.la-pill-h){line-height:18px}
 html[data-look=a] .la-pill-b{margin-left:auto;padding:4px 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;text-decoration:none}
 html[data-look=a] .la-pill-b:hover{background:var(--tint)}
 html[data-look=a] .la-foot-r{display:flex;gap:2px;flex:none}
@@ -162,9 +164,10 @@ html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";posi
 html[data-look=a] .cm-mw::before{top:0;background:linear-gradient(var(--bg),transparent)}
 html[data-look=a] .cm-mw::after{bottom:0;background:linear-gradient(transparent,var(--bg))}
 html[data-look=a] .cm-convo:has(>.cm-head>.cm-status)>.cm-mw::before{display:block;top:var(--cm-head-h,64px)}   /* under a head with a status row the messages fade in below its foot, as they fade out above the composer (design pass 12-13 #6); at rest the first message starts 28px lower, so it covers nothing */
-/* the head's tools fold behind More at every width (they were folded under 600 px only): title, search, panel, More */
+/* the head's tools fold behind More at every width (they were folded under 600 px only): title, search, panel, More; Files and Side chats
+   stay out (the person, 121600444273: they show by default) */
 html[data-look=a] .cm-more-b{display:inline-flex}
-html[data-look=a] .cm-head:not([data-more]) .cm-tools>:is(.avs-w,.cm-files,.cm-showall,button.cm-aside-b,.rc-railbtn,.cm-board-b,.cm-tophide,.ink-pen[aria-pressed=false],.ink-eye:not([data-off])){display:none}
+html[data-look=a] .cm-head:not([data-more]) .cm-tools>:is(.avs-w,.cm-showall,.rc-railbtn,.cm-board-b,.cm-tophide,.ink-pen[aria-pressed=false],.ink-eye:not([data-off])){display:none}
 html[data-look=a] .cm-count{display:none}
 
 /* person messages in a soft grey bubble; agents' replies sit on the page */
@@ -305,7 +308,8 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   html[data-look=a][data-drawer] #main .cm .la-edge{opacity:1;pointer-events:auto}
   /* ≡ at the top left and, on the home, New chat at the top right: 44 px, floating over the page */
   html[data-look=a] #main .cm .la-peekb{display:inline-flex;align-items:center;justify-content:center}
-  html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(env(safe-area-inset-top,0px) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg)}
+  html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(env(safe-area-inset-top,0px) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg);box-shadow:var(--la-float)}
+  /* they float over text once the page scrolls, so they take the one soft shadow for what floats; without it a plain disc cut a heading with no edge to show why (design pass 12-15 #17) */
   html[data-look=a] #main .cm .la-peekb{left:6px}
   html[data-look=a] #main .cm .la-newb{right:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
   html[data-look=a] #main .cm .la-peekb .ic,html[data-look=a] #main .cm .la-newb .ic{width:22px;height:22px}

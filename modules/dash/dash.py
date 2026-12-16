@@ -7063,19 +7063,24 @@ def set_logo(b):
     return brand_view()
 
 
+STARTER_HUNG_S = 600  # a live starter's heartbeat this old is a hung loop: down
 def starter_up():
     try: beat = (STATE / "starter.json").stat().st_mtime
     except OSError: return False
-    try:  # a clean stop (SIGTERM) leaves ~/.hive/stopped, which the next start removes: down at once, not after the heartbeat's minute
-        if (STATE / "stopped").stat().st_mtime >= beat: return False
+    try:  # a clean stop (SIGTERM) leaves ~/.hive/starter.stopped, which the next start removes: down at once, not after the heartbeat's minute
+        if (STATE / "starter.stopped").stat().st_mtime >= beat: return False
     except OSError: pass
+    alive = False
     try:  # a crash (SIGKILL, OOM) leaves no mark, but starter.lock holds the pid: gone means down now, not after the minute (a slow loop is still up)
         pid = int((STATE / "starter.lock").read_text().strip())
         if b"starter.py" not in Path(f"/proc/{pid}/cmdline").read_bytes(): return False
+        alive = True
     except FileNotFoundError as e:
         if e.filename and str(e.filename).startswith("/proc/"): return False
     except (OSError, ValueError): pass  # no lock, or a second starter waiting on it emptied the file, or no /proc: the heartbeat decides
-    return time.time() - beat < 60  # the door's test
+    # A live starter in one slow pass (109.8 s at 21:27 on 12-14) saves its heartbeat only when the pass ends; the minute's test then showed
+    # "Paused" with Resume and the "isn't running" band (the person, 12142128d4e8). With its pid alive it is up until STARTER_HUNG_S.
+    return time.time() - beat < (STARTER_HUNG_S if alive else 60)  # the door's test
 
 
 def starter_do(what):

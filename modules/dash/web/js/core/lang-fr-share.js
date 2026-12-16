@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "Désactivation d'un lien de partage",
   "Not turned off:": "Pas désactivé :",
   "Couldn't read the share links:": "Impossible de lire les liens de partage :",
-  "No share links. Share in a chat or on a page makes one.": "Aucun lien de partage. Partager, dans une discussion ou sur une page, en crée un.",
+  "No share links yet. Use Share in a chat or on a page to make one.": "Aucun lien de partage pour l’instant. Utilisez Partager dans une discussion ou sur une page pour en créer un.",
+  "opens the whole chat, as it goes on": "ouvre toute la discussion, telle qu’elle continue",
   "Made outside a chat": "Créé hors d'une discussion",
   "To update it, open the page and choose Share.": "Pour le mettre à jour, ouvrez la page et choisissez Partager.",
   "Made before links could be updated: make a new one to update.": "Créé avant que les liens puissent être mis à jour : créez-en un nouveau pour le mettre à jour.",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "Mettre à jour ce lien ?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "Qui a le lien verra la discussion telle qu'elle est maintenant, nouveaux messages compris. Les messages retirés à sa création restent absents.",
   "Couldn't read the share links again:": "Impossible de relire les liens de partage :",
+  "Copy the link": "Copier le lien",
+  "Turn off this link?": "Désactiver ce lien ?",
+  "opens only on this computer: no public address is set up": "ne s’ouvre que sur cet ordinateur : aucune adresse publique n’est configurée",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "Il cesse de fonctionner pour tous ceux qui l’ont. C’est définitif ; Partager en crée un nouveau.",
 };

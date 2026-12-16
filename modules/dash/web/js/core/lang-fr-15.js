@@ -57,7 +57,6 @@ const SELF = {
   "Remove the loop": "Enlever la boucle",
   "Send work": "Envoyer le travail",
   "Show it where it was drawn": "Le montrer là où il a été dessiné",
-  "Show where": "Montrer où",
   "Skipped:": "Ignoré :",
   "The ink couldn't be packed:": "L'encre n'a pas pu être préparée :",
   "The picture the agent got": "L'image que l'agent a reçue",

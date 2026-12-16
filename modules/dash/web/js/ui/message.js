@@ -662,7 +662,7 @@ function appMessage(p, opts) {
  *  E203p: they say which agent ran them, as the running group does (draftMessage); classes of their own, as the person's message holds them. */
 export function cutRan(p) {
   const cut = p.from === "person" && p.interrupt ? S.cut[p.id] : null;
-  if (cut?.did !== "stopped the running command") return null;
+  if (cut?.did !== "stopped the running command" || !showRan()) return null;
   return inConversation(p.th, () => h("div", { class: "msg-cutran", "data-key": "cutran" },
     S.app.app ? agentAvatar(cut.name) : null,
     h("div", { class: "cutran-c" }, h("b", { class: "cutran-who" }, who(cut.name)), ranFold(p))));
@@ -811,8 +811,11 @@ function savedNote(p) {
   const fs = savedFacts(p);
   return fs.length ? h("div", { class: "msg-saved", "data-key": "saved" }, fs.map(f => h("div", { class: "msg-saved-i" }, icon("archive"), h("span", { class: "msg-saved-l" }, "Saved to memory"), h("span", null, f)))) : null;
 }
+// The person, 2026-12-16 (feedback, post 121600562ca7): the agent's scripts aren't sent to the person, so the "Code it ran" folds
+// stay out of the chat. localStorage "h2.chat.ran" = "1" brings them back on one browser; /api/ran and the fold code are kept.
+const showRan = () => { try { return localStorage.getItem("h2.chat.ran") === "1"; } catch (e) { return false; } };
 function ranFold(p) {
-  if (GUEST()) return null;
+  if (GUEST() || !showRan()) return null;
   const e = RAN.get(p.id);
   if (!e || !e.v || !e.v.steps.length) { ranAsk(p); return h("span", { class: "msg-ran-slot", hidden: true }); }
   const r = e.v, n = r.steps.length + (r.more || 0);
@@ -1085,7 +1088,7 @@ export function draftMessage(a, was) {
     h("div", { class: "msg-c" },
       h("div", { class: "msg-h" }, h("b", null, who(a.name)), h("span", { class: "msg-end" }, h("span", { class: "meta" }, a.draft ? "writing…" : run ? "running code…" : "working…"))),
       a.draft ? h("div", { class: "msg-b", "data-own": "", "data-sig": "stream" }, h("div", { class: "md", "data-rich": "" })) : null,
-      steps.length ? ranLiveFold(p, { steps, more: a.more || 0 }, run) : null));
+      steps.length && showRan() ? ranLiveFold(p, { steps, more: a.more || 0 }, run) : null));
   const el = was ? morph(was, art) : art, md = a.draft && el.querySelector(":scope > .msg-c > .msg-b > .md");
   if (md) mdStream(md, t);
   return el;

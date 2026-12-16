@@ -1,5 +1,6 @@
 // it: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "Evidenziatore blu",
   "Green highlighter": "Evidenziatore verde",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "Colori e dimensioni",
   "More colours and sizes": "Altri colori e dimensioni",
-  "Fit page": "Adatta pagina",
   "Narrow": "Restringi",
   "Course": "Corso",
   "Dark paper": "Carta scura",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "Metti un'immagine sul foglio",
   "Start a new tutor: pick a course and a topic": "Avvia un nuovo tutor: scegli un corso e un argomento",
   "All your work in view (Home)": "Tutto il tuo lavoro in vista (Home)",
+  "Match app": "Come l'app",
+  "All your work in view": "Tutto il tuo lavoro in vista",
+  "Starting your tutor…": "Il tuo tutor si sta avviando…",
+  "Your tutor starts as soon as there's room": "Il tuo tutor parte appena c'è posto",
+  "Your tutor is finishing another step": "Il tuo tutor sta finendo un altro passaggio",
+  "Paused: Claude needs signing in again": "In pausa: bisogna accedere di nuovo a Claude",
+  "Your tutor paused and carries on by itself": "Il tuo tutor si è fermato e riprende da solo",
+  "Paused at a usage limit": "In pausa per un limite di utilizzo",
+  "Your tutor stopped with an error. Send again to retry": "Il tuo tutor si è fermato per un errore. Invia di nuovo per riprovare",
+  "No tutor has started on this yet": "Nessun tutor ha ancora iniziato",
+  "its login needs signing in again": "il suo accesso va rinnovato",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "In pausa per un limite di utilizzo fino a $1"],
+  ],
 };

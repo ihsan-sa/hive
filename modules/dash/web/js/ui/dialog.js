@@ -49,6 +49,7 @@ export function confirm({ title, body = [], ok = "OK", kind = "primary", typed, 
     finally { delete yes.dataset.busy; yes.removeAttribute("aria-busy"); ready(); }
   });
   dlg.addEventListener("close", () => dlg.remove());
-  document.body.append(dlg); ready(); dlg.showModal(); (code || yes).focus({ preventScroll: true });   // opens at its top: focusing OK scrolled a tall dialog (Share at 390) 141 px down past its title (design pass 12-13 #2)
+  document.body.append(dlg); ready(); dlg.showModal(); (code || (kind === "danger" && !notice ? no : yes)).focus({ preventScroll: true });   // opens at its top: focusing OK scrolled a tall dialog (Share at 390) 141 px down past its title (design pass 12-13 #2)
+  // A red (danger) window opens on Cancel, so a stray Enter can't delete (design pass 12-15 #16); a typed code still takes the focus first.
   return dlg;
 }

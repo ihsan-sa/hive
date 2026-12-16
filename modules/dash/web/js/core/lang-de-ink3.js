@@ -1,5 +1,6 @@
 // de: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "Blauer Textmarker",
   "Green highlighter": "Grüner Textmarker",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "Farben und Größen",
   "More colours and sizes": "Weitere Farben und Größen",
-  "Fit page": "Seite einpassen",
   "Narrow": "Verschmälern",
   "Course": "Kurs",
   "Dark paper": "Dunkles Papier",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "Ein Bild auf das Blatt legen",
   "Start a new tutor: pick a course and a topic": "Neuen Tutor starten: Kurs und Thema wählen",
   "All your work in view (Home)": "Deine ganze Arbeit im Blick (Pos1)",
+  "Match app": "Wie die App",
+  "All your work in view": "Deine ganze Arbeit im Blick",
+  "Starting your tutor…": "Dein Tutor startet…",
+  "Your tutor starts as soon as there's room": "Dein Tutor startet, sobald Platz ist",
+  "Your tutor is finishing another step": "Dein Tutor beendet noch einen anderen Schritt",
+  "Paused: Claude needs signing in again": "Pausiert: Claude muss neu angemeldet werden",
+  "Your tutor paused and carries on by itself": "Dein Tutor macht Pause und macht von selbst weiter",
+  "Paused at a usage limit": "Pausiert: Nutzungslimit erreicht",
+  "Your tutor stopped with an error. Send again to retry": "Dein Tutor wurde durch einen Fehler gestoppt. Sende erneut, um es noch mal zu versuchen",
+  "No tutor has started on this yet": "Noch kein Tutor hat damit angefangen",
+  "its login needs signing in again": "seine Anmeldung muss erneuert werden",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "Pausiert bis $1: Nutzungslimit erreicht"],
+  ],
 };

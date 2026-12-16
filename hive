@@ -2162,6 +2162,17 @@ def cmd_login(a):
     if a.do == "add":
         if not a.name: sys.exit("Usage: hive login add NAME  (for example: hive login add cc3)")
         return login_add(a.name, a.paused)
+    if a.do == "pick":
+        # The login the starter would give a new run now (same stop lines, holds and 5-hour lines), so a job that calls claude
+        # and waits in heavy's queue picks its login when it starts, not when it was queued (2026-12-16: a4f57's design_bench
+        # cohort sat 30+ min in the queue on cc3, which hit its 5-hour limit 15 min into the runs; two cohorts were lost).
+        # In a heavy job: heavy timeout N sh -c 'CLAUDE_CONFIG_DIR=$(hive login pick) exec CMD'. Exit 1, nothing printed: no room.
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import starter
+        u = starter.unpaused(starter.load("usage.json", {}))
+        lg = starter.pick_login(read_cfg(), u,
+                                (starter.load("starter.json", {}) or {}).get("limits") or {}, model=a.model or False)
+        if not lg: sys.exit(1)
+        print(Path(lg).expanduser()); return
     c = read_cfg()
     if a.do in ("pause", "resume"):
         hit = [l for l in c["logins"] if a.name == login_name(c, l)]
@@ -2606,8 +2617,8 @@ p = sp.add_parser("waits", help="hive waits [--after 12]: runs that stopped on a
 p.add_argument("--after", type=float, default=12); p.set_defaults(f=cmd_waits)
 p = sp.add_parser("stalled", help="hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with something still open (an ask, a question, a name that got no reply); --all adds resting ones")
 p.add_argument("--quiet", default="2h"); p.add_argument("--within", default="3d"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_stalled)
-p = sp.add_parser("login", help="hive login list | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
-p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit"]); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
+p = sp.add_parser("login", help="hive login list | pick [--model M] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
+p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off")
 p.add_argument("--hard-weekly", dest="hard_weekly", help="with limit: stop running agents at once at N%% weekly, or off")
 p.add_argument("--hard-five-hour", dest="hard_five_hour", help="with limit: stop running agents at once at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)

@@ -195,7 +195,6 @@ export default {
   "Shops and suppliers": "ショップと仕入先",
   "Short and lowercase, with hyphens between words, like trip-planner.": "短い小文字で、単語はハイフンでつなぎます(例: trip-planner)。",
   "Show it where it was drawn": "描いた場所に表示",
-  "Show where": "場所を表示",
   "Sign in once so agents can ask to buy with your Link wallet.": "エージェントが Link ウォレットで購入をリクエストできるように、一度サインインしてください。",
   "Sign in to Link": "Link にサインイン",
   "Sign in to a site": "サイトにサインイン",

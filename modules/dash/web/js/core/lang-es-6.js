@@ -12,7 +12,7 @@ const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "sin conexión con Claude", "the machine restarted": "la máquina se reinició", "went silent with nothing running": "se quedó en silencio sin nada en marcha",
   "ended before it finished": "terminó antes de acabar", "reached its budget or turn limit": "llegó a su presupuesto o límite de turnos",
   "the machine ran out of memory and killed it": "la máquina se quedó sin memoria y lo paró", "killed by a signal the starter didn't send": "lo paró una señal que no envió el arrancador",
-  "ended mid-turn, most likely killed": "terminó a mitad de turno, seguramente lo pararon" };
+  "ended mid-turn, most likely killed": "terminó a mitad de turno, seguramente lo pararon", "its login needs signing in again": "hay que volver a iniciar su sesión" };
 const THEN = " y entonces lee tu mensaje";   // the paused run reads the person's held message when it carries on (model.js threadStand)
 const LABEL = { "Asked": "Pedido", "Asked earlier": "Pedido antes", "Earlier": "Antes", "Later": "Después", "Not needed": "No hace falta" };
 export default {
@@ -93,8 +93,8 @@ export default {
     [/^Reading ([\w.~-]+\.\w{1,5})$/, "Leyendo $1"],
     [/^Editing ([\w.~-]+)$/, "Editando $1"],
     [/^Running ([\w.~-]+\.\w{1,5})$/, "Ejecutando $1"],
-    // a run waiting to start behind its agent's work in another conversation (threadStand, friction-dash-review2)
-    [/^(.+) finishes what it's on first$/, (_, n) => `${who(n)} termina primero lo que está haciendo`],
+    // a post waiting for its agent to finish its work in another conversation (threadStand, friction-dash-review2; a8917 2026-12-15)
+    [/^(.+) reads this when it finishes what it's on$/, (_, n) => `${who(n)} lo lee cuando termine lo que está haciendo`],
     // the second fact: the summary's own ask, or the list's entry that is out of the count; the words after the label are the agent's and stay
     [/^(Asked|Asked earlier|Earlier|Later|Not needed): (.+)$/s, (_, l, x) => `${LABEL[l]}: ${x}`],
     // the bar's age and author

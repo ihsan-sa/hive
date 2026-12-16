@@ -10,7 +10,7 @@ const ago = when;
 const nm = n => (n === "Your Hive" ? "आपका Hive" : who(n));
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "Claude से कनेक्शन नहीं है", "the machine restarted": "मशीन फिर से चालू हुई", "went silent with nothing running": "कुछ भी न चलते हुए जवाब देना बंद कर दिया",
-  "ended before it finished": "पूरा होने से पहले समाप्त हो गया", "reached its budget or turn limit": "बजट या टर्न की सीमा तक पहुँच गया" };
+  "ended before it finished": "पूरा होने से पहले समाप्त हो गया", "reached its budget or turn limit": "बजट या टर्न की सीमा तक पहुँच गया", "the machine ran out of memory and killed it": "मशीन की मेमोरी खत्म हो गई और उसने इसे रोक दिया", "killed by a signal the starter didn't send": "ऐसे सिग्नल से रोका गया जो स्टार्टर ने नहीं भेजा", "ended mid-turn, most likely killed": "बीच में ही खत्म हो गया, संभवतः रोका गया", "its login needs signing in again": "इसके लॉगिन में फिर से साइन इन करना होगा" };
 const THEN = ", और तब आपका संदेश पढ़ा जाएगा";
 const LABEL = { "Asked": "अनुरोध", "Asked earlier": "पहले का अनुरोध", "Earlier": "पहले", "Later": "बाद में", "Not needed": "ज़रूरी नहीं" };
 const LIMIT = { "Weekly": "साप्ताहिक", "5-hour": "5 घंटे" };

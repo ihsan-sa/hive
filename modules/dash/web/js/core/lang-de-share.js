@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "Ein Freigabelink wird ausgeschaltet",
   "Not turned off:": "Nicht ausgeschaltet:",
   "Couldn't read the share links:": "Die Freigabelinks konnten nicht gelesen werden:",
-  "No share links. Share in a chat or on a page makes one.": "Keine Freigabelinks. Teilen in einem Chat oder auf einer Seite erstellt einen.",
+  "No share links yet. Use Share in a chat or on a page to make one.": "Noch keine Freigabelinks. Nutze Teilen in einem Chat oder auf einer Seite, um einen zu erstellen.",
+  "opens the whole chat, as it goes on": "öffnet den ganzen Chat, so wie er weitergeht",
   "Made outside a chat": "Außerhalb eines Chats erstellt",
   "To update it, open the page and choose Share.": "Zum Aktualisieren die Seite öffnen und Teilen wählen.",
   "Made before links could be updated: make a new one to update.": "Erstellt, bevor Links aktualisiert werden konnten: Erstelle einen neuen, um zu aktualisieren.",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "Diesen Link aktualisieren?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "Wer den Link hat, sieht den Chat so, wie er jetzt ist, mit den neuen Nachrichten. Nachrichten, die du beim Erstellen entfernt hast, bleiben draußen.",
   "Couldn't read the share links again:": "Die Freigabelinks konnten nicht erneut gelesen werden:",
+  "Copy the link": "Link kopieren",
+  "Turn off this link?": "Diesen Link ausschalten?",
+  "opens only on this computer: no public address is set up": "öffnet sich nur auf diesem Computer: keine öffentliche Adresse eingerichtet",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "Er funktioniert dann für niemanden mehr, der ihn hat. Das lässt sich nicht rückgängig machen; Teilen erstellt einen neuen.",
 };

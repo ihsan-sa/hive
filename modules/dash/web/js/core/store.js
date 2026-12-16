@@ -148,7 +148,15 @@ function ingestLog(items) {
     } else if (e.event === "resume_dropped_stale" || e.event === "resume_dropped_for_claude") {
       // the starter dropped the run's resume (core/starter.py: a stale status-bar run, or one asked since for a Claude model, which a message wakes
       // as a new run): nothing carries it on from its stop now. All 25 runs the live board still showed as paused on 2026-11-17 were these (HA-15).
-      const s = S.lastSess[e.name]; if (s) S.limitedNow.delete(s.session);
+      const s = S.lastSess[e.name]; if (s) { S.limitedNow.delete(s.session); S.diedNow.delete(s.session); }
+    } else if (e.event === "login_rejected") {
+      // the starter stopped the run because its login needs signing in again, and resumes it in its own session once the login is back
+      // (core/starter.py: the run's "end" comes first, then this, with no session id). Parked like a run that died, not failed: the Write page
+      // read a morning of this as nothing at all, and the chat called it "stopped with an error" (H4, 2026-12-14).
+      // A demo Hive has no sign-in (holder: true): its login holder refused because the Hive's allowance is spent, so that reads as a usage limit.
+      const s = S.lastSess[e.name];
+      if (s && s.end && e.holder) { s.limited = true; S.limitedSess.add(s.session); S.limitedNow.add(s.session); }
+      else if (s && s.end) { s.retry = "login"; S.diedNow.add(s.session); }
     } else if (e.event === "given_up") { const s = S.lastSess[e.name]; if (s && s.session === e.session) s.retry = null; S.diedNow.delete(e.session); }
     else if (e.event === "limited") {
       // Mark the run that just ended, not the session: a resumed agent keeps its session id, so a session-wide mark
