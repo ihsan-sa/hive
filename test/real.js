@@ -75,7 +75,12 @@ const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[
   const hp = frontPage(app, await where()) || page;
   await hp.waitForLoadState('load').catch(() => { });
   await new Promise(r => setTimeout(r, 5000));
-  const html = await hp.content();
+  // the Hive may still be moving between its own pages (a redirect or reload after load), and content() throws while it navigates: ask again for up to 30 s
+  let html = '';
+  for (let i = 0; ; i++) {
+    try { html = await hp.content(); break; }
+    catch (e) { if (i >= 14 || !/navigating/.test(e.message)) throw e; await hp.waitForLoadState('load').catch(() => { }); await new Promise(r => setTimeout(r, 2000)); }
+  }
   await shot('hive', hp);
   if (html.length < 500) throw new Error('the Hive\'s page is nearly empty: ' + html);
   console.log(`ok real ${process.platform}: the window shows ${await where()} (${await hp.title()})`);
