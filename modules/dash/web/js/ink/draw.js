@@ -239,12 +239,15 @@ const arrowP = (pts, bow = .12) => {
  *  (either side, up to .32) that crosses the least of it, as a tutor's pen curves round a word on its way. A long arrow ran straight
  *  through a word between its note and its target (study bench SB-23, real answer 121023462795: through "copper"). The strokes at
  *  its two ends are what it points from and at, so they don't count. own: the person's stroke boxes. */
-export function arrowBow(pts, own = []) {
+export function arrowBow(pts, own = [], notes = []) {
   const [[x1, y1], [x2, y2]] = pts, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
-  if (!own.length || L < 60) return .12;
+  if ((!own.length && !notes.length) || L < 60) return .12;
   const inB = (b, x, y, g) => x > b.x - g && x < b.x + b.w + g && y > b.y - g && y < b.y + b.h + g;
-  const near = own.filter(b => b.x < Math.max(x1, x2) + L * .2 && b.x + b.w > Math.min(x1, x2) - L * .2 && b.y < Math.max(y1, y2) + L * .2 && b.y + b.h > Math.min(y1, y2) - L * .2);
-  const live = near.filter(b => !inB(b, x1, y1, 20) && !inB(b, x2, y2, 20)), n = Math.max(16, Math.ceil(L / 8));
+  const by = b => b.x < Math.max(x1, x2) + L * .2 && b.x + b.w > Math.min(x1, x2) - L * .2 && b.y < Math.max(y1, y2) + L * .2 && b.y + b.h > Math.min(y1, y2) - L * .2;
+  // the notes already on the sheet count too (sheet.js layLayer), all but the one it comes from or points into: on a phone an arrow
+  // ran through the words under a ring ("times 2x") to the ring above them. A note sits closer to its target than writing does
+  const nl = notes.filter(b => by(b) && !inB(b, x1, y1, 12) && !inB(b, x2, y2, 12));
+  const live = [...own.filter(b => by(b) && !inB(b, x1, y1, 20) && !inB(b, x2, y2, 20)), ...nl], n = Math.max(16, Math.ceil(L / 8));
   if (!live.length) return .12;
   const cost = bow => {   // the share of the arrow's length that runs through writing (a 4-unit margin round each stroke)
     const qx = (x1 + x2) / 2 - dy * bow, qy = (y1 + y2) / 2 + dx * bow; let c = 0;
@@ -252,7 +255,8 @@ export function arrowBow(pts, own = []) {
     return c;
   };
   let best = .12, bc = cost(.12);
-  for (const b of [-.12, .22, -.22, .32, -.32]) { if (!bc) break; const c = cost(b); if (c < bc) { best = b; bc = c; } }
+  // round a note it may bow further: a note is a block the arrow has to go round, writing has gaps it can run through
+  for (const b of [-.12, .22, -.22, .32, -.32, ...nl.length ? [.42, -.42] : []]) { if (!bc) break; const c = cost(b); if (c < bc) { best = b; bc = c; } }
   return best;
 }
 const checkP = (x, y, s = 1.25) => [`M${P(x - 9 * s, y - 2 * s)} Q${P(x - 5 * s, y + 2 * s)} ${P(x - 2 * s, y + 8 * s)} Q${P(x + 5 * s, y - 8 * s)} ${P(x + 16 * s, y - 16 * s)}`];
@@ -315,7 +319,7 @@ function texTree(src) {
   const atom = out => {
     const c = s[i];
     if (c === "\\") {
-      const m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); if (!m) { i++; return; }   // a lone backslash at the end: dropped (it threw)
+      const m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); if (!m) { i++; return; }   // a lone backslash ending the note (an agent's line cut short) is dropped: it threw, and the sheet lost the note (test_ink_tex)
       i += m[0].length; const w = m[1];
       if (w === "frac" || w === "dfrac" || w === "tfrac") { const a = group(), b = group(); out.push({ t: "frac", a, b }); return; }
       if (w === "sqrt") { while (s[i] === " ") i++; if (s[i] === "[") { const j = s.indexOf("]", i); if (j > 0) i = j + 1; } out.push({ t: "sqrt", a: group() }); return; }
@@ -564,8 +568,7 @@ const OWN_LABEL = new Set(["text", "graph", "stems", "axes", "resistor", "capaci
  *  circleP, and hits: the strokes it ended up ringing. */
 export function ringFit(hits, own, aim = null) {
   hits = [...hits];
-  const un = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
-  const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
+  const un = unionOf;
   const gx = (b, u) => Math.max(b.x - u.x1, u.x - b.x - b.w), gy = (b, u) => Math.max(b.y - u.y1, u.y - b.y - b.h);
   const clash = (b, u) => gx(b, u) < 3 && gy(b, u) < 3;   // too close on both axes for a ring to pass between
   const most = (b, u) => Math.max(0, Math.min(b.x + b.w, u.x1) - Math.max(b.x, u.x) + 1) * Math.max(0, Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) + 1) > .5 * (b.w + 1) * (b.h + 1);
@@ -608,7 +611,17 @@ export function ringFit(hits, own, aim = null) {
     else { gone.add(b); loosen(b, true).forEach(o => gone.add(o)); }   // too big to take in (a fraction's bar): the ring keeps to the aimed side of it
     u = un(hits);
   }
-  const others = own.filter(b => !hits.includes(b));
+  return { ...ringRound(hits, own.filter(b => !hits.includes(b))), hits };
+}
+const unionOf = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
+/** The ring round boxes hits: their union padded 12 across and 10 up and down (8 round a tall one), with each of others it would
+ *  cut moved out of its way. That side of the ring comes in to the middle of the gap, never into what it rings; a ring squeezed that
+ *  way is drawn squarer, so the ends stay inside, and with a steadier hand. others: the person's other strokes (ringFit), or the
+ *  printed letters beside words it rings (sheet.js wordsRect's near: a ring round "sin(x²)" ran through the = before it and the +
+ *  after it). Returns {cx, cy, rx, ry, e, j} for circleP. */
+export function ringRound(hits, others = []) {
+  const u = unionOf(hits);
+  const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
   const py = u.y1 - u.y < 40 ? 10 : 8;
   let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1;
   // how far out a box sits on the ring at cx, cy (1: on it), at its nearest point and at its farthest corner
@@ -630,7 +643,7 @@ export function ringFit(hits, own, aim = null) {
     if (!moved) break;
   }
   for (e of [2, 2.5, 3, 4, 6]) { const g = ring(); if (hits.every(b => far(b, g) <= 1)) break; }
-  return { ...ring(), j, hits };
+  return { ...ring(), j };
 }
 
 export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
@@ -661,6 +674,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   switch (k) {
     case "circle": {
       if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
+      if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
       const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
     case "box": { const p = fit ? 6 : 0; box = { x: rect.x - p, y: rect.y - p, w: rect.w + 2 * p, h: rect.h + 2 * p }; paths = boxP(box.x, box.y, box.w, box.h, r); break; }
     case "hl": { hl = Math.max(10, rect.h); paths = [`M${P(rect.x, rect.y + rect.h / 2)} L${P(rect.x + rect.w, rect.y + rect.h / 2 + r.u(-1, 1))}`]; break; }
@@ -669,7 +683,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     case "arrow": case "line": {
       if (!rect && pts.length < 2) return null;
       if (m.anchor && rect) { const to = [rect.x - 6, rect.y + rect.h / 2]; pts = pts.length ? [pts[0], to] : [[rect.x - 90, rect.y + rect.h / 2 + 40], to]; }
-      bow = k === "arrow" && pts.length === 2 ? (m.straight ? 0 : arrowBow(pts, own)) : .12;
+      bow = k === "arrow" && pts.length === 2 ? (m.straight ? 0 : arrowBow(pts, own, m.avoid)) : .12;   // avoid: notes to curve round (sheet.js layLayer)
       paths = k === "arrow" ? arrowP(pts, bow) : [pts.length > 2 ? smooth(pts) : `M${P(...pts[0])} L${P(...pts[1])}`]; box = bbox(pts);
       if (k === "arrow" && pts.length === 2 && bow !== .12 && bow) {   // bowed round writing: its box takes in the bend
         const [[x1, y1], [x2, y2]] = pts, c = [(x1 + x2) / 2 - (y2 - y1) * bow / 2, (y1 + y2) / 2 + (x2 - x1) * bow / 2]; box = bbox([...pts, c]);
@@ -706,7 +720,14 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       let [x, y] = pts[0] || (rect ? [rect.x, rect.y + rect.h + N] : [0, 0]);
       // wrapped to the room right of x (m.w sets a narrower column), never narrower than a third of the sheet
       const room = m.w ? Math.max(N * 4, m.w) : Math.max(W / 3, W - 4 - x);
-      const L = layNote(m.label, room, N, 12), w = L.w;
+      let L = layNote(m.label, room, N, 12);
+      // two to four lines are evened out (as CSS text-wrap: balance), the narrowest that keeps as many lines: a note that just
+      // missed one line on a phone left "(x²)'" alone under the rest
+      if (L.rich.length > 1 && L.rich.length <= 4) {
+        let lo = 0, hi = L.w;
+        for (let t = 0; t < 8; t++) { const mid = (lo + hi) / 2, T = layNote(m.label, mid, N, 12); if (T.rich.length === L.rich.length) { hi = T.w; L = T; } else lo = mid; }
+      }
+      const w = L.w;
       if (m.align === "center") x -= w / 2; else if (m.align === "right") x -= w;
       if (x + w > W - 4 && x < W) x = Math.max(4, W - 4 - w);
       note = { x, y, ...L }; box = { x, y: y - L.top, w, h: L.h }; break;

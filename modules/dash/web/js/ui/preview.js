@@ -12,6 +12,7 @@ import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
 import { S, can } from "../core/store.js";
+import { linksNamed } from "./markdown.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
 const GUESTPV = () => !!(S.app && S.app.guest);
 
@@ -60,15 +61,36 @@ export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
-export function threadFiles() {
-  const seen = new Set(), out = [];
-  for (const el of document.querySelectorAll("#main [data-pv-key]")) {
-    const k = el.dataset.pvKey; if (seen.has(k)) continue; seen.add(k);
+// What a conversation holds, read from its posts and not only the messages drawn: a folded, held or older message keeps its files here too.
+// files: every attachment (the same name and size again counts once, the newest) and library documents; links: project files and web pages posts name.
+const NAMED = new WeakMap();   // post -> what its text names, so a redraw doesn't reread every message
+export const shelfThread = () => { const m = /^#comms\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
+export function threadShelf(drawn = true) {
+  const th = shelfThread(), posts = (th && (S.threads.get(th) || {}).posts) || [];
+  const files = new Map(), links = new Map(), attached = new Set();
+  const put = (map, k, v) => { map.delete(k); map.set(k, v); };   // named again: it moves to the newest end
+  posts.forEach((p, seq) => {
+    if (p.ev) return;
+    for (const f of p.files || []) { const it = remember({ id: p.id, name: f.name, size: f.size, from: p.from, t: p.t }); it.seq = seq; attached.add(keyOf(it)); put(files, f.name + " " + f.size, it); }
+    if (!NAMED.has(p)) NAMED.set(p, linksNamed(p.text));
+    for (const l of NAMED.get(p)) {
+      if (l.url) put(links, l.url.replace(/\/$/, ""), { url: l.url, name: l.title || l.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), host: l.host, by: p.from, seq });
+      else if (l.kb) put(links, "kb:" + l.kb, { kb: l.kb, name: l.kb.split("/").pop(), by: p.from, seq });
+      else put(links, l.id + "/" + l.name, { id: l.id, name: l.name, by: p.from, seq });
+    }
+  });
+  if (drawn) for (const el of document.querySelectorAll("#main [data-pv-key]")) {   // what only the page knows: documents, a file named by bare name, views that aren't one conversation
+    const k = el.dataset.pvKey; if (attached.has(k) || links.has(k)) continue;
     const [id, ...rest] = k.split("/");
-    out.push(KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest[rest.length - 1] } : k.startsWith("doc:") ? { doc: k.slice(4), name: el.textContent.trim() || k.slice(4) } : { id, name: rest.join("/") || el.textContent.trim() }));   // a key with no name: the link's own words, not a bare FILE row
+    const it = KNOWN.get(k) || (k.startsWith("kb:") ? { kb: k.slice(3), name: rest.length ? rest[rest.length - 1] : k.slice(3) } : k.startsWith("doc:") ? { doc: k.slice(4), name: el.textContent.trim() || k.slice(4) } : { id, name: rest.join("/") || el.textContent.trim() });   // a key with no name: the link's own words, not a bare FILE row
+    (it.kb ? links : files).set(k, it);
   }
-  return out;
+  for (const k of attached) links.delete(k);   // a path to a file that is attached here is that file, not a second entry
+  return { files: [...files.values()], links: [...links.values()] };
 }
+/** Everything of a shelf that the panel can show, oldest first: what Prev and Next walk. */
+export const shelfOpens = s => [...s.files, ...s.links.filter(x => !x.url)].sort((a, b) => (a.seq ?? 1e9) - (b.seq ?? 1e9));
+export function threadFiles() { return shelfOpens(threadShelf()); }
 const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
 
 // ---- the panel ----
@@ -177,38 +199,53 @@ export function openPreview(items, i = 0) {
 }
 
 /** The Files list in the panel: this conversation's files and a project's folders. */
+// auto: true, it opened by itself; "float", the head's Files button: the same small floating card, opened by hand (the person, 121600444273:
+// "clicking files should just bring up floating menu not the full side panel"); none, the side panel (the card's "All files and links").
 export function openFiles(auto) {
   if (!leaveOk()) return;
   if (auto !== true) { try { localStorage.removeItem(AUTO); } catch (e) {} }   // opened by hand: it opens by itself again
   shell();
   P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
   P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
-  P.auto = auto === true; P.root.toggleAttribute("data-auto", P.auto); placeFiles();   // only the list that opened by itself is the small card (components.css); by hand it is the side panel
+  P.hand = auto === "float"; P.auto = auto === true || P.hand; P.root.toggleAttribute("data-auto", P.auto); placeFiles();   // the small card (components.css): by itself or from the head's button; else the side panel
   mark();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview }); });
   if (auto !== true) P.root.focus({ preventScroll: true });
 }
+/** The head's Files button: the floating list, or shut it when it is already the floating list. */
+export function toggleFiles() {
+  if (P.root && P.list && (P.auto || SHEET.matches)) { if (!P.hand) filesClosedByHand(); return closePreview(); }
+  openFiles(SHEET.matches ? undefined : "float");   // a phone keeps its full bottom sheet with finger-sized rows; the small card is for a computer
+}
+// The floating list opened by hand shuts on a press outside it, as a menu does (not the head's Files button: that toggles it).
+addEventListener("pointerdown", e => {
+  if (!P.root || !P.list || !P.hand || P.root.contains(e.target) || e.target.closest?.(".cm-files")) return;
+  closePreview();
+}, true);
 
 // The Files list opens by itself, small and floating, when a conversation is shown on a wide window; closing it by hand turns that off.
 const AUTO = "pv.autoFiles.off";
-let autoFor = null;
+let autoFor = null, autoSig = "";
+const shelfAny = () => { const s = threadShelf(); return s.files.length + s.links.length; };
 export function autoFiles(key) {
-  if (key === autoFor) return; autoFor = key;
+  const s = threadShelf(false), sig = s.files.length + " " + s.links.length + " " + Math.max(-1, ...[...s.files, ...s.links].map(x => x.seq));
+  const same = key === autoFor; if (same && sig === autoSig) return; autoFor = key; autoSig = sig;
   let tries = 0;
   const settled = f => { const go = () => {   // what is on screen changes until the one-line rule has folded the messages (comms.js)
     if (key !== autoFor) return;
     if (document.querySelector("#main .cm-msgs .cm-held") && ++tries < 12) return void setTimeout(go, 300);
     f();
   }; setTimeout(go, 0); };   // after this render's messages are drawn
+  if (same && P.root && P.list) return settled(() => { if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawHere(P.body, openPreview); }); });   // something new was posted
   if (P.root && P.list) {   // another conversation: its files, still the hand's if the hand opened it; one that opened by itself shuts where there are none
-    const by = P.auto;
-    return settled(() => { if (!P.root || !P.list) return; if (by && !threadFiles().length) return closePreview(); openFiles(true); P.auto = by; P.root.toggleAttribute("data-auto", by); });
+    const by = P.auto, hand = P.hand;
+    return settled(() => { if (!P.root || !P.list) return; if (by && !hand && !shelfAny()) return closePreview(); openFiles(hand ? "float" : true); P.auto = by; P.root.toggleAttribute("data-auto", by); });
   }
   let off = false; try { off = !!localStorage.getItem(AUTO); } catch (e) {}
   if (innerWidth < 1100) autoFor = null;   // seen while narrow doesn't count: the same conversation on a wider window gets its list
   if (off || innerWidth < 1100 || P.root) return;   // narrower, there is never room beside the messages
   setTimeout(() => settled(() => {   // the messages draw first: open only when this conversation has files and room beside them
-    if (P.root || !threadFiles().length || !filesRoom()) return;
+    if (P.root || !shelfAny() || !filesRoom()) return;
     import("./panel.js").then(m => { if (!m.panelOpen()) openFiles(true); }, () => openFiles(true));
   }), 500);
 }
@@ -233,7 +270,7 @@ addEventListener("resize", () => {
     fitW();   // opened narrow, it would otherwise stay at the minimum after widening
     if (!P.list) return;
     placeFiles();
-    if (P.auto && (innerWidth < 1100 || !filesRoom())) { autoFor = null; closePreview(); }
+    if (P.auto && !P.hand && (innerWidth < 1100 || !filesRoom())) { autoFor = null; closePreview(); }   // one opened by hand stays
   }, 150);
 });
 export function filesClosedByHand() { try { localStorage.setItem(AUTO, "1"); } catch (e) {} }
@@ -272,7 +309,7 @@ export function closePreview() {
   // the row under it was drawn again while it was open (a waiting item's conversation, ui/quick.js openConv); with nothing to go back
   // to (opened from ?panel= on load, or from a menu item that's gone), the page itself, not <body> (design pass 12-11, finding 4)
   const back = !gone ? P.back : (it && it.refocus && it.refocus()) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));
-  Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false });
+  Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false, hand: false });
   sheetInert();
   mark();
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });

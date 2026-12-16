@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# google-chrome / chromium shim, ahead of the real one on PATH (~/.local/bin comes first): a headless run (a screenshot,
+# a PDF, a dump) waits for a box-wide render slot (render-slot beside this file); every other call is the real browser as is.
+# The real binary by full path, or a Playwright/Puppeteer browser, walks past this: wrap those in `render-slot`.
+me=$(readlink -f -- "$0"); d=${me%/*}; tool=${0##*/}
+real=""; IFS=:; for p in $PATH; do
+  [ -x "$p/$tool" ] && [ ! -d "$p/$tool" ] || continue
+  [ "$(readlink -f -- "$p/$tool")" = "$me" ] && continue
+  real=$p/$tool; break
+done; unset IFS
+[ -n "$real" ] || { echo "$tool: this is the render-slot shim and no real $tool is behind it on PATH" >&2; exit 127; }
+for a in "$@"; do
+  case $a in --headless*|--screenshot*|--print-to-pdf*|--dump-dom) exec "$d/render-slot" "$real" "$@";; esac
+done
+exec "$real" "$@"

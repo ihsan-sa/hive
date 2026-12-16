@@ -30,6 +30,7 @@ import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
 import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, delivery, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan } from "../ui/message.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
+import { cvSync } from "../ui/cvmsg.js";
 import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
@@ -1832,7 +1833,10 @@ function titleMenu(c, n, d, off, ctx) {
     act("Export as Markdown", "copy", () => downloadMarkdown(th), "Download the conversation as a .md file, with simple formatting"),
     act("Export as PDF", "board", () => printScript(th), "Lay it out like a script and save it as a PDF from the print dialog")) : [];
   const tb = document.querySelector(".cm-head .cm-title-b");   // R7b S6: under the title it opens from, not at the far right
+  // A name the head cuts ("Dashboard overnight che…" on a phone) is read in full at the top of the menu that opens from it (design pass 12-15 #11)
+  const tt = tb?.querySelector(".cm-title"), cut = !!tt && tt.scrollWidth > tt.clientWidth + 1;
   return h("div", { class: "cm-menu menu", role: "menu", "data-key": "title", "data-side": "bottom-start", style: tb ? `--tx:${tb.offsetLeft}px` : null },
+    cut ? h("p", { class: "cm-menu-name" }, tt.textContent.trim()) : null,
     h("p", { class: "meta cm-cost" }, (C.q.trim() ? plural(n, "match", "matches") : plural(n, app() ? "message" : "post")) + (d ? ` \u00b7 since ${stamp(d.first)}` : "") + (full && threadCost(th) != null ? ` \u00b7 ${money(threadCost(th))}` : "")),
     stMenu(th), lead, lead.length ? sep() : null, where, out.length ? sep() : null, out,
     full && th !== threadTitle(th) ? h("p", { class: "meta cm-menu-id" }, "Its id on the board: ", h("code", { title: "Click to select it" }, th), copyButton(th)) : null);   // copy it (the person, 11041333ab1a)
@@ -1939,7 +1943,7 @@ function head(c, ctx) {
       c.thread && SH.get(c.thread)?.map && Object.values(SH.get(c.thread).map).some(x => x.show !== "full") ? h("button", { type: "button", class: "btn cm-showall", "data-size": "s", "aria-pressed": String(showAll(c.thread)), title: "Show every message in full, not shortened to one line", "aria-label": "All: show every message", onclick: () => { setShowAll(c.thread, !showAll(c.thread)); L.rebuild = true; L.keep = true; ctx.update(); } }, h("span", { class: "cm-sa-l" }, "Show every message"), h("span", { class: "cm-sa-s", "aria-hidden": "true" }, "All")) : null,
       c.thread && app() && can("post") ? penButton() : null,   // ink: draw on the messages (ink/toolbar.js)
       c.thread && app() ? inkEyeButton(c.thread) : null,   // and hide what is drawn there (shows only when something is)
-      c.thread ? button("Files", () => import("../ui/preview.js").then(m => m.openFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" }) : null,
+      c.thread ? button("Files", () => import("../ui/preview.js").then(m => m.toggleFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" }) : null,
       c.thread ? asideBtn(c.thread) : null,
       c.thread ? topBtn() : null,
       c.thread ? jobsToggle(c.thread, true) || h("button", { type: "button", class: "btn cm-more-b", "data-kind": "icon", "aria-label": "More tools", title: "More tools", "aria-expanded": String(more),
@@ -2705,7 +2709,7 @@ function frame(ctx, c, pane) {
     L.here = here; L.place = c.place || null;
     L.opts = { showThread: !c.thread, mark: words(C.q) };
     refresh(c);
-    queueMicrotask(() => { sync(c, ctx); scSync(); inkSync(); });
+    queueMicrotask(() => { sync(c, ctx); scSync(); inkSync(); cvSync(); });
     if (c.thread && app()) { const un = unreadIn(c.thread), sig = c.thread + un.map(x => x.id).join(); if (un.length && sig !== L.marked && !document.hidden) { L.marked = sig; markRead({ ids: un.map(x => x.id) }); } }
     const post = S.app.app && can("post");
     const convo = pane || (c.archived ? archivedPane(c, ctx) : c.home ? homePane(ctx)

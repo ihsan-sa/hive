@@ -13,6 +13,7 @@ import { href } from "../core/router.js";
 import { icon, statusDot } from "./kit.js";
 import { brandMark } from "../core/brand.js";
 import { hiveStopped, usageLeft, usageRing, modeBadge } from "./shell.js";
+import { liveHelpers } from "../core/model.js";
 import { simpleOn } from "../core/simple.js";
 import { HELP, startTour } from "./tour.js";
 import { openShortcuts } from "./switcher.js";
@@ -113,6 +114,8 @@ export function sideTop(ctx, sideBtn) {
 export function sideFoot(ctx) {
   const open = M.open;
   upd = ctx.update;
+  // Helpers go under the agents, never added to them: beside them the sidebar cuts both (the person, 12142116b002).
+  const hn = liveHelpers().filter(r => r.agent).length;
   const n = S.running.size, stop = hiveStopped(), mayTier = can("tier");
   if (mayTier) loadTiers(ctx.update);
   // Pause here is the work-tier pause for everything (core 5d2fd63): agents at work are asked to stop, not left to finish (k3345).
@@ -126,7 +129,8 @@ export function sideFoot(ctx) {
     : simple && !n ? null
     : simple ? h("div", { class: "la-pill" }, statusDot("working", { live: true }), h("span", { class: "la-pill-t" }, "Working on it"),
       mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null)
-    : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("a", { class: "la-pill-t", href: href("now"), title: "Agents: what each is doing" }, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working"),   // a door to Agents (the person, 113014510b3a)
+    : h("div", { class: "la-pill" }, statusDot("working", { live: n > 0 }), h("a", { class: "la-pill-t", href: href("now"), title: "Agents: what each is doing" }, n === 0 ? "No agents working" : n === 1 ? "1 agent working" : n + " agents working",
+      hn ? h("span", { class: "la-pill-h" }, String(hn), hn === 1 ? " helper" : " helpers") : null),   // a door to Agents (the person, 113014510b3a)
       mayTier ? h("button", { type: "button", class: "la-pill-b", title: PAUSE_SAYS, onclick: () => pauseAll(ctx.update) }, "Pause") : null);
   // What's left on the accounts in use, as the top bar says it (the person, 11281500a4a5: "nice to see the usage pill down here too").
   const u = S.live && !stop ? usageLeft() : null;

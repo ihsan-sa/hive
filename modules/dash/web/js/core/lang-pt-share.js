@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "Desativando um link de compartilhamento",
   "Not turned off:": "Não desativado:",
   "Couldn't read the share links:": "Não foi possível ler os links de compartilhamento:",
-  "No share links. Share in a chat or on a page makes one.": "Nenhum link de compartilhamento. Compartilhar, em um chat ou em uma página, cria um.",
+  "No share links yet. Use Share in a chat or on a page to make one.": "Ainda não há links de compartilhamento. Use Compartilhar em um chat ou em uma página para criar um.",
+  "opens the whole chat, as it goes on": "abre o chat inteiro, conforme ele continua",
   "Made outside a chat": "Criado fora de um chat",
   "To update it, open the page and choose Share.": "Para atualizá-lo, abra a página e escolha Compartilhar.",
   "Made before links could be updated: make a new one to update.": "Criado antes de os links poderem ser atualizados: crie um novo para atualizar.",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "Atualizar este link?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "Quem tiver o link verá o chat como está agora, com as mensagens novas. As mensagens que você removeu ao criá-lo continuam de fora.",
   "Couldn't read the share links again:": "Não foi possível ler os links de compartilhamento de novo:",
+  "Copy the link": "Copiar o link",
+  "Turn off this link?": "Desativar este link?",
+  "opens only on this computer: no public address is set up": "só abre neste computador: nenhum endereço público configurado",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "Ele para de funcionar para todos que o têm. Não dá para desfazer; Compartilhar cria um novo.",
 };

@@ -142,15 +142,16 @@ def ago(s):
 def local(at): return time.strftime("%b %-d %H:%M", time.localtime(at))
 
 NAME_START = re.compile(r"(?:^|[.!?:;]\s+|\n\s*[-*#>\d.)\s]*|[(\"'\u201c]\s*)$")
+CODE = re.compile(r"[a-z]{2,}\d{2,}[a-z]?")   # a course code or part number ("ece207", "tps63020") is a name however it is written
 def names_in(text):
-    """The words a text writes only capitalized, and at least once inside a sentence: the names of people, companies and things
+    """The words a text writes only capitalized, and at least once inside a sentence, and codes like "ece207": the names of people, companies and things
     ("Lena", "ACME", "KiCad"), which pick out a subject where common words ("meeting", "design") don't."""
     cap, low = set(), set()
     for m in re.finditer(r"[A-Za-z][A-Za-z0-9_]{2,}", text):
         w = m.group(); k = w.lower()
         if w[0].islower(): low.add(k)
         elif not NAME_START.search(text[max(0, m.start() - 12):m.start()]): cap.add(k)
-    return cap - low
+    return (cap - low) | {w for w in cap | low if CODE.fullmatch(w)}
 
 def filed(st, recs, x, first):
     """The focus id chat x is filed under, by the starter's rule (focus.group_for, without its brief test): its tag; only a chat never
@@ -204,7 +205,7 @@ def pick(st, recs, posts, mine, qtext, t, debug=False):
     scored = []
     for f in foci:
         if f["id"] in briefed or any(f is x[0] for x in out): continue
-        shared = sorted(idf.keys() & prof[f["id"]], key=lambda w: -idf[w])
+        shared = sorted(idf.keys() & prof[f["id"]], key=lambda w: (-idf[w], w))
         s = sum(idf[w] * (2 if w in named else 1) for w in shared)
         if debug and shared: print(f"debug {f['id']}: {s:.1f} {shared[:12]} names {sorted(named & set(shared))}", file=sys.stderr)
         nm = len(named & set(shared))   # two names ("Karim", "Ricky"), or one and two more words: one name alone is a coincidence
@@ -265,8 +266,7 @@ def main():
     if a.at: recs = [r for r in recs if stamp(r.get("at") or 0) <= t]
     st = focus.state(recs=recs, posts=[])
     hits = pick(st, recs, posts, mine, qtext, t, a.debug)
-    if not hits: return
-    print(block(hits, focus.focus_finder(st, posts), walls(st, recs, posts, thread_of(mine[0]))[2], posts, mine, t))
+    if hits: print(block(hits, focus.focus_finder(st, posts), walls(st, recs, posts, thread_of(mine[0]))[2], posts, mine, t))
     if a.at: return
     rec = {"at": t0, "post": a.post, "who": a.who, "foci": [h[0]["id"] for h in hits], "score": [h[3] for h in hits], "ms": int((time.time() - t0) * 1000)}
     try:

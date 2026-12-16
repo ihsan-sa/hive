@@ -85,11 +85,16 @@ def bar_done(text):
     return False
 
 def status_done():
-    """Threads whose status bar says Done. It says the agent called it finished, not that it shipped."""
-    last = {}
+    """{thread: when its bar went Done} for threads whose status bar says Done now. It says the agent called it finished, not that it shipped.
+    The time is the first of the bars in a row that say Done, so view_rule keeps a For you written after it (ab3be 121523308d08: a result ending Done:, then the ask)."""
+    since = {}
     for e in lines(STATE / "thread-status.jsonl"):
-        if e.get("thread"): last[e["thread"]] = str(e.get("text") or "")
-    return {th for th, t in last.items() if bar_done(t)}
+        if not e.get("thread"): continue
+        if not bar_done(str(e.get("text") or "")): since.pop(e["thread"], None)
+        elif e["thread"] not in since:
+            a = e.get("at")
+            since[e["thread"]] = float(a) if isinstance(a, (int, float)) else (stamp(a) or 0.0) if a else 0.0
+    return since
 
 def needs_order():
     """The summary's order and its links from a For you post to its ask, from needs-you.json. Only an order and a link: the facts are read here."""
@@ -150,11 +155,11 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
         th, who, t, body = p.get("thread"), str(p.get("from", "")).lower(), stamp(p.get("at")), p.get("text") or ""
         if not th or t is None: continue
         if who in PERSON:
-            said, to = body.lower(), " ".join(str(x).lower() for x in (p.get("to") if isinstance(p.get("to"), list) else [p.get("to") or ""]))
+            said = body.lower()   # not the post's `to`: the web app addresses every person post to the thread's agent, so it closed lines nobody answered (ab3be 121523308d08: 12 of 17 "answered" since 1 Dec, 9 never answered)
             for r in rows:
                 if p.get("reply_to") == r["post"]: r["answered"] = True
             for r in in_thread.get(th, []):
-                if re.search(rf"@{r['from']}\b", said) or re.search(rf"\b{r['from']}\b", to): r["answered"] = True
+                if re.search(rf"@{r['from']}\b", said): r["answered"] = True
             continue
         if not (AGENT.match(who) or who in WATCHERS) or th in SELF_THREADS or t < cut: continue
         if foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
@@ -400,7 +405,7 @@ def premise_of(e, gone):
 
 def view_rule(r, done, now=None):
     """Why open_on_person leaves out a For you that for_yous kept, or None. With now, a line whose stated deadline passed (past_deadline) goes too, even one tied to an open ask."""
-    if r["thread"] in done: return "done bar"
+    if r["thread"] in done and not (isinstance(done, dict) and r["at"] is not None and r["at"] > done[r["thread"]]): return "done bar"   # a set: every line in the thread
     if now is not None and past_deadline(r["text"], r["at"], now): return "deadline passed"
     if r["asks"]: return None
     return "ends by itself" if BY_THEMSELVES.search(r["text"]) else "offer" if foryou.OFFER.match(r["text"]) else None
@@ -570,7 +575,7 @@ def summary(since, now=None):
         shut = list(dict.fromkeys(([done] if isinstance(done, str) else list(done)) + closed.get(str(p.get("id")), [])))
         evidence = [f"closed ask {k}" for k in shut] + (["posted a file"] if p.get("files") else [])
         if evidence: made[p.get("id")] = {**row, "evidence": evidence}
-    for th in finished & set(last):     # the thread's latest agent post carries the status
+    for th in set(finished) & set(last):     # the thread's latest agent post carries the status
         r = last[th]; made.setdefault(r["post"], {**r, "evidence": []})["evidence"].append("status Done")
     seen, firsts, rest = set(), [], []
     strength = lambda r: 0 if r["evidence"][0].startswith("closed") else 1 if r["evidence"][0] == "posted a file" else 2

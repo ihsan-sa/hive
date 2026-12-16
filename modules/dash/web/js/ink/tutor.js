@@ -44,6 +44,13 @@ export function tutorBar(sheet, page, th, sid) {
     q("next", "Next", "The next practice problem on this idea"),
     q("show", "Show me", "A short worked example of this idea, then one for you"),
     auto);
+  // On a phone in a longer language (Spanish, German, Italian...) the five words are wider than the pill: the row scrolls sideways
+  // instead of pushing Watch past the screen's edge, and a fade on the side with more says so (data-more: end, start or both).
+  const more = () => { const o = row.scrollWidth - row.clientWidth, l = o > 1 && row.scrollLeft > 1, r = o > 1 && row.scrollLeft < o - 1;
+    const v = l && r ? "both" : l ? "start" : r ? "end" : ""; if ((row.dataset.more || "") !== v) v ? row.dataset.more = v : delete row.dataset.more; };
+  row.addEventListener("scroll", more, { passive: true, signal: sig });
+  if (typeof ResizeObserver === "function") { let raf = 0; const ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (!sig.aborted) more(); }); });
+    ro.observe(row); for (const b of row.children) ro.observe(b); sig.addEventListener("abort", () => { ro.disconnect(); cancelAnimationFrame(raf); }); }
   const flash = what => { const b = row.querySelector(`[data-q="${what}"]`); if (!b) return; b.setAttribute("data-sent", ""); setTimeout(() => b.removeAttribute("data-sent"), 1400); };
 
   // ---- Tutor: course and topic ----

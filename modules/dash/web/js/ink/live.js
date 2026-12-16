@@ -4,6 +4,8 @@
 //  - a post that lands in its chat repaints the sheet (the app's own redraws wait under the page), and new agent ink plays there;
 //  - while an agent works in the chat its reply is read as it is written (/api/drafts, as the chat does) and the marks of any
 //    ```ink on=<this sheet> in it are drawn as each line is finished, so the board fills in as the agent writes;
+//  - while the person's newest message here has no answer and nobody works on it, the dot's place says what it waits on (a start, room,
+//    a login, a usage limit's reset), as a hollow ring;
 //  - a dot in the agent's pen sits in the board's top right corner while an agent works here, and the reply's words show in a
 //    small card above the Tutor pill, so the person can read the answer without leaving the board. The Tutor button opens and
 //    shuts it, and shows a dot when an answer came while it was shut.
@@ -11,7 +13,8 @@
 // nobody works here.
 import { h, tr } from "../core/dom.js";
 import { S, subscribe, jget, streamDrafts } from "../core/store.js";
-import { agentLabel, capFirst } from "../core/model.js";
+import { agentLabel, capFirst, threadRun, parkedCarry, limitStop } from "../core/model.js";
+import { now, clock, stamp, MIN, DAY } from "../core/format.js";
 import { fences, parseInk } from "./grammar.js";
 import * as K from "./store.js";
 import { span, mark } from "./stall.js";
@@ -216,10 +219,45 @@ export function liveBoard(sheet, page, th, sid) {
     place();
   };
 
+  // What the person's newest message here waits on while no agent works on it and none has answered: {k: "quiet"|"act", say}, or null.
+  // H4, 2026-12-14: a drawing sent from the board waited 111 minutes (no login had room, then the tutor's login needed signing in again, twice)
+  // and the page showed nothing: the dot was only for an agent at work, the starter's notes in the chat are not the tutor's, and Send read Send
+  // again. The readings are the chat's own: threadRun (core/model.js) for a queued or parked run, parkedCarry for a usage limit's time, and the
+  // receipt under the message (ui/message.js delivery) for one no run has taken yet. act: the person can do something about it.
+  let deliv = null; import("../ui/message.js").then(m => { deliv = m.delivery; if (!gone) later(); }).catch(() => {});   // not a static import: message.js imports the sheet, which imports this
+  const waitFor = () => {
+    const ps = postsIn(th); let mine = null;
+    for (let i = ps.length - 1; i >= 0; i--) { const p = ps[i]; if (p.from === "person") { mine = p; break; } if (!/^(hive|system|starter)$/.test(p.from)) return null; }   // answered, or an agent spoke since
+    if (!mine || now() - mine.t > 3 * DAY) return null;
+    const full = () => { const l = limitStop(); return !!l && !l.own; }, soon = now() - mine.t < 2 * MIN && !full();
+    const start = { k: "quiet", say: soon ? "Starting your tutor…" : "Your tutor starts as soon as there's room" };
+    const run = threadRun(th);
+    if (run && run.key === "queued") return start;
+    if (run && run.key === "limited") {
+      if (run.retry === "login") return { k: "act", say: "Paused: Claude needs signing in again" };
+      if (run.retry) return { k: "quiet", say: "Your tutor paused and carries on by itself" };
+      const co = parkedCarry(run.who), at = co && !co.room ? co.at : null;
+      return { k: "quiet", say: at ? `Paused at a usage limit until ${new Date(at).toDateString() === new Date().toDateString() ? clock(at) : stamp(at)}` : "Paused at a usage limit" };
+    }
+    if (run && run.key === "failed" && run.t > mine.t) return { k: "act", say: "Your tutor stopped with an error. Send again to retry" };
+    if ((run && run.key !== "failed") || !deliv) return null;
+    const ds = (mine.men || []).filter(m => m !== "person").map(m => deliv(mine, m)).filter(Boolean);
+    if (!ds.length || ds.some(d => d.key === "seen" || d.key === "interrupt")) return null;   // a run has it (and ended without a word): nothing to wait on
+    if (ds.some(d => d.key === "waiting")) return { k: "quiet", say: "Your tutor is finishing another step" };
+    if (ds.some(d => d.key === "queued") || full()) return start;
+    return { k: "act", say: "No tutor has started on this yet" };
+  };
   const setDot = () => {
     const who = working(th, drafts.filter(d => !d.draft || !isPosted(d)));
-    dot.hidden = !who.length;
-    if (!who.length) return;
+    if (!who.length) {
+      const w = waitFor();
+      dot.hidden = !w;
+      if (!w) { delete dot.dataset.wait; return; }
+      dot.dataset.wait = w.k; dot.style.removeProperty("--ag");
+      dot.lastChild.textContent = dot.title = tr(w.say);
+      return;
+    }
+    dot.hidden = false; delete dot.dataset.wait;
     const n = who[0], writing = drafts.some(d => d.name === n && d.draft);
     dot.style.setProperty("--ag", K.agentPen(th, n));
     const nm = capFirst(agentLabel(n) || n);

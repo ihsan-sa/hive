@@ -12,6 +12,7 @@ import { agentish } from "../core/model.js";
 import { answer, actions } from "../ui/composer.js";
 import { boxOrigin, boxDraft, focusBox } from "../ui/rootbox.js";
 import { codeBlock } from "./code.js";
+import { sigOf } from "./math.js";
 import { parseChoose, answersText, answerWords, readAnswers, DECIDE, OTHER } from "./choose_parse.js";
 
 const ST = new Map();   // post id + fence text -> { at, answers, otherOpen, it, boxed }
@@ -44,7 +45,12 @@ export function chooseCard(code, { lang, title }) {
     bound = true; const k = p.id + "\n" + code;
     if (ST.has(k)) s = ST.get(k); else ST.set(k, s);
   };
-  const root = h("div", { class: "rc-buy rc-ch", role: "group", "aria-label": `${tr("Questions")}: ${n}`, "data-block": "choose" });
+  // data-own with the fence's signature: a redraw of the conversation (the All toggle, an opened post) morphs a freshly built card onto
+  // this one, and morph hands the live buttons the new card's handlers, whose card never reached the page: a pick then painted that
+  // detached copy and the live card stood still (drive_app_state, Dec 16). Owned, the live card keeps its own buttons and state.
+  let root = h("div", { class: "rc-buy rc-ch", role: "group", "aria-label": `${tr("Questions")}: ${n}`, "data-block": "choose", "data-own": "", "data-sig": sigOf(code) });
+  // A changed fence (an edited post) still moves the new card's buttons into the live one: its handlers take over that live card first.
+  const tap = f => (e, n) => { const r = n && n.closest && n.closest(".rc-ch"); if (r && r !== root && r.isConnected) { root = r; bound = false; bind(); } return f(e, n); };
   const done = () => d.questions.every((_, i) => s.answers[i]);
   const nextOpen = from => { for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (!s.answers[i]) return i; } return -1; };
 
@@ -72,7 +78,7 @@ export function chooseCard(code, { lang, title }) {
 
   function optionRow(i, key, badge, label, then, rec, sel) {
     return h("button", { type: "button", class: ["rc-ch-o", sel ? "on" : null, rec ? "rec" : null], "aria-pressed": sel ? "true" : "false",
-      "data-key": key, onclick: () => (key === OTHER ? (s.otherOpen = i, paint(true)) : pick(i, { key })) },
+      "data-key": key, onclick: tap(() => (key === OTHER ? (s.otherOpen = i, paint(true)) : pick(i, { key }))) },
     h("span", { class: "rc-ch-k", "aria-hidden": "true" }, badge),
     h("span", { class: "rc-ch-l" }, h("span", { class: "rc-ch-lab" }, label, rec ? h("span", { class: "rc-ch-rec" }, tr("Recommended")) : null),
       then ? h("span", { class: "rc-ch-then" }, then) : null));
@@ -82,7 +88,7 @@ export function chooseCard(code, { lang, title }) {
     const x = d.questions[i], a = s.answers[i];
     const keys = x.options.map(o => o.key), next = String.fromCharCode(Math.max(...keys.map(k => k.charCodeAt(0))) + 1);
     const otherRow = s.otherOpen === i
-      ? h("form", { class: "rc-ch-other", onsubmit: e => { e.preventDefault(); const v = e.target.elements.o.value.trim(); if (v) { s.other = ""; pick(i, { key: OTHER, text: v.slice(0, 500) }); } } },
+      ? h("form", { class: "rc-ch-other", onsubmit: tap(e => { e.preventDefault(); const v = e.target.elements.o.value.trim(); if (v) { s.other = ""; pick(i, { key: OTHER, text: v.slice(0, 500) }); } }) },
         h("input", { class: "input", name: "o", maxlength: "500", "aria-label": tr("Your own answer"), placeholder: tr("Your own answer"), value: a && a.key === OTHER ? a.text : "" }),
         h("button", { type: "submit", class: "btn", "data-size": "s" }, tr("OK")))
       : optionRow(i, OTHER, "…", a && a.key === OTHER ? `${tr("Other:")} ${a.text}` : tr("Other…"), "", false, a && a.key === OTHER);
@@ -99,7 +105,7 @@ export function chooseCard(code, { lang, title }) {
 
   function summary(answers, locked) {
     return h("ol", { class: "rc-ch-sum" }, d.questions.map((x, i) => h("li", null,
-      locked ? h("span", { class: "rc-ch-sq" }, x.q) : h("button", { type: "button", class: "rc-ch-sq", onclick: () => { s.at = i; paint(true); } }, x.q),
+      locked ? h("span", { class: "rc-ch-sq" }, x.q) : h("button", { type: "button", class: "rc-ch-sq", onclick: tap(() => { s.at = i; paint(true); }) }, x.q),
       h("b", null, answerWords(x, answers[i]) || tr("No answer yet")))));
   }
 
@@ -118,24 +124,24 @@ export function chooseCard(code, { lang, title }) {
       const failed = s.it.state === "failed";
       body = [h("div", { class: "rc-buy-head" }, tr("Your answers")), summary(s.answers, true)];
       act = h("div", { class: "rc-buy-act" }, h("span", { class: "rc-buy-note", role: "status" }, failed ? `${tr("Couldn't send")}${s.it.err ? ": " + s.it.err : ""}` : tr("Sending…")),
-        failed ? h("button", { type: "button", class: "rc-buy-open", onclick: () => { actions.retry(s.it); setTimeout(() => paint(), 600); } }, tr("Retry")) : null);
+        failed ? h("button", { type: "button", class: "rc-buy-open", onclick: tap(() => { actions.retry(s.it); setTimeout(() => paint(), 600); }) }, tr("Retry")) : null);
     } else if (s.at >= n && done()) {
       body = [h("div", { class: "rc-buy-head" }, tr(n > 1 ? "Your answers" : "Your answer")), summary(s.answers, false)];
       act = h("div", { class: "rc-buy-act" },
         s.boxed ? h("span", { class: "rc-buy-note", role: "status" }, tr(s.boxed === "box" ? "Your answers are in the box below: press Send there." : "Copied: paste them into the box below and press Send.")) : null,
         s.note ? h("span", { class: "rc-buy-note", role: "status" }, s.note) : null,
-        h("button", { type: "button", class: "rc-buy-no", onclick: () => { s.at = 0; s.boxed = ""; paint(true); } }, tr("Change")),
-        can("post") || boxOrigin() ? h("button", { type: "button", class: "rc-buy-open rc-ch-send", onclick: (e, n) => send(n || e.target) }, tr(boxOrigin() ? "Put in the box" : n > 1 ? "Send answers" : "Send answer")) : null);
+        h("button", { type: "button", class: "rc-buy-no", onclick: tap(() => { s.at = 0; s.boxed = ""; paint(true); }) }, tr("Change")),
+        can("post") || boxOrigin() ? h("button", { type: "button", class: "rc-buy-open rc-ch-send", onclick: tap((e, n) => send(n || e.target)) }, tr(boxOrigin() ? "Put in the box" : n > 1 ? "Send answers" : "Send answer")) : null);
     } else {
       const i = Math.min(s.at, n - 1);
       body = questionPage(i);
       const left = d.questions.filter((_, k) => !s.answers[k]).length;
       act = h("div", { class: "rc-buy-act rc-ch-nav" },
-        n > 1 ? h("button", { type: "button", class: "rc-ch-arrow", "aria-label": tr("Previous question"), disabled: i === 0 ? true : null, onclick: () => { s.at = i - 1; paint(true); } }, "‹") : null,
+        n > 1 ? h("button", { type: "button", class: "rc-ch-arrow", "aria-label": tr("Previous question"), disabled: i === 0 ? true : null, onclick: tap(() => { s.at = i - 1; paint(true); }) }, "‹") : null,
         n > 1 ? h("span", { class: "rc-ch-count", "aria-live": "polite" }, tr(`Question ${i + 1} of ${n}`)) : null,
-        n > 1 ? h("button", { type: "button", class: "rc-ch-arrow", "aria-label": tr("Next question"), disabled: i === n - 1 ? true : null, onclick: () => { s.at = i + 1; paint(true); } }, "›") : null,
+        n > 1 ? h("button", { type: "button", class: "rc-ch-arrow", "aria-label": tr("Next question"), disabled: i === n - 1 ? true : null, onclick: tap(() => { s.at = i + 1; paint(true); }) }, "›") : null,
         h("span", { class: "rc-ch-gap" }),
-        done() ? h("button", { type: "button", class: "rc-buy-open", onclick: () => { s.at = n; paint(true); } }, tr("Review and send")) : h("span", { class: "rc-buy-note" }, left === n ? "" : tr(`${left} left`)));
+        done() ? h("button", { type: "button", class: "rc-buy-open", onclick: tap(() => { s.at = n; paint(true); }) }, tr("Review and send")) : h("span", { class: "rc-buy-note" }, left === n ? "" : tr(`${left} left`)));
     }
     root.replaceChildren(top, ...body.flat().filter(Boolean), act || "");
     if (focus) requestAnimationFrame(() => { const f = root.querySelector(".rc-ch-other input") || root.querySelector(".rc-ch-o.on") || root.querySelector(".rc-ch-o, .rc-ch-send"); if (f) f.focus({ preventScroll: true }); });

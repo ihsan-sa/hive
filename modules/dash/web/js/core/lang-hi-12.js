@@ -196,7 +196,6 @@ export default {
   "Shops and suppliers": "दुकानें और आपूर्तिकर्ता",
   "Short and lowercase, with hyphens between words, like trip-planner.": "छोटा और छोटे अक्षरों में, शब्दों के बीच हाइफ़न के साथ, जैसे trip-planner।",
   "Show it where it was drawn": "इसे वहीं दिखाएँ जहाँ बनाया गया था",
-  "Show where": "दिखाएँ कहाँ",
   "Sign in once so agents can ask to buy with your Link wallet.": "एक बार साइन इन करें ताकि एजेंट आपके Link वॉलेट से खरीदारी का अनुरोध कर सकें।",
   "Sign in to Link": "Link में साइन इन करें",
   "Sign in to a site": "किसी साइट में साइन इन करें",

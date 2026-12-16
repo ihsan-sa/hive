@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "एक शेयर लिंक बंद हो रहा है",
   "Not turned off:": "बंद नहीं हुआ:",
   "Couldn't read the share links:": "शेयर लिंक पढ़े नहीं जा सके:",
-  "No share links. Share in a chat or on a page makes one.": "कोई शेयर लिंक नहीं। चैट या पेज पर शेयर करने से एक बनता है।",
+  "No share links yet. Use Share in a chat or on a page to make one.": "अभी कोई शेयर लिंक नहीं है। एक बनाने के लिए चैट या पेज पर शेयर का उपयोग करें।",
+  "opens the whole chat, as it goes on": "पूरी चैट खोलता है, जैसे-जैसे वह आगे बढ़ती है",
   "Made outside a chat": "चैट के बाहर बनाया गया",
   "To update it, open the page and choose Share.": "इसे अपडेट करने के लिए पेज खोलें और शेयर चुनें।",
   "Made before links could be updated: make a new one to update.": "लिंक अपडेट होने की सुविधा से पहले बनाया गया: अपडेट करने के लिए नया बनाएँ।",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "यह लिंक अपडेट करें?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "जिसके पास लिंक है, वह चैट वैसी देखेगा जैसी अभी है, नए संदेशों सहित। लिंक बनाते समय आपने जो संदेश हटाए थे, वे बाहर ही रहेंगे।",
   "Couldn't read the share links again:": "शेयर लिंक दोबारा नहीं पढ़े जा सके:",
+  "Copy the link": "लिंक कॉपी करें",
+  "Turn off this link?": "यह लिंक बंद करें?",
+  "opens only on this computer: no public address is set up": "सिर्फ़ इसी कंप्यूटर पर खुलता है: कोई सार्वजनिक पता सेट नहीं है",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "जिसके पास भी यह है, उसके लिए यह काम करना बंद कर देगा। इसे वापस नहीं किया जा सकता; शेयर करें से नया लिंक बनता है।",
 };

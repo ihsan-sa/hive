@@ -1174,7 +1174,7 @@ a.msg-file .msg-open svg{width:14px;height:14px}
 /* the Files list that opened by itself: a small card floating at the right under the header; the page doesn't move over for it.
    Opened by hand or by its address it is the side panel like any file (design pass 12-11, 13). */
 @media (min-width:701px){
-.pv[data-kind=files][data-auto]{top:72px;bottom:auto;right:16px;width:min(340px,calc(100% - 32px));max-height:min(460px,calc(100vh - 160px));box-shadow:var(--e2)}
+.pv[data-kind=files][data-auto]{top:72px;bottom:auto;right:16px;width:min(340px,calc(100% - 32px));max-height:min(540px,calc(100vh - 160px));box-shadow:var(--e2)}
 .pv[data-kind=files][data-auto]~.pv-grip,html[data-has-pvauto] body .pv-grip{display:none}
 html[data-has-pvauto] body[data-pv] :is(#top,#main){margin-right:0}
 }
@@ -1255,6 +1255,7 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pf-row:hover,.pf-row:focus-visible{background:var(--sunken)}
 .pf-row .pv-badge{min-width:3.2em;text-align:center}
 @media (pointer:coarse),(max-width:640px){.pf-row{min-height:44px}}
+a.pf-row{box-sizing:border-box;text-decoration:none}
 .pf-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
 .pf-fn{display:block;min-width:0;white-space:nowrap;overflow:hidden}
 .pf-st{display:inline-block;vertical-align:top;max-width:calc(100% - var(--e,0px));overflow:hidden;text-overflow:ellipsis}
@@ -2626,6 +2627,8 @@ dialog.rc-rail[open]{display:flex;flex-direction:column;gap:var(--s2)}
 .mpick-n{flex-basis:100%}
 .cm-menu-id{display:flex;align-items:center;gap:6px;margin:4px 10px}
 .cm-menu-id code{user-select:all;-webkit-user-select:all;cursor:text}
+/* the full chat name, only when the head cut it (js/views/comms.js titleMenu, design pass 12-15 #11): wraps, never cut again */
+.cm-menu-name{margin:4px 10px 2px;max-width:min(340px,86vw);font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 
 /* Phone (js/ui/phone.js): the call card and agents' rings, fixed on top of every page */
 .ph-call,.ph-rings{position:fixed;right:16px;bottom:16px;z-index:60;width:min(360px,calc(100vw - 32px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:var(--e2);padding:14px 16px;font-size:var(--fs-body)}
@@ -4389,6 +4392,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-thumb .ink-ag path.dash{stroke-dasharray:3 2.5}
 .ink-thumb .ink-tp{fill:none;stroke:var(--ink);stroke-linecap:round;opacity:.3}
 .ink-thumb .ink-tp[data-pic]{fill:var(--ink);stroke:none;opacity:.08}
+.ink-thumb .ink-sk{fill:none;stroke:currentColor;stroke-width:1.2px}.ink-thumb .ink-sk[data-tool=hl]{stroke:var(--hl);stroke-width:4px;opacity:.5}.ink-thumb .ink-sk[data-light]{opacity:.4}
 .ink-s[data-tool=hl]{fill:var(--hl,var(--pen-hl));mix-blend-mode:multiply}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ink-s[data-tool=hl]{mix-blend-mode:screen}}
 [data-theme=dark] .ink-s[data-tool=hl]{mix-blend-mode:screen}
@@ -4487,7 +4491,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-pp-o[aria-checked=true] .ink-pp-sw{box-shadow:0 0 0 1.5px var(--accent)}
 .ink-pp-r{display:flex;gap:2px}
 .ink-pp-tr{display:flex;gap:2px;padding:3px;border-radius:var(--r-s);background:var(--sunken)}
-.ink-pp-t{flex:1;min-height:26px;padding:0 8px;border:0;border-radius:calc(var(--r-s) - 2px);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
+.ink-pp-t{flex:1 1 auto;min-height:26px;padding:0 8px;border:0;border-radius:calc(var(--r-s) - 2px);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-micro);cursor:pointer}
 @media (hover:hover){.ink-pp-t:hover{color:var(--ink)}}
 .ink-pp-t:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-pp-t[aria-checked=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
@@ -4502,8 +4506,6 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-pp-rows .ink-pp-m{position:static;padding:0 var(--s2) 4px;box-shadow:none;background:none;animation:none}
 .ink-pp-rows .ink-pp-r{justify-content:space-between}
 .ink-pp-rows .ink-pp-t{min-height:36px}
-.ink-mi[aria-checked=true]{color:var(--ink);background:var(--tint)}
-.ink-mi[aria-checked=true]>.ic{color:var(--ink)}
 .ink-grow{position:absolute;left:0;right:0;bottom:0;height:var(--rule-gap);background:linear-gradient(transparent,color-mix(in oklab,var(--paper) 80%,transparent));pointer-events:none;opacity:0}
 .ink-sheet[data-writing] .ink-grow{opacity:1}
 .ink-sheet-f{display:flex;align-items:center;gap:var(--s2);min-height:36px;padding:4px 6px 4px var(--s3);border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--ink-3)}
@@ -4579,6 +4581,9 @@ html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:cal
 .ink-t:focus-visible,.ink-sw:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-t .ic{width:20px;height:20px}
 .ink-tb[data-dock=head] .ink-t .ic{width:17px;height:17px}
+/* a message drawn once is skipped while far off screen, at its measured height (ui/cvmsg.js) */
+#main .cm-msgs>article.msg[data-cv]{content-visibility:auto}
+#main .cm-msgs>article.msg[data-cv]:has(.ink-sheet[data-fold=wide]){content-visibility:visible}   /* auto paints within the message's box: a widened sheet reaches past it, so its outer columns were clipped and strokes there fell on the chat (drive_ink_stress, look A) */
 .ink-tb hr,.ink-focus-tb hr{flex:none;width:1px;height:22px;margin:0 4px;border:0;background:var(--line)}
 .ink-sw{display:grid;place-items:center;width:32px;height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;cursor:pointer}
 .ink-tb[data-dock=head] .ink-sw{width:24px;height:var(--ctl)}
@@ -4671,6 +4676,7 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-mi{display:flex;align-items:center;gap:var(--s3);min-height:var(--tap);padding:0 var(--s3);border:0;border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body);text-align:left;cursor:pointer}
 .ink-mi>.ic{flex:none;width:20px;height:20px;color:var(--ink-2)}
 .ink-mi>span{flex:1}
+.ink-mi>kbd{flex:none;padding:0 5px;border:1px solid var(--line);border-radius:4px;font:11px/17px var(--font);color:var(--ink-3)}   /* the Home key beside All your work in view */
 button.ink-mi:active{background:var(--tint)}
 @media (hover:hover){button.ink-mi:hover{background:var(--hover)}}
 .ink-mi:focus-visible{outline:none;box-shadow:var(--ring)}
@@ -4693,7 +4699,7 @@ button.ink-mi:active{background:var(--tint)}
 .ink-dock{position:absolute;z-index:2;left:50%;translate:-50% 0;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 16px);
   display:flex;flex-wrap:wrap-reverse;justify-content:center;align-items:flex-end;gap:var(--s2);pointer-events:none}
 .ink-dock>*{pointer-events:auto}
-@media (max-width:520px){.ink-dock{left:8px;right:8px;translate:none;width:auto;max-width:none}.ink-dock>*{flex:1 1 100%}}
+@media (max-width:520px){.ink-dock{left:8px;right:8px;translate:none;width:auto;max-width:none}.ink-dock>*{flex:1 1 100%;min-width:0}}   /* min-width:0: a bar never grows the dock past the screen; Send's ellipsis and the tutor's scroller only work inside it */
 /* the pen bar: one row at every width; docked it sits in the flow of the dock, dragged out it rides on the page (sheet.js movable) */
 .ink-focus-tb{position:static;translate:none;display:flex;align-items:center;flex-wrap:nowrap;gap:2px;height:var(--bar-t);box-sizing:border-box;padding:5px;
   border:1px solid var(--line-2);border-radius:var(--r-bar);background:var(--surface);box-shadow:var(--e2);touch-action:none;cursor:grab}
@@ -4732,6 +4738,12 @@ button.ink-mi:active{background:var(--tint)}
   .ink-focus-tb{justify-content:space-between;gap:0;padding:3px}   /* 4 tools + colour + undo + redo + Send fit 390 with 8 px margins */
   .ink-focus-tb .ink-grip,.ink-focus-tb hr,.ink-focus-tb [data-a=photo],.ink-focus-tb>.ink-sws .ink-sw{display:none}   /* Picture is in ⋯ */
   .ink-focus-tb .ink-send{flex:0 1 auto;min-width:0;padding:0 10px;margin-left:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+/* under 390 (320, 360) seven 44 px tools and Send don't fit: the tools give way (35 px at 320, 28 with "Nicht gesendet"), so Pen stays on
+   the screen and Send keeps its whole word; at 390 and up the tools stay 44 */
+@media (max-width:389px){
+  .ink-focus-tb>.ink-t,.ink-focus-tb>.ink-cw{flex:0 1 var(--tap);min-width:0}
+  .ink-focus-tb .ink-send{flex:none;padding:0 8px;overflow:visible}
 }
 /* a send that didn't go (sheet.js openFocus): under the header, wherever the pen bar is, until it goes; amber for no connection (it goes by itself), red for a refusal */
 .ink-focus-note{position:absolute;z-index:3;left:50%;translate:-50% 0;width:max-content;max-width:min(440px,calc(100% - 24px));display:flex;align-items:center;gap:var(--s2);padding:8px 8px 8px 12px;border:1px solid var(--line-2);border-left:3px solid var(--bad);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2);font-size:var(--fs-small);line-height:1.35}
@@ -4792,9 +4804,17 @@ button.ink-mi:active{background:var(--tint)}
 .ink-auto[aria-pressed=true]{background:var(--tutor-bg);color:var(--tutor-ink)}
 @media (max-width:520px){
   .ink-tutor{justify-content:space-between}
-  .ink-tutor-b{width:var(--tap);padding:0;justify-content:center}.ink-tutor-b>span{display:none}   /* the bubble alone; aria-label Tutor */
-  .ink-tutor-b[data-unread]::after{left:calc(50% + 4px)}
-  .ink-tq-row{flex:1;justify-content:space-between}.ink-tq{flex:1;padding:0 6px}
+  /* the bubble keeps its word: a bare violet bubble left people guessing what it does (design pass 12-15 #10) */
+  .ink-tutor-b{gap:5px;padding:0 9px 0 7px}
+  .ink-tutor-b[data-unread]::after{left:20px}
+  .ink-tq-row{flex:1;justify-content:space-between}.ink-tq{flex:1 0 auto;min-width:var(--tap);padding:0 5px}
+  /* a longer language's words scroll sideways in the pill, faded on the side with more, never pushed past the edge (tutor.js more) */
+  .ink-tq-row{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-padding-inline:28px}
+  .ink-tq-row::-webkit-scrollbar{display:none}
+  .ink-tq-row[data-more=end]{mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  .ink-tq-row[data-more=start]{mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
+  .ink-tq-row[data-more=both]{mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+  .ink-tq:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}   /* the row clips an outside ring */
 }
 .ink-auto[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--tutor);vertical-align:middle}
 .ink-tutor-m{position:absolute;z-index:6;bottom:calc(100% + 8px);right:0;width:min(420px,calc(100vw - 16px));box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line-2);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e3,var(--e2))}
@@ -4816,6 +4836,15 @@ button.ink-mi:active{background:var(--tint)}
    and the reply header's ring drew nothing at all, as --go is set only on the pen-live dot; H4 audit B6) */
 @keyframes ink-live{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.ink-live-d::after{animation:none;opacity:0}}
+/* waiting (ink/live.js waitFor): what the person's unanswered message waits on, with nobody at work. A still, hollow ring (no agent is
+   writing), and the words wrap rather than cut: the dot lets clicks through, so a cut sentence had no tooltip to finish it. act: amber, the
+   person can do something (sign in again, send again). */
+.ink-live-dot[data-wait]{max-width:min(300px,70vw);border-radius:14px}
+.ink-live-dot[data-wait] .ink-live-l{white-space:normal;overflow:visible;line-height:1.3}
+.ink-live-dot[data-wait] .ink-live-d{background:transparent;box-shadow:inset 0 0 0 2px var(--ink-3)}
+.ink-live-dot[data-wait] .ink-live-d::after{animation:none;opacity:0}
+.ink-live-dot[data-wait="act"]{color:var(--ink)}
+.ink-live-dot[data-wait="act"] .ink-live-d{box-shadow:inset 0 0 0 2px var(--warn)}
 /* the tutor's answer card (ink/live.js): it belongs to the pill, above it at first, and moves off the printed problem and the newest
    ink; the Tutor button shows and hides it, "Course" in its header starts a new tutor */
 .ink-reply{position:absolute;z-index:3;top:auto;left:auto;right:0;bottom:calc(100% + 8px);width:min(420px,calc(100vw - 16px));min-width:0;max-height:min(44vh,360px);box-sizing:border-box;
@@ -4859,7 +4888,7 @@ button.ink-mi:active{background:var(--tint)}
 .ink-focus-tb[data-dragging]{cursor:grabbing;box-shadow:var(--e3,var(--e2));opacity:.96}
 .ink-focus .ink-sheet[data-zooming]{will-change:transform}
 @media (max-width:640px){
-  .ink-pen-l,.ink-pen kbd,.ink-on-k{display:none}
+  .ink-pen-l,.ink-pen kbd,.ink-on-k,.ink-mi>kbd{display:none}
   .ink-sheet-h .ink-who{display:none}
   .ink-bubble{left:12px!important;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));top:auto!important;justify-content:space-between}
   .ink-bubble .btn{height:40px}

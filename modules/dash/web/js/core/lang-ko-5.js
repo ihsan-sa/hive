@@ -10,7 +10,7 @@ const ago = t => (t === "just now" ? "방금" : `${when(t)}에`);
 const nm = n => (n === "Your Hive" ? "내 Hive" : who(n));
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "Claude에 연결할 수 없음", "the machine restarted": "머신이 다시 시작됨", "went silent with nothing running": "실행 중인 것 없이 응답이 끊김",
-  "ended before it finished": "완료 전에 종료됨", "reached its budget or turn limit": "예산 또는 턴 한도에 도달함" };
+  "ended before it finished": "완료 전에 종료됨", "reached its budget or turn limit": "예산 또는 턴 한도에 도달함", "the machine ran out of memory and killed it": "컴퓨터의 메모리가 부족해 강제 종료되었습니다", "killed by a signal the starter didn't send": "스타터가 보내지 않은 신호로 종료됨", "ended mid-turn, most likely killed": "턴 도중에 종료됨, 강제 종료된 것으로 보임", "its login needs signing in again": "로그인을 다시 해야 함" };
 const THEN = ", 그 후 사용자의 메시지를 읽습니다";
 const LABEL = { "Asked": "요청", "Asked earlier": "이전 요청", "Earlier": "이전", "Later": "나중", "Not needed": "불필요" };
 const LIMIT = { "Weekly": "주간", "5-hour": "5시간" };

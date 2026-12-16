@@ -8,6 +8,7 @@ didn't do it, so the mechanism gets fixed. The hive is time invariant when the p
   tidy.py due [--mark] [--json]   what was missed since the last mark (a Hive new to this: the whole board, each pass until one
                                   finds nothing or 2 days pass, so all its earlier work gets sorted)
   tidy.py due --mark --held       the same, the row tagged as a pass made while the rounds were held
+  tidy.py due --look              no mark; misses found are logged as a held row with `waiting` (starter tidy_held)
   tidy.py due --all               what is still unsorted on the whole board, without marking
   tidy.py stats [DAYS]            misses per pass, by kind, oldest first
 Records: ~/.hive/tidy.json {at: last mark}, ~/.hive/tidy.jsonl {at, since, n, [held,] file, title, summary, misses: [{kind, thread, post, agents}]} per pass."""
@@ -65,6 +66,21 @@ def quiet(text):
     thread does not wake its agents again (the first pass, post 110816144744, woke two more agents and rootwarden that way)."""
     return LEAD.sub("", text).replace("@", "\uff20")
 
+def faded():
+    """{thread: when} for threads under an agent's `hive fade` mark: the person needn't look, so no focus or title is owed (a stray copy, thread tidy, 12-14)."""
+    out = {}
+    try: lines = (fc.STATE / "faded.jsonl").read_text().splitlines()
+    except OSError: return out
+    for ln in lines:
+        try: r = json.loads(ln); th = r["thread"]; at = float(r["at"])
+        except (ValueError, KeyError, TypeError): continue
+        if r.get("off"): out.pop(th, None)
+        else: out[th] = at
+    return out
+
+def revived(ps, at):   # as the dashboard does: a post from the person or for them after the mark takes the thread off grey
+    return any(fc.ts(p.get("at")) >= int(at) and (p.get("from") == "person" or "person" in (p.get("to") or []) or "For you:" in str(p.get("text", ""))) for p in ps)
+
 def due(since, t=None, posts=None, live=None, held=None, hold=None):
     """[{kind, thread|focus, what, agents: [{name, asked, ...runlog}]}] missed since `since`, settled for GRACE_S.
     live: live_runs() (read when None). A miss whose agent is still in the run that posted it is held, not reported: written into
@@ -80,7 +96,7 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None):
     except (OSError, ValueError): pass
     by = {}
     for p in posts: by.setdefault(p["thread"], []).append(p)
-    ask, out = asked(), []
+    ask, out, grey = asked(), [], faded()
     def who(th, kind, since=since):
         names = []
         for p in sorted(by.get(th, []), key=lambda p: fc.ts(p.get("at"))):
@@ -100,6 +116,7 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None):
         if not any(is_agent(p.get("from")) and fc.ts(p.get("at")) >= s for p in ps): continue
         first = min(ps, key=lambda p: fc.ts(p.get("at"))); title = quiet((str(first.get("text", "")).strip().splitlines() or [""])[0])[:70]
         mine = []
+        if th in grey and not revived(ps, grey[th]): continue
         if th not in tagged and not th.endswith("-security-read") and th not in PLUMBING and fc.focus_of(st, th, posts) is None:  # a rootwarden read of one PR is plumbing, not a line of work (R38-1)
             mine.append({"kind": "file", "thread": th, "post": last_agent(th, s), "what": f"in no focus: {title}", "agents": who(th, "file", s)})
         if not fc._titled(th):
@@ -132,6 +149,7 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("due"); p.add_argument("--mark", action="store_true"); p.add_argument("--json", action="store_true")
     p.add_argument("--held", action="store_true", help="with --mark: tag the row as a pass made while the hive's rounds were held (starter tidy_held)")
+    p.add_argument("--look", action="store_true", help="misses found are logged as a look (a held row with `waiting`), the mark stays: the first pass after the hold still reports them")
     p.add_argument("--all", action="store_true", help="the whole board, whatever the mark: what is still unsorted (a long first list is cut off in the post)")
     p = sp.add_parser("stats"); p.add_argument("days", nargs="?", type=float, default=7)
     p = sp.add_parser("report", help="24 h totals and, per nonzero pass, who and which post missed"); p.add_argument("--hours", type=float, default=24)
@@ -142,6 +160,9 @@ def main(argv=None):
         rows = [r for r in rows if r["at"] >= t - a.hours * 3600]
         cu = [r for r in rows if r.get("catchup")]; rows = [r for r in rows if not r.get("catchup")]
         if cu: print(f"{len(cu)} catch-up passes (old unsorted work, not counted below): {cu[0]['n']} unsorted at the first, {cu[-1]['n']} at the last")
+        # a look during a hold that found misses (due --look): they are counted by the pass that marks them, so only the newest row,
+        # with no such pass after it yet, counts its own
+        if rows and rows[-1].get("waiting"): rows[-1] = {**rows[-1], **rows[-1]["waiting"]}
         tot = {k: sum(r.get(k, 0) for r in rows) for k in ("file", "title", "summary")}
         print(f"{len(rows)} passes in the last {a.hours:g} h: file {tot['file']}, title {tot['title']}, summary {tot['summary']}" + (f" ({h} while held)" if (h := sum(1 for r in rows if r.get("held"))) else ""))
         for r in rows:
@@ -168,14 +189,19 @@ def main(argv=None):
                 # misses list per pass), and left out of report's and stats' miss totals, so the R34/R38 measure stays a hand-off measure
                 f.write(json.dumps({"at": t, "since": since, "n": len(items), **({"held": True} if a.held else {}), **{k: sum(i["kind"] == k for i in items) for k in ("file", "title", "summary")},
                                     **({"catchup": True} if first else {"misses": [{"kind": i["kind"], "thread": i.get("thread"), "post": i.get("post"), "agents": [x["name"] for x in i["agents"]]} for i in items]})}) + "\n")
+        elif a.look and items and not first and not a.all:
+            # every look of a hold (12-15: 21 h) used to leave no row while one miss waited, and pickups_per_day read None
+            row = {"n": len(items), **{k: sum(i["kind"] == k for i in items) for k in ("file", "title", "summary")},
+                   "misses": [{"kind": i["kind"], "thread": i.get("thread"), "post": i.get("post"), "agents": [x["name"] for x in i["agents"]]} for i in items]}
+            with LOG.open("a") as f: f.write(json.dumps({"at": t, "since": since, "n": 0, "held": True, "file": 0, "title": 0, "summary": 0, "waiting": row}) + "\n")
         print(json.dumps(items) if a.json else ("Catch-up pass: this Hive is new to sorting, so this is everything on the board still unsorted, not just since the last pass. Follow the catch-up note in tidy.md.\n" if first and items and not a.all else "") + fmt(items))
         return 0 if items else 1
     try: rows = [json.loads(l) for l in LOG.read_text().splitlines() if l.strip()]
     except (OSError, ValueError): rows = []
     rows = [r for r in rows if r["at"] >= t - a.days * 86400]
-    for r in rows: print(time.strftime("%m-%d %H:%M", time.gmtime(r["at"])), f"{r['n']:3d}  file {r['file']}  title {r['title']}  summary {r['summary']}" + ("  (catch-up: old work)" if r.get("catchup") else ""))
+    for r in rows: print(time.strftime("%m-%d %H:%M", time.gmtime(r["at"])), f"{r['n']:3d}  file {r['file']}  title {r['title']}  summary {r['summary']}" + (f"  ({r['waiting']['n']} waiting for the hold to end)" if r.get("waiting") else "") + ("  (catch-up: old work)" if r.get("catchup") else ""))
     rows = [r for r in rows if not r.get("catchup")]
-    clean = sum(1 for r in rows if not r["n"])
+    clean = sum(1 for r in rows if not r["n"] and not r.get("waiting"))
     print(f"{len(rows)} passes, {clean} found nothing" + (f", last {rows[-1]['n']} misses" if rows else ""))
     return 0
 

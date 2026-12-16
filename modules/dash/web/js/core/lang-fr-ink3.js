@@ -1,5 +1,6 @@
 // fr: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "Surligneur bleu",
   "Green highlighter": "Surligneur vert",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "Couleurs et tailles",
   "More colours and sizes": "Plus de couleurs et de tailles",
-  "Fit page": "Ajuster la page",
   "Narrow": "Rétrécir",
   "Course": "Cours",
   "Dark paper": "Papier sombre",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "Mettre une image sur la feuille",
   "Start a new tutor: pick a course and a topic": "Lancer un nouveau tuteur : choisis un cours et un sujet",
   "All your work in view (Home)": "Tout ton travail en vue (Home)",
+  "Match app": "Comme l'appli",
+  "All your work in view": "Tout ton travail en vue",
+  "Starting your tutor…": "Ton tuteur démarre…",
+  "Your tutor starts as soon as there's room": "Ton tuteur démarre dès qu'il y a de la place",
+  "Your tutor is finishing another step": "Ton tuteur termine une autre étape",
+  "Paused: Claude needs signing in again": "En pause : il faut se reconnecter à Claude",
+  "Your tutor paused and carries on by itself": "Ton tuteur a fait une pause et reprend tout seul",
+  "Paused at a usage limit": "En pause : limite d'utilisation atteinte",
+  "Your tutor stopped with an error. Send again to retry": "Ton tuteur s'est arrêté sur une erreur. Envoie à nouveau pour réessayer",
+  "No tutor has started on this yet": "Aucun tuteur n'a encore commencé",
+  "its login needs signing in again": "sa connexion doit être renouvelée",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "En pause jusqu'à $1 : limite d'utilisation atteinte"],
+  ],
 };

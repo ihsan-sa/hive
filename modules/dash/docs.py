@@ -498,7 +498,8 @@ SRC_SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "bui
             # board libraries, generated and image folders: 435k of the 874k entries under projects/ and 0-1% of its sources; a cold
             # walk under disk load took 16-30 s (2026-12-01). Same 144 sources found for the 40 documents with them skipped.
             "lib", "kicad", "easyeda", "lcsc", "gerbers", "mutants", "mutations", "gen", "derived", "images", "thumbs", "shots",
-            "records", "esp-idf", "CMakeFiles", "build-qemu"}
+            "records", "esp-idf", "CMakeFiles", "build-qemu",
+            ".envs"}   # .envs: tool environments and vendored codes (projects/fusion/.envs, 240k entries, left fusion out, 2026-12-14)
 
 _SRC_WALK = {}   # root -> (time, [(dir, [source and pdf files])]): one walk of projects/ serves every lookup for a minute
 SRC_WALK_CAP = 100000   # files and folders walked per project before it is left out: a corpus under a new name can't slow the page

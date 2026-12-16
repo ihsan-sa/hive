@@ -14,7 +14,6 @@ const W = {
   "Back to the sheet's width": "시트 너비로 돌아가기",
   "Blank": "빈 종이",
   "Check": "확인",
-  "Close the Write page (what you wrote stays)": "쓰기 페이지 닫기 (쓴 내용은 남음)",
   "Collapsed: click to open": "접힘: 클릭해서 열기",
   "Dots": "점",
   "Drag to move the toolbar; it settles on the nearest edge": "끌어서 도구 모음을 이동하세요. 가장 가까운 가장자리에 붙습니다",

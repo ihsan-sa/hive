@@ -1,14 +1,16 @@
-// The project page's "How the work moved" (look A; projects/ui-redesign/ROUTING.md, "Next", step 1): a few dated lines in prose, one per day, newest
-// first, so someone away for three days can tell what happened from the page alone. Every line comes from what the chats already leave behind:
+// The project page's "How the work moved" (look A; projects/ui-redesign/ROUTING.md, "Next", step 1): the days newest first, each day a short list
+// with one bullet per update and its time, as "Since you last looked" draws them (the person, 12152316d214: updates as bullets or paragraphs, each
+// timestamped), so someone away for three days can tell what happened from the page alone. Every line comes from what the chats already leave behind:
 // a chat started (its first message), a chat that finished or got stuck or asks the person (its summary's state line, at the time the summary was
 // written), and the project's own moves (splits, merges, renames: pjmoves.js). Nothing new is asked of the agents.
 import { h } from "../core/dom.js";
 import { S } from "../core/store.js";
-import { LOC } from "../core/format.js";
+import { LOC, clock } from "../core/format.js";
 import { threadTitle, stRead } from "../core/model.js";
 import { threadHref } from "../core/router.js";
 import { moveLine } from "./pjmoves.js";
 import { lineText } from "../views/comms.js";
+import { exact } from "./when.js";
 
 const DAY = 864e5, WINDOW = 7 * DAY, DAYS_SHOWN = 5, NAMED = 3, TAIL = 90, NOTES = 2;
 // the summary states that count as something happening; Done is a finish, the rest say where a chat was left that day
@@ -68,16 +70,17 @@ function andList(xs) {
 // how busy a chat was that day: its posts on that day, so the names a line picks are the chats that did the most
 const busy = (th, k) => { const d = S.threads.get(th); return d ? d.posts.filter(p => p.t >= k && p.t < k + DAY).length : 0; };
 
-/** The days, newest first: [{day, at, groups: [{kind, ths (busiest first), n} | {kind: "move", texts}]}]. */
+/** The days, newest first: [{day, at, groups: [{kind, at, ths (busiest first), n} | {kind: "wait"|"note"|"move", at, texts}]}]; each group is one
+ *  bullet, at its newest event's time. A wait, a lead's line and a move are a bullet each. */
 export function storyDays(events, now = Date.now()) {
   const by = new Map();
   for (const e of events) { const k = dayStart(e.at); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
   return [...by.entries()].sort((a, b) => b[0] - a[0]).slice(0, DAYS_SHOWN).map(([k, es]) => {
     // one sentence per kind, in this order: what finished, what asks the person, what got stuck or stopped, what started, then the project's moves
     // first what waits on the person, then what the project finished in the lead's own words, then the chats' own moves
-    const groups = [], waits = es.filter(e => e.kind === "wait").sort((a, b) => a.at - b.at).map(e => e.text), notes = es.filter(e => e.kind === "note").sort((a, b) => b.at - a.at).map(e => e.text);
-    if (waits.length) groups.push({ kind: "wait", texts: waits });
-    if (notes.length) groups.push({ kind: "note", texts: notes.slice(0, NOTES), n: notes.length });
+    const groups = [], waits = es.filter(e => e.kind === "wait").sort((a, b) => b.at - a.at), notes = es.filter(e => e.kind === "note").sort((a, b) => b.at - a.at);
+    for (const e of waits) groups.push({ kind: "wait", at: e.at, texts: [e.text] });
+    for (const e of notes.slice(0, NOTES)) groups.push({ kind: "note", at: e.at, texts: [e.text] });
     const said = new Set(es.filter(e => SAID[e.kind]).map(e => e.th));
     const began = new Set(es.filter(e => e.kind === "started").map(e => e.th));
     for (const kind of ["done", "asks", "stuck", "ended", "started"]) {
@@ -86,10 +89,12 @@ export function storyDays(events, now = Date.now()) {
       if (!of.length) continue;
       const tail = new Map(of.map(e => [e.th, e.text]));
       const ths = [...tail.keys()].sort((a, b) => busy(b, k) - busy(a, k));
-      groups.push({ kind, ths: ths.slice(0, NAMED), n: ths.length, tail, fresh: ths.every(th => began.has(th)) });
+      groups.push({ kind, at: Math.max(...of.map(e => e.at)), ths: ths.slice(0, NAMED), n: ths.length, tail, fresh: ths.every(th => began.has(th)) });
     }
-    const moves = es.filter(e => e.kind === "move").sort((a, b) => a.at - b.at).map(e => e.text);
-    if (moves.length) groups.push({ kind: "move", texts: moves });
+    for (const e of es.filter(e => e.kind === "move").sort((a, b) => b.at - a.at)) groups.push({ kind: "move", at: e.at, texts: [e.text] });
+    // what waits on the person stays first; the rest newest first, so the times read down in order
+    const order = g => g.kind === "wait" ? 0 : 1;
+    groups.sort((a, b) => order(a) - order(b) || b.at - a.at);
     return { day: dayName(k, now), at: Math.max(...es.map(e => e.at)), groups };
   });
 }
@@ -103,15 +108,15 @@ const MANY = { done: "finished", asks: "asked you", stuck: "got stuck", ended: "
 /** One kind's sentence as words and links. The state line's words ride in each link's tooltip. */
 const stop = t => (/[.!?…]$/.test(t) ? t : t + ".");
 function sentence(g) {
-  if (g.kind === "move") return [g.texts.join(". ") + ". "];
+  if (g.kind === "move") return [stop(g.texts.join(". "))];
   // the waits and the lead's lines keep their own words (a #thread or an agent in them drawn as on the rest of the page)
-  if (g.kind === "wait") return g.texts.flatMap(t => [h("span", { class: "pj-story-w" }, "Waiting on you"), ": ", ...lineText(stop(t), { topic: false }), " "]);
-  if (g.kind === "note") return g.texts.flatMap(t => [...lineText(stop(t), { topic: false }), " "]);
+  if (g.kind === "wait") return g.texts.flatMap(t => [h("span", { class: "pj-story-w" }, "Waiting on you"), ": ", ...lineText(stop(t), { topic: false })]);
+  if (g.kind === "note") return g.texts.flatMap(t => lineText(stop(t), { topic: false }));
   const links = g.ths.map(th => { const t = threadTitle(th), tip = g.tail.get(th); return h("a", { href: threadHref(th), class: "pj-story-th", title: tip ? t + ": " + tip : t }, t); });
   const both = g.fresh && g.kind !== "started" ? "started and " : "";
-  if (g.n === 1) return [links[0], " ", both + ONE[g.kind] + ".", " "];
+  if (g.n === 1) return [links[0], " ", both + ONE[g.kind] + "."];
   const lead = `${g.n} ${g.kind === "started" ? "new " : ""}chats ${both}${MANY[g.kind]}` + (g.n > g.ths.length ? ", among them" : ":");
-  return [lead, " ", ...andList(links), ". "];
+  return [lead, " ", ...andList(links), "."];
 }
 
 /** The section: null when nothing moved in the last week. sec: the page's own section maker (focus.js pjSec). at: where the page puts it,
@@ -119,8 +124,11 @@ function sentence(g) {
 export function storySec(id, rows, sec, at = "main", more = {}) {
   const days = storyDays(storyEvents(id, rows, Date.now(), more));
   if (!days.length) return null;
+  // a day's name, then its updates as bullets, each with its clock time (under a day's name "1d ago" on every line would say nothing); the
+  // tooltip gives the date and hour
   const s = sec(at === "side" ? "story" : "story-n", "How the work moved", null, h("ul", { class: "pj-story" }, days.map(d => h("li", { "data-key": "d:" + d.day },
-    h("b", { class: "pj-story-d" }, d.day, ":"), " ", ...d.groups.flatMap(sentence)))));
+    h("b", { class: "pj-story-d" }, d.day), h("ul", { class: "pj-story-ul" }, d.groups.map((g, i) => h("li", { "data-key": "g" + i, "data-kind": g.kind },
+      h("span", { class: "pj-story-t" }, ...sentence(g)), g.at ? h("time", { class: "meta when pj-time", datetime: new Date(g.at).toISOString(), title: exact(g.at) }, clock(g.at)) : null)))))));
   s.classList.add("pj-story-at", "pj-story-" + at);
   return s;
 }

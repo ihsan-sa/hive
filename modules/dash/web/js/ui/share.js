@@ -23,7 +23,7 @@ export async function updateLink(l, body, said) {
 function linkRowOf(l, env) {
   const url = linkUrl(l, env.base()), body = env.update && can("config") ? env.update(l) : null, said = h("p", { class: "sh-said", role: "status" });
   const box = h("input", { class: "input sh-url", readonly: "", value: url, "aria-label": "Link" }); box.addEventListener("focus", () => box.select());
-  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") + (l.what === "page" ? "" : " · " + tr("opens the whole chat, as it goes on")) : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
   const mail = "mailto:" + (l.kind === "people" || l.kind === "chat" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
   const row = h("div", { class: "sh-link", "data-id": l.id },
     h("div", { class: "meta" }, who, l.opened ? ` · ${tr("opened")} ${l.opened}×` : ""), box,

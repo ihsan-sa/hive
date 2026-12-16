@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "공유 링크를 끄는 중",
   "Not turned off:": "끄지 못함:",
   "Couldn't read the share links:": "공유 링크를 읽을 수 없습니다:",
-  "No share links. Share in a chat or on a page makes one.": "공유 링크가 없습니다. 채팅이나 페이지에서 공유하면 만들어집니다.",
+  "No share links yet. Use Share in a chat or on a page to make one.": "아직 공유 링크가 없습니다. 채팅이나 페이지에서 공유를 사용해 만드세요.",
+  "opens the whole chat, as it goes on": "채팅 전체가 열리고 이어지는 내용도 보입니다",
   "Made outside a chat": "채팅 밖에서 만듦",
   "To update it, open the page and choose Share.": "업데이트하려면 페이지를 열고 공유를 선택하세요.",
   "Made before links could be updated: make a new one to update.": "링크를 업데이트할 수 있기 전에 만듦: 업데이트하려면 새로 만드세요.",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "이 링크를 업데이트할까요?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "링크를 가진 사람은 새 메시지를 포함해 지금의 채팅을 보게 됩니다. 링크를 만들 때 뺀 메시지는 계속 빠져 있습니다.",
   "Couldn't read the share links again:": "공유 링크를 다시 읽지 못함:",
+  "Copy the link": "링크 복사",
+  "Turn off this link?": "이 링크를 끌까요?",
+  "opens only on this computer: no public address is set up": "이 컴퓨터에서만 열립니다: 공개 주소가 설정되어 있지 않습니다",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "링크를 가진 모든 사람이 더 이상 쓸 수 없습니다. 되돌릴 수 없으며, 공유를 누르면 새 링크가 만들어집니다.",
 };

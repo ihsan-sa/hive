@@ -67,6 +67,7 @@ THEIRS = re.compile(r"\$|\b(?:pay|buy|purchase|order|checkout|check out|invoice|
                     r"|(?:un)?install(?:s|ed|ing)?|setup\.exe|(?:should|to|can) resume|unpause"  # their machine and their pause (2026-11-27 a1b7b: with that one-press yes and their prof meeting, the 5 false decidables of 11-26..27)
                     r"|sign\b[^.!?\n]{1,60}?\bin again|sign\b[^.!?\n]{1,60}?\bback in|prs?|pull requests?|live (?:on|at) [\w-]+\.(?:ca|cc|com|org|io|net|dev|app)|go(?:es)? live"  # 3 false decidables of 11-29 (meta-person): sign named logins in again; a PR, which the hive's token can't open (403, k2658); a public site going live, which the person reviews first (1129002915dd)
                     r"|press\b[^.!?\n]{0,30}?\bapprov\w*|\bpost\s+[\"“']|resume all|(?:notes?|drafts?) (?:go|goes)|reply [a-c] or [a-c]"  # 4 false decidables of 11-30..12-01, the only open ones after PR_HOW: each card's Approve, a quoted pause word, outreach notes under their name (replay in projects/rsi-lab/REPORT.md, 12-01)
+                    r"|backblaze|(?:cloud|off-?site) (?:copy|backup)|(?:stay|keep \w+|left) paused|\byour (?:\w+ )?pause\b|while you\b"  # 3 false decidables of 12-13..14 (meta-person): a paid offsite copy, a login the person paused, their own experience of a session
                     r"|hard limits?|delete|history|to the outside|outside world|public)\b", re.I)  # a hard limit (opening the machine to the outside: 2026-11-23; your site, in your name, submit, public: the 5 false decidables of 11-24, thread improve-survey)
 DECIDE = ("Test before a For you line: is it money, an account, their voice, a device, root or a hard limit? "
           "This one names none of them, so decide it yourself, write `Decided: <what>` and carry on; keep the For you line only if it really is one of the six.")
@@ -163,7 +164,8 @@ def decidable_lines(text):
             # the word is a one-line backticked `yes:` for the Approve card, not a fenced block, and a word is always theirs (a47dc 12122020d109, 2026-12-13: "approve this word")
             if ASKED.search(text) or WORD_OUT.search(text): block += "\nyes: line"
         # "do the three steps in the post above": the steps are in the prose before the line (a34aa 113015303a2e, 2026-11-30: a key, a terminal on the machine)
-        if at >= 0 and re.search(r"\b(?:steps?|post|ones?) (?:just )?above\b|\bin (?:the|my) (?:post|message) above\b", l, re.I): block += "\n" + text[:at]
+        # "keep or drop these five?": the five are a list above the line (a4b60 12141229e0b2, 2026-12-14: one item was spend)
+        if at >= 0 and re.search(r"\b(?:steps?|post|ones?) (?:just )?above\b|\bin (?:the|my) (?:post|message) above\b|\bthese (?:\d+|two|three|four|five|six|seven|eight|nine|ten)\b", l, re.I): block += "\n" + text[:at]
         out.append(decidable(l) and not THEIRS.search(block))
     return out
 

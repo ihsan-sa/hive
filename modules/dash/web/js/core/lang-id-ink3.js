@@ -1,5 +1,6 @@
 // id: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "Stabilo biru",
   "Green highlighter": "Stabilo hijau",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "Warna dan ukuran",
   "More colours and sizes": "Warna dan ukuran lainnya",
-  "Fit page": "Paskan halaman",
   "Narrow": "Sempitkan",
   "Course": "Mata kuliah",
   "Dark paper": "Kertas gelap",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "Taruh gambar di lembar",
   "Start a new tutor: pick a course and a topic": "Mulai tutor baru: pilih mata kuliah dan topik",
   "All your work in view (Home)": "Semua pekerjaanmu terlihat (Home)",
+  "Match app": "Ikuti aplikasi",
+  "All your work in view": "Semua pekerjaanmu terlihat",
+  "Starting your tutor…": "Memulai tutormu…",
+  "Your tutor starts as soon as there's room": "Tutormu mulai begitu ada ruang",
+  "Your tutor is finishing another step": "Tutormu sedang menyelesaikan langkah lain",
+  "Paused: Claude needs signing in again": "Dijeda: Claude perlu masuk lagi",
+  "Your tutor paused and carries on by itself": "Tutormu berhenti sejenak dan lanjut sendiri",
+  "Paused at a usage limit": "Dijeda karena batas penggunaan",
+  "Your tutor stopped with an error. Send again to retry": "Tutormu berhenti karena galat. Kirim lagi untuk mencoba ulang",
+  "No tutor has started on this yet": "Belum ada tutor yang mulai mengerjakan ini",
+  "its login needs signing in again": "login-nya perlu masuk ulang",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "Dijeda karena batas penggunaan sampai $1"],
+  ],
 };

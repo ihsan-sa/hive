@@ -14,7 +14,6 @@ const W = {
   "Back to the sheet's width": "Kembali ke lebar lembar",
   "Blank": "Kosong",
   "Check": "Periksa",
-  "Close the Write page (what you wrote stays)": "Tutup halaman tulis (yang kamu tulis tetap ada)",
   "Collapsed: click to open": "Diciutkan: klik untuk membuka",
   "Dots": "Titik",
   "Drag to move the toolbar; it settles on the nearest edge": "Seret untuk memindahkan bilah alat; ia menempel ke tepi terdekat",

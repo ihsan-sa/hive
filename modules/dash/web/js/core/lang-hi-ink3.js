@@ -1,5 +1,6 @@
 // hi: the whiteboard's editing words (js/ink/: the selection menu, Paste and Paste Image, the lasso's Freeform and Boxed,
 // the pen and highlighter colours and sizes, Photo), thread 121220252829, 2026-12-12. Exact English keys. Generated together for all 9 languages.
+// Then the Write page's waiting words (ink/live.js waitFor: what an unanswered message waits on), thread 12121943ae1e, 2026-12-14.
 export default {
   "Blue highlighter": "नीला हाइलाइटर",
   "Green highlighter": "हरा हाइलाइटर",
@@ -36,7 +37,6 @@ export default {
   // the Write page (js/ink/toolbar.js, sheet.js, live.js): the colour button and its popover, the ⋯ menu, the narrow sheet, the card's Course
   "Colours and sizes": "रंग और आकार",
   "More colours and sizes": "और रंग और आकार",
-  "Fit page": "पेज फ़िट करें",
   "Narrow": "संकरा करें",
   "Course": "कोर्स",
   "Dark paper": "गहरा काग़ज़",
@@ -46,4 +46,18 @@ export default {
   "Put a picture on the sheet": "शीट पर चित्र लगाएँ",
   "Start a new tutor: pick a course and a topic": "नया ट्यूटर शुरू करें: कोर्स और विषय चुनें",
   "All your work in view (Home)": "आपका सारा काम दिखे (Home)",
+  "Match app": "ऐप जैसा",
+  "All your work in view": "आपका सारा काम दिखे",
+  "Starting your tutor…": "आपका ट्यूटर शुरू हो रहा है…",
+  "Your tutor starts as soon as there's room": "जगह मिलते ही आपका ट्यूटर शुरू होगा",
+  "Your tutor is finishing another step": "आपका ट्यूटर एक और चरण पूरा कर रहा है",
+  "Paused: Claude needs signing in again": "रुका हुआ: Claude में फिर से साइन इन करना होगा",
+  "Your tutor paused and carries on by itself": "आपका ट्यूटर रुका है और अपने आप फिर शुरू होगा",
+  "Paused at a usage limit": "उपयोग सीमा पर रुका हुआ",
+  "Your tutor stopped with an error. Send again to retry": "आपका ट्यूटर एक त्रुटि से रुक गया। दोबारा कोशिश के लिए फिर से भेजें",
+  "No tutor has started on this yet": "अभी तक किसी ट्यूटर ने इस पर काम शुरू नहीं किया",
+  "its login needs signing in again": "इसके लॉगिन में फिर से साइन इन करना होगा",
+  __patterns: [
+    [/^Paused at a usage limit until (.+)$/, "$1 तक उपयोग सीमा पर रुका हुआ"],
+  ],
 };

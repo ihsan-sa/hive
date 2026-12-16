@@ -196,7 +196,6 @@ export default {
   "Shops and suppliers": "쇼핑몰 및 공급업체",
   "Short and lowercase, with hyphens between words, like trip-planner.": "짧은 소문자로, 단어 사이에 하이픈을 넣으세요. 예: trip-planner.",
   "Show it where it was drawn": "그려진 위치에서 보기",
-  "Show where": "위치 보기",
   "Sign in once so agents can ask to buy with your Link wallet.": "한 번 로그인하면 에이전트가 내 Link 지갑으로 구매를 요청할 수 있습니다.",
   "Sign in to Link": "Link에 로그인",
   "Sign in to a site": "사이트에 로그인",

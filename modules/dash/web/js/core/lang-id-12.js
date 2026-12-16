@@ -197,7 +197,6 @@ export default {
   "Shops and suppliers": "Toko dan pemasok",
   "Short and lowercase, with hyphens between words, like trip-planner.": "Singkat dan huruf kecil, dengan tanda hubung di antara kata, seperti trip-planner.",
   "Show it where it was drawn": "Tampilkan di tempat digambar",
-  "Show where": "Tampilkan di mana",
   "Sign in once so agents can ask to buy with your Link wallet.": "Masuk sekali agar agen dapat meminta pembelian dengan dompet Link Anda.",
   "Sign in to Link": "Masuk ke Link",
   "Sign in to a site": "Masuk ke sebuah situs",

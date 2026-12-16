@@ -928,11 +928,26 @@ def nested(rec, payload):
     try: return f'"session_id":"{sid}"'.encode() not in Path(rec["out"]).read_bytes()
     except (OSError, KeyError, TypeError): return False
 
+def blocks_run(payload):
+    """Is this helper one the run waits on? A background Agent-tool helper or a Workflow agent doesn't hold the run up: the run takes
+    the person's post at its own next tool call, so telling the helper to hand back only cuts its work short (a8917, 2026-12-14: six
+    workflow agents of a concept swarm returned partial work after the person's post). Read from the helper's meta file next to its
+    transcript; when it can't be found, assume it blocks (the old behaviour)."""
+    aid, tp = str(payload.get("agent_id") or ""), payload.get("transcript_path") or ""
+    if not aid or not tp or not re.fullmatch(r"[\w-]+", aid): return True
+    sub = Path(tp).with_suffix("") / "subagents"
+    for m in [sub / f"agent-{aid}.meta.json", *sub.glob(f"workflows/*/agent-{aid}.meta.json")]:
+        try: meta = json.loads(m.read_text())
+        except (OSError, ValueError): continue
+        return not (meta.get("inWorkflowRun") or meta.get("requestShape") == "background")
+    return True
+
 def helper_hook(name, rec, payload, seen):
     """A tool call of an Agent-tool helper inside the run (the payload carries agent_id) fires these hooks too. It must not take the
     run's posts: they were marked handed over though the agent never saw them, and the helper can't answer (ae214, 2026-11-20: the
     person's 20:19 post went to a foreground reviewer at 20:25; the reply came at 20:28, 8.5 min). The posts stay for the run's next
     own tool call. When one is from the person, the helper is told once to hand back soon, so the run can answer."""
+    if not blocks_run(payload): return None
     lines, _ = read_new(name, rec)  # no done(): the cursor stays where the run left it
     ps = [p for p in new_posts(name, rec, seen, lines) if str(p.get("from", "")).lower() == "person"]
     if ps: ps = memory_wall(name, rec, ps, quiet=True)   # one the run won't be handed is no reason to hand back

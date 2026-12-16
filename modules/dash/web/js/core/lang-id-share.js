@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "Mematikan tautan berbagi",
   "Not turned off:": "Tidak dimatikan:",
   "Couldn't read the share links:": "Tidak dapat membaca tautan berbagi:",
-  "No share links. Share in a chat or on a page makes one.": "Belum ada tautan berbagi. Bagikan di obrolan atau di halaman akan membuatnya.",
+  "No share links yet. Use Share in a chat or on a page to make one.": "Belum ada tautan berbagi. Gunakan Bagikan di obrolan atau di halaman untuk membuatnya.",
+  "opens the whole chat, as it goes on": "membuka seluruh obrolan, seiring berlanjut",
   "Made outside a chat": "Dibuat di luar obrolan",
   "To update it, open the page and choose Share.": "Untuk memperbaruinya, buka halamannya dan pilih Bagikan.",
   "Made before links could be updated: make a new one to update.": "Dibuat sebelum tautan bisa diperbarui: buat yang baru untuk memperbarui.",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "Perbarui tautan ini?",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "Siapa pun yang memiliki tautan akan melihat obrolan seperti sekarang, termasuk pesan baru. Pesan yang Anda hapus saat membuatnya tetap tidak ditampilkan.",
   "Couldn't read the share links again:": "Tidak dapat membaca ulang tautan berbagi:",
+  "Copy the link": "Salin tautan",
+  "Turn off this link?": "Matikan tautan ini?",
+  "opens only on this computer: no public address is set up": "hanya terbuka di komputer ini: belum ada alamat publik",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "Tautan berhenti berfungsi bagi siapa pun yang memilikinya. Ini tidak bisa dibatalkan; Bagikan membuat yang baru.",
 };

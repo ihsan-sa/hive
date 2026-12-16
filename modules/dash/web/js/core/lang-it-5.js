@@ -8,7 +8,7 @@ const of = n => OF[n] || `di ${who(n)}`;
 const when = t => (t === "just now" ? "proprio ora" : `${t.replace(/ ago$/, "")} fa`);
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "nessuna connessione con Claude", "the machine restarted": "la macchina si è riavviata", "went silent with nothing running": "è rimasto in silenzio senza nulla in corso",
-  "ended before it finished": "si è fermato prima di finire", "reached its budget or turn limit": "ha raggiunto il budget o il limite di turni" };
+  "ended before it finished": "si è fermato prima di finire", "reached its budget or turn limit": "ha raggiunto il budget o il limite di turni", "the machine ran out of memory and killed it": "la macchina ha esaurito la memoria e l'ha terminato", "killed by a signal the starter didn't send": "terminato da un segnale che l'avviatore non ha inviato", "ended mid-turn, most likely killed": "finito a metà turno, con ogni probabilità terminato", "its login needs signing in again": "il suo accesso va rinnovato" };
 const THEN = " e poi legge il tuo messaggio";
 const LABEL = { "Asked": "Richiesto", "Asked earlier": "Richiesto prima", "Earlier": "Prima", "Later": "Dopo", "Not needed": "Non serve" };
 const pl = (n, one, many) => (String(n) === "1" ? one : many);

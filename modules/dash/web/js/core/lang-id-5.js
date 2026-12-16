@@ -9,7 +9,7 @@ const of = n => OF[n] || `dari ${who(n)}`;
 const when = t => (t === "just now" ? "baru saja" : `${t.replace(/ ago$/, "")} lalu`);
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "tidak ada koneksi ke Claude", "the machine restarted": "mesin dimulai ulang", "went silent with nothing running": "diam tanpa ada yang berjalan",
-  "ended before it finished": "berhenti sebelum selesai", "reached its budget or turn limit": "mencapai batas anggaran atau giliran" };
+  "ended before it finished": "berhenti sebelum selesai", "reached its budget or turn limit": "mencapai batas anggaran atau giliran", "the machine ran out of memory and killed it": "mesin kehabisan memori dan menghentikannya", "killed by a signal the starter didn't send": "dihentikan oleh sinyal yang bukan dari starter", "ended mid-turn, most likely killed": "berakhir di tengah giliran, kemungkinan besar dihentikan paksa", "its login needs signing in again": "login-nya perlu masuk ulang" };
 const THEN = " lalu membaca pesan Anda";
 const LABEL = { "Asked": "Ditanyakan", "Asked earlier": "Ditanyakan sebelumnya", "Earlier": "Sebelumnya", "Later": "Nanti", "Not needed": "Tidak perlu" };
 const LIMIT = { "Weekly": "Mingguan", "5-hour": "5 jam" };

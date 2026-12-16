@@ -658,7 +658,7 @@ def heads_unit(title, unit, org):
         if len(w) >= len(unit) and w[:len(unit)] == unit: return True
         if len(w) < len(unit) and w == unit[:len(w)] and h.end(1) == len(t): return True
     return False
-DEV_HOST = re.compile(r"(?:^|[.])(?:www-)?(?:dev|staging|stage|test|qa|uat|preview|sandbox)(?:[.-]|$)", re.I)
+DEV_HOST = re.compile(r"(?:^|[.])(?:www-)?(?:dev|staging|stage|test|qa|uat|preview|sandbox)\d*(?:[.-]|$)", re.I)   # a numbered one too: deans3-1r20 verified Townsend on stage2.stevens.edu (6z12zzzzzzw)
 NOT_OFFICE_PAGE = re.compile(r"\b(?:libguides?|catalogs?|programs?|pathway|programs of study|classes|courses?|ed2go|careertraining|knowledge base|directory|people|employee|human resources|hr|jobs|employment opportunities|training|pdf)\b")   # a library guide, catalogue, program or course page, directory, a person's own page, a jobs or HR page, a PDF: not an office's own page, whatever its words (fnwords140 review); one pathway's page ("pathway-stem", "... STEM Career Pathway") is a programme's, where "Career Pathways" can be the office (fnwords143 review)
 AUDIENCE_TITLE = re.compile(r"^(?:for )?(?:current |prospective )?(?:students?|alumni|employers?|faculty(?: (?:&|and) staff)?|faculty staff|staff|parents?(?: (?:&|and) famil(?:y|ies))?|families|community|veterans)$")   # "Faculty & Staff \u2013 Career Services | KCKCC" (career.kckcc.edu/channels/staff/): the office's page for one audience, not its own page (fnwords143 review)
 JOBS_TITLE = re.compile(r"^careers\b|\b(?:faculty|staff) careers\b|\bcareers at\b|\b(?:tenure track )?position\b|\bvacanc")   # "Careers at Durham Tech", cacc.edu/careers/, "Tenure Track Position ... - Faculty Careers - UT Austin": working at the college, not its career office
@@ -1557,7 +1557,7 @@ def date_printed_near(text, iso):
 NO_SIGNAL_DATE = "no signal date: none on its page, in its address or in its metadata"
 SHOWN_ON_PAGE = {"meta": "its page's metadata", "meta-modified": "its page's metadata, as the date it was last edited (no published date given)", "time": "a <time> tag on its page", "url": "its address", "text": "a date printed on its page", "modified": "the site's record of its page", "event": "the event date on its page", "rest": "the site's REST record of its page, not its HTML"}
 ORG_GROUPS = (("community or technical colleges", "a community or technical college", re.compile(r"\b(?:Community|Technical|Junior) Colleges?\b|\bCommunity and Technical\b|\bTechnical Institute\b", re.I)),
-              ("universities", "a university", re.compile(r"\bUniversity\b", re.I)))
+              ("universities", "a university", re.compile(r"\bUniversity\b|\bInstitute of Technology\b|\bPolytechnic\b|\b(?:SUNY|Cal) Poly\b", re.I)))   # four-year schools without "University" in their names: deans3-1r20 verified Schoff at "SUNY Poly" and Townsend at "Stevens Institute of Technology", both WRONG in its review (6z12zzzzzzw). A public technical college named "Institute of Technology" (Lake Washington's) is kept when its own pages call it a technical college (called_in_group), though discovery drops it by name
 def called_in_group(r, rx, case):
     """Does one of a row's own stored pages (the page it was verified on, its signal page) call its organisation one of a group: "South Texas College is a ... community college" within a sentence (fnwords148 review)."""
     org = str(r.get("organisation") or "")
@@ -1624,11 +1624,13 @@ HUNT_SPEC_KEYS = frozenset("fresher_signal org_signal_shapes goal orgs discover 
 
 
 HEADLINE_VERB = re.compile(r"\b(?:Expands|Launches|Announces|Receives|Wins|Opens|Partners|Celebrates|Hosts|Unveils|Offers|Adds|Joins|Awards|Welcomes|Honors|Signs|Approves|Plans|Seeks|Cuts|Raises|Earns|Debuts|Introduces|Selects|Appoints|Hires|Names|Breaks|Boosts|Makes|Takes|Gets|Says|Calls|Visits|Tours|Funds|Backs|Unveiled|Announced|Launched|Expanded|Awarded)\b")
+TITLE_OF = re.compile(r"^(?:(?:Vice|Associate|Assistant|Executive|Senior|Interim|Deputy)\s+)*(?:President|Dean|Director|Chancellor|Provost|Chair|Coordinator|Manager)\s+(?:of|for)\b", re.I)   # "President Of Community College", "Vice President Of Workforce Development Community College": a job title run into a name (6z12zzzzzzxa, 1r20 replay). "Dean College" stays: no "of" after it
+ABROAD_NAME = re.compile(r"\b(?:Emirates|Emirati|Dubai|Abu Dhabi|Sharjah|Ajman|Saudi|Qatar|Kuwait|Bahrain|Oman|Pakistan|Nigeria|Kenya|Ghana|Seoul|Korea|Japan|China|Singapore|Malaysia|Philippines|Canada|Canadian|Ontario|Quebec|Alberta|Australia|Zealand|Ireland|Scotland)\b")   # a college whose name says it is abroad ("Emirates College", 1r20 replay): left out under a US goal with no site search
 HEADLINE_TITLE = re.compile(r"^(?:Governor|Gov\.|Mayor|Senator|Sen\.|Rep\.|Representative|Secretary|Lt\.|Lieutenant|Congressman|Congresswoman|Assemblyman|Assemblywoman|Commissioner)\s")
 GENERIC_COLLEGE = re.compile(r"(?:(?:A|An|Any|Local|Free|Your|Our|Public|Every|Area|Rural|Urban|Nearby|Online|Two-Year|Tuition-Free|Accredited) )?(?:Community|Technical|State|Junior) (?:College|University)|The (?:College|University)", re.I)
 NOT_NAME_WORD = re.compile(r"^(?:AI|A\.I\.|AI-\S+|\S+-(?:Enabled|Related|Powered|Driven|Based|Focused|Ready|Infused|Led|First|Centered|Centric|Integrated))$|^(?:Schools|Colleges|Universities)$", re.I)  # "AI-Enabled Community College", "Through CUNY AI Initiative Brooklyn College", "DC Schools American University": a phrase from a headline or a snippet, not a college's name (fnwords112: a site guess for "AI-Enabled Community College" took harvard.edu, and Harvard's Deb Carroll was listed under it)
 NOT_NAME_START = frozenset("through create creating complete completing build building using inside across via into toward towards within beyond between over under after before during".split())
-PROGRAMME_PREFIX = re.compile(r"(?:Dual (?:Enrollment|Credit)|Early College|Continuing Education|Workforce Development|Career Services|Adult Education|News|Newsmakers|Newsroom|Administrative Offices|(?:[A-Z]{3,} ){1,3}[A-Z]{3,})\s+(?=[A-Z])")  # also a page's own words run into the name: "STAFF DIRECTORY Kellogg Community College", "Administrative Offices Central Piedmont Community College", "Newsmakers Community College" (deans3-1r5 discovery, 6z12zzzzzzd)  # "Dual Enrollment St. Petersburg College": a headline's office ("Dean of Dual Enrollment") run into the college's name (fnwords146 review)
+PROGRAMME_PREFIX = re.compile(r"(?:^(?:[A-Z][\w'.-]* ){1,2}(?:Center|Centre|Campus|Defense|Office|Offices|Department|Division|Programs?)(?=\s+[A-Z][\w'.-]* (?:[A-Z][\w'.-]* )*(?:College|University)\b)|Dual (?:Enrollment|Credit)|Early College|Continuing Education|Workforce Development|Career Services|Adult Education|News|Newsmakers|Newsroom|Administrative Offices|(?:[A-Z]{3,} ){1,3}[A-Z]{3,})\s+(?=[A-Z])")  # also a page's own words run into the name: "STAFF DIRECTORY Kellogg Community College", "Administrative Offices Central Piedmont Community College", "Newsmakers Community College" (deans3-1r5 discovery, 6z12zzzzzzd)  # "Dual Enrollment St. Petersburg College": a headline's office ("Dean of Dual Enrollment") run into the college's name (fnwords146 review)
 SYSTEM_NAME = re.compile(r"(?:The )?(?:University of (?:Texas|California|Wisconsin|North Carolina|Massachusetts|Colorado|Hawaii|Alaska)(?: System)?|California State University|State University of New York|City University of New York|SUNY|CUNY|University System of \w+(?: \w+)?)")  # a system of campuses: "University of Texas" was read off "The University of Texas at Dallas" cut at its campus (fnwords146 review)
 def strip_programme(name):
     """The college's name without an office's name run into its front: "Dual Enrollment St. Petersburg College" is St. Petersburg College."""
@@ -1641,7 +1643,7 @@ def unit_college(name):
 def not_an_org(name):
     """A run of capitalised words ending in College that is a news headline ("Governor Hochul Expands Free Community College"), names no one college ("Community College"), or is a phrase with an AI word or a descriptor in it ("AI-Enabled Community College", fnwords112)."""
     if len(name.split()) < 2: return True
-    if HEADLINE_VERB.search(name) or HEADLINE_TITLE.match(name): return True
+    if HEADLINE_VERB.search(name) or HEADLINE_TITLE.match(name) or TITLE_OF.match(name): return True
     w = name.split()
     if any(NOT_NAME_WORD.match(x) for x in w[:-1]) or w[0].lower() in NOT_NAME_START: return True   # "Complete College" (Complete College America, a non-profit) as much as "Through CUNY AI Initiative Brooklyn College" (fnwords146 review)
     if PROGRAMME_PREFIX.match(name) or SYSTEM_NAME.fullmatch(name): return True
@@ -1918,6 +1920,7 @@ class Hunt:
         self.failed, self.answered, self.moved, self.readmitted, self.case_moved, self.misreads = set(), False, [], [], [], []  # failed lasts this run only: a rerun tries those again
         self.save_lock = threading.Lock()
         self.discovered = []
+        self.people_named = {}   # people-first query -> the colleges its hits named, kept until people_first_named adds them
         self.left_out = {}  # discovered org -> its site, left out as outside the spec's country (Algonquin College, Brock University under a US goal: fnwords146 review)
         self.full_names = {}  # acronym an org was filed under -> the name its own site gives it ("UNLV" -> "University of Nevada, Las Vegas"), for leads.csv and the report
         self.live0 = None  # engines.LIVE's total when run() began: the report says a pass that sent no search out ran from the case's cache
@@ -5204,15 +5207,21 @@ class Hunt:
         hits, errs = self.search(q, n=self.DISCOVER_N, deep=True)
         hits, errs = self.ask_busy_again(q, hits, errs, n=self.DISCOVER_N, deep=True)
         if len(errs) >= len(self.sources): return hits, errs, None
-        known, names = {fold(o) for o in self.orgs}, []
+        known = {fold(o) for o in self.orgs}
+        names = [(o, self.abroad(o)) for o in self.hit_names(hits, known)]
+        for o in self.site_named(hits, known): names.append((o, self.abroad(o)))
+        return hits, errs, names
+
+    def hit_names(self, hits, known):
+        """The colleges search hits name in their titles and snippets, each once, leaving out those in `known` (which it adds to), and those not_an_org, unit_college or off_goal turns away."""
+        names = []
         for h in hits:
-            for m in self.pattern.finditer(f"{h['title']} . {h['snippet']}"):
+            for m in self.pattern.finditer(f"{h.get('title') or ''} . {h.get('snippet') or ''}"):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
                 if fold(o) in known or not_an_org(o) or unit_college(o) or self.off_goal(o): continue
                 known.add(fold(o))
-                names.append((o, self.abroad(o)))
-        for o in self.site_named(hits, known): names.append((o, self.abroad(o)))
-        return hits, errs, names
+                names.append(o)
+        return names
 
     DISCOVER_SITE_READS = 10   # .edu hits a discovery search opens, each on a site no college it knows is on, to name the college from its own page
     def site_named(self, hits, known):
@@ -5259,6 +5268,16 @@ class Hunt:
             self._save()
             return 0
         self.answered = True
+        fresh = self.add_named(names)
+        # ddg blocked (403) or dropped: fnwords154's p3 asked both queries then, bing and the news feeds named 7 new organisations (the probe before it, with ddg, 28), and ddg, back by p5, was never asked again. What answered stands; a later run asks again.
+        (self.failed if "ddg" in self.sources0 and ("ddg" in errs or "ddg" not in self.sources) else self.tried).add(("(discover)", q))
+        self.log_rows.append({"org": "(discover)", "angle": q, "hits": len(hits), "read": 0, "found": len(fresh), "at": now()})
+        self.log(f"discover: {len(fresh)} new organisations from {q[:70]}")
+        self._save()
+        return len(fresh)
+
+    def add_named(self, names):
+        """Colleges a search named, (name, site abroad) pairs, into the case: those not yet known join self.orgs and self.discovered, those abroad go to left_out; the new ones are returned."""
         fresh = []
         known = {fold(o) for o in [*self.orgs, *self.left_out]}
         for o, site in names:
@@ -5266,13 +5285,18 @@ class Hunt:
             known.add(fold(o))
             if site: self.left_out[o] = site; continue
             fresh.append(o)
-        # ddg blocked (403) or dropped: fnwords154's p3 asked both queries then, bing and the news feeds named 7 new organisations (the probe before it, with ddg, 28), and ddg, back by p5, was never asked again. What answered stands; a later run asks again.
-        (self.failed if "ddg" in self.sources0 and ("ddg" in errs or "ddg" not in self.sources) else self.tried).add(("(discover)", q))
         self.discovered += fresh
         self.orgs += fresh
-        self.log_rows.append({"org": "(discover)", "angle": q, "hits": len(hits), "read": 0, "found": len(fresh), "at": now()})
-        self.log(f"discover: {len(fresh)} new organisations from {q[:70]}")
-        self._save()
+        return fresh
+
+    def people_first_named(self, q):
+        """The colleges people-first search q's hits name in their titles and snippets (hit_names), which people_first kept, into the case as discovered ones: deans3-1r20's discovery searches never named St. Petersburg College (Google News answered them differently than for 1r18, whose SPC rows were two of its nine), but its people-first search `"workforce center" director "artificial intelligence" college` had "SPC & BAMA Host Industry 4.0 Symposium at Midtown Center - St. Petersburg College" among its hits (6z12zzzzzzx)."""
+        names = self.people_named.pop(q, None)
+        if not names: return 0
+        fresh = self.add_named(names)
+        if fresh:
+            self.log_rows.append({"org": "(discover)", "angle": "(people) " + q, "hits": len(names), "read": 0, "found": len(fresh), "at": now()})
+            self.log(f"discover: {len(fresh)} new organisations from people-first hits of {q[:60]} ({', '.join(fresh[:6])})")
         return len(fresh)
 
     def off_goal(self, org):
@@ -5284,6 +5308,7 @@ class Hunt:
     def abroad(self, org):
         """The site of a college a discovery search named, when the spec's goal is US colleges and that site is not a .edu one (algonquincollege.com, brocku.ca: Canadian colleges under fnwords146's "US colleges", review); "" to keep it. A college whose site isn't found is kept."""
         if not self.US_GOAL.search(str(self.s.get("goal") or "")) or not people._SCHOOL.search(fold(org).lower()) or org in self.s.get("orgs", []): return ""
+        if ABROAD_NAME.search(org): return "its name"
         site = self.org_domain(org) or self.named_site(org)
         return site if site and not registrable(site).endswith(".edu") else ""
 
@@ -5396,6 +5421,8 @@ class Hunt:
         if len(errs) >= len(self.sources):
             self.failed.add(("(people)", q)); return 0
         self.answered = True
+        named = [(o, self.abroad(o)) for o in self.hit_names(hits, {fold(o) for o in [*self.orgs, *self.left_out]})]   # added after the pass's discovery searches, in the people-first queries' order (people_first_named)
+        with self.save_lock: self.people_named[q] = named
         found, read, routes = 0, 0, {}
         for h in college_news_first(hits, self.pattern):
             if read >= max(10, 2 * self.read) or len(self.leads) >= self.target or time.monotonic() > self.deadline: break
@@ -5509,6 +5536,10 @@ class Hunt:
                 for q, f in zip(ask, found):   # added in the queries' order, so round 1's turn is the same from run to run
                     before = len(self.orgs)
                     self.discover_add(q, f.result())
+                    early.update(self.orgs[before:])
+                for q in pf:   # then the colleges people-first's hits named, in its queries' order
+                    before = len(self.orgs)
+                    if self.people_first_named(q): self._save()
                     early.update(self.orgs[before:])
         rest = [o for o in self.orgs if fold(o) not in self.first]
         found, own = [o for o in rest if o in early], [o for o in rest if o not in early]

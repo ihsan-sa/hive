@@ -181,11 +181,11 @@ NEVER_TEXT = (("node missing", r"env: '?node'?: no such file|\bnode: (command )?
               ("claude broken", r"cannot find module|err_module_not_found|syntaxerror|referenceerror|typeerror|segmentation fault|illegal instruction|glibc|core dumped|bus error"))
 ERROR_TEXT = (("context too long", r"prompt is too long|context (length|window) (exceeded|limit)|exceeds? .{0,30}context (length|window)|maximum context length|input is too long"),
               ("usage limit", r"hit your (\S+ )?limit|usage limit|out of (extra )?usage"),   # the CLI's own plan bar: "You've hit your weekly limit" (a 'success' result, exit 1)
-              ("rate limited", r"API Error: 429|rate_limit_error|rate limit(ed| exceeded| reached)|too many requests"),
+              ("rate limited", r"API Error: 429|rate_limit_error|rate limit(ed| exceeded| reached)|too many requests|^rate_limit$"),
               ("credit too low", r"credit balance is too low|insufficient (credit|funds|quota)|API Error: 402|billing_error|payment required"),
-              ("access denied", r"API Error: 403|permission_error|organization (has been )?disabled"),
-              ("model unavailable", r"not_found_error|API Error: 404|model.{0,40}(not found|does not exist|not available|not supported)|invalid model|unknown model"),
-              ("request rejected", r"API Error: 400|invalid_request_error"))
+              ("access denied", r"API Error: 403|permission_error|organization (has been )?disabled|oauth_org_not_allowed|not allowed for this organization|account is on hold"),
+              ("model unavailable", r"not_found_error|API Error: 404|model.{0,40}(not found|does not exist|not available|not supported)|invalid model|unknown model|^model_not_found$|issue with the selected model"),
+              ("request rejected", r"API Error: 400|invalid_request_error|^invalid_request$"))
 NORESULT_TEXT = (("out of memory", r"heap out of memory|ENOMEM|cannot allocate memory"),
                  ("disk full", r"ENOSPC|no space left"),
                  ("crashed", r"uncaught|unhandled|^\s*at .+:\d+:\d+|traceback|panic|segmentation fault|core dumped|^\w*error:"))
@@ -282,8 +282,8 @@ def unit_failures(st):
         r = base(st, "failure"); r.update(kind="unit-failed", at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), message=clip(("systemd unit %s is in a failed state" % u) + scrub(update_why(u)), MAX_TEXT)); reps.append(r)   # the unit name is checked above; scrubbing it would turn hive-* into [name]-* for a user named hive
     return reps
 
-AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to authenticate|authentication_failed|invalid api key|oauth token (has|is|was)", re.I)
-NET_TEXT = re.compile(r"connection|network|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket|overloaded|API Error: 5\d\d", re.I)
+AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to authenticate|authentication_failed|invalid api key|oauth token (has|is|was)|authentication required . sign in again|sign-in was (refused|not accepted)|disabled api key authentication", re.I)
+NET_TEXT = re.compile(r"connection|network|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket|overloaded|API Error: 5\d\d|^server_error$", re.I)
 
 def _first(table, said):
     return next((label for label, rx in table if any(re.search(rx, x, re.I | re.M) for x in said)), None)
@@ -335,7 +335,7 @@ def exit_cause(out, events=(), code=None):
     hit = _first(ERROR_TEXT, said) if result is not None else None   # an API's own 4xx before the network: a proxy's 403 is still a 403
     if hit: return "error result (%s)" % hit
     if any(NET_TEXT.search(x) for x in said):
-        return "connection error (%s)" % ("API 5xx" if any(re.search(r"overloaded|API Error: 5\d\d|\b5(00|02|03|29)\b|internal server error", x, re.I) for x in said) else "network")
+        return "connection error (%s)" % ("API 5xx" if any(re.search(r"overloaded|^server_error$|API Error: 5\d\d|\b5(00|02|03|29)\b|internal server error", x, re.I) for x in said) else "network")
     if result is not None: return "error result (%s)" % ("error during run" if result.get("subtype") == "error_during_execution" else "other")
     # out of memory and a full disk first: Node aborts on both, so the signal alone would say a crash
     return "no result (%s)" % (_first(NORESULT_TEXT[:2], said) or SIGNALS.get(_signal(code)) or _first(NORESULT_TEXT[2:], said) or "output stopped")

@@ -20,6 +20,7 @@
     "--verbose"
   ],
   "done_grace_s": 900,
+  "max_agents": 8,
   "keeper_every_s": 10800,
   "keeper_idle_s": 1800,
   "tidy_every_s": 1800,

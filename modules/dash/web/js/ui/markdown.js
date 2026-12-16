@@ -398,6 +398,35 @@ export function filesNamed(posts) {
   return out;
 }
 
+/** The files and web links a text names, in the order it names them: { kb }, { id, name } (a post's file by path) or { url, title }.
+ *  A fenced block is an example, not a link, and so is a URL in `code`; a path in `code` is one (the chat links it too). */
+export function linksNamed(text) {
+  let fence = null;
+  const body = String(text || "").split("\n").filter(l => {
+    const m = l.match(FENCE);
+    if (fence) { if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) fence = null; return false; }
+    if (m) { fence = m[1]; return false; }
+    return true;
+  }).join("\n");
+  const out = [], code = [...body.matchAll(/(`+)(?!`).+?(?<!`)\1(?!`)/g)].map(m => [m.index, m.index + m[0].length]);
+  const inCode = i => code.some(([a, b]) => i >= a && i < b);
+  for (const m of body.matchAll(KBNAMED)) if (!(m.index && /[\w/.-]/.test(body[m.index - 1]))) out.push({ at: m.index, kb: m[1] });
+  for (const m of body.matchAll(/(?<![\w/.-])(?:~|\/home\/[\w.-]+)?\/files\/([0-9a-f]{12})\/([A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_])/g)) out.push({ at: m.index, id: m[1], name: m[2] });
+  const web = (at, url, title) => {
+    if (inCode(at)) return;
+    let host = ""; try { host = new URL(url).hostname; } catch (e) { return; }
+    if (!host.includes(".") || /^(127\.|0\.0\.0\.0$)/.test(host)) return;   // a test server, or a placeholder
+    out.push({ at, url, title, host: host.replace(/^www\./, "") });
+  };
+  const rest = body.replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g, (s, title, url, at) => { web(at, url, title.replace(/`|\*\*/g, "")); return " ".repeat(s.length); });
+  for (const m of rest.matchAll(/https?:\/\/[^\s<>]+/g)) {
+    const bare = s => s.replace(/[.,;:!?'"*_`\]]+$/, "");
+    let u = bare(m[0]); while (u.endsWith(")") && u.split(")").length > u.split("(").length) u = bare(u.slice(0, -1));
+    web(m.index, u);
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
 // Which fence a text ends inside, if any.
 function openFence(s) {
   let at = 0, open = null, openAt = -1;

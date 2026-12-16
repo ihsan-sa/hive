@@ -14,7 +14,6 @@ const W = {
   "Back to the sheet's width": "Voltar à largura da folha",
   "Blank": "Em branco",
   "Check": "Conferir",
-  "Close the Write page (what you wrote stays)": "Fechar a página de escrita (o que você escreveu fica)",
   "Collapsed: click to open": "Recolhido: clique para abrir",
   "Dots": "Pontos",
   "Drag to move the toolbar; it settles on the nearest edge": "Arraste para mover a barra; ela se encaixa na borda mais próxima",

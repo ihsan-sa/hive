@@ -27,7 +27,8 @@ export default {
   "Turning off a share link": "共有リンクをオフにしています",
   "Not turned off:": "オフにできませんでした:",
   "Couldn't read the share links:": "共有リンクを読み込めませんでした:",
-  "No share links. Share in a chat or on a page makes one.": "共有リンクはありません。チャットやページで「共有」すると作成されます。",
+  "No share links yet. Use Share in a chat or on a page to make one.": "共有リンクはまだありません。チャットやページで「共有」を使うと作成できます。",
+  "opens the whole chat, as it goes on": "チャット全体が開き、続きも見られます",
   "Made outside a chat": "チャットの外で作成",
   "To update it, open the page and choose Share.": "更新するには、ページを開いて「共有」を選んでください。",
   "Made before links could be updated: make a new one to update.": "リンクを更新できるようになる前に作成: 更新するには新しく作成してください。",
@@ -38,4 +39,8 @@ export default {
   "Update this link?": "このリンクを更新しますか？",
   "Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out.": "リンクを持っている人には、新しいメッセージも含めて今のチャットが表示されます。作成時に外したメッセージは外れたままです。",
   "Couldn't read the share links again:": "共有リンクをもう一度読み込めませんでした:",
+  "Copy the link": "リンクをコピー",
+  "Turn off this link?": "このリンクをオフにしますか？",
+  "opens only on this computer: no public address is set up": "このコンピューターでのみ開けます：公開アドレスが設定されていません",
+  "It stops working for everyone who has it. This can't be undone; Share makes a new one.": "リンクを持っている全員が使えなくなります。元に戻せません。「共有」で新しいリンクを作れます。",
 };
