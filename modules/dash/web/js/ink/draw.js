@@ -570,7 +570,7 @@ export function ringFit(hits, own, aim = null) {
   hits = [...hits];
   const un = unionOf;
   const gx = (b, u) => Math.max(b.x - u.x1, u.x - b.x - b.w), gy = (b, u) => Math.max(b.y - u.y1, u.y - b.y - b.h);
-  const clash = (b, u) => gx(b, u) < 3 && gy(b, u) < 3;   // too close on both axes for a ring to pass between
+  const clash = (b, u) => gx(b, u) < 4 && gy(b, u) < 3;   // too close on both axes for a ring to pass between (a bracket 3 across from its x was cut)
   const most = (b, u) => Math.max(0, Math.min(b.x + b.w, u.x1) - Math.max(b.x, u.x) + 1) * Math.max(0, Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) + 1) > .5 * (b.w + 1) * (b.h + 1);
   const meant = b => !aim || (b.x + b.w / 2 >= aim.x && b.x + b.w / 2 <= aim.x + aim.w && b.y + b.h / 2 >= aim.y && b.y + b.h / 2 <= aim.y + aim.h);
   const dist = (a, b) => Math.hypot(Math.max(0, gx(a, { x: b.x, y: b.y, x1: b.x + b.w, y1: b.y + b.h })), Math.max(0, gy(a, { x: b.x, y: b.y, x1: b.x + b.w, y1: b.y + b.h })));
@@ -603,7 +603,9 @@ export function ringFit(hits, own, aim = null) {
     if (!b) break;
     const keep = [...hits];
     if (!most(b, u) && !meant(b)) {
-      const out = loosen(b), v = un(hits);
+      let out = loosen(b), v = un(hits);
+      if (!out.some(o => clash(o, v))) { out.forEach(o => gone.add(o)); u = v; continue; }
+      hits = [...keep]; out = loosen(b, true); v = un(hits);   // an aimed-at letter at the edge (an = half in the aim) kept a let go too close: let the letters nearest b go, all but the core
       if (!out.some(o => clash(o, v))) { out.forEach(o => gone.add(o)); u = v; continue; }
       hits = keep;   // one let go still overlaps the ink that was aimed at (a letter of it): take b in instead, if there's room
     }

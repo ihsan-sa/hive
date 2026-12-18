@@ -610,6 +610,27 @@ def end_decision(name, rec, post):
     except Exception: pass  # a bar never holds up a stop
     return None
 
+KEEP_WAIT_S = 86400  # another agent's Waiting bar this fresh survives a run-end Done in a thread that waits on the person
+
+def person_wait_threads():
+    """Threads holding an ask that waits on the person (status "person"): the summary's Needs-you rows."""
+    try:
+        sys.path.insert(0, str(Path(__file__).parent)); import asks
+        return {e.get("thread") for e in asks.ledger().values() if e.get("status") == "person" and e.get("thread")}
+    except Exception: return set()
+
+def kept_wait(name, thread, st, line, t):
+    """The Waiting line of another agent's bar that a run-end Done bar keeps, else "". Over 14 days to 12-18, 33 run-end Done bars replaced
+    another agent's Waiting bar within a day; 7 were in product-test, which holds the person ask k0595, and 6 of those dropped a nightly
+    reading still due (meta-person 121723153417: the summary then flagged the person's row as stale). A wait that names this run's agent
+    is the one its Done answers, so it goes."""
+    if not re.match(r"Done:", line) or str(st.get("from", "")).lower() in ("", name): return ""
+    sat = st.get("at") if isinstance(st.get("at"), (int, float)) else 0
+    if t - sat > KEEP_WAIT_S: return ""
+    w = next((l.strip() for l in reversed(str(st.get("text", "")).splitlines()) if l.strip().startswith("Waiting:")), "")
+    if not w or re.search(rf"\b{re.escape(name)}\b", w, re.I) or thread not in person_wait_threads(): return ""
+    return w[:200]
+
 def run_end_bars(name, rec, t=None):
     """At a run's real end, the status bar of each thread it posted in, from its newest post there, when the run didn't set one itself.
     The bar stays current without a model (the lab, 2026-11-10, post 111002559ce8: the timer spent ~165 agent starts a day on it). A bar this run set by hand is left; so is one another agent set
@@ -631,8 +652,10 @@ def run_end_bars(name, rec, t=None):
         line = bar_line(p)
         if not line: continue
         line1 = (str(st.get("text", "")).strip().splitlines() or [""])[0].strip() or thread
+        keep = kept_wait(name, thread, st, line, t)
         try:
-            write_bar({"thread": thread, "from": name, "text": f"{line1}\n{line}"[:400], "at": t, "via": "run-end " + str(p.get("id", ""))})
+            text = f"{line1}\n{line[:395 - len(line1) - len(keep)]}\n{keep}" if keep else f"{line1}\n{line}"[:400]
+            write_bar({"thread": thread, "from": name, "text": text, "at": t, "via": "run-end " + str(p.get("id", ""))})
             wrote.append(thread)
         except OSError: pass
     return wrote

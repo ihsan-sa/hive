@@ -304,14 +304,16 @@ def _step():
     return getattr(f.f_code, "co_qualname", f.f_code.co_name).replace(".<locals>", "") if f else "?"
 
 
-def _count_read(case, url, secs):
+def _count_read(case, url, secs, waited=0.0):
     """Add one read's seconds and count to case.reads[(step, host, route)], when the case keeps a tally (a hunt sets one: 6z12zq, where the run's log said what each route cost but not which host or which step)."""
     reads = getattr(case, "reads", None)
     if reads is None: return
     host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
     key = (_step(), host, getattr(LAST, "route", None) or "other")
     with READS_LOCK:
-        t = reads.setdefault(key, [0.0, 0]); t[0] = round(t[0] + secs, 2); t[1] += 1
+        t = reads.setdefault(key, [0.0, 0, 0.0]); t[0] = round(t[0] + secs, 2); t[1] += 1
+        if len(t) < 3: t.append(0.0)
+        t[2] = round(t[2] + waited, 2)   # of those seconds, the time spent waiting on net's per-host gap (6z12zzzzzzzg)
 
 
 READS_LOCK = threading.Lock()
@@ -319,9 +321,9 @@ READS_LOCK = threading.Lock()
 
 def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True):
     """The page dict, saved in the case. status is ok, blocked or refused; note says what each route answered. A case whose browser_fallback is False (a hunt's: see Hunt.BROWSER_FALLBACK) tries the browser only for a host that needs it to be read at all (a redirector like news.google.com), not after a plain read failed."""
-    t0 = time.monotonic()
+    t0, w0 = time.monotonic(), getattr(net.WAITED, "secs", 0.0)
     try: return _fetch(url, case, refresh, allow_archive, allow_browser and (getattr(case, "browser_fallback", True) or _needs_browser(url)))
-    finally: _count_read(case, url, time.monotonic() - t0)
+    finally: _count_read(case, url, time.monotonic() - t0, getattr(net.WAITED, "secs", 0.0) - w0)
 
 
 def _needs_browser(url):

@@ -1904,7 +1904,7 @@ class Hunt:
         self.skip_hosts = tuple(spec.get("skip_hosts", SKIP_HOSTS))   # [] reads every host
         if "browser_fallback" in spec and not isinstance(spec["browser_fallback"], bool): raise ValueError(f"spec browser_fallback must be true or false, not {spec['browser_fallback']!r}")
         case.browser_fallback = spec.get("browser_fallback", self.BROWSER_FALLBACK)
-        case.reads = {}   # (step, host, route) -> [seconds, pages]: see fetcher._count_read and read_line
+        case.reads = {}   # (step, host, route) -> [seconds, pages, seconds waiting on net's host gap]: see fetcher._count_read and read_line
         if self.read < 1: raise ValueError(f"spec read_per_search must be at least 1, not {self.read}")
         self.allow_secondary = spec.get("allow_secondary", True)
         self.allow_page_signal = spec.get("allow_page_signal", False)
@@ -4969,7 +4969,7 @@ class Hunt:
             found, read, t_read, routes = 0, 0, 0.0, {}
             for h in hits[:self.read]:
                 if h["relevance"] < 0.2: continue
-                p, secs = self.read_page(h["url"], routes)
+                p, secs = self.read_page(h["url"], routes, archive=self.ROUND_ARCHIVE)
                 t_read += secs
                 read += 1
                 found += self.weigh(org, p, angle)
@@ -5072,6 +5072,7 @@ class Hunt:
                 + "; not waited for after the first hits: " + (", ".join(f"{s} {k} times" for s, k in sorted(self.late_tally.items(), key=lambda x: -x[1])) or "none")
                 + "; " + self.side_line(side0) + "; " + self.route_line(rows))
 
+    ROUND_ARCHIVE = False   # an angle or site-search hit whose own site refuses is not asked of the Wayback Machine. deans3-1r28 spent 1166 of its 5511 page-read worker-s on 120 archive copies (735 s for 76 of them in _site_search and try_org) and ran out of time with 242 searches left; over every lead list, 141 leads came through an archive copy and none was verified (direct 2390, browser 94), and deans3-1r20 to 1r28's archive reads gave near misses only. People-first, held and signal reads still try the archive (6z12zzzzzzzf)
     ROUTES = ("saved", "direct", "decoded", "browser", "archive", "blocked", "refused")
 
     BROWSER_FALLBACK = False   # the browser is tried only for a host that needs it (news.google.com's links), not after a plain read failed. In fnwords158-zo it took 12,033 of 23,565 page-read seconds (27 s a page) and blocked reads, which try it too, 6,686 more; no row of zo's 18 or zp's 10 came from a page the browser read, nor any verified row over fnwords133 to fnwords158 (6z12zq, lead-list-fnwords158-zo/FETCH.md). A spec's browser_fallback: true brings it back
@@ -5089,23 +5090,27 @@ class Hunt:
         rows = collections.Counter((urllib.parse.urlsplit(r.get("source_url") or "").hostname or "").lower().removeprefix("www.") for r in list(self.leads.values()) + list(self.near.values()))
         top = sorted(step.items(), key=lambda x: -x[1][0])[:8]
         big = sorted(host.items(), key=lambda x: -x[1][0])[:5]
+        gates = sorted(((h, w) for h, w in net.GATE_WAIT.items() if w[0] >= 0.5), key=lambda x: -x[1][0])[:5]
         return ("page reads by step: " + ", ".join(f"{k} {v[0]:.0f}s for {v[1]}" for k, v in top)
-                + "; browser and blocked reads by host: " + (", ".join(f"{k} {v[0]:.0f}s for {v[1]} ({rows.get(k, 0)} rows)" for k, v in big) or "none"))
+                + "; browser and blocked reads by host: " + (", ".join(f"{k} {v[0]:.0f}s for {v[1]} ({rows.get(k, 0)} rows)" for k, v in big) or "none")
+                + "; waiting on the per-host gap: " + (", ".join(f"{h} {w[0]:.0f}s over {w[1]} requests" for h, w in gates) or "none"))
 
     def save_reads(self, reads0=None):
-        """This pass's read tally, one JSON line in the case's reads.jsonl: [step, host, route, seconds, pages]."""
+        """This pass's read tally, one JSON line in the case's reads.jsonl: [step, host, route, seconds, pages, seconds of those spent waiting on the host gap], and "gates": each host's gate wait over all requests, searches too, as [seconds, requests] (6z12zzzzzzzg)."""
         reads = getattr(self.case, "reads", None) or {}
-        out = [[*k, round(v[0] - (reads0 or {}).get(k, [0.0, 0])[0], 2), v[1] - (reads0 or {}).get(k, [0.0, 0])[1]] for k, v in sorted(reads.items())]
+        z = (reads0 or {})
+        out = [[*k, round(v[0] - z.get(k, [0.0, 0])[0], 2), v[1] - z.get(k, [0.0, 0])[1], round((v[2] if len(v) > 2 else 0.0) - (z.get(k, [0.0, 0, 0.0]) + [0.0])[2], 2)] for k, v in sorted(reads.items())]
         out = [x for x in out if x[4] > 0]
+        gates = {h: [round(w[0], 2), w[1]] for h, w in sorted(net.GATE_WAIT.items()) if w[1]}
         try:
-            with open(Path(self.case.root) / "reads.jsonl", "a") as f: f.write(json.dumps({"at": now(), "reads": out}) + "\n")
+            with open(Path(self.case.root) / "reads.jsonl", "a") as f: f.write(json.dumps({"at": now(), "reads": out, "gates": gates}) + "\n")
         except OSError as e: self.log(f"reads: not saved ({e})")
 
-    def read_page(self, url, routes):
+    def read_page(self, url, routes, archive=True):
         """Fetch one result page, adding its seconds and count to `routes` under the route that ended the fetch (fnwords65: fetching pages was 5558 of 7607 worker-seconds and the log couldn't say which route). A blocked page's seconds are all the routes it tried."""
         fetcher.LAST.route = None
         t1 = time.monotonic()
-        p = fetcher.fetch(url, self.case)
+        p = fetcher.fetch(url, self.case, allow_archive=archive)
         secs = time.monotonic() - t1
         r = routes.setdefault(getattr(fetcher.LAST, "route", None) or "other", [0.0, 0])
         r[0] = round(r[0] + secs, 2); r[1] += 1
@@ -5216,7 +5221,7 @@ class Hunt:
         hits.sort(key=lambda h: not _PEOPLE_URL.search(h["url"]))  # a profile or staff list first: ASU's site search held search.asu.edu/profile/1716332 (the head) past the four it read (fnwords106)
         for h in hits[:self.read]:
             if h["relevance"] < 0.2: continue
-            p, secs = self.read_page(h["url"], routes)
+            p, secs = self.read_page(h["url"], routes, archive=self.ROUND_ARCHIVE)
             t_read += secs
             found += self.weigh(org, p, "(site) " + q)
             if not self.wants_more(org): break  # GMU's site search printed assistant director Lindsey, then Bradshaw's staff page, and director Meares fourth (fnwords45)
@@ -5383,10 +5388,14 @@ class Hunt:
         if self.left_out:
             self.discovered = [o for o in self.discovered if o not in self.left_out]
             self.orgs = [o for o in self.orgs if o not in self.left_out or o in self.s.get("orgs", [])]
-        for o in {*self.discovered, *with_rows}:
+        self.fill_full_names({*self.discovered, *with_rows})
+        self.merge_same_site()
+
+    def fill_full_names(self, orgs):
+        """The whole name each organisation's own saved pages give it, for those filed under an acronym or a system's name cut at "College"; kept in full_names for leads.csv and the report."""
+        for o in orgs:
             if acronym_org(o or "") and o not in self.full_names and (full := self.full_name(o)): self.full_names[o] = full
             elif o and not acronym_org(o) and not o.endswith("System") and o not in self.full_names and (full := self.system_name(o)): self.full_names[o] = full   # "Alabama Community College" is the Alabama Community College System (6z12zzzzzh)
-        self.merge_same_site()
 
     def merge_same_site(self):
         """A discovered organisation that is a spec organisation under a shorter or longer name, with the same site, is merged into it: its rows are filed under the spec's name and it leaves the considered count. Discovery's "Seminole State College" was the spec's "Seminole State College of Florida" on seminolestate.edu, counted twice in "114 considered" (fnwords148 review). Only when one name's words hold the other's, so a campus with a name of its own on a system's site stays apart."""
@@ -5749,6 +5758,7 @@ class Hunt:
                 r["check_status"] = "partial"
                 if why not in str(r.get("note") or ""): r["note"] = "; ".join(x for x in (r.get("note"), why) if x)
         rows = sorted(self.leads.values(), key=lambda r: (r["check_status"] != "verified", r["signal_near_person"] != "yes", r["organisation"]))
+        self.fill_full_names({o for r in [*self.leads.values(), *self.near.values()] if (o := r.get("organisation")) and (self.domains.get(o) or self.learned.get(o) or o in self.guessed)})   # again here: run() starts with prune_discovered, before a fresh run has read the site, so deans3-1r27 still filed Phillips under "Alabama Community College" though accs.edu's titles all said "System" by the end (6z12zzzzzze)
         full = lambda o: self.full_names.get(o) or o
         shown = lambda r: {**r, "organisation": full(r.get("organisation"))} if r.get("organisation") in self.full_names else r   # the hunt files rows under the acronym it searched by; a reader gets the name
         with open(out_dir / "leads.csv", "w", newline="") as f:

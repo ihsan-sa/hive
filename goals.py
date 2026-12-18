@@ -329,6 +329,8 @@ def project_goals():
         head = next((l.lstrip("# ").strip() for l in txt.splitlines() if l.strip()), g.parent.name)
         m = MEASURE.search(txt)
         measure = re.sub(r"^\W*(measure|metric)\W*", "", m.group(0).strip(), flags=re.I)[:160] if m else None
+        if m and not measure:   # a bare `## Measure` heading: the measure is the first line under it (a8e73, 2026-12-18: six projects read as "none")
+            measure = next((l.strip()[:160] for l in txt[m.end():].splitlines() if l.strip() and not l.lstrip().startswith("#")), None)
         lad = ladder(txt)
         if lad: lad["done"] += archived_done(g)
         out.append({"project": g.parent.name, "goal": head[:120], "measure": measure, "threads": [t.lower() for t in THREAD.findall(txt) if t.lower() != "thread"][:8],
