@@ -284,7 +284,6 @@ export default {
   "what may start new work, and until when": "새 작업을 시작할 수 있는 대상과 기한",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "티어를 일시 중지하면 새 작업은 시작되지 않고, 실행 중인 작업에는 멈추라고 요청합니다. 행을 선택하거나 끌어서 옮기세요.",
   "Runs until your accounts reach their own limits.": "계정이 각자의 한도에 도달할 때까지 실행됩니다.",
-  "Stop point, name and more": "중단 지점, 이름 등",
   "Make default": "기본으로 지정",
   "Name": "이름",
   "Rename": "이름 변경",

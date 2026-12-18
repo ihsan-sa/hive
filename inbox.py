@@ -1170,6 +1170,7 @@ def stopped_note(payload, ps):
             "need the wait, use `hive wait --until 'CMD' --timeout 590`, which returns as soon as a post arrives.")
 
 PAUSE_LOG = "pause-runs.jsonl"  # each run a pause reached, with how: "told" (asked, here), "turn" (its turn ended, here), "interrupt" or "not_reached" (the starter). Not pauses.jsonl: that is the hive's pause spans, which progress.py reads
+PAUSE_RELOOK_S = 300  # how long pause_note trusts its "this run's tier isn't paused" answer before it looks again
 PAUSE_GRACE_S = 90  # how long an asked run has to save and stop before its turn is ended for it (starter.PAUSE_GRACE_S is the same)
 
 def _pause_log(row):
@@ -1187,9 +1188,11 @@ def _mark(path, text):
     tmp = path.with_name(f".{path.name}.{os.getpid()}"); tmp.write_text(text); os.replace(tmp, path)
 
 def _holding(name, rec, t):
-    """(tiers.json, {tier id: its pause}) for each tier paused after this run began, by anyone but this run, still holding at t; None if it can't say."""
+    """(tiers.json, {tier id: its pause}) for each tier paused after this run began (any live pause if the run is not the person's fresh ask), by anyone but this run, still holding at t; None if it can't say."""
     try: at = dt.datetime.fromisoformat(str(rec["at"])); start = (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
     except (KeyError, ValueError): return None
+    if not (rec["person_ask"] if "person_ask" in rec else rec.get("from") == "person" and not rec.get("rewake")):
+        start = 0.0   # only the person's fresh ask may run on in a paused tier; any other run that got past the gate counts every live pause (1217194190b6)
     try: d = json.loads((STATE / "tiers.json").read_text())
     except (OSError, ValueError): return None
     fresh = {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict)
@@ -1211,24 +1214,21 @@ def _offs(d, name, start):
         try: r = json.loads(ln)
         except ValueError: continue
         m = re.fullmatch(r"set (\S+) \S+ -> off", str(r.get("what", "")))
-        if m and (r.get("at") or 0) > start: out["off:" + m[1]] = {"at": r["at"], "by": r.get("who") or "person", "until": None}
+        if m and (r.get("at") or 0) > start:
+            out["off:" + m[1]] = {"at": r["at"], "by": r.get("who") or "person", "until": None,
+                                  **({"mode": md} if (md := (d.get("off_mode") or {}).get(m[1])) else {})}
     return {k: v for k, v in out.items() if d.get("place", {}).get(k[4:]) == "off" and str(v["by"]).lower() != name}
 
 def _thread_tier(d, thread):
     """The thread's tier id as the starter reads it (starter.thread_tier): tiers.tier_of with the thread's focus, from focus.py's
-    state, else its first post's parent in the board's last 2000 posts. Called only when some tier was paused after this run began.
+    state, else up the chain of threads it was started from (focus.thread_focus, the dash's rule). Called only when some tier was paused after this run began.
     In the Off tier it is "off:<the key that put it there>" (thread:X, the longest matching thread:GLOB, or focus:F), as _offs keys it."""
     import tiers
     fid = None
     try:
         import focus
         fst = focus.state(posts=[]); fid = focus.focus_of(fst, thread)
-        if fid is None:
-            ps = []
-            for ln in BOARD.read_text(errors="replace").splitlines()[-2000:]:
-                try: ps.append(json.loads(ln))
-                except ValueError: pass
-            fid = focus.focus_of(fst, thread, ps)
+        if fid is None: fid = focus.thread_focus(fst, thread)   # up the chain over the whole board, as the dash shows it (1217194190b6)
     except Exception: fid = None
     d = {"place": {}, **d}  # a hand-written tiers.json may have no place (tiers.load fills it in)
     tid = tiers.tier_of(d, thread, fid)
@@ -1239,6 +1239,20 @@ def _thread_tier(d, thread):
     g = next((g for g in sorted((k[7:] for k in pl if k.startswith("thread:") and any(c in k for c in "*?[")), key=len, reverse=True)
               if fnmatch.fnmatchcase(thread or "", g)), None)
     return f"off:thread:{g}" if g else f"off:focus:{fid}"
+
+def _grace(p):
+    """(ask_s, stop_s) for this pause's mode: tiers.grace, one place for the hook and the starter (12171955f305)."""
+    try:
+        import tiers
+        return tiers.grace(p)
+    except Exception: return PAUSE_GRACE_S, 300
+
+def _local(at, fmt="%-I:%M %p"):
+    """A time as the person reads it (Toronto), not UTC."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.fromtimestamp(at, ZoneInfo("America/Toronto")).strftime(fmt)
+    except Exception: return time.strftime(fmt, time.localtime(at))
 
 def pause_note(name, rec, t=None, tier_of_thread=None):
     """A pause reaches work that is already running. A tier pause (hive tier pause, pause all, the person's worded or usage pause in
@@ -1260,20 +1274,35 @@ def pause_note(name, rec, t=None, tier_of_thread=None):
         k = m.split()
         if len(k) != 4 or (q := fresh.get(k[2])) is None or repr(float(q.get("at") or 0)) == k[3]: return None
     newest = max(p.get("at") or 0 for p in fresh.values())
-    try:
-        if newest <= float(m or 0): return None  # the thread-to-tier lookup costs ~3 s: once per new pause, not every step
+    try:  # "<newest pause> <when looked>": the lookup is skipped until a newer pause or PAUSE_RELOOK_S on, so a thread that
+        k = m.split()  # moves into a paused tier, or an answer a bad lookup got wrong, is caught (12-18: the last-2000-posts lookup
+        if k and newest <= float(k[0]) and len(k) > 1 and t - float(k[1]) < PAUSE_RELOOK_S: return None  # cached fusion as tier 2, and three runs went on)
     except ValueError: pass
     try: tid = str((tier_of_thread or (lambda th: _thread_tier(d, th)))(rec["thread"]))
     except Exception: return None
     p = fresh.get(tid)
     mark.parent.mkdir(parents=True, exist_ok=True)
-    if not p: _mark(mark, repr(newest)); return None
+    if not p: _mark(mark, f"{newest!r} {int(t)}"); return None
     _mark(mark, f"told {int(t)} {tid} {float(p.get('at') or 0)!r}")
     _pause_log({"at": int(t), "how": "told", "name": name, "thread": rec["thread"], "tier": tid, "paused_at": p.get("at"), "by": p.get("by"), "run_at": rec["at"]})
     who = "The person" if str(p.get("by", "")).lower() in ("person", "") else f"`{p.get('by')}`"
-    when = time.strftime("%H:%MZ", time.gmtime(p.get("at") or t))
-    till = f"until {time.strftime('%a %d %b %H:%MZ', time.gmtime(p['until']))}" if p.get("until") else "until they resume it"
-    return (f"Paused: {who} paused this work at {when}, after this run began ({till}). A pause now reaches work that is already running, "
+    when = _local(p.get("at") or t)
+    till = f"until {_local(p['until'], '%a %-d %b %-I:%M %p')}" if p.get("until") else "until they resume it"
+    why = f"Usage passed this work's level ({p.get('why')})" if p.get("auto") == "usage" else f"{who} paused this work at {when}"
+    ask, _ = _grace(p)
+    if p.get("mode") == "hard":
+        return (f"Stopped: {why}, after this run began ({till}), as a hard stop. Your next tool call ends this turn, so make it the one "
+                "that matters most: post one line in your thread saying where the work stands, ending with `Next: <the step you stopped at>`. "
+                "Don't start anything else. The run is picked up in this same session, where it stopped, once the pause lifts.")
+    if p.get("mode") == "gentle":
+        mins = max(1, round(ask / 60))
+        return (f"Pausing: {why}, after this run began ({till}), as a gentle pause. Keep working until you reach a good stopping point: "
+                "finish the step or small change you are in, run its check, and commit or save your own files. Don't start a new piece of "
+                "work, helpers or long waits. Then post one line in your thread saying where the work stands, ending with `Next: <the next step>`, "
+                f"and end your turn. A run still going {mins} min from now has its turn ended for it." if pause_end_on() else
+                f"Pausing: {why}, after this run began ({till}), as a gentle pause. Keep working until you reach a good stopping point, "
+                "save your files, post where the work stands with `Next: <the next step>`, and end your turn. Don't start new work.")
+    return (f"Paused: {why}, after this run began ({till}). A pause now reaches work that is already running, "
             "so stop at this step. Finish or undo the edit you are in so nothing is left half-written, and commit or save your own files. "
             "If a post in this run asked for something before the pause (a progress update), give it. Then post one line in your thread "
             "saying where the work stands, end it with `Next: <the step you stopped at>` so it can be taken up again once the pause lifts, and "
@@ -1293,11 +1322,13 @@ def pause_end(name, rec, t=None):
     t = time.time() if t is None else t
     try: told = float(m[1])
     except ValueError: return None
-    if t - told < PAUSE_GRACE_S or not pause_end_on(): return None
+    if not pause_end_on(): return None
     if not (h := _holding(name, rec, t)) or not (p := h[1].get(m[2])) or repr(float(p.get("at") or 0)) != m[3]: return None  # resumed, or paused again since the ask
+    if t - told < _grace(p)[0]: return None   # 90 s, none for a hard stop, the gentle limit for a gentle pause
     _mark(mark, f"ended {int(t)} {m[2]}")
     _pause_log({"at": int(t), "how": "turn", "name": name, "thread": rec["thread"], "tier": m[2], "paused_at": p.get("at"), "by": p.get("by"), "run_at": rec["at"], "told_at": int(told)})
     who = "the person" if str(p.get("by", "")).lower() in ("person", "") else str(p.get("by"))
+    if p.get("mode") == "hard": return f"stopped by {who} (hard stop); picked up where it stopped when the pause lifts"
     return f"paused by {who}: still going {int(t - told)} s after it was asked to stop"
 
 def line_stop_on():

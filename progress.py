@@ -100,7 +100,14 @@ PAUSED_MAX = 0.25  # a pause over more than this share of a check's before or af
 def pause_spans(t):
     """Every stretch before t the hive stood still: login pauses and holds (~/.hive/pauses.jsonl, holds.jsonl) and usage pauses (log.jsonl)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
-    return pauses, sorted(pauses.spans(STATE / "pauses.jsonl", until=t) + pauses.usage_spans(LOG, t), key=lambda x: x[:2])
+    return pauses, sorted(pauses.spans(STATE / "pauses.jsonl", until=t) + pauses.usage_spans(LOG, t, scaled=scaled_usage_on()), key=lambda x: x[:2])
+
+
+SCALED_USAGE_FLAG = "pause_scaled_usage"  # core/config.json; off by default: a usage pause counts as stopped only for the share of runs that stopped (pauses.scale_by_starts)
+
+def scaled_usage_on():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(SCALED_USAGE_FLAG))
+    except (OSError, ValueError, AttributeError): return False
 
 
 def paused_windows(e, t):
@@ -1034,6 +1041,19 @@ def board_in(posts, t0, t1):
     noticed = sum(1 for p in person if not p.get("relay_of") and noticed_in(p.get("text", "")))  # a relay is an agent passing on a post already counted (112814306b3f, 11-28)
     return len(ps), len(person), noticed
 
+# The Measure's "chase posts a day": a short person post asking after work it waits for ("hello??", "Done yet?", "is our switch done?").
+# Hand-read 12-10..12-17 (projects/hive-meta/person.md "Chase posts"): 10 matches, 7 real; bare "anyone" was 1 of 1 noise (a new topic), so only "anyone there".
+CHASE = re.compile(r"^\s*(?:hello|hi|hey|yo|ping)?\s*\?+\s*$|\bhello\?|\?\?|\banyone there\b|\bany (?:update|news|progress)\b|\bstatus\?|nothing (?:happen|is happen|changed)|\bstill (?:not|no|waiting|nothing|broken|missing|isn|doesn)\b|\bare you (?:there|working|on it|alive)\b|what.s (?:going on|happening)\b|\bwhere (?:are we|is it)\b|\bstill there\b|\bdone yet\b|\byet\?|\bwhere (?:we|are we) at\b|\bis (?:the|our|it|this) [\w ,-]{0,40}\bdone\b|why (?:are|is) (?:these|this|it|they) (?:waiting|not)|^\s*ugh\b", re.I)
+
+def chases_in(posts, t0, t1):
+    """The person's chase posts in the window: under 200 characters once quotes are removed, not a relay."""
+    n = 0
+    for p in posts:
+        if p.get("from") != "person" or p.get("relay_of") or not t0 <= p.get("at", "") <= t1: continue
+        t = QUOTED.sub(" ", str(p.get("text", ""))).strip()
+        if len(t) < 200 and CHASE.search(t): n += 1
+    return n
+
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")
 
 AUTO_NOTIFY = re.compile(r"\A\s*heavy: `.*\(auto notify\)", re.S)
@@ -1305,7 +1325,7 @@ def window(t0, t1, log, posts, items):
     rsi = [r for r in jsonl(RSI_LEDGER) if t0 <= r.get("at", "") <= t1]
     w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
          "fail_pct": round(100.0 * failed / runs, 1) if runs else 0.0,
-         "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
+         "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "person_chases": chases_in(posts, t0, t1), "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
          "person_reply_p50_s": pct(rs, 0.5), "person_reply_p90_s": pct(rs, 0.9), "person_replies": len(rs),
          "keeper_rounds": events_in(log, t0, t1, "keeper"), "improve_rounds": events_in(log, t0, t1, "improve"),
          "improvements_landed": len(landed), "improvements_judged": len(judged), "improvements_sized": sum(1 for e in landed if e.get("check") and e.get("gain") is not None and not e.get("unsized")), "reviews_independent": sum(1 for e in landed if indep_review(e)), **for_you_numbers(posts, t0, t1),
@@ -1336,9 +1356,9 @@ def kb_numbers(t0, t1):
     # kb_finds counts every search, tests and bursts too (2026-11-15: 407, of which 342 were one tester's replay); kb_finds_counted is what kb_find_read_pct divides by (63).
     return {"kb_finds": x["finds"], "kb_finds_counted": x["finds_logged"], "kb_find_read_pct": x["find_read_pct"], "kb_dead_find_pct": x["find_dead_pct"], "kb_recall_injections": x["recalls"], "kb_recall_opened_pct": x["recall_opened_pct"], "kb_misses_explicit": x["misses"], "kb_miss_candidates": x["candidates"]}
 
-LOWER_IS_BETTER = {"fail_pct", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
+LOWER_IS_BETTER = {"fail_pct", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
 NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "keeper_rounds", "improve_rounds", "core_commits", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
-HEADLINE = ["kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
+HEADLINE = ["kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
             "improvements_overdue", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
 
 def scoreboard(since):
@@ -1398,12 +1418,24 @@ def asks_done_in(t0, t1):
     except Exception: return 0
     return sum(1 for r in rows if r.get("status") == "done" and t0 <= r.get("at", "") <= t1)
 
+# A percentile over a handful of samples moves on one slow reply (person_reply_p90_s 80 -> 111 on 4 replies, 12-18):
+# under MIN_SAMPLE in either window it is shown but neither better nor worse, and the keeper doesn't pick it.
+SAMPLE = {"person_reply_p50_s": "person_replies", "person_reply_p90_s": "person_replies"}
+MIN_SAMPLE = 10
+
+def thin(k, cur, prev):
+    """The smaller sample size behind k when either window has under MIN_SAMPLE, else None."""
+    n = SAMPLE.get(k)
+    if not n: return None
+    m = min(cur.get(n) or 0, prev.get(n) or 0)
+    return m if m < MIN_SAMPLE else None
+
 def worst(cur, prev):
     """The numbers that got worse, worst first (by relative change), for the keeper to pick from."""
     out = []
     for k in HEADLINE:
         a, b = cur.get(k), prev.get(k)
-        if a is None or b is None or k in NEUTRAL: continue
+        if a is None or b is None or k in NEUTRAL or thin(k, cur, prev) is not None: continue
         d = (a - b) if k in LOWER_IS_BETTER else (b - a)
         if d > 0: out.append((d / (abs(b) + 1), k, b, a))
     return sorted(out, reverse=True)
@@ -1416,6 +1448,7 @@ def text(cur, prev):
         if a is not None and b is not None and a != b and k not in NEUTRAL:
             better = (a < b) if k in LOWER_IS_BETTER else (a > b)
             mark = "better" if better else "worse"
+            if thin(k, cur, prev) is not None: mark = f"thin (n={thin(k, cur, prev)})"
         lines.append(f"| {k} | {'-' if b is None else b} | {'-' if a is None else a} | {mark} |")
     ps = [(n, w.get("paused_share") or 0) for n, w in (("this", cur), ("the one before", prev))]
     if any(v for _, v in ps): lines.append("\nPaused: " + ", ".join(f"{n} window {round(100 * v)}%" for n, v in ps if v) + " (by hand or on usage), so its moves read the pause, not a change.")

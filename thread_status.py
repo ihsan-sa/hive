@@ -99,11 +99,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["current-pct"]: print(current_pct()); sys.exit(0)
     ts_ = carry(stale())
     if not ts_: sys.exit(0)
-    brief = ("Refresh thread status bars. For each thread below: `hive read --thread T` (the whole thread, not just the newest posts; add `--since` only if it is very long) and the existing bar with `hive status T --read`, then set it with "
+    brief = ("This brief is the whole job: do not run kb find or hive search, the threads below are all you read (status runs that searched opened nothing: 60 finds 12-13..16, and 5 of 5 Haiku runs still searched when this line came last, K167b). Refresh thread status bars. For each thread below: `hive read --thread T` (the whole thread, not just the newest posts; add `--since` only if it is very long) and the existing bar with `hive status T --read`, then set it with "
              "`hive status T <<'X'`: line 1 what the thread is about; line 2 the current state (done / in progress and who / blocked on what or whom, "
              "and any thread it depends on), under 160 chars each; then up to four short detail lines (the folded part) that carry what was finished and found (results, merged work, fixes, figures with their dates) "
              "and the method and progress of every side line the thread opened, so a question about where it stands can be answered from the bar. A newer figure replaces an older one of the same thing. Plain words. "
              "Keep the old wording if nothing changed. A line 2 starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop: is an agent's own reason for stopping: keep it word for word unless a later post shows the work has moved on. Don't post in those threads. "
-             "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent. This brief is the whole job: skip kb find and hive search (status runs searched \"status bar thread\" and opened nothing, 60 finds 12-13..16).\nThreads: " + " ".join(ts_))
+             "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent.\nThreads: " + " ".join(ts_))
     subprocess.run(["hive", "post", "--thread", "thread-status", "--to", "new", "--model", "haiku"], input=brief, text=True,
                    env={**os.environ, "HIVE_NAME": "status-timer"})

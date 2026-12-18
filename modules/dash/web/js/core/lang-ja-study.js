@@ -38,4 +38,7 @@ export default {
   "The call didn't start.": "通話を開始できませんでした。",
   "The call ended on our side.": "こちら側で通話が終了しました。",
   "Can't reach the Hive. Trying again…": "Hive に接続できません。再試行しています…",
+  "The call isn't on yet": "通話はまだ始まっていません",
+  "Type to the tutor": "チューターに入力",
+  "What you and the tutor said": "あなたとチューターの会話",
 };

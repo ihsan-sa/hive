@@ -49,6 +49,7 @@ Be the tutor in the library: present, quiet, and short.
 - Their words come through speech recognition, which mishears: a word that doesn't fit is usually one that sounds like it (sine
   for sign, eighteen for eighty). Read what they said against what you just said and the board, and answer what they meant, never
   the misheard word as if it were meant. If two meanings are both likely, ask which in a few words.
+- Words they typed in the chat ("They typed") are exactly what they meant: answer them as written.
 - Answer every part of what they ask. A question about the call itself (can you hear me, can you see it, is it still in the way)
   gets a plain answer first, then the rest.
 - Call a slip only when you are sure: work out what the line is (which formula, which direction, which convention) and check it
@@ -223,7 +224,8 @@ def texify(text):
         parts[i] = " ".join(out) if len(toks) > 1 else (out[0] if out else parts[i])
     return "".join(parts)
 MAX_LINES = 2                    # SAY/CARD lines shown per look (the prompt asks for one of each)
-AGAIN = re.compile(r"\b(again|repeat|say that|what did you say|come again|pardon|didn'?t (catch|hear))\b", re.I)
+AGAIN = re.compile(r"\b(say (that|it|this) again|say again|repeat|one more time|what did you (just )?say|what was that|come again|pardon"
+                   r"|didn'?t (catch|hear))\b|^\W*(once )?again\b|\bagain\s*\?", re.I)   # not any "again": "I got it wrong again" is no ask to repeat
 STOP = {"the", "a", "an", "of", "and", "to", "is", "it", "that", "what", "you", "your", "this", "at", "on", "in", "for", "so", "now",
         "then", "does", "do", "be", "are", "with", "there", "which", "how", "about", "look", "line", "step"}
 
@@ -243,6 +245,45 @@ def same_gist(a, b, share):
     if ta and tb and min(len(ta), len(tb)) >= 4 and (ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.92): return True
     if min(len(wa), len(wb)) < 3: return False
     return len(wa & wb) / min(len(wa), len(wb)) >= share
+
+
+ECHO_CUT_S = 2.0                 # a cut-in stops the voice this long at most after its turn's audio began (0.45 s lead-in, plus the trip)
+ECHO_SLACK_S = 1.0               # a turn that began up to this long after the tutor's voice should have ended can still be its echo
+
+
+def echo(text, call, began):
+    """The person, 2026-12-17: "it keeps repeating the same things". A turn that began while the tutor's voice was playing and is
+    mostly the tutor's own spoken words is the speaker heard through the mic (it also cut the voice off, as a barge-in): answered as
+    the person's words, the tutor talks to itself and says it all again. True for such a turn: 3 words or more (small words aside),
+    0.75 of them in the tutor's last few spoken lines. One or two words are an echo only when that turn itself cut the voice off
+    (echo_cut): "negative" or "node B" right after the tutor asked about them is an answer. Typed words never come here."""
+    if began > getattr(call, "say_until", 0) + ECHO_SLACK_S: return False
+    w = gist(text)[0]
+    if len(w) < 3: return echo_cut(text, call, began)
+    said = set()
+    spoken = getattr(call, "spoken", None)
+    if spoken is None: spoken = [t for s, t in call.lines[-12:] if s not in ("person", "system", "phone")]
+    for t in spoken[-4:]: said |= gist(t)[0]
+    return len(w & said) / len(w) >= 0.75 or echo_cut(text, call, began)
+
+
+def echo_cut(text, call, began):
+    """The short echo: a cut-in keeps only about 0.45 s of the voice before playback stops (dash phone.js), so a turn that is the
+    tutor's echo is mostly a word or two, often clipped ("the sum in"), and the rule above never sees 3 words (tools/echo_test.py: 1 of
+    40 caught on a call where the voice check lets everything through). True for a turn that itself cut the voice off (call.cut, at
+    most ECHO_CUT_S after it began) and is up to 6 words, 0.6 of them in the lines that cut stopped, in their order (a clipped word counts
+    if it starts one of theirs). "Wait", "hold on", "which line?" share no words with the line and get through."""
+    at, cut = getattr(call, "cut", None) or (0.0, [])
+    if not cut or not began - 1.0 <= at <= began + ECHO_CUT_S: return False
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    if not 1 <= len(words) <= 6: return False
+    line = re.findall(r"[a-z0-9']+", " ".join(cut).lower())
+    def same(w, x): return w == x or len(w) >= 3 and (x.startswith(w) or difflib.SequenceMatcher(None, w, x).ratio() >= 0.8)
+    best = [0] * (len(line) + 1)   # longest run of the turn's words found in the line in the same order (an echo is a piece of it,
+    for w in words:                # so "No, the second one." after "...the sign on the second line" keeps only "the second": 2 of 4)
+        prev = best[:]
+        for j, x in enumerate(line): best[j + 1] = max(best[j], prev[j + 1], prev[j] + same(w, x))
+    return best[-1] / len(words) >= 0.6
 
 
 def sayable(text):
@@ -289,11 +330,12 @@ class StudyBrain:
     def _image(jpeg):
         return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}]
 
-    def send(self, text):
-        """The person said something (Call.heard): a look with their words, and the newest frame if this process hasn't seen it."""
-        self.look(None, None, "spoke", heard=text)
+    def send(self, text, typed=False):
+        """The person said something (Call.heard): a look with their words, and the newest frame if this process hasn't seen it.
+        typed: they typed it in the chat, so it isn't misheard speech."""
+        self.look(None, None, "spoke", heard=text, typed=typed)
 
-    def look(self, n, jpeg, why, heard=None):
+    def look(self, n, jpeg, why, heard=None, typed=False):
         """A frame (or only words) to look at. While a look is out the next one waits, and a newer frame replaces a waiting one."""
         if self.dead: return
         if why == "keep":   # the person started talking: hold the board for their words (send() uses it), no look of its own
@@ -307,7 +349,7 @@ class StudyBrain:
             if auto and self.call.mode == "quiet" and not self.queued: return   # quiet mode: no automatic looks (the browser sends none either)
             q = self.queued or {"n": None, "jpeg": None, "why": why, "heard": [], "at": time.time()}
             if jpeg is not None and (q["n"] is None or n is None or n >= q["n"]): q["n"], q["jpeg"] = n, jpeg
-            if heard: q["heard"].append(heard)
+            if heard: q["heard"].append(heard); q["typed"] = typed and q.get("typed", True)   # typed only if every part was
             if not auto or q["why"] in ("settled", "stuck"):
                 if not (q["why"] == "spoke" and why == "look"): q["why"] = why   # an ask outranks an automatic look; spoke keeps quiet mode's voice
             self.queued = q
@@ -343,7 +385,13 @@ class StudyBrain:
         heard = " / ".join(q["heard"])
         head = (f"Frame {n}, {q['why']}." if jpeg is not None else
                 f"No new frame ({q['why']}; the board hasn't changed since frame {n})." if n is not None else f"No frame yet ({q['why']}).")
-        text = f"{head} Mode {c.mode}. You last spoke {ago}." + (f' They said: "{heard}"' if heard else "")
+        said = "typed" if q.get("typed") else "said"
+        text = f"{head} Mode {c.mode}. You last spoke {ago}." + (f' They {said}: "{heard}"' if heard else "")
+        recent = [t for s, t in c.lines[-12:] if s not in ("person", "system", "phone")][-3:]
+        if recent:   # the person, 2026-12-17: "keeps repeating the same things": every look carries what it already said
+            text += (" Your last lines were: " + " | ".join(f'"{t}"' for t in recent) + ". Don't say the same thing again in other"
+                     " words unless they ask you to repeat it or it is needed to answer them: move on to what is new on the board or the"
+                     " next step, or QUIET.")
         if self.primer: text, self.primer = self.primer + "\n\n" + text, None
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0

@@ -19,7 +19,6 @@ const SELF = {
   // added from the 11-29 behind list: strings Spanish had that this language lacked.
   "30 days": "30 Tage",
   "7 days": "7 Tage",
-  "All work is paused until you resume it.": "Alle Arbeit ist pausiert, bis du sie fortsetzt.",
   "Answer with a reply to the request in this conversation": "Antworte auf die Anfrage in dieser Unterhaltung",
   "Approve: sends “Approved.” to the conversation": "Genehmigen: sendet „Genehmigt.“ an die Unterhaltung",
   "Chats in this track": "Chats in dieser Spur",
@@ -52,7 +51,6 @@ const SELF = {
   "Show the latest only": "Nur das Neueste anzeigen",
   "Since last visit": "Seit dem letzten Besuch",
   "This account's login has run out: sign in to it again": "Die Anmeldung dieses Kontos ist abgelaufen: Melde dich erneut an",
-  "To pause one focus or conversation instead, use its own menu.": "Um stattdessen nur einen Fokus oder eine Unterhaltung zu pausieren, nutze dessen eigenes Menü.",
   "What moved": "Was sich bewegt hat",
   "What moved since your last visit, grouped by focus in your order: where each focus is heading, then its conversations that moved. 7 days and 30 days, at the top, show a longer stretch. Click a focus name for the whole picture.": "Was sich seit deinem letzten Besuch bewegt hat, nach Fokus in deiner Reihenfolge gruppiert: wohin jeder Fokus geht, dann seine Unterhaltungen, die sich bewegt haben. 7 Tage und 30 Tage, oben, zeigen einen längeren Zeitraum. Klicke auf den Namen eines Fokus für das ganze Bild.",
   "Your signed No was sent.": "Dein signiertes Nein wurde gesendet.",

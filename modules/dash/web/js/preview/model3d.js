@@ -28,7 +28,50 @@ export function mesh(q, signal) {
 /** Comments pinned to a design's parts. doc: "path:<project path>" or "file:<post id>/<name>". */
 export function notesApi(doc) {
   const call = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said).then(r => r.notes || []);
-  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text) => call({ do: what, id, text }) };
+  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text) => call({ do: what, id, text }), sent: ids => call({ do: "sent", ids }) };
+}
+
+/** The conversation a design was opened from: the item's own, else the chat the page shows. */
+export const threadOf = it => (it && it.thread) || ((m => m && decodeURIComponent(m[1]))(/^#comms\/([^/?]+)/.exec(location.hash)) || null);
+
+/** Send, under a design's comments list: the open comments not sent yet go to this conversation's agent as one post, under the hood,
+ *  as the file preview's notes do (markup.js). Pinning alone only keeps a comment on the design; the person, 121719546fd2:
+ *  "how am i supposed to send the comment". The server marks what went (do: "sent"); an edit or a reopen makes it due again.
+ *  → { node, paint(notes) }; onSent(notes) gets the list back. */
+export function sendRow({ api, name, path, thread, onSent }) {
+  const node = h("div", { class: "m3d-send" });
+  let notes = [], busy = false, said = "", bad = false;
+  const due = () => notes.filter(n => n.status !== "done" && !n.sent);
+  const place = n => n.view === "sch" ? "schematic" + (n.sheet ? " sheet " + n.sheet : "") + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
+    : n.view === "board" ? "board" + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "") : "3D model";
+  async function send() {
+    const ns = due(), th = thread(); if (!ns.length || !th || busy) return;
+    busy = true; said = ""; bad = false; paint();
+    try {
+      const [{ agentOf }, { post }] = await Promise.all([import("./markup.js"), import("../core/store.js")]);
+      const who = agentOf(th);
+      const text = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
+        ns.map(n => `${n.id}. ${n.target ? n.target + ", " : ""}${place(n)}: ${n.text}`).join("\n\n");
+      await post("/api/post", { text, thread: th });
+      const x = await api.sent(ns.map(n => n.id));
+      said = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : "");
+      busy = false; onSent(x); return;
+    } catch (e) { said = tr("Couldn't send") + ": " + tr(e.message || String(e)); bad = true; }
+    busy = false; paint();
+  }
+  function paint(ns) {
+    if (ns) notes = ns;
+    const k = due().length, th = thread();
+    const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: th ? tr("Sends them to the agent in this chat") : tr("Open this design from a chat to send comments") },
+      busy ? tr("Sending…") : tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat"));
+    b.disabled = busy || !k || !th; b.addEventListener("click", send);
+    const line = said ? h("p", { class: "meta m3d-sent", role: bad ? "alert" : "status" }, said)
+      : k ? h("p", { class: "meta m3d-sent" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
+      : notes.some(n => n.sent) ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
+    node.replaceChildren(...[k || busy ? b : null, line].filter(Boolean));
+    node.hidden = !node.childNodes.length;
+  }
+  return { node, paint };
 }
 
 const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]], ["Front", [0, 0, 1]], ["Side", [1, 0, 0]], ["Below", [0, -1, 0.0001]]];
@@ -38,7 +81,7 @@ const instName = s => !s || /^=>|^\[?\d+(:\d+)+\]?$/.test(s);   // KiCad's "=>[0
 /** A viewer for one GLB: { node, tools, reset, key, select }. opts: name, info (a line under it), big (no extras for ~1 M triangles),
  *  doc (notes id; no comments without it), onPick(name) when a part is clicked,
  *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here). */
-export function viewer(src, { name = "", info = "", big = false, doc = "", onPick = null, onNote = null } = {}) {
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -338,7 +381,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
     const nApi = doc ? notesApi(doc) : null;
     const nList = h("ol", { class: "m3d-nl" });
     const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), B("×", "Close", () => side("notes")));
-    notesEl.append(nHead, h("p", { class: "meta m3d-nhelp" }, "Pins sit on parts and move with them. Everyone opening this design sees them."), nList);
+    const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: x => { notes = x; drawPins(); fillNotes(); showCard(); } }) : null;
+    notesEl.append(nHead, h("p", { class: "meta m3d-nhelp" }, "Pins sit on parts and move with them. Everyone opening this design sees them."), nList, ...(nSend ? [nSend.node] : []));
     const loadNotes = () => nApi && nApi.list().then(n => { notes = n; drawPins(); fillNotes(); showCard(); }).catch(e => { status.textContent = tr("Comments couldn't be read:") + " " + (e.message || e); });
     function startNote(o) {
       if (o) {   // a pin at the part's middle, on its surface facing the camera
@@ -403,7 +447,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
         const t = h("p", { class: "m3d-nt" }, n.text);
         const li = h("li", { class: "m3d-n" + (n.id === noteSel ? " on" : "") + (n.status === "done" ? " done" : "") },
           h("div", { class: "m3d-nh" }, h("span", { class: "m3d-pin m3d-pin-s" + (n.status === "done" ? " done" : "") }, String(n.id)), h("b", {}, n.target || (n.view === "board" ? "Board" : n.view === "sch" ? "Schematic" : "Model")),
-            h("span", { class: "meta" }, (n.view && n.view !== "3d" ? (n.view === "sch" ? "schematic · " : "board · ") : "") + String(n.time || "").replace("T", " ").slice(5, 16))),
+            h("span", { class: "meta" }, (n.view && n.view !== "3d" ? (n.view === "sch" ? "schematic · " : "board · ") : "") + String(n.time || "").replace("T", " ").slice(5, 16) + (n.sent ? " · " + tr("sent") : ""))),
           t,
           h("span", { class: "m3d-card-b" },
             B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
@@ -418,6 +462,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", onPic
         return li;
       }));
       if (!notes.length) nList.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Select a part and press Comment, or + Comment and click a part."));
+      if (nSend) nSend.paint(notes);
       nList.querySelector(".on")?.scrollIntoView({ block: "nearest" });
     }
 
@@ -493,7 +538,7 @@ export function model3dView(it, { signal } = {}) {
         info = r.triangles ? kfmt(r.triangles) + " triangles" : "";
       }
       const doc = it.kb ? "path:" + String(it.kb).replace(/^\/+/, "") : `file:${it.id}/${it.name}`;
-      const v = viewer(src, { name: it.name, info, doc });
+      const v = viewer(src, { name: it.name, info, doc, thread: () => threadOf(it) });
       top.replaceChildren(...v.tools);
       root.replaceChildren(top, v.node);
     } catch (e) {

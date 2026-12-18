@@ -284,7 +284,6 @@ export default {
   "what may start new work, and until when": "cosa può avviare nuovo lavoro, e fino a quando",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Metti in pausa un livello e lì non parte nulla di nuovo; al lavoro in corso viene chiesto di fermarsi. Spunta le righe o trascinane una per spostarla.",
   "Runs until your accounts reach their own limits.": "Va avanti finché i tuoi account non raggiungono i propri limiti.",
-  "Stop point, name and more": "Punto di arresto, nome e altro",
   "Make default": "Rendi predefinito",
   "Name": "Nome",
   "Rename": "Rinomina",

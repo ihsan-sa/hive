@@ -64,7 +64,7 @@ def hold_spans(log, until):
     return [x for x in out if x[1] > x[0] and x[0] < until]
 
 
-def usage_spans(log, until):
+def usage_spans(log, until, scaled=False):
     """Usage pauses as spans: the starter's "paused" -> "resumed" events in log.jsonl (every login at its limit, so nothing
     starts). Not part of spans(): the lab's away readings count these hours apart (steer/roots.py limit_hours). For judging,
     a stopped day is a stopped day whoever stopped it: 12-15 sat 19 of 24 h in one and read as 0% paused."""
@@ -82,7 +82,46 @@ def usage_spans(log, until):
             if r["event"] == "paused": start = start or t
             elif start: out.append((start, min(t, until), "usage", None)); start = None
     if start: out.append((start, until, "usage", None))
-    return [x for x in out if x[1] > x[0]]
+    out = [x for x in out if x[1] > x[0]]
+    return scale_by_starts(out, log, until) if scaled else out
+
+
+def _start_times(log, a, b):
+    """Run starts (event "start") in log.jsonl between a and b, as aware datetimes."""
+    out = []
+    try: f = open(log)
+    except OSError: return out
+    with f:
+        for l in f:
+            if '"start"' not in l: continue
+            try: r = json.loads(l)
+            except ValueError: continue
+            if isinstance(r, dict) and r.get("event") == "start" and (t := _t(r.get("at"))) and a <= t < b: out.append(t)
+    return out
+
+
+def scale_by_starts(sp, log, until, days=7):
+    """Usage spans cut to the share of work that actually stopped. The starter logs "paused" when the Claude logins are at
+    their limit, but a fallback provider (.codex) can keep starting runs: 12-17 sat 24 h in one with 109 starts, a third of
+    a normal day. Each hour of a span counts as stopped by 1 - starts that hour / the mean starts per hour over the `days`
+    before the span that no usage span covered (a short sub-span at the hour's start, so share() is unchanged). With no
+    unpaused hours to rate against, the span stays whole. Off unless core/config.json sets pause_scaled_usage."""
+    if not sp: return sp
+    starts = sorted(_start_times(log, min(a for a, *_ in sp) - dt.timedelta(days=days), until))
+    out = []
+    for a, b, why, post in sp:
+        w0 = a - dt.timedelta(days=days)
+        free = (a - w0).total_seconds() - sum((min(y, a) - max(x, w0)).total_seconds() for x, y, *_ in sp if min(y, a) > max(x, w0))
+        n = sum(1 for t in starts if w0 <= t < a and not any(x <= t < y for x, y, *_ in sp))
+        if free < 3600 or n == 0: out.append((a, b, why, post)); continue
+        rate, h = n / (free / 3600), a
+        while h < b:
+            e = min(h + dt.timedelta(hours=1), b); length = (e - h).total_seconds()
+            got = sum(1 for t in starts if h <= t < e)
+            stop = max(0.0, 1 - got / (rate * length / 3600))
+            if stop > 0: out.append((h, h + dt.timedelta(seconds=length * stop), why, post))
+            h = e
+    return out
 
 
 def share(a, b, path=None, sp=None):

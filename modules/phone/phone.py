@@ -664,6 +664,10 @@ class Call:
         self.voice_at = 0.0      # the last moment the person's voice came in
         self.stt_busy = 0        # their turns still being transcribed: words on the way
         self.say_until = 0.0     # when what we've sent should have finished playing
+        self.spoken = []         # the last few lines spoken aloud (not card-only lines): what an echo through the mic can be
+        self.voiced = []         # (text, starts, ends): when each of the last few spoken lines plays, by the server's clock
+        self.cut = None          # (at, [lines]): the last cut-in, and the spoken lines it stopped before they ended
+        self.resaid = []         # lines said again after an echo cut them: once each, so an echo can't loop them
         self.study = False       # a study call (study.py): the brain watches the board; no summon, transfer or keep_turn
         self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
         self.key = None          # study call: the per-call key every route of it needs (?k=)
@@ -697,10 +701,11 @@ class Call:
         self.lines.append((self.agent, text))
         self.emit("card", text=text, agent=self.agent)
 
-    def say(self, text, brain):
+    def say(self, text, brain, again=False):
+        """again: a line an echo cut off, said once more (resume_cut): not a new line in the transcript."""
         with self.saying:
             if brain is not self.brain or brain is self.leaving or self.ended: return
-            self.lines.append((self.agent, text))
+            if not again: self.lines.append((self.agent, text)); self.spoken = (self.spoken + [text])[-4:]
             self.said_at = time.time()
             t0 = time.time()
             spd = get_speed()
@@ -710,8 +715,23 @@ class Call:
             if isinstance(brain, AgentLine): brain.spoke = time.time()
             if self.state == "hold":
                 self.state = "talking"; self.emit("pickup", agent=self.agent)
-            self.say_until = max(time.time(), self.say_until) + wav_seconds(audio)
+            starts = max(time.time(), self.say_until)
+            self.say_until = starts + wav_seconds(audio)
+            self.voiced = (self.voiced + [(text, starts, self.say_until)])[-6:]
             self.emit("say", text=text, agent=self.agent, audio=audio, speed=spd)
+
+    def resume_cut(self, began):
+        """A study turn was dropped as the tutor's own echo, or gave no words (muted as not the person's voice, or nothing heard) (POST
+        /turn). That turn had also cut the voice off: the browser stopped it
+        and dropped the rest, so the line was never heard to the end and the tutor, which thinks it said it, went quiet. Say the lines
+        that cut stopped once more, each at most once per call. Lines said again, [] if the cut wasn't this turn's."""
+        at, cut = self.cut or (0.0, [])
+        if at < began - 1.0: return []   # no cut during this turn: the voice wasn't stopped, nothing to say again
+        self.cut = None
+        again = [t for t in cut if t not in self.resaid]
+        self.resaid = (self.resaid + again)[-8:]
+        for t in again: self.say(t, self.brain, again=True)
+        return again
 
     def filler(self, brain):
         return  # no spoken filler ("let me check"): silence beats generic sayings
@@ -719,12 +739,13 @@ class Call:
     def thinking(self, on):
         self.emit("thinking", on=on)
 
-    def heard(self, text):
+    def heard(self, text, typed=False):
         self.lines.append(("person", text)); self.last = time.time(); self.partial = ""
-        self.emit("heard", text=text)
+        self.emit("heard", text=text, **({"typed": True} if typed else {}))
         if self.brain and not self.brain.dead and self.state != "hold":
             if not isinstance(self.brain, AgentLine): self.busy_since = time.time()  # the agent's own turn isn't ours to wait on
-            self.brain.send(text)
+            if typed and isinstance(self.brain, study.StudyBrain): self.brain.send(text, typed=True)
+            else: self.brain.send(text)
 
     def turn_done(self, brain):
         if brain is not self.brain: return
@@ -1070,12 +1091,20 @@ class H(BaseHTTPRequestHandler):
         if c.ended: return self.out({"error": "call ended"}, 410)
         if m[2] == "turn":
             pcm = self.body()
+            began = time.time() - len(pcm) / 32000   # when the turn's audio started (its end is about now)
             info = {}; text = stt(pcm, info=info, call=c.id)
             if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
             if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it
             print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s heard {text!r}", flush=True)
             if not c.study and (os.environ.get("PHONE_DEBUG") or (not text and len(pcm) > 32000 * 1.5) or len(pcm) > 32000 * 20 or info.get("kept", 1) < 1): keep_turn(c.id, pcm)
+            if text and c.study and study.echo(text, c, began):   # the tutor's own voice through the mic: answering it makes it repeat itself
+                print(f"phone: call {c.id} turn was the tutor's own voice (echo), dropped {text!r}", flush=True)
+                c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
+                threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # it also cut the voice off: finish the line
+                return self.out({"text": "", "why": "echo"})
             if text: threading.Thread(target=c.heard, args=(text,), daemon=True).start()
+            elif c.study: threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # muted as not the person's voice (the
+            # tutor's echo, most often: projects/study-call/tools/echo_test.py) or heard as nothing, yet it cut the voice off: finish the line
             return self.out({"text": text})
         if m[2] == "partial":
             c.voice_at = time.time()
@@ -1085,7 +1114,7 @@ class H(BaseHTTPRequestHandler):
             return self.out({"text": text})
         if m[2] == "text":
             text = str(self.jbody().get("text") or "").strip()[:2000]
-            if text: threading.Thread(target=c.heard, args=(text,), daemon=True).start()
+            if text: threading.Thread(target=c.heard, args=(text,), kwargs={"typed": True}, daemon=True).start()
             return self.out({"text": text})
         if m[2] == "mute":
             c.muted = bool(self.jbody().get("muted"))
@@ -1097,7 +1126,9 @@ class H(BaseHTTPRequestHandler):
             with open(PLAYBACK_LOG, "a") as f: f.write(json.dumps({"at": time.time(), "call": c.id, "why": why}) + "\n")
             return self.out({"ok": True})
         if m[2] == "interrupt":
-            c.voice_at = time.time(); c.lines.append(("system", "the person cut in"))
+            c.voice_at = now = time.time(); c.lines.append(("system", "the person cut in"))
+            c.cut = (now, [t for t, _, e in c.voiced if e > now])   # what this cut stopped: said again if the cut was only an echo
+            c.say_until = min(c.say_until, now)   # the browser stopped the voice: what's left of it can't come back as echo
             if c.study and c.brain: c.brain.cancel()
             return self.out({"ok": True})
         if m[2] == "frame":   # study call: one JPEG of the board (DESIGN 3); kept in memory only

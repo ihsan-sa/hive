@@ -38,4 +38,7 @@ export default {
   "The call didn't start.": "통화가 시작되지 않았습니다.",
   "The call ended on our side.": "저희 쪽에서 통화가 종료되었습니다.",
   "Can't reach the Hive. Trying again…": "Hive에 연결할 수 없습니다. 다시 시도하는 중…",
+  "The call isn't on yet": "통화가 아직 시작되지 않았습니다",
+  "Type to the tutor": "튜터에게 입력하기",
+  "What you and the tutor said": "나와 튜터가 한 말",
 };

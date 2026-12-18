@@ -38,4 +38,7 @@ export default {
   "The call didn't start.": "Panggilan tidak dimulai.",
   "The call ended on our side.": "Panggilan berakhir dari pihak kami.",
   "Can't reach the Hive. Trying again…": "Hive tidak bisa dihubungi. Mencoba lagi…",
+  "The call isn't on yet": "Panggilan belum dimulai",
+  "Type to the tutor": "Ketik untuk tutor",
+  "What you and the tutor said": "Yang kamu dan tutor katakan",
 };

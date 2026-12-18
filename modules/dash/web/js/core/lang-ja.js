@@ -284,7 +284,6 @@ export default {
   "what may start new work, and until when": "新しい作業を始められるものと、その期限",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "ティアを一時停止すると、新しい作業は始まらず、実行中の作業には停止を求めます。行にチェックを付けるか、ドラッグして移動します。",
   "Runs until your accounts reach their own limits.": "アカウント自体の上限に達するまで動きます。",
-  "Stop point, name and more": "停止位置、名前など",
   "Make default": "既定にする",
   "Name": "名前",
   "Rename": "名前を変更",

@@ -21,8 +21,6 @@ const SELF = {
   "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "No se pudo actualizar el uso, así que esto muestra lo último que leyó. Sigue intentándolo.",
   "Delete this side chat?": "¿Eliminar esta conversación lateral?",
   "It leaves the list of side chats, and its mark leaves the chat. The messages stay on the board.": "Sale de la lista de conversaciones laterales y su marca sale de la conversación. Los mensajes siguen en el tablero.",
-  "To pause one focus or conversation instead, use its own menu.": "Para pausar solo un enfoque o una conversación, usa su propio menú.",
-  "All work is paused until you resume it.": "Todo el trabajo queda en pausa hasta que lo reanudes.",
   "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "Los comandos y lo que dijo este agente están ocultos: el modo completo terminó con tu sesión. Vuelve a iniciar sesión para verlos.",
 };
 export default SELF;

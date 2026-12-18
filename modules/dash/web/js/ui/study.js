@@ -77,8 +77,10 @@ function build(thread) {
   mute.setAttribute("aria-pressed", "false");
   const cam = ibtn("st-b", camIcon(), tr("Camera"), () => (V.menu.hidden || V.menu.dataset.for !== "cam") ? camMenu() : closeMenu());
   cam.setAttribute("aria-haspopup", "menu"); cam.setAttribute("aria-expanded", "false");
+  const chat = ibtn("st-b", icon("chat"), tr("Chat"), () => chatOpen(V.hist.hidden));   // person, 2026-12-17: bring up the chat to type to the tutor
+  chat.setAttribute("aria-pressed", "false");
   const stop = btn("st-b st-end", tr("End"), () => close());
-  bar.append(look, mute, cam, stop);
+  bar.append(look, mute, cam, chat, stop);
   const frame = el("div", "st-frame");   // the framing step: the advice and Cancel / Start, in the bar's row (the board is never covered)
   const advice = el("p", "st-advice"); advice.setAttribute("role", "status");
   const adviceT = el("span", "st-adv-t", tr("Starting the camera…"));
@@ -87,14 +89,23 @@ function build(thread) {
   const cancel = btn("st-b", tr("Cancel"), () => close());
   const fr = el("div", "st-frame-b"); fr.append(cancel, go);   // Cancel first: left of Start on screen and in Tab order
   frame.append(advice, fr);
-  const hist = el("div", "st-hist"); hist.hidden = true; hist.setAttribute("role", "log");
+  const hist = el("div", "st-hist"); hist.hidden = true;
+  const log = el("div", "st-log"); log.setAttribute("role", "log"); log.setAttribute("aria-label", tr("What you and the tutor said"));
+  const form = el("form", "st-type"); form.noValidate = true;
+  const input = el("input", "st-in"); input.type = "text"; input.enterKeyHint = "send"; input.autocomplete = "off"; input.maxLength = 2000;
+  input.placeholder = tr("Type to the tutor"); input.setAttribute("aria-label", tr("Type to the tutor"));
+  const send = btn("st-b st-send", tr("Send"), null); send.type = "submit";
+  const shut1 = btn("st-b", tr("Close"), () => chatOpen(false)); shut1.type = "button";
+  form.append(input, send, shut1);
+  form.addEventListener("submit", e => { e.preventDefault(); typed(); });
+  hist.append(log, form);
   const big = el("div", "st-big"); big.hidden = true;
   const menu = el("div", "st-menu"); menu.hidden = true; menu.setAttribute("role", "menu");
   menu.addEventListener("keydown", menuKey);
   root.append(stage, rail, card, bar, frame, hist, big, menu);
   document.body.append(root);
   const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
-  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, frame, advice, adviceT, go, hist, big, menu, menuFrom: null, thread,
+  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
@@ -249,6 +260,7 @@ async function begin() {
 }
 function live() {
   V.phase = "live"; V.root.dataset.phase = "live"; V.frame.hidden = true; V.look.disabled = false;
+  if (!V.hist.hidden) drawSend();
   setText(tr("Watching. Work as usual; I'll speak up when it helps."));
   if (V.mode !== "voice") post("mode", { mode: V.mode });
   V.timers.push(setInterval(detect, T.tick));
@@ -267,7 +279,7 @@ function onEvent(e) {
   else if (k === "thinking") { V.card.classList.toggle("st-thinking", !!e.on); }
   else if (k === "turn_done" || k === "quiet") { V.dot.classList.remove("st-looking"); V.card.classList.remove("st-thinking"); }
   else if (k === "say" || k === "card") remark(e.text, k === "card");
-  else if (k === "heard") V.lines.push({ who: "you", text: e.text });
+  else if (k === "heard") heard(e);
   else if (k === "mark") mark(e);
   else if (k === "show") show(e);
   else if (k === "mode") { if (MODES.includes(e.mode)) { V.mode = e.mode; drawMode(); } }
@@ -296,11 +308,40 @@ function drawMode() {
   V.root.dataset.mode = V.mode;
   V.dot.title = V.mode === "quiet" ? tr("Not watching (Silent): press Look now") : tr("Watching the board");
 }
+/** The chat: what was said both ways, and a box to type to the tutor. The tapped remark opens it too (history(true)). */
 function history(toggle) {
-  if (toggle) V.hist.hidden = !V.hist.hidden;
+  if (toggle) return chatOpen(V.hist.hidden);
   if (V.hist.hidden) return;
-  V.hist.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" "), ...rich(l.text)); return p; }) : [el("p", "", tr("Nothing said yet."))]),
-    btn("st-b", tr("Close"), () => { V.hist.hidden = true; V.text.focus(); }));
+  const end = V.log.scrollHeight - V.log.scrollTop - V.log.clientHeight < 40;   // keep the newest line in view unless the person scrolled up
+  V.log.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); if (l.sending) p.classList.add("st-sending"); if (l.failed) p.classList.add("st-failed"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" "), ...rich(l.text)); if (l.failed) p.append(el("span", "st-nosend", " " + tr("Not sent"))); return p; }) : [el("p", "", tr("Nothing said yet."))]));
+  if (end) V.log.scrollTop = V.log.scrollHeight;
+}
+function chatOpen(on) {
+  V.hist.hidden = !on; V.chat.setAttribute("aria-pressed", String(on));
+  if (on) { history(false); V.log.scrollTop = V.log.scrollHeight; drawSend(); V.input.focus({ preventScroll: true }); }
+  else V.text.focus();
+}
+function drawSend() { const ok = V.phase === "live"; V.input.disabled = !ok; V.send.disabled = !ok; V.input.placeholder = ok ? tr("Type to the tutor") : tr("The call isn't on yet"); }
+/** Send what the person typed: it shows at once (greyed until the server's "heard" comes back) and the box stays open for the next line. */
+function typed() {
+  const t = V.input.value.trim();
+  if (!t || V.phase !== "live") return;
+  V.input.value = ""; V.input.focus({ preventScroll: true });
+  const line = { who: "you", text: t, sending: true };
+  V.lines.push(line); history(false);
+  fetch(callUrl("text"), { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text: t }) })
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+    .catch(() => {   // not sent: say so on the line and put the words back in the box to try again
+      if (!V || !line.sending) return;
+      line.sending = false; line.failed = true;
+      if (!V.input.value) V.input.value = t;
+      history(false);
+    });
+}
+function heard(e) {
+  const mine = e.typed && V.lines.find(l => l.sending && l.text === e.text);
+  if (mine) mine.sending = false; else V.lines.push({ who: "you", text: e.text });
+  history(false);
 }
 
 // ---- the change detector (DESIGN 3) ----
@@ -479,7 +520,7 @@ function onKey(e) {
   if (!V || e.key !== "Escape") return;
   if (!V.menu.hidden) closeMenu();
   else if (!V.big.hidden) shut();
-  else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
+  else if (!V.hist.hidden) chatOpen(false);
   else return;
   e.preventDefault(); e.stopPropagation();
 }
@@ -490,7 +531,7 @@ function onBack(e) {
   e.preventDefault();
   if (!V.menu.hidden) closeMenu();
   else if (!V.big.hidden) shut();
-  else if (!V.hist.hidden) { V.hist.hidden = true; V.text.focus(); }
+  else if (!V.hist.hidden) chatOpen(false);
   else close();
 }
 /** End (the button, Cancel): hang up if a call is on, then take the screen down. */

@@ -105,8 +105,21 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
 .st-big>.st-fbox{width:min(100%,calc((100dvh - 120px) * var(--ar,1.78)));overflow:hidden;border-radius:10px}
 .st-big-b{display:flex;gap:8px}
 /* the history takes the card's row (the card hides), so no line or pill shows through it */
-.st-hist{grid-area:card;position:relative;z-index:4;max-height:min(50dvh,420px);overflow:auto;padding:12px 16px;box-sizing:border-box;
+.st-hist{grid-area:card;position:relative;z-index:4;max-height:min(50dvh,420px);display:flex;flex-direction:column;gap:10px;padding:12px 16px;box-sizing:border-box;
   background:var(--st-band);border-bottom:1px solid var(--st-edge)}
+.st-log{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.st-log p:last-child{margin-bottom:0}
+.st-sending{opacity:.6}
+.st-failed{opacity:.6}
+.st-nosend{font-weight:600;color:var(--bad-ink)}
+/* the chat's box (person, 2026-12-17): type to the tutor; 16px text so iOS doesn't zoom in on focus */
+.st-type{flex:none;display:flex;gap:8px;align-items:center}
+.st-in{flex:1;min-width:0;height:48px;padding:0 14px;box-sizing:border-box;border:1px solid var(--st-edge);border-radius:var(--r-pill);background:#0b0b0d;color:var(--st-ink);
+  font:inherit;font-size:max(16px,var(--fs-body))}
+.st-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.st-in:disabled{opacity:.55}
+.st-send{background:var(--st-ink);color:#0b0b0d}
+@media (hover:hover){.st-send:hover:not(:disabled){background:#d4d4d8}}
 .st-view:has(> .st-hist:not([hidden])) .st-card{display:none}
 .st-hist p{margin:0 0 8px;max-width:72ch;line-height:1.45;font-size:var(--fs-read)}
 .st-hist b{margin-right:4px}
@@ -131,6 +144,7 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
   .st-bar{gap:6px;padding:10px 8px;flex-wrap:nowrap}
   .st-b{flex:1;min-width:0;padding:0 8px;font-size:var(--fs-small)}
   .st-b .ic{display:none}
+  .st-type .st-b{flex:none;padding:0 14px}
   .st-frame{flex-wrap:wrap;padding:12px}
   .st-advice{flex:1 1 100%}
   .st-frame-b{flex:1 1 100%}

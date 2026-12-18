@@ -4,6 +4,15 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: fewer repeats, and a chat box to type to the tutor, 2026-12-17
+
+- The study tutor no longer answers its own voice. When the speaker's sound came back through the mic, the call took it as you cutting in, stopped the tutor and handed its own words back to it, so it said the same thing again. A turn that starts while the tutor is talking and is mostly its own spoken words is now dropped. Answers of one or two words always get through.
+- While the tutor talks, cutting in needs about a third of a second of voice, so a short burst of echo no longer stops it mid-line. The first word you say when you cut in is kept.
+- Each look shows the tutor its last few lines and asks it to move on rather than say them again in other words. Only a clear ask to repeat, such as "say that again", "pardon" or "what was that", lets it repeat a line.
+- If an echo of the tutor's voice cut it off mid-line, the tutor now says that line again once, whole, instead of going quiet. A cut-in that gives no words, or that the voice check finds isn't you, does the same.
+- An echo of only a word or two, heard just as the tutor was cut off, is now dropped too when its words come from the line the tutor was saying, in the same order. "Wait", "hold on" and "which line?" still get through.
+- A Chat button in the study call's bar opens what was said, with a text box under it. Type and press Enter to send it to the tutor, which takes typed words exactly as written. Escape closes it.
+
 ## Smaller fixes, 2026-12-17
 
 - Agents must again wait at least an hour before a conditional reminder checks their own job.

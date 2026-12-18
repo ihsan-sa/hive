@@ -284,7 +284,6 @@ export default {
   "what may start new work, and until when": "apa yang boleh memulai pekerjaan baru, dan sampai kapan",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Jeda satu tingkat dan tak ada yang baru dimulai di sana; pekerjaan yang berjalan diminta berhenti. Centang baris atau seret satu untuk memindahkannya.",
   "Runs until your accounts reach their own limits.": "Berjalan sampai akun Anda mencapai batasnya sendiri.",
-  "Stop point, name and more": "Titik henti, nama, dan lainnya",
   "Make default": "Jadikan bawaan",
   "Name": "Nama",
   "Rename": "Ganti nama",

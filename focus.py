@@ -62,7 +62,7 @@ them that an agent writes, so it stays in plain words: no rung ids, post ids, pa
                                       "tomorrow" in a line over a day and a half old (says today), an In short that says Needs
                                       you over a focus where nothing waits on them (needs nothing), a For you to-do that no open
                                       For you line, ask or status bar says (to-do off the list), the same For you to-do twice
-                                      (to-do twice)
+                                      (to-do twice), an open For you to-do on a card with no Needs you line (to-do not on card)
   hive focus seen FOCUS | --home        the person looked at the focus's page, or at the home (the dashboard writes it; an agent
                                       can't): the page marks what is new since the look before, and `reader` tells the writer how
                                       long ago that was
@@ -400,6 +400,25 @@ def board_posts():
         except ValueError: continue
         if isinstance(p, dict) and p.get("thread"): out.append(p)
     return out
+
+def first_posts():
+    """Each thread's first post on the whole board, oldest first: what focus_finder reads (about 0.2 s for 80 MB). The starter's
+    tier test read only the board's last 2000 posts, so a thread begun a few days back from a focus's thread fell to the default
+    tier: four runs kept working in the paused fusion focus that the dash showed under it (1217194190b6)."""
+    out, seen = [], set()
+    try: f = BOARD.open(errors="replace")
+    except OSError: return out
+    with f:
+        for ln in f:
+            try: p = json.loads(ln)
+            except ValueError: continue
+            if isinstance(p, dict) and (th := p.get("thread")) and th not in seen: seen.add(th); out.append(p)
+    return out
+
+def thread_focus(st, thread, finder=None):
+    """The focus a thread is in by the dash's own rule (focus_finder: its tag, its own focus, else up the chain of threads it was
+    started from), for the tier tests (starter, inbox hook, hive tier), so a pause holds what the person sees under the paused focus."""
+    return (finder or focus_finder(st, first_posts()))(thread)
 
 HASH = re.compile(r"[a-z][0-9a-f]{4,}")  # an agent's name (hive's HASH_NAME)
 
@@ -1031,6 +1050,13 @@ def lint(st, posts=None, only=None, waits=None, at=None):
                             "fix": (f"its For you line in #{twin['thread']} came off that list: {twin['why']}. " if twin else "no For you line, ask or status bar says it. ")
                                    + f"Settled or dropped: tick it (hive focus check done {c['id']}). Work stops until they do it: write the For you line in its thread, so they are told. "
                                      "No rush: tick it and add it again as an offer (\"For you: if you want …\"), which stays a to-do and nothing more"})
+        # An open For you to-do on a card that lists nothing as the person's (2026-12-17): rollup.align() writes the In short's tail
+        # from the Needs you lines alone, so ui-redesign and chip-flow read "Nothing is yours." with an App Store key and an Approve open.
+        if todo and s and not s.get("needs") and not any(re.match(r"\W*(Needs you|For you|Yours?):", n) for n in s.get("now") or []):
+            c, body = todo[0]
+            out.append({"focus": f["id"], "kind": "to-do not on card", "part": "needs", "what": f"to-do {c['id']} is the person's, and the card has no Needs you line, so its In short ends \"Nothing is yours.\"" + (f" ({len(todo) - 1} more such)" if len(todo) > 1 else ""),
+                        "in": c["text"][:80], "check": c["id"],
+                        "fix": f"if it is still theirs, put it under ## Needs you with its #thread (hive focus show {f['id']}, then hive focus set {f['id']}), \"if you want ...\" for an offer; if it is settled, tick it (hive focus check done {c['id']})"})
         # A date that has gone by, and a day word in an old line (2026-11-16): both were right on the day they were written.
         dated = ([("lead", lead["text"], lead.get("since") or lead.get("at"), None)] if lead else []) + [(part, b, a, None) for part in ("now", "needs", "lately") for b, a in zip((s or {}).get(part) or [], (s or {}).get(part + "_at") or [])] + [("to-do", c["text"], c.get("at"), c["id"]) for c in f["checks"] if not c["done"]]
         for part, b, wrote, cid in dated:
@@ -1434,7 +1460,9 @@ def main(argv=None):
                 ld = split_lead(a.lead)[0] or " ".join(a.lead.split())
                 append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]})
             st = state(); f = find(st, f["id"]); flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
-            print((f"{how}: a line on {f['id']}" if a.done else f"{how} a Now line on {f['id']}") + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else ""))
+            was = [x.strip() for x in (sm["text"] if sm else "").splitlines() if x.strip() and x not in text.splitlines()]   # L172i: echo the change, so no show is needed to check it
+            echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {' '.join(re.sub(r'^[-*•]\s+', '', ' '.join(a.text).strip()).split())}"
+            print((f"{how}: a line on {f['id']}" if a.done else f"{how} a Now line on {f['id']}") + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else "")) + echo
                   + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
             return
         if a.cmd == "show":
@@ -1495,7 +1523,7 @@ def main(argv=None):
             if a.what == "confirm" and not known[cid]["done"]: sys.exit(f"hive focus check: {cid} isn't ticked; use done")
             kind = {"done": "check_done", "untick": "check_untick", "confirm": "check_ok"}[a.what]
             append({"kind": kind, "id": cid, **({"why": " ".join(a.why.split())[:200]} if a.what == "untick" and a.why else {})})
-        print(f"{a.what}: {' '.join(a.args)}", flush=True)
+        print(f"{a.what}: " + "; ".join(f"{cid} \"{known[cid]['text'][:160]}\"" for cid in a.args), flush=True)   # L172i: the to-do's own words, so no list is needed to check
         if a.what != "untick" and who() != "person":   # a hint for the agent: never costs the tick that was just written
             try:
                 for ln in tick_note(st, [known[cid] for cid in a.args]): print(f"hive focus check: {ln}", file=sys.stderr)
