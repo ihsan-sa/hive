@@ -273,7 +273,7 @@ const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶",
 const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", n: "ₙ", i: "ᵢ", k: "ₖ", t: "ₜ", x: "ₓ", j: "ⱼ", m: "ₘ", a: "ₐ", e: "ₑ", o: "ₒ", p: "ₚ", s: "ₛ", r: "ᵣ", " ": " " };
 const SYM = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
   Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω", infty: "∞", cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
-  approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", iff: "⇔", implies: "⇒", mapsto: "↦", sum: "Σ", prod: "Π", int: "∫", oint: "∮", partial: "∂", nabla: "∇",
+  approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", iff: "⇔", implies: "⇒", mapsto: "↦", sum: "Σ", prod: "Π", int: "∫", oint: "∮", partial: "∂", nabla: "∇", neg: "¬", lnot: "¬",
   in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", forall: "∀", exists: "∃", emptyset: "∅", ldots: "…", cdots: "⋯", dots: "…", angle: "∠", circ: "∘", degree: "°", star: "⋆", ast: "∗", quad: "  ", qquad: "    ", Re: "Re", Im: "Im",
   sin: "sin", cos: "cos", tan: "tan", log: "log", ln: "ln", exp: "exp", lim: "lim", max: "max", min: "min" };
 const BB = { R: "ℝ", C: "ℂ", N: "ℕ", Z: "ℤ", Q: "ℚ" };
@@ -483,7 +483,7 @@ const cash = p => {
   const fence = new Set(); for (const m of mathScan(p)) { fence.add(m.from); fence.add(m.to - 1); if (p[m.from + 1] === "$") { fence.add(m.from + 1); fence.add(m.to - 2); } }
   return p.replace(/(?<!\\)\$(?=\d)/g, (d, i) => fence.has(i) ? d : "\\$");
 };
-const paras = s => unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b)/g, "\n").split("\n").map(cash);
+const paras = s => unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b|eg\b)/g, "\n").split("\n").map(cash);
 export function layNote(src, maxW = 660, n = NOTE, most = 4) {
   const sp = noteW("a a", n) - noteW("aa", n), lines = [];
   for (const para of paras(src)) {
