@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: the tutor's underlines sit under the words, 2026-12-18
+
+- When the study tutor underlines a line of your writing, the line now runs just under that writing instead of through it or off past its end. The call finds the ink in the frame the tutor looked at and moves the tutor's line to the bottom of the nearest written line, from the first word it touches to the last. When the camera sees the board turned, the line slopes with the writing. In tests on ten boards, printed and photographed, it sits right on nine, up from five. If the frame can't be read, the tutor's own line is kept.
+
 ## Study call: fewer repeats, and a chat box to type to the tutor, 2026-12-17
 
 - The study tutor no longer answers its own voice. When the speaker's sound came back through the mic, the call took it as you cutting in, stopped the tutor and handed its own words back to it, so it said the same thing again. A turn that starts while the tutor is talking and is mostly its own spoken words is now dropped. Answers of one or two words always get through.

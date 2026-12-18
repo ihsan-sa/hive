@@ -122,6 +122,88 @@ def parse_show(js, frame):
     return out
 
 
+def snap_underline(mk, jpeg):
+    """An underline the tutor placed by eye -> a copy that runs just under the writing it points at, or the mark as it was when
+    the frame can't be read or no line of writing is near it. The tutor guesses a line's bottom from a small frame: its underline
+    often sits a line's height too low, cuts through the letters, or stays flat under writing that slopes in the camera
+    (projects/study-call/eval.md, underlines). This finds the line of writing under the mark, its slope and the words the mark
+    spans, and puts the line just below them. "a" is that slope in degrees (right end lower when positive) for the screen to turn
+    the line by; y is set so a screen that draws it flat still clears every letter."""
+    if mk.get("k") != "underline" or not jpeg: return mk
+    try:
+        import av, numpy as np
+        g = av.CodecContext.create("mjpeg", "r").decode(av.Packet(jpeg))[0].to_ndarray(format="gray").astype(np.float32)
+        return _snap(mk, g) or mk
+    except Exception:   # a frame that won't decode, or anything odd: the tutor's mark as it was
+        return mk
+
+
+def _snap(mk, g):
+    """snap_underline on a grey frame (rows x columns, 0-255): the new mark, or None to leave it."""
+    import math, numpy as np
+    H, W = g.shape
+    cx, cy, w, h = mk["x"] * W, mk["y"] * H, mk.get("w", 0.08) * W, mk.get("h", 0.06) * H
+    l, r = cx - w / 2, cx + w / 2
+    x0, x1 = max(0, int(l - 0.08 * W)), min(W, int(r + 0.08 * W) + 1)   # room either side to finish a word the mark cuts
+    y0, y1 = max(0, int(cy - h / 2 - 0.14 * H)), min(H, int(cy + h / 2 + 0.06 * H) + 1)   # an underline sits below its line
+    roi = g[y0:y1, x0:x1]
+    if min(roi.shape) < 8: return None
+    if np.median(roi) < 100: roi = 255 - roi   # a blackboard: the chalk is the light part
+    B = 16   # the board's own brightness round each spot (the bright end of each 16 px block), so glare and shade aren't ink
+    ph, pw = -roi.shape[0] % B, -roi.shape[1] % B
+    p = np.pad(roi, ((0, ph), (0, pw)), mode="edge")
+    bg = np.percentile(p.reshape(p.shape[0] // B, B, p.shape[1] // B, B).swapaxes(1, 2).reshape(p.shape[0] // B, p.shape[1] // B, -1), 90, axis=2)
+    bg = np.repeat(np.repeat(bg, B, 0), B, 1)[:roi.shape[0], :roi.shape[1]]
+    ys, xs = np.nonzero((roi < 0.78 * bg) & (bg - roi > 25))   # half-erased ghost writing stays lighter than this
+    ys, xs = ys + y0, xs + x0
+    span = (xs >= l) & (xs <= r)
+    if span.sum() < 20: return None
+    sy, sx = ys[span].astype(float), xs[span].astype(float)
+    best = (-1.0, 0.0)   # the slope: the angle that piles the span's ink into the sharpest rows (writing lies along a line)
+    for a in np.arange(-15, 15.01, 0.5):
+        yp = sy - math.tan(math.radians(a)) * (sx - cx)
+        s = float((np.bincount(np.round(yp - yp.min()).astype(int)).astype(float) ** 2).sum())
+        if s > best[0] * 1.001 or (s >= best[0] * 0.999 and abs(a) < abs(best[1])): best = (s, float(a))
+    a = best[1]; ta = math.tan(math.radians(a))
+    yp = sy - ta * (sx - cx)   # levelled: rows as if the writing were flat, measured at the mark's centre
+    base = math.floor(yp.min())
+    rows = np.nonzero(np.bincount((np.round(yp) - base).astype(int)) >= max(2, 0.01 * (r - l)))[0]
+    if not len(rows): return None
+    bands, top, prev = [], rows[0], rows[0]   # the lines of writing: runs of inked rows, a few blank rows apart at most
+    for y in rows[1:]:
+        if y - prev > max(3, min(0.012 * H, 0.3 * h)): bands.append((top + base, prev + base)); top = y
+        prev = y
+    bands = [(t, b) for t, b in bands + [(top + base, prev + base)] if b - t >= 3]
+    def far(t, b):   # from the tutor's mark to where an underline of this line goes; a mark above a line isn't its underline
+        want = b + 0.25 * (b - t)
+        return 2 * (want - cy) if cy < t else abs(cy - want)
+    if not bands: return None
+    t, b = min(bands, key=lambda tb: (far(*tb), tb[0]))
+    if far(t, b) > max(0.08 * H, 2 * (b - t)): return None
+    ayp = ys - ta * (xs - cx)
+    on = (ayp >= t - 1) & (ayp <= b + 1)
+    ox, oy = xs[on], ayp[on]
+    ic = np.nonzero(np.bincount(ox - x0, minlength=x1 - x0) >= 2)[0] + x0
+    if not len(ic): return None
+    words, s0, prev = [], ic[0], ic[0]   # that line's ink in words (a gap of half the line's height splits them)
+    for x in ic[1:]:
+        if x - prev > max(4, 0.5 * (b - t)): words.append((s0, prev)); s0 = x
+        prev = x
+    words = [(p, q) for p, q in words + [(s0, prev)] if q >= l and p <= r]   # whole words the tutor's span touches
+    if not words: return None
+    L, R = min(p for p, q in words), max(q for p, q in words)
+    px, py = ox[(ox >= L) & (ox <= R)], oy[(ox >= L) & (ox <= R)]
+    sw = max(8, 0.03 * W)   # the bottom: the lowest strip's (95th percentile, so a speck doesn't count), so it clears every letter
+    bots = [np.percentile(py[(px >= s) & (px < s + sw)], 95) for s in np.arange(L, R + 1, sw) if ((px >= s) & (px < s + sw)).sum() >= 8]
+    bot = float(max(bots) if bots else np.percentile(py, 95))
+    L, R = max(0.0, L - 0.005 * W), min(W - 1.0, R + 0.005 * W)
+    low = bot + 0.015 * min(W, H) + 3 + ta * ((R if a > 0 else L) - cx)   # half the screen's 3% stroke and a little air, at the lower end
+    out = {k: v for k, v in mk.items() if k != "a"}
+    out.update(x=round(float(L + R) / 2 / W, 4), y=round(float(min(H - 3.0, low - 2)) / H, 4), w=round(float(R - L) / W, 4), h=round(4 / H, 4))
+    if abs(a) >= 0.5: out["a"] = round(a, 1)
+    return out
+
+
 class NoLogin(RuntimeError): pass
 
 
@@ -462,7 +544,8 @@ class StudyBrain:
         self.marks = 0
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard,
-                     "start": len(c.lines), "shown": 0, "held": None}
+                     "start": len(c.lines), "shown": 0, "held": None,
+                     "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline
         c.thinking(True)
         c.emit("look", n=n, why=q["why"])
         try:
@@ -529,7 +612,9 @@ class StudyBrain:
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
-                if (mk := parse_mark(mm[2], frame)): self.marks += 1; c.emit("mark", **mk)
+                if (mk := parse_mark(mm[2], frame)):
+                    if mk["k"] == "underline": mk = snap_underline(mk, b.get("jpeg") if mk["f"] == b.get("n") else None)
+                    self.marks += 1; c.emit("mark", **mk)
             elif (sh := parse_show(mm[2], frame)): c.emit("show", **sh)
             return
         text = texify(" ".join(ln.split())[:300])
