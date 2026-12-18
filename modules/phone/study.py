@@ -7,7 +7,7 @@ line protocol (SAY / CARD / MARK / SHOW / NOTE / QUIET), and each line becomes a
 
 Frames live in memory only: the one being looked at, one queued (a newer frame replaces it), and the newest for a context rollover.
 """
-import difflib, base64, json, os, re, subprocess, threading, time
+import difflib, base64, json, math, os, re, subprocess, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -52,8 +52,18 @@ Be the tutor in the library: present, quiet, and short.
 - Words they typed in the chat ("They typed") are exactly what they meant: answer them as written.
 - Answer every part of what they ask. A question about the call itself (can you hear me, can you see it, is it still in the way)
   gets a plain answer first, then the rest.
+- When they ask if their work is right or read out an answer, write one short NOTE before any SAY: the right value and, if
+  theirs is off, which part of the step goes wrong (the arithmetic, a sign, a unit or prefix, the setup). Then
+  say whether it is first, in plain words ("Yes, that's right", "Not quite"), never only "check that again", and if it's off,
+  send them to that part alone. Don't also ask about a part they got right, not even as a hint: if the unit or prefix on their answer is
+  right, leave it out. Let them find the number: don't say the right answer.
+- Asked again about the same answer, give the same call, shorter: "Yes, it's right", or "Still not quite" and one new way to
+  check that step (multiply it back, count up), in ten words or fewer. Never that step's result or the right number, not
+  even inside a hint.
 - Call a slip only when you are sure: work out what the line is (which formula, which direction, which convention) and check it
   before you mark it red. Do that checking in NOTE, never in SAY or CARD. When you can't tell what a line is meant to be, ask.
+  Once you are sure a finished line is wrong, point at it on that frame: don't hold it back for the answer to show it or in
+  case they fix it later.
 - Not everything in view is their working: someone else at the board, a lecture or a printed page is there to help them follow,
   not to mark. When you can't tell whose it is, ask what they're working on.
 - Graded work (an assignment, problem set, lab report, quiz or exam): never give the answer or the corrected line. Point at the step
@@ -65,16 +75,22 @@ Be the tutor in the library: present, quiet, and short.
 Reply ONLY in these lines, one per line, nothing else:
 SAY: <one sentence, spoken aloud in voice mode and shown in the card>
 CARD: <the maths for the card only, LaTeX in $...$, e.g. $2\\,\\text{mA} \\times 3\\,\\text{k}\\Omega = 6\\,\\text{V}$>
-MARK {"f":<frame>,"k":"circle|box|tick|cross|underline","x":0.0-1.0,"y":0.0-1.0,"w":0.0-1.0,"h":0.0-1.0,"c":"<colour>"}
+MARK {"f":<frame>,"k":"circle|box","x1":<px>,"y1":<px>,"x2":<px>,"y2":<px>,"c":"<colour>"}
+MARK {"f":<frame>,"k":"tick|cross|underline","x":<px>,"y":<px>,"w":<px>,"h":<px>,"c":"<colour>"}
 MARK {"f":<frame>,"k":"arrow","x":..,"y":..,"x2":..,"y2":..,"c":"<colour>"}
 MARK {"f":<frame>,"k":"label","x":..,"y":..,"t":"<4 words at most>","c":"<colour>"}
 SHOW {"f":<earlier frame>,"x":..,"y":..,"w":..,"h":..}   (bring an earlier frame back to show them; the region is optional)
 NOTE: <your own memory of the board: the problem, how far they are, what was wrong; never shown>
 QUIET   (nothing worth saying now)
 
-Coordinates are fractions of the frame: x from the left, y from the top; for circle, box, tick, cross and underline, x,y is the
-centre and w,h the size (an underline's w spans only the symbols it points at). At most 3 MARK lines a turn, put on the newest frame unless you SHOW an older one. Colours mean: green
-right, red a mistake, blue a hint, orange look here. Put MARK lines first, then SAY or CARD, then NOTE. Write a NOTE whenever the
+Coordinates are pixels of the frame (each new frame comes with its size): x from the left, y from the top. A circle or box goes round the
+writing from x1,y1, its top left, to x2,y2, its bottom right; for tick, cross and underline, x,y is the centre and w,h the
+size. A red mark goes on the symbols that are wrong, even when your SAY sends them to the whole line or step: a circle round
+the wrong number, sign, unit or term (round one digit it is about as wide as the writing is tall), and for a wrong formula
+only the side that is wrong; never round or under the whole line. Find where those symbols start and end:
+x1 is the left edge of the first wrong symbol and x2 the right edge of the last. At most 3 MARK lines a turn, put on the
+newest frame unless you SHOW an older one. Colours mean: green right, red a mistake, blue a hint, orange look here. Put MARK lines first, then SAY or CARD, then NOTE; when they read
+out an answer or ask if it's right, that short NOTE comes before the SAY. Write a NOTE whenever the
 board moved on (one line). In card mode and quiet mode your SAY is shown, not spoken, so the same rules apply."""
 
 
@@ -84,16 +100,22 @@ def clamp(v, lo=0.0, hi=1.0):
     return max(lo, min(hi, v))
 
 
-def parse_mark(js, frame):
-    """A MARK line's JSON -> a clean mark dict, or None. Coordinates are clamped to the frame; unknown kinds and colours dropped."""
+def parse_mark(js, frame, sizes=None):
+    """A MARK line's JSON -> a clean mark dict, or None. Coordinates are clamped to the frame; unknown kinds and colours dropped.
+    sizes maps a frame number to its (width, height) in pixels: the tutor gives pixels (it places marks closer in pixels than
+    in fractions of the frame, eval.md "Ring the term"), and the mark goes out in fractions as before.
+    A circle or box comes by its edges, x1,y1 to x2,y2 round the writing (it aims at a short formula's wrong side better than
+    with a centre, eval.md "Aim the ring at the wrong side"); it becomes the centre and size here, and a centre form still reads."""
     try: m = json.loads(js)
     except ValueError: return None
     if not isinstance(m, dict) or m.get("k") not in KINDS: return None
+    if m["k"] in ("circle", "box"): m = edges(m)
     f = frame_of(m.get("f"), frame)
     out = {"f": frame if f is None else f, "k": m["k"],
            "c": m.get("c") if m.get("c") in COLOURS else "orange"}
+    px = pixels(m, ("x", "y", "w", "h", "x2", "y2"), sizes, out["f"], frame)
     for k in ("x", "y", "w", "h", "x2", "y2"):
-        if k in m and (v := clamp(m[k])) is not None: out[k] = round(v, 4)
+        if k in m and (v := clamp(px(k))) is not None: out[k] = round(v, 4)
     if "x" not in out or "y" not in out: return None
     if m["k"] == "arrow" and ("x2" not in out or "y2" not in out): return None
     if m["k"] == "label":
@@ -105,6 +127,49 @@ def parse_mark(js, frame):
     return out
 
 
+def edges(m):
+    """A circle or box given by its edges -> the same mark by centre and size. Each axis whose two edges are numbers is
+    turned (x1,x2 into x,w; y1,y2 into y,h); an axis without both keeps whatever x,y,w,h it has. The edge keys are dropped
+    either way, so a ring never carries an arrow's x2,y2."""
+    m = dict(m)
+    for a, b, c, s in (("x1", "x2", "x", "w"), ("y1", "y2", "y", "h")):
+        try: lo, hi = float(m[a]), float(m[b])
+        except (KeyError, TypeError, ValueError, OverflowError): continue
+        if not (math.isfinite(lo) and math.isfinite(hi)): continue
+        m[c], m[s] = (lo + hi) / 2, abs(hi - lo)
+    for k in ("x1", "y1", "x2", "y2"): m.pop(k, None)
+    return m
+
+
+def frame_size(jpeg):
+    """A JPEG's (width, height) from its start-of-frame header, or None."""
+    try:
+        i = 2
+        while i + 9 < len(jpeg):
+            if jpeg[i] != 0xFF: return None
+            t, ln = jpeg[i + 1], int.from_bytes(jpeg[i + 2:i + 4], "big")
+            if t in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                return int.from_bytes(jpeg[i + 7:i + 9], "big"), int.from_bytes(jpeg[i + 5:i + 7], "big")
+            i += 2 + ln
+    except (TypeError, IndexError): pass
+    return None
+
+
+def pixels(m, keys, sizes, f, frame):
+    """A getter for m's coordinates as fractions of frame f: pixels are divided by its size (or the newest frame's when f's
+    isn't known). Values all within 0-1 are already fractions (an older reply, or the tutor writing fractions anyway)."""
+    size = (sizes or {}).get(f) or (sizes or {}).get(frame)
+    vals = []
+    for k in keys:
+        try: vals.append(float(m[k]))
+        except (KeyError, TypeError, ValueError, OverflowError): pass
+    if not size or all(-0.05 <= v <= 1.05 for v in vals): return lambda k: m.get(k)
+    def get(k):
+        try: return float(m[k]) / size[0 if k in ("x", "w", "x2") else 1]
+        except (KeyError, TypeError, ValueError, OverflowError): return None
+    return get
+
+
 def frame_of(v, frame):
     """A frame number the model wrote -> an int between 0 and the frame it is looking at, or None (bad JSON values never raise)."""
     try: f = int(v)
@@ -112,13 +177,14 @@ def frame_of(v, frame):
     return f if 0 <= f <= max(frame or 0, 0) else None
 
 
-def parse_show(js, frame):
+def parse_show(js, frame, sizes=None):
     try: m = json.loads(js)
     except ValueError: return None
     if not isinstance(m, dict) or (f := frame_of(m.get("f"), frame)) is None: return None
     out = {"f": f}
     if all(k in m for k in ("x", "y", "w", "h")):
-        for k in ("x", "y", "w", "h"): out[k] = round(clamp(m[k]) or 0.0, 4)
+        px = pixels(m, ("x", "y", "w", "h"), sizes, f, frame)
+        for k in ("x", "y", "w", "h"): out[k] = round(clamp(px(k)) or 0.0, 4)
     return out
 
 
@@ -130,12 +196,28 @@ def snap_underline(mk, jpeg):
     spans, and puts the line just below them. "a" is that slope in degrees (right end lower when positive) for the screen to turn
     the line by; y is set so a screen that draws it flat still clears every letter."""
     if mk.get("k") != "underline" or not jpeg: return mk
-    try:
-        import av, numpy as np
-        g = av.CodecContext.create("mjpeg", "r").decode(av.Packet(jpeg))[0].to_ndarray(format="gray").astype(np.float32)
-        return _snap(mk, g) or mk
+    try: return _snap(mk, _grey(jpeg)) or mk
     except Exception:   # a frame that won't decode, or anything odd: the tutor's mark as it was
         return mk
+
+
+def _grey(jpeg):
+    """A JPEG frame -> its grey picture (rows x columns, 0-255, float)."""
+    import av, numpy as np
+    return av.CodecContext.create("mjpeg", "r").decode(av.Packet(jpeg))[0].to_ndarray(format="gray").astype(np.float32)
+
+
+def _ink(roi):
+    """Which pixels of a grey patch are writing: darker than the board round them by enough that glare, shade and half-erased
+    ghost writing don't count. On a blackboard (a dark patch) the chalk, the light part, is the writing."""
+    import numpy as np
+    if np.median(roi) < 100: roi = 255 - roi
+    B = 16   # the board's own brightness round each spot (the bright end of each 16 px block), so glare and shade aren't ink
+    ph, pw = -roi.shape[0] % B, -roi.shape[1] % B
+    p = np.pad(roi, ((0, ph), (0, pw)), mode="edge")
+    bg = np.percentile(p.reshape(p.shape[0] // B, B, p.shape[1] // B, B).swapaxes(1, 2).reshape(p.shape[0] // B, p.shape[1] // B, -1), 90, axis=2)
+    bg = np.repeat(np.repeat(bg, B, 0), B, 1)[:roi.shape[0], :roi.shape[1]]
+    return (roi < 0.78 * bg) & (bg - roi > 25)   # half-erased ghost writing stays lighter than this
 
 
 def _snap(mk, g):
@@ -148,13 +230,7 @@ def _snap(mk, g):
     y0, y1 = max(0, int(cy - h / 2 - 0.14 * H)), min(H, int(cy + h / 2 + 0.06 * H) + 1)   # an underline sits below its line
     roi = g[y0:y1, x0:x1]
     if min(roi.shape) < 8: return None
-    if np.median(roi) < 100: roi = 255 - roi   # a blackboard: the chalk is the light part
-    B = 16   # the board's own brightness round each spot (the bright end of each 16 px block), so glare and shade aren't ink
-    ph, pw = -roi.shape[0] % B, -roi.shape[1] % B
-    p = np.pad(roi, ((0, ph), (0, pw)), mode="edge")
-    bg = np.percentile(p.reshape(p.shape[0] // B, B, p.shape[1] // B, B).swapaxes(1, 2).reshape(p.shape[0] // B, p.shape[1] // B, -1), 90, axis=2)
-    bg = np.repeat(np.repeat(bg, B, 0), B, 1)[:roi.shape[0], :roi.shape[1]]
-    ys, xs = np.nonzero((roi < 0.78 * bg) & (bg - roi > 25))   # half-erased ghost writing stays lighter than this
+    ys, xs = np.nonzero(_ink(roi))
     ys, xs = ys + y0, xs + x0
     span = (xs >= l) & (xs <= r)
     if span.sum() < 20: return None
@@ -204,6 +280,62 @@ def _snap(mk, g):
     return out
 
 
+def fit_ring(mk, jpeg):
+    """A red ring or box the tutor placed by eye -> a copy drawn in round the writing inside it, or the mark as it was when the
+    frame can't be read or there is no writing inside. On a formula the tutor often reaches for a ring about 150 px wide of
+    a 1280 px frame, whatever it rings, so a ring meant for a short term takes most of a short line, and its small rings run a
+    few pixels loose (projects/study-call/eval.md, "Fit the ring to the ink"). The fit only shrinks: the new mark lies inside the old one. Writing that the ring's edge cuts but that lies
+    mostly outside it (the next term, the line above) is left out."""
+    if mk.get("k") not in ("circle", "box") or mk.get("c") != "red" or not jpeg: return mk
+    try: return _fit(mk, _grey(jpeg)) or mk
+    except Exception:   # a frame that won't decode, or anything odd: the tutor's mark as it was
+        return mk
+
+
+def _runs(on, gap):
+    """(first, last) index of each run of True in on, runs fewer than gap apart joined."""
+    import numpy as np
+    out, idx = [], np.nonzero(on)[0]
+    for i in idx:
+        if out and i - out[-1][1] <= gap: out[-1][1] = int(i)
+        else: out.append([int(i), int(i)])
+    return out
+
+
+def _fit(mk, g):
+    """fit_ring on a grey frame (rows x columns, 0-255): the new mark, or None to leave it."""
+    import numpy as np
+    H, W = g.shape
+    cx, cy, w, h = mk["x"] * W, mk["y"] * H, mk.get("w", 0.08) * W, mk.get("h", 0.06) * H
+    l, r, t, b = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+    x0, x1 = max(0, int(l - max(w / 2, 0.03 * W))), min(W, int(r + max(w / 2, 0.03 * W)) + 1)   # room round the ring to see how
+    y0, y1 = max(0, int(t - max(h / 2, 0.03 * H))), min(H, int(b + max(h / 2, 0.03 * H)) + 1)   # far writing its edge cuts runs on
+    if x1 - x0 < 8 or y1 - y0 < 8: return None
+    ink = _ink(g[y0:y1, x0:x1])
+    X, Y = np.arange(x0, x1), np.arange(y0, y1)
+    inx, iny = (X >= l) & (X <= r), (Y >= t) & (Y <= b)
+    if ink[np.ix_(iny, inx)].sum() < 20: return None   # an empty ring: it points at a gap, or the frame is blank there
+    def mostly_in(a, z, lo, hi, at): return min(at + z, hi) - max(at + a, lo) + 1 >= 0.5 * (z - a + 1)
+    bands = [(a, z) for a, z in _runs(ink[:, inx].sum(1) >= 2, 3) if z - a >= 2 and mostly_in(a, z, t, b, y0)]   # lines of writing
+    if not bands: return None
+    rows = np.zeros(len(Y), bool)
+    for a, z in bands: rows[a:z + 1] = True
+    tall = max(z - a + 1 for a, z in bands)
+    cols = ink[rows].sum(0) >= 2
+    terms = [(a, z) for a, z in _runs(cols, max(4, 0.35 * tall)) if mostly_in(a, z, l, r, x0)]   # whole terms, a gap apart
+    if not terms: return None
+    L, R = terms[0][0], terms[-1][1]
+    on = np.nonzero(ink[:, L:R + 1].sum(1) * rows >= 1)[0]
+    if not len(on): return None
+    L, R, T, B = x0 + L, x0 + R, y0 + on[0], y0 + on[-1]
+    px, py = 0.017 * min(W, H), 0.012 * min(W, H)   # air round the writing: the screen draws a ring a little outside its box
+    nl, nr, nt, nb = max(l, L - px), min(r, R + px), max(t, T - py), min(b, B + py)
+    if nr - nl < 4 or nb - nt < 4: return None
+    out = dict(mk)
+    out.update(x=round(float(nl + nr) / 2 / W, 4), y=round(float(nt + nb) / 2 / H, 4), w=round(float(nr - nl) / W, 4), h=round(float(nb - nt) / H, 4))
+    return out
+
+
 class NoLogin(RuntimeError): pass
 
 
@@ -239,7 +371,12 @@ def speaks(kind, mode, why, said_at, now=None):
 
 LEAK = re.compile(r"\b(warrant(ed|s)?|(these|my) rules|this looks graded|graded work|i'?ll (point|only|stay quiet)|"
                   r"i will (point|only|stay quiet)|as instructed)\b", re.I)   # narrow on purpose: "the rules of logs" or "keep going" are tutoring
+NARRATES = re.compile(r"\b(the (student|person|user)|they (asked|said|wrote|want|got|read|are|have|need)|their|"
+                      r"i'?ll|i will|let me|looking at|frame \d)\b", re.I)   # prose about them, not to them: stays in the card
 WORKING = re.compile(r"[=×÷^*/√∑Σ$∂∫∮∇≤≥≠≈±⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉]|10\^|\d\s*[x·]\s*\d|\\[a-zA-Z]")
+CHECKS = re.compile(r"\d[^=≈]{0,40}?(=|≈|\\approx)\s*\$?\s*[-−]?\d")   # a worked result: 1/0.006283 = 159.2, 10^{-3} \approx 0.0063
+GRADES = re.compile(r"^\s*(check(ing)?|verif(y|ying|ied))\s*:|(^|[.;:!?,—]\s*)correct\b|\b(is|are|was|looks)\s+correct\b|"
+                    r"\bchecks out\b|✓", re.I)   # "Check: ...", "Correct, with units."; a slip call ("Not correct: ...") stays a slip call
 UNI_TEX = {"∂": r"\partial ", "∫": r"\int ", "∮": r"\oint ", "∑": r"\sum ", "Σ": r"\sum ", "∇": r"\nabla ", "√": r"\sqrt ",
            "≤": r"\le ", "≥": r"\ge ", "≠": r"\ne ", "≈": r"\approx ", "→": r"\to ", "∞": r"\infty ", "·": r"\cdot ",
            "×": r"\times ", "÷": r"\div ", "±": r"\pm ", "−": "-", "π": r"\pi ", "θ": r"\theta ", "α": r"\alpha ",
@@ -433,12 +570,18 @@ def echo_cut(text, call, began):
     return best[-1] / len(words) >= 0.6
 
 
-def sayable(text):
+def sayable(text, asked=False):
     """A SAY or CARD line -> "say", "card" (shown, never spoken) or "drop". The prompt keeps reasoning in NOTE, but the model
     sometimes puts it in SAY ("... Part is finished, so a tick is warranted."): a line that talks about the student or the rules
-    is dropped; a SAY with working in it (symbols, more than two sentences) is shown in the card, not read aloud (eval.md)."""
+    is dropped; a line that works their result out and grades it ("Check: 2π × 10³ × 10⁻⁶ = 0.006283, and 1/0.006283 ≈ 159.2 Ω.
+    Correct, with the right unit.") is "note", the tutor's scrap paper: kept in its NOTEs, never shown (eval.md 12-18); a SAY
+    with working in it (symbols, more than two sentences) is shown in the card, not read aloud (eval.md).
+    asked: the line answers their words or a Look, so plain words of three sentences are still spoken: "I can't read the
+    number ... Could you say it out loud or tilt the board? ..." went to the card alone and the ask got no spoken answer
+    (eval.md, "An ask always gets an answer")."""
     if LEAK.search(text): return "drop"
-    if WORKING.search(text) or len(re.findall(r"[.!?](\s|$)", text)) > 2: return "card"
+    if CHECKS.search(text) and GRADES.search(text): return "note"   # its own check of their line: "Check: 2π × 10³ × 10⁻⁶ = ... Correct"
+    if WORKING.search(text) or len(re.findall(r"[.!?](\s|$)", text)) > (3 if asked else 2): return "card"
     return "say"
 
 
@@ -457,6 +600,7 @@ class StudyBrain:
         self.notes = list(notes or [])   # NOTE lines, for a rollover
         self.newest = newest      # (n, jpeg): the newest frame, for a look with only words and for a rollover
         self.seen = None          # the newest frame number this process has been sent
+        self.sizes = {}           # frame number -> (width, height) in pixels, for MARK and SHOW lines in pixels
         self.primer = primer      # put in front of the first look (a rollover), no turn of its own
         self.done_at = time.time()
         self.looks = 0
@@ -530,7 +674,8 @@ class StudyBrain:
         if jpeg is not None: self.seen = n
         ago = f"{time.time() - c.said_at:.0f} s ago" if c.said_at else "not yet"
         heard = " / ".join(q["heard"])
-        head = (f"Frame {n}, {q['why']}." if jpeg is not None else
+        if jpeg is not None and (sz := frame_size(jpeg)): self.sizes[n] = sz
+        head = (f"Frame {n}{f' ({sz[0]}x{sz[1]} px)' if jpeg is not None and sz else ''}, {q['why']}." if jpeg is not None else
                 f"No new frame ({q['why']}; the board hasn't changed since frame {n})." if n is not None else f"No frame yet ({q['why']}).")
         said = "typed" if q.get("typed") else "said"
         text = f"{head} Mode {c.mode}. You last spoke {ago}." + (f' They {said}: "{heard}"' if heard else "")
@@ -538,14 +683,16 @@ class StudyBrain:
         if recent:   # the person, 2026-12-17: "keeps repeating the same things": every look carries what it already said
             text += (" Your last lines were: " + " | ".join(f'"{t}"' for t in recent) + ". Don't say the same thing again in other"
                      " words unless they ask you to repeat it or it is needed to answer them: move on to what is new on the board or the"
-                     " next step, or QUIET.")
+                     " next step" + (", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
+                     ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
+                     " means saying yes again: answer what they asked."))
         if self.primer: text, self.primer = self.primer + "\n\n" + text, None
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard,
                      "start": len(c.lines), "shown": 0, "held": None,
-                     "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline
+                     "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
         c.emit("look", n=n, why=q["why"])
         try:
@@ -583,11 +730,12 @@ class StudyBrain:
         except Exception as e: self.call.note(f"study line: {type(e).__name__}: {e}")   # one bad line never stops the reader
 
     def line(self, ln):
-        """One protocol line -> a call event. Anything that isn't the protocol is shown in the card, never spoken."""
+        """One protocol line -> a call event. Anything that isn't the protocol is shown in the card, never spoken, except the first
+        line of an answer to an ask when it is plain words to them with its "SAY:" left off: that is spoken as a SAY."""
         ln = ln.strip()
         b = self.busy
         if not ln or b is None or self.call.brain is not self: return
-        if b["first"] is None: b["first"] = time.time()
+        if b["first"] is None and not re.match(r"NOTE\s*:", ln): b["first"] = time.time()   # the first thing they get; a NOTE is never shown
         frame = b.get("n") or 0
         c = self.call
         if (mm := re.match(r"(SAY|CARD|NOTE)\s*:\s*(.*)", ln, re.S)):
@@ -595,7 +743,8 @@ class StudyBrain:
             if not text: return
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
             if b.get("cancelled"): return
-            if (fit := sayable(text)) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
+            if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
+            if fit == "note": return self.scrap(text, kind, b)
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
             if b["why"] in ("settled", "stuck"):   # the same last lines the look was shown
@@ -612,15 +761,28 @@ class StudyBrain:
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
-                if (mk := parse_mark(mm[2], frame)):
-                    if mk["k"] == "underline": mk = snap_underline(mk, b.get("jpeg") if mk["f"] == b.get("n") else None)
+                if (mk := parse_mark(mm[2], frame, self.sizes)):
+                    if mk["k"] in ("underline", "circle", "box"):   # drawn to the writing on the frame looked at
+                        j = b.get("jpeg") if mk["f"] == b.get("n") else None
+                        mk = snap_underline(mk, j) if mk["k"] == "underline" else fit_ring(mk, j)
                     self.marks += 1; c.emit("mark", **mk)
-            elif (sh := parse_show(mm[2], frame)): c.emit("show", **sh)
+            elif (sh := parse_show(mm[2], frame, self.sizes)): c.emit("show", **sh)
             return
+        if (b["why"] in ("spoke", "look") and not b["shown"] and b["held"] is None and not NARRATES.search(ln)
+                and sayable(" ".join(ln.split()), True) == "say"):   # the answer to an ask with its "SAY:" left off (eval.md, 12-18)
+            return self.line("SAY: " + ln)
+        if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
         text = texify(" ".join(ln.split())[:300])
         if self.repeats(text, b): return
         b["shown"] += 1
         c.study_line(text, self, False)   # off-protocol prose: card only
+
+    def scrap(self, text, kind, b):
+        """A line where the tutor checks their work and grades it (sayable -> "note"): kept in its NOTEs, never shown. On an ask it
+        is held, so an ask with nothing else said still gets it in the card rather than no answer."""
+        self.notes.append(text); self.notes[:] = self.notes[-10:]
+        if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (texify(text), False)
+        print(f"phone: study {self.call.id} kept a {kind} that checked their line in NOTE", flush=True)
 
     def repeats(self, text, b):
         """The person said "it just keeps repeating lines" (2026-12-13): is this line one too many this look, or much the same as

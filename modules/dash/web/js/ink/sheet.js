@@ -286,12 +286,16 @@ const markId = (l, nth, i) => "a:" + l.post + (nth > 1 ? "." + nth : "") + ":" +
 function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, seed = l.who, nth = 1, idOf = i => markId(l, nth, i) }) {
   const steps = [];   // [y, d]: from y down, d units lower
   const f = y => { let d = 0; for (const [y0, dd] of steps) if (y >= y0) d += dd; return d; };
+  // this layer's own notes, laid out: a box aimed at one of them fits round the note as drawn, as a box on the person's ink fits
+  // their strokes (draw.js markParts). The tutor aims by the baseline, and a fraction's numerator rises above it: the bench's
+  // bayes-1 box cut through 0.9(0.2) with its lower half empty (SB-28)
+  const mine = [];
   l.marks.forEach((m, i) => {
     const fixed = m.anchor || m.exact;
     let mm = !fixed && steps.length ? shifted(m, f) : m;
     // an arrow curves round the notes laid before it, as it does round the person's writing (draw.js arrowBow)
     if (m.k === "arrow" && !m.anchor && !m.straight && (m.pts || []).length === 2 && notes.length) mm = { ...mm, avoid: notes.slice() };
-    let r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+    let r = markG(mm, seed + ":" + i, m.k === "box" && mine.length ? own.concat(mine) : own, find, H, at, pen, z, idOf(i));
     if (r && r.nb && m.k === "text" && !fixed) {
       let push = 0, b = r.nb;
       for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
@@ -308,6 +312,7 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
     if (r.g._emb) { r.g._emb.post = l.post; g.dataset.emb = ""; }   // paintEmbeds looks only in layers that have one
     g.append(r.g);
     if (r.nb) notes.push(r.nb);
+    if (r.nb && m.k === "text") mine.push(r.nb);
     if (i >= skip) at = r.at; else r.g.dataset.drawn = "";
   });
   // a long answer writes itself on in about 4 s at most, every part sped up alike: 19 marks took over 14 s, and the person waited

@@ -1899,6 +1899,7 @@ def fail_cause(r, rc, by):
 def fail_do(cause, m):
     """What the owner can do about a cause, by its side (the report module's cause_side)."""
     side = m.cause_side(cause) if m and hasattr(m, "cause_side") else "hive"
+    if cause == "login rejected": return "Sign in again to Claude under Settings > Accounts."   # the starter's own sign-in notice says the same; "check your plan" sent owners to the wrong place
     if side == "plan": return "Check your Claude account in Settings > Accounts: its plan may have run out or been held."
     if cause == "connection error (API 5xx)": return "The Claude service is having trouble; it usually passes on its own."
     if side == "network": return "Check this computer's internet connection."

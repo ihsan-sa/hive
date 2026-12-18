@@ -5038,6 +5038,8 @@ class Hunt:
     def search(self, q, n, twice=False, only=None, deep=False, wait=False):
         """engines.search over this hunt's sources (with twice, ddg is asked twice and its answers unioned: see engines.ddg_twice), dropping for the rest of the run a source that has failed its first DEAD_AFTER calls while another answered: bing_news failed 237 of 242 calls in fnwords55, 3.4 s each, inside every search's wait. A source never drops while nobody answers (the network is down, not the source), nor if it is the last."""
         srcs = list(only or self.sources)
+        if not (twice or deep or wait or self.PLAIN_DDG) and "site:" not in q and set(srcs) & {"bing", "bing_web"}:
+            srcs = [x for x in srcs if x != "ddg"]   # step 2m: see PLAIN_DDG
         asked = [("ddg_deep" if deep else "ddg_twice" if twice else x) if x == "ddg" else x for x in srcs]   # deep: ddg's next pages too (discovery)
         late = []
         hits, errs = engines.search(q, asked, n=n, case=self.case, grace=None if deep or wait else self.ENGINE_GRACE, late=late)   # no grace when deep (ddg's next pages take seconds more, and the grace would cut discovery's deep answer off) or wait (a people-first search needs every engine's answer: see people_first)
@@ -5057,6 +5059,8 @@ class Hunt:
                 self.log(f"sources: dropped {', '.join(dead)} for the rest of this run: failed its first {self.DEAD_AFTER} calls while the others answered ({errs.get(dead[0], '')[:80]})")
                 errs = {k: v for k, v in errs.items() if k not in dead}   # callers weigh len(errs) against len(self.sources), which no longer counts it
         return hits, errs
+
+    PLAIN_DDG = False   # 6z12zzzzzzzg step 2m: a plain search (no site:, not twice, deep or wait) skips ddg when bing is asked too. ddg blocks this machine's address after a burst and its cool-off then stalls the site searches only ddg can answer; in deans3-1r44 plain ddg made 476 of its calls on words bing answered 472 times, and across copy runs 1r33-1r44 bing held nearly every verified row plain ddg held
 
     ENGINE_GRACE = 4.0   # seconds a search waits on its slower engines once one has answered with hits (fnwords67: 33 of 292 searches waited over 6 s and took 371 of 923 engine-seconds; the rest averaged 2.1 s)
 

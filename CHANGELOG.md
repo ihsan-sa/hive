@@ -4,6 +4,40 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: the tutor rings the wrong side of a short formula, 2026-12-18
+
+- When the study tutor rings a mistake in red, it now says where the wrong symbols start and end, instead of giving a centre and a width. On a short formula such as "P = I · R", where only "I · R" is wrong, it used to centre its ring on the whole line. Now it more often finds where the wrong side starts. Tests used 5 boards with a planted slip, each seen 6 times through a simulated camera and once as a clean print. On "P = I · R" the ring went round "I · R" alone in 5 of 7 runs, up from 3. One of the 30 camera draws had a first mark covering 90% or more of the line, down from 2. The tutor caught 29 of the 30 slips and all 5 in print, and its first mark landed on the wrong term every time it caught one. It raised no false alarm on the boards with no slip. One change to note: on a wrong minus sign, the ring now often takes in the sign and the term after it, not the sign alone.
+
+## Study call: the tutor's red ring hugs what it marks, 2026-12-18
+
+- When the study tutor rings a mistake in red, the ring is now drawn in to the writing inside it before it reaches your screen, as its underlines already were. Before, its rings often ran a few pixels loose, or wide round a short term. The ring only ever gets smaller, and one with no writing inside stays where the tutor put it. Tests used 5 boards with a planted slip, each seen 6 times through a simulated camera. The fit trimmed 19 of the 42 red rings. The tutor caught all 30 slips, raised no false alarm on the boards with no slip, and put its first mark on the wrong term all 30 times. One limit remains: on the short formula "P = I · R", the tutor sometimes centres its ring on the whole line, which already fits inside it, so there is nothing to trim. That happened in 2 of the 30 draws.
+
+## Study call: the tutor points at a slip as soon as it's sure, 2026-12-18
+
+- When the study tutor is sure a finished line is wrong, it now marks it on that frame. Before, it sometimes waited for your answer to show the slip, or in case you fixed it yourself, so you had already built on the mistake by the time it spoke. Its red ring also stays round the wrong symbols when its spoken hint points to the whole line or step. Before, a hint like "check the division on your last line" pulled the ring out to an underline of the whole line. Tests used 5 boards with a planted slip, each seen 3 times through a simulated camera on fresh draws. The tutor caught all 15 slips, up from 13. None of its first marks covered 90% or more of the line, down from 3, and all 15 were on the wrong term. It raised no false alarm on the 5 boards with no slip. One limit remains: on a very short formula such as "P = I · R", the ring round "I · R" can still be wide enough to take in the whole line.
+
+## Study call: the tutor rings the wrong term, not the whole line, 2026-12-18
+
+- When the study tutor marks a slip in red, the ring, box or underline now goes round the part that's wrong instead of the whole line. That might be a "2k", a minus sign, or the wrong side of a formula. The tutor now places its marks in pixels of the camera frame, which it does more accurately than in fractions of the frame. Tests used 5 boards with a planted slip, each seen 3 times through a simulated camera. The first red mark covered 90% or more of the line in 2 of the 15 draws, down from 6, and the middle mark covered 39% of the line instead of 76%. It landed on the wrong term all 15 times, up from 14. It still caught every slip and raised no false alarm on the 5 boards with no slip.
+
+## Study call: the tutor's own working stays off the card, 2026-12-18
+
+- When the study tutor checks your work, it now keeps its own arithmetic to itself. Before, in 2 of 140 test problems, it put its whole check on your screen ("Check: 2π × 10³ × 10⁻⁶ = 0.006283 ... ≈ 159.2 Ω. Correct, with the right unit.") instead of a short "That's right." A card that works out your result and grades it is now kept in the tutor's private notes. A wrong-step call ("18/9 is 2, not 3"), a short tick ("Six volts, correct.") and a prompt at a slip ("18 ÷ 9 = ?") still show. If you ask "Is that right?" and the check is all it has, you still get it, so a question never goes unanswered. In 30 camera tests no check reached the screen, the tutor still caught 14 of 15 slips, and it raised no false alarms.
+
+## Study call: asked twice, the tutor answers short and keeps the number back, 2026-12-18
+
+- Ask the study tutor "Is that right?" a second time about the same answer and it now gives the same call again, short: "Yes, it's right", or "Still not quite" plus one new way to check that step, such as multiplying your answer back. It never gives the step's result, even inside a hint. Before, a second answer about a wrong number ran to about 20 words, and once it worked the division out for you. In tests with 36 wrong answers and 36 right ones, each asked about twice, 32 of the 36 wrong-answer replies came in 15 words or fewer, none gave the number away, and all 36 right answers were called right again in three words. Those second answers start about 0.9 seconds after you ask.
+
+## Study call: the tutor always answers when you ask, 2026-12-18
+
+- Ask the study tutor "Is that right?" or read out your answer, and it now always answers aloud, even if it has just said "yes" or has just taken back a wrong call of its own. Before, it sometimes kept quiet so as not to repeat itself, and the question went unanswered. While you work without speaking, it still stays quiet unless it sees a slip. In tests that replay that moment, it answered both the question and the read-out in 18 of 18 tries, up from 8 of 9.
+- Before it answers, the tutor now works out the right value and which part of your step goes wrong, and only then speaks. Speaking first had sent it hinting at parts you had right, such as a unit prefix. In tests with 72 answers read out four ways, it called all 36 wrong answers off and all 36 right answers right, never gave the number away, and hinted at a unit that was already right 0 times in 12, down from 2. Its first words now come about 1.2 seconds after you stop talking, about half a second later than before.
+- A longer answer to your question is now said aloud instead of going quietly to the card.
+
+## Study call: the tutor tells you plainly if your answer is right, 2026-12-18
+
+- Ask the study tutor "Is that right?" or read out your answer, and it now says "Yes" or "Not quite" first, instead of only "check that again". When it's off, the tutor works out which part of the step goes wrong (the arithmetic, a sign, a unit, the setup) and sends you to that part alone. It no longer hints at a part you got right, such as a unit prefix, and it still leaves the number for you to find. In tests with 72 answers read out four ways ("I wrote 3 kilohms", "Three", "I got 3k", "three kilo homes"), it called 36 of 36 wrong answers off and 35 of 36 right answers right, and never gave the number away. Hints about a unit that was already right fell from about 9 in 12 to 2 in 12.
+
 ## Study call: the tutor's underlines sit under the words, 2026-12-18
 
 - When the study tutor underlines a line of your writing, the line now runs just under that writing instead of through it or off past its end. The call finds the ink in the frame the tutor looked at and moves the tutor's line to the bottom of the nearest written line, from the first word it touches to the last. When the camera sees the board turned, the line slopes with the writing. In tests on ten boards, printed and photographed, it sits right on nine, up from five. If the frame can't be read, the tutor's own line is kept.
