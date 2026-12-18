@@ -898,9 +898,12 @@ def stop_paused_steps(c, alive, t=None):
     except Exception: return {}
     paused = {str(x.get("id")): x["paused"] for x in d.get("tiers", []) if isinstance(x.get("paused"), dict) and x["paused"].get("at")
               and (x["paused"].get("until") is None or t < x["paused"]["until"])}
+    ran = run_began
     def began(r):
-        try: a = dt.datetime.fromisoformat(str(r["at"])); return (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp()
-        except (KeyError, ValueError): return None
+        """When the run began, as the pause test reads it: 0 for a run not begun by the person's own fresh ask, so a pause from
+        before it counts too. Such a run got past the gate (5 resumed into the paused fusion tier, 1217194190b6) and is stopped
+        like one at work; only the person's own new start in a paused tier is left to run."""
+        return None if (b := ran(r)) is None else b if run_asked(r) else 0.0
     # Pause on a conversation or focus in the dash moves it into the Off tier, which has no pause time: inbox._offs reads when, and
     # by whom, from tiers-log.jsonl ("off:<key>"), the same pauses the hook asks about (k3345)
     try:
@@ -924,12 +927,15 @@ def stop_paused_steps(c, alive, t=None):
         try: m = (STATE / "pause-told" / key).read_text().split()
         except OSError: m = []
         if m[:1] == ["ended"]: continue
-        try: stage, since = ("told", float(m[1])) if len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", p["at"])  # asked for this pause, else not yet (inbox._mark)
+        ref = max(p["at"], ran(r) or 0)   # a run that leaked past an older pause gets the same grace from its own start, not none (review of 1217194190b6)
+        try: stage, since = ("told", float(m[1])) if len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", ref)  # asked for this pause, else not yet (inbox._mark)
         except ValueError: continue
         last, sk = pause_tries.get(key), (stage, p["at"])
-        if t - since < PAUSE_GRACE_S: continue
+        ask_s, stop_s = worktiers.grace(p, c) if hasattr(worktiers, "grace") else (PAUSE_GRACE_S, PAUSE_STOP_S)   # by its mode: hard 0/30, gentle the gentle limit (12171955f305)
+        if stage == "told": ask_s = max(ask_s, HARD_TOLD_S)   # a hard stop's told run gets its one step (the line on where it stood) before an interrupt
+        if t - since < ask_s: continue
         if last and last[0] == sk:
-            if last[2] in (True, "stopped") or last[2] == "unreached" and t - p["at"] < PAUSE_STOP_S: continue   # reached, or left to end on its own until PAUSE_STOP_S
+            if last[2] in (True, "stopped") or last[2] == "unreached" and t - ref < stop_s: continue   # reached, or left to end on its own until PAUSE_STOP_S
             if last[2] is False and t - last[1] < PAUSE_RETRY_S: continue
             if last[2] == "parked" and stream_size(r) == last[4] and t - last[1] < min(PAUSE_RETRY_S * 2 ** last[3], PAUSE_PARKED_MAX_S): continue   # 112822174fdf: not every 15 s all pause long
         base = {"at": int(t), "name": n, "thread": r["thread"], "tier": tid, "stage": stage, "paused_at": p["at"], "by": p.get("by"), "run_at": r["at"]}
@@ -939,14 +945,14 @@ def stop_paused_steps(c, alive, t=None):
             if what is not None: pause_row(base, what)
             pause_tries[key] = [sk, t, True]
         elif what == PAUSE_PARKED and c.get("pause_stop_helpers") and stage == "told" \
-                and (h := helper_lines_since(r, since + PAUSE_GRACE_S)):   # told, its turn over, a background helper still at work (12-05 read-back)
+                and (h := helper_lines_since(r, since + ask_s)):   # told, its turn over, a background helper still at work (12-05 read-back)
             what = f"0 open steps, a helper wrote {h} lines after the grace"
             pause_row(base, what, stop_paused_run(r, key, tid, t))
             pause_tries[key] = [sk, t, "stopped"]
         elif what == PAUSE_PARKED:
             pause_tries[key] = [sk, t, "parked", last[3] + 1 if last and last[0] == sk and last[2] == "parked" else 0, stream_size(r)]
         elif what in PAUSE_LATER: pause_tries[key] = [sk, t, False]
-        elif stage == "told" or t - p["at"] >= PAUSE_STOP_S:   # asked and still going, or never able to hear the ask: the whole run stops
+        elif stage == "told" or t - ref >= stop_s:   # asked and still going, or never able to hear the ask: the whole run stops
             if not (last and last[0] == sk and last[2] == "unreached") and stage == "ask": pause_row(base, what)   # its not_reached line first
             pause_row(base, what, stop_paused_run(r, key, tid, t))
             pause_tries[key] = [sk, t, "stopped"]
@@ -955,6 +961,25 @@ def stop_paused_steps(c, alive, t=None):
             pause_tries[key] = [sk, t, "unreached"]
         did[n] = what or "signalled"
     return did
+
+HARD_TOLD_S = 20   # see stop_paused_steps
+
+
+def usage_pause_levels(c, t=None):
+    """Each tier's usage levels (hive tier levels N --pause-at P --stop-at S, the dash's Work tiers): past the gentle level the tier is
+    paused gently, past the hard one hard, by "usage"; back under, the auto pause lifts (tiers.usage_levels). Once a tick, and the
+    file is written only on a change, so stop_paused_steps sees the pause the same tick. Returns the changes."""
+    if not worktiers or not hasattr(worktiers, "usage_levels"): return []
+    t = time.time() if t is None else t
+    with worktiers.locked(wait=0) as lk:   # a person's change holds the lock: this tick leaves it be, the next one looks again
+        if not lk.got: return []
+        try: d = worktiers.load(strict=True)
+        except Exception: return []
+        if not any(x.get("pause_at") is not None or x.get("stop_at") is not None or (x.get("paused") or {}).get("auto") or x.get("level_skip") for x in d.get("tiers", [])): return []
+        out = worktiers.usage_levels(d, t)
+        if out: worktiers.save(d, "usage", "; ".join(out))
+    if out: log(event="usage_pause", what=out)
+    return out
 
 HELPER_LINE = re.compile(rb'"parent_tool_use_id"\s*:\s*"')
 HELPER_TAIL = 1 << 19   # bytes of a run's stream read for its helpers' lines, each parked try: the last 512 KB
@@ -1054,10 +1079,57 @@ def rewake_of(r):
     return r.get("why") or ("reaped" if r.get("reaped") else "lost" if r.get("lost") else "moved" if r.get("move") else "limit")
 
 def resume_held(c, r):
-    """Why a parked run's resume waits on its work tier, else None. The person's own run isn't held (it was asked for), except one a
-    pause ended: it waits for that pause to lift."""
-    if r.get("from") == "person" and r.get("why") != "pause": return None   # nor under a hold: "i still need agents i start to turn on" (11292343ab60)
-    return held(c, r.get("thread")) or tier_held(c, r.get("thread"))
+    """Why a parked run's resume waits on its work tier, else None. A resume (a limit, a stop line, a login move, a pause) is not a
+    fresh ask from the person, so a pause or a hold stops it: a8917 resumed into the paused fusion tier on a limit resume
+    (1217194190b6: "pausing a project needs to be a hard stop"). The person's own run goes on: one they began after every pause
+    that now holds it (a run they start in a paused tier, "i still need agents i start to turn on", 11292343ab60), and past a
+    tier's stop point, which is usage and not a pause."""
+    if r.get("asked"): return None   # woken off its waiter by the person's own new post
+    why = held(c, r.get("thread")) or tier_held(c, r.get("thread"))
+    if not why or not run_asked(r): return why
+    if why == "past its stop point" and r.get("why") != "pause": return None
+    b = run_began(r)
+    return None if b is not None and pause_began(c, r.get("thread")) < b else why
+
+def run_began(r):
+    """When the run began (epoch), else None."""
+    try: a = dt.datetime.fromisoformat(str(r["at"])); return (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp()
+    except (KeyError, ValueError, TypeError): return None
+
+def pause_began(c, thread, t=None):
+    """When the newest pause that holds this thread began (epoch): its tier's pause and any hold covering it. inf when one has no
+    time (the Off tier, an unreadable hold), so a caller asking "did the run begin after it" reads no."""
+    t = time.time() if t is None else t
+    at = 0.0
+    try:
+        d, _ = tiers_now(t); tid = thread_tier(thread, t)
+        x = worktiers.tier(d, tid) or worktiers.tier(d, d["default"])
+        p = (x or {}).get("paused")
+        if p and (p.get("until") is None or t < p["until"]): at = max(at, float(p.get("at") or float("inf")))
+    except Exception: return float("inf")
+    if holds and c.get("holds_on"):
+        try:
+            fid = thread_focus(thread, t)
+            for h in holds.live(dt.datetime.fromtimestamp(t, dt.timezone.utc)):
+                if holds.covers(h, thread, fid): at = max(at, (holds._t(h.get("at")) or dt.datetime.max.replace(tzinfo=dt.timezone.utc)).timestamp() if h.get("at") else float("inf"))
+        except Exception: return float("inf")
+    return at
+
+def run_asked(r):
+    """Whether this run was started by a fresh ask from the person (start() records person_ask; a record from before has from
+    person and no rewake). Only such a run, begun while its tier was paused, is left to work: any other run begun then got
+    past the gate and is stopped like one the pause found at work (stop_paused_steps, inbox.pause_note)."""
+    return bool(r["person_ask"]) if "person_ask" in r else r.get("from") == "person" and not r.get("rewake")
+
+def person_asked(ps):
+    """Whether these posts hold a fresh ask from the person: their post, not one put back for a run to start again (rerun: a
+    resume turned into a start, a failed wake). Only such a post starts work in a paused tier or under a hold (11292343ab60)."""
+    return any(p.get("from") == "person" and not p.get("rerun") for p in ps or [])
+
+def rerun_post(r, **kw):
+    """A run's first post put back on pending so it starts again: marked rerun unless the run was the person's own fresh ask and
+    no pause from before it holds the thread now, so a requeue (a failed launch, a lost session) never passes a pause as a new ask."""
+    return {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), **({} if run_asked(r) and not resume_held(cfg(), r) else {"rerun": True}), **kw}
 
 def pause_resumes(c, st):
     """A run a pause ended is owed one wake when its tier runs again, unless a newer post wakes it first: a post from the person, or
@@ -1065,7 +1137,7 @@ def pause_resumes(c, st):
     the resume itself starts it and hands such posts over."""
     for n, r in list(st.get("resume", {}).items()):
         if r.get("why") != "pause" or not resume_held(c, r): continue
-        by = next((p for p in st.get("pending", {}).get(n, []) if p.get("from") == "person" or not (held(c, p.get("thread")) or tier_held(c, p.get("thread")))), None)
+        by = next((p for p in st.get("pending", {}).get(n, []) if person_asked([p]) or not (held(c, p.get("thread")) or tier_held(c, p.get("thread")))), None)
         if by:
             st["resume"].pop(n); log(event="pause_resume_dropped", name=n, woken_by=by.get("id"))
             stop_cleared(n, r, st, f"@{n} was woken by a newer post")
@@ -1075,7 +1147,7 @@ def waiting_posts(st, r):
     tool call or a stop, so such a run is deaf until the shell ends: a5ea4 was parked on a queued `heavy` job with up to 90 min
     left when the person asked it for a TLDR (2026-11-02). The person's or another Hive's post wakes it after a minute, an agent's after 10."""
     ps = st.get("pending", {}).get(r["name"])
-    if ps and holds and holds.HOLDS.exists() and not any(p.get("from") == "person" for p in ps) and held_any(cfg(), ps + [{"thread": r.get("thread")}]): return []   # under a hold (hive pause) a parked run isn't woken by agents' posts; the person's still wakes it
+    if ps and holds and holds.HOLDS.exists() and not person_asked(ps) and held_any(cfg(), ps + [{"thread": r.get("thread")}]): return []   # under a hold (hive pause) a parked run isn't woken by agents' posts; the person's still wakes it
     # already dead, or killed and not gone yet (a run from before a starter restart is no child of ours): the end path takes it
     if not ps or r["name"] in st.get("resume", {}) or not Path(f"/proc/{r['pid']}").exists(): return []
     try: seen = set((STATE / "delivered" / r["name"]).read_text().split())
@@ -1567,7 +1639,8 @@ def running(st=None, by_hand=False):
             cause[r["name"]] = "woken"
             if c: c.wait(timeout=10)
             st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "reaped": ["(none: shells left running)"],
-                "shells": shells, "step": step, "from": "person" if any(p.get("from") == "person" for p in ps) else ps[0].get("from")}  # the person's post isn't paced
+                "shells": shells, "step": step, "from": "person" if any(p.get("from") == "person" for p in ps) else ps[0].get("from"),  # the person's post isn't paced
+                **({"asked": True} if person_asked(ps) else {})}   # their fresh post: resume_held lets it through a pause
             work.pop(r["name"], None)
         elif st is not None and quiet and carries_on(r) and stalled(r, quiet):
             log(event="stalled", name=r["name"], session=r["session"], pid=r["pid"], quiet=quiet)
@@ -1648,7 +1721,7 @@ def running(st=None, by_hand=False):
             elif st is not None and r.get("harness", "claude-code") == "claude-code" and (why := launch_failed(r.get("out"), c.returncode if c else None)):
                 # claude refused to start at all (a flag an update dropped, a broken install): not this agent's fault, so it keeps
                 # its session and its posts, and nothing starts until it's tried again (tested 2026-11-04: a rejected flag made every woken agent dead)
-                ps = r.get("slept") or [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), **({"model": r["model"]} if r.get("model") else {})}]
+                ps = r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
                 st["pending"][r["name"]] = ps + [p for p in st["pending"].get(r["name"], []) if p["id"] not in {q["id"] for q in ps}]
                 fresh = not st.get("launch_hold")
                 st["launch_hold"] = {"until": time.time() + LAUNCH_HOLD_S, "why": why}
@@ -1663,7 +1736,7 @@ def running(st=None, by_hand=False):
                 log(event="wake_failed", name=r["name"], session=r["session"])
             elif st is not None and r.get("resumed") and no_session(r.get("out")):  # its session is gone: an heir reads the thread
                 mark_done(r["name"], "its session could not be resumed")
-                st["pending"][r["name"]] = [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "no_revive": True}] + st["pending"].get(r["name"], [])
+                st["pending"][r["name"]] = [rerun_post(r, no_revive=True)] + st["pending"].get(r["name"], [])
                 log(event="wake_failed", name=r["name"], session=r["session"])
             elif st is not None and died and carries_on(r) and r["name"] not in st.get("resume", {}):
                 if by_hand and died != "stalled": stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
@@ -2107,12 +2180,14 @@ QUEUED_WHY = {  # D46 (flag queued_reason): what actually holds a queued post, n
     "waiting": "it is waiting for room to start; it starts as soon as there is room.",
     "cap": "the agent cap is reached or the machine is under load; it starts when a slot frees.",
 }
+QUEUED_LOGIN_AT = "every login is paused or at its stop line; the first has room again at {at}, and it starts then."
 
-def slow_replies(posts, st, alive, t=None, waits=None):
+def slow_replies(posts, st, alive, t=None, waits=None, room_at=None):
     """One notice per person post that named an agent and has had no reply in its thread after SLOW_S: who is on it (a live run,
     a queued start, or nobody), so the person doesn't have to ask "hello?" (17 such posts a day, 1-4 min after a mention, 2026-11-04).
     Returns (thread, text) pairs and marks them in st["slow_noted"]; the watchdog's own alarm at 10 min ignores starter posts, so this never silences it.
-    waits (flag queued_reason): the pending name -> why this pass didn't start it (QUEUED_WHY); a run's "joined" (all the posts it started on) and "woke" count as its posts."""
+    waits (flag queued_reason): the pending name -> why this pass didn't start it (QUEUED_WHY); a run's "joined" (all the posts it started on) and "woke" count as its posts.
+    room_at: back_at()'s datetime; a "login" wait names it ("hello??" 18 min into a login wait that gave no time, 121616315379)."""
     t = t or time.time(); noted = set(st.get("slow_noted", [])); out = []
     for p in posts:
         if str(p.get("from", "")).lower() != "person" or p.get("id") in noted: continue
@@ -2136,6 +2211,7 @@ def slow_replies(posts, st, alive, t=None, waits=None):
             qn = next((n for n, ps in st.get("pending", {}).items() if any(q.get("id") == p["id"] for q in ps)), None) \
                 or next((n for n in st.get("pending", {}) if n in names), None)
             why = QUEUED_WHY.get(waits.get(qn), QUEUED_WHY["waiting"]).format(name=f"`{qn}`")
+            if waits.get(qn) == "login" and room_at: why = QUEUED_LOGIN_AT.format(at=_clock(room_at.timestamp()))
             out.append((th, f"This is queued: no agent has started on it yet. {why[0].upper()}{why[1:]}"))
         elif queued:
             out.append((th, "This is queued: no agent has started on it yet (every login is paused or at its stop line, or the start is waiting its turn). It starts as soon as there is room."))
@@ -2144,8 +2220,8 @@ def slow_replies(posts, st, alive, t=None, waits=None):
     st["slow_noted"] = sorted(noted)[-300:]
     return out
 
-def say_slow(st, alive, waits=None):
-    for th, text in slow_replies(recent_posts(), st, alive, waits=waits):   # straight into the thread: post() would move it to the starter thread
+def say_slow(st, alive, waits=None, room_at=None):
+    for th, text in slow_replies(recent_posts(), st, alive, waits=waits, room_at=room_at):   # straight into the thread: post() would move it to the starter thread
         with BOARD.open("a") as f:
             f.write(json.dumps({"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter", "to": [], "thread": th, "text": text}) + "\n")
         log(event="slow_reply_noted", thread=th)
@@ -3326,8 +3402,9 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None):
     kind = "warden" if is_warden(name) else "agent"
+    if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
     pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
@@ -3439,7 +3516,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     last_start[0] = time.time(); recent_starts.append(last_start[0])
     def record():
         rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": env["CLAUDE_EFFORT"]} if env.get("CLAUDE_EFFORT") else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), "memory": held}
         tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
         with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
@@ -3543,9 +3620,25 @@ def floor_gap(c, st, r):
 # only tiers.HELD_LINE, never a number. Timers are gated by core/tier-gate instead.
 _tiers = {"at": 0}
 
+def tiers_stamp():
+    """tiers.json's (mtime_ns, size), or None: a change to it is read at once, not at the next minute (1217194190b6)."""
+    try: s = (worktiers.STATE / worktiers.FILE).stat(); return (s.st_mtime_ns, s.st_size)
+    except (OSError, AttributeError): return None
+
+def tiers_load():
+    """tiers.json; one that won't read (half-written by hand, say) keeps the last good settings, so a pause isn't lost to the default."""
+    try: return worktiers.load(strict=True)
+    except Exception as e:
+        log(event="tier_error", why=f"tiers.json unreadable, last good kept: {type(e).__name__}: {e}"[:300])
+        return _tiers["d"] if "d" in _tiers else worktiers.load()
+
 def tiers_now(t=None):
-    """(settings, focus state), read at most once a minute."""
+    """(settings, focus state): the focus state at most once a minute, the settings again whenever tiers.json changes. Cached for
+    a whole minute, a pause pressed at 00:39:38 was unseen by the resume loop at 00:39:51, which started 5 runs in the paused tier
+    (the person, 1217194190b6)."""
     t = time.time() if t is None else t
+    if _tiers.get("at") and _tiers.get("stamp") != (stamp := tiers_stamp()):
+        _tiers.update(d=tiers_load(), stamp=stamp)
     if t - _tiers["at"] > 60:
         try:
             import focus
@@ -3553,21 +3646,30 @@ def tiers_now(t=None):
         except Exception: fst = {"foci": [], "tags": {}}
         try: fof = focus.focus_of
         except Exception: fof = lambda st, th, posts=None: None
-        _tiers.update(at=t, d=worktiers.load(), fst=fst, fof=fof, posts=None)
+        try: finder = focus.focus_finder(fst, focus.first_posts())   # the dash's rule over the whole board, once a minute (~0.2 s)
+        except Exception: finder = lambda th: None
+        stamp = tiers_stamp()
+        _tiers.update(at=t, d=tiers_load(), fst=fst, fof=fof, finder=finder, posts=None, stamp=stamp)
     return _tiers["d"], _tiers["fst"]
 
-def thread_tier(thread, t=None):
-    """The thread's tier id, or None with no tiers."""
-    if not worktiers: return None
+def thread_focus(thread, t=None):
+    """The focus a thread is in, as the dash shows it: up the chain of threads it was started from over the whole board, and for a
+    thread newer than the last refresh one parent up in the board's last 2000 posts. A pause or hold of a focus holds them all."""
     d, fst = tiers_now(t)
     fid = None
     try:
-        fid = _tiers["fof"](fst, thread)
+        fid = _tiers.get("finder", lambda th: None)(thread) or _tiers["fof"](fst, thread)
         if fid is None:
             if _tiers.get("posts") is None: _tiers["posts"] = recent_posts(2000)
             fid = _tiers["fof"](fst, thread, _tiers["posts"])
     except Exception: pass
-    return worktiers.tier_of(d, thread, fid)
+    return fid
+
+def thread_tier(thread, t=None):
+    """The thread's tier id, or None with no tiers."""
+    if not worktiers: return None
+    d, _ = tiers_now(t)
+    return worktiers.tier_of(d, thread, thread_focus(thread, t))
 
 def held_any(c, ps, t=None):
     """held() for a run's queued posts: the first hold on any post's thread (a hive hold covers all). None when none is held."""
@@ -3584,8 +3686,7 @@ def held(c, thread=None, fid=None, t=None):
     try:
         if fid is None and thread:
             try:
-                d, fst = tiers_now(t) if worktiers else (None, None)
-                fid = _tiers["fof"](fst, thread) if worktiers else None
+                fid = thread_focus(thread, t) if worktiers else None
             except Exception: fid = None
         return holds.held(thread, fid, now=dt.datetime.fromtimestamp(t, dt.timezone.utc) if t is not None else None)
     except Exception as e:
@@ -3616,7 +3717,7 @@ def hold_posts(c, st, n, t=None):
     ps = st["pending"].get(n) or []
     if not ps: return False
     th = ps[0].get("thread")
-    if any(p.get("from") == "person" for p in ps): return False   # neither a tier nor a hold holds the person's posts (11292343ab60)
+    if person_asked(ps): return False   # neither a tier nor a hold holds the person's posts (11292343ab60); a rerun of their first post isn't one
     by_hold = bool(why := held_any(c, ps, t))
     if not by_hold and th and th in st.get("held_hold", []) and n not in st.get("let_go", []) and st.get("held"):   # still going back one
         by_hold, why = True, "release after a pause, one per thread"   # name a tick (let_go: this tick's): a new post waits its turn
@@ -3662,7 +3763,7 @@ def release_held(c, st, t=None):
     for n in list(st.get("held", {})):
         ps = st["held"][n]
         th = ps[0].get("thread") if ps else None
-        if ps and not any(p.get("from") == "person" for p in ps) and (held_any(c, ps, t) or tier_held(c, th, t=t)): continue
+        if ps and not person_asked(ps) and (held_any(c, ps, t) or tier_held(c, th, t=t)): continue
         if th and th in st.get("held_hold", []):
             if th in went or any((q or [{}])[0].get("thread") == th for q in st["pending"].values()): continue   # one at a time,
             went.add(th); st["let_go"].append(n)                                                               # even when the queue waits
@@ -4644,6 +4745,8 @@ def main():
         if gate.note(c, oom_seen["at"], psi=admission.read_psi(PSI_MEM), load=admission.read_load()) != was:
             log(event="admission_pressure" if gate.why else "admission_clear", why=gate.why or was, running=len(alive))
         stop_wait_loops(st)
+        try: usage_pause_levels(c)
+        except Exception as e: log(event="usage_pause_error", why=f"{type(e).__name__}: {e}"[:300])
         try: stop_paused_steps(c, alive)
         except Exception as e: log(event="pause_end_error", why=f"{type(e).__name__}: {e}"[:300])
         try: stop_line_runs(c, st, alive)
@@ -4687,12 +4790,12 @@ def main():
             # was full. Seven such resumes waited on Codex's reset with Claude free, a PLL merge among them (watchdog trip, 2026-11-27)
             pv = provider_of(c, r.get("model"))
             if n in alive or not pv or r.get("fallback") != "fallback" or "shells" in r or r.get("reaped") or not provider_room(c, pv[0], pv[1], pcache): continue
-            q = {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "left": {"model": r["model"], "out": r.get("out")}}
+            q = {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "rerun": True, "left": {"model": r["model"], "out": r.get("out")}}
             ps = st["pending"].setdefault(n, [])
             for p in ps:
                 if p.get("fallback") == "fallback": p.pop("model", None); p.pop("fallback")
             if not any(p["id"] == q["id"] and not p.get("continue") for p in ps): ps.insert(0, q)
-            else: next(p for p in ps if p["id"] == q["id"] and not p.get("continue"))["left"] = q["left"]
+            else: next(p for p in ps if p["id"] == q["id"] and not p.get("continue")).update(left=q["left"], rerun=True)
             stays_on(st, c, n, q)
             st["resume"].pop(n); log(event="fallback_back_to_claude", name=n, resume=True); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         drop_stale_resumes(st)
@@ -4701,7 +4804,8 @@ def main():
             if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")) or compacting(n): continue
             if not gate.admit(c, [{"from": r.get("from")}], len(alive)): continue  # a resume takes a slot like any start
             if paced(c, st, n, [{"from": r.get("from")}]): continue
-            if resume_held(c, r): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
+            pa = False
+            if resume_held(c, r) and not (pa := person_asked(st["pending"].get(n))): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
             own, limits = r.get("login"), st.get("limits")
             if not provider_of(c, r.get("model")) and time.time() < r.get("reset", 0) and scope_held(limits, own, r.get("model")) \
                     and (ask := next((p["model"] for p in reversed(st["pending"].get(n, [])) if p.get("model") in MODELS
@@ -4755,7 +4859,7 @@ def main():
             start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
                   woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")),
-                  rewake=rewake_of(r))
+                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)))   # let through for the person: not stopped as a leak
             alive[n] = {"name": n, "thread": r.get("thread")}  # a dict, so keeper() sees a resumed keeper (two rounds at once, 2026-11-02)
         stop_notes(st, lambda n, r: held_words(c, st, n, r, hold, login, alive, room))
         release_held(c, st)
@@ -4818,7 +4922,9 @@ def main():
         marks.append(("launch", time.time()))
         for n in [n for n in st.get("admit_q", {}) if n not in st["pending"]]: st["admit_q"].pop(n)   # dropped or started another way
         rounds_ok = gate.admit(c, [], len(alive))   # the hive's own rounds (keeper, floor, ...) take slots too: none over the cap
-        if c.get("queued_reason"): say_slow(st, alive, {n: "held" for n in st["pending"]} if hold else waits)
+        if c.get("queued_reason"):
+            sw = {n: "held" for n in st["pending"]} if hold else waits
+            say_slow(st, alive, sw, back_at(c, st) if "login" in sw.values() else None)
         if not rounds_ok: pass   # at the cap or backing off: no round starts this pass
         elif not hold and not yielded:   # after a person_yield the hive's own rounds wait a pass: the person's post goes first
             work = login or ("fallback" if fallback_model(c, st, agents_chain(c), pcache) else None)  # the hive's own rounds run on whichever has room

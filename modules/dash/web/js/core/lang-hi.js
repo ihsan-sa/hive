@@ -284,7 +284,6 @@ export default {
   "what may start new work, and until when": "क्या नया काम शुरू कर सकता है, और कब तक",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "किसी टियर को रोकें तो उसमें कुछ नया शुरू नहीं होता; चल रहे काम से रुकने को कहा जाता है। पंक्तियाँ चुनें या किसी एक को खींचकर ले जाएँ।",
   "Runs until your accounts reach their own limits.": "तब तक चलता है जब तक आपके खाते अपनी सीमा तक न पहुँच जाएँ।",
-  "Stop point, name and more": "रोक बिंदु, नाम और अन्य",
   "Make default": "डिफ़ॉल्ट बनाएँ",
   "Name": "नाम",
   "Rename": "नाम बदलें",

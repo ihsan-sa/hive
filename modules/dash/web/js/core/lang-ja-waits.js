@@ -19,7 +19,6 @@ const SELF = {
   // added from the 11-29 behind list: strings Spanish had that this language lacked.
   "30 days": "30日間",
   "7 days": "7日間",
-  "All work is paused until you resume it.": "再開するまで、すべての作業が一時停止中です。",
   "Answer with a reply to the request in this conversation": "この会話のリクエストに返信して答える",
   "Approve: sends “Approved.” to the conversation": "承認：「承認済み。」を会話に送信します",
   "Chats in this track": "このトラックのチャット",
@@ -52,7 +51,6 @@ const SELF = {
   "Show the latest only": "最新のみ表示",
   "Since last visit": "前回の訪問以降",
   "This account's login has run out: sign in to it again": "このアカウントのログインが切れました：もう一度サインインしてください",
-  "To pause one focus or conversation instead, use its own menu.": "フォーカスや会話を個別に一時停止するには、それぞれのメニューを使ってください。",
   "What moved": "動きがあったもの",
   "What moved since your last visit, grouped by focus in your order: where each focus is heading, then its conversations that moved. 7 days and 30 days, at the top, show a longer stretch. Click a focus name for the whole picture.": "前回の訪問以降に動きがあったものを、あなたの順序でフォーカスごとにまとめています：各フォーカスの進み具合、続いて動きがあった会話。上の7日間と30日間では、より長い期間が表示されます。全体を見るには、フォーカス名をクリックしてください。",
   "Your signed No was sent.": "署名付きの「いいえ」を送信しました。",

@@ -19,7 +19,6 @@ const SELF = {
   // added from the 11-29 behind list: strings Spanish had that this language lacked.
   "30 days": "30 दिन",
   "7 days": "7 दिन",
-  "All work is paused until you resume it.": "आपके फिर शुरू करने तक सारा काम रुका हुआ है।",
   "Answer with a reply to the request in this conversation": "इस बातचीत में अनुरोध का उत्तर दें",
   "Approve: sends “Approved.” to the conversation": "स्वीकृत करें: बातचीत को “स्वीकृत।” भेजता है",
   "Chats in this track": "इस ट्रैक की चैट",
@@ -52,7 +51,6 @@ const SELF = {
   "Show the latest only": "सिर्फ़ नवीनतम दिखाएँ",
   "Since last visit": "पिछली विज़िट के बाद",
   "This account's login has run out: sign in to it again": "इस खाते का लॉगिन समाप्त हो गया: इसमें फिर से साइन इन करें",
-  "To pause one focus or conversation instead, use its own menu.": "इसके बजाय किसी एक फ़ोकस या बातचीत को रोकने के लिए, उसका अपना मेनू इस्तेमाल करें।",
   "What moved": "क्या आगे बढ़ा",
   "What moved since your last visit, grouped by focus in your order: where each focus is heading, then its conversations that moved. 7 days and 30 days, at the top, show a longer stretch. Click a focus name for the whole picture.": "आपकी पिछली विज़िट के बाद क्या आगे बढ़ा, फ़ोकस के अनुसार आपके क्रम में: हर फ़ोकस कहाँ जा रहा है, फिर उसकी बातचीतें जो आगे बढ़ीं। ऊपर 7 दिन और 30 दिन ज़्यादा लंबी अवधि दिखाते हैं। पूरी तस्वीर के लिए किसी फ़ोकस के नाम पर क्लिक करें।",
   "Your signed No was sent.": "आपका हस्ताक्षरित ‘नहीं’ भेज दिया गया।",

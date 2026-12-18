@@ -35,7 +35,7 @@ export function cadView(it, { signal } = {}) {
   const tabs = h("div", { class: "cad-tabs", role: "tablist" }), tools = h("div", { class: "cad-tools" });
   const body = h("div", { class: "cad-body" });
   root.append(h("div", { class: "cad-top" }, tabs, tools), body);
-  const st = { pcb: null, sch: null, pcbPath: isPcb ? path : null, schPath: isPcb ? null : path, panes: {}, tab: null, marks: parseMarks(it.mark) };
+  const st = { pcb: null, sch: null, pcbPath: isPcb ? path : null, schPath: isPcb ? null : path, panes: {}, tab: null, marks: parseMarks(it.mark), thread: () => thread(it), name: it.name };
   const status = h("p", { class: "cad-load meta" }, "Opening ", it.name, " in KiCad…");
   body.append(status);
 
@@ -687,15 +687,22 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
   const g = s("g", { class: "cad-pins" });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
   const list = h("ol", { class: "m3d-nl" });
+  let sender = null; const sendBox = h("div");   // Send to the chat (model3d.js sendRow), made with the notes api
   const side = h("div", { class: "m3d-side cad-notes", hidden: "" },
     h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a spot to pin a comment there", () => start()), B("×", "Close", () => toggle(false))),
-    h("p", { class: "meta m3d-nhelp" }, "One list for the board, schematic and 3D. Everyone opening this design sees it."), list);
+    h("p", { class: "meta m3d-nhelp" }, "One list for the board, schematic and 3D. Everyone opening this design sees it."), list, sendBox);
   const hint = h("div", { class: "m3d-hint", hidden: "" });
   const tool = B("Comments", "Comments pinned to the design", () => toggle(side.hidden), { "aria-pressed": "false" });
   const keep = el => { for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "dblclick"]) el.addEventListener(ev, e => e.stopPropagation()); };
   keep(side);
   const shown = n => n.view === view && n.at && (view !== "sch" || (n.sheet || "") === sheet());
-  const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => api = m.notesApi(doc)))
+  const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => {
+      if (api) return api;   // load() can run twice before the import lands: one api, one Send row
+      api = m.notesApi(doc);
+      sender = m.sendRow({ api, name: st.name || doc.split("/").pop(), path: doc.startsWith("path:") ? doc.slice(5) : "", thread: st.thread || (() => m.threadOf(null)), onSent: x => { notes = x; draw(); fill(); } });
+      sendBox.replaceWith(sender.node); fill();
+      return api;
+    }))
     .then(a => a.list()).then(n => { notes = n; draw(); fill(); }).catch(e => { c && (c.hud.textContent = tr("Comments couldn't be read:") + " " + (e.message || e)); });
   const label = () => { const k = notes.filter(n => n.status !== "done").length; tool.textContent = tr("Comments"); tool.title = k ? tr(`${k} open comment${k === 1 ? "" : "s"}`) : tr("Comments pinned to the design"); if (k) tool.append(h("span", { class: "cad-ncount" }, String(k))); };
   function draw() {
@@ -751,7 +758,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
       const where = n.view === "sch" ? "schematic" : n.view === "board" ? "board" : "3D";
       const li = h("li", { class: "m3d-n" + (n.id === sel ? " on" : "") + (n.status === "done" ? " done" : "") },
         h("div", { class: "m3d-nh" }, h("span", { class: "m3d-pin m3d-pin-s" + (n.status === "done" ? " done" : "") }, String(n.id)), h("b", {}, n.target || where),
-          h("span", { class: "meta" }, (n.view !== view ? where + " · " : "") + String(n.time || "").replace("T", " ").slice(5, 16))),
+          h("span", { class: "meta" }, (n.view !== view ? where + " · " : "") + String(n.time || "").replace("T", " ").slice(5, 16) + (n.sent ? " · " + tr("sent") : ""))),
         t,
         h("span", { class: "m3d-card-b" },
           B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
@@ -767,6 +774,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
       return li;
     }));
     if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Press + Comment and click a spot, or Comment on a part's card."));
+    if (sender) sender.paint(notes);
     list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   }
   const N = {
@@ -794,7 +802,7 @@ async function board3dPane(st, { signal, go }) {
   const m = await import("./model3d.js");
   const r = await m.mesh({ path: st.pcbPath }, signal);
   const miss = r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : "";
-  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""),
+  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread,
     onNote: async n => { await go(n.view); const q = st.panes[n.view]; if (q && q.notes) q.notes.open(n.id); } });   // a board or schematic comment opens in its tab
   v.node.classList.add("cad-3d");
   if (st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view

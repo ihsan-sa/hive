@@ -661,16 +661,23 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   }
   // A margin tick can be hundreds of units right of its line (SB-24). Keep
   // the given height and leave exact, anchored and ambiguous marks alone.
+  // The row is the strokes that cross the tick's height, with the strokes
+  // that touch their band (a fraction's numerator and denominator, a dot, an
+  // '=' bar) as long as they end within the row; a stroke that touches the band
+  // and runs well past its end is another line, so the tick stays. No reach
+  // limit: a short line far left still gets its tick (bench replay, 17 Dec).
   if (k === "check" && !m.exact && !m.anchor && pts.length === 1) {
-    const [x, y] = pts[0];
-    let end = -Infinity;
-    for (const b of own) {
-      const right = b.x + b.w;
-      if (right < x - 320 || b.x > x + 20 || b.y > y + 12 || b.y + b.h < y - 12) continue;
-      if (b.h > 40 || Math.abs(b.y + b.h / 2 - y) > 12) { end = Infinity; break; }
-      end = Math.max(end, right);
+    const [x, y] = pts[0], left = own.filter(b => b.x <= x + 20);
+    const core = left.filter(b => b.y - 4 <= y && b.y + b.h + 4 >= y);
+    if (core.length && !core.some(b => b.h > 64)) {
+      let end = Math.max(...core.map(b => b.x + b.w));
+      const top = Math.min(...core.map(b => b.y)), bot = Math.max(...core.map(b => b.y + b.h));
+      for (const b of left) {
+        if (core.includes(b) || b.y > bot || b.y + b.h < top) continue;
+        if (b.x + b.w > end + 20) { end = Infinity; break; }
+      }
+      if (Number.isFinite(end) && x - end > 60) pts[0] = [end + 20, y];
     }
-    if (Number.isFinite(end) && x - end > 60) pts[0] = [end + 20, y];
   }
   let fit = !!m.anchor, hits = null, aim = rect;   // fitted round something found (words or the person's ink): pad it; else draw as written
   if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {

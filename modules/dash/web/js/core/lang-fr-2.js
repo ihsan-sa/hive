@@ -130,7 +130,6 @@ export default {
   "Every focus, thread and timer sits in a tier. Pause a tier and nothing new in it starts; what is already running finishes. A pause with an end lifts by itself.": "Chaque focus, conversation et minuteur est dans un niveau. Mets un niveau en pause et rien de nouveau n'y démarre ; ce qui tourne déjà se termine. Une pause avec une fin se lève toute seule.",
   "Runs until your accounts reach their own limits.": "Tourne jusqu'à ce que tes comptes atteignent leurs propres limites.",
   "Nothing is in this tier. Move a focus here from its own tier.": "Il n'y a rien dans ce niveau. Déplace ici un focus depuis son propre niveau.",
-  "Stop point, name and more": "Point d'arrêt, nom et plus",
   "Make default": "Définir par défaut",
   "Name": "Nom",
   "Rename": "Renommer",

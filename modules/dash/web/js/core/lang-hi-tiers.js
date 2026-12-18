@@ -1,0 +1,23 @@
+// hi: the two ways to pause and a tier's usage levels (ui/worktiers.js), the words Spanish has in lang-es-tiers.js; product-test, 2026-12-17.
+// Exact English keys, as in lang-es.js; __patterns for a level's choice with its share of the week. Merged in lang.js.
+export default {
+  "Pause gently": "धीरे से रोकें",
+  "Stop now": "अभी रोकें",
+  "pause gently": "धीरे से रोकें",
+  "stop now": "अभी रोकें",
+  "pausing gently": "धीरे से रुक रहा है",
+  "How": "कैसे",
+  "Nothing new starts. A message you write still starts one. Resume picks work up where it stopped.": "कुछ नया शुरू नहीं होता। आपका लिखा संदेश अब भी एक शुरू करता है। फिर शुरू करें काम को वहीं से उठाता है जहाँ वह रुका था।",
+  "An agent at work ends its turn at its next step, after one line on where it stood.": "काम कर रहा एजेंट अपने अगले कदम पर अपनी बारी खत्म करता है, यह एक पंक्ति लिखकर कि वह कहाँ था।",
+  "All work is pausing gently until you resume it.": "जब तक आप फिर शुरू न करें, सारा काम धीरे से रुक रहा है।",
+  "All work is stopped until you resume it.": "जब तक आप फिर शुरू न करें, सारा काम रुका हुआ है।",
+  "To pause one focus or conversation instead, use its own menu. Settings, Work tiers can also pause or stop a tier by itself at a share of the week's usage.": "केवल एक फ़ोकस या बातचीत रोकने के लिए उसका अपना मेनू इस्तेमाल करें। सेटिंग, कार्य स्तर भी हफ़्ते के उपयोग के किसी हिस्से पर किसी स्तर को अपने आप रोक सकता है।",
+  "No usage level to pause gently": "धीरे से रोकने का कोई उपयोग स्तर नहीं",
+  "No usage level to stop now": "अभी रोकने का कोई उपयोग स्तर नहीं",
+  "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point": "हफ़्ते के उपयोग का यह हिस्सा पार होने पर स्तर धीरे से रुकता है: एजेंट किसी अच्छे रुकने के बिंदु तक काम पूरा करते हैं",
+  "Past this share of the week's usage, the tier stops now: agents end their turn at their next step": "हफ़्ते के उपयोग का यह हिस्सा पार होने पर स्तर अभी रुकता है: एजेंट अपने अगले कदम पर बारी खत्म करते हैं",
+  __patterns: [
+    [/^Pause gently at (\d+)% of the week$/, "हफ़्ते के $1% पर धीरे से रोकें"],
+    [/^Stop now at (\d+)% of the week$/, "हफ़्ते के $1% पर अभी रोकें"],
+  ],
+};

@@ -19,7 +19,6 @@ const SELF = {
   // added from the 11-29 behind list: strings Spanish had that this language lacked.
   "30 days": "30 hari",
   "7 days": "7 hari",
-  "All work is paused until you resume it.": "Semua pekerjaan dijeda sampai Anda melanjutkannya.",
   "Answer with a reply to the request in this conversation": "Jawab dengan balasan atas permintaan di percakapan ini",
   "Approve: sends “Approved.” to the conversation": "Setujui: mengirim “Disetujui.” ke percakapan",
   "Chats in this track": "Obrolan di jalur ini",
@@ -52,7 +51,6 @@ const SELF = {
   "Show the latest only": "Tampilkan yang terbaru saja",
   "Since last visit": "Sejak kunjungan terakhir",
   "This account's login has run out: sign in to it again": "Login akun ini sudah habis: masuk lagi ke akun ini",
-  "To pause one focus or conversation instead, use its own menu.": "Untuk menjeda satu fokus atau percakapan saja, gunakan menunya sendiri.",
   "What moved": "Yang bergerak",
   "What moved since your last visit, grouped by focus in your order: where each focus is heading, then its conversations that moved. 7 days and 30 days, at the top, show a longer stretch. Click a focus name for the whole picture.": "Yang bergerak sejak kunjungan terakhir Anda, dikelompokkan menurut fokus sesuai urutan Anda: ke mana tiap fokus menuju, lalu percakapannya yang bergerak. 7 hari dan 30 hari, di bagian atas, menampilkan rentang yang lebih panjang. Klik nama fokus untuk melihat gambaran lengkapnya.",
   "Your signed No was sent.": "Tidak bertanda tangan Anda sudah terkirim.",

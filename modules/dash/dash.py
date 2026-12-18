@@ -2193,7 +2193,9 @@ def set_tier(thread, tier, who="the person"):
 WT_KEY = re.compile(r"(focus|thread|job):[a-z0-9][a-z0-9._*?\[\]-]{0,80}")
 WT_TIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
 WT_OPS = {"set": ("what", "tier"), "unset": ("what",), "stop": ("tier", "pct"), "pause": ("tier",), "resume": ("tier",),
-          "new": ("name",), "rename": ("tier", "name"), "drop": ("tier",), "default": ("tier",)}
+          "new": ("name",), "rename": ("tier", "name"), "drop": ("tier",), "default": ("tier",), "levels": ("tier", "pause_at", "stop_at")}
+WT_MODES = ("gentle", "hard")   # pause/set --mode: gentle = agents work on to a good stopping point; hard = the turn ends at the next tool call
+WT_MODE_SAY = {"gentle": " (gently: agents finish to a good stopping point)", "hard": " (hard stop)"}
 
 
 def _wt_run(args):
@@ -2208,8 +2210,19 @@ def _wt_say(e, names):
     if m := re.fullmatch(r"set (focus|thread|job):(\S+) (\S+) -> (\S+)", w): return f"Moved {m[1]} {m[2]} to {nm(m[4])}"
     if m := re.fullmatch(r"unset (focus|thread|job):(\S+) \(was (\S+)\)", w): return f"Took {m[1]} {m[2]} out of {nm(m[3])}" + (" (it follows its focus now)" if m[1] == "thread" else "")
     if m := re.fullmatch(r"stop (\S+) (\S+) -> (\S+)", w): return f"{nm(m[1])}: " + ("runs to the accounts' own limits" if m[3] == "None" else f"stops at {float(m[3]):g}% of the week")
-    if m := re.fullmatch(r"pause (.+?) until (\S+) \((.*)\)", w):
-        return "Paused " + ", ".join(nm(x) for x in m[1].split()) + (f" until {when(m[2])}" if m[2] != "None" else " until resumed") + (f": {m[3]}" if m[3] not in ("None", "", "from Settings") else "")
+    if m := re.fullmatch(r"pause all except \[.*?\] until (\S+)(?: \[(gentle|hard)\])? \((.*?)\): .*", w):
+        return "Paused all work" + (f" until {when(m[1])}" if m[1] != "None" else " until resumed") + WT_MODE_SAY.get(m[2], "")
+    if m := re.fullmatch(r"pause (.+?) until (\S+)(?: \[(gentle|hard)\])? \((.*)\)", w):
+        return "Paused " + ", ".join(nm(x) for x in m[1].split()) + (f" until {when(m[2])}" if m[2] != "None" else " until resumed") + WT_MODE_SAY.get(m[3], "") + (f": {m[4]}" if m[4] not in ("None", "", "from Settings") else "")
+    if m := re.fullmatch(r"levels (\S+) \S+ -> (\S+)/(\S+)", w):
+        lv = ([f"pauses gently at {float(m[2]):g}%"] if m[2] != "None" else []) + ([f"stops hard at {float(m[3]):g}%"] if m[3] != "None" else [])
+        return f"{nm(m[1])}: " + (" and ".join(lv) + " of the week's usage" if lv else "no usage levels")
+    if w.startswith("usage ") and (parts := w.split("; ")) and all(re.fullmatch(r"usage (pause \S+ (gentle|hard) at \S+%|resume \S+|levels \S+: .*)", x) for x in parts):
+        say = []
+        for x in parts:
+            if m := re.fullmatch(r"usage pause (\S+) (gentle|hard) at (\S+)%", x): say.append(f"usage passed {m[3]}%: {nm(m[1])} " + ("paused gently" if m[2] == "gentle" else "stopped hard"))
+            elif m := re.fullmatch(r"usage resume (\S+)", x): say.append(f"usage back under: {nm(m[1])} runs again")
+        return (lambda x: x[:1].upper() + x[1:])("; ".join(say)) if say else "Usage back under a level you had overridden"
     if m := re.fullmatch(r"resume (.+)", w): return "Resumed " + ", ".join(nm(x) for x in m[1].split())
     if m := re.fullmatch(r"rename (\S+) (.+) -> (.+)", w): return f"Renamed {m[2]} to {m[3]}"
     if m := re.fullmatch(r"default (\S+) -> (\S+)", w): return f"New work with no tier now goes to {nm(m[2])}"
@@ -2246,7 +2259,10 @@ def work_tier_change(d):
     a = {k: d.get(k) for k in WT_OPS[op]}
     for k, v in a.items():
         if not isinstance(v, str) or not (WT_KEY if k == "what" else WT_TIER if k in ("tier", "name") else re.compile(r"none|[0-9]{1,3}(\.[0-9]+)?")).fullmatch(v): raise ValueError(f"bad {k}")
-    args = [op] + [a[k] for k in WT_OPS[op]]
+    args = [op, a["tier"], "--pause-at", a["pause_at"], "--stop-at", a["stop_at"]] if op == "levels" else [op] + [a[k] for k in WT_OPS[op]]
+    mode = d.get("mode")
+    if mode is not None and (op not in ("pause", "set") or mode not in WT_MODES): raise ValueError("bad mode")
+    if mode: args += ["--mode", mode]
     if op == "pause":
         u = d.get("until")
         if u is not None:

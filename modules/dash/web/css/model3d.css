@@ -69,6 +69,12 @@
 .m3d-ask{position:absolute;left:50%;top:40px;transform:translateX(-50%);width:min(320px,90%);display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:5;font-size:var(--fs-meta,12px)}
 .m3d-ta{font:inherit;font-size:13px;width:100%;box-sizing:border-box;padding:6px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg,var(--surface));color:var(--ink);resize:vertical}
 .m3d-go{background:var(--accent);border-color:var(--accent);color:#fff}
+/* Send to the chat, under a comments list (sendRow): the comments reach the agent only from here */
+.m3d-send{flex:none;display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px solid var(--line)}
+.m3d-send[hidden]{display:none}
+.m3d-sendb{align-self:stretch;min-height:32px;font-weight:600}
+.m3d-sendb:disabled{opacity:.6;cursor:default}
+.m3d-sent{margin:0}
 /* a phone: every 3D control a 44 px target */
 @media (max-width:700px){
   .m3d-b,.m3d-sel{min-height:44px;min-width:44px}

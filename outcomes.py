@@ -34,12 +34,16 @@ from pathlib import Path
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
 LEDGER, LOG, BOARD = HOME / "outcomes.jsonl", HOME / "log.jsonl", HOME / "board.jsonl"
+BIG_LEDGER = HOME / "outcomes-big.jsonl"   # grades of runs over BIG_USD that the draw left out; kept apart so no rate counts them
 CURSOR = STATE / "outcomes-cursor.json"
 SAMPLE = 10                # not used by the hourly run since 2026-11-10 (chains are drawn by ROOT_PCT); before: agent-woken runs with posts graded by the model per hour, on top of every person-woken run (4 until 2026-11-10: only 15% of pulse roots had a grade, so away_ratio read low)
 ROOT_PCT = 50              # share of chains (a root and every run handed on from it) graded whole: the hash of the root decides, so the hour a run ends in doesn't, and coverage of pulse-rooted work is this constant. Readings before 2026-11-10 17Z sampled runs, not chains: not comparable
 ROOT_MAX = 60              # runs chosen chains may send to the model per hour, a cost guard: whole chains are kept until it is reached, the rest are left ungraded (never bit on 11-07..09)
 PULSE_THREADS = {"keeper", "improve", "watchdog", "tidy", "progress"}   # an agent first started in one of these is a pulse acting through an agent: a run it wakes is a root (as projects/rsi-lab/movers.py)
 CLOSER_MAX = 20            # runs an hour graded outside the chosen chains because they could close a follow-up miss (could_close): with ROOT_PCT at 50, 13 of 38 unclosed misses (11-12..19) had a same-agent, same-thread run in the 6 h that nobody graded (ad388, hive-meta, 2026-11-19)
+BIG_USD = 50               # a run that spent this much is graded even when its chain wasn't drawn, into BIG_LEDGER only: 11 of 13 runs over $50 in 12-10..12-18 had no grade, because one undrawn root (the person's 12-14 fusion ask) took its 9 helper runs with it (a4b60, hive-meta L206)
+BIG_MAX = 10               # such runs graded an hour, a cost guard: 12 runs in 12-14..12-16, 8 of them ending in one hour (05Z 12-15)
+BIG_LIVE = True            # reviewed 12-17 (run_usd dip rule fixed); on: the hourly grade writes them to BIG_LEDGER, which no rate reader sees, so the chain draw's shares stay as they are
 OTHER_MAX = 12             # runs on a non-Claude provider graded per hour on top of that: at 13% sampled, 1 of 21 agent-woken Codex runs had a grade, so nobody could say whether Codex delivers
 SETTLE_S = 180             # a run's end must be this old: its last post may still be landing
 TAIL_S = 90                # posts this long after the end still count as the run's
@@ -103,7 +107,10 @@ def runs(log, since="", until=""):
     by_name = {}
     for r in starts.values(): by_name.setdefault(r.get("name"), []).append(r.get("at", ""))
     for v in by_name.values(): v.sort()
-    out = []
+    out, spent, prev = [], {}, {}   # an end's cost is the session's total so far (a resume carries it on): a run's own spend is the step since the session's last end
+    for r in sorted((r for r in log if r.get("event") == "end"), key=lambda r: r.get("at", "")):
+        # below the last end, the run resumed an older save: it costs its rise over the highest earlier end not above it (as spend.py)
+        if isinstance(c := r.get("cost"), (int, float)): v = prev.setdefault(r.get("session"), []); spent[id(r)] = 0 if not v else v[-1] if c >= v[-1] else max([0] + [e for e in v if e <= c]); v.append(c)
     for r in log:
         if r.get("event") != "end" or r.get("at", "") <= since or (until and r.get("at", "") > until): continue
         s = starts.get((r.get("session"), r.get("pid")))
@@ -111,7 +118,7 @@ def runs(log, since="", until=""):
         # a parked run restarted for new posts keeps the post it was first started on; "woke" lists the ones that actually woke it
         out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), "post": (s.get("woke") or [s.get("post")])[0],
                     "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}), **({"rewake": s["rewake"]} if s.get("rewake") and not s.get("woke") else {}),
-                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}), **({"line_stopped": True} if r.get("by") == "line_stopped" else {}),
+                    "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}), **({"line_stopped": True} if r.get("by") == "line_stopped" else {}), **({"run_usd": round(max(0, r["cost"] - spent.get(id(r), 0)), 2)} if isinstance(r.get("cost"), (int, float)) else {}),
                     **({"next": v[i]} if (i := bisect.bisect_right(v := by_name.get(s.get("name"), []), s.get("at", ""))) < len(v) else {})})
     return out
 
@@ -687,6 +694,13 @@ def pick(todo, sample, rng=random, other_max=OTHER_MAX, root=None):
         kept += chain
     return person + other[:other_max] + kept
 
+def big_runs(model_runs, chosen, usd=None, cap=None):
+    """Of the runs the draw left out, the ones that spent over BIG_USD (the run's own spend from its end record), costliest first, up to BIG_MAX."""
+    usd, cap, ids = BIG_USD if usd is None else usd, BIG_MAX if cap is None else cap, {id(x) for x in chosen}
+    run = lambda x: x[0] if isinstance(x, tuple) else x
+    big = [x for x in model_runs if id(x) not in ids and (run(x).get("run_usd") or 0) > usd]
+    return sorted(big, key=lambda x: -run(x)["run_usd"])[:cap]
+
 def write_draft(g, run, mine):
     """A grade's note as ~/kb/_drafts/<thread>-<date>.md, at most one a day per thread, or None. The model proposes; these rules decide. Never ~/kb proper."""
     n = g.get("note")
@@ -759,7 +773,7 @@ def cmd_grade(a):
             graded += 1
         else: model_runs.append((r, post, mine, after))
     chosen = pick(model_runs, a.sample, root=root) if not (a.all or other or back) else model_runs
-    def grade(chosen, tag):
+    def grade(chosen, tag, to=LEDGER):
         nonlocal cost, graded, drafts, limited
         for i in range(0, len(chosen), 8):
             batch = chosen[i:i + 8]
@@ -777,7 +791,7 @@ def cmd_grade(a):
                 g = settled(got)
                 # "cost" is this grade's share of the grader's model call, not the run's spend (a4f6b 11-28: summing it read $14 for 3 days
                 # against $2568 of run spend; per-run spend is in projects/improve-survey/grade_spend.py)
-                append(LEDGER, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
+                append(to, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
                                 "draws": [x["grade"] for x in got], **cause_of(g)}); graded += 1
                 try: drafts += bool(GRADER_DRAFTS and write_draft(g, r, mine))
                 except OSError as e: print(f"outcomes: draft not written: {e}", file=sys.stderr)
@@ -788,6 +802,12 @@ def cmd_grade(a):
         ids = {id(x) for x in chosen}
         closers = could_close(jsonl(LEDGER), [x for x in model_runs if id(x) not in ids], posted_in(posts))[:CLOSER_MAX]
         grade(closers, {"closer": True})
+        if BIG_LIVE:   # left out by the draw but costly: graded apart so the biggest spend has a grade (L206)
+            have = {r.get("key") for r in jsonl(BIG_LEDGER)}; ids |= {id(x) for x in closers}
+            grade(big_runs([x for x in model_runs if x[0]["key"] not in have], [x for x in model_runs if id(x) in ids]), {"big": True}, to=BIG_LEDGER)
+    elif a.dry and not (a.all or other or back):   # what the big batch would take (closers not counted out)
+        have = {r.get("key") for r in jsonl(BIG_LEDGER)}
+        for x in big_runs([x for x in model_runs if x[0]["key"] not in have], chosen): print(f"big (would grade) {x[0]['key']} {x[0].get('name')} ${x[0]['run_usd']}")
     # Claude at its limit is when fallback runs most need grading: hold the cursor, and the next hour picks them up (the ledger's keys stop a run being graded twice)
     if not a.dry and todo and not limited and not other and not back: CURSOR.write_text(json.dumps({"at": min([max(r["ended"] for r in todo)] + [iso(dt.datetime.fromisoformat(h) - dt.timedelta(seconds=1)) for h in held]), "run": iso()}))
     if not a.dry and graded and not other and not back: step_up(graded)

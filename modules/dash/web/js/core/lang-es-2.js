@@ -136,7 +136,6 @@ export default {
   "what may start new work, and until when": "qué puede empezar trabajo nuevo, y hasta cuándo",
   "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it.": "Pausa un nivel y no empieza nada nuevo en él; a lo que está en marcha se le pide que pare. Marca filas o arrastra una para moverla.",
   "Runs until your accounts reach their own limits.": "Funciona hasta que tus cuentas llegan a sus propios límites.",
-  "Stop point, name and more": "Punto de parada, nombre y más",
   "Make default": "Hacer predeterminado",
   "Name": "Nombre",
   "Rename": "Cambiar el nombre",

@@ -81,7 +81,15 @@ def faded():
 def revived(ps, at):   # as the dashboard does: a post from the person or for them after the mark takes the thread off grey
     return any(fc.ts(p.get("at")) >= int(at) and (p.get("from") == "person" or "person" in (p.get("to") or []) or "For you:" in str(p.get("text", ""))) for p in ps)
 
-def due(since, t=None, posts=None, live=None, held=None, hold=None):
+def run_starts():
+    """{name: start of its newest run} from ~/run/NAME.json, live or not: a run the starter parks keeps its record until it resumes."""
+    out = {}
+    for f in (HOME / "run").glob("*.json"):
+        try: out[f.stem] = fc.ts(json.loads(f.read_text()).get("at"))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    return out
+
+def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None):
     """[{kind, thread|focus, what, agents: [{name, asked, ...runlog}]}] missed since `since`, settled for GRACE_S.
     live: live_runs() (read when None). A miss whose agent is still in the run that posted it is held, not reported: written into
     `hold` as {key: since}, and the next pass passes it back as `held`, so the thread is looked at again from that since even once
@@ -89,8 +97,20 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None):
     t = t or time.time(); st = fc.state(); posts = fc.board_posts() if posts is None else posts
     live = live_runs() if live is None else live; hold = {} if hold is None else hold
     held = {k: float(v) for k, v in held.items() if isinstance(v, (int, float))} if isinstance(held, dict) else {}   # a bad mark must not fail every pass after it
-    def going(ps, s):  # an agent posted here, since s and within HOLD_MAX_S (its own post, not anyone's), in the run it is still in: its own Stop asks it
-        return any(s <= (pt := fc.ts(p.get("at"))) and t - pt < HOLD_MAX_S and (n := str(p.get("from", "")).lower()) in live and pt >= live[n] for p in ps)
+    # an agent the starter stopped at a usage or stop line (its notice carries "stop": [{name}]) and that has not started a run since is
+    # parked: that run got no Stop, and its resumed run's Stop asks (focus.EARLIER_S looks 6 h back). 12-16 ~02:57Z one stop line parked
+    # a6b4f, a55cb and a94bd; the 04:04 pass took a summary and two titles from them, owed by runs that were 3-10 min from resuming
+    # (hive-meta Person ladder, 121719436391: 3 of the 4 Dec 16 pickups)
+    cut = {}
+    for p in posts:
+        if p.get("from") == "starter" and isinstance(p.get("stop"), list):
+            for x in p["stop"]:
+                if isinstance(x, dict) and is_agent(x.get("name")) and (c := fc.ts(p.get("at"))) <= t: cut[x["name"]] = max(cut.get(x["name"], 0), c)
+    if cut and started is None: started = run_starts()
+    started = started or {}
+    def parked(n): return n in cut and n not in live and started.get(n, 0) < cut[n]
+    def going(ps, s):  # an agent posted here, since s and within HOLD_MAX_S (its own post, not anyone's), in the run it is still in, or parked: its own Stop asks it
+        return any(s <= (pt := fc.ts(p.get("at"))) and t - pt < HOLD_MAX_S and ((n := str(p.get("from", "")).lower()) in live and pt >= live[n] or parked(n)) for p in ps)
     tagged = set()
     try: tagged = {r.get("thread") for r in map(json.loads, filter(str.strip, fc.FILE.read_text().splitlines())) if r.get("kind") == "tag"}
     except (OSError, ValueError): pass

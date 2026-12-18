@@ -19,7 +19,6 @@ const SELF = {
   // added from the 11-29 behind list: strings Spanish had that this language lacked.
   "30 days": "30일",
   "7 days": "7일",
-  "All work is paused until you resume it.": "다시 시작할 때까지 모든 작업이 일시 중지됩니다.",
   "Answer with a reply to the request in this conversation": "이 대화의 요청에 답장으로 응답",
   "Approve: sends “Approved.” to the conversation": "승인: 대화에 “승인됨.”을 보냅니다",
   "Chats in this track": "이 트랙의 채팅",
@@ -52,7 +51,6 @@ const SELF = {
   "Show the latest only": "최신 항목만 보기",
   "Since last visit": "마지막 방문 이후",
   "This account's login has run out: sign in to it again": "이 계정의 로그인이 만료되었습니다: 다시 로그인하세요",
-  "To pause one focus or conversation instead, use its own menu.": "포커스나 대화 하나만 일시 중지하려면 해당 항목의 메뉴를 사용하세요.",
   "What moved": "변화가 있었던 것",
   "What moved since your last visit, grouped by focus in your order: where each focus is heading, then its conversations that moved. 7 days and 30 days, at the top, show a longer stretch. Click a focus name for the whole picture.": "마지막 방문 이후 변화가 있었던 것을 내 순서대로 포커스별로 묶어 보여 줍니다: 각 포커스의 진행 방향, 그다음 변화가 있었던 대화. 위의 7일과 30일은 더 긴 기간을 보여 줍니다. 전체 모습을 보려면 포커스 이름을 클릭하세요.",
   "Your signed No was sent.": "서명된 ‘아니요’를 보냈습니다.",

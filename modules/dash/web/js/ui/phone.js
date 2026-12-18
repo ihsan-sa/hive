@@ -138,9 +138,11 @@ async function micStart() {
     const gate = Math.max(0.012, C.floor * 3.2) * (isPlaying() ? 2.6 : 1);  // the voice's own echo needs a higher bar
     const loud = rms > gate;
     if (!C.seg) {
-      C.pre.push(x); if (C.pre.length > Math.ceil(0.3 / frameS)) C.pre.shift();
+      C.pre.push(x); if (C.pre.length > Math.ceil(0.45 / frameS)) C.pre.shift();
       C.voiced = loud ? C.voiced + 1 : 0;
-      if (C.voiced >= Math.ceil(0.12 / frameS)) {
+      // On a study call, while the voice plays, a cut-in needs 0.35 s of voice, not 0.12: a short burst of the tutor's own echo used to stop it mid-line,
+      // so it said the line again (person, 2026-12-17: "keeps repeating"). The 0.45 s lead-in keeps the person's first word.
+      if (C.voiced >= Math.ceil((C.study && isPlaying() ? 0.35 : 0.12) / frameS)) {
         C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime;
         if (isPlaying()) { stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }
         fire({ kind: "speech" }); draw();
