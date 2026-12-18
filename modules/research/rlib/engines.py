@@ -149,7 +149,8 @@ def ddg_twice(q, n):
 
 def ddg_deep(q, n):
     """ddg twice (see ddg_twice) and then lite's next result pages, up to n hits, as one ddg list. Discovery asks it: the same two discovery queries named 21 to 31 organisations a run over fnwords150 to fnwords153, from a union of 41, because each engine gave its first 10 to 19 hits and those changed from run to run; bing's feed and lite's plain GET give no second page, but lite's next-page form does, with the page's vqd token (15 more hits a page, 2026-11-26). A later page that fails leaves the first page's answer standing."""
-    out = list(ddg_twice(q, 10))
+    try: out = list(ddg_twice(q, 10))
+    except SourceError: return bing_pages(q, n)   # deans3-1r22: ddg answered all 4 discovery searches with a 403, and discovery named 32 colleges against 1r21's 60, losing Bell and Estes (6z12zzzzzzya)
     seen = set()
     for h in out:
         try: seen.add(canonical(h.url))
@@ -192,6 +193,25 @@ def _parse_bing(html, n):
         u = _bing_target(m.group(1))
         sn = re.search(r"""<p[^>]*>(.*?)</p>""", block, re.S)
         if u.startswith("http"): out.append(Hit(url=u, title=_strip(m.group(2)), snippet=_strip(sn.group(1)) if sn else "", source="bing_web"))
+    return out[:n]
+
+
+def bing_pages(q, n):
+    """Bing's result pages one after another (first=1, 11, 21, ...), up to n hits without repeats: what ddg_deep asks when ddg refuses it, so discovery still reads about 40 hits a query."""
+    out, seen = [], set()
+    for first in range(1, 10 * (n // 10 + 2), 10):
+        if len(out) >= n: break
+        form = "" if first == 1 else "&FORM=PERE" + (str(first // 10 - 1) if first > 11 else "")   # without the pager's own FORM (PERE, PERE1, PERE2, ...) bing answers a cold browser's first=11 with page 1 again (6z12zzzzzzya)
+        try: got = _parse_bing(_browser_page(base("bing", "https://www.bing.com") + f"/search?q={q_(q)}" + (f"&first={first}{form}" if first > 1 else "")), 50)
+        except SourceError:
+            if out: break
+            raise
+        new = 0
+        for h in got:
+            try: k = canonical(h.url)
+            except ValueError: continue
+            if k not in seen: seen.add(k); out.append(h); new += 1
+        if not new: break
     return out[:n]
 
 

@@ -1794,8 +1794,9 @@ def auth_watch(c, st):
 
 # Same failure for hours: a Hive whose every run fails the same way goes quiet unseen (an outside Mac failed every run for 8 days and
 # no one was told, hive-gtm funnel_gaps 2026-12-15). Off until config fail_streak_notice is true (core's tree runs live).
-FAIL_STREAK_S, FAIL_RETELL_S = 6 * 3600, 86400
+FAIL_STREAK_S, FAIL_RETELL_S, FAIL_STREAK_MIN = 6 * 3600, 86400, 4
 FAIL_ENDS = {"error", "stalled", "oom", "unseen", "connection", "other", "killed"}   # its own failure; a limit, a rejected login (auth_watch tells), the person's kill or the starter's own act counts as neither
+OK_ENDS = {"finished", "woken", "reaped", "moved"}   # the run was alive and doing its work: the streak ends (review 12160329f936, 1)
 _report = []
 def report_mod():
     """The report module's exit_cause (the same cause names the Hive's reports use), or None where it isn't installed."""
@@ -1809,38 +1810,52 @@ def report_mod():
             except Exception: continue
     return _report[0]
 
+FAIL_WORDS = {"other": "it stopped without a result", "unseen": "it stopped without a result", "error": "it ended with an error",
+              "stalled": "it stopped making progress", "oom": "it ran out of memory", "killed": "it was stopped from outside",
+              "connection": "it lost its connection"}
 def fail_cause(r, rc, by):
-    """A failed run's cause in the report's words ("error result (model unavailable)"), else the end's own `by`."""
+    """A failed run's cause in the report's words ("error result (model unavailable)"), else plain words for the end's own `by`."""
     m = report_mod()
     if m:
         try:
             cause = m.exit_cause(r.get("out"), {"stalled": ["stalled"], "killed": ["killed"]}.get(by, []), rc)
             if cause: return cause
         except Exception: pass
-    return by
+    return FAIL_WORDS.get(by) or ("it was stopped from outside" if str(by).startswith("signal_") else "it ended with an error")
 
-FAIL_DO = {"plan": "Check that account in Settings > Accounts: its plan may have run out or been held.",
-           "network": "Check this computer's internet connection.",
-           "hive": "Running `hive update` may mend it; if it doesn't, the Hive's next report carries the error to its makers."}
+def fail_do(cause, m):
+    """What the owner can do about a cause, by its side (the report module's cause_side)."""
+    side = m.cause_side(cause) if m and hasattr(m, "cause_side") else "hive"
+    if side == "plan": return "Check your Claude account in Settings > Accounts: its plan may have run out or been held."
+    if cause == "connection error (API 5xx)": return "The Claude service is having trouble; it usually passes on its own."
+    if side == "network": return "Check this computer's internet connection."
+    try: shared = bool(m and m.load_share()[0])
+    except Exception: shared = False
+    return "Running `hive update` may mend it" + ("; if it doesn't, the Hive's next report carries the error to its makers." if shared else ".")
+
 def fail_streak(st, c, r, by, rc, now=None):
-    """One run ended: a clean finish ends a streak; a failure of the same cause as the last extends it. Once every run has failed the
-    same way for FAIL_STREAK_S, the person is told in plain words with the cause and what to do, and again once a day while it lasts."""
+    """One run ended: a run that was alive and doing its work ends a streak; any failure extends it, whatever its cause (a Hive failing in
+    mixed ways is as broken). Once every run has failed for FAIL_STREAK_S and at least FAIL_STREAK_MIN runs, the person is told in plain
+    words with the commonest cause and what to do, again once a day for the first three times, then once a week while it lasts."""
     if not c.get("fail_streak_notice") or st is None: return
     now = time.time() if now is None else now
-    if by == "finished": st.pop("fail_streak", None); return
+    if by in OK_ENDS: st.pop("fail_streak", None); return
     if not (by in FAIL_ENDS or str(by).startswith("signal_")): return
     cause = fail_cause(r, rc, by)
     fs = st.get("fail_streak")
-    if not isinstance(fs, dict) or fs.get("cause") != cause: fs = st["fail_streak"] = {"cause": cause, "since": now, "n": 0, "told_at": 0}
-    fs["n"] += 1
-    if now - fs["since"] < c.get("fail_streak_s", FAIL_STREAK_S) or now - fs["told_at"] < c.get("fail_retell_s", FAIL_RETELL_S): return
-    fs["told_at"] = now
+    if not isinstance(fs, dict) or not isinstance(fs.get("causes"), dict): fs = st["fail_streak"] = {"since": now, "n": 0, "causes": {}, "told_at": 0, "told": 0}
+    fs["n"] += 1; fs["causes"][cause] = fs["causes"].get(cause, 0) + 1; fs["last"] = cause
+    retell = c.get("fail_retell_s", FAIL_RETELL_S) * (1 if fs.get("told", 0) < 3 else 7)
+    if fs["n"] < c.get("fail_streak_min", FAIL_STREAK_MIN) or now - fs["since"] < c.get("fail_streak_s", FAIL_STREAK_S) or now - fs["told_at"] < retell: return
+    top = max(fs["causes"].items(), key=lambda kv: (kv[1], kv[0] == cause))[0]
     h = (now - fs["since"]) / 3600
     span = f"{round(h)} hours" if h < 48 else f"{round(h / 24)} days"
-    m = report_mod(); side = m.cause_side(cause) if m and hasattr(m, "cause_side") else "hive"
-    log(event="fail_streak_told", cause=cause, n=fs["n"], hours=round(h, 1))
-    post(f"Every agent run here has failed the same way for {span} ({fs['n']} runs): {cause}. {FAIL_DO.get(side, FAIL_DO['hive'])}" + app_pointer(), ["person"])
-    desktop_notice(f"every agent run has failed for {span}: {cause}. Open the Hive.", c)
+    how = f"failed the same way for {span} ({fs['n']} runs): {top}" if len(fs["causes"]) == 1 else f"failed for {span} ({fs['n']} runs), most often: {top}"
+    m = report_mod()
+    post(f"Every agent run here has {how}. {fail_do(top, m)}" + app_pointer(), ["person"])
+    fs["told_at"] = now; fs["told"] = fs.get("told", 0) + 1   # after the post: a failed post tries again at the next end (review 5)
+    log(event="fail_streak_told", cause=top, causes=len(fs["causes"]), n=fs["n"], hours=round(h, 1))
+    desktop_notice(f"every agent run has failed for {span}: {top}. Open the Hive.", c)
 
 def guarded(fn, *a):
     """Call continuation.fn. The pilot may not take the starter down with it: an error is logged, and the post goes on without it. Returns None on an error."""

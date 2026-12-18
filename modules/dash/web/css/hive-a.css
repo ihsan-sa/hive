@@ -307,10 +307,10 @@ html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
 html[data-look=a] .pj-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:4px}
 html[data-look=a] .pj-limit{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-limit select.input{width:auto;min-height:32px;padding-block:4px;font-size:13px}
-/* seamless: no box until hovered or focused, so the limit reads as text in the row like All limits beside it */
-html[data-look=a] .pj-limit select.input{border-color:transparent;background-color:transparent;box-shadow:none;color:var(--ink);padding-inline:6px 4px;border-radius:var(--r-m,8px);cursor:pointer}
-html[data-look=a] .pj-limit select.input:hover{background-color:var(--sunken);border-color:var(--line)}
-html[data-look=a] .pj-limit select.input:focus-visible{border-color:var(--line)}
+/* Keep the limit identifiable as a control before hover, including on touch screens. */
+html[data-look=a] .pj-limit select.input{border-color:transparent;border-bottom-color:var(--edge);background-color:transparent;box-shadow:none;color:var(--ink);padding-inline:6px 4px;border-radius:var(--r-m,8px);cursor:pointer}
+html[data-look=a] .pj-limit select.input:hover{background-color:var(--sunken);border-color:var(--edge)}
+html[data-look=a] .pj-limit select.input:focus-visible{border-color:var(--edge)}
 html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-ctl-say{flex-basis:100%;margin:0;font-size:13px}
 @media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:40px}}   /* a1831: the focus page's 40 px tap minimum (drive_focus) */

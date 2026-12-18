@@ -42,6 +42,10 @@
   .lr.u-acct>.meta{display:none}   /* E56b: the "–" for an unread week took the third cell, which sent the status word into the avatar's column and pushed the name 60 px off */
 }
 
+/* Keep the last classic Settings links reachable below the sticky header, even in landscape. */
+@container app (width > 760px){
+  .set:not(.sa) .set-n{max-height:calc(100dvh - var(--bar-h) - 25px);overflow-y:auto;padding:4px;margin:-4px}
+}
 /* Settings on a phone: the section list is one row of chips that scrolls sideways (E56b: four wrapped rows took 190 px and pushed the
    section below y=320); the open section's chip is scrolled into view (settings.js), and the right edge fades while there is more. */
 @container app (width < 700px){

@@ -60,9 +60,9 @@ NOT_OWN = re.compile(r"\bcheck (whether|if)\b|\bthe person\b|\b(released|lease)\
 def own_job_hint(text, to, by, minutes):
     """The nudge printed when an agent reminds itself, within 3 h, to read the result of a job it just started."""
     if by == "person" or to != by or minutes is None or minutes > OWN_JOB_MIN or not OWN_JOB.search(text or "") or NOT_OWN.search(text): return ""
-    return ("remind: this reads like a reminder to read your own job's result. Set it with --if and the job's done test "
+    return ("remind: this reads like a reminder to read your own job's result. Set it at +60m or later with --if and the job's done test "
             "(e.g. --if \"test -e .../finished\") so it wakes you only once the result is there, then hive remind rm the one above. "
-            f"If the job ends within {REFUSE_MIN:.0f} min, wait in this run instead (`timeout {REFUSE_MIN * 60:.0f} sh -c 'until test -e .../finished; "
+            f"If the job ends within {GRACE_MIN:.0f} min, wait in this run instead (`timeout {GRACE_MIN * 60:.0f} sh -c 'until test -e .../finished; "
             "do sleep 30; done'`, run_in_background); a background waiter left idle longer than that after your turn ends is reaped and wakes you just to look.")
 
 
@@ -90,21 +90,20 @@ IF_NOT_JOB = re.compile(r"\b(hive|h4) (read|search)\b|board\.jsonl|\bprinter\b|\
 # R99b (hive-meta, 2026-12-02): 13 --if misses 11-29..12-02 after R99, every one an Opus run; in 6 the hint showed and the run ended on
 # the reminder anyway (a884d x3, a8cbf, ade46, a4eb9) and in 2 more the agent's own `| head -1` hid it (a732a). A hint wasn't enough,
 # so an own-job check due within the hour is refused (stderr, one line, so `2>&1 | head -1` shows it); from an hour on it stays a hint.
-# improve-survey (2026-12-14): the starter reaps a waiter left idle done_grace_s (15 min) after the turn ends, and the refusal sent
-# waits of 15-60 min into exactly such waiters: 162 of 1885 runs 12-07..12-14 were refused, 140 of them also got inbox's Stop note
-# saying to end on `hive remind --if`, and 19 waiters were reaped. Under the grace a waiter in the run is quicker; from it on, the
-# reminder is the one that doesn't idle.
-try: REFUSE_MIN = json.loads((CORE / "config.json").read_text()).get("done_grace_s", 900) / 60
-except Exception: REFUSE_MIN = 15
+# The 15-minute trial raised own-job misses to 16/386 (12-17, i0576).
+# The idle reaper still uses its own, shorter grace.
+REFUSE_MIN = 60
+try: GRACE_MIN = json.loads((CORE / "config.json").read_text()).get("done_grace_s", 900) / 60
+except Exception: GRACE_MIN = 15
 
 
 def if_job_refusal(cond, to, by, mins):
     """Why an agent's own-job --if reminder due in under REFUSE_MIN minutes is not set, or "" when it may be."""
     if mins is None or mins >= REFUSE_MIN or not if_job_hint(cond, to, by, mins): return ""
-    return (f"not set: this --if check waits on your own job and is first looked at in {mins:.0f} min. If the job ends within {REFUSE_MIN:.0f} min, "
-            f"wait in this run: `timeout {REFUSE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background wakes you when it passes. "
+    return (f"not set: this --if check waits on your own job and is first looked at in {mins:.0f} min. If the job ends within {GRACE_MIN:.0f} min, "
+            f"wait in this run: `timeout {GRACE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background wakes you when it passes. "
             f"If it takes longer, set the reminder at +{REFUSE_MIN:.0f}m or later and end your turn on it: a background waiter left idle "
-            f"{REFUSE_MIN:.0f} min after your turn ends is reaped and wakes you just to look.")
+            f"{GRACE_MIN:.0f} min after your turn ends is reaped and wakes you just to look.")
 
 
 def if_job_hint(cond, to, by, mins=None):
@@ -112,9 +111,9 @@ def if_job_hint(cond, to, by, mins=None):
     if not cond or by == "person" or to != by or not IF_JOB.search(cond) or IF_NOT_JOB.search(cond): return ""
     if mins is not None and mins > OWN_JOB_MIN: return ""
     return ("remind: this --if reminder waits on your own job (its check reads a CI run, a finished file or a unit), and it wakes you once "
-            f"that passes, so you can end your turn on it. A background waiter left idle {REFUSE_MIN:.0f} min after your turn ends is reaped and "
-            f"wakes you just to look. If the job ends within {REFUSE_MIN:.0f} min, a waiter in this run is quicker: "
-            f"`timeout {REFUSE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background, then hive remind rm the reminder above.")
+            f"that passes, so you can end your turn on it. A background waiter left idle {GRACE_MIN:.0f} min after your turn ends is reaped and "
+            f"wakes you just to look. If the job ends within {GRACE_MIN:.0f} min, a waiter in this run is quicker: "
+            f"`timeout {GRACE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background, then hive remind rm the reminder above.")
 
 
 # L182 (hive-meta, 2026-12-01): over 11-17..12-01, 51 reminder or lapsed-Waiting: wakes came while the agent's own `heavy` job ran,

@@ -337,9 +337,20 @@ def autojudge(post=True, t=None):
     bad = [(e, why) for e, v, why in out if v == "reverted-candidate"]
     if bad and post:
         owner = lambda e: "@" + e["by"] if re.fullmatch(r"[a-z][0-9a-f]{4}", str(e.get("by"))) else str(e.get("by"))
-        body = "A check says these changes made their number worse. Nothing was reverted; each owner decides, then records it with `hive improve judge ID reverted|held --why ...`.\n" + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
+        body = ("A check says these changes made their number worse. Nothing was reverted. An agent that didn't build the change reads each one and records it with `hive improve judge ID reverted|held --why ...`; "
+                "the owner may record reverted, but not held.\n" if worse_needs_other() else
+                "A check says these changes made their number worse. Nothing was reverted; each owner decides, then records it with `hive improve judge ID reverted|held --why ...`.\n") + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
         subprocess.run([sys.executable, "-I", str(Hive), "post", "--thread", "improve"], input=body, text=True, capture_output=True, env={**os.environ, "HIVE_NAME": "improve-judge"})
     return out
+
+WORSE_FLAG = "worse_needs_other"  # core/config.json; off by default. hive-meta self-change-verdicts (a8f00 12-16): a held on a worse
+# reading came from the change's own builder in 16 of 22 answers 11-20..12-10, because the improve-judge post asked each owner to decide.
+# With it on, the post asks for an agent that didn't build the change, and judge refuses an owner's --self held on a reverted-candidate row
+# (an owner's reverted stays open: agreeing the change made things worse needs no second reader).
+
+def worse_needs_other():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(WORSE_FLAG))
+    except (OSError, ValueError, AttributeError): return False
 
 JOINT_READ_GAP = dt.timedelta(days=7)  # rung 199 (2): a group is read by hand at most once a week, pass or fail
 JOINT_FLAG = "joint_verdicts"  # core/config.json; off by default
@@ -650,6 +661,16 @@ def cmd_judge(a):
         sys.exit(f"hive improve judge: {', '.join(mine)} was logged by you" + (f" and is judged with {a.id}" if mine != [a.id] else "")
                  + ". The judge is never who proposed (the rule); pass --self only if nobody else can, and say why in --why.")
     if not a.why: sys.exit("hive improve judge: --why must give the number you looked at, against the baseline.")
+    # read worse from the ledger's history as well as the status: an owner's own inconclusive or reverted first would move the status off
+    # reverted-candidate and let a second --self held through (reviewer of 18bf759). Any signer counts, "joint" included (second review);
+    # a late, paused or shared check records inconclusive with the worse number only in "reading", and is not listed as worse, so not gated.
+    # owners: the builder of this row or of any row judged with it, landed or not (mine counts landed rows only, and after a worse group
+    # verdict none is; third review), --self or not: a co-builder isn't an owner to the rule above
+    owners = [x for x in [a.id] + judged_with(items, e) if items.get(x, {}).get("by") == me]
+    if owners and a.verdict in ("held", "inconclusive") and worse_needs_other() and (e.get("status") == "reverted-candidate" or any(
+            r.get("judge") == a.id and r.get("verdict") == "reverted-candidate" for r in jsonl(LEDGER))):
+        sys.exit(f"hive improve judge: {a.id}'s check read worse, and a {a.verdict} on a worse reading counts only from an agent that didn't build it "
+                 f"or a change judged with it ({', '.join(owners)}; {WORSE_FLAG} in core/config.json). Record reverted yourself, or ask another agent to read it.")
     if e.get("check") and e.get("status") == "landed": sys.exit(f"hive improve judge: {a.id} has a check, and its script reads it once, at {e.get('due_at', 'its revisit')} (hive improve autojudge, hourly). No verdict by hand before that; afterwards the owner's call on what the script found goes here.")
     today = iso()[:10]
     if str(e.get("revisit") or "") > today: sys.exit(f"hive improve judge: {a.id}'s revisit is {e['revisit']}. No verdict before it.")
@@ -931,7 +952,20 @@ def runs_in(log, t0, t1):
     lim = {}
     for r in log:
         if r.get("event") == "limited" and r.get("name") and r.get("at", "") <= t1: lim.setdefault(r["name"], []).append(r.get("at", ""))
+    # A stop line can hold work for over an hour. Count a nonzero exit as
+    # limited only when the next start explicitly resumes that session by t1.
+    # The resumed attempt still owns any failure of its own.
+    line_names = {e["name"] for e in ends if e.get("by") == "line_stopped" and e.get("name")}
+    line_starts = {name: [] for name in line_names}
+    for start in starts:
+        if start.get("name") in line_names:
+            line_starts[start["name"]].append(start)
     def limited(e):
+        if e.get("by") == "line_stopped":
+            for start in line_starts.get(e.get("name"), []):
+                if start["at"] > e["at"]:
+                    return start["session"] == e.get("session") and start.get("rewake") in ("limit", "stop_line")
+            return False
         if e.get("by"): return e["by"] == "limit"
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
         except ValueError: return False

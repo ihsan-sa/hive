@@ -406,9 +406,70 @@ def hop_bg_open(name, rec, pids=None):
             "what it waits on. Either end your last post (or the bar) with `Waiting: <the job> (about when)`, or kill the shell "
             "and take the Next step now. End again after that and the stop goes through.")
 
+HELPER_TASKS = ("local_agent", "local_workflow")
+
+def open_helpers(out_text):
+    """Background helpers (Agent subagents, workflows) started in a run's stream and not yet ended: [(task_type, description)]."""
+    open_ = {}
+    for ln in out_text.splitlines():
+        if '"task_' not in ln: continue
+        try: e = json.loads(ln)
+        except ValueError: continue
+        if not isinstance(e, dict) or e.get("type") != "system": continue
+        if e.get("subtype") == "task_started" and e.get("task_type") in HELPER_TASKS: open_[e.get("task_id")] = (e["task_type"], str(e.get("description") or "")[:80])
+        elif e.get("subtype") == "task_notification": open_.pop(e.get("task_id"), None)
+    return list(open_.values())
+
+def bg_helper_open(name, rec, posts=None, out_text=None):
+    """Once per run, at Stop: the run ends its turn with a background Agent helper or workflow still open while the person is
+    talking to it (a person post to it or in its thread within PREWAIT_S). With one of those open Claude Code prints no turn end
+    (no result line), so the starter's waiting_posts never sees the run as parked and can't wake it: the person's next post waits
+    until the helper ends. 12-13..12-16 streams: a turn ended with only background shells open printed a result 170 times; with a
+    helper or workflow open, 56 times it printed none. ad454 on 12-16 ended on workflow wc4uykieo, and the person's post waited
+    536 s (person.md, "Idle on a helper"). A foreground wait loop instead is stopped by the starter within seconds of a person post
+    (stop_wait_loops), and the hook hands the post over. `posts` and `out_text` are for tests."""
+    if os.environ.get("HIVE_DOOR") or not prewait_on() or not rec.get("at"): return None
+    mark = STATE / "bghelper-stop" / name
+    try:
+        if mark.read_text() == str(rec.get("at")): return None
+    except OSError: pass
+    try:
+        if out_text is None: out_text = Path(rec.get("out") or "").read_text(errors="replace")
+    except OSError: return None
+    helpers = open_helpers(out_text)
+    if not helpers: return None
+    if posts is None:
+        posts = []
+        try:
+            with BOARD.open("rb") as fh:
+                fh.seek(0, 2); cut = fh.tell() > 524288; fh.seek(max(0, fh.tell() - 524288))
+                for ln in fh.read().decode(errors="replace").splitlines()[cut:]:
+                    try: posts.append(json.loads(ln))
+                    except ValueError: pass
+        except OSError: return None
+    def age(p):
+        try:
+            t = dt.datetime.fromisoformat(str(p.get("at", "")))
+            return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except ValueError: return None
+    talking = [p for p in posts if isinstance(p, dict) and str(p.get("from", "")).lower() == "person"
+               and (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
+               and (a := age(p)) is not None and -60 < a < PREWAIT_S]
+    if not talking: return None
+    try: mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(rec.get("at")))
+    except OSError: pass
+    stop_log(name, rec, "bg_helper", helpers=[d for _, d in helpers])
+    what = "; ".join(f"{'workflow' if t == 'local_workflow' else 'helper'} \"{d}\"" for t, d in helpers[:3])
+    return (f"Your background {what} is still running, and the person is talking to you. While a background helper or workflow is "
+            "open, ending your turn leaves you deaf: the starter can't wake you, so the person's next post waits until it ends "
+            "(ad454, 12-16: 9 min). Wait in the foreground instead, in a loop under 5 min, e.g. "
+            "`for i in $(seq 14); do sleep 20; done` (timeout 290000), and again until its notification comes: the starter stops "
+            "that loop the moment the person posts and their post reaches you. If it will take long, say so in the thread first. "
+            "If you must end anyway, end again and the stop goes through.")
+
 def open_at_stop(name, rec):
     """The Stop prompt's one reminder of what is still open: the agent's own asks, and what waits on the person."""
-    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec)) if x) or None
+    return "\n\n".join(x for x in (owns_open(name, rec), person_waits(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec) or bg_helper_open(name, rec)) if x) or None
 
 STOP_WORDS = ("Done", "Blocked", "Needs the person", "Waiting", "Told to stop", "Next")  # how a stop reason starts, as the last line of the status bar
 STOP_FRESH_S = 900  # a reason older than this was written before the work that came after it
