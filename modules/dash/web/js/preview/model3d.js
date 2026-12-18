@@ -40,8 +40,9 @@ export const threadOf = it => (it && it.thread) || ((m => m && decodeURIComponen
  *  → { node, paint(notes) }; onSent(notes) gets the list back. */
 export function sendRow({ api, name, path, thread, onSent }) {
   const node = h("div", { class: "m3d-send" });
-  let notes = [], busy = false, said = "", bad = false;
-  const due = () => notes.filter(n => n.status !== "done" && !n.sent);
+  // held: posted to the chat here but the server didn't mark them sent; they stay off due() so Send can't post them twice (design pass 1218 #4)
+  let notes = [], busy = false, said = "", bad = false; const held = new Set();
+  const due = () => notes.filter(n => n.status !== "done" && !n.sent && !held.has(n.id));
   const place = n => n.view === "sch" ? "schematic" + (n.sheet ? " sheet " + n.sheet : "") + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
     : n.view === "board" ? "board" + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "") : "3D model";
   async function send() {
@@ -53,19 +54,22 @@ export function sendRow({ api, name, path, thread, onSent }) {
       const text = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
         ns.map(n => `${n.id}. ${n.target ? n.target + ", " : ""}${place(n)}: ${n.text}`).join("\n\n");
       await post("/api/post", { text, thread: th });
-      const x = await api.sent(ns.map(n => n.id));
+      let x; try { x = await api.sent(ns.map(n => n.id)); }
+      catch (e) { for (const n of ns) held.add(n.id); said = tr("Sent to the chat; couldn't mark them sent") + ": " + tr(e.message || String(e)); bad = true; busy = false; paint(); return; }
       said = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : "");
       busy = false; onSent(x); return;
     } catch (e) { said = tr("Couldn't send") + ": " + tr(e.message || String(e)); bad = true; }
     busy = false; paint();
   }
   function paint(ns) {
-    if (ns) notes = ns;
+    // a comment pinned since the last send: the old "Comment sent" gives way to its "not sent yet" (design pass 1218 #8)
+    if (ns) { const was = new Set(notes.map(n => n.id)); notes = ns; if (!busy && due().some(n => !was.has(n.id))) { said = ""; bad = false; } }
     const k = due().length, th = thread();
     const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: th ? tr("Sends them to the agent in this chat") : tr("Open this design from a chat to send comments") },
       busy ? tr("Sending…") : tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat"));
     b.disabled = busy || !k || !th; b.addEventListener("click", send);
-    const line = said ? h("p", { class: "meta m3d-sent", role: bad ? "alert" : "status" }, said)
+    const line = said ? h("p", { class: "meta m3d-sent" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, said)
+      : k && !th ? h("p", { class: "meta m3d-sent" }, tr("Open this design from a chat to send comments"))   // touch shows no title (design pass 1218 #5)
       : k ? h("p", { class: "meta m3d-sent" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
       : notes.some(n => n.sent) ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
     node.replaceChildren(...[k || busy ? b : null, line].filter(Boolean));

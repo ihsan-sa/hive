@@ -2815,7 +2815,7 @@ class Hunt:
     def place_to_give(self, status):
         """On a full list, the key of the least wanted lead that isn't verified, whose place a verified head takes, or None: in deans3-1qk Phillips (ACCS) was verified on his own quote after the list held 15 rows, 7 of them partial, and was held as 'the list reached its target first' while the partial rows stayed (6z12zzzzk). Least wanted is the weakest check, then the lowest post."""
         if status != "verified": return None
-        at = [(-self.PLACE_ORDER.index(st) if st in self.PLACE_ORDER else 0, self.post_rank(r.get("title", "")), k) for k, r in self.leads.items() if (st := self.status_at_write(r)) != "verified"]
+        at = [(-self.PLACE_ORDER.index(st) if st in self.PLACE_ORDER else 0, self.post_rank(r.get("title", "")), k) for k, r in list(self.leads.items()) if (st := self.status_at_write(r)) != "verified"]   # a snapshot: another worker may add a lead meanwhile (RuntimeError in the suite, 12-18)
         return max(at)[2] if at else None
 
     def status_at_write(self, r):

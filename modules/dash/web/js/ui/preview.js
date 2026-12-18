@@ -124,6 +124,8 @@ function grip() {
 
 function mark() {
   const k = previewKey();
+  // the head's Files button says whether its list is open (design pass 12-18 item 11: a screen reader heard only "Files"); comms.js draws it with the same state
+  for (const b of document.querySelectorAll(".cm-files")) b.setAttribute("aria-expanded", String(!!(P.root && P.list)));
   for (const el of document.querySelectorAll("[data-pv-key]")) el.toggleAttribute("data-pv-on", el.dataset.pvKey === k);
   dispatchEvent(new CustomEvent("previewchange", { detail: k }));   // a pinned Python box folds or comes back in the chat (pybox.js)
   addr();

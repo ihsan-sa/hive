@@ -16,6 +16,15 @@ export default {
   "No usage level to stop now": "지금 중지할 사용량 수준 없음",
   "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point": "주간 사용량이 이 비율을 넘으면 티어가 천천히 일시 중지됩니다. 에이전트는 적당한 멈춤 지점까지 마칩니다",
   "Past this share of the week's usage, the tier stops now: agents end their turn at their next step": "주간 사용량이 이 비율을 넘으면 티어가 지금 중지됩니다. 에이전트는 다음 단계에서 차례를 끝냅니다",
+  // an automatic usage pause (core/tiers.py usage_levels) and its Resume: design pass 1218 #1
+  "Paused by usage": "사용량으로 일시 중지됨",
+  "Resume anyway": "그래도 재개",
+  "It runs past its usage level until usage next drops back under it": "사용량이 다시 이 기준 아래로 내려갈 때까지 기준을 넘어도 계속 실행됩니다",
+  "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "사용량이 이 티어의 기준을 넘어 새 작업이 시작되지 않습니다. 사용량이 다시 내려가면 저절로 다시 실행됩니다",
+  // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
+  "Start nothing new past": "이 수준을 넘으면 새로 시작 안 함",
+  "Pause gently past": "이 수준을 넘으면 부드럽게 일시 중지",
+  "Stop now past": "이 수준을 넘으면 지금 중지",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "주간 $1%에서 천천히 일시 중지"],
     [/^Stop now at (\d+)% of the week$/, "주간 $1%에서 지금 중지"],

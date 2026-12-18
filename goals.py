@@ -89,7 +89,7 @@ def section(txt, m, heading, t=None):
         if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
                 and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
-        if c and r["state"] == " " and gate_lint(c.group(1)): r["gate_bad"] = gate_lint(c.group(1))
+        if c and r["state"] == " " and (why_ := gate_lint(c.group(1)) or gate_missing(c.group(1))): r["gate_bad"] = why_
         if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
             if not when_ok(c.group(1)): r["watch"] = "when"; r["waiting"] = True
     due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
@@ -157,6 +157,23 @@ def gate_lint(cmd):
             alt = re.sub(r"^(\w)", r"[\1]", pat)
             return (f"`{m.group(0).strip()}` matches the bash -c line that runs the check, so the process always looks alive and the gate never changes; "
                     f"write the pattern so it can't match itself (`{alt}`)")
+    return ""
+
+_TMPROOTS = (Path.home() / ".cache" / "hive-tmp", Path("/tmp"))
+_GLOB = re.compile(r"""(?:~|\$HOME|\$\{HOME\}|\$TMPDIR|\$\{TMPDIR\}|/tmp)[^\s'"`;|&<>()]*\*[^\s'"`;|&<>()]*""")
+def gate_missing(cmd):
+    """Why a gate CHECK reads a glob inside a tmp folder that no longer exists, or "": tmp folders get cleaned, and the glob then never matches, so the
+    gate stays shut for good with nobody told. member-hives' release gate grepped ~/.cache/hive-tmp/member-hives-rel/*/... and held its ladder 17 days (a8302, 12-18)."""
+    tmp = os.environ.get("TMPDIR") or str(_TMPROOTS[0])
+    for m in _GLOB.finditer(cmd or ""):
+        g_ = m.group(0)
+        g_ = re.sub(r"^(?:\$\{?TMPDIR\}?)", tmp, re.sub(r"^(?:~|\$\{?HOME\}?)", str(Path.home()), g_))
+        fixed = Path(g_.split("*", 1)[0])
+        base = fixed if g_.split("*", 1)[0].endswith("/") else fixed.parent
+        try: under = any(base == r or r in base.parents for r in _TMPROOTS) or base == Path(tmp) or Path(tmp) in base.parents
+        except Exception: under = False
+        if under and not base.exists():
+            return f"gate path missing: `{base}` no longer exists (tmp folders get cleaned), so the glob never matches and the gate can't open; point it at a path that lasts"
     return ""
 def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
 def watch_fresh(watched, rung_text, board=None):
@@ -513,7 +530,8 @@ def with_ladder(row, g, t=None):
         if lad["parked"]: row["idle"] = False
         # every open rung carries a future after: gate and none is open now: a round could only write more rungs, so hold the keeper until the earliest gate (ae5ec, 2026-11-15: 18 idle rounds a day on improve-survey)
         open_ = [r for r in lad["rungs"] if r["state"] == " " and not r.get("waiting")]   # a watch with no new person post waits like a date, but with no date to name
-        if not lad["next"] and not open_ and any(r.get("waiting") for r in lad["rungs"]) and not lad["parked"]: row["idle"] = False; row["watching"] = sorted({r["watch"] for r in lad["rungs"] if r.get("waiting")})
+        # a bad gate never opens, so holding for it holds forever: the round that is due rewrites it (member-hives sat 17 days on a cleaned tmp path, a8302 12-18)
+        if not lad["next"] and not open_ and any(r.get("waiting") for r in lad["rungs"]) and not lad["parked"] and not lad.get("bad_gates"): row["idle"] = False; row["watching"] = sorted({r["watch"] for r in lad["rungs"] if r.get("waiting")})
         # an open rung with no check: is never taken (ladder() skips it), so it must not stop the hold either: one such rung beside dated ones gave meta-load the plain "write rungs" brief
         # at 00:03, 00:22 and 01:00 on 12-02 (abb6d; a0a5b's not-due-wakes replay, 12-05). The once-a-day ask round names it so a check gets written.
         dated = [r for r in open_ if r["checked"]]

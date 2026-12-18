@@ -7,6 +7,7 @@ MAX_BYTES = 12_000_000
 MAX_HOPS = 6
 MAX_SECONDS = 90   # for one whole reply, however slowly it drips
 HOST_GAP = 1.0   # seconds between two requests to one host
+HOST_GAPS = {"news.google.com": 0.5, "bing.com": 0.5}   # (bing.com: step 2g, deans3-1r36 waited 2744 s over 796 requests on it once step 2f spread ddg over lite and html; step 2e tried it at 0.5 s while lite still set the pace, deans3-1r35) (lite.duckduckgo.com at 0.5 s was tried, step 2d, deans3-1r34: ddg refusals 19 -> 72 of ~600 searches, so it stays at HOST_GAP) hosts with a shorter gap than HOST_GAP (never a longer one: tests set HOST_GAP 0). 6z12zzzzzzzg: in deans3-1r31 news.google.com and lite.duckduckgo.com each ran at the 1 s gap for the whole hunt, and Google News is the one of the two that serves its search feed and its link decodes from the same host
 ALLOW_PRIVATE = False   # the tests' local server turns this on; nothing else does
 
 
@@ -193,14 +194,20 @@ WAITED = threading.local()   # WAITED.secs: this thread's gate wait so far, so a
 
 
 def _wait_turn(host):
-    """Hold this thread until the host's last request is HOST_GAP old."""
+    """Hold this thread until the host's last request is its gap old: HOST_GAPS's entry for it if shorter, else HOST_GAP."""
+    gap = min(HOST_GAP, HOST_GAPS.get((host or "").lower().removeprefix("www."), HOST_GAP))
     with _gate_lock:
         now = time.monotonic()
         at = max(now, _gate.get(host, 0))
-        _gate[host] = at + HOST_GAP
+        _gate[host] = at + gap
         w = GATE_WAIT.setdefault((host or "").lower().removeprefix("www."), [0.0, 0]); w[0] += at - now; w[1] += 1
     WAITED.secs = getattr(WAITED, "secs", 0.0) + (at - now)
     if at > now: time.sleep(at - now)
+
+
+def gate_free_at(host):
+    """When the host's gate next lets a request through (time.monotonic(); 0 for a host not yet asked). A caller with two hosts for one ask picks the sooner (6z12zzzzzzzg step 2f)."""
+    with _gate_lock: return _gate.get(host, 0)
 
 
 class Resp:

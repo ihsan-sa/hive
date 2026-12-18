@@ -75,6 +75,7 @@
 .m3d-sendb{align-self:stretch;min-height:32px;font-weight:600}
 .m3d-sendb:disabled{opacity:.6;cursor:default}
 .m3d-sent{margin:0}
+.m3d-sent.bad{color:var(--bad-ink)}
 /* a phone: every 3D control a 44 px target */
 @media (max-width:700px){
   .m3d-b,.m3d-sel{min-height:44px;min-width:44px}

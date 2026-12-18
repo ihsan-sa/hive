@@ -343,7 +343,9 @@ function projectPage(ctx, f, x) {
   // The project's own + (the person, 11301636e603): a new chat filed under this project, beside each track's own + for its track.
   // How the work moved (review 12-04 item 1: it sat two screens down): in the right column at wide widths, high in the one column on narrow ones
   // and it says what waits on the person and what the project finished, not only which chats started (item 5)
-  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: w.text } : liftIn(w.text); return { t: w.t, th: l.th, text: l.text }; }), done: sumLines(sum, "lately") };
+  // a lead's line the Lately section below already shows is not said again in the story (design pass 12-18 item 10: the same line twice, back to back)
+  const newsText = new Set(news.map(l => l.text));
+  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: w.text } : liftIn(w.text); return { t: w.t, th: l.th, text: l.text }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
   const story = storySec(id, rows, pjSec, "side", storyMore), side = checks.length || made.length || story;
   const newBtn = can("post") ? h("button", { type: "button", class: "pj-new", "data-key": "new", title: `Start a new chat in ${focusName(f)}; the agent it starts works out the rest`, onclick: () => newIn(id) }, icon("plus"), "New chat") : null;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },

@@ -16,6 +16,15 @@ export default {
   "No usage level to stop now": "Tanpa batas penggunaan untuk berhenti sekarang",
   "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point": "Melewati bagian penggunaan minggu ini, tingkat dijeda perlahan: agen bekerja sampai titik berhenti yang baik",
   "Past this share of the week's usage, the tier stops now: agents end their turn at their next step": "Melewati bagian penggunaan minggu ini, tingkat berhenti sekarang: agen mengakhiri giliran pada langkah berikutnya",
+  // an automatic usage pause (core/tiers.py usage_levels) and its Resume: design pass 1218 #1
+  "Paused by usage": "Dijeda karena pemakaian",
+  "Resume anyway": "Tetap lanjutkan",
+  "It runs past its usage level until usage next drops back under it": "Tetap berjalan melewati batas pemakaiannya sampai pemakaian turun lagi di bawahnya",
+  "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "pemakaian melewati batas tingkat ini, jadi tidak ada yang baru dimulai; berjalan lagi dengan sendirinya saat pemakaian kembali di bawah",
+  // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
+  "Start nothing new past": "Tidak memulai yang baru setelah",
+  "Pause gently past": "Jeda pelan setelah",
+  "Stop now past": "Hentikan sekarang setelah",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "Jeda perlahan pada $1% minggu ini"],
     [/^Stop now at (\d+)% of the week$/, "Hentikan sekarang pada $1% minggu ini"],

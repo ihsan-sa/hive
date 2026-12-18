@@ -18,7 +18,7 @@ import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loade
 // Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
 export const T = {
   tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.004, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
-  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000,
+  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, sendMs: 15000,
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
@@ -73,11 +73,15 @@ function build(thread) {
   const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
   const bar = el("div", "st-bar");
   const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); sendFrame("look"); });   // a double tap is one look
+  // five buttons at 390: "Look now" wrapped onto two lines, so the bar's words sat at different heights; a phone says "Look" (design pass 1218 #9)
+  look.setAttribute("aria-label", tr("Look now"));
+  const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
+  lookWord(); thin.addEventListener("change", lookWord);
   const mute = ibtn("st-b", icon("mic"), tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); mute.setAttribute("aria-pressed", String(on)); mute.lastChild.textContent = on ? tr("Unmute") : tr("Mute"); });
   mute.setAttribute("aria-pressed", "false");
   const cam = ibtn("st-b", camIcon(), tr("Camera"), () => (V.menu.hidden || V.menu.dataset.for !== "cam") ? camMenu() : closeMenu());
   cam.setAttribute("aria-haspopup", "menu"); cam.setAttribute("aria-expanded", "false");
-  const chat = ibtn("st-b", icon("chat"), tr("Chat"), () => chatOpen(V.hist.hidden));   // person, 2026-12-17: bring up the chat to type to the tutor
+  const chat = ibtn("st-b", icon("chat"), tr("Chat"), () => chatOpen(V.hist.hidden, true));   // person, 2026-12-17: bring up the chat to type to the tutor
   chat.setAttribute("aria-pressed", "false");
   const stop = btn("st-b st-end", tr("End"), () => close());
   bar.append(look, mute, cam, chat, stop);
@@ -90,7 +94,7 @@ function build(thread) {
   const fr = el("div", "st-frame-b"); fr.append(cancel, go);   // Cancel first: left of Start on screen and in Tab order
   frame.append(advice, fr);
   const hist = el("div", "st-hist"); hist.hidden = true;
-  const log = el("div", "st-log"); log.setAttribute("role", "log"); log.setAttribute("aria-label", tr("What you and the tutor said"));
+  const log = el("div", "st-log"); log.tabIndex = -1; log.setAttribute("role", "log"); log.setAttribute("aria-label", tr("What you and the tutor said"));
   const form = el("form", "st-type"); form.noValidate = true;
   const input = el("input", "st-in"); input.type = "text"; input.enterKeyHint = "send"; input.autocomplete = "off"; input.maxLength = 2000;
   input.placeholder = tr("Type to the tutor"); input.setAttribute("aria-label", tr("Type to the tutor"));
@@ -105,7 +109,7 @@ function build(thread) {
   root.append(stage, rail, card, bar, frame, hist, big, menu);
   document.body.append(root);
   const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
-  V = { root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
+  V = { thin, lookWord, root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
@@ -310,15 +314,15 @@ function drawMode() {
 }
 /** The chat: what was said both ways, and a box to type to the tutor. The tapped remark opens it too (history(true)). */
 function history(toggle) {
-  if (toggle) return chatOpen(V.hist.hidden);
+  if (toggle) return chatOpen(V.hist.hidden);   // the remark is for reading: no keyboard over the history (design pass 1218 #7)
   if (V.hist.hidden) return;
   const end = V.log.scrollHeight - V.log.scrollTop - V.log.clientHeight < 40;   // keep the newest line in view unless the person scrolled up
   V.log.replaceChildren(...(V.lines.length ? V.lines.map(l => { const p = el("p", l.who === "you" ? "st-h-you" : "st-h-tutor"); if (l.sending) p.classList.add("st-sending"); if (l.failed) p.classList.add("st-failed"); p.append(el("b", "", l.who === "you" ? tr("You") : tr("Tutor")), document.createTextNode(" "), ...rich(l.text)); if (l.failed) p.append(el("span", "st-nosend", " " + tr("Not sent"))); return p; }) : [el("p", "", tr("Nothing said yet."))]));
   if (end) V.log.scrollTop = V.log.scrollHeight;
 }
-function chatOpen(on) {
+function chatOpen(on, type) {   // type: the Chat button, there to type, so the box takes the focus
   V.hist.hidden = !on; V.chat.setAttribute("aria-pressed", String(on));
-  if (on) { history(false); V.log.scrollTop = V.log.scrollHeight; drawSend(); V.input.focus({ preventScroll: true }); }
+  if (on) { history(false); V.log.scrollTop = V.log.scrollHeight; drawSend(); (type ? V.input : V.log).focus({ preventScroll: true }); }
   else V.text.focus();
 }
 function drawSend() { const ok = V.phase === "live"; V.input.disabled = !ok; V.send.disabled = !ok; V.input.placeholder = ok ? tr("Type to the tutor") : tr("The call isn't on yet"); }
@@ -329,7 +333,8 @@ function typed() {
   V.input.value = ""; V.input.focus({ preventScroll: true });
   const line = { who: "you", text: t, sending: true };
   V.lines.push(line); history(false);
-  fetch(callUrl("text"), { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text: t }) })
+  // a send that hangs turns into "Not sent" after T.sendMs, not grey for ever (design pass 1218 #6)
+  fetch(callUrl("text"), { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text: t }), signal: AbortSignal.timeout(T.sendMs) })
     .then(r => { if (!r.ok) throw new Error(String(r.status)); })
     .catch(() => {   // not sent: say so on the line and put the words back in the box to try again
       if (!V || !line.sending) return;
@@ -559,6 +564,7 @@ function teardown() {
   if (!V) return;
   if (V.off) V.off();
   if (V.ro) V.ro.disconnect();
+  V.thin.removeEventListener("change", V.lookWord);
   document.documentElement.style.overflow = V.overflow;
   document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVis);
   try { V.audio && V.audio.close(); } catch {}

@@ -110,7 +110,7 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
 .st-log{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
 .st-log p:last-child{margin-bottom:0}
 .st-sending{opacity:.6}
-.st-failed{opacity:.6}
+/* a line that wasn't sent stays at full strength, so its red "Not sent" keeps its contrast (design pass 1218 #6) */
 .st-nosend{font-weight:600;color:var(--bad-ink)}
 /* the chat's box (person, 2026-12-17): type to the tutor; 16px text so iOS doesn't zoom in on focus */
 .st-type{flex:none;display:flex;gap:8px;align-items:center}
