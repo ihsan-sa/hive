@@ -7,7 +7,7 @@ MAX_BYTES = 12_000_000
 MAX_HOPS = 6
 MAX_SECONDS = 90   # for one whole reply, however slowly it drips
 HOST_GAP = 1.0   # seconds between two requests to one host
-HOST_GAPS = {"news.google.com": 0.5, "bing.com": 0.5}   # (bing.com: step 2g, deans3-1r36 waited 2744 s over 796 requests on it once step 2f spread ddg over lite and html; step 2e tried it at 0.5 s while lite still set the pace, deans3-1r35) (lite.duckduckgo.com at 0.5 s was tried, step 2d, deans3-1r34: ddg refusals 19 -> 72 of ~600 searches, so it stays at HOST_GAP) hosts with a shorter gap than HOST_GAP (never a longer one: tests set HOST_GAP 0). 6z12zzzzzzzg: in deans3-1r31 news.google.com and lite.duckduckgo.com each ran at the 1 s gap for the whole hunt, and Google News is the one of the two that serves its search feed and its link decodes from the same host
+HOST_GAPS = {"news.google.com": 0.5}   # (bing.com at 0.5 s was tried twice and reverted: step 2e, deans3-1r35, no faster while lite set the pace; step 2g, deans3-1r37, 128 searches left but 7 verified against 9 and 57 failed ddg searches against 30) (lite.duckduckgo.com at 0.5 s was tried, step 2d, deans3-1r34: ddg refusals 19 -> 72 of ~600 searches, so it stays at HOST_GAP) hosts with a shorter gap than HOST_GAP (never a longer one: tests set HOST_GAP 0). 6z12zzzzzzzg: in deans3-1r31 news.google.com and lite.duckduckgo.com each ran at the 1 s gap for the whole hunt, and Google News is the one of the two that serves its search feed and its link decodes from the same host
 ALLOW_PRIVATE = False   # the tests' local server turns this on; nothing else does
 
 

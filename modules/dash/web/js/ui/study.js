@@ -451,7 +451,11 @@ export function pathFor(m, f, seed) {
   if (m.k === "box") { const x0 = cx - rx * 1.1, x1 = cx + rx * 1.1, y0 = cy - ry * 1.15, y1 = cy + ry * 1.15; return `M${j(x0)} ${j(y0)} L${j(x1)} ${j(y0)} L${j(x1)} ${j(y1)} L${j(x0)} ${j(y1)} L${j(x0)} ${j(y0 - ry * 0.1)}`; }
   if (m.k === "tick") return `M${j(cx - rx)} ${j(cy)} L${j(cx - rx * 0.25)} ${j(cy + ry)} L${j(cx + rx)} ${j(cy - ry)}`;
   if (m.k === "cross") return `M${j(cx - rx)} ${j(cy - ry)} L${j(cx + rx)} ${j(cy + ry)} M${j(cx + rx)} ${j(cy - ry)} L${j(cx - rx)} ${j(cy + ry)}`;
-  if (m.k === "underline") return `M${j(cx - rx)} ${j(cy + ry)} Q${j(cx)} ${j(cy + ry * 1.3)} ${j(cx + rx)} ${j(cy + ry * 0.9)}`;
+  if (m.k === "underline") {   // a: the server's tilt in degrees (snap_underline: it follows writing that slopes in the camera), turned about the line's lower end
+    const t = (+m.a || 0) * Math.PI / 180, px = t > 0 ? cx + rx : cx - rx, py = cy + ry, c = Math.cos(t), s = Math.sin(t);
+    const p = (x, y) => `${j(px + (x - px) * c - (y - py) * s)} ${j(py + (x - px) * s + (y - py) * c)}`;
+    return `M${p(cx - rx, cy + ry)} Q${p(cx, cy + ry * 1.3)} ${p(cx + rx, cy + ry * 0.9)}`;
+  }
   if (m.k === "arrow") {
     const x2 = m.x2 * W, y2 = m.y2 * H, a = Math.atan2(y2 - cy, x2 - cx), hl = 0.05 * Math.min(W, H);
     const h1 = [x2 - hl * Math.cos(a - 0.45), y2 - hl * Math.sin(a - 0.45)], h2 = [x2 - hl * Math.cos(a + 0.45), y2 - hl * Math.sin(a + 0.45)];
