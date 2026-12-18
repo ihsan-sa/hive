@@ -659,6 +659,19 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     else if (k === "box" || k === "hl") rect = { x, y, w: m.w || 120, h: m.h || 36 };
     else if (k === "underline" || k === "strike") { const x2 = pts[1] ? pts[1][0] : x + (m.w || 120); rect = { x: Math.min(x, x2), y: k === "underline" ? y - 28 : y - 10, w: Math.abs(x2 - x), h: k === "underline" ? 28 : 20 }; }
   }
+  // A margin tick can be hundreds of units right of its line (SB-24). Keep
+  // the given height and leave exact, anchored and ambiguous marks alone.
+  if (k === "check" && !m.exact && !m.anchor && pts.length === 1) {
+    const [x, y] = pts[0];
+    let end = -Infinity;
+    for (const b of own) {
+      const right = b.x + b.w;
+      if (right < x - 320 || b.x > x + 20 || b.y > y + 12 || b.y + b.h < y - 12) continue;
+      if (b.h > 40 || Math.abs(b.y + b.h / 2 - y) > 12) { end = Infinity; break; }
+      end = Math.max(end, right);
+    }
+    if (Number.isFinite(end) && x - end > 60) pts[0] = [end + 20, y];
+  }
   let fit = !!m.anchor, hits = null, aim = rect;   // fitted round something found (words or the person's ink): pad it; else draw as written
   if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {
     // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at

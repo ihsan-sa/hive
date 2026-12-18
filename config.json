@@ -33,5 +33,6 @@
     "sonnet",
     "opus",
     "fable"
-  ]
+  ],
+  "fail_streak_notice": true
 }

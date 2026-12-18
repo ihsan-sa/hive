@@ -918,6 +918,11 @@ def program_title_unit(page_title, url, units):
     return False
 
 
+
+def unit_owns(title, page, url, units=None):
+    """Whether a page is the unit's own for a person of `title`: its prose names the unit (unit_named), or it is an AI program page titled for the unit (program_title_unit). CCM's /programs/artificial-intelligence-ai/ names Workforce Development only in its title, an all-caps heading and the contact block, so Bell (County College of Morris) stayed held under NO_UNIT in deans3-1r23 (rung 6z12zzzzzzza)."""
+    return unit_named(title, page.get("text", ""), url, units) or program_title_unit(page.get("title", ""), url, units or title_units(title))
+
 def unit_names(title):
     """How a page may print the careers or workforce units in a person's title, as regexes: the words capitalised in order ("Career Connections Center"), and the initials as one capitalised word ("CCC"), shortened when one letter repeats ("C3", as UF News calls its Career Connections Center)."""
     out = []
@@ -1556,6 +1561,7 @@ def date_printed_near(text, iso):
 
 NO_SIGNAL_DATE = "no signal date: none on its page, in its address or in its metadata"
 SHOWN_ON_PAGE = {"meta": "its page's metadata", "meta-modified": "its page's metadata, as the date it was last edited (no published date given)", "time": "a <time> tag on its page", "url": "its address", "text": "a date printed on its page", "modified": "the site's record of its page", "event": "the event date on its page", "rest": "the site's REST record of its page, not its HTML"}
+LEGAL_OWNER = re.compile(r"\b(?:President and Fellows|Trustees|Regents|Board of (?:Trustees|Regents|Governors|Visitors)|Corporation)\s+of\s+(?:the\s+)?$", re.I)   # "Copyright © 2026 The President and Fellows of Harvard College" in a Kennedy School page's footer: discovery named "Harvard College" from it, and deans3-1r21 verified a Harvard extension dean under a community-college goal (6z12zzzzzzy)
 ORG_GROUPS = (("community or technical colleges", "a community or technical college", re.compile(r"\b(?:Community|Technical|Junior) Colleges?\b|\bCommunity and Technical\b|\bTechnical Institute\b", re.I)),
               ("universities", "a university", re.compile(r"\bUniversity\b|\bInstitute of Technology\b|\bPolytechnic\b|\b(?:SUNY|Cal) Poly\b", re.I)))   # four-year schools without "University" in their names: deans3-1r20 verified Schoff at "SUNY Poly" and Townsend at "Stevens Institute of Technology", both WRONG in its review (6z12zzzzzzw). A public technical college named "Institute of Technology" (Lake Washington's) is kept when its own pages call it a technical college (called_in_group), though discovery drops it by name
 def called_in_group(r, rx, case):
@@ -1623,15 +1629,15 @@ def signal_date_from(r, case):
 HUNT_SPEC_KEYS = frozenset("fresher_signal org_signal_shapes goal orgs discover target per_org must roles exclude_roles role_focus org_pattern domains angles site_terms head_terms allow_org_signal allow_weak_org_signal roster_verifies person_signal held_signal official_recheck sources read_per_search skip_hosts browser_fallback allow_secondary pages allow_page_signal max_age_years max_seconds workers stale_days out function_words signal_kinds menu_statement unit_signal unit_events org_news_signal people_first discover_variants orgs_from".split())
 
 
-HEADLINE_VERB = re.compile(r"\b(?:Expands|Launches|Announces|Receives|Wins|Opens|Partners|Celebrates|Hosts|Unveils|Offers|Adds|Joins|Awards|Welcomes|Honors|Signs|Approves|Plans|Seeks|Cuts|Raises|Earns|Debuts|Introduces|Selects|Appoints|Hires|Names|Breaks|Boosts|Makes|Takes|Gets|Says|Calls|Visits|Tours|Funds|Backs|Unveiled|Announced|Launched|Expanded|Awarded)\b")
+HEADLINE_VERB = re.compile(r"\b(?:Becomes|Expands|Launches|Announces|Receives|Wins|Opens|Partners|Celebrates|Hosts|Unveils|Offers|Adds|Joins|Awards|Welcomes|Honors|Signs|Approves|Plans|Seeks|Cuts|Raises|Earns|Debuts|Introduces|Selects|Appoints|Hires|Names|Breaks|Boosts|Makes|Takes|Gets|Says|Calls|Visits|Tours|Funds|Backs|Unveiled|Announced|Launched|Expanded|Awarded)\b")
 TITLE_OF = re.compile(r"^(?:(?:Vice|Associate|Assistant|Executive|Senior|Interim|Deputy)\s+)*(?:President|Dean|Director|Chancellor|Provost|Chair|Coordinator|Manager)\s+(?:of|for)\b", re.I)   # "President Of Community College", "Vice President Of Workforce Development Community College": a job title run into a name (6z12zzzzzzxa, 1r20 replay). "Dean College" stays: no "of" after it
 ABROAD_NAME = re.compile(r"\b(?:Emirates|Emirati|Dubai|Abu Dhabi|Sharjah|Ajman|Saudi|Qatar|Kuwait|Bahrain|Oman|Pakistan|Nigeria|Kenya|Ghana|Seoul|Korea|Japan|China|Singapore|Malaysia|Philippines|Canada|Canadian|Ontario|Quebec|Alberta|Australia|Zealand|Ireland|Scotland)\b")   # a college whose name says it is abroad ("Emirates College", 1r20 replay): left out under a US goal with no site search
 HEADLINE_TITLE = re.compile(r"^(?:Governor|Gov\.|Mayor|Senator|Sen\.|Rep\.|Representative|Secretary|Lt\.|Lieutenant|Congressman|Congresswoman|Assemblyman|Assemblywoman|Commissioner)\s")
 GENERIC_COLLEGE = re.compile(r"(?:(?:A|An|Any|Local|Free|Your|Our|Public|Every|Area|Rural|Urban|Nearby|Online|Two-Year|Tuition-Free|Accredited) )?(?:Community|Technical|State|Junior) (?:College|University)|The (?:College|University)", re.I)
 NOT_NAME_WORD = re.compile(r"^(?:AI|A\.I\.|AI-\S+|\S+-(?:Enabled|Related|Powered|Driven|Based|Focused|Ready|Infused|Led|First|Centered|Centric|Integrated))$|^(?:Schools|Colleges|Universities)$", re.I)  # "AI-Enabled Community College", "Through CUNY AI Initiative Brooklyn College", "DC Schools American University": a phrase from a headline or a snippet, not a college's name (fnwords112: a site guess for "AI-Enabled Community College" took harvard.edu, and Harvard's Deb Carroll was listed under it)
-NOT_NAME_START = frozenset("through create creating complete completing build building using inside across via into toward towards within beyond between over under after before during".split())
+NOT_NAME_START = frozenset("through equip create creating complete completing build building using inside across via into toward towards within beyond between over under after before during".split())
 PROGRAMME_PREFIX = re.compile(r"(?:^(?:[A-Z][\w'.-]* ){1,2}(?:Center|Centre|Campus|Defense|Office|Offices|Department|Division|Programs?)(?=\s+[A-Z][\w'.-]* (?:[A-Z][\w'.-]* )*(?:College|University)\b)|Dual (?:Enrollment|Credit)|Early College|Continuing Education|Workforce Development|Career Services|Adult Education|News|Newsmakers|Newsroom|Administrative Offices|(?:[A-Z]{3,} ){1,3}[A-Z]{3,})\s+(?=[A-Z])")  # also a page's own words run into the name: "STAFF DIRECTORY Kellogg Community College", "Administrative Offices Central Piedmont Community College", "Newsmakers Community College" (deans3-1r5 discovery, 6z12zzzzzzd)  # "Dual Enrollment St. Petersburg College": a headline's office ("Dean of Dual Enrollment") run into the college's name (fnwords146 review)
-SYSTEM_NAME = re.compile(r"(?:The )?(?:University of (?:Texas|California|Wisconsin|North Carolina|Massachusetts|Colorado|Hawaii|Alaska)(?: System)?|California State University|State University of New York|City University of New York|SUNY|CUNY|University System of \w+(?: \w+)?)")  # a system of campuses: "University of Texas" was read off "The University of Texas at Dallas" cut at its campus (fnwords146 review)
+SYSTEM_NAME = re.compile(r"(?:The )?(?:University of (?:Texas|California|Wisconsin|North Carolina|Massachusetts|Colorado|Hawaii|Alaska)(?: System)?|(?:California|Maricopa|Bay Area) Community College|California State University|State University of New York|City University of New York|SUNY|CUNY|University System of \w+(?: \w+)?)")  # a system of campuses: "University of Texas" was read off "The University of Texas at Dallas" cut at its campus (fnwords146 review)
 def strip_programme(name):
     """The college's name without an office's name run into its front: "Dual Enrollment St. Petersburg College" is St. Petersburg College."""
     rest = PROGRAMME_PREFIX.sub("", name, count=1)
@@ -2352,7 +2358,8 @@ class Hunt:
         if not page or page.get("status", "ok") != "ok": return "", []
         lines = [" ".join(x.split()) for x in str(page.get("text") or "").split("\n")]
         lines = [x for x in lines if x]
-        insts = {x for x in lines if self.pattern.fullmatch(x) and not not_an_org(x)}
+        joined = lambda x: re.sub(r"\b(and|of|for|the)\b", lambda m: m[0].title(), x)   # "Drake State Community and Technical College": the name pattern wants capitalised words (6z12zzzzzzzc)
+        insts = {x for x in lines if (self.pattern.fullmatch(x) or self.pattern.fullmatch(joined(x))) and not not_an_org(x)}
         near, heads, titles = people.name_regex(name), set(), []
         for i, ln in enumerate(lines):
             if not near.fullmatch(fold(ln)): continue
@@ -2366,7 +2373,7 @@ class Hunt:
         page = self.case.page_at(r.get("source_url", "")) if self.case else None
         head, titles = self.member_listing(r.get("name", ""), page)
         notes = []
-        if head and fold(head) != fold(r.get("organisation", "")) and r.get("organisation") not in (self.s.get("orgs") or []):
+        if head and fold(head) != fold(r.get("organisation", "")):
             notes.append(f"the organisation is the member institution the page lists them under (it was {r['organisation']})"); r["organisation"] = head
         if len({fold(t) for t in titles}) > 1 and (sp := signal_page_of(r, self.case)).get("text") and stored_signal_url(r):
             given = people.title_before(sp["text"], r["name"]) or people.title_given(sp["text"], r["name"])
@@ -2382,7 +2389,7 @@ class Hunt:
         """(organisation, check, text) for a person on a page of member institutions (member_listing): the institution it lists them under, and the page checked on their own block alone (that institution's line, their name, their title), so the employer checks don't read the next institution's heading as theirs; the page's standing as the organisation's own site carries over. Else (org, res, the page's text). Weighed live, Al Moore's row on accs.edu read "the page puts them at" the college listed under his (6z12zv): member_fix had run only on reload."""
         text = str((page or {}).get("text") or "")
         head = self.member_listing(name, page)[0] if page else ""
-        if not head or (fold(head) != fold(org) and org in (self.s.get("orgs") or [])): return org, res, text
+        if not head: return org, res, text
         block = f"{head}\n{name}\n{title}"
         site = people.domain_of(page.get("final_url") or page.get("url") or "")
         got = people.check(dict(page, text=block), name, title, head, {head: [site]} if (res or {}).get("official") and site else self.domains)
@@ -2813,10 +2820,16 @@ class Hunt:
 
     def status_at_write(self, r):
         """A listed row's check as leads.csv will give it: a verified row on an organisation signal that is undated, over a year old or read on a staff page is marked partial only when the list is written (old_org_signal_why, unsure_org_signal_why), so until then it held its place against a verified head. deans3-1r12 held Bowman (St. Petersburg, a dated college story) as 'the list reached its target first' behind Dodge, whose signal was a staff page's, and wrote Dodge partial with 8 verified (6z12zzzzzzl)."""
-        if r.get("check_status") != "verified" or not str(r.get("signal") or "").startswith("(the organisation's"): return r.get("check_status")
-        key = (r.get("signal"), r.get("signal_date"), r.get("read_on"))
+        if r.get("check_status") != "verified": return r.get("check_status")
+        key = (r.get("name"), r.get("signal"), r.get("signal_date"), r.get("read_on"), r.get("signal_url"), r.get("title"), r.get("organisation"), r.get("signal_near_person"))
         memo = self.__dict__.setdefault("_at_write", {}).get(id(r))
         if memo and memo[0] == key: return memo[1]
+        if self.case and self.signal_why(dict(r, fresher_signal_tried="yes"), signal_page_of(r, self.case)):   # mark_signals marks it partial after the loop: an old own signal, AI only in the writer's or publisher's words, a passing mention. 1r25 and 1r26 filled their 15 places in round 1 and the loop stopped, then 7 rows went partial (6z12zzzzzzzd)
+            self._at_write[id(r)] = (key, "partial")
+            return "partial"
+        if not str(r.get("signal") or "").startswith("(the organisation's"):
+            self._at_write[id(r)] = (key, "verified")
+            return "verified"
         x = dict(r)
         if not x.get("signal_date") and self.case and (m := re.match(r"\(the organisation's, from (\S+)\)", str(x["signal"]))) and (op := self.case.page_at(m.group(1))): x["signal_date"] = signal_page_date(op, m.group(1))   # as report() fills it
         x["signal_date_from"] = signal_date_from(x, self.case) if self.case else ""
@@ -3065,12 +3078,13 @@ class Hunt:
             if EARLIER_JOB.search(sn) or people.employer_after(sn, name, org): continue  # a namesake, or this person at another employer
             cell = re.search(r"\S+@\S+\.[a-z]{2,}", sn, re.I)  # "Ann Lee at <her address>": a contact cell in a table; the next line is another column's, not their sentence (Howard's AI page, fnwords111 review)
             told = False   # this sentence is someone's summary of them, so a quote beside it is taken alone
-            for j in ((i,) if cell or lab else (i, i + 1, i - 1)):
+            runs = () if cell or lab else Hunt.quote_runs_on(sents, i)   # their quotation going on past the sentence beside them (6z12zzzzzzxc)
+            for j in ((i,) if cell or lab else (i, i + 1, i - 1) + tuple(x for x in runs if x != i + 1)):
                 if not 0 <= j < len(sents) or about(sents[j]): continue
                 if j != i and Hunt.said_by_other(sents[j], toks): continue   # the quote beside them is another speaker's ("... said Bouaynaya" after Mack is named as a moderator, deans3-1qz review)
                 if j == i - 1 and not QUOTE_MARK.search(sents[j]) and not HOSTED_IT.search(sn): continue  # the line before the name is theirs only as a quotation ('"AI changes hiring." Doe said'); on a staff page it is the end of the previous card (Wesleyan's "Recent Posts" titles above Munafo's name, fnwords117 review), and in a story the writer's own words (BU's "AI experiences embedded in their coursework" above Koppi's quote)
-                if j == i + 1 and not cell and not QUOTE_MARK.search(sents[j]) and not OWN_NEXT.match(sents[j]): continue
-                if told and j != i and not SPOKEN.search(sents[j]): continue  # after a writer's summary of them, only their quotation beside it is theirs  # the line after the name is theirs only as their quote or their own "he/she ..."; otherwise it is the writer's (Kostenbauder's "While AI can help read X-rays...", Griffith's "Students being trained in the AI and Innovation Lab...", fnwords120 review)
+                if j == i + 1 and j not in runs and not cell and not QUOTE_MARK.search(sents[j]) and not OWN_NEXT.match(sents[j]): continue
+                if told and j != i and j not in runs and not SPOKEN.search(sents[j]): continue  # after a writer's summary of them, only their quotation beside it is theirs  # the line after the name is theirs only as their quote or their own "he/she ..."; otherwise it is the writer's (Kostenbauder's "While AI can help read X-rays...", Griffith's "Students being trained in the AI and Innovation Lab...", fnwords120 review)
                 t = ASIDE.sub(" ", NAV_AI.sub(" ", bare[j] if not cell else people.without_events(sn[:cell.start()])))
                 if len(t) > 25 and any(people.term_regex(m).search(fold(t)) for m in terms) and not EARLIER_JOB.search(t):
                     got = strip_speaker(sents[j] if told else " ".join(sents[min(i, j):max(i, j) + 1]), name); got = got if len(got) <= (800 if j != i else 500) else got[:501].rsplit(" ", 1)[0]   # at a whole word ("Dr. Gregory Newman of The Universi", Cooper, fnwords121); two whole sentences stay whole, or the one naming them is cut (Brooklyn's panel line ended "moderated by Zoey Russo, a student", fnwords138 review)
@@ -3174,6 +3188,27 @@ class Hunt:
 
     SAID_BY = re.compile(r"[\"\u201d,]\s*(?:said|says|added|adds|noted|notes|explained|explains|stated|states|shared|shares)\s+(?:(?:Dr|Mr|Mrs|Ms|Prof|Professor)\.?\s+)?((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)|[\"\u201d,]\s*((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)\s+(?:said|says|added|adds|noted|notes|explained|explains|stated|states|shared|shares)\b|\baccording to\s+(?:(?:Dr|Mr|Mrs|Ms|Prof|Professor)\.?\s+)?((?:[A-Z][\w'\u2019.-]+\s+){0,2}[A-Z][\w'\u2019-]+)")
     NOT_A_SPEAKER = {"he", "she", "they", "the", "it", "we", "i", "this", "that", "who"}
+    QUOTE_RUN = 4
+    @staticmethod
+    def quote_runs_on(sents, i):
+        """The sentences after sents[i] still inside a quotation that is open after sents[i], or opened by sents[i + 1] and left open there, up to its closing mark and at most QUOTE_RUN of them: () when there is none. A speaker's quotation runs on over sentences: HBJ's "...in Alabama," said Keith Phillips, deputy chancellor ... / "Our community colleges exist to connect Alabamians with ... careers ... / Adopting the MI's AI Skills for Manufacturing Training Suite ensures our curriculum ..." gives him the AI sentence two after his name, which the sentence beside him alone never reached (deans3-1r20, 6z12zzzzzzxc)."""
+        def left_open(sn, was):
+            for c in sn:
+                if c == "\u201c": was = True
+                elif c == "\u201d": was = False
+                elif c == '"': was = not was
+            return was
+        k = i
+        if not left_open(sents[i], False):
+            if i + 1 >= len(sents) or not QUOTE_MARK.search(sents[i + 1]) or not left_open(sents[i + 1], False): return ()
+            k = i + 1
+        out, was = [i + 1] if k == i + 1 else [], True
+        for j in range(k + 1, min(len(sents), k + 1 + Hunt.QUOTE_RUN)):
+            out.append(j)
+            was = left_open(sents[j], was)
+            if not was: break
+        return tuple(out)
+
     @staticmethod
     def said_by_other(sn, toks):
         """True when the sentence's quote is given to someone named who isn't the person: "...join Bouaynaya, Mack and Magyar as conference moderators. \u201cAs AI systems become more capable ...,\" said Bouaynaya." is Bouaynaya's, not Mack's (deans3-1qz review: Mack's held signal was another moderator's quote). A pronoun ("she said") is left alone."""
@@ -4275,7 +4310,8 @@ class Hunt:
         if pg.get("status") != "ok": return None
         url = pg.get("final_url") or pg["url"]
         if not people.official(org, url, doms, pg["text"]) or weak_signal_url(url) or JOB_POSTING.search(urllib.parse.urlsplit(url).path or ""): return None
-        if not unit_named(r["title"], pg["text"], url, units): return None  # the unit's own page, not the college's AI news beside it
+        if not unit_owns(r["title"], pg, url, units): return None  # the unit's own page, not the college's AI news beside it; an AI program page titled for the unit is its own too (rung 6z12zzzzzzza: CCM's /programs/artificial-intelligence-ai/ for Bell names Workforce Development only in its title, an all-caps heading and the contact block)
+        titled = program_title_unit(pg.get("title", ""), url, units or title_units(r["title"]))  # an AI program page titled for the unit says its workforce word in the title: CCM's excerpt stops before "workforce" (rung 6z12zzzzzzza)
         clean = people.without_events(people.without_boilerplate(pg["text"]))
         low = fold(clean)
         terms = [m for m in self.must if people.term_regex(m).search(NAV_AI.sub(" ", low))]
@@ -4285,7 +4321,7 @@ class Hunt:
         for excerpt in itertools.chain([self.signal_excerpt(pg, clean, low, terms[0], terms)], paras):
             nav = NAV_AI.sub(" ", excerpt)
             if not any(re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", nav, re.I) for t in terms) or menu_like(nav): continue
-            if self.function_words and not any(people.term_regex(w).search(fold(excerpt)) for w in self.function_words): continue
+            if self.function_words and not titled and not any(people.term_regex(w).search(fold(excerpt)) for w in self.function_words): continue
             if signal_kind(f"(the organisation's, from {url}) {excerpt}") != "statement": continue
             if self.earlier_job_excerpt(pg["text"], excerpt): continue
             return (url, excerpt, pg)
@@ -4456,7 +4492,7 @@ class Hunt:
         """Held heads of `org` whose unit the page names take it as their signal, noted as the organisation's, so stored_readmits judges them again. Call under save_lock. Returns how many changed."""
         n = 0
         for r in self.near.values():
-            if r.get("organisation") != org or not self.link_held(r) or not unit_named(r["title"], page.get("text", ""), url): continue
+            if r.get("organisation") != org or not self.link_held(r) or not unit_owns(r["title"], page, url): continue
             r.update(signal=f"(the organisation's, from {url}) {excerpt}", signal_near_person="no")
             if "signal_kind" in r: r["signal_kind"] = signal_kind(r["signal"], r.get("source_url"))
             r["note"] = "; ".join(x for x in ["not listed: the signal is the organisation's, not this person's", self.UNIT_GIVEN + ", found on the organisation's site for the unit"] + note_items(r["note"])[1:] if x)
@@ -4903,14 +4939,17 @@ class Hunt:
     def try_org(self, org, upto=None):
         """Given pages first, then angles one by one (the first `upto` of them, or all), until this org has given all it may."""
         for u in self.pages.get(org, []):
-            if len(self.leads) >= self.target or not self.wants_more(org) or time.monotonic() > self.deadline: return
+            if not self.room_for_verified() or not self.wants_more(org) or time.monotonic() > self.deadline: return   # the loop's own test: a full list with a row the end marks partial still searches (6z12zzzzzzzd)
             if (org, "(page) " + u) in self.tried: continue
             found = self.weigh(org, fetcher.fetch(u, self.case), "(page) " + u)
             self.tried.add((org, "(page) " + u))
             self.log_rows.append({"org": org, "angle": "(page) " + u, "hits": 1, "read": 1, "found": found, "at": now()})
             self._save()
+        if upto and upto > 1 and self.angles and ((org, self.angles[0]) in self.tried or (org, self.angles[0]) in self.failed):   # a later round: the site and head searches before the angles after the first. Over deans3-1r20 to 1r24 the later angles ran about 300 searches (about 600 worker-seconds a run) and found no one, and each run stopped by time with about 220 searches queued; the head searches still due name the heads of colleges with no lead (rung 6z12zzzzzzzb)
+            self.site_angle(org)
+            self.head_search(org, upto)
         for angle in self.angles[:upto]:
-            if len(self.leads) >= self.target or not self.wants_more(org) or time.monotonic() > self.deadline: return
+            if not self.room_for_verified() or not self.wants_more(org) or time.monotonic() > self.deadline: return
             if (org, angle) in self.tried or (org, angle) in self.failed: continue
             q = angle.format(org=org)
             t0 = time.monotonic()
@@ -4954,12 +4993,24 @@ class Hunt:
         m = re.search(r"\[([^\[\]]+)\]\s*$", h.get("snippet") or "")
         return bool(m) and fold(people.org_core(m.group(1))).strip() == fold(people.org_core(org)).strip()
 
+    def about_a_longer_name(self, org, h):
+        """Does this hit name the organisation mostly inside the name of another organisation the hunt knows that ends in it: "Central Alabama Community College" read for Alabama Community College? In deans3-1r20, three Central Alabama Community College pages took the ACCS angle's read slots ahead of the GovTech and HBJ stories quoting Keith Phillips (lead-list-deans3-1r20/DISCOVERY.md section 4).
+        Only a longer name among the hunt's own orgs counts: a word before the name on a page is as often page furniture ("PDF", "Directory", "Officer", a title's last word run into a snippet) as a place, and on 1r20's stored searches the one-word rule pushed back a hit in 140 of 447 angle searches and cost Katrina Bell's verified row; this rule touches 2, both Alabama Community College's."""
+        longer = [o for o in self.orgs if len(o) > len(org) and o.lower().endswith(" " + org.lower())]
+        if not longer: return False
+        inside = alone = 0
+        for text in (h.get("title") or "", h.get("snippet") or ""):
+            for m in re.finditer(r"(?<![\w-])" + re.escape(org) + r"(?![\w-])", text, re.I):
+                if any(text[:m.end()].lower().endswith(o.lower()) and (m.end() - len(o) == 0 or not text[m.end() - len(o) - 1].isalnum()) for o in longer): inside += 1
+                else: alone += 1
+        return inside > 0 and inside >= alone
+
     def read_order(self, org, hits):
         """The order an angle search's hits are read in: the organisation's own pages first, its own stories through Google News counted among them, and within those a news-feed story and a web page in turn, the better-scored kind first.
         In deans3-1pr to 1pv, Bing and DDG agreed on South Texas College's AI program pages, which name no one, and those 4 took all 4 read slots of `"South Texas College" dean workforce development artificial intelligence`. STC's own stories naming De La Rosa and Margo came through Google News, sorted with outside pages, and were never read. In 1pq, Bing returned other pages and DDG came in late, so they were read and both people were verified (6z12zzzzp)."""
         key = lambda h: -h["score"]
         own = [h for h in hits if people.official(org, h["url"], self.domains) or self.own_story(org, h)]
-        rest = sorted((h for h in hits if h not in own), key=key)
+        rest = sorted((h for h in hits if h not in own), key=lambda h: (self.about_a_longer_name(org, h), -h["score"]))   # a hit about a member college whose name holds this one's goes behind those about it (6z12zzzzzzxb)
         story = lambda h: bool(h.get("sources")) and all(s in self.NEWS_SOURCES for s in h["sources"])   # only a news feed returned it (Bing's web feed dates every hit, so a date doesn't mark a story)
         stories = sorted((h for h in own if story(h)), key=key)
         pages = sorted((h for h in own if not story(h)), key=key)
@@ -5245,6 +5296,7 @@ class Hunt:
             for text in (p.get("title") or "", (p.get("text") or "")[:4000]):
                 got = collections.Counter()
                 for m in self.pattern.finditer(text):
+                    if LEGAL_OWNER.search(text[max(0, m.start() - 60):m.start()]): continue   # the corporation that owns a school, not the school
                     o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(m.group(0).split())))
                     if site_spells(o, reg) and not not_an_org(o) and not unit_college(o) and not self.off_goal(o): got[o] += 1
                 if got: return got.most_common(1)[0][0]
@@ -5425,7 +5477,7 @@ class Hunt:
         with self.save_lock: self.people_named[q] = named
         found, read, routes = 0, 0, {}
         for h in college_news_first(hits, self.pattern):
-            if read >= max(10, 2 * self.read) or len(self.leads) >= self.target or time.monotonic() > self.deadline: break
+            if read >= max(10, 2 * self.read) or not self.room_for_verified() or time.monotonic() > self.deadline: break
             if skipped_host(h["url"], self.skip_hosts): continue  # no relevance floor: a news story quoting a head rarely repeats a quoted search's words in its title, and 0.2 left 11 of 16 such searches with 1 page read or none
             p, _ = self.read_page(h["url"], routes)
             read += 1
@@ -5551,7 +5603,7 @@ class Hunt:
             finally:
                 with busy_lock: busy[0] += time.monotonic() - t
         upto = 1  # breadth first: every org's first angle and site search, then discovery, then the later angles. Depth first, a fresh case of 91 orgs spent its whole 1200 s pass on three angles each and never reached discovery, while the site searches found 12 of the 17 verified rows and the angles after the first found 3 of 324 searches (fnwords51)
-        while len(self.leads) < self.target and time.monotonic() < self.deadline:
+        while self.room_for_verified() and time.monotonic() < self.deadline:   # a full list whose rows the end of the run marks partial still searches: a verified find takes such a place (6z12zzzzzzzd)
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
             todo.sort(key=lambda o: (self.first.get(fold(o), len(self.first)), turn.get(o, len(turn))))  # orgs_from's colleges first, verified rows' first, then this pass's discovered colleges and the spec's in turn (6z12zzzzh, 6z12zzzzi); later discoveries after them
             if todo:
@@ -5595,7 +5647,7 @@ class Hunt:
                 with lock:
                     if queue: o, u = queue.pop(0), upto
                     else:
-                        if not ahead or len(self.leads) >= self.target or time.monotonic() >= self.deadline: return
+                        if not ahead or not self.room_for_verified() or time.monotonic() >= self.deadline: return
                         if nxt[0] is None: nxt[0] = sorted((o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto + 1)), key=order or (lambda o: 0))
                         o = next((x for x in nxt[0] if x not in active), None)
                         if o is None: return

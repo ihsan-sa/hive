@@ -4,6 +4,25 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-17
+
+- Agents must again wait at least an hour before a conditional reminder checks their own job.
+
+## Smaller fixes, 2026-12-16
+
+- The whiteboard tutor guide now calls for one red ring at most across a whole submission and no extra hint in chat when you send work without a question.
+- The tutor guide now tells tutors to leave off the chat card when marking work or giving a hint on the whiteboard.
+- Progress counts a stopped run as limited when the same session resumes after a usage hold.
+
+## Try a spend request before sending it: buy ask --check, 2026-12-16
+
+- buy: `ask --check` runs every refusal a real ask makes (caps, the month's spend, the shops file, quote age, walked steps, totals) and stops before Link. It prints the request it would make (exit 0), the refusal (exit 1) or the shop choice it would post (exit 7). Nothing is asked, posted or recorded, so you can run it on the day's shops file before the real ask.
+
+## A real buy needs a fresh dry walk of its checkout steps, 2026-12-16
+
+- buy: `requote` now stamps each shop it re-reads cleanly with `walked`: a hash of its steps file, the total read and the day. A real `ask` for a shop that has `steps` is refused before Link if the steps file was never walked, is missing, changed after the walk, or if the shop's `total` or `quoted` day isn't the one the walk read. The refusal names the requote to run. Without this, an approved Link card could be used on a checkout the steps no longer reach, or on a total someone typed in, and end in a cancel. Shops quoted by hand (no `steps`) and test asks are not affected.
+- If you run an older Hive: a shops file re-quoted before this release has no `walked` stamp. Run `buy requote` on it once before the next real ask.
+
 ## A shared cart's other items no longer mark an order out of stock, 2026-12-16
 
 - buy: a re-quote's dry run reads stock words only from the order's own item when its steps file names that item's block in `stock_in`. A part out of stock on another file in the same JLCPCB cart no longer makes this order read "out of stock". Where nothing matches, such as a checkout page that lists only the ticked items, the whole page is read as before.
