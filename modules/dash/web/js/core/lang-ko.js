@@ -629,6 +629,7 @@ export default {
     [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `'${x}' 에이전트${m.startsWith(" on ") ? "(" + m.slice(4) + ")" : m}${now ? " 지금 바로" : ""} 중지${q ? "하시겠습니까?" : ""}`],
     // E18zb: the other names agentLabel gives (the warden, the Hive, "Agent B"), as the stop button and its window say them
     [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `${({ "the warden": "감시자", "the Hive": "Hive", "the agent": "에이전트", "an agent": "에이전트" })[x] || x.replace("Agent", "에이전트")}${now ? " 지금 바로" : ""} 중지${q ? "하시겠습니까?" : ""}`],
+    [/^Stop (.+) now\?$/, "$1을(를) 지금 중지할까요?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)
     [/^Stop (.+)\?$/, "$1 중지하시겠습니까?"],
     [/^Nothing was (stopped|killed)$/, (_, w) => w === "killed" ? "강제 종료된 것이 없습니다" : "중지된 것이 없습니다"],
     [/^Doing now: (.+)$/s, "지금 하는 일: $1"],

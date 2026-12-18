@@ -1943,7 +1943,7 @@ function head(c, ctx) {
       c.thread && SH.get(c.thread)?.map && Object.values(SH.get(c.thread).map).some(x => x.show !== "full") ? h("button", { type: "button", class: "btn cm-showall", "data-size": "s", "aria-pressed": String(showAll(c.thread)), title: "Show every message in full, not shortened to one line", "aria-label": "All: show every message", onclick: () => { setShowAll(c.thread, !showAll(c.thread)); L.rebuild = true; L.keep = true; ctx.update(); } }, h("span", { class: "cm-sa-l" }, "Show every message"), h("span", { class: "cm-sa-s", "aria-hidden": "true" }, "All")) : null,
       c.thread && app() && can("post") ? penButton() : null,   // ink: draw on the messages (ink/toolbar.js)
       c.thread && app() ? inkEyeButton(c.thread) : null,   // and hide what is drawn there (shows only when something is)
-      c.thread ? button("Files", () => import("../ui/preview.js").then(m => m.toggleFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" }) : null,
+      c.thread ? filesBtn() : null,
       c.thread ? asideBtn(c.thread) : null,
       c.thread ? topBtn() : null,
       c.thread ? jobsToggle(c.thread, true) || h("button", { type: "button", class: "btn cm-more-b", "data-kind": "icon", "aria-label": "More tools", title: "More tools", "aria-expanded": String(more),
@@ -1986,6 +1986,12 @@ const HOME_NOW = 3, HOME_NEEDS = 2, HOME_LATELY = 2, HOME_THREADS = 4, MISC_THRE
 // The card and the page, v3 (designs/ui-redesign-v3/V3-HANDOFF.md 3a, 3b): what needs the person first, then a time-first timeline, compact rows.
 /** A summary line as {text, at (ms)}: a line is a string (its time is the summary's) or {text, at} once the summary keeps a time per line. */
 export const sumLine = (x, sum, at) => typeof x === "string" ? { text: x, at: ((at || (sum && sum.at) || 0) * 1e3) || null } : { text: (x && x.text) || "", at: ((x && x.at) || at || (sum && sum.at) || 0) * 1e3 || null };
+// The head's Files button, open or shut as the panel's Files list is (ui/preview.js mark() keeps it so while the list opens and shuts; design pass 12-18 item 11)
+function filesBtn() {
+  const b = button("Files", () => import("../ui/preview.js").then(m => m.toggleFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" });
+  b.setAttribute("aria-expanded", String(!!document.querySelector("aside.pv[data-kind=files]")));
+  return b;
+}
 /** The lines of part k ("now", "lately"), each with its own time (focus.py now_at: when the line was first written, not when the summary was
  *  last rewritten) and its place i in the summary (the server's `hidden` indexes count every line, so the empty ones are dropped after). */
 export const sumLines = (sum, k) => ((sum && sum[k]) || []).map((x, i) => ({ ...sumLine(x, sum, sum[k + "_at"] && sum[k + "_at"][i]), i })).filter(l => l.text);

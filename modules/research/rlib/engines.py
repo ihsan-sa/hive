@@ -90,6 +90,18 @@ def _browser_page(url):
 
 
 def ddg(q, n):
+    """ddg on whichever front end's gate frees sooner, lite or html, and the other one if that one refuses. 6z12zzzzzzzg step 2f: in deans3-1r35 every plain ddg search (588) went to lite.duckduckgo.com, which set the hunt's pace (2931 s of gate wait over 965 requests) while html.duckduckgo.com waited 107 s over 363; lite refuses more at a shorter gap (step 2d), so the load is spread instead. A test server set for lite alone (BASES["ddg"] without BASES["ddg_html"]) keeps every ask on it."""
+    if "ddg" in BASES and "ddg_html" not in BASES: return ddg_lite(q, n)
+    lite = urllib.parse.urlsplit(base("ddg", "https://lite.duckduckgo.com")).hostname
+    html = urllib.parse.urlsplit(base("ddg_html", "https://html.duckduckgo.com")).hostname
+    order = (ddg_html, ddg_lite) if net.gate_free_at(html) < net.gate_free_at(lite) else (ddg_lite, ddg_html)
+    try: return order[0](q, n)
+    except SourceError as first:
+        try: return order[1](q, n)
+        except SourceError: raise first
+
+
+def ddg_lite(q, n):
     """The plain request is quick, but this engine often answers it with a 202 and no results. The browser usually still gets them."""
     url = base("ddg", "https://lite.duckduckgo.com") + f"/lite/?q={q_(q)}"
     r = net.get(url)
@@ -134,7 +146,7 @@ def ddg_twice(q, n):
         try: return ask(q, n), None
         except SourceError as e: return None, e
     # Side by side, and on two hosts: one after the other, fnwords57's site searches waited 338 worker-seconds against 148; both on lite, the per-host gap queued every ddg ask behind the doubled load (fnwords58: 3.6 s engine wait a search).
-    with cf.ThreadPoolExecutor(max_workers=2) as ex: got = list(ex.map(one, (ddg, ddg_html)))
+    with cf.ThreadPoolExecutor(max_workers=2) as ex: got = list(ex.map(one, (ddg_lite, ddg_html)))
     answers = [a for a, _ in got if a is not None]
     if not answers: raise next(e for _, e in got if e)
     out, seen = [], set()

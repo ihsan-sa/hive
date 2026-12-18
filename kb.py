@@ -440,6 +440,7 @@ def fts_expr(words, phrases, prefix=False, op="OR", al=None):
     return (" %s " % op).join(ts)
 
 WEIGHT = {s: w for s, _, w in ROOTS}; WEIGHT["board"] = 0.9
+WEIGHT["draft"] = 0.5   # drafts are no longer indexed (K151), but a pinned test snapshot still holds them: keep them ranked low there, as before
 def rank(c, expr, limit=400, where="", args=()):
     """bm25 with heading and title weighted above body, then a small nudge for our own notes."""
     q = f"""SELECT fts.rowid, bm25(fts, 6.0, 3.0, 1.0) AS s FROM fts JOIN chunk ON chunk.id=fts.rowid JOIN doc ON doc.id=chunk.doc

@@ -577,6 +577,7 @@ export default {
 [/^Kill (\S+)$/, "$1 beenden"],
 [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `Agent von „${x}“${m.startsWith(" on ") ? " auf" + m.slice(3) : m}${now ? " jetzt" : ""} stoppen${q || ""}`],
 [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `${({ "the warden": "Den Wächter", "the Hive": "Den Hive", "the agent": "Den Agenten", "an agent": "Einen Agenten" })[x] || x}${now ? " jetzt" : ""} stoppen${q || ""}`],
+[/^Stop (.+) now\?$/, "$1 jetzt anhalten?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)
 [/^Stop (.+)\?$/, "$1 stoppen?"],
 [/^Nothing was (stopped|killed)$/, "Nichts wurde gestoppt"],
 [/^Doing now: (.+)$/s, "Gerade in Arbeit: $1"],

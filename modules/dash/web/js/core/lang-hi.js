@@ -629,6 +629,7 @@ export default {
     [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `“${x}” के एजेंट${m.startsWith(" on ") ? " (" + m.slice(4) + ")" : m} को${now ? " अभी" : ""} रोक${q ? "ें?" : "ें"}`],
     // E18zb: the other names agentLabel gives (the warden, the Hive, "Agent B"), as the stop button and its window say them
     [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `${({ "the warden": "निगरानीकर्ता", "the Hive": "Hive", "the agent": "एजेंट", "an agent": "एजेंट" })[x] || x.replace("Agent", "एजेंट")} को${now ? " अभी" : ""} रोक${q ? "ें?" : "ें"}`],
+    [/^Stop (.+) now\?$/, "$1 को अभी रोकें?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)
     [/^Stop (.+)\?$/, "$1 को रोकें?"],
     [/^Nothing was (stopped|killed)$/, (_, v) => v === "killed" ? "कुछ भी बलपूर्वक बंद नहीं किया गया" : "कुछ भी रोका नहीं गया"],
     [/^Doing now: (.+)$/s, "अभी कर रहा है: $1"],

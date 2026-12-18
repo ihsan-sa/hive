@@ -16,6 +16,15 @@ export default {
   "No usage level to stop now": "Nessuna soglia d'uso per fermare ora",
   "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point": "Oltre questa quota dell'uso della settimana, il livello va in pausa con calma: gli agenti arrivano a un buon punto di arresto",
   "Past this share of the week's usage, the tier stops now: agents end their turn at their next step": "Oltre questa quota dell'uso della settimana, il livello si ferma ora: gli agenti terminano il turno al passo successivo",
+  // an automatic usage pause (core/tiers.py usage_levels) and its Resume: design pass 1218 #1
+  "Paused by usage": "In pausa per l'uso",
+  "Resume anyway": "Riprendi comunque",
+  "It runs past its usage level until usage next drops back under it": "Continua oltre la sua soglia d'uso finché l'uso non torna sotto",
+  "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "l'uso ha superato la soglia di questo livello, quindi non parte nulla di nuovo; riparte da solo quando l'uso torna sotto",
+  // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
+  "Start nothing new past": "Niente di nuovo oltre",
+  "Pause gently past": "Pausa dolce oltre",
+  "Stop now past": "Ferma subito oltre",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "Pausa graduale al $1% della settimana"],
     [/^Stop now at (\d+)% of the week$/, "Ferma ora al $1% della settimana"],

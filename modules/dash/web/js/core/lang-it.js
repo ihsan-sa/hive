@@ -629,6 +629,7 @@ export default {
     [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `${q ? "Fermare" : "Ferma"} ${now ? "subito " : ""}l'agente di «${x}»${m.startsWith(" on ") ? " su" + m.slice(3) : m}${q || ""}`],
     // E18zb: the other names agentLabel gives (the warden, the Hive, "Agent B"), as the stop button and its window say them
     [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `${q ? "Fermare" : "Ferma"} ${now ? "subito " : ""}${({ "the warden": "il guardiano", "the Hive": "l'Hive", "the agent": "l'agente", "an agent": "un agente" })[x] || "l'" + x.replace("Agent", "agente")}${q || ""}`],
+    [/^Stop (.+) now\?$/, "Fermare $1 ora?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)
     [/^Stop (.+)\?$/, "Fermare $1?"],
     [/^Nothing was (stopped|killed)$/, "Non è stato fermato nulla"],
     [/^Doing now: (.+)$/s, "In corso ora: $1"],

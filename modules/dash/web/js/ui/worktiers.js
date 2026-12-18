@@ -25,11 +25,15 @@ export function loadTiers(done, force) {
 const tiers = () => (T.data && T.data.tiers) || [];
 const OFF = "off";
 const whenText = u => { const d = new Date(u * 1e3), days = (d - Date.now()) / 864e5; return days < 6 ? d.toLocaleDateString(LOC, { weekday: "short" }) + " " + clock(d) : dayName(d) + " " + clock(d); };
+/** Paused by its own usage level, not by hand: it runs again by itself, and Resume only lets it run past the level until usage drops. */
+const autoPaused = t => !!(t && t.paused && t.paused.auto === "usage");
+const AUTO_HINT = "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under";
 /** [status key, words]: a tier's state in plain words, no figures. */
 export function tierState(t) {
   if (!t) return ["none", ""];
   if (String(t.id) === OFF || t.state === "off") return ["killed", "Off"];
   const p = t.paused;
+  if (autoPaused(t)) return ["paused", "Paused by usage"];   // core/tiers.py usage_levels: lifts by itself once usage is back under (design pass 1218 #1)
   if (p && p.until) return p.until * 1e3 > Date.now() ? ["paused", "Paused until " + whenText(p.until)] : ["inuse", "Running"];
   if (p) return ["paused", "Paused until you resume it"];
   if (/stop point/.test(t.state || "")) return ["atstop", "Stopped: reached its weekly limit"];
@@ -112,6 +116,9 @@ const STOPS = [["none", "No stop of its own"], ...[95, 90, 85, 80, 70, 60, 50, 4
 const LEVELS = (pre, cur) => [["none", pre === "pause gently" ? "No usage level to pause gently" : "No usage level to stop now"],
   ...[...new Set([95, 90, 85, 80, 70, 60, 50, 40, 30, ...(typeof cur === "number" ? [cur] : [])])].sort((a, b) => b - a).map(v => [String(v), `${pre[0].toUpperCase() + pre.slice(1)} at ${v}% of the week`])];   // a level set from the command line shows as itself
 const lvlVal = v => (v == null ? "none" : String(v));
+// The gentle level sits under the hard one (design pass 1218 #2): a gentle pick at or above the hard level, or a hard pick at or under the gentle one,
+// isn't offered. The level a tier already has always shows, so one set from the command line still reads as itself.
+const levelFits = (t, k, v) => { if (v === "none" || lvlVal(t[k]) === v) return true; const o = k === "pause_at" ? t.stop_at : t.pause_at; return typeof o !== "number" || (k === "pause_at" ? +v < o : +v > o); };
 
 const KIND = { focus: "Focus", thread: "Thread", job: "Timer" };
 // Moving many at once (the person, 11160903a362): tick rows (Shift picks a run of them) and move them from the bar at the top, or drag a row
@@ -179,26 +186,30 @@ function tierBlock(t, done) {
   const id = String(t.id), [k, words] = tierState(t), holds = t.holds || {}, n = ["focus", "thread", "job"].reduce((a, x) => a + (holds[x] || []).length, 0);
   const paused = !!t.paused && id !== OFF && k === "paused";
   const pauseMenu = id === OFF ? null : paused
-    ? button("Resume", () => change("resume", { tier: id }, done, `${t.name} runs again.`), { size: "s", busy: isBusy("tiers-resume") })
+    ? button(autoPaused(t) ? "Resume anyway" : "Resume", () => change("resume", { tier: id }, done, `${t.name} runs again.`), { size: "s", busy: isBusy("tiers-resume"), title: autoPaused(t) ? "It runs past its usage level until usage next drops back under it" : null })
     : h("select", { class: "input", "aria-label": `Pause ${t.name}`, title: `Pause ${t.name}: nothing new in it starts; what is running is asked to stop`, disabled: isBusy("tiers-pause") || null,
-      onchange: e => { const [m, v] = e.target.value.split(":"), c = PAUSES.find(p => p[0] === v); if (!c || !MODE_SAYS[m]) return; const u = c[2](); change("pause", { tier: id, until: u, mode: m }, done, `${t.name} is ${m === "hard" ? "stopped" : "pausing gently"} ${u ? "until " + whenText(u) : "until you resume it"}.`); } },
+      onchange: e => { const [m, v] = e.target.value.split(":"), c = PAUSES.find(p => p[0] === v); if (!c || !MODE_SAYS[m]) return;
+        const go = () => { const u = c[2](); change("pause", { tier: id, until: u, mode: m }, done, `${t.name} is ${m === "hard" ? "stopped" : "pausing gently"} ${u ? "until " + whenText(u) : "until you resume it"}.`); };
+        // Stop now ends every agent's turn in the tier, so it asks first, as Pause all and a focus's Pause do (design pass 1218 #3); gently goes on one pick.
+        if (m !== "hard") return go(); e.target.value = "";
+        confirm({ title: `Stop ${t.name} now?`, ok: "Stop now", kind: "danger", body: [h("p", { class: "pause-says" }, MODE_SAYS.hard.says), h("p", { class: "meta" }, c[1])], onOk: go }); } },
       h("option", { value: "", selected: "" }, "Pause…"),
       ["gentle", "hard"].map(m => h("optgroup", { label: MODE_SAYS[m].label }, PAUSES.map(([v, l]) => h("option", { value: `${m}:${v}`, title: MODE_SAYS[m].says }, l)))));
   const items = ["focus", "thread", "job"].flatMap(kind => (holds[kind] || []).slice().sort((a, b) => (kind === "focus" ? focusName(a).localeCompare(focusName(b)) : a.localeCompare(b))).map(x => itemRow(kind, x, t, done)));
   const rn = T.rename[id] ?? t.name;
-  return block({ title: t.name + (t.default ? " (default)" : ""), sub: stopText(t), state: statusLabel(k, words, { title: STATE_HINT[k] }), key: "tier-" + id, actions: pauseMenu },
+  return block({ title: t.name + (t.default ? " (default)" : ""), sub: stopText(t), state: statusLabel(k, words, { title: autoPaused(t) ? AUTO_HINT : STATE_HINT[k] }), key: "tier-" + id, actions: pauseMenu },
     h("div", { class: "tier-drop", "data-key": "drop", ...dropZone(id, done) },
       items.length ? h("ul", { class: "list tier-items" }, items) : h("p", { class: "field-h" }, t.default ? "Every focus you don't place goes here." : "Nothing is in this tier. Drag something here, or move it from its own tier.")),
     id === OFF ? null : h("details", { class: "tier-more", "data-key": "more", open: T.open[id] ? "" : null, ontoggle: e => { T.open[id] = e.target.open; } }, h("summary", null, "Stop point, usage levels, name and more"),
     h("div", { class: "frow" },
-      h("select", { class: "input", "aria-label": `Stop point for ${t.name}`, title: "Past this share of the week's usage, nothing new in this tier starts", onchange: e => change("stop", { tier: id, pct: e.target.value }, done, `${t.name}: stop point saved.`) },
-        STOPS.map(([v, l]) => h("option", { value: v, selected: (t.stop == null ? "none" : String(t.stop)) === v ? "" : null }, l))),
+      field("Start nothing new past", h("select", { class: "input", "aria-label": `Stop point for ${t.name}`, title: "Past this share of the week's usage, nothing new in this tier starts", onchange: e => change("stop", { tier: id, pct: e.target.value }, done, `${t.name}: stop point saved.`) },
+        STOPS.map(([v, l]) => h("option", { value: v, selected: (t.stop == null ? "none" : String(t.stop)) === v ? "" : null }, v === "none" ? l : `${v}% of the week`)))),
       t.default ? null : button("Make default", () => change("default", { tier: id }, done, `Work with no tier now goes to ${t.name}.`), { size: "s", kind: "quiet" })),
     h("div", { class: "frow", "data-key": "levels" },
-      [["pause_at", "pause gently", "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point"], ["stop_at", "stop now", "Past this share of the week's usage, the tier stops now: agents end their turn at their next step"]].map(([k, pre, tip]) =>
-        h("select", { class: "input", "aria-label": `Usage level to ${pre} for ${t.name}`, title: tip, disabled: isBusy("tiers-levels") || null,
+      [["pause_at", "pause gently", "Pause gently past", "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point"], ["stop_at", "stop now", "Stop now past", "Past this share of the week's usage, the tier stops now: agents end their turn at their next step"]].map(([k, pre, lab, tip]) =>
+        field(lab, h("select", { class: "input", "aria-label": `Usage level to ${pre} for ${t.name}`, title: tip, disabled: isBusy("tiers-levels") || null,
           onchange: e => change("levels", { tier: id, pause_at: k === "pause_at" ? e.target.value : lvlVal(t.pause_at), stop_at: k === "stop_at" ? e.target.value : lvlVal(t.stop_at) }, done, `${t.name}: usage levels saved.`) },
-          LEVELS(pre, t[k]).map(([v, l]) => h("option", { value: v, selected: lvlVal(t[k]) === v ? "" : null }, l))))),
+          LEVELS(pre, t[k]).filter(([v]) => levelFits(t, k, v)).map(([v, l]) => h("option", { value: v, selected: lvlVal(t[k]) === v ? "" : null }, v === "none" ? l : `${v}% of the week`)))))),
     h("form", { class: "frow", onsubmit: e => { e.preventDefault(); const v = (T.rename[id] || "").trim(); if (v && v !== t.name) change("rename", { tier: id, name: v }, done, `Renamed to ${v}.`, () => { delete T.rename[id]; }); } },
       h("div", { class: "frow-grow", "data-size": "s" }, field("Name", input({ value: rn, maxlength: 40, "aria-label": `Name of ${t.name}`, oninput: e => { T.rename[id] = e.target.value; } }))),
       button("Rename", null, { type: "submit", size: "s", kind: "quiet" }),
