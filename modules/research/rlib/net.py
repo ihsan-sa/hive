@@ -188,12 +188,18 @@ _opener = urllib.request.build_opener(_NoRedirect, _HTTPHandler, _HTTPSHandler)
 _gate_lock, _gate = threading.Lock(), {}
 
 
+GATE_WAIT = {}   # host -> [seconds requests spent waiting for their turn, requests]: what the per-host gap costs a run, searches and page reads alike (6z12zzzzzzzg: deans3-1r29's Google News decodes took 16.5 s a page, and how much of that was this gate was a guess)
+WAITED = threading.local()   # WAITED.secs: this thread's gate wait so far, so a fetch can say how much of its time was the gate
+
+
 def _wait_turn(host):
     """Hold this thread until the host's last request is HOST_GAP old."""
     with _gate_lock:
         now = time.monotonic()
         at = max(now, _gate.get(host, 0))
         _gate[host] = at + HOST_GAP
+        w = GATE_WAIT.setdefault((host or "").lower().removeprefix("www."), [0.0, 0]); w[0] += at - now; w[1] += 1
+    WAITED.secs = getattr(WAITED, "secs", 0.0) + (at - now)
     if at > now: time.sleep(at - now)
 
 

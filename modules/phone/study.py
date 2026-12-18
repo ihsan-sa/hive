@@ -222,7 +222,11 @@ def texify(text):
             out.append(cut[j][0] + "$" + _tex(core) + "$" + cut[k][2] if any(mathy[j:k + 1]) else " ".join(words[j:k + 1]))
             j = k + 1
         parts[i] = " ".join(out) if len(toks) > 1 else (out[0] if out else parts[i])
-    return "".join(parts)
+    return brace_powers("".join(parts))
+def brace_powers(text):
+    """In $...$, a power or index longer than one character written without braces (10^-6, e^-2t, 10^10, 10^0.5) gets braces:
+    KaTeX, like LaTeX, raises only the next character, so the card showed 10⁻6 (eval 2026-12-17, board 7)."""
+    return re.sub(r"\$[^$]+\$", lambda m: re.sub(r"([\^_])(-[A-Za-z0-9.]*[A-Za-z0-9]|\d+\.\d+|\d{2,})", r"\1{\2}", m[0]), text)
 MAX_LINES = 2                    # SAY/CARD lines shown per look (the prompt asks for one of each)
 AGAIN = re.compile(r"\b(say (that|it|this) again|say again|repeat|one more time|what did you (just )?say|what was that|come again|pardon"
                    r"|didn'?t (catch|hear))\b|^\W*(once )?again\b|\bagain\s*\?", re.I)   # not any "again": "I got it wrong again" is no ask to repeat
@@ -247,6 +251,25 @@ def same_gist(a, b, share):
     return len(wa & wb) / min(len(wa), len(wb)) >= share
 
 
+def drop_said(text, recent):
+    """The person, 2026-12-17: "keeps repeating the same things". On a look nobody asked for, a part of a line after its first
+    (split at ; . ! ?, never inside $...$) whose words (3 or more) and maths are all in one of the tutor's last lines is left off:
+    "Good, that expansion is right; now divide it by z squared", once that step was given, becomes "Good, that expansion is
+    right." All, not most: "divide by z cubed" after "divide by z squared" is a new step. The first part always stays, so a
+    line is never emptied; whole-line repeats are repeats()'s."""
+    maths = re.findall(r"\$[^$]+\$", text)
+    parts = re.split(r"(?<=[;.!?])\s+", re.sub(r"\$[^$]+\$", "\x00", text))
+    if len(parts) < 2 or not recent: return text
+    olds, it, keep = [gist(t) for t in recent], iter(maths), []
+    for i, p in enumerate(parts):
+        p = re.sub("\x00", lambda _: next(it), p)
+        w, tex = gist(p)
+        if i and len(w) >= 3 and any(w <= ow and tex in ot for ow, ot in olds): continue
+        keep.append(p)
+    if len(keep) == len(parts): return text
+    return re.sub(r"[;,:]$", ".", " ".join(keep).rstrip())
+
+
 ECHO_CUT_S = 2.0                 # a cut-in stops the voice this long at most after its turn's audio began (0.45 s lead-in, plus the trip)
 ECHO_SLACK_S = 1.0               # a turn that began up to this long after the tutor's voice should have ended can still be its echo
 
@@ -267,18 +290,60 @@ def echo(text, call, began):
     return len(w & said) / len(w) >= 0.75 or echo_cut(text, call, began)
 
 
+ECHO_NOISE = re.compile(r"thank(s| you)( (very|so) much| a lot)?( for (watching|listening))?|please subscribe|subtitles? (by|from)\b.*"
+                        r"|sous[- ]titr\w*.*|amara\.org|(soci\S+ )?radio[- ]canada|^\W*you\W*$", re.I)
+ECHO_SAYS = {"some": "sum", "son": "sun", "hear": "here", "won": "one", "ate": "eight", "sea": "see", "knew": "new", "too": "two"}   # sound the same
+ECHO_NEAR = {frozenset(p) for p in ("mn", "bp", "dt", "gk", "sz", "fv")}   # one of these swapped: "the sun" for "the sum"
+ECHO_KEEP = {"wait", "stop", "hold", "hang", "no", "not", "what", "which", "why", "how", "who", "where", "when", "sorry", "again",
+             "repeat", "slow", "slower", "pardon", "huh"}   # a cut-in's own words: matched only as spelt, never by sound
+NUMS = "zero one two three four five six seven eight nine ten".split()
+
+
+def echo_words(text):
+    """A turn's or a line's words, lower case, digits as words ("I2" -> i two): the recogniser writes "2." for "two"."""
+    out = []
+    for w in re.findall(r"[a-z0-9']+", text.lower()):
+        for p in re.findall(r"[a-z']+|\d+", w): out.append(NUMS[int(p)] if p.isdigit() and int(p) <= 10 else p)
+    return out
+
+
+def sounds(w):
+    """A rough spoken form of a word: "write" and "right" -> "rit", "whole" and "hole" -> "hol"."""
+    w = re.sub(r"^wh(?=o)", "h", w); w = re.sub(r"^(wr|kn|gn)", lambda m: m.group()[1], w)
+    w = re.sub(r"c(?=[eiy])", "s", w.replace("igh", "i").replace("ph", "f").replace("ck", "k")).replace("c", "k").replace("q", "k").replace("z", "s")
+    w = re.sub(r"(.)\1", r"\1", w)
+    return w[:-1] if len(w) > 2 and w.endswith("e") else w
+
+
+def sounds_like(w, x):
+    """Does the recogniser's word w stand for the line's word x by sound: the same word spelt another way (some/sum, right/write,
+    hole/whole) or one consonant swapped for its near twin (sun/sum). Never for a cut-in's own words (ECHO_KEEP: "no" is not "know")."""
+    if w in ECHO_KEEP: return False
+    if ECHO_SAYS.get(w, w) == ECHO_SAYS.get(x, x): return True
+    a, b = sounds(w), sounds(x)
+    if a == b: return len(a) >= 3
+    if len(a) != len(b) or len(a) < 3: return False
+    d = [(p, q) for p, q in zip(a, b) if p != q]
+    return len(d) == 1 and frozenset(d[0]) in ECHO_NEAR
+
+
 def echo_cut(text, call, began):
     """The short echo: a cut-in keeps only about 0.45 s of the voice before playback stops (dash phone.js), so a turn that is the
     tutor's echo is mostly a word or two, often clipped ("the sum in"), and the rule above never sees 3 words (tools/echo_test.py: 1 of
     40 caught on a call where the voice check lets everything through). True for a turn that itself cut the voice off (call.cut, at
     most ECHO_CUT_S after it began) and is up to 6 words, 0.6 of them in the lines that cut stopped, in their order (a clipped word counts
-    if it starts one of theirs). "Wait", "hold on", "which line?" share no words with the line and get through."""
+    if it starts one of theirs, a misheard one if it sounds like one: "The sun." for "the sum", "2." for "two"). "Wait", "hold on",
+    "which line?" share no words with the line and get through. The recogniser's stock phrases for a clip of speech it can't make out
+    ("Thank you.", "Sous-titrage Société Radio-Canada") are left out first, and a turn that is nothing else is the echo: a person who
+    cuts the tutor off with only "thank you" hears the cut line again."""
     at, cut = getattr(call, "cut", None) or (0.0, [])
     if not cut or not began - 1.0 <= at <= began + ECHO_CUT_S: return False
-    words = re.findall(r"[a-z0-9']+", text.lower())
-    if not 1 <= len(words) <= 6: return False
-    line = re.findall(r"[a-z0-9']+", " ".join(cut).lower())
-    def same(w, x): return w == x or len(w) >= 3 and (x.startswith(w) or difflib.SequenceMatcher(None, w, x).ratio() >= 0.8)
+    words = echo_words(ECHO_NOISE.sub(" ", text))
+    if not words: return bool(ECHO_NOISE.search(text))
+    words = [w for w in words if w not in ("bye", "bye-bye")] or words   # its stock "Bye." too, but a lone "bye" is the person's
+    if len(words) > 6: return False
+    line = echo_words(" ".join(cut))
+    def same(w, x): return w == x or len(w) >= 3 and (x.startswith(w) or difflib.SequenceMatcher(None, w, x).ratio() >= 0.8) or sounds_like(w, x)
     best = [0] * (len(line) + 1)   # longest run of the turn's words found in the line in the same order (an echo is a piece of it,
     for w in words:                # so "No, the second one." after "...the sign on the second line" keeps only "the second": 2 of 4)
         prev = best[:]
@@ -450,6 +515,9 @@ class StudyBrain:
             if (fit := sayable(text)) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
+            if b["why"] in ("settled", "stuck"):   # the same last lines the look was shown
+                cut = drop_said(text, [t for s, t in c.lines[:b["start"]] if s not in ("person", "system", "phone")][-3:])
+                if cut != text: print(f"phone: study {c.id} left off part of a {kind} that gave a step again", flush=True); text = cut
             if self.repeats(text, b):
                 if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (text, spoken)   # an ask is never left unanswered
                 print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return

@@ -362,6 +362,52 @@ def wav_seconds(b64):
     except (wave.Error, EOFError, ValueError): return 0.0
 
 
+ECHO_SOUND = 0.64   # echo_score at or over this: a cut-in turn was the tutor's own line coming back (projects/study-call/tools/echo_audio_test.py)
+
+
+def _echo_db(a):
+    """float32 16 kHz -> (dB spectrogram, 80 Hz-4 kHz in 15.6 Hz bins, 64 ms frames every 10 ms; dB level of each frame)."""
+    import numpy as np
+    n, hop = 1024, 160
+    if len(a) < n: return np.zeros((0, 1)), np.zeros(0)
+    idx = np.arange(0, len(a) - n + 1, hop)[:, None] + np.arange(n)[None]
+    p = np.abs(np.fft.rfft(a[idx] * np.hanning(n).astype("float32"), axis=1)) ** 2
+    f = np.fft.rfftfreq(n, 1 / 16000); p = p[:, (f >= 80) & (f <= 4000)]
+    return 10 * np.log10(p + 1e-12), 10 * np.log10(p.sum(1) + 1e-12)
+
+
+def echo_score(turn, line):
+    """How much a turn (float32 16 kHz) sounds like the tutor's own line (the same, as played) coming back through a speaker and a
+    room: the best correlation of the turn's voiced stretch with any stretch of the line, on fine spectra (pitch harmonics show, so
+    another voice saying the same words scores low). Both are cut to the range the turn has above its own noise, so a quiet echo
+    isn't swamped by hiss. 0..1; an echo scores about 0.6-0.8, a person about 0.15-0.5 even with the echo under them."""
+    import numpy as np
+    T, lt = _echo_db(np.asarray(turn, "float32")); L, _ = _echo_db(np.asarray(line, "float32"))
+    if len(lt) < 8 or len(L) < 8: return 0.0
+    noise = np.percentile(T, 10, axis=0)                      # each bin's floor, from the turn's quietest frames
+    voiced = np.nonzero(lt > np.percentile(lt, 10) + 10)[0]   # frames 10 dB over the quiet ones
+    if len(voiced) < 8: return 0.0
+    span = T.max() - (noise.mean() + 15)
+    T = np.maximum(T[voiced[0]: voiced[-1] + 1], noise + 15); m = len(T)
+    if len(L) < m: return 0.0
+    L = np.maximum(L, L.max() - span)
+    T = T - T.mean(0); T /= np.linalg.norm(T) + 1e-9
+    W = np.lib.stride_tricks.sliding_window_view(L, (m, L.shape[1]))[:, 0]
+    W = W - W.mean(1, keepdims=True)
+    c = (W * T).sum((1, 2)) / (np.linalg.norm(W.reshape(len(W), -1), axis=1) + 1e-9)
+    return float(max(0.0, c.max()))
+
+
+def to16k(wav_b64):
+    """base64 wav (tts_wav's) -> float32 16 kHz, None if it can't be read."""
+    import numpy as np
+    try:
+        with wave.open(io.BytesIO(base64.b64decode(wav_b64))) as w: sr = w.getframerate(); a = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+    except (wave.Error, EOFError, ValueError, TypeError): return None
+    a = a.astype("float32") / 32768
+    return a if sr == 16000 else np.interp(np.arange(int(len(a) * 16000 / sr)) * sr / 16000, np.arange(len(a)), a).astype("float32")
+
+
 def stt(pcm16k, partial=False, channel="browser", info=None, call=None):
     """16 kHz mono int16 little-endian bytes to text. Drops what's most likely noise, not speech.
     partial: a look at speech still going on, for showing it live; gives None rather than wait behind another transcription.
@@ -668,6 +714,7 @@ class Call:
         self.voiced = []         # (text, starts, ends): when each of the last few spoken lines plays, by the server's clock
         self.cut = None          # (at, [lines]): the last cut-in, and the spoken lines it stopped before they ended
         self.resaid = []         # lines said again after an echo cut them: once each, so an echo can't loop them
+        self.voiced_audio = {}   # study call: starts -> the line's audio (16 kHz), for the voiced lines: what an echo sounds like
         self.study = False       # a study call (study.py): the brain watches the board; no summon, transfer or keep_turn
         self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
         self.key = None          # study call: the per-call key every route of it needs (?k=)
@@ -718,7 +765,26 @@ class Call:
             starts = max(time.time(), self.say_until)
             self.say_until = starts + wav_seconds(audio)
             self.voiced = (self.voiced + [(text, starts, self.say_until)])[-6:]
+            if self.study and audio:
+                a = to16k(audio)
+                if a is not None: self.voiced_audio = {k: v for k, v in self.voiced_audio.items() if any(k == s for _, s, _ in self.voiced)} | {starts: a}
             self.emit("say", text=text, agent=self.agent, audio=audio, speed=spd)
+
+    def echo_sound(self, pcm, began):
+        """Study call: how much this turn (16 kHz pcm16) sounds like the line it cut off, coming back through the mic (echo_score);
+        None if it cut nothing, or the line was said again already (a person speaking over a loud echo is dropped once at most)."""
+        import numpy as np
+        at, cut = self.cut or (0.0, [])
+        if not self.study or at < began - 1.0: return None
+        best = None
+        for t, s0, e in self.voiced:
+            a = self.voiced_audio.get(s0)
+            if a is None or t in self.resaid or not (s0 < at and e > at - 2.0): continue   # playing at the cut, or just before it
+            upto = int(min(at - s0, len(a) / 16000) * 16000)   # by the server's clock: the browser plays it a little later
+            line = a[max(0, upto - 5 * 16000): upto + 8000]
+            sc = echo_score(np.frombuffer(pcm, "<i2").astype("float32") / 32768, line)
+            best = sc if best is None else max(best, sc)
+        return best
 
     def resume_cut(self, began):
         """A study turn was dropped as the tutor's own echo, or gave no words (muted as not the person's voice, or nothing heard) (POST
@@ -1092,6 +1158,14 @@ class H(BaseHTTPRequestHandler):
         if m[2] == "turn":
             pcm = self.body()
             began = time.time() - len(pcm) / 32000   # when the turn's audio started (its end is about now)
+            try: es = c.echo_sound(pcm, began)
+            except Exception as e: es = None; c.note(f"echo_sound: {e}")
+            if es is not None:
+                print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s sounds like the tutor {es:.2f}", flush=True)
+                if es >= ECHO_SOUND:   # the tutor's own line through the mic, known by its sound (words of it are often misheard)
+                    c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
+                    threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()
+                    return self.out({"text": "", "why": "echo"})
             info = {}; text = stt(pcm, info=info, call=c.id)
             if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
             if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it

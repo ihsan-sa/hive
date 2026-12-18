@@ -44,11 +44,22 @@ def own_hosts():
     return [w.lower().strip(".") for l in lines for w in l.split("#")[0].split()]
 
 
+# A URL held in a shell variable (`for u in URL1 URL2; do curl "$u"; done`, `u=URL; curl "$u"`) is a read too: without
+# this an uncited post after a loop of real opens wasn't asked for sources (E400: a8345, aac57 read only that way).
+VARSET = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|\([^)]*\)|[^\s;&|]+)")
+FORIN = re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)")
+VARREF = re.compile(r"\$\{?([A-Za-z_]\w*)")
+
+
 def web_fetch(cmd, own=None):
     """True when a curl/wget in cmd reaches a host on the outside web."""
     own = own_hosts() if own is None else own
+    vals = {}
+    for m in list(VARSET.finditer(cmd)) + list(FORIN.finditer(cmd)): vals.setdefault(m.group(1), []).append(m.group(2))
     for f in FETCH.finditer(cmd):
-        for m in HOST.finditer(f.group(2)):
+        args = f.group(2)
+        for _ in range(2): args += "".join(" " + v for n in VARREF.findall(args) for v in vals.get(n, []))  # $u from "${urls[@]}"
+        for m in HOST.finditer(args):
             h = m.group(1).lower().rstrip(".")
             if LOCAL.fullmatch(h) or h in API or RESERVED.fullmatch(h) or any(c in h for c in "${}<>%*"): continue  # a template ($h, {HOST})
             if any(h == o or h.endswith("." + o) for o in own): continue

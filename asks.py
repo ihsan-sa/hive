@@ -58,6 +58,8 @@ def jsonl(path):
 def append(path, rec):
     with open(path, "a") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
+AGENT_RE = re.compile(r"[a-z][0-9a-f]{4}$")   # agent names; machine writers (reconcile, extract, nightly...) don't match
+
 def ledger():
     items = {}
     for r in jsonl(LEDGER):
@@ -73,6 +75,7 @@ def ledger():
             if r.get("status") and r["status"] != e.get("status"): e["status_at"] = r.get("at")
             e.update({k: v for k, v in r.items() if k not in ("id", "at", "by", "post", "when", "ask", "kind")})
             e["updated"] = r.get("at")
+            if AGENT_RE.match(str(r.get("by") or "")): e["noted"] = r.get("at")   # an agent's own row, not reconcile/extract
             if r.get("status") in ("done", "dropped"): e["done_at"] = r.get("at")
     return items
 
@@ -122,12 +125,15 @@ def orphaned(items, posts=None, t=None, live=None, after_s=MOVING_S):
     return sorted(out, key=lambda x: -x[2])
 
 STALE_S = 3 * 86400       # an ask open this long, however busy its thread, needs a look: busy threads hide answered asks from the moving rule
+RENOTE_S = 86400          # an owned ask an agent re-noted in the ledger this recently has had its look: k4436, a multi-day build re-owned
+                          # by agents daily, held asks_stale at 1 from 12-16 to 12-18. Reconcile's hourly rows don't count as a look.
 
 def stale_items(items, t=None, after_s=STALE_S):
     """Open or owned entries older than after_s, oldest first: the moving rule never surfaces them while their thread stays busy."""
     t = t or now(); out = []
     for e in open_items(items):
         if e.get("status") in WAITING or e.get("kind") == "direction": continue
+        if e.get("status") == "owned" and e.get("noted") and 0 <= (t - dt.datetime.fromisoformat(e["noted"])).total_seconds() < RENOTE_S: continue
         when = e.get("when") or e.get("at")
         if when and (t - dt.datetime.fromisoformat(when)).total_seconds() >= after_s: out.append(e)
     return sorted(out, key=lambda e: e.get("when") or e.get("at") or "")
