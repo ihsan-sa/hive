@@ -1434,6 +1434,11 @@ def main():
             if (lc := livecheck.check(payload)): check = "\n\n".join(x for x in (lc, check) if x)
         except Exception: pass
     if event == "PostToolUse": check = "\n\n".join(x for x in (check, overlap_note(name, rec, payload)) if x) or None
+    if event == "PostToolUse":  # an Edit/Write that adds a site word to a file the release ships: say so now, not at the train (siteword.py)
+        try:
+            import siteword
+            if (sw := siteword.note(payload)): check = "\n\n".join(x for x in (check, sw) if x)
+        except Exception: pass
     if event == "PostToolUse":  # a hand read of a goals.md: point at hive goals --show/--outline once a run, on arm of the ~/.hive/goals_hint.json trial (goalshint.py, L199h)
         try:
             import goalshint
