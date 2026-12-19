@@ -931,11 +931,18 @@ def _woke_thread():
     except (OSError, ValueError): return None
     return r.get("thread") or r.get("post")
 
+TRAIN_WORDS = {"release", "module", "train", "trains", "review", "reviewed", "hold", "held", "check", "checks", "failed", "fail", "failure"}
+
 def cmd_find(a):
     # Status-bar sweeps (thread-status) searched kb in 8 of 8 Haiku runs whatever the brief said, first line or last, and opened nothing
     # (hive-meta K167b/K167c). Their brief holds the whole job, so a find there is answered with that and not searched or logged.
     if _woke_thread() == "thread-status":
         print("Status-bar run: the brief is the whole job. Read the threads it lists with hive read and set their bars; kb has nothing for this.")
+        return
+    # Release-train runs opened with kb find on the train's own name in 11 of their 14 unread finds (hive-meta K178): the top hit was
+    # always the doc their brief already names, and the log was the right next step. Only a query of train words gets the pointer.
+    if _woke_thread() == "release-train" and a.words and set(" ".join(a.words).lower().replace("-", " ").split()) <= TRAIN_WORDS:
+        print("Release-train run: the brief already names the doc (~/kb/release-train.md). The cause is in ~/.hive/release-train/last.log and hold. kb find a failing test or error text for past fixes.")
         return
     c = connect(); refresh(c)
     q = " ".join(a.words); t0 = time.time()

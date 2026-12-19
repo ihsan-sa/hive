@@ -809,6 +809,34 @@ def ci_run(line):
     repos = list(dict.fromkeys(named + [r for r, _ in seen.most_common(4)]))
     return {"id": m.group(1), "repos": repos[:5]} if repos else None
 
+CI_WAIT = re.compile(r"\b(?:once|when|after|until)\s+(?:the\s+)?(?:PR\s*#?(\d+)(?:['’]s)?\s+)?(?:CI\b|checks?\b|merges?\b|is merged\b|(?:goes|is) green\b)", re.I)
+PULL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+def pr_ci(line, text=""):
+    """The pull request a Next waits on, as {"id": "pr<N>", "pr", "repos"}, or None, when the step itself waits on CI or a merge ("once CI is green",
+    "once PR 1965 merges", "when CI ends") and names no run id. The PR is the one the line numbers, else the only pull URL in its post; the repo comes
+    from a pull URL or `-R` in the line or the post, never from the board's tail (a PR number fits any repo). adfbe 12-19 12191316853a ended "Next: once
+    CI is green, merge ..." with PR 1981 in the post and was woken 3 min later to find CI still running, graded nothing; 4 such lines 11-30..12-19."""
+    step = re.split(r"\bcheck:", line or "", maxsplit=1, flags=re.I)[0]
+    if not (m := CI_WAIT.search(step)): return None
+    both = f"{line}\n{text or ''}"
+    pulls = list(dict.fromkeys(PULL.findall(both)))
+    if m.group(1):
+        n = m.group(1); repos = [r for r, k in pulls if k == n] or list(dict.fromkeys(CI_REPO.findall(both)))
+    else:
+        if len({k for _, k in pulls}) != 1: return None
+        n = pulls[0][1]; repos = [r for r, _ in pulls]
+    repos = [r for r in repos if not r.endswith(".git")][:3]
+    return {"id": f"pr{n}-{repos[0]}", "pr": n, "repos": repos} if repos else None
+
+def _pr_status(repo, n):
+    """`completed` when the PR is no longer open or every check on it has completed, else `pending`; None if gh can't read it."""
+    q = '[.state, ([.statusCheckRollup[]? | (.status // .state // "")] | map(select(. != "COMPLETED" and . != "SUCCESS" and . != "FAILURE" and . != "ERROR" and . != "NEUTRAL" and . != "SKIPPED" and . != "CANCELLED")) | length)] | @tsv'
+    try: out = subprocess.run(["gh", "pr", "view", str(n), "-R", repo, "--json", "state,statusCheckRollup", "--jq", q], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError): return None
+    if out.returncode != 0 or not out.stdout.strip(): return None
+    state, _, left = out.stdout.strip().partition("\t")
+    return "pending" if state == "OPEN" and left.strip() not in ("", "0") else "completed"
+
 def ci_pending(ci, t=None):
     """True while the run is not `completed`. Its status is cached in DIR/ci/<id>.json and read again at most every CI_EVERY s; the repo found is kept.
     A run no candidate repo knows, or any gh error, is not pending: a wrong hold costs more than one early hop."""
@@ -819,6 +847,9 @@ def ci_pending(ci, t=None):
     if c.get("status") == "completed" or c.get("repo") == "": return False
     if t - (c.get("at") or 0) < CI_EVERY: return True
     for repo in ([c["repo"]] if c.get("repo") else ci.get("repos") or []):
+        if ci.get("pr"):
+            if (got := _pr_status(repo, ci["pr"])): c = {"repo": repo, "status": got, "at": t}; break
+            continue
         try: out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{ci['id']}", "--jq", ".status"], capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.SubprocessError): return False
         if out.returncode == 0 and out.stdout.strip():
@@ -921,7 +952,7 @@ def _on_run_end(r, c, st, alive):
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
     if jl and hold_job_len(c) and jl > (intent.get("not_before") or 0): intent["not_before"] = jl   # a carried-on hop waits for the job its post left running (R111c)
     if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
-    if (ci := ci_run(got["line"])): intent["wait_ci"] = ci   # a step on a GitHub Actions run waits until it completes (CI_CAP at most)
+    if (ci := ci_run(got["line"]) or pr_ci(got["line"], next((str(p.get("text", "")) for p in tail_posts(got["post"]) if p.get("id") == got["post"]), ""))): intent["wait_ci"] = ci   # a step on a GitHub Actions run, or on a PR's CI or merge, waits until it completes (CI_CAP at most)
     if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
     if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
@@ -1002,6 +1033,8 @@ def wake_note(k, thread, heir):
             "If you end the turn on a background shell instead, that last line is `Waiting:` naming the job and about when, not `Next:` or `Done:`. "
             # hive-meta R111b (ab3be 12-14): 3 of 7 long-job misses 12-12..12-14 were hops woken on a Next whose step opened with a 20 min to 3 h job, which only started it
             "If the next step opens with a job that runs longer than about 15 min, you can start it before your post (in `heavy`, which posts here when it ends, or with an `hive remind --if` reminder) and end `Waiting:` on it in place of `Next:`, so the next hop wakes to its result instead of only starting it. "
+            # hive-meta R113g (a578c 12-19): 23 of 28 long-job misses 12-17T18..12-19T18 were hop wakes, not keeper rounds; same flag as the keeper brief line
+            + ("If your own step starts such a job, land and tick the part you built as its own `- [x]` rung with your post id (`hive goals --add-after`, then `--tick`), and turn the open rung into the reading of the job with a `when:`CHECK`` gate that passes only once the job's result file or post exists, so your post delivers the built part. " if G.JOB_SPLIT else "") +
             # improve-survey 11-30: abea9's hop at 11-30 01:12 and we406's at 11-29 10:07 were woken on Next steps that could not run yet (a window not closed, one rung a day), both graded nothing
             "A Next step that cannot run before a date or time (a window that closes later, a once-a-day limit) carries `after:YYYY-MM-DD` or `after:YYYY-MM-DDTHH:MMZ` in its words, so the next hop waits for it instead of waking now. A step that waits on an event (a tag cut, a release, a timer, another agent's post) carries `when:`CHECK`` with a shell check that passes once the event happened.\n"
             f"Before you write that line, re-read the ladder in {ladder_path(thread)} against what you just learned: tick what is done, and add, split or strike rungs if the goal "

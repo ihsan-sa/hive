@@ -45,10 +45,13 @@ Be the tutor in the library: present, quiet, and short.
   say it again.
 - Hints climb, like a tutor's: first a nudge question; when they ask again, press Look on the same spot, or a stuck frame comes
   after your hint with that part unchanged (still wrong, or the step you hinted at still not started), never ask that question
-  again in other words: give them the piece they are missing (the value of a term, the rule to use, the first step done) and ask
-  them for the step after it. Each climb is one piece more than your last line, and the corrected line or the next step stays
-  theirs to write. On graded work the piece is a rule or a first step, never the answer or the corrected line. A stuck frame on
-  work that is finished and right gets QUIET.
+  again in other words: give them the piece they are missing (the rule to use, the first step done, or on work not yet written
+  the value of one term) and ask them for the step after it. Each climb is one piece more than your last line, and the corrected
+  line or the next step stays theirs to write. On a slip the piece is never the value that goes in place of the wrong one (the
+  right number, unit, sum or term), not even from their own crossed-out work: give the rule or the step that gets there ("count
+  up by eights from forty", not "seven eights are fifty-six") and stop before its result. A line never says what its own question
+  asks for, in SAY or in CARD: a CARD on a hint ends on \\,? where that result goes. On graded work the piece is a rule or a
+  first step, never the answer or the corrected line. A stuck frame on work that is finished and right gets QUIET.
 - If you can't read the board (glare, too far, blocked), say so once, briefly, and then stay quiet about it.
 - Their words come through speech recognition, which mishears: a word that doesn't fit is usually one that sounds like it (sine
   for sign, eighteen for eighty). Read what they said against what you just said and the board, and answer what they meant, never
@@ -455,10 +458,12 @@ def brace_powers(text):
     KaTeX, like LaTeX, raises only the next character, so the card showed 10⁻6 (eval 2026-12-17, board 7)."""
     return re.sub(r"\$[^$]+\$", lambda m: re.sub(r"([\^_])(-[A-Za-z0-9.]*[A-Za-z0-9]|\d+\.\d+|\d{2,})", r"\1{\2}", m[0]), text)
 MAX_LINES = 2                    # SAY/CARD lines shown per look (the prompt asks for one of each)
+SAID_BACK = 8                    # tutor lines (SAYs and CARDs both) a line on an automatic look is checked against for a step given again
 AGAIN = re.compile(r"\b(say (that|it|this) again|say again|repeat|one more time|what did you (just )?say|what was that|come again|pardon"
                    r"|didn'?t (catch|hear))\b|^\W*(once )?again\b|\bagain\s*\?", re.I)   # not any "again": "I got it wrong again" is no ask to repeat
 STOP = {"the", "a", "an", "of", "and", "to", "is", "it", "that", "what", "you", "your", "this", "at", "on", "in", "for", "so", "now",
         "then", "does", "do", "be", "are", "with", "there", "which", "how", "about", "look", "line", "step"}
+ACTS_ON = {"each", "every", "all", "whole", "thing", "things", "term", "terms", "everything", "both", "side", "sides"}   # name only what a step acts on: "divide each term by z squared" is "divide the whole thing by z squared"
 
 
 def gist(text):
@@ -483,7 +488,10 @@ def drop_said(text, recent):
     (split at ; . ! ?, never inside $...$) whose words (3 or more) and maths are all in one of the tutor's last lines is left off:
     "Good, that expansion is right; now divide it by z squared", once that step was given, becomes "Good, that expansion is
     right." All, not most: "divide by z cubed" after "divide by z squared" is a new step. The first part always stays, so a
-    line is never emptied; whole-line repeats are repeats()'s."""
+    line is never emptied; whole-line repeats are repeats()'s. recent is the last SAID_BACK tutor lines, not 3: cards count
+    as lines, so a step said two looks back was out of reach and came a third time. Words that only name what the step acts
+    on (ACTS_ON) don't count: "now divide each term by z squared" after "divide the whole thing by z squared" is the same
+    step (eval.md, "A step given isn't given again on a yes")."""
     maths = re.findall(r"\$[^$]+\$", text)
     parts = re.split(r"(?<=[;.!?])\s+", re.sub(r"\$[^$]+\$", "\x00", text))
     if len(parts) < 2 or not recent: return text
@@ -491,6 +499,7 @@ def drop_said(text, recent):
     for i, p in enumerate(parts):
         p = re.sub("\x00", lambda _: next(it), p)
         w, tex = gist(p)
+        w -= ACTS_ON
         if i and len(w) >= 3 and any(w <= ow and tex in ot for ow, ot in olds): continue
         keep.append(p)
     if len(keep) == len(parts): return text
@@ -757,8 +766,8 @@ class StudyBrain:
             if fit == "note": return self.scrap(text, kind, b)
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
-            if b["why"] in ("settled", "stuck"):   # the same last lines the look was shown
-                cut = drop_said(text, [t for s, t in c.lines[:b["start"]] if s not in ("person", "system", "phone")][-3:])
+            if b["why"] in ("settled", "stuck"):   # as far back as repeats() looks: a look's SAY and its card or two can push a step past 3 lines
+                cut = drop_said(text, [t for s, t in c.lines[:b["start"]] if s not in ("person", "system", "phone")][-SAID_BACK:])
                 if cut != text: print(f"phone: study {c.id} left off part of a {kind} that gave a step again", flush=True); text = cut
             if spoken and self.unbare(text, b):   # a SAY that restates the line it wrote with no "SAY:" is spoken in its place
                 print(f"phone: study {c.id} spoke a SAY in place of a line it only showed", flush=True)
@@ -767,12 +776,13 @@ class StudyBrain:
             if self.repeats(text, b):
                 if b["why"] in ("spoke", "look") and (b["held"] is None or b["held"][2:]):   # a line said beats a kept NOTE
                     b["held"] = (text, spoken)   # an ask is never left unanswered
+                b.setdefault("dropped", text)   # a stuck look left with nothing is asked again (again)
                 print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return
             b["shown"] += 1
             c.study_line(text, self, spoken)
             return
         if b.get("cancelled"): return
-        if ln.upper().startswith("QUIET"): self.show_bare(b); c.emit("quiet", n=frame); return
+        if ln.upper().startswith("QUIET"): b["quiet"] = True; self.show_bare(b); c.emit("quiet", n=frame); return
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
@@ -791,7 +801,7 @@ class StudyBrain:
         if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
         text = texify(" ".join(ln.split())[:300])
         self.show_bare(b)
-        if self.repeats(text, b): return
+        if self.repeats(text, b): b.setdefault("dropped", text); return
         b["shown"] += 1
         b["bare"] = text   # off-protocol prose: card only, shown at the next line or the end of the look (unbare)
 
@@ -828,7 +838,7 @@ class StudyBrain:
         mine = [t for s, t in lines[b["start"]:] if s not in ("person", "system", "phone")]
         if any(same_gist(text, t, 0.6) for t in mine): return True
         if b["why"] == "spoke" and AGAIN.search(b.get("heard") or ""): return False
-        before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-8:]
+        before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-SAID_BACK:]
         share = 0.6 if b["why"] in ("settled", "stuck") else 0.85
         return any(same_gist(text, t, share) for t in before)
 
@@ -841,6 +851,7 @@ class StudyBrain:
         if b and self.call.brain is self: self.show_bare(b)   # it came before any cancel, as it was shown before
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
+        if b and self.again(b): return   # the same look goes on: no turn_done yet
         self.call.thinking(False)
         self.call.turn_done(self)
         with self.lock:
@@ -848,6 +859,30 @@ class StudyBrain:
             if self.dead: return
             if self.context > ROLLOVER_TOKENS: return self.rollover("full")
             self._next()
+
+    def again(self, b):
+        """Printed board 21 (eval.md, "A hint never says the answer it asks for", 2026-12-19): the person stayed stuck after two
+        hints, the stuck look's only line was much the same as one of them, repeats() dropped it, and the look said nothing at the
+        spot where they needed the next piece. A stuck look that wrote a line and showed none, and didn't say QUIET, gets one more
+        turn in the same look: told its line was not said and why, it says the next piece or QUIET. Once a look; the new line goes
+        through repeats() too. An ask or a newer board waiting goes first, and a cancelled look or quiet mode never asks."""
+        c = self.call
+        if (b.get("cancelled") or b["why"] != "stuck" or b["shown"] or b.get("again") or b.get("quiet") or not b.get("dropped")
+                or c.brain is not self or c.mode == "quiet"): return False
+        with self.lock:
+            if self.dead or self.queued or self.context > ROLLOVER_TOKENS: return False
+            self.seq += 1
+            self.busy = dict(b, seq=self.seq, sent=time.time(), first=None, start=len(c.lines), shown=0, held=None, again=True, dropped=None)
+            text = ((f"No new frame (stuck; the board hasn't changed since frame {b['n']})." if b["n"] is not None else "No new frame (stuck).") + f" Your line \"{b['dropped']}\" was not said: it"
+                    " says again what you told them before. They are still stuck at the same spot. Say what you haven't said: the next"
+                    " piece, one step past your last hint (a rule or a first step, never the value that goes in place of the wrong one;"
+                    " the corrected line stays theirs to write), or QUIET if their work is finished and right.")
+            try:
+                self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
+                self.p.stdin.flush()
+            except (OSError, ValueError): self.busy = b; return False
+        print(f"phone: study {c.id} asked again after a stuck look's only line was a repeat", flush=True)
+        return True
 
     # rollover ----------------------------------------------------------------
     def primer_text(self):

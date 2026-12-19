@@ -1904,6 +1904,7 @@ class Hunt:
         self.skip_hosts = tuple(spec.get("skip_hosts", SKIP_HOSTS))   # [] reads every host
         if "browser_fallback" in spec and not isinstance(spec["browser_fallback"], bool): raise ValueError(f"spec browser_fallback must be true or false, not {spec['browser_fallback']!r}")
         case.browser_fallback = spec.get("browser_fallback", self.BROWSER_FALLBACK)
+        case.dead_hosts = {} if self.DEAD_HOSTS else None   # see fetcher._host_dead
         case.reads = {}   # (step, host, route) -> [seconds, pages, seconds waiting on net's host gap]: see fetcher._count_read and read_line
         if self.read < 1: raise ValueError(f"spec read_per_search must be at least 1, not {self.read}")
         self.allow_secondary = spec.get("allow_secondary", True)
@@ -1924,7 +1925,7 @@ class Hunt:
         self.org_signal = {}  # org -> (url, excerpt) of an official page where a `must` word appears
         self.learned = {}  # org -> site of an official page the hunt read, for orgs the spec gave no domains
         self.failed, self.answered, self.moved, self.readmitted, self.case_moved, self.misreads = set(), False, [], [], [], []  # failed lasts this run only: a rerun tries those again
-        self.cooled = []   # orgs whose site search was put off while ddg cooled (DEFER_COOLED), in order
+        self.cooled, self.deferred = [], set()   # orgs whose site search was put off while ddg cooled (DEFER_COOLED), in order; the (org, angle) pairs put off once
         self.save_lock = threading.Lock()
         self.discovered = []
         self.people_named = {}   # people-first query -> the colleges its hits named, kept until people_first_named adds them
@@ -5080,6 +5081,7 @@ class Hunt:
     ROUND_ARCHIVE = False   # an angle or site-search hit whose own site refuses is not asked of the Wayback Machine. deans3-1r28 spent 1166 of its 5511 page-read worker-s on 120 archive copies (735 s for 76 of them in _site_search and try_org) and ran out of time with 242 searches left; over every lead list, 141 leads came through an archive copy and none was verified (direct 2390, browser 94), and deans3-1r20 to 1r28's archive reads gave near misses only. People-first, held and signal reads still try the archive (6z12zzzzzzzf)
     ROUTES = ("saved", "direct", "decoded", "browser", "archive", "blocked", "refused")
 
+    DEAD_HOSTS = True   # a host whose plain read timed out, and which hasn't answered since, isn't read plainly again in the run (fetcher._host_dead)
     BROWSER_FALLBACK = False   # the browser is tried only for a host that needs it (news.google.com's links), not after a plain read failed. In fnwords158-zo it took 12,033 of 23,565 page-read seconds (27 s a page) and blocked reads, which try it too, 6,686 more; no row of zo's 18 or zp's 10 came from a page the browser read, nor any verified row over fnwords133 to fnwords158 (6z12zq, lead-list-fnwords158-zo/FETCH.md). A spec's browser_fallback: true brings it back
 
     def read_line(self, reads0=None):
@@ -5209,13 +5211,14 @@ class Hunt:
             if self._site_search(org, a) is False: return   # put off while ddg cools (DEFER_COOLED): its next head query would be too
             with self.save_lock: self.head_searches += 1
 
-    DEFER_COOLED = True   # 6z12zzzzzzzg step 2r: a site search that only ddg answers is put off while ddg cools, and its worker goes on to other orgs' angles (bing answers those); the org is taken up again first once the cool-off ends (round_ahead). Waiting it out (step 2k), every worker holding a site search slept its ~60 s together: in deans3-1r50, 23 site searches spent 1255 of the round loop's 7703 search worker-seconds asleep in 4 such stalls (1r49: 14, 847 s), and the run ended 34 searches short
+    DEFER_COOLED = False   # off: with it on, deans3-1r51 and 1r52 had ddg refuse everything from minute 6 to the end (3 and 5 verified), and the control 1r53 with it off, run right after, had no refusal until minute 18, as 1r49 and 1r50 had. 6z12zzzzzzzg step 2r: a site search that only ddg answers is put off while ddg cools, and its worker goes on to other orgs' angles (bing answers those); the org is taken up again first once the cool-off ends (round_ahead). Waiting it out (step 2k), every worker holding a site search slept its ~60 s together: in deans3-1r50, 23 site searches spent 1255 of the round loop's 7703 search worker-seconds asleep in 4 such stalls (1r49: 14, 847 s), and the run ended 34 searches short
     def _site_search(self, org, a):
         q = a[len("(site) "):]
         t0 = time.monotonic()
         srcs = self.site_sources()
-        if self.DEFER_COOLED and set(srcs) <= {"ddg"} and engines.ddg_cool_left() > 0:
+        if self.DEFER_COOLED and set(srcs) <= {"ddg"} and (org, a) not in self.deferred and engines.ddg_cool_left() > 0:   # once only: put off again and again, deans3-1r51's workers sat out cool-off after cool-off from minute 12 to 20 with nothing else run (57% busy, 155 searches left)
             with self.save_lock:
+                self.deferred.add((org, a))
                 if org not in self.cooled: self.cooled.append(org)
             return False
         hits, errs = self.search(q, n=8, twice=True, only=srcs)   # site searches live on ddg, which answers differently each call (fnwords56)
@@ -5666,9 +5669,10 @@ class Hunt:
                 with lock:
                     live = self.room_for_verified() and time.monotonic() < self.deadline
                     with self.save_lock:   # a site search put off while ddg cooled goes first once ddg may be asked again (DEFER_COOLED)
-                        c = next((x for x in self.cooled if x not in active and x not in queue), None) if live and engines.ddg_cool_left() <= 0 else None
+                        c = next((x for x in self.cooled if x not in active and x not in queue), None) if live else None
+                        if c is not None and engines.ddg_cool_left() > 0: c, held = None, c
+                        else: held = None
                         if c is not None: self.cooled.remove(c)
-                        held = live and any(x not in active and x not in queue for x in self.cooled)
                     o = None
                     if c is not None: o, u = c, upto
                     elif queue: o, u = queue.pop(0), upto
@@ -5676,11 +5680,11 @@ class Hunt:
                         if nxt[0] is None: nxt[0] = sorted((o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto + 1)), key=order or (lambda o: 0))
                         o = next((x for x in nxt[0] if x not in active), None)
                         if o is not None: nxt[0].remove(o); u = upto + 1
-                    if o is None and not held: return
-                    if o is not None: active.add(o)
-                if o is None:   # nothing else left but put-off site searches: sleep out ddg's cool-off, then take them
-                    time.sleep(max(0.05, min(engines.ddg_cool_left(), self.deadline - time.monotonic())))
-                    continue
+                    if o is None and held is not None:   # nothing else left: the put-off site search now, which waits out the cool-off itself
+                        with self.save_lock: self.cooled.remove(held)
+                        o, u = held, upto
+                    if o is None: return
+                    active.add(o)
                 try: timed(o, u)
                 finally:
                     with lock: active.discard(o)
