@@ -1514,9 +1514,10 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .yr-rule::after{content:"";flex:1;border-top:1px solid var(--line)}
 .yr-rule-n{color:inherit;text-decoration:none;font-weight:var(--w-med);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
 .yr-rule-n:hover{text-decoration:underline}
-.yr-e{display:grid;gap:2px;padding:var(--s2) var(--s3);border-radius:var(--r-m);color:inherit;text-decoration:none;min-width:0}
+.yr-e{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:var(--s2) var(--s3);border-radius:var(--r-m);color:inherit;text-decoration:none;min-width:0}   /* one column no wider than the row: a long agent name pushed #yours 9 px sideways at 390 (nightly 12-19, ab05a) */
 .yr-e:hover,.yr-e:focus-visible{background:var(--hover)}
 .yr-h{display:flex;align-items:baseline;gap:var(--s2);font-size:var(--fs-small)}
+.yr-h b{min-width:0;overflow-wrap:anywhere}
 .yr-e[data-who="me"] .yr-h b{color:var(--accent-ink)}
 .yr-x{font-size:var(--fs-body);color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 

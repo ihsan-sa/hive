@@ -19,6 +19,7 @@ import { post as apiPost } from "../core/store.js";
 import { loadFoci } from "../core/foci.js";
 import { confirm as askDialog } from "./dialog.js";
 
+const TRK_PHONE = 4;   // on a phone a project shows its four most pressing tracks, then a "N more tracks" button
 const TRK_DOCS = 5;   // a track shows its five newest documents; the preview steps through the rest
 
 export const SPAN = 14 * 864e5;
@@ -205,7 +206,7 @@ export function withEmpty(groups, tracks = [], focus = "") {
     .map(t => ({ th: null, kids: [], named: { key: (t.focus || focus) + "/" + t.id, id: t.id, focus: t.focus || focus, name: t.name || t.id, summary: t.summary || null, made: t.made || 0 } }))];
 }
 
-const TK = { open: new Set(), old: new Set(), all: new Set() };   // this visit: which blocks Show more opened, which projects show their folded finished tracks, which blocks show every result
+const TK = { open: new Set(), old: new Set(), all: new Set(), more: new Set() };   // this visit: which blocks Show more opened, which projects show their folded finished tracks, which blocks show every result, which projects show every track on a phone
 const RES_SHOWN = 8;
 const domId = k => "trk-" + String(k).replace(/[^A-Za-z0-9_-]/g, "_");
 const jumpTo = id => e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); jump(id); };
@@ -277,8 +278,12 @@ export function trackBlocks(rows, { waitTh = new Set(), since = null, update = (
   const ts = withEmpty(groupTracks(rows.map(r => r.th), parentOf, trackOf), named, key).map(t => trackState(t, waitTh));
   const shows = x => x.state !== "done" || doneShowsFor("t:" + x.key, x.doneAt, since, personTimes);
   const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
+  // on a phone the first TRK_PHONE tracks show and the rest fold under one button: six tracks at about 250 px each took a focus page past
+  // the 5000 px a page may be at 390 px (drive_sweep_390_live, nightly 12-19: #focus/ui-redesign 5033 px). The most pressing come first (RANK).
+  const fold = !TK.more.has(key) && up.length > TRK_PHONE + 1 && matchMedia("(max-width: 600px)").matches, shown = fold ? up.slice(0, TRK_PHONE) : up;
   return h("div", { class: "trk-list" },
-    up.length ? h("ul", { class: "trk-ul" }, up.map(x => block(x, since, update, move))) : h("p", { class: "pj-none" }, "Nothing running here now."),
+    up.length ? h("ul", { class: "trk-ul" }, shown.map(x => block(x, since, update, move))) : h("p", { class: "pj-none" }, "Nothing running here now."),
+    fold ? h("button", { type: "button", class: "pj-more-b trk-more-b", "aria-expanded": "false", onclick: () => { TK.more.add(key); update(); } }, `${up.length - TRK_PHONE} more tracks`) : null,
     old.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(TK.old.has(key)), onclick: () => { TK.old.has(key) ? TK.old.delete(key) : TK.old.add(key); update(); } }, TK.old.has(key) ? "Hide finished" : `Finished earlier (${old.length})`) : null,
     old.length && TK.old.has(key) ? h("ul", { class: "trk-ul", "data-old": "" }, old.map(x => block(x, since, update, move))) : null);
 }
