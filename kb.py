@@ -922,7 +922,21 @@ def render_board(c, q, frm=None, to=None):
     for h in top: h["shown_line"] = 1
     return "\n".join([head, *lines, tail]), top, hits, tried
 
+def _woke_thread():
+    """The thread that woke this agent, as hive reads it: HIVE_THREAD, else the run record (a warm agent has no HIVE_THREAD)."""
+    if (t := os.environ.get("HIVE_THREAD")): return t
+    n = os.environ.get("HIVE_NAME", "").lower()
+    if not re.fullmatch(r"[a-z0-9_-]+", n): return None
+    try: r = json.load(open(os.path.join(H, "run", n + ".json")))
+    except (OSError, ValueError): return None
+    return r.get("thread") or r.get("post")
+
 def cmd_find(a):
+    # Status-bar sweeps (thread-status) searched kb in 8 of 8 Haiku runs whatever the brief said, first line or last, and opened nothing
+    # (hive-meta K167b/K167c). Their brief holds the whole job, so a find there is answered with that and not searched or logged.
+    if _woke_thread() == "thread-status":
+        print("Status-bar run: the brief is the whole job. Read the threads it lists with hive read and set their bars; kb has nothing for this.")
+        return
     c = connect(); refresh(c)
     q = " ".join(a.words); t0 = time.time()
     if a.board: text, top, hits, tried = render_board(c, q, a.frm, a.to)

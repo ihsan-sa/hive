@@ -1924,6 +1924,7 @@ class Hunt:
         self.org_signal = {}  # org -> (url, excerpt) of an official page where a `must` word appears
         self.learned = {}  # org -> site of an official page the hunt read, for orgs the spec gave no domains
         self.failed, self.answered, self.moved, self.readmitted, self.case_moved, self.misreads = set(), False, [], [], [], []  # failed lasts this run only: a rerun tries those again
+        self.cooled = []   # orgs whose site search was put off while ddg cooled (DEFER_COOLED), in order
         self.save_lock = threading.Lock()
         self.discovered = []
         self.people_named = {}   # people-first query -> the colleges its hits named, kept until people_first_named adds them
@@ -5060,7 +5061,7 @@ class Hunt:
                 errs = {k: v for k, v in errs.items() if k not in dead}   # callers weigh len(errs) against len(self.sources), which no longer counts it
         return hits, errs
 
-    PLAIN_DDG = False   # 6z12zzzzzzzg step 2m: a plain search (no site:, not twice, deep or wait) skips ddg when bing is asked too. ddg blocks this machine's address after a burst and its cool-off then stalls the site searches only ddg can answer; in deans3-1r44 plain ddg made 476 of its calls on words bing answered 472 times, and across copy runs 1r33-1r44 bing held nearly every verified row plain ddg held
+    PLAIN_DDG = True   # 6z12zzzzzzzg step 2q: back on. Every copy run with it off (deans3-1r45 to 1r48) had ddg refuse half its asks from minute 8 to the end, and the two before it (1r42, 1r44), asking ddg as fast, had no such block; site searches alone may look less like a person to ddg. Step 2m, off: a plain search (no site:, not twice, deep or wait) skips ddg when bing is asked too. ddg blocks this machine's address after a burst and its cool-off then stalls the site searches only ddg can answer; in deans3-1r44 plain ddg made 476 of its calls on words bing answered 472 times, and across copy runs 1r33-1r44 bing held nearly every verified row plain ddg held
 
     ENGINE_GRACE = 4.0   # seconds a search waits on its slower engines once one has answered with hits (fnwords67: 33 of 292 searches waited over 6 s and took 371 of 923 engine-seconds; the rest averaged 2.1 s)
 
@@ -5205,13 +5206,18 @@ class Hunt:
         for a in self.heads_due(org, upto) if not self.org_count(org) else []:
             if self.org_count(org) or not self.wants_more(org) or time.monotonic() > self.deadline: return
             if (org, a) in self.tried or (org, a) in self.failed: continue
+            if self._site_search(org, a) is False: return   # put off while ddg cools (DEFER_COOLED): its next head query would be too
             with self.save_lock: self.head_searches += 1
-            self._site_search(org, a)
 
+    DEFER_COOLED = True   # 6z12zzzzzzzg step 2r: a site search that only ddg answers is put off while ddg cools, and its worker goes on to other orgs' angles (bing answers those); the org is taken up again first once the cool-off ends (round_ahead). Waiting it out (step 2k), every worker holding a site search slept its ~60 s together: in deans3-1r50, 23 site searches spent 1255 of the round loop's 7703 search worker-seconds asleep in 4 such stalls (1r49: 14, 847 s), and the run ended 34 searches short
     def _site_search(self, org, a):
         q = a[len("(site) "):]
         t0 = time.monotonic()
         srcs = self.site_sources()
+        if self.DEFER_COOLED and set(srcs) <= {"ddg"} and engines.ddg_cool_left() > 0:
+            with self.save_lock:
+                if org not in self.cooled: self.cooled.append(org)
+            return False
         hits, errs = self.search(q, n=8, twice=True, only=srcs)   # site searches live on ddg, which answers differently each call (fnwords56)
         t_search = time.monotonic() - t0
         for s, e in errs.items(): self.errors[f"{s}: {e[:70]}"] += 1
@@ -5658,14 +5664,23 @@ class Hunt:
         def work():
             while True:
                 with lock:
-                    if queue: o, u = queue.pop(0), upto
-                    else:
-                        if not ahead or not self.room_for_verified() or time.monotonic() >= self.deadline: return
+                    live = self.room_for_verified() and time.monotonic() < self.deadline
+                    with self.save_lock:   # a site search put off while ddg cooled goes first once ddg may be asked again (DEFER_COOLED)
+                        c = next((x for x in self.cooled if x not in active and x not in queue), None) if live and engines.ddg_cool_left() <= 0 else None
+                        if c is not None: self.cooled.remove(c)
+                        held = live and any(x not in active and x not in queue for x in self.cooled)
+                    o = None
+                    if c is not None: o, u = c, upto
+                    elif queue: o, u = queue.pop(0), upto
+                    elif ahead and live:
                         if nxt[0] is None: nxt[0] = sorted((o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto + 1)), key=order or (lambda o: 0))
                         o = next((x for x in nxt[0] if x not in active), None)
-                        if o is None: return
-                        nxt[0].remove(o); u = upto + 1
-                    active.add(o)
+                        if o is not None: nxt[0].remove(o); u = upto + 1
+                    if o is None and not held: return
+                    if o is not None: active.add(o)
+                if o is None:   # nothing else left but put-off site searches: sleep out ddg's cool-off, then take them
+                    time.sleep(max(0.05, min(engines.ddg_cool_left(), self.deadline - time.monotonic())))
+                    continue
                 try: timed(o, u)
                 finally:
                     with lock: active.discard(o)

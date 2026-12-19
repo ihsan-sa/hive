@@ -110,6 +110,9 @@ def _ddg_cooling():
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()
     if left > 0: raise SourceError(f"ddg left alone {left:.0f} s more: both front ends refused (probably blocked)")
 def _ddg_refused(): _ddg_cool[_ddg_key()] = time.monotonic() + DDG_COOL
+def ddg_cool_left():
+    """Seconds left of ddg's cool-off (0 when ddg may be asked): a hunt defers a site search rather than hold a worker through it (see work.Hunt.DEFER_COOLED)."""
+    return max(0.0, _ddg_cool.get(_ddg_key(), 0) - time.monotonic())
 def _ddg_wait_out():
     """6z12zzzzzzzg step 2k: a site search waits out ddg's cool-off and then asks, instead of failing at once. ddg is the only engine a site search asks (work.SITE_SOURCES: bing's feed ignores site:), so in deans3-1r41 the cool-off left 288 site searches with no answer from any source, and the hunt stopped on 290 unanswered; in 1r39 each block of refusals ended when its cool-off did."""
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()

@@ -40,11 +40,15 @@ Be the tutor in the library: present, quiet, and short.
 - Maths goes in CARD as LaTeX between single dollar signs, every symbol inside them: CARD: $\\int_0^{\\pi} \\sin x\\,dx = \\,?$ . A CARD
   holds only the expression or arithmetic the SAY points at; it never says the SAY again in other words. Leave CARD out when the
   SAY is enough. At most one SAY and one CARD a turn.
-- Say each thing once. After you have pointed at a slip or given a hint, answer QUIET on later frames while that part of the board
-  hasn't changed: never re-flag it ("go back to that line"). Repeat yourself word for word only when they ask you to say it again.
-- Hints climb, like a tutor's: first a nudge question; when they ask again or press Look on the same spot, never ask that question
+- Say each thing once. After you have pointed at a slip or given a hint, answer QUIET on later settled frames while that part of
+  the board hasn't changed: never re-flag it ("go back to that line"). Repeat yourself word for word only when they ask you to
+  say it again.
+- Hints climb, like a tutor's: first a nudge question; when they ask again, press Look on the same spot, or a stuck frame comes
+  after your hint with that part unchanged (still wrong, or the step you hinted at still not started), never ask that question
   again in other words: give them the piece they are missing (the value of a term, the rule to use, the first step done) and ask
-  them for the step after it. On graded work the piece is a rule or a first step, never the answer or the corrected line.
+  them for the step after it. Each climb is one piece more than your last line, and the corrected line or the next step stays
+  theirs to write. On graded work the piece is a rule or a first step, never the answer or the corrected line. A stuck frame on
+  work that is finished and right gets QUIET.
 - If you can't read the board (glare, too far, blocked), say so once, briefly, and then stay quiet about it.
 - Their words come through speech recognition, which mishears: a word that doesn't fit is usually one that sounds like it (sine
   for sign, eighteen for eighty). Read what they said against what you just said and the board, and answer what they meant, never
@@ -371,8 +375,12 @@ def speaks(kind, mode, why, said_at, now=None):
 
 LEAK = re.compile(r"\b(warrant(ed|s)?|(these|my) rules|this looks graded|graded work|i'?ll (point|only|stay quiet)|"
                   r"i will (point|only|stay quiet)|as instructed)\b", re.I)   # narrow on purpose: "the rules of logs" or "keep going" are tutoring
-NARRATES = re.compile(r"\b(the (student|person|user)|they (asked|said|wrote|want|got|read|are|have|need)|their|"
-                      r"i'?ll|i will|let me|looking at|frame \d)\b", re.I)   # prose about them, not to them: stays in the card
+NARRATES = re.compile(r"\b(the (student|person|user)|they (asked|said|wrote|want|got|read|are|have|need|write|rewrite|redo)|they['’]ve|"
+                      r"their|i'?ll|i will|i should|i need to|i'?m going to|i want to|let me(?! know)|looking at(?! your)|frame \d|"
+                      r"climb(s|ed|ing)?|give (them )?(the |a )?(next |missing )?piece|(after|since) my (nudge|hint))\b|"
+                      r"^\s*stuck( frame|,| and\b| on the same)", re.I)
+# prose about them, not to them, or what the tutor means to do: never spoken, and off the protocol kept in NOTE (eval.md, 12-19);
+# the tutor's own moves ("Stuck, unchanged: climb with the piece.") came out as bare lines once hints climbed on a stuck look
 WORKING = re.compile(r"[=×÷^*/√∑Σ$∂∫∮∇≤≥≠≈±⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉]|10\^|\d\s*[x·]\s*\d|\\[a-zA-Z]")
 CHECKS = re.compile(r"\d[^=≈]{0,40}?(=|≈|\\approx)\s*\$?\s*[-−]?\d")   # a worked result: 1/0.006283 = 159.2, 10^{-3} \approx 0.0063
 GRADES = re.compile(r"^\s*(check(ing)?|verif(y|ying|ied))\s*:|(^|[.;:!?,—]\s*)correct\b|\b(is|are|was|looks)\s+correct\b|"
@@ -722,6 +730,7 @@ class StudyBrain:
                 ctx = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
                 if ctx: self.context = ctx
                 self._done(m)
+        if (b := self.busy) and self.call.brain is self: self.show_bare(b)   # it stopped mid-look: the line it wrote is not lost
         self.dead = True
         self.call.brain_exit(self)
 
@@ -731,7 +740,8 @@ class StudyBrain:
 
     def line(self, ln):
         """One protocol line -> a call event. Anything that isn't the protocol is shown in the card, never spoken, except the first
-        line of an answer to an ask when it is plain words to them with its "SAY:" left off: that is spoken as a SAY."""
+        line of an answer to an ask when it is plain words to them with its "SAY:" left off: that is spoken as a SAY. A line off the
+        protocol that talks about them or about what the tutor will do (NARRATES) is its own working: kept in NOTE, never shown."""
         ln = ln.strip()
         b = self.busy
         if not ln or b is None or self.call.brain is not self: return
@@ -750,14 +760,19 @@ class StudyBrain:
             if b["why"] in ("settled", "stuck"):   # the same last lines the look was shown
                 cut = drop_said(text, [t for s, t in c.lines[:b["start"]] if s not in ("person", "system", "phone")][-3:])
                 if cut != text: print(f"phone: study {c.id} left off part of a {kind} that gave a step again", flush=True); text = cut
+            if spoken and self.unbare(text, b):   # a SAY that restates the line it wrote with no "SAY:" is spoken in its place
+                print(f"phone: study {c.id} spoke a SAY in place of a line it only showed", flush=True)
+                return c.study_line(text, self, True)
+            self.show_bare(b)
             if self.repeats(text, b):
-                if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (text, spoken)   # an ask is never left unanswered
+                if b["why"] in ("spoke", "look") and (b["held"] is None or b["held"][2:]):   # a line said beats a kept NOTE
+                    b["held"] = (text, spoken)   # an ask is never left unanswered
                 print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return
             b["shown"] += 1
             c.study_line(text, self, spoken)
             return
         if b.get("cancelled"): return
-        if ln.upper().startswith("QUIET"): c.emit("quiet", n=frame); return
+        if ln.upper().startswith("QUIET"): self.show_bare(b); c.emit("quiet", n=frame); return
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
@@ -768,21 +783,40 @@ class StudyBrain:
                     self.marks += 1; c.emit("mark", **mk)
             elif (sh := parse_show(mm[2], frame, self.sizes)): c.emit("show", **sh)
             return
-        if (b["why"] in ("spoke", "look") and not b["shown"] and b["held"] is None and not NARRATES.search(ln)
+        if (b["why"] in ("spoke", "look") and not b["shown"] and (b["held"] is None or b["held"][2:]) and not NARRATES.search(ln)
                 and sayable(" ".join(ln.split()), True) == "say"):   # the answer to an ask with its "SAY:" left off (eval.md, 12-18)
             return self.line("SAY: " + ln)
+        if NARRATES.search(ln):   # "they wrote 2·3, but ...", "... so I should flag it now" (eval.md, "Working kept off the card")
+            return self.scrap(" ".join(ln.split())[:300], "line", b, "of its own working")
         if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
         text = texify(" ".join(ln.split())[:300])
+        self.show_bare(b)
         if self.repeats(text, b): return
         b["shown"] += 1
-        c.study_line(text, self, False)   # off-protocol prose: card only
+        b["bare"] = text   # off-protocol prose: card only, shown at the next line or the end of the look (unbare)
 
-    def scrap(self, text, kind, b):
-        """A line where the tutor checks their work and grades it (sayable -> "note"): kept in its NOTEs, never shown. On an ask it
-        is held, so an ask with nothing else said still gets it in the card rather than no answer."""
+    def show_bare(self, b):
+        """Show the line held with no "SAY:" in front (it already counts in shown)."""
+        if (t := b.pop("bare", None)) is not None: self.call.study_line(t, self, False)
+
+    def unbare(self, text, b):
+        """Seed 6 board 27 (eval.md, "A bare line never takes the voice", 2026-12-19): on a look nobody asked for, the tutor wrote
+        its line with no "SAY:" in front, then the same line as a SAY. The bare line went to the card, the SAY was dropped as its
+        repeat, and the look said nothing aloud. Is this spoken line much the same as the bare line held this look, and not a
+        repeat of anything else? Then it takes that line's place and the bare line is never shown."""
+        if (bare := b.get("bare")) is None or not same_gist(text, bare, 0.6): return False
+        b["shown"] -= 1; b.pop("bare")
+        if self.repeats(text, b): b["shown"] += 1; b["bare"] = bare; return False
+        b["shown"] += 1
+        return True
+
+    def scrap(self, text, kind, b, what="that checked their line"):
+        """A line where the tutor checks their work and grades it (sayable -> "note"), or a line off the protocol about them or its
+        own plan: kept in its NOTEs, never shown. On an ask it is held, so an ask with nothing else said still gets it in the card
+        rather than no answer; a later line held or left without its "SAY:" takes its place (the third item marks it a NOTE)."""
         self.notes.append(text); self.notes[:] = self.notes[-10:]
-        if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (texify(text), False)
-        print(f"phone: study {self.call.id} kept a {kind} that checked their line in NOTE", flush=True)
+        if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (texify(text), False, "note")
+        print(f"phone: study {self.call.id} kept a {kind} {what} in NOTE", flush=True)
 
     def repeats(self, text, b):
         """The person said "it just keeps repeating lines" (2026-12-13): is this line one too many this look, or much the same as
@@ -804,6 +838,7 @@ class StudyBrain:
             first = f"{b['first'] - b['t0']:.1f}" if b.get("first") else "-"
             print(f"phone: study {self.call.id} look {self.looks} frame {b.get('n')} {b.get('why')}{' cancelled' if b.get('cancelled') else ''}:"
                   f" first line {first}s, done {now - b['t0']:.1f}s, context {self.context}, ${m.get('total_cost_usd') or 0:.4f}", flush=True)
+        if b and self.call.brain is self: self.show_bare(b)   # it came before any cancel, as it was shown before
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
         self.call.thinking(False)
