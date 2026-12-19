@@ -326,6 +326,26 @@ def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True)
     finally: _count_read(case, url, time.monotonic() - t0, getattr(net.WAITED, "secs", 0.0) - w0)
 
 
+def _dead_key(url): return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def _host_dead(case, url):
+    """True when a plain read of this host timed out earlier in the run and no plain read of it has had any answer since, for a case that keeps the tally (a hunt sets case.dead_hosts: see Hunt.DEAD_HOSTS). Its next page goes straight to the archive and doesn't wait out the 25 s again: deans3-1r50 and 1r53 each sent 11 or 12 such reads to hosts already silent (cehd, citweb, cmconnect), all timing out, and only one page of three runs would have been missed (6z12zzzzzzzg)."""
+    dead = getattr(case, "dead_hosts", None)
+    if dead is None: return False
+    with READS_LOCK: return dead.get(_dead_key(url)) == "silent"
+
+
+def _host_answered(case, url, answered):
+    """Note a plain read's outcome: any answer (a page, an HTTP error, a short page) marks the host alive for the rest of the run; a time-out marks it silent unless it has answered before."""
+    dead = getattr(case, "dead_hosts", None)
+    if dead is None: return
+    k = _dead_key(url)
+    with READS_LOCK:
+        if answered: dead[k] = "alive"
+        elif dead.get(k) != "alive": dead[k] = "silent"
+
+
 def _needs_browser(url):
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     return host in NEEDS_BROWSER or is_redirector(url)
@@ -358,9 +378,13 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         for name, route in routes:
             if name == "browser" and (gone or not allow_browser): continue
             if name == "archive" and not allow_archive: continue
+            if name in ("direct", "decoded") and _host_dead(case, at):
+                notes.append(f"{name}: {domain_of(at)}: not tried, the host timed out earlier and has not answered since")
+                continue
             try: page, why = route(at)
             except net.Refused: raise
             except Exception as e: page, why = None, f"{type(e).__name__}: {e}"  # one bad page never ends a long run
+            if name in ("direct", "decoded"): _host_answered(case, at, page is not None or "timed out" not in why)
             if page:
                 LAST.route = name
                 if at != url: page = dict(page, url=url)   # saved under the link; the publisher's address is its final_url
