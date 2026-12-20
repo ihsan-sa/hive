@@ -865,9 +865,13 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   console.log('ok no double push');
   // A post that says the Hive's Claude sign-in was rejected: its notice's click opens that Hive's Accounts with the sign-in
   // started (lib.noticeUrl), not the thread, since signing in again is the one thing the person can do about it.
+  // No notice while a focused window shows that Hive (main.js `looking`), and the click above left it showing: show this computer's first.
+  await setup.click('#tile-local');
+  await setup.waitForSelector('#tile-local.on');
   rinbox.items.unshift({ id: 'nt3', thread: 'th_7', name: 'Agents', at: '2026-12-01T09:30:00Z', read: false, text: 'Sign in again to Claude: 2 agents are waiting. Settings > Accounts.' }); rinbox.unread = 1;
   await until(() => app.evaluate(() => (globalThis.notices || []).some(n => n.id === 'nt3')), 'a notice for the sign-in post');
   await app.evaluate(() => globalThis.notices.find(n => n.id === 'nt3').click());
+  await setup.waitForSelector(`#tile-${rid}.on`);
   await until(async () => (await showing(app))[0] === rorigin + '/#settings/accounts/signin', 'the sign-in notice\'s click opens Accounts with the sign-in');
   rinbox.items[0].read = true; rinbox.unread = 0;
   await until(() => app.evaluate(() => globalThis.badge === 0), 'the badge empties once it is read');
