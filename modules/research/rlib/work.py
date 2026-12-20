@@ -5076,7 +5076,17 @@ class Hunt:
         return (f"time: {len(rows)} searches took {tot['secs']:.0f} worker-seconds: waiting on the engines {tot['search_secs']:.0f}, fetching pages {tot['read_secs']:.0f}, "
                 f"weighing them (with the searches that starts) {tot['weigh_secs']:.0f}; engines, all searches: " + ", ".join(f"{s} {t:.0f}s" for s, t in eng if t >= 0.5)
                 + "; not waited for after the first hits: " + (", ".join(f"{s} {k} times" for s, k in sorted(self.late_tally.items(), key=lambda x: -x[1])) or "none")
-                + "; " + self.side_line(side0) + "; " + self.route_line(rows))
+                + "; " + self.side_line(side0) + "; " + self.route_line(rows) + "; " + self.ddg_line())
+
+    def ddg_line(self):
+        """Where this pass's ddg_twice seconds went (engines.DDG_TIME, since the pass began): the whole calls, then the cool-off sleep and the slower front end's parts, which add up to them but for thread time (6z12zzzzzzzg step 2u)."""
+        z = getattr(self, "ddg_time0", {})
+        d = {k: [v[0] - z.get(k, [0.0, 0])[0], v[1] - z.get(k, [0.0, 0])[1]] for k, v in engines.DDG_TIME.items()}
+        a = d.get("all", [0.0, 0])
+        if not a[1]: return "ddg site searches: none"
+        one = d.get("one front end", [0.0, 0])[1]
+        parts = [(k, d[k]) for k in ("cool-off sleep", "gate", "plain request", "browser", "other") if d.get(k, [0, 0])[1]]
+        return f"ddg site searches: {a[0]:.0f}s over {a[1]} (" + ", ".join(f"{k} {v[0]:.0f}s" for k, v in parts) + f"; one front end {one} times)"
 
     ROUND_ARCHIVE = False   # an angle or site-search hit whose own site refuses is not asked of the Wayback Machine. deans3-1r28 spent 1166 of its 5511 page-read worker-s on 120 archive copies (735 s for 76 of them in _site_search and try_org) and ran out of time with 242 searches left; over every lead list, 141 leads came through an archive copy and none was verified (direct 2390, browser 94), and deans3-1r20 to 1r28's archive reads gave near misses only. People-first, held and signal reads still try the archive (6z12zzzzzzzf)
     ROUTES = ("saved", "direct", "decoded", "browser", "archive", "blocked", "refused")
@@ -5591,6 +5601,7 @@ class Hunt:
         self.stored_fresher_signals()
         if self.contact_heads(): self._save()
         engine_secs0, rows0, side0 = dict(engines.SECS), len(self.log_rows), dict(self.side_secs)
+        self.ddg_time0 = {k: list(v) for k, v in engines.DDG_TIME.items()}   # see ddg_line
         end, reserve = self.deadline, (min(150.0, 0.125 * float(self.s.get("max_seconds", 1800)), self.SAVED_SECONDS + self.HELD_SEARCH_SECONDS + 15.0) if self.must and self.s.get("held_signal") is not False else 0.0)
         unit_floor = min(90.0, 0.075 * float(self.s.get("max_seconds", 1800))) if self.must and self.s.get("unit_signal") is not False else 0.0   # time kept for the end-of-run unit search (finish_menu_rows), taken from the angle loop: in fnwords158-zzf and -zzg the loop's last 13 minutes of pass 1 fed no verified row, while the unit search, reached past the deadline, ran 0 s (6z12zzf)
         self.deadline = end - reserve - unit_floor  # time kept for held_signals: fnwords112 held 146 verified heads for their signal and no search ever looked for theirs. Halved from min(300, 0.2*max_seconds) in 6z12zt: fnwords158-zr's five held rounds took about 900 s, and their searches found 3 rows, none verified; its 2 verified held rows came from saved pages (about 30 s)

@@ -2314,6 +2314,22 @@ def woke_posts(r):
     except Exception: pass
     return [found[i] for i in ids if i in found]
 
+def relay_gotchas(text, thread, r):
+    """The relay's text after the person's gotchas (gotchas.py, as hive post checks): a relayed answer skipped that check, so a line the
+    hive learned is wrong for the person reached them unlogged (12191535c4d2, 2026-12-19). A refusing rule holds the answer back (the
+    agent is gone and can't fix it; the run's output keeps it); a warn rule relays it with the fact and its fix under it. Logged either way."""
+    try:
+        import gotchas
+        def posts(): return [json.loads(l) for l in BOARD.read_text(errors="replace").splitlines()[-20000:] if l.strip()]
+        got = gotchas.check_post(text, thread, posts, (), cfg().get("person_gotchas"), r.get("name", ""))
+        if not got: return text
+        hits = gotchas.matches(text)
+        facts = "\n".join(f"- [{h['id']}] {h['fact']} Write instead: {h['fix']}" for h in hits)
+        if got[1]: return ("The answer is held back: it gives the person an instruction the hive already learned does not work for them:\n"
+                           + facts + "\nThe whole answer is in the run's output, " + Path(r.get("out", "")).name + ".")
+        return text + "\n\n(Check, from the starter: this answer touches what the hive learned about the person:\n" + facts + ")"
+    except Exception: return text
+
 def relay_final(r, returncode):
     """A run that was named (or woken by the person) and ended cleanly without posting, with a final answer in its
     output: post that answer to the waking post's thread in the agent's name, marked as relayed. 10 of 103 grades on
@@ -2328,8 +2344,10 @@ def relay_final(r, returncode):
     if not text: return None
     text = re.sub(r"(?<![\w.`])@([a-z0-9][a-z0-9_-]*)", lambda m: f"`{m.group(0)}`", text)  # a name in backticks is written about, not called
     if len(text) > RELAY_MAX: text = text[:RELAY_MAX] + " … (cut; the whole answer is in the run's output, " + Path(r.get("out", "")).name + ")"
+    thread = named[0].get("thread") or r.get("thread")
+    text = relay_gotchas(text, thread, r)
     p = {"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": r["name"], "to": [],
-         "thread": named[0].get("thread") or r.get("thread"), "via": "relay", "reply_to": named[0]["id"],
+         "thread": thread, "via": "relay", "reply_to": named[0]["id"],
          "text": "(This run ended without posting, so the starter relays its final answer; what it says was not checked by anyone.)\n\n" + text}
     with BOARD.open("a") as f: f.write(json.dumps(p) + "\n")
     log(event="relayed", name=r["name"], session=r.get("session"), post=p["id"], to=named[0]["id"])

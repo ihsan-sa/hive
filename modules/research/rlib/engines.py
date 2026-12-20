@@ -102,6 +102,21 @@ def ddg(q, n):
         except SourceError: _ddg_refused(); raise first
 
 
+DDG_TIME = {}   # 6z12zzzzzzzg step 2u: where ddg_twice's seconds go, part -> [seconds, calls]: "cool-off sleep", then the slower front end's "gate", "plain request", "browser" (lite's fallback after an empty plain answer) and "other" (parse, threads), "one front end" (TWICE_QUEUE asked one only) and "all" (the whole call). In deans3-1r56 a site search took 8.5 s and the ddg gates and cool-offs explained under half of it
+_DDG_PARTS, _DDG_LOCK = __import__("threading").local(), __import__("threading").Lock()
+def _ddg_part(name, secs):
+    d = getattr(_DDG_PARTS, "d", None)
+    if d is not None: d[name] = d.get(name, 0.0) + secs
+def _ddg_tally(name, secs):
+    with _DDG_LOCK: w = DDG_TIME.setdefault(name, [0.0, 0]); w[0] += secs; w[1] += 1
+def _ddg_get(url):
+    """net.get, its seconds split into the host gate and the request (see DDG_TIME)."""
+    t, g = time.monotonic(), getattr(net.WAITED, "secs", 0.0)
+    try: return net.get(url)
+    finally:
+        gate = getattr(net.WAITED, "secs", 0.0) - g
+        _ddg_part("gate", gate); _ddg_part("plain request", time.monotonic() - t - gate)
+
 DDG_COOL = 60.0
 _ddg_cool = {}   # (lite base, html base) -> time.monotonic() until which ddg isn't asked
 def _ddg_key(): return (base("ddg", "https://lite.duckduckgo.com"), base("ddg_html", "https://html.duckduckgo.com"))
@@ -109,7 +124,14 @@ def _ddg_cooling():
     """6z12zzzzzzzg step 2i: once both front ends refuse, ddg is left alone for DDG_COOL seconds, and its asks fail at once. In deans3-1r36 to 1r38 ddg refused every search in one unbroken block from about minute 20 to the run's end (29, 46 and 51 searches), and 1r38, started 3 min after 1r37, was refused for its first 2 min (62): each refused lite ask still cost a browser load and a grace wait, while Bing and Google News answered."""
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()
     if left > 0: raise SourceError(f"ddg left alone {left:.0f} s more: both front ends refused (probably blocked)")
-def _ddg_refused(): _ddg_cool[_ddg_key()] = time.monotonic() + DDG_COOL
+DDG_COOL_FIRST, DDG_COOL_AGAIN = 15.0, 60.0   # 6z12zzzzzzzg step 2v: the first cool-off is DDG_COOL_FIRST seconds, doubled up to DDG_COOL when ddg refuses again within DDG_COOL_AGAIN seconds of one ending. In deans3-1r58 ddg refused 4 times in 23 min, each a lone 202 that it answered right after its 60 s, and those cool-offs held site searches asleep 1114 of their 2236 s; a real block (1r36 to 1r38) refuses again at once and so still reaches 60 s within three asks
+def _ddg_refused():
+    k, now = _ddg_key(), time.monotonic()
+    with _DDG_LOCK:
+        end, last = _ddg_cool.get(k, 0), _ddg_cool.get((k, "len"), 0)
+        if now < end: return   # already left alone: the other asks that were out when it began
+        secs = min(DDG_COOL, 2 * last) if last and now - end < DDG_COOL_AGAIN else min(DDG_COOL, DDG_COOL_FIRST)
+        _ddg_cool[k], _ddg_cool[(k, "len")] = now + secs, secs
 def ddg_cool_left():
     """Seconds left of ddg's cool-off (0 when ddg may be asked): a hunt defers a site search rather than hold a worker through it (see work.Hunt.DEFER_COOLED)."""
     return max(0.0, _ddg_cool.get(_ddg_key(), 0) - time.monotonic())
@@ -117,15 +139,18 @@ def _ddg_wait_out():
     """6z12zzzzzzzg step 2k: a site search waits out ddg's cool-off and then asks, instead of failing at once. ddg is the only engine a site search asks (work.SITE_SOURCES: bing's feed ignores site:), so in deans3-1r41 the cool-off left 288 site searches with no answer from any source, and the hunt stopped on 290 unanswered; in 1r39 each block of refusals ended when its cool-off did."""
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()
     if left > 0: time.sleep(left)
+    return max(0.0, left)
 
 
 def ddg_lite(q, n):
     """The plain request is quick, but this engine often answers it with a 202 and no results. The browser usually still gets them."""
     url = base("ddg", "https://lite.duckduckgo.com") + f"/lite/?q={q_(q)}"
-    r = net.get(url)
+    r = _ddg_get(url)
     hits = _parse_ddg(r.text, n) if r.status == 200 and not r.error else []
     if hits: return hits
-    page = _browser_page(url)
+    t = time.monotonic()
+    try: page = _browser_page(url)
+    finally: _ddg_part("browser", time.monotonic() - t)
     hits = _parse_ddg(page, n)
     # A real empty answer says so. Anything else is a block page or a challenge, and that isn't "no results".
     if not hits and not re.search(r"no\s+(?:more\s+)?results", page, re.I): raise SourceError(f"no results page (plain request gave HTTP {r.status}): probably blocked")
@@ -151,21 +176,50 @@ def _parse_ddg_html(html, n):
 def ddg_html(q, n):
     """The same engine's html front end, on its own host, so the per-host gap in net queues its asks apart from lite's."""
     url = base("ddg_html", "https://html.duckduckgo.com") + f"/html/?q={q_(q)}"
-    r = net.get(url)
+    r = _ddg_get(url)
     hits = _parse_ddg_html(r.text, n) if r.status == 200 and not r.error else []
     if hits: return hits
     if r.status == 200 and not r.error and re.search(r"no\s+(?:more\s+)?results", r.text, re.I): return []
     raise SourceError(f"no results page (HTTP {r.status}{': ' + r.error if r.error else ''}): probably blocked")
 
 
+TWICE_QUEUE = 3.0   # 6z12zzzzzzzg step 2t: when both ddg front ends' gates are this many seconds out, a site search asks the sooner one only (the other if it refuses); None asks both always. In deans3-1r54 and 1r55 the two ddg hosts' gates held requests 2242 and 1998 s (about 1.4 s a request), against at most 21 and 48 site searches that slept out a cool-off: the doubled asks queue behind each other, and the load is what ddg refuses
 def ddg_twice(q, n):
     """ddg asked twice (lite and html front ends), the answers interleaved without repeats, as one ddg list (so merge doesn't count it as two engines agreeing). ddg answers the same query with different pages from call to call: 57% of the URLs repeated across two runs on `site:` queries, against 97% for bing, and fnwords56 lost 5 verified leads to pages only an earlier ddg answer had held. A hunt's site searches use it; one answer stands if the other call fails."""
+    parts = []   # each ask's DDG_TIME parts, from its own thread
     def one(ask):
+        _DDG_PARTS.d = d = {}; t = time.monotonic()
         try: return ask(q, n), None
         except SourceError as e: return None, e
+        finally: d["_secs"] = time.monotonic() - t; parts.append(d); _DDG_PARTS.d = None
+    t0 = time.monotonic()
+    try: return _ddg_twice(q, n, one, parts)
+    finally:
+        tot = time.monotonic() - t0; _ddg_tally("all", tot)
+        slept = parts.pop(0) if parts and "slept" in parts[0] else {}
+        if slept: _ddg_tally("cool-off sleep", slept["slept"])
+        if len(parts) == 2 and parts[0].get("_seq"): parts = [{k: parts[0].get(k, 0.0) + parts[1].get(k, 0.0) for k in set(parts[0]) | set(parts[1])}]   # asked one after the other: both count
+        if parts:
+            slow = max(parts, key=lambda d: d["_secs"])
+            for k, v in slow.items():
+                if not k.startswith("_"): _ddg_tally(k, v)
+            _ddg_tally("other", max(0.0, slow["_secs"] - sum(v for k, v in slow.items() if not k.startswith("_"))))
+def _ddg_twice(q, n, one, parts):
     # Side by side, and on two hosts: one after the other, fnwords57's site searches waited 338 worker-seconds against 148; both on lite, the per-host gap queued every ddg ask behind the doubled load (fnwords58: 3.6 s engine wait a search).
-    _ddg_wait_out()
-    with cf.ThreadPoolExecutor(max_workers=2) as ex: got = list(ex.map(one, (ddg_lite, ddg_html)))
+    slept = _ddg_wait_out()
+    if slept: parts.append({"slept": slept})
+    asks = (ddg_lite, ddg_html)
+    if TWICE_QUEUE is not None:   # both front ends' queues long: ask the sooner one only (see TWICE_QUEUE)
+        free = {ask: net.gate_free_at(urllib.parse.urlsplit(base(k, d)).hostname) for ask, k, d in ((ddg_lite, "ddg", "https://lite.duckduckgo.com"), (ddg_html, "ddg_html", "https://html.duckduckgo.com"))}
+        if min(free.values()) - time.monotonic() >= TWICE_QUEUE:
+            asks = tuple(sorted(asks, key=free.get))
+            _ddg_tally("one front end", 0.0)
+            first = one(asks[0])
+            got = [first] if first[0] is not None else [first, one(asks[1])]
+            if len(got) == 2: parts[-2]["_seq"] = True
+            asks = ()
+    if asks:
+        with cf.ThreadPoolExecutor(max_workers=2) as ex: got = list(ex.map(one, asks))
     answers = [a for a, _ in got if a is not None]
     if not answers: _ddg_refused(); raise next(e for _, e in got if e)
     out, seen = [], set()

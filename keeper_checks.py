@@ -64,8 +64,12 @@ def progress_lines(text):
     for l in text.splitlines():
         c = [x.strip() for x in l.strip().strip("|").split("|")]
         if len(c) == 4 and c[3] == "worse": worse.append(f"{c[0]} {c[1]}->{c[2]}")
+    # hive progress's own pause line (usage pauses included): without it a round relays a paused day's drops as worse
+    # (keeper 121918109b00 named asks_done 17->1 and improvements_landed 7->1 on a window 73% paused)
+    m = re.search(r"^Paused: this window (\d+)%", text, re.M)
+    note = f"; this window was {m[1]}% paused, so these read the pause, not a change" if m and worse and int(m[1]) >= 25 else ""
     return [f"progress: off target: {steer or 'none listed'}",
-            f"  worse than the day before ({len(worse)}): " + (", ".join(worse) if worse else "none")]
+            f"  worse than the day before ({len(worse)}): " + (", ".join(worse) if worse else "none") + note]
 
 def tidy_lines(text, n=6):
     """`tidy.py report` text: its count line, then each miss line (the indented ones), at most n."""
