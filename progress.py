@@ -200,8 +200,9 @@ def ledger():
             measure = f"`python3 projects/{proj}/gate.py check` live passes all checks, incl. won {wins[0] if wins else '?'}"
         # a project win's gate is a script, so the hourly autojudge reads it: failing live checks, 0 at landing, want down
         # (7 such rows sat overdue for a hand judge until 12-10; a regression now comes back as reverted-candidate)
+        # the gate is the project's own spec tests, so a hive pause can't move it: fixed (5 such rows sat overdue 12-17..12-20 behind the pause gate)
         chk = {"check": f"python3 projects/{proj}/gate.py check | awk '/^live: /{{print $4-$2}}'", "want": "down", "before": 0.0,
-               "due_at": f"{rev}T00:00:00+00:00"} if proj and rev and re.fullmatch(r"[\w.-]+", proj) else {}
+               "due_at": f"{rev}T00:00:00+00:00", "fixed": True} if proj and rev and re.fullmatch(r"[\w.-]+", proj) else {}
         items[i] = {"id": i, "at": at, "by": "rsi-loop", "what": f"{kind}: {r.get('arm')} won " + ("the replay gate" if r.get("gate") == "replay" else "the benchmark") + (f" ({proj})" if proj else ""),
                     "where": where, "measure": measure, "baseline": r.get("why", ""), "revisit": rev, "status": "landed",
                     "commit": r.get("landed") or r.get("commit", ""), "thread": "rsi-loop", **({"project": proj} if proj else {}), **chk}
@@ -302,7 +303,7 @@ def score(base, after, want, band=None):
 
 def check_fields(a):
     if a.want not in ("up", "down"): sys.exit("hive improve: --check needs --want up|down, the way the number should move.")
-    return {"check": a.check, "want": a.want, **({"band": a.band} if a.band is not None else {}), **({"rate": True} if getattr(a, "rate", False) else {})}
+    return {"check": a.check, "want": a.want, **({"band": a.band} if a.band is not None else {}), **({"rate": True} if getattr(a, "rate", False) else {}), **({"fixed": True} if getattr(a, "fixed", False) else {})}
 
 def autojudge(post=True, t=None):
     """Judge every landed change whose check is due, with no model and no agent. Runs hourly after hive outcomes grade and at
@@ -314,7 +315,7 @@ def autojudge(post=True, t=None):
         t, items, out = t or now(), ledger(), []
         for e in sorted(items.values(), key=lambda e: e.get("at", "")):
             if e.get("status") != "landed" or not e.get("check") or e.get("due_at", "") > iso(t) or str(e.get("revisit") or "") > iso(t)[:10]: continue
-            if recent_paused(t) > PAUSED_MAX: continue  # a check that reads "the last day" would read the pause itself (i0243 read 11-12, paused all day): wait for a full day
+            if not e.get("fixed") and recent_paused(t) > PAUSED_MAX: continue  # a check that reads "the last day" would read the pause itself (i0243 read 11-12, paused all day): wait for a full day; a fixed check reads a result file, not a day
             base, (after, err) = e.get("before"), read_check(e)
             try: retries_over = t - dt.datetime.fromisoformat(e["due_at"]) >= dt.timedelta(days=1)
             except (KeyError, ValueError): retries_over = True
@@ -333,8 +334,8 @@ def autojudge(post=True, t=None):
                 # a count that wanted down and read 0 over an after window with no pause in it holds on the after window alone:
                 # a paused baseline cannot make a clean week read 0 (i0316, i0317, i0353, i0355 were held by hand on this)
                 zero_clean = reading == "held" and base == after == 0 and e.get("want") == "down" and pa <= PAUSED_MAX
-                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", so the number reads the pause")
-                if not e.get("rate") and not zero_clean: v = "inconclusive"
+                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", so the number reads the pause")
+                if not e.get("rate") and not e.get("fixed") and not zero_clean: v = "inconclusive"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"
             if w: v, why = "inconclusive", why + f"; shares its number with {', '.join(w)}, so this cannot credit one change"
             append(LEDGER, {"judge": e["id"], "at": iso(t), "by": "late-check" if e.get("late") else "check", "verdict": v, "reading": reading, "why": why, "before": e.get("before"), "after": after,
@@ -381,7 +382,7 @@ def joint_groups(items=None):
         if e.get("status") != "inconclusive" or r.get("by") != "check" or r.get("verdict") != "inconclusive" or not r.get("with") or r.get("reading") not in REAL: return None
         p = r.get("paused") or [0, 0]
         zero_clean = r["reading"] == "held" and r.get("before") == r.get("after") == 0 and e.get("want") == "down" and p[-1] <= PAUSED_MAX
-        if max(p) > PAUSED_MAX and not e.get("rate") and not zero_clean: return None
+        if max(p) > PAUSED_MAX and not e.get("rate") and not e.get("fixed") and not zero_clean: return None
         return r["reading"]
     out, seen = [], set()
     for i in sorted(items):
@@ -794,6 +795,23 @@ def table(rows, cols):
     w = [max(len(str(r.get(c, ""))) for r in rows + [{c: c}]) for c in cols]
     print("  ".join(c.ljust(w[i]) for i, c in enumerate(cols)))
     for r in rows: print("  ".join(str(r.get(c, "")).ljust(w[i]) for i, c in enumerate(cols)))
+
+def cmd_fixed(a):
+    """Mark a landed row's check as reading a fixed result (a score file, a bench grade), not a window of hive activity: autojudge
+    then reads it through a hive pause and notes the pause instead of voiding the reading. Never by its owner, and never on a check
+    that names a window (i0587, i0585: bench files read 5 of 6 and 41.7 while 12-11..12-19 sat over a quarter paused every day)."""
+    e = ledger().get(a.id)
+    if not e: sys.exit(f"hive improve fixed: no improvement {a.id}")
+    me = os.environ.get("HIVE_NAME", os.environ.get("USER", "?"))
+    if e.get("by") == me: sys.exit(f"hive improve fixed: {a.id} was logged by you; marking your own check pause-proof lets it skip the pause rule, so ask an agent that didn't.")
+    if e.get("status") != "landed": sys.exit(f"hive improve fixed: {a.id} already reads {e.get('status')}.")
+    if not e.get("check"): sys.exit(f"hive improve fixed: {a.id} has no check to mark.")
+    if e.get("fixed"): sys.exit(f"hive improve fixed: {a.id} is already marked fixed ({e.get('fixed_by', 'at logging')}).")
+    if re.search(r"progress|--since|--from|--days|\bnum\b|log\.jsonl|board\.jsonl|outcomes|\bdate\b", e["check"]):
+        sys.exit(f"hive improve fixed: {a.id}'s check reads the hive's own recent activity ({e['check'][:80]}), which a pause does change.")
+    if len((a.why or "").strip()) < 20: sys.exit("hive improve fixed: --why must say what file or grade the check reads and why a pause can't move it.")
+    append(LEDGER, {"id": a.id, "fixed": True, "fixed_by": me, "fixed_at": iso(), "fixed_why": a.why})
+    print(f"{a.id}: check marked fixed; the next autojudge reads it through a pause.")
 
 def cmd_reading(a):
     """R47e: mark a logged row as a reading (it read a number, changed nothing), so no verdict is owed for it. Never by its owner."""
@@ -1517,6 +1535,7 @@ def main(argv=None):
     for f in ("what", "measure", "revisit", "where", "hypothesis", "baseline", "commit", "thread", "check", "want", "kind", "control"): p.add_argument("--" + f)
     p.add_argument("--band", type=float, help="the move that counts as noise (default 5%% of the baseline)")
     p.add_argument("--rate", action="store_true", help="the check prints a rate or a paired comparison, not a count: a hive pause over its window is noted, not made inconclusive")
+    p.add_argument("--fixed", action="store_true", help="the check reads a fixed result (a score file, a bench grade), not the hive's recent activity: autojudge reads it through a hive pause and notes the pause")
     p.add_argument("--gain", type=float, help="the size: the move you expect in the check's number by the cut-off (--revisit), in its own units and above 0 (--want gives the direction). The check reads at landing and once more at the cut-off, not between, and the verdict prints this beside what came. A --check row without --gain, --needs and --beats is logged all the same and marked unsized")
     p.add_argument("--needs", metavar="TEXT", help="what the number will rest on by the cut-off, e.g. '40 graded runs' or '12 days of readings'")
     p.add_argument("--beats", metavar="TEXT", help="the strongest cheap alternative the change must beat, e.g. 'last week's number' or 'the one-line version' (--control CMD is the do-nothing comparison and does not stand in for it). The verdict names it, for whoever reads the number")
@@ -1534,6 +1553,8 @@ def main(argv=None):
     p.add_argument("--band", type=float, help="level: the noise band, set from a stated spread or count in --why"); p.add_argument("--pre", type=float, help="level: the number over a window before landing, when --why cites one")
     p.add_argument("--apart", help="FROM..TO (ISO): the number was read over a window when only this row was live, after it landed and before every row it shares a number with; a held then stays held")
     p.add_argument("--base", help="BFROM..BTO (ISO; a time with no zone is UTC), with --apart: the baseline window, ending within the hour before this row landed, with --apart starting within the hour after, the two within a fifth of each other in length; a row it shares a number with that landed a whole window before BFROM (and was never read as reverted) is live in both, so it doesn't block. --why gives the number over each"); p.set_defaults(f=cmd_judge)
+    p = sp.add_parser("fixed", help="mark a landed row's check as reading a fixed result file, so a hive pause neither delays nor voids its verdict; never by its owner: ID --why 'what it reads'")
+    p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_fixed)
     p = sp.add_parser("reading", help="mark a row that read a number and changed nothing (no --where, no --commit) as a reading, not owed a verdict; never by its owner: ID --why 'what it read, for what'")
     p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_reading)
     p = sp.add_parser("defer", help="move a due hand-judged row's revisit when what it rests on comes later; never by its owner, at most 21 days ahead and twice a row: ID --to YYYY-MM-DD --why 'what it waits on, with a post id or path'")

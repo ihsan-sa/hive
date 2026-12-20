@@ -218,10 +218,22 @@ export function nearStroke(st, x, y, r) {
 }
 
 // ---------- the agents' pen ----------
-// e: the ring's shape, 2 an ellipse and more a squarer loop (|x/rx|^e + |y/ry|^e = 1); j: how far the hand strays, 1 the usual
-const circleP = (cx, cy, rx, ry, r, over = .18, e = 2, j = 1) => {
-  const a0 = r.u(200, 235) * Math.PI / 180, n = 14, pts = [], q = v => e === 2 ? v : Math.sign(v) * Math.abs(v) ** (2 / e);
-  for (let i = 0; i < n + 3; i++) { const t = a0 + 2 * Math.PI * (1 + over) * i / (n + 2), w = 1 + r.u(-.05, .06) * j + .05 * i / n * j; pts.push([cx + rx * w * q(Math.cos(t)), cy + ry * w * q(Math.sin(t))]); }
+// e: the ring's shape, 2 an ellipse and more a squarer loop (|x/rx|^e + |y/ry|^e = 1); j: how far the hand strays, 1 the usual;
+// still: the sides ringRound pulled in to the middle of a gap ("L", "R", "T", "B"), where the hand goes straight along the side
+const sq = (v, e) => e === 2 ? v : Math.sign(v) * Math.abs(v) ** (2 / e);
+// how much the hand strays at the point (qx, qy) of the unit ring (1: as usual, 0: not at all): a still side has a letter just past
+// it and the ringed ink just inside, 2 units each way in a tight gap, so the wobble and the loop's drift stay off that side
+const calm = (qx, qy, still) => {
+  const f = v => Math.max(0, Math.min(1, (.92 - Math.abs(v)) / .3));
+  return Math.min(still.includes(qx < 0 ? "L" : "R") ? f(qx) : 1, still.includes(qy < 0 ? "T" : "B") ? f(qy) : 1);
+};
+const circleP = (cx, cy, rx, ry, r, over = .18, e = 2, j = 1, still = "") => {
+  // a squarer loop takes more points: the smoothing cuts the corners between sparse ones (Dec 19 bench: the 2 in "= 2")
+  const a0 = r.u(200, 235) * Math.PI / 180, n = e === 2 ? 14 : 22, pts = [];
+  for (let i = 0; i < n + 3; i++) {
+    const t = a0 + 2 * Math.PI * (1 + over) * i / (n + 2), qx = sq(Math.cos(t), e), qy = sq(Math.sin(t), e), k = still ? j * calm(qx, qy, still) : j;
+    const w = 1 + r.u(-.05, .06) * k + .05 * i / n * k; pts.push([cx + rx * w * qx, cy + ry * w * qy]);
+  }
   return [smooth(pts)];
 };
 const boxP = (x, y, w, h, r) => {
@@ -620,19 +632,40 @@ const unionOf = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.
  *  cut moved out of its way. That side of the ring comes in to the middle of the gap, never into what it rings; a ring squeezed that
  *  way is drawn squarer, so the ends stay inside, and with a steadier hand. others: the person's other strokes (ringFit), or the
  *  printed letters beside words it rings (sheet.js wordsRect's near: a ring round "sin(x²)" ran through the = before it and the +
- *  after it). Returns {cx, cy, rx, ry, e, j} for circleP. */
+ *  after it). Returns {cx, cy, rx, ry, e, j, still} for circleP. */
 export function ringRound(hits, others = []) {
   const u = unionOf(hits);
   const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
   const py = u.y1 - u.y < 40 ? 10 : 8;
-  let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1;
+  let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1, still = "";
   // how far out a box sits on the ring at cx, cy (1: on it), at its nearest point and at its farthest corner
   const nrm = (dx, dy, g) => ((dx / g.rx) ** g.e + (dy / g.ry) ** g.e) ** (1 / g.e);
   const near = (b, g) => nrm(Math.max(0, b.x - g.cx, g.cx - b.x - b.w), Math.max(0, b.y - g.cy, g.cy - b.y - b.h), g);
   const far = (b, g) => nrm(Math.max(Math.abs(b.x - g.cx), Math.abs(b.x + b.w - g.cx)), Math.max(Math.abs(b.y - g.cy), Math.abs(b.y + b.h - g.cy)), g);
   const ring = () => ({ cx: (L + R) / 2, cy: (T + B) / 2, rx: (R - L) / 2, ry: (B - T) / 2, e });
+  // the nearest the ring comes to the ink it rings, in units, as circleP draws it with the hand at its most inward (1 - .05j, less on
+  // a still side); 0 if it cuts in. A ring whose corner only just held the ink ran through that letter's corner when the hand came
+  // in (Dec 19 bench: the x in "x 16=", the n in "sin")
+  const clear = g => {
+    const n = Math.max(120, Math.ceil(2 * Math.PI * Math.max(g.rx, g.ry))); let m = Infinity;
+    for (let i = 0; i < n && m > 0; i++) {
+      const t = 2 * Math.PI * i / n, qx = sq(Math.cos(t), g.e), qy = sq(Math.sin(t), g.e), w = 1 - .05 * j * calm(qx, qy, still), x = g.cx + g.rx * w * qx, y = g.cy + g.ry * w * qy;
+      for (const b of hits) m = Math.min(m, Math.hypot(Math.max(0, b.x - x, x - b.x - b.w), Math.max(0, b.y - y, y - b.y - b.h)));
+    }
+    return m;
+  };
+  // how many of the other strokes the ring's band (where the hand strays, as below) runs through
+  const cuts = g => others.filter(b => near(b, g) < 1 + .12 * j && far(b, g) > 1 - .05 * j).length;
+  // the roundest shape that keeps 2.5 units off the ink it rings, or the one that keeps the most when none does (a tight gap leaves 2),
+  // and that runs through no more of the other strokes than the roundest shape that holds the ink. If that one already runs through
+  // one, it stays: a squarer corner reaches further into a stroke the ring can't miss (the bench's fractions)
+  const shape = () => {
+    const c = [2, 2.5, 3, 4, 6, 8].map(v => { e = v; const g = ring(); return { e: v, clear: clear(g), cuts: cuts(g) }; });
+    const hold = c.find(o => o.clear > 0) || c[0], ok = c.filter(o => o.cuts <= hold.cuts && (o.clear > 0 || o === hold)), top = Math.max(...ok.map(o => o.clear));
+    e = hold.cuts ? hold.e : ok.find(o => o.clear >= Math.min(2.5, top)).e;
+  };
   for (let k = 0; k < 6; k++) {
-    for (e of [2, 2.5, 3, 4, 6]) { const g = ring(); if (hits.every(b => far(b, g) <= 1)) break; }   // squarer until the ink it rings is inside
+    shape();
     const g = ring(), out = 1 + .12 * j, inn = 1 - .05 * j;   // the band the hand strays in (circleP)
     let moved = false;
     for (const b of others) {
@@ -640,12 +673,12 @@ export function ringRound(hits, others = []) {
       const was = [L, R, T, B];
       if (row(b, u)) { if (b.x + b.w / 2 < g.cx) L = Math.max(L, Math.min(u.x - 2, (b.x + b.w + u.x) / 2)); else R = Math.min(R, Math.max(u.x1 + 2, (u.x1 + b.x) / 2)); }
       else if (b.y + b.h / 2 < g.cy) T = Math.max(T, Math.min(u.y - 2, (b.y + b.h + u.y) / 2)); else B = Math.min(B, Math.max(u.y1 + 2, (u.y1 + b.y) / 2));
-      if ([L, R, T, B].some((v, i) => v !== was[i])) { moved = true; j = .25; }
+      if ([L, R, T, B].some((v, i) => v !== was[i])) { moved = true; j = .25; "LRTB".split("").forEach((c, i) => { if ([L, R, T, B][i] !== was[i] && !still.includes(c)) still += c; }); }
     }
     if (!moved) break;
   }
-  for (e of [2, 2.5, 3, 4, 6]) { const g = ring(); if (hits.every(b => far(b, g) <= 1)) break; }
-  return { ...ring(), j };
+  shape();
+  return { ...ring(), j, still };
 }
 
 export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
@@ -695,8 +728,8 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   let paths = [], box = rect, hl = 0, note = null, texts = null, bow = .12;
   switch (k) {
     case "circle": {
-      if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
-      if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
+      if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
+      if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
       const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
     case "box": { const p = fit ? 6 : 0; box = { x: rect.x - p, y: rect.y - p, w: rect.w + 2 * p, h: rect.h + 2 * p }; paths = boxP(box.x, box.y, box.w, box.h, r); break; }
     case "hl": { hl = Math.max(10, rect.h); paths = [`M${P(rect.x, rect.y + rect.h / 2)} L${P(rect.x + rect.w, rect.y + rect.h / 2 + r.u(-1, 1))}`]; break; }
