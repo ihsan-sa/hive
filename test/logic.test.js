@@ -58,6 +58,14 @@ t('inbox: the starter\'s daily "Still signed out" post to the person is one noti
   const next = lib.inboxRead({ unread: 2, items: [{ id: '12111000bbbb', thread: '1211100abc', name: 'starter', text: txt.replace('3 days', '4 days'), read: false }, got.items[0]] });
   assert.deepStrictEqual(lib.inboxNews(r.seen, next).fresh.map(p => p.id), ['12111000bbbb'], 'the next day\'s post: one more');
 });
+t('inbox: a sign-in post\'s notice opens Accounts with the sign-in started, any other post its thread', () => {
+  const at = 'http://127.0.0.1:5000/login#KEY', acc = 'http://127.0.0.1:5000/#settings/accounts/signin';
+  assert.strictEqual(lib.noticeUrl(at, { thread: 't1', text: 'Sign in again to Claude: 3 agents are waiting. Settings > Accounts.' }), acc);
+  assert.strictEqual(lib.noticeUrl(at, { thread: 't1', text: 'Still signed out of Claude: account main has been rejected for 3 days. Settings > Accounts.' }), acc);
+  assert.strictEqual(lib.noticeUrl(at, { thread: 't1', text: 'Signed in again. 2 agents carry on.' }), 'http://127.0.0.1:5000/#comms/t1', 'signed back in: the thread');
+  assert.strictEqual(lib.noticeUrl(at, { thread: 't1', text: 'Why does it say Sign in again to Claude?' }), 'http://127.0.0.1:5000/#comms/t1', 'only a post that opens with it');
+  assert.strictEqual(lib.noticeUrl('nope', { thread: 't1', text: 'Sign in again to Claude' }), null);
+});
 t('inbox: a thread address on the Hive itself; the count text', () => {
   assert.strictEqual(lib.threadUrl('http://127.0.0.1:5000/login#KEY', 'ab_1'), 'http://127.0.0.1:5000/#comms/ab_1');
   assert.strictEqual(lib.threadUrl('https://h.example/x', ''), 'https://h.example/');

@@ -1352,7 +1352,7 @@ function noticeKeep(n) {
 }
 function notice(h, origin, p) {
   const title = (many() ? h.name + ': ' : '') + (p.name || 'A new post');
-  const url = lib.threadUrl(origin, p.thread);
+  const url = lib.noticeUrl(origin, p);   // a sign-in post opens Accounts with the sign-in started
   const click = () => openThread(h, url);
   if (process.env.HIVE_APP_TEST === '1') { (globalThis.notices = globalThis.notices || []).push({ hive: h.id, id: p.id, title, body: p.text, click }); log('notice ' + h.id.slice(0, 8) + ' ' + p.id); return; }
   const { Notification } = require('electron');
