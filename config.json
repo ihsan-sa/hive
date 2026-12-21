@@ -34,5 +34,6 @@
     "opus",
     "fable"
   ],
-  "fail_streak_notice": true
+  "fail_streak_notice": true,
+  "auth_backoff": true
 }

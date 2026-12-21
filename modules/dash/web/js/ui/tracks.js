@@ -280,10 +280,11 @@ export function trackBlocks(rows, { waitTh = new Set(), since = null, update = (
   const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
   // on a phone the first TRK_PHONE tracks show and the rest fold under one button: six tracks at about 250 px each took a focus page past
   // the 5000 px a page may be at 390 px (drive_sweep_390_live, nightly 12-19: #focus/ui-redesign 5033 px). The most pressing come first (RANK).
-  const fold = !TK.more.has(key) && up.length > TRK_PHONE + 1 && matchMedia("(max-width: 600px)").matches, shown = fold ? up.slice(0, TRK_PHONE) : up;
+  const can = up.length > TRK_PHONE + 1 && matchMedia("(max-width: 600px)").matches, fold = can && !TK.more.has(key), shown = fold ? up.slice(0, TRK_PHONE) : up;
   return h("div", { class: "trk-list" },
     up.length ? h("ul", { class: "trk-ul" }, shown.map(x => block(x, since, update, move))) : h("p", { class: "pj-none" }, "Nothing running here now."),
-    fold ? h("button", { type: "button", class: "pj-more-b trk-more-b", "aria-expanded": "false", onclick: () => { TK.more.add(key); update(); } }, `${up.length - TRK_PHONE} more tracks`) : null,
+    // the button stays once open, as Show fewer (design pass 1220 #2: it went away on a press, so focus fell to the page and the list never folded back)
+    can ? h("button", { type: "button", class: "pj-more-b trk-more-b", "data-key": "more-tracks", "aria-expanded": String(!fold), onclick: () => { fold ? TK.more.add(key) : TK.more.delete(key); update(); } }, fold ? `${up.length - TRK_PHONE} more tracks` : "Show fewer") : null,
     old.length ? h("button", { type: "button", class: "pj-more-b trk-old-b", "aria-expanded": String(TK.old.has(key)), onclick: () => { TK.old.has(key) ? TK.old.delete(key) : TK.old.add(key); update(); } }, TK.old.has(key) ? "Hide finished" : `Finished earlier (${old.length})`) : null,
     old.length && TK.old.has(key) ? h("ul", { class: "trk-ul", "data-old": "" }, old.map(x => block(x, since, update, move))) : null);
 }

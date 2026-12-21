@@ -160,7 +160,9 @@ def decidable_lines(text):
         # shown above it (`paste that line into the box` after a `yes:` word block): 2 of the 6 false decidables of 2026-11-25, thread meta-person
         at = text.find(l)
         if at >= 0: block += "\n" + text[at + len(l):].split("\n\n", 1)[0]
-        if re.search(r"\b(?:that|this|the) (?:line|word|command|block)\b", l, re.I):
+        # a word written right under the line is the person's ("Enter this exact line in shell v2" then a backticked `yes:`: a618f 12191658be67, 2026-12-19)
+        if ASKED.search(block): block += "\nyes: line"
+        if re.search(r"\b(?:that|this|the)(?: \w+){0,2}? (?:line|word|command|block)\b", l, re.I):
             block += "\n" + "\n".join(m.group(0) for m in FENCE.finditer(text))
             # the word is a one-line backticked `yes:` for the Approve card, not a fenced block, and a word is always theirs (a47dc 12122020d109, 2026-12-13: "approve this word")
             if ASKED.search(text) or WORD_OUT.search(text): block += "\nyes: line"

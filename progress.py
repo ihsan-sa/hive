@@ -96,6 +96,20 @@ CHECK_TIMEOUT_S = 900  # was 120: a check over a week of transcripts (~35 GB) re
                        # could never read (2026-12-04, ae727). Only the hourly timer waits that long: list --due skips a fresh hour's checks (AUTOJUDGE_FRESH_S)
 AUTOJUDGE_FRESH_S = 3600  # list --due runs the checks itself only when the hourly autojudge hasn't run in this long
 PAUSED_MAX = 0.25  # a pause over more than this share of a check's before or after window: the number reads the pause, not the change
+PAUSED_WAIT = dt.timedelta(days=3)  # with autojudge_wait_cap on: a row this far past due stops waiting for an unpaused day. Tier holds kept
+# every day 12-11..12-19 over PAUSED_MAX, so nothing was read for 8 days and a hand verdict was refused for want of the script's read (a8302 12-20).
+# The read is recorded inconclusive (its reading kept), which opens the row to a hand verdict that can say what the pause did to the number.
+WAIT_CAP_FLAG = "autojudge_wait_cap"  # core/config.json; off by default
+
+def wait_cap_on():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(WAIT_CAP_FLAG))
+    except (OSError, ValueError, AttributeError): return False
+
+def waited_out(e, t):
+    """True when the wait cap is on and row e is PAUSED_WAIT or more past its due time."""
+    if not wait_cap_on(): return False
+    try: return t - dt.datetime.fromisoformat(e["due_at"]) >= PAUSED_WAIT
+    except (KeyError, ValueError, TypeError): return False
 
 def pause_spans(t):
     """Every stretch before t the hive stood still: login pauses and holds (~/.hive/pauses.jsonl, holds.jsonl) and usage pauses (log.jsonl)."""
@@ -222,6 +236,14 @@ def due_groups(items, t=None):
         if g: out.append(g)
     return out
 
+def waited_open(items):
+    """Rows autojudge read as inconclusive under the wait cap (marked waited) with no judgement since: they leave
+    due_groups, so list --due shows them apart until someone gives a hand verdict (a96c0's gap, 121920150328)."""
+    last = {}
+    for r in jsonl(LEDGER):
+        if r.get("judge"): last[r["judge"]] = r
+    return [items[i] for i, r in last.items() if r.get("waited") and i in items and items[i].get("status") == "inconclusive"]
+
 def overdue(items, t=None):
     return [e for g in due_groups(items, t) for e in g]
 
@@ -312,10 +334,12 @@ def autojudge(post=True, t=None):
     with (STATE / "autojudge.lock").open("w") as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: return []  # another run is on it
-        t, items, out = t or now(), ledger(), []
+        t, items, out, rp = t or now(), ledger(), [], None
         for e in sorted(items.values(), key=lambda e: e.get("at", "")):
             if e.get("status") != "landed" or not e.get("check") or e.get("due_at", "") > iso(t) or str(e.get("revisit") or "") > iso(t)[:10]: continue
-            if not e.get("fixed") and recent_paused(t) > PAUSED_MAX: continue  # a check that reads "the last day" would read the pause itself (i0243 read 11-12, paused all day): wait for a full day; a fixed check reads a result file, not a day
+            rp = recent_paused(t) if rp is None else rp
+            waited = not e.get("fixed") and rp > PAUSED_MAX
+            if waited and not waited_out(e, t): continue  # a check that reads "the last day" would read the pause itself (i0243 read 11-12, paused all day): wait for a full day; a fixed check reads a result file, not a day
             base, (after, err) = e.get("before"), read_check(e)
             try: retries_over = t - dt.datetime.fromisoformat(e["due_at"]) >= dt.timedelta(days=1)
             except (KeyError, ValueError): retries_over = True
@@ -336,13 +360,15 @@ def autojudge(post=True, t=None):
                 zero_clean = reading == "held" and base == after == 0 and e.get("want") == "down" and pa <= PAUSED_MAX
                 why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", so the number reads the pause")
                 if not e.get("rate") and not e.get("fixed") and not zero_clean: v = "inconclusive"
+            if waited: v, why = "inconclusive", why + f"; read {PAUSED_WAIT.days} days or more past due while the last day was {round(100 * rp)}% paused, so this {reading} reading is not a verdict: a hand verdict may follow ({WAIT_CAP_FLAG})"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"
             if w: v, why = "inconclusive", why + f"; shares its number with {', '.join(w)}, so this cannot credit one change"
             append(LEDGER, {"judge": e["id"], "at": iso(t), "by": "late-check" if e.get("late") else "check", "verdict": v, "reading": reading, "why": why, "before": e.get("before"), "after": after,
-                            **({"gain_expected": e["gain"], "gain_seen": round(seen, 6)} if sized else {}), **({"with": w} if w else {}), **({"paused": [round(pb, 3), round(pa, 3)]} if max(pb, pa) > 0 else {})})
-            out.append((e, v, why))
+                            **({"gain_expected": e["gain"], "gain_seen": round(seen, 6)} if sized else {}), **({"with": w} if w else {}), **({"paused": [round(pb, 3), round(pa, 3)]} if max(pb, pa) > 0 else {}), **({"waited": True} if waited else {})})
+            out.append((e, v if not (waited and reading == "reverted-candidate") else "waited-worse", why))
         if joint_on(): out += joint_verdicts(t)  # off until rsi-lab-challenge rules on it (rsi-lab goals.md, joint verdicts)
-    bad = [(e, why) for e, v, why in out if v == "reverted-candidate"]
+    bad = [(e, why) for e, v, why in out if v in ("reverted-candidate", "waited-worse")]  # a worse number read through a pause is still named to its owner
+    out = [(e, "inconclusive" if v == "waited-worse" else v, why) for e, v, why in out]
     if bad and post:
         owner = lambda e: "@" + e["by"] if re.fullmatch(r"[a-z][0-9a-f]{4}", str(e.get("by"))) else str(e.get("by"))
         body = ("A check says these changes made their number worse. Nothing was reverted. An agent that didn't build the change reads each one and records it with `hive improve judge ID reverted|held --why ...`; "
@@ -379,7 +405,7 @@ def joint_groups(items=None):
         if r.get("judge"): last[r["judge"]] = r
     def clean(i):
         e, r = items.get(i, {}), last.get(i, {})
-        if e.get("status") != "inconclusive" or r.get("by") != "check" or r.get("verdict") != "inconclusive" or not r.get("with") or r.get("reading") not in REAL: return None
+        if e.get("status") != "inconclusive" or r.get("by") != "check" or r.get("verdict") != "inconclusive" or not r.get("with") or r.get("reading") not in REAL or r.get("waited"): return None  # a waited-out read is no verdict (autojudge_wait_cap)
         p = r.get("paused") or [0, 0]
         zero_clean = r["reading"] == "held" and r.get("before") == r.get("after") == 0 and e.get("want") == "down" and p[-1] <= PAUSED_MAX
         if max(p) > PAUSED_MAX and not e.get("rate") and not e.get("fixed") and not zero_clean: return None
@@ -510,6 +536,16 @@ NAMES_FILE = re.compile(r"(?<![\w/.~-])((?:~/|/|[\w.-]+/)?[\w./-]*\w\.(?:jsonl|j
 READ_CMDS = r"hive (?:progress|read|search|who|asks|improve|outcomes|stalled|summary|waits|focus|goals|show)|kb (?:find|stats|due|recall|miss)"  # real read-only subcommands: "the kb has it" or "hive is paused" is prose, not a command
 NAMES_CMD = re.compile(r"\b((?:" + READ_CMDS + r")(?: [a-z][\w-]*)?(?: --?[\w-]+(?: \S+)?)*|(?:jq|grep|wc|sqlite3) [^,;()`]*[\w'\"])")
 
+FIXED_READ = re.compile(r"^(?:cat|grep|egrep|wc|head|tail|jq|awk|sed|sort|uniq|cut|tr|python3?(?:\s+-I)?\s+\S*gate\.py)\b")
+FIXED_MOVING = re.compile(r"\b(?:date|now|time\.time|since|--days|today|log\.jsonl|board\.jsonl|runs\.jsonl|hive|kb)\b|~/\.hive|\.hive/|\$\(")
+def fixed_hint(check):
+    """Whether a check only reads a fixed result file: each piped part is cat/grep/wc/head/tail/jq/awk/... or a gate.py run, it names a path under
+    projects/, and nothing in it reads the clock or a growing log. Such a row is judged through a hive pause only if marked --fixed (i0597)."""
+    c = str(check or "").strip()
+    if not c or FIXED_MOVING.search(c) or not re.search(r"(?:^|[\s<'\"])(?:~/|/home/\w+/)?projects/[\w.-]+/\S+", c): return False
+    parts = [p.strip() for p in re.split(r"\|", re.sub(r"^cd\s+\S+\s*&&\s*", "", c))]
+    return all(p and FIXED_READ.match(p) for p in parts)
+
 def check_hint(why):
     """A --check that could read what a --no-check reason names (a command or a file), or None. A hint, never a refusal
     (ae868, 11131125b13a): a refusal keyed on wording blocks honest cases and teaches people to word around it."""
@@ -613,6 +649,8 @@ def cmd_log(a):
                      " or, if the number really is shared, log again with --shared.")
     if a.shared: rec["shared_ok"] = True
     append(LEDGER, rec)
+    if a.check and not a.fixed and fixed_hint(a.check):
+        print(f"note: this check only reads a file under projects/, so a hive pause doesn't move its number; if that file is a fixed result, mark it now so autojudge reads it through pauses: hive improve fixed {rec['id']} --why 'what it reads' (by someone else), or log with --fixed next time.")
     print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} held|reverted|inconclusive --why ...")
     if a.check:
         noise = abs(fields["before"]) * 0.05 if a.band is None else a.band
@@ -676,7 +714,7 @@ def cmd_judge(a):
     # verdict none is; third review), --self or not: a co-builder isn't an owner to the rule above
     owners = [x for x in [a.id] + judged_with(items, e) if items.get(x, {}).get("by") == me]
     if owners and a.verdict in ("held", "inconclusive") and worse_needs_other() and (e.get("status") == "reverted-candidate" or any(
-            r.get("judge") == a.id and r.get("verdict") == "reverted-candidate" for r in jsonl(LEDGER))):
+            r.get("judge") == a.id and (r.get("verdict") == "reverted-candidate" or (r.get("waited") and r.get("reading") == "reverted-candidate")) for r in jsonl(LEDGER))):
         sys.exit(f"hive improve judge: {a.id}'s check read worse, and a {a.verdict} on a worse reading counts only from an agent that didn't build it "
                  f"or a change judged with it ({', '.join(owners)}; {WORSE_FLAG} in core/config.json). Record reverted yourself, or ask another agent to read it.")
     if e.get("check") and e.get("status") == "landed": sys.exit(f"hive improve judge: {a.id} has a check, and its script reads it once, at {e.get('due_at', 'its revisit')} (hive improve autojudge, hourly). No verdict by hand before that; afterwards the owner's call on what the script found goes here.")
@@ -860,6 +898,8 @@ def cmd_list(a):
     items = ledger()
     rows = due_groups(items) if a.due else list(items.values())
     if a.json and not a.due: print(json.dumps(rows, indent=1)); return
+    w = waited_open(items) if a.due and not a.json else []
+    if w: print("read during a long pause, waiting on a hand verdict (hive improve judge ID ...): " + ", ".join(e["id"] for e in w) + ("\n" if rows else ""))
     if not rows: print("no overdue revisits" if a.due else "no improvements logged yet: hive improve log --what ... --measure ... --revisit 7d"); return
     if a.due:  # one row per item: landings judged together show as one, with both changes
         groups = due_groups(items)

@@ -228,11 +228,17 @@ const calm = (qx, qy, still) => {
   return Math.min(still.includes(qx < 0 ? "L" : "R") ? f(qx) : 1, still.includes(qy < 0 ? "T" : "B") ? f(qy) : 1);
 };
 const circleP = (cx, cy, rx, ry, r, over = .18, e = 2, j = 1, still = "") => {
-  // a squarer loop takes more points: the smoothing cuts the corners between sparse ones (Dec 19 bench: the 2 in "= 2")
-  const a0 = r.u(200, 235) * Math.PI / 180, n = e === 2 ? 14 : 22, pts = [];
+  // a squarer loop takes more points: the smoothing cuts the corners between sparse ones (Dec 19 bench: the 2 in "= 2"). The hand's
+  // wobble stays the 14-point loop's, eased between its points, so the extra points hold the corners and add no lumps (Dec 20
+  // design pass: wobbled afresh at each of 22 points, a squarer ring came out dented)
+  const a0 = r.u(200, 235) * Math.PI / 180, n = e === 2 ? 14 : 22, wob = Array.from({ length: 17 }, () => r.u(-.05, .06)), pts = [];
+  for (let i = 17; i < n + 3; i++) r.u(0, 1);   // as many draws as one per point took, so what the seed draws next stays put
+  const at = v => wob[Math.max(0, Math.min(16, v))];
+  const ease = s => { const m = Math.min(15, Math.floor(s)), f = s - m, a = at(m - 1), b = at(m), c = at(m + 1), d = at(m + 2);
+    return Math.max(-.05, Math.min(.06, b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))))); };   // through the wobble's points (Catmull-Rom), and no further than they go
   for (let i = 0; i < n + 3; i++) {
     const t = a0 + 2 * Math.PI * (1 + over) * i / (n + 2), qx = sq(Math.cos(t), e), qy = sq(Math.sin(t), e), k = still ? j * calm(qx, qy, still) : j;
-    const w = 1 + r.u(-.05, .06) * k + .05 * i / n * k; pts.push([cx + rx * w * qx, cy + ry * w * qy]);
+    const s = n === 14 ? i : i * 16 / (n + 2), w = 1 + (n === 14 ? wob[i] : ease(s)) * k + .05 * s / 14 * k; pts.push([cx + rx * w * qx, cy + ry * w * qy]);
   }
   return [smooth(pts)];
 };
@@ -627,43 +633,80 @@ export function ringFit(hits, own, aim = null) {
   }
   return { ...ringRound(hits, own.filter(b => !hits.includes(b))), hits };
 }
+// the unit ring of shape e at n even steps round, x and y in turn, kept for the next ring: clear() looks at each point of a few
+// shapes for every ring on the page, and the powers were most of what a ring cost
+const RINGS = new Map();
+const unitRing = (n, e) => {
+  const key = n * 16 + e * 2; let q = RINGS.get(key);
+  if (!q) {
+    if (RINGS.size > 200) RINGS.clear();
+    q = new Float64Array(2 * n);
+    for (let i = 0; i < n; i++) { const t = 2 * Math.PI * i / n; q[2 * i] = sq(Math.cos(t), e); q[2 * i + 1] = sq(Math.sin(t), e); }
+    RINGS.set(key, q);
+  }
+  return q;
+};
+const GROW = [1.03, 1.06, 1.09, 1.12];   // how far ringRound grows a ring before it turns squarer
 const unionOf = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), x1: Math.max(u.x1, b.x + b.w), y1: Math.max(u.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
 /** The ring round boxes hits: their union padded 12 across and 10 up and down (8 round a tall one), with each of others it would
  *  cut moved out of its way. That side of the ring comes in to the middle of the gap, never into what it rings; a ring squeezed that
- *  way is drawn squarer, so the ends stay inside, and with a steadier hand. others: the person's other strokes (ringFit), or the
+ *  way is drawn squarer, so the ends stay inside, and with a steadier hand. With room round it, a ring too tight on the ink grows
+ *  by up to an eighth before each of its first steps squarer. others: the person's other strokes (ringFit), or the
  *  printed letters beside words it rings (sheet.js wordsRect's near: a ring round "sin(x²)" ran through the = before it and the +
  *  after it). Returns {cx, cy, rx, ry, e, j, still} for circleP. */
 export function ringRound(hits, others = []) {
   const u = unionOf(hits);
   const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
   const py = u.y1 - u.y < 40 ? 10 : 8;
-  let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1, still = "";
+  let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1, still = "", s = 1;
   // how far out a box sits on the ring at cx, cy (1: on it), at its nearest point and at its farthest corner
   const nrm = (dx, dy, g) => ((dx / g.rx) ** g.e + (dy / g.ry) ** g.e) ** (1 / g.e);
   const near = (b, g) => nrm(Math.max(0, b.x - g.cx, g.cx - b.x - b.w), Math.max(0, b.y - g.cy, g.cy - b.y - b.h), g);
   const far = (b, g) => nrm(Math.max(Math.abs(b.x - g.cx), Math.abs(b.x + b.w - g.cx)), Math.max(Math.abs(b.y - g.cy), Math.abs(b.y + b.h - g.cy)), g);
-  const ring = () => ({ cx: (L + R) / 2, cy: (T + B) / 2, rx: (R - L) / 2, ry: (B - T) / 2, e });
+  const ring = () => ({ cx: (L + R) / 2, cy: (T + B) / 2, rx: (R - L) / 2 * s, ry: (B - T) / 2 * s, e });
+  // s: how much the ring grows (below). Only the others it could ever reach count: its sides only come in, it grows only before they
+  // do, and the hand strays out to 1.12, kept 2.5 off what it grows near (a ring among a page of strokes looked at each of them a few dozen times)
+  { const cx = (L + R) / 2, cy = (T + B) / 2, ax = (R - L) / 2 * GROW.at(-1) * 1.12 + 2.5, ay = (B - T) / 2 * GROW.at(-1) * 1.12 + 2.5;
+    others = others.filter(b => b.x <= cx + ax && b.x + b.w >= cx - ax && b.y <= cy + ay && b.y + b.h >= cy - ay); }
+  // a grown ring keeps all the other strokes 2.5 off its band, as it keeps off its own ink: grown only up to the band's edge, it came
+  // within a pen's width of a letter on the next line
+  const room = g => !others.some(b => near({ x: b.x - 2.5, y: b.y - 2.5, w: b.w + 5, h: b.h + 5 }, g) < 1 + .12 * j);
   // the nearest the ring comes to the ink it rings, in units, as circleP draws it with the hand at its most inward (1 - .05j, less on
-  // a still side); 0 if it cuts in. A ring whose corner only just held the ink ran through that letter's corner when the hand came
-  // in (Dec 19 bench: the x in "x 16=", the n in "sin")
+  // a still side); 0 if it cuts in, and 2.5 at most, all that is asked of it below. A ring whose corner only just held the ink ran
+  // through that letter's corner when the hand came in (Dec 19 bench: the x in "x 16=", the n in "sin"). Ink 2.5 inside the ring's
+  // innermost is skipped: the ring's points sit at least min(rx, ry) times the gap in the norm away from it
   const clear = g => {
-    const n = Math.max(120, Math.ceil(2 * Math.PI * Math.max(g.rx, g.ry))); let m = Infinity;
-    for (let i = 0; i < n && m > 0; i++) {
-      const t = 2 * Math.PI * i / n, qx = sq(Math.cos(t), g.e), qy = sq(Math.sin(t), g.e), w = 1 - .05 * j * calm(qx, qy, still), x = g.cx + g.rx * w * qx, y = g.cy + g.ry * w * qy;
-      for (const b of hits) m = Math.min(m, Math.hypot(Math.max(0, b.x - x, x - b.x - b.w), Math.max(0, b.y - y, y - b.y - b.h)));
+    const n = Math.max(120, Math.ceil(2 * Math.PI * Math.max(g.rx, g.ry))), deep = 1 - .05 * j - 2.5 / Math.min(g.rx, g.ry), edge = hits.filter(b => far(b, g) > deep);
+    let m = 6.25;   // squared
+    const q = unitRing(n, g.e);
+    for (let i = 0; i < n && m > 0 && edge.length; i++) {
+      const qx = q[2 * i], qy = q[2 * i + 1], w = 1 - .05 * j * (still ? calm(qx, qy, still) : 1), x = g.cx + g.rx * w * qx, y = g.cy + g.ry * w * qy;
+      for (const b of edge) { const dx = Math.max(0, b.x - x, x - b.x - b.w), dy = Math.max(0, b.y - y, y - b.y - b.h); m = Math.min(m, dx * dx + dy * dy); }
     }
-    return m;
+    return Math.sqrt(m);
   };
   // how many of the other strokes the ring's band (where the hand strays, as below) runs through
   const cuts = g => others.filter(b => near(b, g) < 1 + .12 * j && far(b, g) > 1 - .05 * j).length;
   // the roundest shape that keeps 2.5 units off the ink it rings, or the one that keeps the most when none does (a tight gap leaves 2),
   // and that runs through no more of the other strokes than the roundest shape that holds the ink. If that one already runs through
-  // one, it stays: a squarer corner reaches further into a stroke the ring can't miss (the bench's fractions)
+  // one, it stays: a squarer corner reaches further into a stroke the ring can't miss (the bench's fractions). Before any side has
+  // come in, a ring too tight on the ink grows first, while it runs through none of the other strokes: a wide word's corners stick
+  // out of the padded ellipse, and turned squarer it read as a box (Dec 20 design pass)
   const shape = () => {
-    const c = [2, 2.5, 3, 4, 6, 8].map(v => { e = v; const g = ring(); return { e: v, clear: clear(g), cuts: cuts(g) }; });
-    const hold = c.find(o => o.clear > 0) || c[0], ok = c.filter(o => o.cuts <= hold.cuts && (o.clear > 0 || o === hold)), top = Math.max(...ok.map(o => o.clear));
-    e = hold.cuts ? hold.e : ok.find(o => o.clear >= Math.min(2.5, top)).e;
+    s = 1; let hold = null; const ok = [];
+    for (const v of [2, 2.5, 3, 4, 6, 8]) {
+      e = v; const g = ring(), o = { e: v, clear: clear(g) };
+      if (o.clear > 0) {
+        o.cuts = cuts(g);
+        if (!hold) { hold = o; if (o.cuts) return; }   // e stays hold's
+        if (o.cuts <= hold.cuts) { ok.push(o); if (o.clear >= 2.5) return; }
+      }
+      if (v <= 3 && !still && !(hold && hold.cuts)) { for (s of GROW) { const g = ring(); if (clear(g) >= 2.5 && room(g)) return; } s = 1; }
+    }
+    if (!hold) { e = 2; return; }
+    const top = Math.max(...ok.map(o => o.clear)); e = ok.find(o => o.clear >= top).e;
   };
+  let fresh = false;   // the last shape() saw the sides as they are
   for (let k = 0; k < 6; k++) {
     shape();
     const g = ring(), out = 1 + .12 * j, inn = 1 - .05 * j;   // the band the hand strays in (circleP)
@@ -675,9 +718,9 @@ export function ringRound(hits, others = []) {
       else if (b.y + b.h / 2 < g.cy) T = Math.max(T, Math.min(u.y - 2, (b.y + b.h + u.y) / 2)); else B = Math.min(B, Math.max(u.y1 + 2, (u.y1 + b.y) / 2));
       if ([L, R, T, B].some((v, i) => v !== was[i])) { moved = true; j = .25; "LRTB".split("").forEach((c, i) => { if ([L, R, T, B][i] !== was[i] && !still.includes(c)) still += c; }); }
     }
-    if (!moved) break;
+    if (!moved) { fresh = true; break; }
   }
-  shape();
+  if (!fresh) shape();
   return { ...ring(), j, still };
 }
 

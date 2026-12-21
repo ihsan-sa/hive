@@ -429,6 +429,7 @@ AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to
 LAUNCH_HOLD_S = 600  # claude wouldn't start at all: tried again after this
 AUTH_HOLD_S = 3600  # a rejected login is tried again after this, in case someone signed it back in
 AUTH_RETELL_S = 86400  # a login still rejected is said again this often (config auth_retell_s; 0 turns it off)
+AUTH_HOLD_MAX_S = 86400  # the longest hold auth_hold_s gives a login left signed out
 
 def auth_hit(out):
     """If a run ended because its login's credentials were rejected (expired, signed out, revoked), its last session id
@@ -1701,7 +1702,7 @@ def running(st=None, by_hand=False):
             elif st is not None and r.get("login") in {str(Path(l).expanduser()) for l in cfg().get("logins", [])} \
                     and (sid := auth_hit(r.get("out"))) is not None:  # same treatment as a limit, or the run just vanishes
                 login, limits = r["login"], st.setdefault("limits", {})
-                until = time.time() + AUTH_HOLD_S
+                until = time.time() + auth_hold_s(cfg(), st, login)
                 limits[login] = max(limits.get(login, 0), until)
                 st.setdefault("resume", {})[r["name"]] = {**r, "session": sid or r["session"], "reset": until, "why": "login"}
                 log(event="login_rejected", name=r["name"], login=login, **({"holder": True} if holder_of() else {}))
@@ -1759,6 +1760,26 @@ def creds_stamp(login):
     """When a login's credentials last changed, so signing in again is seen at once. None with no file (a Mac keeps them in the keychain)."""
     try: return (Path(login) / ".credentials.json").stat().st_mtime
     except OSError: return None
+
+def auth_hold_s(c, st, login):
+    """How long a rejected login is held before its runs try again. AUTH_HOLD_S at first. With config auth_backoff, as long as it
+    has been rejected so far (1 h, then 2, 4, 8 ... up to AUTH_HOLD_MAX_S), so a login left signed out stops failing every waiting
+    agent every hour (an outside Windows Hive: 2 runs rejected on the hour, every hour, for 11 days, 2026-12). Only where signing in
+    again is seen at once (creds_stamp, auth_watch): with no credentials file the timed try is the only way back, so it stays hourly."""
+    a, now = st.get("auth_told", {}).get(login), creds_stamp(login)
+    if not c.get("auth_backoff") or not a or now is None or now != a.get("creds"): return AUTH_HOLD_S
+    return min(max(AUTH_HOLD_S, time.time() - a.get("since", time.time())), AUTH_HOLD_MAX_S)
+
+AUTH_PROBE_S = 600  # with auth_backoff, how long a signed-out login's other runs wait on its one try
+def auth_probe(c, st, r, to):
+    """With config auth_backoff, a run resuming on a login still signed out (auth_told) is its one try: the login is held AUTH_PROBE_S
+    more, so the other runs waiting on it don't all start and all fail together (an outside Linux Hive: 25 runs rejected in the same
+    minute, 4 times a day, 2026-12). A rejection holds it again (auth_hold_s); a clean end or signing in again lifts it (auth_back).
+    True if it set the hold."""
+    if not c.get("auth_backoff") or r.get("why") != "login" or to != r.get("login") or to not in st.get("auth_told", {}): return False
+    limits = st.setdefault("limits", {}); limits[to] = max(limits.get(to, 0), time.time() + AUTH_PROBE_S)
+    log(event="login_probe", name=r.get("name"), login=to)
+    return True
 
 def auth_back(st, login):
     """A rejected login works again: lift its hold, and the runs that waited on it carry on now."""
@@ -1839,7 +1860,8 @@ def desktop_notice(text, c=None):
 
 def auth_watch(c, st):
     """The person's view of a rejected login: one plain post a few seconds after the first rejection, so its count takes in every agent
-    stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try."""
+    stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try.
+    Keep the openings "Sign in again to Claude" and "Still signed out of Claude": the desktop app's notice for them opens the sign-in (hive-app lib.js noticeUrl)."""
     for login, a in list(st.get("auth_told", {}).items()):
         if creds_stamp(login) != a.get("creds"):
             auth_back(st, login); continue
@@ -3111,6 +3133,19 @@ def short_ask_note(posts):
     return (" The person asked for a short answer: keep it to about 80 words at most, 3 to 6 short lines (a bullet or bold label "
             "per line is fine), no headings and no closing question; keep only what answers the ask, nothing past it.")
 
+def job_wake_note(posts):
+    """R113k (hive-meta Reflection, 2026-12-20): 10 of the 17 long-job misses on 12-19T20:30..12-20T08:30 were woken by a heavy notify
+    or a reminder, which never saw the split line the keeper brief (R113e) and hop wakes (R113g) carry; one agent's route loop was graded
+    partial on six notify wakes in a row. Same flag as those (goals.JOB_SPLIT); any error says nothing."""
+    try:
+        import goals as G
+        if not G.JOB_SPLIT: return ""
+    except Exception: return ""
+    if not any(str(p.get("text", "")).startswith("heavy: `") or str(p.get("from", "")).lower() == "remind" for p in posts): return ""
+    return (" This wake is a job's end or a reminder. If the step you take now starts another job longer than about 15 min, post what "
+            "you built or fixed as the result and, on a ladder, tick it as its own `- [x]` rung with your post id and turn the open rung "
+            "into the reading of the job with a `` when:`CHECK` `` gate on its result file or post, so your post delivers that part.")
+
 def start_model(c, posts):
     """The model a start runs on: a provider wins (main loop picked it), then a model a post asked for, then the default."""
     return (next((p["model"] for p in posts if provider_of(c, p.get("model"))), None)
@@ -3457,6 +3492,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                        "saying which one; ask only when nothing matches. ")
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
     if not resume: prompt += side_note(posts)
+    if not resume: prompt += job_wake_note(posts)
     if heir_of:
         prompt += (f" You are a new agent taking over from @{heir_of['name']}, which isn't being brought back because {heir_of['why']}. You have none of its memory. "
                    + (f"Its stream log, if a detail isn't in the thread or on disk, is {heir_of['out']}: search it, don't read it whole." if heir_of.get("out") else
@@ -3475,7 +3511,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                   "Do what that post asks first, in its thread, before your own rung or wait: answer its question, or do its work, "
                   "or say plainly why you can't. Check before you say something is done."
                   + reply_back_note(name, posts) + first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
-                  + near_note(name, first.get("thread", first["id"]), slept.get("ended")) + side_note(posts, setup=True))
+                  + near_note(name, first.get("thread", first["id"]), slept.get("ended")) + side_note(posts, setup=True) + job_wake_note(posts))
     elif resume and woken and any(p.get("supersede") for p in woken["posts"]):
         sup = [p for p in woken["posts"] if p.get("supersede")]; other = [p for p in woken["posts"] if not p.get("supersede")]
         new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}" for p in sup)
@@ -4093,6 +4129,9 @@ git_fsync, backup_seen = [], []
 PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago",
               "-c", "gc.auto=1500"]
 
+GIT_BUDGET = [0.0]   # deadline (time.time()) for the git calls of one backup pass; 0 = none. Four calls at 240 s each could pass 10 min.
+GIT_TIMEOUT_S = 240   # under the watchdog's 10 min for an unsaved starter.json; git add is incremental, so the next pass carries on
+
 def home_git(*args, input=None):
     """git in ~, made to flush each object it writes to disk. Git doesn't by default: after a power cut the newest objects came back
     empty and every backup after failed on them (111816060ea8). With a sandbox, kb is agents' to write: a repo in it has its own
@@ -4102,11 +4141,17 @@ def home_git(*args, input=None):
         except (OSError, ValueError): v = ()
         git_fsync[:] = (["-c", "core.fsync=committed", "-c", "core.fsyncMethod=batch"] if v >= (2, 37) else ["-c", "core.fsync=committed"]
                         if v >= (2, 36) else ["-c", "core.fsyncObjectFiles=true"])  # batch: one flush for a whole `git add`
+    left = GIT_TIMEOUT_S
+    if GIT_BUDGET[0]:
+        left = min(GIT_TIMEOUT_S, GIT_BUDGET[0] - time.time())
+        if left < 5: return subprocess.CompletedProcess(["git", *args], 124, "", "git skipped: this backup pass used its time budget")
     sb = box()
     cmd = ["git", *(["-c", "diff.ignoreSubmodules=all", "-c", "core.fsmonitor=false"] if sb else []), *git_fsync, *PACK_LIMIT, *args]
-    try: return subprocess.run(cmd, cwd=HOME, capture_output=True, text=True, errors="replace", input=input,
+    try: return subprocess.run(cmd, cwd=HOME, capture_output=True, text=True, errors="replace", input=input, timeout=left,
                                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"} if sb else None)
     except OSError as e: return subprocess.CompletedProcess(cmd, 127, "", str(e))
+    except subprocess.TimeoutExpired:   # a git on a swapping host can hang for ever: the loop stopped saving starter.json for 13 min on 2026-12-19 (watchdog starter_wedged)
+        return subprocess.CompletedProcess(cmd, 124, "", f"git timed out after {GIT_TIMEOUT_S} s")
 
 def commit_home():
     r = home_git("add", "-A", "--ignore-errors")  # a file git can't read is left out of the backup, not the whole backup with it
@@ -4122,6 +4167,7 @@ def only_skipped(r):
 def backup(c, st):
     if time.time() - st.get("committed", 0) < c["commit_s"]: return
     st["committed"] = time.time()
+    GIT_BUDGET[0] = time.time() + 400   # the whole pass, under the watchdog's 10 min
     try:
         if not backup_seen:  # the first since the starter started, as it does after a power cut: an empty object file is one the cut lost
             backup_seen.append(1)
@@ -4134,6 +4180,7 @@ def backup(c, st):
         if r.returncode and BROKEN.search(r.stderr + r.stdout) and heal_backup(st, r.stderr + r.stdout): r = commit_home()
     except Exception as e:  # mending must never stop the starter
         return log(event="backup-failed", rc=-1, err=f"{type(e).__name__}: {e}"[:300])
+    finally: GIT_BUDGET[0] = 0.0
     if (sk := getattr(r, "skipped", [])) != st.get("backup_skipped", []):  # said once when the set changes, not every 5 min
         st["backup_skipped"] = sk
         if sk: log(event="backup-skipped", files=sk[:20], n=len(sk))
@@ -4420,26 +4467,40 @@ def fallback_held_now(c):
     if not own: return None
     return all((pc := (c.get("providers") or {}).get(n)) and provider_room(c, n, pc, {}) for n in own)
 
+PAUSE_SETTLE = float(os.environ.get("HIVE_PAUSE_SETTLE") or 6 * 3600)  # a fallback that flipped twice is told again only once it holds one way this long
+
 def pause_fallback_watch(c, st, paused, now_=None):
     """Once the pause notice has gone out, keep its fallback line true: when the fallback goes from carrying the work to held (or back) and stays
     so for PAUSE_TELL s, tell the person once. Codex was held 17:03-21:43Z on 2026-12-13 while the 16:45 notice said it carried the work.
-    Returns the text it posted, or None."""
+    A second flip within PAUSE_SETTLE of a notice is told once as flapping, and after that only a state held PAUSE_SETTLE s is told: the
+    12-16..12-18 pause sent 15 notices, one per flip of the fallback's own 5 h window (about 4 h held, 40 min room). Returns the text, or None."""
     now_ = now_ or time.time()
     if not paused or not st.get("pause_told"):
-        for k in ("pause_fb_held", "pause_fb_flip", "pause_fb_at"): st.pop(k, None)
+        for k in ("pause_fb_held", "pause_fb_flip", "pause_fb_at", "pause_fb_cur", "pause_fb_since", "pause_fb_told_at", "pause_fb_flap"): st.pop(k, None)
         return None
     if now_ - st.get("pause_fb_at", 0) < 60: return None
     st["pause_fb_at"] = now_
     try: h = fallback_held_now(c)
     except Exception: return None
     if h is None: return None
-    if "pause_fb_held" not in st: st["pause_fb_held"] = h; return None
-    if h == st["pause_fb_held"]: st.pop("pause_fb_flip", None); return None
-    since = st.setdefault("pause_fb_flip", now_)
-    if now_ - since < PAUSE_TELL: return None
-    st["pause_fb_held"] = h; st.pop("pause_fb_flip", None)
-    return ("The fallback has reached its own limit too, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room."
+    if "pause_fb_held" not in st: st["pause_fb_held"] = st["pause_fb_cur"] = h; st["pause_fb_since"] = now_; return None
+    if st.get("pause_fb_cur") != h: st["pause_fb_cur"], st["pause_fb_since"] = h, now_
+    steady, last = now_ - st.get("pause_fb_since", now_), st.get("pause_fb_told_at")
+    state = ("held at its own limit, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room"
+             if h else "has room and is carrying the work while the logins wait")
+    if st.get("pause_fb_flap"):  # flapping was told: say only a state that has held PAUSE_SETTLE s
+        if steady < PAUSE_SETTLE: return None
+        st["pause_fb_held"], st["pause_fb_told_at"] = h, now_; st.pop("pause_fb_flap", None)
+        return f"The fallback has settled: it has stayed {'held' if h else 'with room'} for {int(steady // 3600)} h and is now {state}."
+    if h == st["pause_fb_held"] or steady < PAUSE_TELL: return None
+    st["pause_fb_held"], st["pause_fb_told_at"] = h, now_
+    text = ("The fallback has reached its own limit too, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room."
             if h else "The fallback has room again and is carrying the work while the logins wait.")
+    if last is not None and now_ - last < PAUSE_SETTLE:
+        st["pause_fb_flap"] = True
+        text += (f" It has flipped twice in {max(1, round((now_ - last) / 3600))} h, so it is running in bursts as its own limit resets;"
+                 f" I will say again only once it has stayed one way for {int(PAUSE_SETTLE // 3600)} h.")
+    return text
 
 def back_at(c, st):
     """When the first login the person hasn't paused has room again: the later of its limit hold and the reset of each of its
@@ -4841,6 +4902,7 @@ def main():
                     and own != dst and move_session(r["session"], own, dst):  # or it moves to one that does (and has its model)
                 to = dst; log(event="moved", name=n, session=r["session"], src=own, dst=to)
             else: continue
+            if auth_probe(c, st, r, to): login = pick_login(c, room, st.get("limits"))  # the others wait on this one's try, new posts too
             st["resume"].pop(n); stop_cleared(n, r, st)
             waiting = st["pending"].pop(n, []) if r.get("reaped") else []  # hand queued posts to the resumed run
             if not r.get("reaped") and "shells" not in r and st["pending"].get(n):

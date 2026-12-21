@@ -35,6 +35,7 @@ const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? " 숨기기" : "");
 export default {
   ...W,
   __patterns: [
+    [/^(\d+) more tracks$/, "트랙 $1개 더 보기"],   // a project's fold of tracks at phone width (tracks.js trackBlocks, design pass 1220 #6); n is always 2 or more
     // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
     [/^(\d+) hidden: open for the way to show them$/, (_, n) => `숨긴 메시지 ${n}개: 열면 표시하는 방법이 나옵니다`],
     [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],

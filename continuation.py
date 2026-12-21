@@ -545,6 +545,10 @@ def claims_in(text, rx, n):
     if re.search(r"(?<![\w`])@" + re.escape(n) + r"\b", str(text)): return False   # a Next in a post that mentions @n hands the step to n (aabe2's "Name the Mac Hives" for a2af6 12-06)
     return "line" if any(re.match(r"(next|waiting):", l, re.I) and ok(l) for l in lines) else False
 
+# Drops after which the starter never wakes a Next's writer for it, so a claim made only by that Next line holds nothing. other_queued, other_running,
+# superseded and claimed: hand the thread to another agent (everyday 12-16: af82e's keeper-round "Next: E393" was dropped as other_queued at 23:49,
+# then held acae2's own hop on E393 for 4.6 h as claimed:af82e; af82e never took it). Not agent_queued (its writer wakes anyway) or the budget drops.
+HANDED_ON = ("other_thread", "off", "stop_line", "other_queued", "other_running", "superseded")
 def claimed(intent, alive=None, t=None, posts=None, ev=None):
     """The agent that already took the step this intent would wake n for, or None (meta-moving 12-05, 4 of 5 owner-on wakes 11-29..12-05).
     The per-thread checks miss it when the taker is in another thread (a884d's "Starting App layer, step 1 now" 2 min before a7d0d's hop), or names a
@@ -566,7 +570,7 @@ def claimed(intent, alive=None, t=None, posts=None, ev=None):
         if e.get("event") != "intent" or who == n or not AGENT.match(who) or not since <= at <= t: continue
         if is_id and e.get("thread") != thread: continue
         if (h := step_head(e.get("line", ""))) and rx.fullmatch(h[0]): found[who] = max(found.get(who, 0), at)
-    unwoken = {e.get("post") for e in ev if e.get("event") == "drop" and e.get("reason") in ("other_thread", "off", "stop_line")}
+    unwoken = {e.get("post") for e in ev if e.get("event") == "drop" and (e.get("reason") in HANDED_ON or str(e.get("reason") or "").startswith("claimed:"))}
     # a Next the starter made a chain of, whose chain then launched another agent: its writer handed the step on, so it holds nothing
     # (meta-moving 12-07: a5ad7's "Then take ... Re-date-only reading" held ad4d9's hop 3 of a5ad7's own chain, and a5ad7 never came back to it)
     hops = {}

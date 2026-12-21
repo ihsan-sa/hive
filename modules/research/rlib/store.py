@@ -7,6 +7,7 @@ SCHEMA = """
 create table if not exists pages(url text primary key, final_url text, via text, status text, http int, title text, text text, sha text, fetched_at text, date text, date_from text, snapshot text, links text, people_ld text, note text, published text);
 create table if not exists searches(q text, source text, at text, hits text, error text, primary key(q, source));
 create table if not exists meta(k text primary key, v text);
+create index if not exists pages_final on pages(final_url);
 """
 
 

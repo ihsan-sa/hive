@@ -208,6 +208,10 @@ export const toUnits = (R, C, k) => {
 };
 
 // ---------- an agent's layer as SVG ----------
+/** Where a mark's words sit once drawn (markParts' parts): its note's box, or a chart's whole box, so notes keep off it and the
+ *  eraser takes it from anywhere on it. null: no words. */
+const noteBox = p => p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
+  : p.texts ? p.box : null;
 /** One mark as a <g class=ink-ag>: paths in its pen and its note, with write-on timing from `at` (ms). Returns {g, at} or null. */
 function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
   let p; try { p = markParts(m, seed, own, find, H, z); } catch (e) { console.warn("ink mark", m, e); return null; } if (!p) return null;
@@ -247,8 +251,7 @@ function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
     g.append(t, ...signs); at += noteMs(N.lines);
   }
   if (p.embed) { g._emb = { ...p.embed, box: p.box }; g.append(s("rect", { class: "ink-embox", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h })); g._nb = p.box; return { g, at, box: p.box, nb: p.box }; }
-  const nb = p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
-    : p.texts ? p.box : null;   // a chart: its whole box, so notes keep off it and the eraser takes it from anywhere on it
+  const nb = noteBox(p);
   if (nb) g._nb = nb;
   return { g, at: at + 120, box: p.box, nb };
 }
@@ -290,12 +293,22 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
   // their strokes (draw.js markParts). The tutor aims by the baseline, and a fraction's numerator rises above it: the bench's
   // bayes-1 box cut through 0.9(0.2) with its lower half empty (SB-28)
   const mine = [];
+  // and round one it writes after the box: the notes after a box, laid where they are written (pushed down later, the box stays)
+  const ahead = [], later = i => {
+    for (let k = i + 1; k < l.marks.length; k++) {
+      const m = l.marks[k]; if (m.k !== "text" || k in ahead) continue;
+      let p = null; try { p = markParts(!(m.anchor || m.exact) && steps.length ? shifted(m, f) : m, seed + ":" + k, own, find, H, z); } catch (e) { }
+      ahead[k] = p && noteBox(p);
+    }
+    return ahead.slice(i + 1).filter(Boolean);
+  };
   l.marks.forEach((m, i) => {
     const fixed = m.anchor || m.exact;
     let mm = !fixed && steps.length ? shifted(m, f) : m;
     // an arrow curves round the notes laid before it, as it does round the person's writing (draw.js arrowBow)
     if (m.k === "arrow" && !m.anchor && !m.straight && (m.pts || []).length === 2 && notes.length) mm = { ...mm, avoid: notes.slice() };
-    let r = markG(mm, seed + ":" + i, m.k === "box" && mine.length ? own.concat(mine) : own, find, H, at, pen, z, idOf(i));
+    const by = m.k === "box" ? mine.concat(later(i)) : [];
+    let r = markG(mm, seed + ":" + i, by.length ? own.concat(by) : own, find, H, at, pen, z, idOf(i));
     if (r && r.nb && m.k === "text" && !fixed) {
       let push = 0, b = r.nb;
       for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }

@@ -1518,6 +1518,7 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .yr-e:hover,.yr-e:focus-visible{background:var(--hover)}
 .yr-h{display:flex;align-items:baseline;gap:var(--s2);font-size:var(--fs-small)}
 .yr-h b{min-width:0;overflow-wrap:anywhere}
+.yr-h .ref{justify-content:flex-start;min-width:0;max-width:100%}.yr-h .ref[data-kind=agent] .ref-n{overflow:hidden;min-width:0}.yr-h time{flex:none;white-space:nowrap}   /* a long agent name ends in "…" before the time, not centred off the left edge with the time wrapped to "4:05 / PM" (design pass 1220 #1) */
 .yr-e[data-who="me"] .yr-h b{color:var(--accent-ink)}
 .yr-x{font-size:var(--fs-body);color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 
