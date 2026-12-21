@@ -17,6 +17,7 @@ The rules live outside core, in RULES (~/kb/person-gotchas.md: the person's fact
     fact: ...          what is true for the person (one line)
     fix: ...           what to write instead (one line)
     level: warn        optional: this rule only warns, even when hive post refuses (a rule whose regex reads prose, not a command)
+    hold: to-person    optional, with level warn: still refuse when the post goes to the person themselves (to_person()), warn otherwise
     learned: ...       where it was learned and missed (thread or post ids, dates)
     hit: TEXT          example post that must trigger (one or more; `hive gotchas test` runs them)
     pass: TEXT         example post that must not trigger (one or more)
@@ -32,7 +33,7 @@ HOME = Path.home()
 RULES = Path(os.environ.get("HIVE_GOTCHAS") or HOME / "kb" / "person-gotchas.md")
 STATE = HOME / ".hive"
 LOG = STATE / "gotchas.jsonl"
-FIELDS = ("when", "unless", "ask", "level", "fact", "fix", "learned", "hit", "pass")
+FIELDS = ("when", "unless", "ask", "level", "hold", "fact", "fix", "learned", "hit", "pass")
 MULTI = ("hit", "pass")
 FIELD = re.compile(r"^(" + "|".join(FIELDS) + r"):\s?(.*)$")
 
@@ -136,6 +137,28 @@ def person_thread(thread, board, to=(), text=""):
     return False
 
 
+HOLD_WINDOW = 6 * 3600   # a person post older than this, unanswered, no longer makes the next agent post a reply to them
+
+
+def to_person(thread, board, to=(), text="", who="", now=None):
+    """Whether the post goes to the person, not just past them: it names them (--to person, a For you: line), or the person
+    posted in this thread within HOLD_WINDOW before it. 2026-12-18..21 replay: the 3 times-rule hits that reached the person all
+    came within 20 min of their post (one a result after a "taking this" reply, one a correction); the other 40 came hours or
+    days after, as agents' notes in threads the person once posted in. `who` is kept for callers; it does not change the answer."""
+    if "person" in [str(t).lstrip("@").lower() for t in to or ()]: return True
+    if FOR_YOU.search(re.sub(r"`[^`\n]*`", " ", text or "")): return True
+    if not thread: return False
+    try:
+        from datetime import datetime
+        last_p = None
+        for p in board:
+            if p.get("thread") == thread and str(p.get("from", "")).lower() == "person" and p.get("at"): last_p = p["at"]
+        if not last_p: return False
+        t = now if now is not None else time.time()
+        return t - datetime.fromisoformat(last_p).timestamp() <= HOLD_WINDOW
+    except Exception: return False
+
+
 def say(hits, refused):
     head = ("hive post: nothing posted. This thread is the person's, and the post gives them an instruction the hive already learned "
             "does not work for them:" if refused else
@@ -151,7 +174,7 @@ def say(hits, refused):
     return "\n".join(lines)
 
 
-def check_post(text, thread, board, to=(), mode="warn", who="", as_written=False):
+def check_post(text, thread, board, to=(), mode="warn", who="", as_written=False, now=None):
     """(message, refuse) for an agent's post, or None. mode off/warn/refuse; refuse only in the person's threads and without --as-written,
     which turns a refusal into the warning (it never silences the fact: the review found it would have let every repeat through)."""
     try:
@@ -159,8 +182,10 @@ def check_post(text, thread, board, to=(), mode="warn", who="", as_written=False
         hits = matches(text)
         if not hits: return None
         if callable(board): board = board()   # read the board only when a rule fired
+        if not isinstance(board, (list, tuple)): board = list(board)   # read twice below (person_thread, to_person)
         if not person_thread(thread, board, to, text): return None
-        refuse = mode == "refuse" and not as_written and any(r.get("level") != "warn" for r in hits)
+        refuse = mode == "refuse" and not as_written and (any(r.get("level") != "warn" for r in hits) or (
+            any(r.get("hold") == "to-person" for r in hits) and to_person(thread, board, to, text, who, now)))
         log({"at": time.time(), "from": who, "thread": thread, "rules": [r["id"] for r in hits], "mode": mode, "as_written": as_written, "refused": refuse})
         return say(hits, refuse), refuse
     except Exception: return None

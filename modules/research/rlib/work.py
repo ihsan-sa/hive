@@ -4253,7 +4253,7 @@ class Hunt:
                 if time.monotonic() >= self.deadline: return
                 if not self.link_held(r): continue  # an earlier search of the same unit gave it its page
                 # a NO_UNIT head tries the links first, then the site search too: CCM's pages stopped linking its 2026-11-03 Center for Workforce Development AI story after 1qo, so Bell stayed held in 1qq and 1qr (rung 6z12zzzzzx)
-                got = (self.unit_signal(r) or self.unit_link(r)) if self.unit_held(r) else (self.unit_link(r) or self.unit_signal(r))
+                got = self.unit_stored(r) or ((self.unit_signal(r) or self.unit_link(r)) if self.unit_held(r) else (self.unit_link(r) or self.unit_signal(r)))   # the pages the case holds first, at no search: deans3-1r70 and 1r71 held CCM's AI program page, which unit_page takes for Bell, yet the site search failed (ddg 403) in one and reached the deadline before reading in the other (6z12zzzzzzzo)
                 if got:
                     with self.save_lock: n[0] += self.give_unit_signal(r["organisation"], *got)
         def news_org(heads):   # second pass, with the time the first left: the site's news, for heads still held (rung 6z12zzzzzx: as one step after each head's first search, deans3-1qs's took 130 s where 1qq's took 51 s, and Bell and Estes were never searched)
@@ -4348,6 +4348,44 @@ class Hunt:
                     if isinstance(u, str) and self.NEWS_PATH.search(urllib.parse.urlsplit(u).path or ""): linked.append((p.get("final_url") or p["url"], u, str(txt or "")))
             self._link_idx = (n, seen, linked)
         return self._link_idx[1], self._link_idx[2]
+
+    def stored_unit_pages(self):
+        """Each head `link_held` holds gets unit_stored, the organisation's pages the case holds, with no search and no fetch, and no deadline: it costs seconds, and the searches after it can be cut by the hard stop."""
+        if not self.must or self.s.get("unit_signal") is False: return 0
+        first, n = getattr(self, "first", {}), 0
+        for r in sorted((r for r in list(self.near.values()) if self.link_held(r)), key=lambda r: (first.get(fold(r.get("organisation", "")), len(first)), self.role_rank(r.get("title", "")))):
+            if not self.link_held(r): continue   # a page an earlier head of the same unit took serves this one
+            got = self.unit_stored(r)
+            if got:
+                with self.save_lock: n += self.give_unit_signal(r["organisation"], *got)
+        return n
+
+    UNIT_STORED_MAX = 40   # pages weighed per head: about 15 to 30 of an organisation's pages are in a case
+    def unit_stored(self, r):
+        """A held head's unit gets the organisation's own pages the case already holds, weighed as unit_page weighs a search hit, with no search and no fetch: those whose address or title names the unit first. County College of Morris's /programs/artificial-intelligence-ai/ ("Artificial Intelligence (AI) Workforce Development") was read in deans3-1r70 and 1r71, yet Bell (Academic Affairs & Workforce Development) stayed held under NO_UNIT on its grant story: the unit site search was refused (ddg 403) in 1r70 and reached the deadline before reading its hits in 1r71, where 1r69 had listed her on the unit's corporate-training page and the review confirmed her (6z12zzzzzzzo). Returns (url, excerpt, page) or None."""
+        if not self.case or not self.must: return None
+        org = r["organisation"]
+        units = title_units(r.get("title", ""))
+        if not units: return None
+        a = "(unit stored) " + " ".join(units[0])
+        with self.save_lock:
+            if (org, a) in self.tried: return None
+            self.tried.add((org, a))
+        doms = self.domains if (self.domains.get(org) or self.domains.get(people.org_core(org))) else {**self.domains, org: registrable(self.org_domain(org) or domain_of(r.get("source_url", "")))}
+        terms = [people.term_regex(m) for m in self.must]
+        names = [" ".join(w) for w in units if len(w) > 1]
+        cand = []
+        for p in self.case.pages():
+            u = p.get("final_url") or p["url"]
+            if u == r.get("source_url") or not people.official(org, u, doms) or weak_signal_url(u) or not any(t.search(fold(p.get("text") or "")) for t in terms): continue
+            said = " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(u).path + " " + (p.get("title") or ""))))
+            cand.append((not any(n in said for n in names), len(cand), p["url"]))
+        t0, out = time.monotonic(), None
+        for _, _, u in sorted(cand)[:self.UNIT_STORED_MAX]:
+            if (out := self.unit_page(r, org, doms, u)): break
+        with self.save_lock: self.log_rows.append({"org": org, "angle": a, "hits": len(cand), "read": 0, "found": 0, "secs": round(time.monotonic() - t0, 2), "at": now()})
+        if out: self.log(f"  unit stored: {r['name']} ({org}) — {out[0]}")
+        return out
 
     NEWS_PATH = re.compile(r"/(?:news|stories|story|press|newsroom|announcements?)/[^/]+", re.I)
     NEWS_LIST = re.compile(r"/(?:tags?|category|categories|page|archives?)/", re.I)  # a list of stories, not one
@@ -4530,6 +4568,26 @@ class Hunt:
             n += 1
         return n
 
+    statement_wait = None   # a set while run's angle loop runs: weigh's site search for an organisation's statement waits for the end of the run (waited_statements)
+
+    def statement_now(self, org):
+        """menu_statement for weigh, or, inside run's angle loop, a place in the queue for the end: in deans3-1r72 and -1r73 those searches took 480 and 294 worker-seconds of the loop (87 and 78 searches) and none of the statements they found was behind a verified row, while the loop stopped on time with about 250 searches left (6z12zzzzzzzr)"""
+        if self.statement_wait is None: return self.menu_statement(org)
+        with self.save_lock: self.statement_wait.add(org)
+        return False
+
+    def waited_statements(self):
+        """The statement searches weigh put off during the angle loop, side by side, after the held heads' unit search and inside its floor: a statement found takes the organisation's held near misses (refresh_unsignalled), and the readmits after this judge them again"""
+        wait, self.statement_wait = sorted(o for o in (self.statement_wait or ()) if o not in self.org_signal), None
+        if not wait or time.monotonic() >= self.deadline: return 0
+        t0, f0, s0 = time.monotonic(), self.menu_statement_found, self.menu_statement_searches
+        def one(o):
+            if time.monotonic() < self.deadline: self.menu_statement(o)
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: list(ex.map(one, wait))
+        self.log(f"waited statements: searched the sites of {self.menu_statement_searches - s0} of {len(wait)} organisations whose heads waited for a statement, found one for {self.menu_statement_found - f0} ({time.monotonic() - t0:.0f}s)")
+        if self.menu_statement_found > f0: self._save()
+        return self.menu_statement_found - f0
+
     def stored_menu_statements(self):
         """Organisations whose rows or near misses rest on a menu signal get menu_statement, side by side. Runs before the near misses are judged again, so a row held back only for its menu comes back. Rows whose organisation already has a better signal take it first, with no search. Returns how many rows or organisations changed."""
         with self.save_lock: fixed = self.refresh_menu_rows() + sum(self.refresh_unsignalled(o, *self.org_signal[o]) for o in sorted({r.get("organisation") for r in self.near.values()}) if o in self.org_signal)
@@ -4546,12 +4604,14 @@ class Hunt:
 
     def finish_menu_rows(self, unit_floor=0.0):
         """At the end of a run: rows found in this run on a menu signal get the menu search, and a near miss held back only for its menu comes back now, not on the next run (review 112215240022). The unit search gets at least `unit_floor` seconds, past the deadline if need be: run kept that time back from its angle loop."""
-        fixed = self.stored_menu_statements()   # a row refreshed mid-run (weigh found its organisation's signal page) is not in this count, so it counts too: it waited for the next run (fnwords89's Stevens)
+        fixed = self.stored_unit_pages()   # first, at no search: deans3-1r72's menu searches and dated news ate the unit floor and the hard stop cut stored_unit_signals after Lea, before Bell, whose unit's AI program page the case held (6z12zzzzzzzp)
+        fixed += self.stored_menu_statements()   # a row refreshed mid-run (weigh found its organisation's signal page) is not in this count, so it counts too: it waited for the next run (fnwords89's Stevens)
         end = self.deadline
         if unit_floor: self.deadline = max(end, time.monotonic() + unit_floor)   # fnwords158-zzf p1 reached this past its deadline, so the unit search ran 0 s; in p2 it took 177 s and gave Masten, and her signal page's contact block De la Rosa (6z12zzf)
         try:
             fixed += self.dated_unit_news()   # before the held heads' unit search: these rows are verified already, and few
             fixed += self.stored_unit_signals()
+            fixed += self.waited_statements()   # last in the floor: in deans3-1r72 and -1r73 they gave no verified row, the unit search gave Bell and Lea
         finally: self.deadline = end
         fixed += self.stored_unit_events()
         if (fixed or self.unsignalled_refreshed) and self.stored_readmits(): self._save()
@@ -4586,7 +4646,7 @@ class Hunt:
         no_sig = False
         if self.must and not hit_terms:
             if not (angle.startswith(("(site)", "(staff link)")) and is_official): return 0   # a staff link is followed to read the unit's people, as a (site) page is: El Camino's careers page linked its team page, whose Dean of Workforce Programs & Career Pathways was dropped unread for want of the AI word, and the report said no page named a head (fnwords155, 6z12p)
-            if org not in self.org_signal and not self.menu_statement(org): no_sig = True  # its own site shows heads but no page of it has said the word yet: one search of the site for it, and the heads wait as near misses if none answers (UT, fnwords62)
+            if org not in self.org_signal and not self.statement_now(org): no_sig = True  # its own site shows heads but no page of it has said the word yet: one search of the site for it, and the heads wait as near misses if none answers (UT, fnwords62)
             else: staff_sig = self.org_signal[org]  # the organisation's own staff page: the signal word is on another of its pages
         found_people = people.people_in(text, page["people_ld"])
         if not found_people and not JOB_BOARD.search(people.domain_of(page.get("final_url") or page["url"])) and re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b", text):  # read, and prints only a mailbox or phone
@@ -5674,6 +5734,7 @@ class Hunt:
             try: self.try_org(o, upto)
             finally:
                 with busy_lock: busy[0] += time.monotonic() - t
+        if unit_floor: self.statement_wait = set()   # weigh's statement searches wait for finish_menu_rows (statement_now); without the unit search there they still run at once
         upto = 1  # breadth first: every org's first angle and site search, then discovery, then the later angles. Depth first, a fresh case of 91 orgs spent its whole 1200 s pass on three angles each and never reached discovery, while the site searches found 12 of the 17 verified rows and the angles after the first found 3 of 324 searches (fnwords51)
         while self.room_for_verified() and time.monotonic() < self.deadline:   # a full list whose rows the end of the run marks partial still searches: a verified find takes such a place (6z12zzzzzzzd)
             todo = [o for o in self.orgs if self.wants_more(o) and self.has_work(o, upto)]  # an org whose angles all ran on an earlier run still gets its site search
@@ -5862,6 +5923,8 @@ class Hunt:
             if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r) or (self.stopped_hard and (self.signal_why(r, signal_page_of(r, self.case)) or stale_own_why(dict(r, fresher_signal_tried="yes"))))):   # the last two: a run the watchdog stopped never reached mark_signals, so 1r68 and 1r69 listed rows as verified that the end steps mark (6z12zzzzzzzh); read here after _save, so the stored row still gets its search on a later run.   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
                 r["check_status"] = "partial"
                 if why not in str(r.get("note") or ""): r["note"] = "; ".join(x for x in (r.get("note"), why) if x)
+        for r in list(self.leads.values()):
+            if "signal_kind" not in r: r["signal_kind"] = listed_kind(r, self.must)   # a row the run readmitted after the loop above: deans3-1r72's and -1r73's watchdog reports died on KeyError 'signal_kind' (Lea, Messina), and the end steps ran on past the hard stop
         rows = sorted(self.leads.values(), key=lambda r: (r["check_status"] != "verified", r["signal_near_person"] != "yes", r["organisation"]))
         self.fill_full_names({o for r in [*self.leads.values(), *self.near.values()] if (o := r.get("organisation")) and (self.domains.get(o) or self.learned.get(o) or o in self.guessed)})   # again here: run() starts with prune_discovered, before a fresh run has read the site, so deans3-1r27 still filed Phillips under "Alabama Community College" though accs.edu's titles all said "System" by the end (6z12zzzzzze)
         full = lambda o: self.full_names.get(o) or o

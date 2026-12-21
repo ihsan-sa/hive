@@ -111,6 +111,34 @@ def waited_out(e, t):
     try: return t - dt.datetime.fromisoformat(e["due_at"]) >= PAUSED_WAIT
     except (KeyError, ValueError, TypeError): return False
 
+REREAD_FLAG = "autojudge_pause_reread"  # core/config.json; off by default. hive-meta 12-21 (a8f00): 12 of 44 owed rows got their one read in a
+# window over PAUSED_MAX and stayed inconclusive for good. With it on, such a row is read once more when the planned window before now is calm.
+REREAD_LATE = dt.timedelta(days=14)  # past this after due, a re-read would read everything landed since, not this change
+FROM_START = re.compile(r"--from\b|--since-landing|\b20\d\d-\d\d-\d\d|datetime\(\s*20\d\d\s*,|\b1[6-9]\d{8}\b")  # a check that counts from a fixed start still holds the paused stretch however calm the last days are
+
+def reread_on():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(REREAD_FLAG))
+    except (OSError, ValueError, AttributeError): return False
+
+def reread_window(e, r, t):
+    """The window to re-read row e in, or None. r is its last judge record. Only a row the script left inconclusive because
+    its after window read a pause (or it was read waited out) gets one more read: never one with a hand verdict since,
+    a late check, a fixed check, a check that counts from a fixed start (--from or a date), a paused baseline (a later calm
+    week can't fix a before number that read the pause), or a row more than REREAD_LATE past due.
+    The read waits until the planned window before t (due minus landing, at least a day) is itself under PAUSED_MAX."""
+    if e.get("status") != "inconclusive" or not e.get("check") or e.get("late") or e.get("fixed") or e.get("kind") == READING: return None
+    if FROM_START.search(str(e["check"])): return None
+    if r.get("by") != "check" or r.get("verdict") != "inconclusive" or r.get("reread"): return None
+    pb, pa = (r.get("paused") or [0, 0])[:2]
+    if pb > PAUSED_MAX or not (pa > PAUSED_MAX or r.get("waited")): return None
+    try:
+        at, due, first = (dt.datetime.fromisoformat(x) for x in (e["at"], e.get("due_at") or e["at"], r["at"]))
+    except (KeyError, ValueError, TypeError): return None
+    w = max(due - at, dt.timedelta(hours=24))
+    if t - first < dt.timedelta(hours=24) or t - due > REREAD_LATE or paused_share(t - w, t) > PAUSED_MAX: return None
+    return w
+
+
 def pause_spans(t):
     """Every stretch before t the hive stood still: login pauses and holds (~/.hive/pauses.jsonl, holds.jsonl) and usage pauses (log.jsonl)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
@@ -391,15 +419,21 @@ def autojudge(post=True, t=None):
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: return []  # another run is on it
         t, items, out, rp = t or now(), ledger(), [], None
+        last = {r["judge"]: r for r in jsonl(LEDGER) if r.get("judge")} if reread_on() else None
         for e in sorted(items.values(), key=lambda e: e.get("at", "")):
-            if e.get("status") != "landed" or not e.get("check") or e.get("due_at", "") > iso(t) or str(e.get("revisit") or "") > iso(t)[:10]: continue
+            rr = None
+            if e.get("status") != "landed":
+                if last is None or e.get("status") != "inconclusive": continue
+                rp = recent_paused(t) if rp is None else rp
+                if rp > PAUSED_MAX or (rr := reread_window(e, last.get(e["id"], {}), t)) is None: continue  # a re-read waits for a calm day, never waits out
+            elif not e.get("check") or e.get("due_at", "") > iso(t) or str(e.get("revisit") or "") > iso(t)[:10]: continue
             rp = recent_paused(t) if rp is None else rp
-            waited = not e.get("fixed") and rp > PAUSED_MAX
+            waited = rr is None and not e.get("fixed") and rp > PAUSED_MAX
             if waited and not waited_out(e, t): continue  # a check that reads "the last day" would read the pause itself (i0243 read 11-12, paused all day): wait for a full day; a fixed check reads a result file, not a day
             base, (after, err) = e.get("before"), read_check(e)
             try: retries_over = t - dt.datetime.fromisoformat(e["due_at"]) >= dt.timedelta(days=1)
             except (KeyError, ValueError): retries_over = True
-            if after is None and not retries_over: continue  # a check that fails once gets a day of hourly retries
+            if after is None and (rr is not None or not retries_over): continue  # a check that fails once gets a day of hourly retries; a failed re-read tries next hour (REREAD_LATE bounds it)
             if after is not None and base is not None and e.get("control") and e.get("control_before"): base = base * after[1] / e["control_before"]  # what the untouched thing says would have happened anyway
             control = after[1] if after is not None else None; after = after[0] if after is not None else None
             reading = "inconclusive" if after is None or base is None else score(base, after, e.get("want"), e.get("band"))
@@ -414,6 +448,7 @@ def autojudge(post=True, t=None):
             if idle: why += f"; {idle}, so the low count is not a pass"
             w, v = judged_with(items, e), reading
             pb, pa = paused_windows(e, t)
+            if rr is not None: pa, why = paused_share(t - rr, t), why + f"; re-read on the {round(rr.total_seconds() / 86400, 1):g} days before now, {round(100 * paused_share(t - rr, t))}% paused, after a first read the pause left inconclusive ({REREAD_FLAG})"
             if max(pb, pa) > PAUSED_MAX:  # a count reads the pause; a rate or paired comparison loses sample, not meaning (ae868, 11131132a3fd): noted, kept
                 # a count that wanted down and read 0 over an after window with no pause in it holds on the after window alone:
                 # a paused baseline cannot make a clean week read 0 (i0316, i0317, i0353, i0355 were held by hand on this)
@@ -423,8 +458,9 @@ def autojudge(post=True, t=None):
             if waited: v, why = "inconclusive", why + f"; read {PAUSED_WAIT.days} days or more past due while the last day was {round(100 * rp)}% paused, so this {reading} reading is not a verdict: a hand verdict may follow ({WAIT_CAP_FLAG})"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"
             if w: v, why = "inconclusive", why + f"; shares its number with {', '.join(w)}, so this cannot credit one change"
+            if rr is not None and [r for r in jsonl(LEDGER) if r.get("judge") == e["id"]][-1:] != [last.get(e["id"])]: continue  # a hand verdict landed while checks ran: it stands
             append(LEDGER, {"judge": e["id"], "at": iso(t), "by": "late-check" if e.get("late") else "check", "verdict": v, "reading": reading, "why": why, "before": e.get("before"), "after": after,
-                            **({"gain_expected": e["gain"], "gain_seen": round(seen, 6)} if sized else {}), **({"with": w} if w else {}), **({"paused": [round(pb, 3), round(pa, 3)]} if max(pb, pa) > 0 else {}), **({"waited": True} if waited else {})})
+                            **({"gain_expected": e["gain"], "gain_seen": round(seen, 6)} if sized else {}), **({"with": w} if w else {}), **({"paused": [round(pb, 3), round(pa, 3)]} if max(pb, pa) > 0 else {}), **({"waited": True} if waited else {}), **({"reread": True} if rr is not None else {})})
             out.append((e, v if not (waited and reading == "reverted-candidate") else "waited-worse", why))
         if joint_on(): out += joint_verdicts(t)  # off until rsi-lab-challenge rules on it (rsi-lab goals.md, joint verdicts)
     bad = [(e, why) for e, v, why in out if v in ("reverted-candidate", "waited-worse")]  # a worse number read through a pause is still named to its owner

@@ -76,7 +76,7 @@ def ledger():
             if r.get("status") and r["status"] != e.get("status"): e["status_at"] = r.get("at")
             e.update({k: v for k, v in r.items() if k not in ("id", "at", "by", "post", "when", "ask", "kind")})
             e["updated"] = r.get("at")
-            if AGENT_RE.match(str(r.get("by") or "")): e["noted"] = r.get("at")   # an agent's own row, not reconcile/extract
+            if AGENT_RE.match(str(r.get("by") or "")): e["noted"], e["noted_by"] = r.get("at"), r.get("by")   # an agent's own row, not reconcile/extract
             if r.get("status") in ("done", "dropped"): e["done_at"] = r.get("at")
     return items
 
@@ -143,12 +143,21 @@ STALE_S = 3 * 86400       # an ask open this long, however busy its thread, need
 RENOTE_S = 86400          # an owned ask an agent re-noted in the ledger this recently has had its look: k4436, a multi-day build re-owned
                           # by agents daily, held asks_stale at 1 from 12-16 to 12-18. Reconcile's hourly rows don't count as a look.
 
-def stale_items(items, t=None, after_s=STALE_S):
+def worked_in_thread(e, posts, t, within_s=RENOTE_S):
+    """Did the ask's owner or its last noter post in the ask's thread in the within_s before t? A keeper's bare re-own is no look:
+    both re-note skips of 12-18..12-21 (k4436 by adf59, k4577 by acfc6) were re-owns with no post of the noter's own there."""
+    th = e.get("thread") or e.get("post"); who = {str(e.get("owner") or ""), str(e.get("noted_by") or "")} - {""}
+    lo, hi = iso(t - dt.timedelta(seconds=within_s)), iso(t)
+    return any((p.get("thread") or p.get("id")) == th and str(p.get("from", "")) in who and lo <= p.get("at", "") <= hi for p in posts)
+
+def stale_items(items, t=None, after_s=STALE_S, posts=None):
     """Open or owned entries older than after_s, oldest first: the moving rule never surfaces them while their thread stays busy."""
     t = t or now(); out = []
     for e in open_items(items):
         if e.get("status") in WAITING or e.get("kind") == "direction" or not_due(e, t): continue
-        if e.get("status") == "owned" and e.get("noted") and 0 <= (t - dt.datetime.fromisoformat(e["noted"])).total_seconds() < RENOTE_S: continue
+        if e.get("status") == "owned" and e.get("noted") and 0 <= (t - dt.datetime.fromisoformat(e["noted"])).total_seconds() < RENOTE_S:
+            if posts is None: posts = board()
+            if worked_in_thread(e, posts, t): continue
         when = e.get("when") or e.get("at")
         if when and (t - dt.datetime.fromisoformat(when)).total_seconds() >= after_s: out.append(e)
     return sorted(out, key=lambda e: e.get("when") or e.get("at") or "")
