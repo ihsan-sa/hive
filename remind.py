@@ -342,10 +342,22 @@ def post_as_remind(item, late=False, run=subprocess.run):
             + (f" (the check `{item['if']}` still fails; posted because its wait ran out)" if item.get("gave_up") else f" (its check `{item['if']}` now passes)" if item.get("if") else "")
             + job_end(item))
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
-    run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    r = run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    first = ((getattr(r, "stdout", "") or "").strip().splitlines() or [""])[0].strip()
+    return first if re.fullmatch(r"[0-9a-f]{12}", first) else None
 
 
-def tick(store=None, now=None, post=post_as_remind, checker=check):
+def undelivered(name, pid, starter=None):
+    """True while the post pid still waits in the starter's queue for name (pending or held): the agent hasn't been handed it yet.
+    2026-12-21 (a65fe): a8917's tier was paused and its 3-hourly heartbeat stacked 27 identical posts in its queue, all to be handed
+    over at once on release; a schedule now skips a firing while its last one is still waiting there."""
+    if not pid or not AGENT.match(name or ""): return False
+    try: st = json.loads((starter or HOME / ".hive" / "starter.json").read_text())
+    except (OSError, ValueError): return False
+    return any(p.get("id") == pid for k in ("pending", "held") for p in ((st.get(k) or {}).get(name) or []) if isinstance(p, dict))
+
+
+def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None):
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
     fired = []
     with lock(store):
@@ -355,6 +367,8 @@ def tick(store=None, now=None, post=post_as_remind, checker=check):
             except (KeyError, TypeError, ValueError): print("remind: dropped an unreadable item", json.dumps(it)[:200], file=sys.stderr); continue
             if due > now: keep.append(it); continue
             late = (now - due).total_seconds() > 1800
+            if it["cron"] and undelivered(it["to"], it.get("last_id"), starter):
+                keep.append({**it, "due": next_after(it["cron"], now).isoformat(timespec="minutes"), "skipped": it.get("skipped", 0) + 1}); continue  # last firing not handed over yet
             if it.get("if"):
                 if checker(it["if"]): it.pop("gave_up", None)
                 elif it["cron"]: keep.append({**it, "due": next_after(it["cron"], now).isoformat(timespec="minutes")}); continue  # this firing skipped
@@ -362,13 +376,14 @@ def tick(store=None, now=None, post=post_as_remind, checker=check):
                     keep.append({**it, "due": (now + dt.timedelta(minutes=CHECK_EVERY_MIN)).isoformat(timespec="minutes"), "first_due": it.get("first_due", it["due"])}); continue
                 else: it = {**it, "gave_up": True}
                 if it.get("first_due"): late = False   # held on purpose, not missed
-            try: post(it, late)
+            try: pid = post(it, late)
             except SystemExit as e: print(f"remind: dropped {it.get('id')}: {e}", file=sys.stderr); continue  # a name it may no longer use: retrying won't help
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, KeyError):
                 if it.get("fails", 0) + 1 >= MAX_FAILS: print(f"remind: dropped {it.get('id')} after {MAX_FAILS} failed posts", file=sys.stderr)
                 else: keep.append({**it, "fails": it.get("fails", 0) + 1})
                 continue  # try again next tick
             fired.append(it["id"]); it.pop("fails", None)
+            if isinstance(pid, str): it["last_id"] = pid
             if it["cron"]: keep.append({**it, "due": next_after(it["cron"], now).isoformat(timespec="minutes")})
         save(keep, store)
     return fired
