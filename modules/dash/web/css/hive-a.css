@@ -176,8 +176,9 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-day{gap:16px}
   html[data-look=a] .la-hive .hv-day li{min-height:0;grid-template-columns:64px minmax(0,1fr);column-gap:12px}
   html[data-look=a] .la-hive .hv-by{grid-column:2;text-align:left}
-  /* a day's result link is a tap target: 24 px tall, not its 17 px text line (drive_app_target 390 #progress, Dec 3 nightly) */
-  html[data-look=a] .la-hive .hv-day .hv-result{display:inline-block;min-height:24px;line-height:24px}
+  /* a day's result link is a tap target: 24 px lines, not its 17 px text line (drive_app_target 390 #progress, Dec 3 nightly).
+     It stays inline: an inline-block is one atomic line to the 2-line clamp and moves the row's baseline to its last line (design-pass-1221 #2). */
+  html[data-look=a] .la-hive .hv-day .hv-line{line-height:24px}
   html[data-look=a] .la-hive .hv-root li{grid-template-columns:12px minmax(0,1fr) auto;column-gap:10px}
   html[data-look=a] .la-hive .hv-since{grid-column:2 / -1}
   html[data-look=a] .la-hive .hv-stats{flex-direction:column;align-items:stretch}

@@ -3686,6 +3686,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .rmk[data-tone="warn"]{color:var(--warn-ink)}
 .rmk[data-tone="good"]{color:var(--good-ink)}
 /* one-line rule: a routine agent post as one quiet row that opens on click */
+/* .cm-oneline and .cm-showall/.cm-sa-*: the one-line rule (rule off, comms.js SHOWN_RULE_OFF); .cm-one-b/.cm-one-t stay live for folds and notes */
 .cm-oneline{padding:2px var(--s3);min-height:28px}
 .cm-one-b{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;min-height:28px;padding:4px 6px;border-radius:var(--r-s,6px);color:var(--ink-2,inherit);font-size:var(--fs-meta,.85em);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-one-b:hover,.cm-one-b:focus-visible{background:var(--hover,rgba(127,127,127,.12))}

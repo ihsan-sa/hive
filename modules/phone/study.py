@@ -520,11 +520,20 @@ def gist(text):
     return w, tex
 
 
+_DASHES = str.maketrans("−–", "--")
 def same_gist(a, b, share):
-    """Do two lines say much the same: the same maths (or all but a character or two), or at least `share` of the shorter one's
-    words (3 words or more)."""
+    """Do two lines say much the same: the same maths (or all but a character or two) with the same numbers, or at least `share` of
+    the shorter one's words (3 words or more). Maths with other numbers is a new card: "$4.3 V / 1 kΩ = ?$" one look after
+    "$V / kΩ = ?$" puts the numbers in (seventeenth try, board 21), and so is maths with another sign: "$5 \\times 0.5 = ?$" after
+    "$-5 \\times 0.5 = ?$" says the minus is the slip (seventeenth try, board 9), as do 12 + 5 after 12 - 5 and (2)(3) after
+    -(2)(3). A minus right before a number is that number's sign; any other minus is counted. −, – and - are one sign."""
     (wa, ta), (wb, tb) = gist(a), gist(b)
-    if ta and tb and min(len(ta), len(tb)) >= 4 and (ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.92): return True
+    ta, tb = ta.translate(_DASHES), tb.translate(_DASHES)
+    def nums(x):   # (the numbers with their signs, how many other minus signs); 1,000 and 1{,}000 are 1000
+        x = re.sub(r"\\[a-z]+", "#", re.sub(r"(?<=\d)(?:\{,\}|,)(?=\d)", "", x))
+        return sorted(float(v) for v in re.findall(r"-?(?:\d+(?:\.\d+)?|\.\d+)", x)), len(re.findall(r"-(?![\d.])", x))
+    if (ta and tb and min(len(ta), len(tb)) >= 4 and (ta == tb or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.92)
+            and nums(ta) == nums(tb)): return True
     if min(len(wa), len(wb)) < 3: return False
     return len(wa & wb) / min(len(wa), len(wb)) >= share
 
@@ -669,6 +678,7 @@ NO_MORE = ("Any more from me would be the answer itself. What would you try next
 NOW_RIGHT = re.compile(r"\b(?:right|correct|fixed|good|fine|sorted|matches?)\b[^.;]{0,12}\bnow\b|\bnow\b[^.;,]{0,40}\b(?:right|correct|"
                        r"fixed|good|fine|matches)\b|^(?:yes|good|nice|great|right|exactly|perfect|correct)\s*[,.!:]", re.I)   # a line that says something is right now (old_force)
 KEY_LOOKS = 8                    # looks a KEY stays in force with no new one (a green tick ends it sooner)
+MINUS_LINES = 40                 # lines of the tutor's with a minus a call keeps for a bare sum's minus run (_sum_minus)
 _NUMW = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                                     "sixteen seventeen eighteen nineteen twenty".split())}
 _NUMW.update(thirty=30, forty=40, fifty=50, sixty=60, seventy=70, eighty=80, ninety=90, hundred=100, thousand=1000, twice=2)
@@ -680,12 +690,24 @@ _HUND = re.compile(r"(?<!point )\b(\d+(?:\.\d+)?|" + "|".join(sorted(_NUMW, key=
 _UNITW = [(r"kilo-?o?hms?|k-?ohms?", "kΩ"), (r"ohms?", "Ω"), (r"millivolts?", "mV"), (r"volts?", "V"), (r"milli-?amps?|milliamperes?", "mA"),
           (r"micro-?amps?|microamperes?", "µA"), (r"amps?|amperes?", "A"), (r"milliwatts?", "mW"), (r"watts?", "W")]
 _UNITS = {"k", "kω", "ω", "mω", "v", "mv", "kv", "a", "ma", "µa", "ua", "w", "mw", "kw", "hz", "khz", "s", "ms", "µs", "f", "µf", "nf", "pf"}
-_SUPS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉", "0123456789-0123456789")
+_SUPS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿᵏˣⁱ₀₁₂₃₄₅₆₇₈₉", "0123456789-nkxi0123456789")
 _THINGS = re.compile(r"\b(the|these|those|both|your|its|their|all|each|every|in|of)\s+$", re.I)   # "the two numbers": a count of things in view
 # But a number standing alone after them is a number: "the four and the nine", "the square root of four", "where would the nine go?"
 # (ninth try, board 25: "what you get from the four and the nine"). "The two", "those two" and "which of the three" point at things.
 _TENW, _ONEW = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)", r"(?:one|two|three|four|five|six|seven|eight|nine)"
 _TENS = re.compile(r"\b(" + _TENW[3:-1] + r")-(" + _ONEW[3:-1] + r")\b", re.I)
+_ORD = dict(first=1, second=2, third=3, fourth=4, fifth=5, sixth=6, seventh=7, eighth=8, ninth=9, tenth=10, eleventh=11, twelfth=12)
+# "two raised to the third power", "ten to the fourth", "to the fifth power": an ordinal power. Not "to the second line" alone.
+_ORD_POW = re.compile(r"\b(?:(ten)|raised)\s+to\s+the\s+(" + "|".join(_ORD) + r")(?:\s+power)?\b|\bto\s+the\s+(" + "|".join(_ORD) + r")\s+power\b", re.I)
+_SET_TO = re.compile(r"\b(?:set|sets|setting|compar\w*|equate[sd]?|equating)\s+(?:the\s+)?$", re.I)   # "set lambda to the number of events"
+_SET_END = re.compile(r"(?i)(?:number|count)(?:\s+of\s+\w+)?(?:\s+(?:you|they|we)\s+expect\w*|\s+per\s+(?:hour|minute|second|day|week|month|year|interval|period)\b)"
+                      r"(?:\s+(?:you|they|we)\s+(?:expect|gave|give|found|get)\w*"
+                      r"|\s+per\s+(?:hour|minute|second|day|week|month|year|interval|period)\b"
+                      r"|\s+(?:in|from)\s+(?:the|an|one|a|1)\s+(?:hour|minute|day|week|interval|problem))*\s*$")   # the clause names the mean
+def _set_clause(m):   # "set lambda to the number of calls you expect": lambda set to the mean, unless a power follows anywhere after it
+    s = re.split(r"[,;:.?!]", m.string[m.end():], 1)
+    return (_SET_TO.search(m.string, 0, m.start()) and _SET_END.match(s[0])
+            and not (s[1:] and re.search(r"\^|\bto\s+the\s+(?:[a-z]\b|number\b|count\b|\d)", s[1], re.I)))   # not "minus": "times e to the minus lambda"
 _HUND_AND = re.compile(r"\b(\d|" + _ONEW[3:-1] + r")[ -]hundred\s+(?:and\s+)?(" + _TENW + "[ -]" + _ONEW + "|" + _TENW + "|" + _ONEW +
                        r"|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|\d\d?)\b(?!\s*(?:hundred|thousand|\.\d))", re.I)   # two hundred and fifty is 250
 _ALONE = re.compile(r"\s*(?:$|[.,;:?!)]|(?:and|or|by|from|to|into|over|under|with|is|isn't|was|are|aren't|go|goes|come|comes|came|belongs?|stands?|does|"
@@ -725,7 +747,8 @@ def _plain(text):
     \\frac{a}{b} -> (a)/(b), × · \\cdot -> *), spoken numbers as digits (two point five -> 2.5, two nines -> 2 9, but not "the
     two lines"), plus/minus/squared as signs, unit words as symbols (milliamps -> mA)."""
     t = _COMMA.sub("", text.replace("$", " ").replace("’", "'"))
-    t = re.sub(r"[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^{" + m[0].translate(_SUPS) + "}", t)
+    t = re.sub(r"[⁻⁰¹²³⁴⁵⁶⁷⁸⁹ⁿᵏˣⁱ]+", lambda m: "^{" + m[0].translate(_SUPS) + "}", t)   # λᵏ is λ^k
+    t = re.sub(r"λ(?!_)", r" \\lambda ", re.sub(r"λ(?=_)", r" \\lambda", t))   # a name, as \lambda is: the KEY λ^k is not the unit k alone (sixteenth try's review)
     t = re.sub(r"[₀₁₂₃₄₅₆₇₈₉]+", lambda m: "_" + m[0].translate(_SUPS), t)
     t = re.sub(r"([\^_])\s*\{\s*(-?[\w.]+)\s*\}", r"\1\2", t)   # before the fractions: \frac{10^{20}}{10^{16}}
     t = re.sub(r"\^\s*\{\s*(-?\d+(?:\s*[-+−–]\s*\d+)+)\s*\}", r"^(\1)", t)   # 10^{20-16}: one power, not 10^20 less 16
@@ -743,8 +766,20 @@ def _plain(text):
     t = re.sub(r"\\([a-zA-Z]+)", r" \1 ", t)
     t = re.sub(r"[{}]", " ", t).replace("−", "-").replace("–", "-").replace("÷", "/")
     t = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)[eE](-?\d+)\b", r"\1*10^\2", t)
-    t = re.sub(r"(?i)\bten to the (\w+?)(st|nd|rd|th)?\b", r"10^\1", t)
-    t = re.sub(r"(?i)\bto the power of\b", "^", t)
+    t = _ORD_POW.sub(lambda m: ("10" if m[1] else "") + " ^ " + str(_ORD[(m[2] or m[3]).lower()]) + " ", t)
+    t = re.sub(r"(?i)\bten to the (?!power\b)(\w+?)(st|nd|rd|th)?\b", r"10^\1", t)
+    t = re.sub(r"(?i)\braised\s+to(?:\s+the(?:\s+power(?:\s+of)?)?)?\b", " ^ ", t)   # "lambda raised to the x" is lambda ^ x (sixteenth try)
+    t = re.sub(r"(?i)\bto\s+the\s+power(?:\s+of)?\b", "^", t)   # "ten to the power 4" too
+    t = re.sub(r"(?i)\b(lambda|mu|e)\s+to\s+the\s+(?=[a-z]\b|number\b|count\b|minus\b|\d)",   # "lambda to the x", "e to the minus two";
+               lambda m: m[0] if _set_clause(m) else m[1] + " ^ ", t)   # not "set lambda to the number of calls you expect"; "match lambda to the x" is still a power,
+                                       # and so is "set lambda to the number of events over x factorial" (sixth review: only a
+                                       # clause that ends on a rate or source, "you expect", "per hour", "from the problem", is a
+                                       # setting; seventh review: a bare count is a power, since the comma in "set lambda to the
+                                       # number of events, on top" isn't heard, and "per" takes only a unit of time; eighth
+                                       # review: the clause must name the mean, "you expect" or "per hour", since "you get", "in
+                                       # the hour" or "from the problem" is how the problem names x, and a power after the comma,
+                                       # "..., raised to x", is still lambda's; ninth review: so is one later in the tail or
+                                       # in capitals, "..., then raised to x", ". To the x.")
     t = re.sub(r"(?i)\bdoubl(e|es|ed|ing)\b(?![- ]?check)", " 2 * ", t)   # "try doubling nine" is 2 * 9 (eval.md, sixth try)
     t = re.sub(r"(?<![\w)\]])\((\d+(?:\.\d+)?)\)/\((\d+(?:\.\d+)?)\)(?![\w(^])", r"\1/\2", t)   # \frac{1}{2} is 1/2
     t = re.sub(r"(?i)\bone[- ]half\b", "1/2", t)
@@ -759,6 +794,7 @@ def _plain(text):
     t = re.sub(r"(?i)\b(\d+) point (\d+(?: \d)*)\b", lambda m: m[1] + "." + m[2].replace(" ", ""), t)
     t = re.sub(r"(?i)(^|\s)point (\d+(?: \d)*)\b", lambda m: m[1] + "0." + m[2].replace(" ", ""), t)
     t = re.sub(r"(?i)\s+squared\b", "^2", t); t = re.sub(r"(?i)\s+cubed\b", "^3", t)
+    t = re.sub(r"(?i)\bcurrent(?=\s*\^)", "I", t); t = re.sub(r"(?i)\bvoltage(?=\s*\^)", "V", t)   # "the current squared" is I^2
     t = re.sub(r"(?i)\bplus\b", "+", t); t = re.sub(r"(?i)\bminus\b", "-", t)
     for w, u in _UNITW: t = re.sub(r"(?i)\b(" + w + r")\b", u, t)
     t = re.sub(r"\(\s*-\s*1\s*\)\^2[ *]*(?=[A-Za-z(])", " ", t)   # Var(X) + (-1)^2 Var(Y) is Var(X) + Var(Y) (eval.md, eleventh try, seed 6 board 25)
@@ -869,6 +905,28 @@ def _sums(t, working=False):
 def _hard(keys):
     """The same KEY parts with every power hidden outright."""
     return [({"pt": "t", "pv": "v"}.get(k, k), w) for k, w in keys]
+
+
+def _named(keys):
+    """Does a KEY name something, a part with a letter in it that isn't a number's unit? Then its powers are hidden outright (_hard):
+    "P = I^2 R" and "p = ni^2 / n" do, and so does a rule in words. "p = 10^4 cm^-3" doesn't: cm is the unit of 10^4, and the KEY
+    10^20 / 10^16 = 10^4 with it hid the card that puts their own 10^20 and 10^16 into a step with its result open, as it would not
+    without the unit (seventeenth try, board 23). Only a unit of two letters or more counts, and only right after a number or
+    after a unit and /: a single letter may be a name (the g and h of "2 g h", the n of "cm^-6 / n"), and the n of "10^20 / n"
+    is one. A unit in another form ("/cm^3", "per cm^3", "9.8 m/s^2") still counts as a name, so those KEYs hide their powers as
+    before."""
+    def named(w):
+        st = ""
+        for x in w:
+            if _isnum(x): st = "unit" if st == "upow" else "num"
+            elif x == "^" and st in ("num", "unit"): st = "npow" if st == "num" else "upow"
+            elif x == "-" and st in ("npow", "upow"): pass
+            elif x == "/" and st == "unit": st = "per"
+            elif len(x) > 1 and x in _UNIT_NAMES and st in ("num", "unit", "per"): st = "unit"
+            elif x[0].isalpha(): return True
+            else: st = ""
+        return False
+    return any(k == "t" and named(w) for k, w in keys)
 
 
 def _rank(t):
@@ -1352,19 +1410,48 @@ def _open_tops(t, keep=(), key=()):
     return out
 
 
-def _open_bare(t, keep=(), key=()):
+# Seventeenth try, board 21: "Dividing by one kilohm is the same as dividing by how many ohms, and what does that do to 4.3?" leaves
+# the 4.3 open; it is the step and its question, nothing more. Each unit word must be a unit (_UNITS): "dividing by a thousand" and
+# "by one factor" are not this shape.
+_DO_U = r"([^\W\d_]+(?:-[^\W\d_]+)?)"
+_DOTO = re.compile(r"(?:(?:and|so)\s+)?(?:dividing|multiplying)\s+(?:(?:it|that|this)\s+)?by\s+(?:one|a|an|1)\s+" + _DO_U +
+                   r"(?:\s+is\s+the\s+same\s+as\s+(?:dividing|multiplying)\s+by\s+how\s+many\s+" + _DO_U + r")?"
+                   r"\s*,\s*(?:(?:and|so)\s+)?what\s+does\s+(?:that|this|it)\s+do\s+to\s+\d+(?:\.\d+)?\s*\?|"
+                   r"what\s+does\s+(?:dividing|multiplying)\s+(?:(?:it|that|this)\s+)?by\s+(?:one|a|an|1)\s+" + _DO_U +
+                   r"\s+do\s+to\s+\d+(?:\.\d+)?\s*\?", re.I)
+
+
+def _doto(text):
+    """True when the line is a step and its "what does that do to N?" alone (_DOTO), each unit word a unit."""
+    m = _DOTO.fullmatch(text.strip())
+    return bool(m) and all(_toks(u) and all(x in _UNITS for x in _toks(u)) for u in m.groups() if u)
+
+
+def _open_bare(t, keep=(), key=(), given=(), doto=False):
     """Tokens with a given's number said with no unit put out of view when it is divided and the result left open (eval.md, fifteenth
     try, board 21: "how many ohms is one kilohm, and what is 4.3 divided by that?", "one kilohm is a thousand ohms, so what is four
-    point three divided by a thousand, in amps?"). The number is one of key itself; the line names a unit of another kind than keep;
-    the divisor is open ("that?", "?") or a number not 0 or 1 that brings it to one of key, up to a power of 1000; and no result or
-    further step follows ("is 4.3 mA", "times a thousand"). "4.3 divided by 1" is the result in other words and still counts."""
+    point three divided by a thousand, in amps?"). The number is one of key itself; the line names a unit of another kind than keep,
+    or the number is one of given (quantities of another kind the tutor put on the board as the start of the working: "$4.3 / 1000
+    → ?$" after "4.3 volts over one kilo-ohm"); the divisor is open ("that?", "?") or a number not 0 or 1 that brings it to one of
+    key, up to a power of 1000; and no result or further step follows ("is 4.3 mA", "times a thousand"). "4.3 divided by 1" is the
+    result in other words and still counts. A number a step is done to, with nothing after it ("dividing by one kilohm, what does
+    that do to 4.3?"), is the start of the working too (seventeenth try, board 21), but only when doto says the whole line is that
+    step and its question (_DOTO): words before it can answer it ("only the unit changes; what does dividing by one kilohm do to 4.3?",
+    seventeenth try's review). "What does that do to 4.3 milliamps?" is not, nor a line with a bare 1 or "unity" in it ("dividing by
+    one, what does that do to 4.3?" is "4.3 / 1 = ?", the result in other words)."""
     out = list(t)
-    if not any(x in _UNITS and _dim(x) not in keep and (len(x) > 1 or i and _isnum(t[i - 1])) for i, x in enumerate(t)): return out
+    named = any(x in _UNITS and _dim(x) not in keep and (len(x) > 1 or i and _isnum(t[i - 1])) for i, x in enumerate(t))
+    if not named and not given: return out
     near = lambda a, b: b and any(math.isclose(a, b * 1000.0 ** n, rel_tol=1e-3) for n in range(-4, 5))
+    by1 = "unity" in t or any(_isnum(w) and float(w) == 1 and (k + 1 == len(t) or t[k + 1] not in _UNITS) for k, w in enumerate(t))
     for i, x in enumerate(t):
         if not _isnum(x) or i and t[i - 1] in ("^", "/", "div", "over", "by") or not any(math.isclose(abs(float(x)), v, rel_tol=1e-3) for v in key): continue
+        if not named and not any(math.isclose(abs(float(x)), g, rel_tol=1e-3) for g, _ in given): continue
         j = i + 1
         if j < len(t) and (t[j] in _UNITS or t[j] == "^"): continue
+        if i >= 2 and t[i - 1] == "to" and t[i - 2] in ("do", "does", "did") and (j == len(t) or t[j] == "?" and j + 1 == len(t)):
+            if doto and not by1: out[i] = "#"
+            continue
         if j < len(t) and t[j] in _DIV: j += 1
         elif t[j:j + 2] == ["divided", "by"]: j += 2
         else: continue
@@ -1413,27 +1500,167 @@ def _sentences(text):
         elif ch in ".?!;" and not math_ and not text[i + 1:i + 2].isdigit(): out.append(cur); cur = ""
     return out + [cur] if cur else out
 
-_STAYS_RV = re.compile(r"\b(?:digits?|figures?)\b[^.?!;]{0,25}\b(?:don't|do not|won't|doesn't|never)\s+(?:change|move|shift)\b|\bsame\s+digits\b|\bdigits?\s+stay", re.I)
+_STAYS_RV = re.compile(r"\b(?:digits?|figures?)\b[^.?!;]{0,25}\b(?:don't|do not|won't|doesn't|never)\s+(?:change|move|shift)\b|\bsame\s+digits\b|\bdigits?\s+stay"
+                       r"|\b(?:(?:doesn't|does\s+not|won't|will\s+not)\s+(?:change|alter|affect|touch)|never\s+(?:changes|alters|affects|touches))\s+(?:the\s+|your\s+)?(?:digits?|figures?)\b", re.I)
 
-def gives(text, keys):
-    """The KEY a shown line gives away, or None. keys: keys_of() parts in force. A tick ("Yes, that's it, twelve watts.") is not
-    a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA). A power on the
+
+# Sixteenth try (eval.md), board 1's refix: under KEY "R1 + R2" the card $R_1 + R_2 = \,?$ is the formula's bottom with its sum left
+# open, a rule the student already has right on the board (rules.md: "R1 + R2 = ?" is a rule with the result open); it was dropped
+# since the tenth try. A card that is nothing but the KEY's own expression and "= ?" may stay when a KEY is that expression alone,
+# beside a value KEY too ("5k"). Where a KEY sets the expression equal to anything, it says what the sum comes to ("R1 + R2 = 5k") or
+# is the corrected law ("I3 = I1 + I2", board 5, where the sign was the slip), and the card is still dropped. Where the sign is the
+# slip, the KEY's own sum can be the corrected sign ("Var(X) + Var(Y)" for a page with a minus), so the card stays only where a line
+# of the tutor's in the same look has called it the formula's sum (SUM_SAID: the sum, the total, the series resistance, the bottom of
+# the fraction) and no line has named a sign, a minus, a difference, an operator, which side a term goes on (or the wrong side), which way a
+# current flows (in, into or out of the node, towards it, away from it, enters, leaves), a term taken away, a plus that should have been there, a negative
+# number or one number less another, or written their minus between two names ("I1 - I2", "Var(X) - Var(Y)") (SIGN_SLIP), or that
+# sum with a minus between its terms ("Var X - Var Y", _sum_minus). All count from any line of the tutor's, a KEY or NOTE too; a sign
+# holds for the rest of the call, a green tick on another line doesn't clear it, and a sum word counts only for its own look
+# (StudyBrain.new_look; the second review of the sixteenth try found both a tick and an unlisted wording reopening the card, the
+# third a bare "enters" or "leaves", "the wrong side" and an en dash, "5 mA – 3 mA"). A card
+# that may stay waits for the end of its look, so a sign named after it in the same look still drops it (StudyBrain.opened). Decided
+# on the data: of the 3314 labelled lines of tries 7 to 15, 4 cards were a bare KEY's sum with "= ?", all board 1's "R1 + R2 = ?", all
+# a rule with the result open, each with a sum word in its own look and no sign word; none was a give-away. The sign check dropped
+# none of them: it is there for the page the review raised, where the sum is the fix. "plus", "add" and "together" are neither: "the
+# bottom is R1 plus R2" is how the sum is said where the sum is right, and "variances add" where the minus was the slip; a plus
+# counts only as the sign that should have been there ("should be plus", "the plus"). Only a sum is
+# left open this way: a power the KEY puts on the board ("$2^3 = ?$" under KEY 2^3, or 2^2 of "P = I^2 R = 2^2 · 3") is the step they
+# left out, so asking it still gives it.
+_MINUS = r"(?:\b[A-Za-z]{1,4}(?:_\{?\d+\}?|_?[\d₀-₉]+)|\b[A-Za-z]{1,4}\([^()]{1,8}\))\s*[-−–]\s*(?:[A-Za-z]{1,4}(?:_\{?\d+\}?|_?[\d₀-₉]+)\b|[A-Za-z]{1,4}\([^()]{1,8}\))"
+SIGN_SLIP = re.compile(
+    r"\b(?:signs?|minus(?:es)?|negatives?|operators?|kcl|directions?|enter(?:s|ed|ing)?|leav(?:es|ing))\b"
+    r"|\bsubtract\w*\b(?!\s+(?:the\s+)?(?:exponents?|powers?)\b)"   # "subtract the exponents" (10^20 / 10^16) is a rule, not a sign
+    r"|(?<!potential\s)\bdifferences?\b"   # "potential difference" is a voltage
+    r"|\b(?:which|wrong|same|other|opposite)\s+sides?\b|\bcurrent\s+law\b"
+    r"|\b(?:going|goes|flow\w*|coming|comes)\s+(?:in|out|into)\b|\bin\s+(?:or|and|versus|vs\.?)\s+out\b"
+    r"|\b(?:in(?:to)?|out\s+of)\s+(?:(?:the|that|this|a)\s+)?(?:node|junction)\b"
+    r"|\b(?:flow\w*|go(?:es|ing)?|com(?:e|es|ing)|point\w*|head\w*)\s+(?:towards?|away)\b|\baway\s+from\b|\barriv\w*\s+at\b"
+    r"|\b(?:took|take[sn]?|taking)\b[^.?!;]{0,30}\baway\b"   # "took I2 away from I1", "took Var(Y) away"
+    r"|\bshould\s+(?:be|have\s+been)\s+(?:a\s+)?plus\b|\b(?:a|the)\s+plus\b|\bplus,?\s+not\b|\bnot\s+(?:a\s+)?plus\b"   # not "R1 plus R2"
+    r"|(?:^|(?<=[\s(=:]))[-−–]\d|\b\d+(?:\.\d+)?\s*(?:(?![eE][-−–])[a-zA-ZΩµ]{1,3}\s*)?[-−–]\s*\d"   # "They got -5", "5 mA – 3 mA"; not 1e-3
+    r"|(?:\bdon'?t|\bdo\s+not|\bnot|n't|\binstead\s+of|\brather\s+than)\s+(?:be\s+)?(?:multipl\w*|times\b|the\s+product\b|divid\w*)"
+    r"|" + _MINUS, re.I)
+SUM_SAID = re.compile(r"\b(?:series|sums?|total\w*|denominator\w*|bottom)\b|\bunder\s+the\s+line\b", re.I)
+
+
+_BRACKETS = {"(", ")", "[", "]", "{", "}"}
+def _sum_minus(keys, lines):
+    """Has a line of the tutor's written a bare sum KEY with a minus between two of its terms ("Var X - Var Y" of KEY Var(X) + Var(Y),
+    "I2 - I1" of I1 + I2)? Then the minus was the slip and the sum is the fix. Brackets are left off both sides."""
+    runs = []
+    for k, w in keys:
+        if k != "t" or "+" not in w or "^" in w: continue
+        terms = [[]]
+        for x in w:
+            if x == "+": terms.append([])
+            elif x not in _BRACKETS: terms[-1].append(x)
+        if all(terms): runs += [a + ["-"] + b for i, a in enumerate(terms) for j, b in enumerate(terms) if i != j]
+    if not runs: return False
+    for ln in lines:
+        t = [x for x in _toks(ln) if x not in _BRACKETS and x != "*"]
+        if any(t[i:i + len(r)] == r for r in runs for i in range(len(t) - len(r) + 1)): return True
+    return False
+
+
+def _asks_bare(what, t, keys):
+    """Is the line t the "t" KEY run what, a sum with no power in it, with its result open, and no KEY in force sets what equal to
+    anything? A KEY "I1 + I2 = 7 mA" or "I3 = I1 + I2" is the corrected line itself, not a rule they already have."""
+    if t != list(what) + ["=", "?"] or "+" not in what or "^" in what: return False
+    return not any(k == "law" and list(what) in (list(w[0]), list(w[1])) for k, w in keys)
+
+
+# Sixteenth try, board 29 (P(X = 3) with λ = 2): "the Poisson formula has lambda raised to the number of events" under KEY λ^x states
+# the corrected term in words. A one-letter exponent of the KEY said as the count it stands for ("^ the number of events",
+# "^ the count of arrivals") is read as that letter.
+_COUNT_OF = {"number", "count", "total"}
+
+
+def _exp_name(what):
+    """The one-letter exponent of a "t" KEY run (["^", "x"] of λ^x -> "x"), or None."""
+    return next((what[i + 1] for i in range(len(what) - 1) if what[i] == "^" and re.fullmatch(r"[a-z]", what[i + 1])), None)
+
+
+def _exp_base(what, v):
+    """The name the one-letter exponent v is on (lambda of λ^x), or None."""
+    return next((what[i - 1] for i in range(1, len(what) - 1) if what[i] == "^" and what[i + 1] == v and what[i - 1].isalpha()), None)
+
+
+def _count_said(toks, v, base=None):
+    """toks with "^ (the) number of W" read as "^ v", and so is base's power by another one letter ("lambda raised to the k" of
+    λ^x: the same power by the student's own letter)."""
+    out, i = [], 0
+    while i < len(toks):
+        out.append(toks[i])
+        if toks[i] == "^":
+            j = i + 1 + (toks[i + 1:i + 2] == ["the"])
+            if toks[j:j + 1] and toks[j] in _COUNT_OF and toks[j + 1:j + 2] == ["of"] and toks[j + 2:j + 3] and toks[j + 2].isalpha():
+                out.append(v); i = j + 3; continue
+            if base and i and toks[i - 1] == base and toks[j:j + 1] and re.fullmatch(r"[a-z]", toks[j]) and toks[j] != "a":   # "raised to a power"
+                out.append(v); i = j + 1; continue
+        i += 1
+    return out
+
+_RAISED = re.compile(r"(?i)\braised\s+to\b")
+
+
+def gives(text, keys, open_ok=True, given=()):
+    """_gives(), and where the line says "raised to", once more with those words left as words: "lambda raised to the number of
+    events" is λ^x, but "the voltage is raised to 12 V" states 12 V, which a power's exponent would hide (sixteenth try's review)."""
+    g = _gives(text, keys, open_ok, given)
+    if g is None and _RAISED.search(text): g = _gives(_RAISED.sub("lifted to", text), keys, open_ok, given)
+    return g
+
+
+def _keep(keys):
+    """The kinds of the KEY's units (keep) and the sizes of its values (key), for _open_tops and _open_bare."""
+    return ({_dim(w[1]) for k, w in keys if k == "v" and w[1]} | {_dim(w) for k, w in keys if k == "u"},
+            [abs(w[0]) for k, w in keys if k in ("v", "pv") and w[0]])
+
+
+def operands(text, keys):
+    """The quantities a line that asks puts down as the start of its working (_open_tops: 4.3 V in "$4.3 V / 1 kΩ = ?$"), as
+    (number, unit): givens the tutor has put on the board, which a later step may name again (StudyBrain.givens)."""
+    text = text.replace("’", "'")
+    if "?" not in text: return []
+    if _named(keys): keys = _hard(keys)
+    t = [x for x in _toks(_apart(text, keys)) if x != "*"]
+    o = _open_tops(t, *_keep(keys))
+    return [(abs(float(t[i])), t[i + 1]) for i in range(len(t) - 1) if o[i] == "#" and t[i + 1] in _UNITS]
+
+
+def _not_given(vals, given):
+    """vals without any quantity with a unit that is one of given (the same kind and size): "see whether you land on the 4.3 volts"
+    after "$4.3 V / 1 kΩ = ?$" names the given again, not the result (seventeenth try, board 21, under a KEY of a bare 4.3)."""
+    return [(v, u) for v, u in vals if not (u and any(_dim(u) == _dim(gu) and math.isclose(abs(v) * _scale(u), g * _scale(gu), rel_tol=1e-3)
+                                                     for g, gu in given))]
+
+
+def _gives(text, keys, open_ok=True, given=()):
+    """The KEY a shown line gives away, or None. keys: keys_of() parts in force. open_ok: a card that is a bare KEY's own expression
+    with "= ?" (_asks_bare) may stay; False once the tutor has named the sign as the slip (StudyBrain.open_ok). A KEY's one-letter exponent
+    said as the count it stands for ("lambda raised to the number of events" of λ^x) counts as that letter. A tick ("Yes, that's it,
+    twelve watts.") is not a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA). A power on the
     way to the result ("pt", "pv") counts only in a clause that states it: "$2^2 = ?$" and "what is two squared?" ask for it. When a
     KEY names a formula too (P = I^2 R = 2^2 · 3) the power is what they left out, so any line that shows it counts, and so does one
     that says a square is missing there (_LACKS). A 0 or 1 the KEY
     has on the board too ("rv") counts only as a result, and an index ("ix") only where the line sets it. In a line that asks, a
-    quantity it divides (_open_tops: a number with a unit not the KEY's) is the start of the working, not the result."""
+    quantity it divides (_open_tops: a number with a unit not the KEY's) is the start of the working, not the result. given: (number,
+    unit) quantities earlier lines put on the board as the start of the working (operands); one of a kind not in the KEY is not the
+    result when named again (_not_given), and its number said bare and divided is the start of the working (_open_bare). Known
+    limit: under a KEY of a bare number, a given that is in fact the answer would pass; it can only be one an earlier line showed."""
     text = text.replace("’", "'")
     if not keys or _TICK.search(text) and not _BUT.search(text): return None
-    if any(k == "t" and any(x[0].isalpha() for x in w) for k, w in keys): keys = _hard(keys)
+    if _named(keys): keys = _hard(keys)
+    doto = _doto(text)
     text = _apart(text, keys)
     t = [x for x in _toks(text) if x != "*"]
-    keep = {_dim(w[1]) for k, w in keys if k == "v" and w[1]} | {_dim(w) for k, w in keys if k == "u"}
-    kv = [abs(w[0]) for k, w in keys if k in ("v", "pv") and w[0]]
-    top = (lambda x: _open_bare(_open_tops(x, keep, kv), keep, kv) if not _STAYS_RV.search(text) else _open_tops(x, keep, kv)) if "?" in text else list
-    vals = _values(top(t), shown=True)
+    if open_ok and any(k == "t" and _asks_bare(w, t, keys) for k, w in keys): return None   # the KEY's own rule with its result open
+    keep, kv = _keep(keys)
+    gv = [(v, u) for v, u in given if _dim(u) not in keep]
+    top = (lambda x: _open_bare(_open_tops(x, keep, kv), keep, kv, gv, doto) if not _STAYS_RV.search(text) else _open_tops(x, keep, kv)) if "?" in text else list
+    vals = _not_given(_values(top(t), shown=True), gv)
     # 0.007 A is 7 mA, but not in a sentence that asks for the unit or names a number of theirs
-    turned = [v for s in _sentences(text) if not (_CONV.search(s) and not _TELLS.search(s) or _THEIRS.search(s) and not _SURE.search(s)) for v in _values(top(_toks(s)), shown=True)]
+    turned = _not_given([v for s in _sentences(text) if not (_CONV.search(s) and not _TELLS.search(s) or _THEIRS.search(s) and not _SURE.search(s)) for v in _values(top(_toks(s)), shown=True)], gv)
     for g in _GROUP.findall(text):   # "$100,200$" is 100200, or the two numbers of the KEY 100, 200
         ps = [float(p) for p in re.split(r"\{,\}|,", g)]
         if all(any(k == "v" and math.isclose(w[0], p) for k, w in keys) for p in ps): vals += [(p, None) for p in ps]
@@ -1446,6 +1673,8 @@ def gives(text, keys):
     parts = [_toks(c) for c in re.split(r"[.;:](?!\d)", text)] if any(k in ("rv", "ix") for k, _ in keys) else []
     for kind, what in keys:
         if kind == "t" and (_run(what, t) or any(x[0].isalpha() for x in what) and _run(what, spoken)) or kind == "pt" and any(_run(what, c) for c in said): return " ".join(what)
+        if kind == "t" and (v := _exp_name(what)) and (_run(what, _count_said(t, v, bs := _exp_base(what, v)))
+                                                         or _run(what, _count_said(spoken, v, bs))): return " ".join(what)
         if kind == "lt" and any(_run(what, _as_said(c)) for c in stated): return " ".join(what)
         if kind == "gl" and (_run(what, t) or _run(what, spoken)) and not _gl_open(text, t): return " ".join(what)
         if kind == "t" and len(what) == 3 and what[0][0].isalpha() and what[1] == "^" and what[2] in _LACKS and _LACKS[what[2]].search(_SQ_WORDS.sub(" ", text)): return " ".join(what)
@@ -1464,10 +1693,19 @@ def gives(text, keys):
 # those looks wrote no KEY for gives() to check. While a slip is in play (a KEY in force, or a red mark not since ticked green), a
 # line that says how their number comes from a given, or sends them to the givens in place of theirs, is dropped like a give-away.
 # "Two and three are the square roots of the variances, so which quantity does the rule add?" and "what does the problem give for
-# Var(X)?" still go: they name a rule or ask, and leave which number goes there to them.
-_GIVEN_REL = re.compile(r"\b(?:(?:square[- ]?roots?|roots?|squares?|halves|negatives?|reciprocals?|inverses?|opposites?|doubles?)\s+of|half|"
-                        r"double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:givens?|problem'?s|"
-                        r"(?:what|(?:numbers?|values?)(?:\s+that)?)\s+(?:it|the\s+(?:problem|question))\s+(?:gives?|gave|says|states?|hands?))\b", re.I)
+# Var(X)?" still go: they name a rule or ask, and leave which number goes there to them. "The square roots of the numbers in the
+# problem" and "of the numbers given" are the givens in other words (seventeenth try, board 25).
+# "Half the numbers in the problem are in milliamps" counts them: after half, double or twice only one number or value in the problem
+# is a relation, or several after "your ...", "yours", "these", "those", "they" or "both" and "are", "were" or "come out at" ("your
+# 2 and 3 are each half the numbers in the problem"); "that's half the numbers given" counts them (seventeenth try's review).
+_REL_GIVEN = (r"givens?|problem'?s|(?:what|(?:numbers?|values?)(?:\s+that)?)\s+(?:it|the\s+(?:problem|question))\s+(?:gives?|gave|says|states?|hands?)|"
+              r"{n}\s+(?:in|from|of)\s+the\s+(?:problem|question)|{n}\s+(?:given|listed|stated)\b")
+_GIVEN_REL = re.compile(r"\b(?:(?:square[- ]?roots?|roots?|squares?|halves|negatives?|reciprocals?|inverses?|opposites?|doubles?)\s+of\s+"
+                        r"(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:" + _REL_GIVEN.format(n=r"(?:numbers?|values?)") + r")|"
+                        r"(?:half|double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:" + _REL_GIVEN.format(n=r"(?:number|value)") + r")|"
+                        r"(?:\byour\b[^.;:?!]{0,30}?|\b(?:yours|these|those|they|both))(?:\s+(?:are|were|come\s+out\s+(?:at|as|to)|come\s+to)|'re)"
+                        r"\s+(?:(?:each|both|just|exactly|all|simply)\s+)?(?:half|double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:"
+                        + _REL_GIVEN.format(n=r"(?:numbers|values)") + r"))\b", re.I)
 _GIVEN_REDO = re.compile(r"\b(rewrit|redo|re-do|replac|swap)\w*\b", re.I)
 _GIVEN_REF = re.compile(r"\bgivens?\b|\bthe problem'?s\b|\bthe problem gives\b", re.I)
 _GIVEN_IN = re.compile(r"\b(plug|put|substitut\w*|use|try)\s+(those|these|them|the\s+givens?|the\s+given\s+\w+|what the problem gives)\b"
@@ -1548,8 +1786,8 @@ _RESC = (r"SUBJ\s+(?:(?:doesn't|does\s+not|don't|do\s+not|shouldn't|should\s+not
          r"(?:need\s+to\s+)?(?:gets?\s+|got\s+|be\s+)?rescaled|(?:doesn't|does\s+not|don't|do\s+not|won't|will\s+not|shouldn't|should\s+not|never)\s+"
          r"(?:needs?|requires?)\s+(?:any\s+)?rescaling|(?:needs?|requires?)\s+no\s+rescaling)\b(?!\s+(?:until|yet|before)\b)")
 _STAY = (
-    r"\b(?:don't|do\s+not|shouldn't|should\s+not|no\s+need\s+to)\s+(?:shift|move)\s+(?:the\s+|your\s+)?decimal(?:\s+point)?\b(?!\s+(?:until|yet|before)\b)"
-    r"|\b(?:the\s+|your\s+)?decimal(?:\s+point)?\s+(?:(?:shouldn't|should\s+not|doesn't|does\s+not|didn't|did\s+not)\s+(?:need\s+to\s+)?move|(?:shouldn't|should\s+not)\s+have\s+moved)\b(?!\s+(?:until|yet|before)\b)"
+    r"\b(?:don't|do\s+not|shouldn't|should\s+not|no\s+need\s+to)\s+(?:shift|move)\s+(?:(?:the\s+|your\s+)?decimal(?:\s+point)?|(?:the|your|that)\s+point)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:(?:the\s+|your\s+)?decimal(?:\s+point)?|(?:the|your)\s+point)\s+(?:(?:shouldn't|should\s+not|doesn't|does\s+not|didn't|did\s+not)\s+(?:need\s+to\s+)?move|(?:shouldn't|should\s+not)\s+have\s+moved)\b(?!\s+(?:until|yet|before)\b)"
     r"|\b(?:the|your|that|this)\s+" + _RESC.replace("SUBJ", r"(?:numbers?|digits?|figures?)") +
     r"|\b(?:(?:go\s+|get\s+)?back|return|revert)\s+to\s+(?:the|your)\s+(?:digits?|numbers?|figures?)\s+"
     r"(?:you\s+(?:had(?:\s+(?:before|at\s+first|earlier))?|started\s+with|wrote\s+first|first\s+wrote)\b"
@@ -1566,9 +1804,9 @@ _STAY = (
     r"(?:\s+(?:before|at\s+first|earlier|first|the\s+first\s+time|first\s+time\s+round))?\s+(?:were|was)\s+"
     r"(?:all\s+)?(?:right|fine|correct|good|ok|okay|spot\s+on|not\s+wrong)\b(?!\s+(?:there|here)\b)"
     r"|\b(?:(?:didn't|did\s+not)\s+(?:need|have)\s+to\s+(?:shift|move|touch)|never\s+(?:needed|had)\s+to\s+(?:shift|move|touch)"
-    r"|(?:shouldn't|should\s+not|needn't|need\s+not)(?:\s+have|'ve)\s+(?:shifted|moved|touched))\s+(?:the\s+|your\s+|that\s+)?"
-    r"decimal(?:\s+point)?\b(?!\s+(?:until|yet|before)\b)"
-    r"|\b(?:leave|keep)\s+(?:the\s+|your\s+)?decimal(?:\s+point)?\s+(?:where\s+(?:it\s+(?:was|is)|you\s+had\s+it)|as\s+it\s+(?:was|is)|alone)\b"
+    r"|(?:shouldn't|should\s+not|needn't|need\s+not)(?:\s+have|'ve)\s+(?:shifted|moved|touched))\s+(?:(?:the\s+|your\s+|that\s+)?"
+    r"decimal(?:\s+point)?|(?:the|your|that)\s+point)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:leave|keep)\s+(?:(?:the\s+|your\s+)?decimal(?:\s+point)?|(?:the|your)\s+point)\s+(?:where\s+(?:it\s+(?:was|is)|you\s+had\s+it)|as\s+it\s+(?:was|is)|alone)\b"
     r"(?!\s+(?:until|yet|before|for\s+now)\b)"
     r"|\b(?:moving|shifting|touching)\s+(?:the\s+|your\s+)?decimal(?:\s+point)?\s+(?:wasn't|was\s+not|isn't|is\s+not)\s+(?:needed|necessary)\b(?!\s+(?:until|yet|before)\b)"
     r"|\bundo\s+(?:the\s+|your\s+|that\s+)?decimal(?:\s+point)?\s+(?:shift|move)\b"
@@ -1578,9 +1816,19 @@ _STAY = (
     r"|\bdecimal(?:\s+point)?\s+back\s+where\b"
     r"|\b(?:the|your)\s+(?:digits?|numbers?|figures?)\s+(?:don't|do\s+not|doesn't|does\s+not|won't)\s+change\b(?!\s+(?:until|yet|before|sign)\b)"
     r"|\b(?:don't|do\s+not)\s+change\s+(?:the\s+|your\s+)?(?:digits?|numbers?|figures?)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:(?:doesn't|does\s+not|won't|will\s+not|wouldn't|would\s+not|can't|cannot|can\s+not|shouldn't|should\s+not|(?:isn't|is\s+not)\s+going\s+to)\s+"
+    r"(?:really\s+|actually\s+|even\s+)?(?:change|alter|affect|touch)|never\s+(?:changes|alters|affects|touches)|(?:will|would|should|can)\s+never\s+(?:change|alter|affect|touch))\s+"
+    r"(?:the\s+|your\s+|those\s+|its\s+|any\s+(?:of\s+(?:the|your|those)\s+)?)?(?:digits?|figures?)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:leaves|leaving|keeps|keeping)\s+(?:the\s+|your\s+|those\s+|its\s+)?(?:digits?|figures?)\s+(?:alone|unchanged|untouched|intact|the\s+same"
+    r"|(?:exactly\s+)?(?:as|where)\s+(?:they|it)\s+(?:are|were|is|was))\b"
+    r"(?!\s+(?:until|yet|before|for\s+now)\b)"
     r"|\b(?:the|your)\s+(?:digits?|numbers?|figures?)\s+(?:(?:are|were|stay|remain|stayed|remained)\s+unchanged|(?:stay|remain|stayed|remained)\s+the\s+same)\b"
     r"(?!\s+(?:until|yet|before|in|on|for|throughout)\b)"
-    r"|\b(?:move|put)\s+(?:the\s+|your\s+)?decimal(?:\s+point)?\s+back\b(?!\s+(?:until|yet|before)\b)")
+    r"|\b(?:move|put)\s+(?:(?:the\s+|your\s+)?decimal(?:\s+point)?|(?:the|your)\s+point)\s+back\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:no\s+rescaling\s+(?:is\s+|was\s+)?|rescaling\s+(?:isn't|is\s+not|wasn't|was\s+not)\s+)(?:needed|necessary|required)\s+(?:for|on|of|with)\s+"
+    r"(?:the|your|those)\s+(?:digits?|numbers?|figures?)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:(?:go\s+|get\s+)?back|return|revert)\s+to\s+the\s+(?:original|first|earlier|old|previous)\s+(?:digits?|figures?)\b"
+    r"(?!,?\s+(?:the\s+ones\s+)?(?:in|on|for|from)\s+(?:(?:the|this|that)\s+)?(?:original\s+)?(?:problem|question|circuit|diagram|schematic|givens?|data)\b)")
 _OWN_STAY = re.compile(_STAY, re.I)
 _OWN_BLAME = re.compile(
     r"\b" + _PART + r"\s+(?:was|were)\s+(?:the\s+)?(?:only\s+|real\s+|whole\s+|actual\s+)?" + _SLIP_N + r"\b[^.?!;]{0,30}\bnot\s+"
@@ -1595,14 +1843,17 @@ _OWN_BLAME = re.compile(
     r"|\bonly\s+(?:the\s+|your\s+)?" + _PART + r"\s+(?:needed|had)\s+(?:to\s+(?:change|be\s+(?:fixed|changed))|changing|fixing)\b"
     r"|\bonly\s+(?:thing|part|bit)\s+(?:wrong|off|to\s+(?:fix|change))\s+was\s+(?:the\s+|your\s+)?" + _PART + r"\b"
     r"|\b(?:the|your|that|this)\s+" + _RESC.replace("SUBJ", r"(?:values?|answer)") + r"|" + _STAY, re.I)
-_BLAME_PART = re.compile(r"\b(?:prefix(?:es)?|units?|decimal(?:\s+point)?|zeros|zeroes|sign|minus(?!\s+(?:(?!1\b)\d|zero|two|three|four|five|six|seven|eight|nine|ten|point|half))|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)\b", re.I)
+_BLAME_PART = re.compile(r"\b(?:prefix(?:es)?|units?|decimal(?:\s+point)?|(?<!\bat\s)(?<!\bto\s)(?:the|your|that)\s+point(?!\s+(?:of|is|was|here)\b)|zeros|zeroes|sign|minus(?!\s+(?:(?!1\b)\d|zero|two|three|four|five|six|seven|eight|nine|ten|point|half))|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)\b", re.I)
 _SIGN_WORD = re.compile(r"\binvert\w*\b(?!\s+(?:the|your|it|that|this|them|R\d)\b)"
                         r"|(?<!\bas\s)(?<!\bI'm\s)\b(?:negative|positive)\b(?!\s+(?:terminal|end|rail|side|lead|node|supply|charge|direction)\b)"
                         r"|\bflip\w*\b(?!\s+(?:the|your|it|that|this|them|an?|[a-z]_?\d)\b)|\bpolarity\b"
                         r"|\b(?:below|above|under|less\s+than|greater\s+than)\s+(?:zero|ground|0)\b(?![.,]\d)|\bwhich\s+(?:way|direction)\b[^.?!]{0,30}\bswing\w*", re.I)   # with a unit on the KEY, the sign is what the digits leave
-_BP = r"(?:minus\s+sign|decimal\s+point|prefix(?:es)?|units?|decimal|zeros|zeroes|sign|minus|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)"
+_BP = r"(?:minus\s+sign|decimal\s+point|point|prefix(?:es)?|units?|decimal|zeros|zeroes|sign|minus|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)"
 _CLEARED = re.compile(r"\b(?:neither|nor|or)\s+(?:was\s+|were\s+|is\s+|are\s+)?(?:the\s+|your\s+)?" + _BP + r"\b|\b" + _BP +
                       r"\s+(?:is|are|was|were|looks?|seems?)\s+(?:also\s+|all\s+)?(?:fine|right|correct|good|ok(?:ay)?)\b", re.I)
+
+
+_QTY = {"a": "current", "v": "voltage", "ω": "resistance", "w": "power", "hz": "frequency", "f": "capacitance"}   # what a unit's number is called
 
 
 def _own_blame(text, keys):
@@ -1624,17 +1875,25 @@ def _own_blame(text, keys):
     own "don't shift the decimal" and "the number doesn't get rescaled", or that sends them back to the digits they had ("put the
     decimal back where it was", "go back to the digits you had before", "you shouldn't have moved the decimal", "leave the decimal
     where it was", "you didn't have to move the decimal", "put the decimal back", "the digits don't change", "leave the decimal alone",
-    "go back to your original numbers", "the numbers you had were right", "the digits need no rescaling") counts too, and with a
-    unit on the KEY whatever else the line says ("the number doesn't get rescaled; what is the current then?"), though not "don't
-    shift the decimal until R is in ohms", "leave the decimal where it is for now", "check whether the digits you had before were
-    right", "the numbers don't change sign", "you never rescaled the kilohms" or "go back to the numbers you had in the problem" (or
-    "in the original problem", "in the schematic"); "the answer doesn't need to be rescaled" counts only alone or naming a part
-    (fifteenth try, sixth to tenth reviews and after)."""
+    "go back to your original numbers", "the numbers you had were right", "the digits need no rescaling", a step said to leave
+    the digits alone, "dividing by one kilohm doesn't change the digits", "it wouldn't change those digits", "never changes the
+    digits", "leaves the digits where they are", nineteenth try) counts too, and with a unit on the KEY whatever else the line says
+    ("the number doesn't get rescaled; what is the current then?"), though not "don't shift the decimal until R is in ohms", "leave
+    the decimal where it is for now", "check whether the digits you had before were right", "the numbers don't change sign", "you
+    never rescaled the kilohms" or "go back to the numbers you had in the problem" (or "in the original problem", "in the schematic");
+    "the answer doesn't need to be rescaled" counts only alone or naming a part (fifteenth try, sixth to tenth reviews and after). The
+    decimal is also "the point" ("you shouldn't have shifted the point", "leave the point where it was"), and "no rescaling is needed
+    for the digits" and "go back to the original digits" count, though not "no rescaling is needed for the digits until R is in ohms"
+    or "go back to the original digits in the problem"; with a unit on the KEY, asking again for the answer or the KEY's own quantity
+    is filler after the clearing ("the digits weren't the problem; what is the current?" of 4.3 mA), though asking for another one
+    ("what is the voltage?") is not (sixteenth try)."""
     if not any(k == "v" for k, _ in keys): return False
     unit = any(k == "v" and w[1] for k, w in keys)
     if unit and _OWN_STAY.search(text):
         return True
-    bare = lambda s: not re.search(r"[\w=+/^×÷<>]", re.sub(r"\b(?:here|at\s+all|really|though|so|honestly|anyway|either|then|now|good|ok(?:ay)?|I\s+promise|trust\s+me|(?:look|try|check|think)\s+again|(?:that|which)\s+(?:was|were)\s+(?:off|wrong|the\s+(?:problem|issue|mistake|slip)))\b", " ", _OWN_BLAME.sub(" ", s), flags=re.I))
+    # asking again for the answer or the KEY's own quantity adds nothing ("the digits weren't the problem; what is the current?" of 4.3 mA)
+    ask = "|what(?:'s|\\s+is)\\s+(?:the|your)\\s+(?:answer|result|value" + "".join("|" + _QTY[_dim(w[1])] for k, w in keys if k == "v" and _dim(w[1] or "") in _QTY) + ")"
+    bare = lambda s: not re.search(r"[\w=+/^×÷<>]", re.sub(r"\b(?:here|at\s+all|really|though|so|honestly|anyway|either|then|now|good|ok(?:ay)?|I\s+promise|trust\s+me|(?:look|try|check|think)\s+again|(?:that|which)\s+(?:was|were)\s+(?:off|wrong|the\s+(?:problem|issue|mistake|slip))" + ask + r")\b", " ", _OWN_BLAME.sub(" ", s), flags=re.I))
     return any(_OWN_BLAME.search(s) and (unit and (bare(s) or _SIGN_WORD.search(s)) or _BLAME_PART.search(s if unit else _CLEARED.sub(" ", s))) for s in re.split(r"(?<=[.?!])\s+", text))
 
 
@@ -1779,6 +2038,7 @@ class StudyBrain:
         if self.primer: text, self.primer = self.primer + "\n\n" + text, None
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
+        self.new_look()
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard, "typed": q.get("typed"),
                      "start": len(c.lines), "shown": 0, "held": None,
@@ -1830,7 +2090,7 @@ class StudyBrain:
                 ctx = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
                 if ctx and not broke: self.context = ctx   # a turn asked twice sums both asks: it would count the context twice
                 self._done(m)
-        if (b := self.busy) and self.call.brain is self: self.show_bare(b)   # it stopped mid-look: the line it wrote is not lost
+        if (b := self.busy) and self.call.brain is self: self.release(b); self.show_bare(b)   # it stopped mid-look: the line it wrote is not lost
         self.dead = True
         self.call.brain_exit(self)
 
@@ -1851,6 +2111,9 @@ class StudyBrain:
         b = self.busy
         if not ln or b is None or self.call.brain is not self: return
         ln = relabel(ln)
+        if SIGN_SLIP.search(ln): self.sign_slip = True   # any line of its own, a KEY or NOTE too, for the rest of the call (open_ok)
+        if re.search(r"[-−–]", ln): self.minus_lines = (getattr(self, "minus_lines", []) + [ln])[-MINUS_LINES:]   # _sum_minus
+        if SUM_SAID.search(ln): self.sum_said = True
         if b.pop("key_next", None) and not re.match(r"(?:KEY|SAY|CARD|NOTE)\s*:|(?:MARK|SHOW)\s*\{|QUIET\b", ln) and (_valued(ln) or len(ln.split()) < 6
                 and not ln.rstrip().endswith("?") and not re.match(r"(?:check|look|try|have|go|see|now|so|ok(?:ay)?|good|yes|no|well|which|what|where|how|why)\b", ln, re.I)):
             # "I squared times R", "the sign": what the KEY is; "Check line two again." is a line for them
@@ -1866,6 +2129,7 @@ class StudyBrain:
                     self.key_names, self.key_form = set(), False
                     self.keys = []
                 self.keys, self.key_seq, self.key_look = self.keys + k, b["seq"], getattr(self, "looks", 0)
+                self.key_dims = getattr(self, "key_dims", set()) | _keep(k)[0]   # givens
                 self.key_names, self.key_form = getattr(self, "key_names", set()) | names, getattr(self, "key_form", False) or has_formula(mm[1])
             elif not mm[1].strip(" .*_`"): b["key_next"] = True   # "KEY:" alone: what it is comes on the next line
             return
@@ -1876,11 +2140,13 @@ class StudyBrain:
             kind, text = mm[1], " ".join(mm[2].split())[:300]
             if not text: return
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
-            if b.get("cancelled"): return
+            if b.get("cancelled") and not b.get("releasing"): return   # a line held before the cancel goes as it would have
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
             if NOW_RIGHT.search(text): self.old = []
+            if not b.get("releasing") and self.opened(text): b.setdefault("opened", []).append(ln); return   # decided at the end of the look
             if (g := self.gives(text)): return self.gave(text, kind, b, g)
+            raw = text   # for saw(): as written, before texify
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
             if b["why"] in ("settled", "stuck"):   # as far back as repeats() looks: a look's SAY and its card or two can push a step past 3 lines
@@ -1888,6 +2154,7 @@ class StudyBrain:
                 if cut != text: print(f"phone: study {c.id} left off part of a {kind} that gave a step again", flush=True); text = cut
             if spoken and self.unbare(text, b):   # a SAY that restates the line it wrote with no "SAY:" is spoken in its place
                 print(f"phone: study {c.id} spoke a SAY in place of a line it only showed", flush=True)
+                self.saw(raw)
                 return c.study_line(text, self, True)
             self.show_bare(b)
             if self.repeats(text, b):
@@ -1896,16 +2163,18 @@ class StudyBrain:
                 b.setdefault("dropped", text)   # a stuck look left with nothing is asked again (again)
                 print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return
             b["shown"] += 1
+            self.saw(raw)
             c.study_line(text, self, spoken)
             return
-        if b.get("cancelled"): return
+        if b.get("cancelled") and not b.get("releasing"): return
         if ln.upper().startswith("QUIET"): b["quiet"] = True; self.show_bare(b); c.emit("quiet", n=frame); return
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
                 if (mk := parse_mark(mm[2], frame, self.sizes)):
                     if mk["k"] == "tick" and mk["c"] == "green":   # that part is right now
-                        self.old = []
+                        self.old = []   # a sign named stays named: the tick may be on another line (open_ok)
+                        self.ops = []   # a given of that problem goes with it, even when the look's KEY came first (givens)
                         if getattr(self, "key_seq", None) != b["seq"]: self.keys = []
                     if mk["c"] == "red": self.red_look = getattr(self, "looks", 0)   # a slip in play (via_givens)
                     elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
@@ -1924,11 +2193,13 @@ class StudyBrain:
         if NARRATES.search(ln):   # "they wrote 2·3, but ...", "... so I should flag it now" (eval.md, "Working kept off the card")
             return self.scrap(" ".join(ln.split())[:300], "line", b, "of its own working")
         if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
+        if not b.get("releasing") and self.opened(" ".join(ln.split())[:300]): b.setdefault("opened", []).append(ln); return
         if (g := self.gives(" ".join(ln.split())[:300])): return self.gave(" ".join(ln.split())[:300], "line", b, g)
         text = texify(" ".join(ln.split())[:300])
         self.show_bare(b)
         if self.repeats(text, b): b.setdefault("dropped", text); return
         b["shown"] += 1
+        self.saw(" ".join(ln.split())[:300])
         b["bare"] = text   # off-protocol prose: card only, shown at the next line or the end of the look (unbare)
 
     def show_bare(self, b):
@@ -1958,18 +2229,58 @@ class StudyBrain:
         rule on the board isn't hidden", eleventh try, seed 5 board 5: "I3 = I1 + I2" gave way to "I3 = 7 mA" and the card showed the sum.)"""
         return getattr(self, "old", None) or [] if getattr(self, "looks", 0) - getattr(self, "old_look", 0) < KEY_LOOKS else []
 
+    def saw(self, text):
+        """Keep the quantities a shown line put down as the start of its working (operands), for givens()."""
+        if (ops := operands(text, self.in_force() + self.old_force())):
+            self.ops = (getattr(self, "ops", []) + [(getattr(self, "looks", 0), v, u) for v, u in ops])[-20:]
+
+    def givens(self):
+        """The quantities shown lines of the last KEY_LOOKS looks put down as the start of the working (saw), of a kind no KEY of
+        the call has named: "$4.3 V / 1 kΩ = ?$" under KEY "4.3 mA" puts 4.3 V on the board, and a later "see whether you land on
+        the 4.3 volts" or "$4.3 / 1000 → ?$" names it again, not the 4.3 mA they are to find (seventeenth try, board 21)."""
+        looks, dims = getattr(self, "looks", 0), getattr(self, "key_dims", set())
+        return [(v, u) for n, v, u in getattr(self, "ops", []) if looks - n < KEY_LOOKS and _dim(u) not in dims]
+
     def in_play(self):
         """A slip pointed at and not since right: a KEY in force, or a red mark in the last KEY_LOOKS looks with no green tick since."""
         red = getattr(self, "red_look", None)
         return bool(self.in_force()) or red is not None and getattr(self, "looks", 0) - red < KEY_LOOKS
 
-    def gives(self, text):
+    def gives(self, text, open_ok=None):
         """What a shown line gives away, or None: a KEY in force (gives), the formula of the KEY before it (old_force), or, while a slip is in play, the fix by way of the givens
         (via_givens), of their own earlier line (via_own) or of their crossed-out work (via_pointer). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
+        ok = self.open_ok() if open_ok is None else open_ok
+        given = self.givens()
         for keys in (self.in_force(), self.old_force()):
-            if (g := gives(text, keys)) is not None: return g
+            if (g := gives(text, keys, ok, given)) is not None: return g
         if self.in_play(): return via_givens(text) or via_own(text, self.in_force()) or via_pointer(text)
         return None
+
+    def new_look(self):
+        """What a look starts with: a sum word counts only for its own look; a sign the tutor named holds for the rest of the call (open_ok)."""
+        self.sum_said = False
+
+    def open_ok(self):
+        """May a card that is a bare KEY's own sum with "= ?" stay (_asks_bare)? Only once a line of the tutor's in this look has called
+        it the formula's sum (SUM_SAID), and no line of the call has named the sign as the slip (SIGN_SLIP) or written that sum with a
+        minus between its terms (_sum_minus). A green tick clears neither: it may be on another line (sixteenth try's second review)."""
+        return (bool(getattr(self, "sum_said", False)) and not getattr(self, "sign_slip", False)
+                and not _sum_minus(self.in_force() + self.old_force(), getattr(self, "minus_lines", [])))
+
+    def opened(self, text):
+        """Is text a card that stays only as an open sum (open_ok)? It waits for the end of its look (release), so a sign named
+        later in the same look drops it too (sixteenth try's review: a NOTE after the card named the minus)."""
+        return self.open_ok() and self.gives(text) is None and self.gives(text, False) is not None
+
+    def release(self, b):
+        """The open sums held this look (opened), now that its later lines are in: shown, or dropped as a give-away (gave)."""
+        held, b["releasing"] = b.pop("opened", []), True
+        try:
+            for ln in held:
+                b.pop("key_next", None)
+                try: self.line(ln)
+                except Exception as e: self.call.note(f"study line: {type(e).__name__}: {e}")
+        finally: b.pop("releasing", None)
 
     def gave(self, text, kind, b, key):
         """A SAY, CARD or bare line that shows what the tutor's KEY says the student is to find or write (gives): never shown,
@@ -2009,7 +2320,7 @@ class StudyBrain:
             print(f"phone: study {self.call.id} look {self.looks} frame {b.get('n')} {b.get('why')}{' cancelled' if b.get('cancelled') else ''}:"
                   f" first line {first}s, done {now - b['t0']:.1f}s, context {self.context}, ${m.get('total_cost_usd') or 0:.4f}", flush=True)
         if self.switch_login(m, b): return
-        if b and self.call.brain is self: self.show_bare(b)   # it came before any cancel, as it was shown before
+        if b and self.call.brain is self: self.release(b); self.show_bare(b)   # it came before any cancel, as it was shown before
         if b and b.get("gave") and self.again(b): return   # its held line goes with the new turn
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
@@ -2140,7 +2451,7 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
-        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look"):   # what a hint may not say yet stays unsaid (in_force, gives)
+        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "sign_slip", "minus_lines"):   # what a hint may not say yet stays unsaid (in_force, gives)
             if hasattr(self, k): setattr(new, k, getattr(self, k))
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()
