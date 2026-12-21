@@ -186,6 +186,55 @@ def web_reads(transcript):
     return []
 
 
+THREAD = re.compile(r"--thread[= ]+['\"]?([0-9a-f]{8,})")
+FOLLOWUP = "answers a follow-up in a chat where the person gave you"
+DOCS = {"pdf", "doc", "docx", "odt", "rtf", "txt", "md", "tex", "csv", "tsv", "xls", "xlsx", "ods"}
+
+
+def wake(m):
+    """The starter's wake prompt when this user line starts a new turn (not a tool result or hook feedback), else ""."""
+    c = (m.get("message") or {}).get("content")
+    texts = [c] if isinstance(c, str) else [b.get("text") or "" for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+    return next((t for t in texts if t.startswith("You are ")), "")
+
+
+def followup_files(transcript, thread):
+    """The documents the person attached to this thread (~/files/THREAD: PDF, Word, text, spreadsheet; not images), when this post
+    answers a later message from the person in a thread the agent already answered and no tool use since that message touched any of
+    them; else []. E392 (12-17): a short follow-up in a course chat was answered from memory, missing what the attached document said."""
+    d = Path.home() / "files" / thread
+    try: files = sorted(f.name for f in d.iterdir() if f.is_file() and f.suffix[1:].lower() in DOCS)
+    except OSError: return []
+    if not files: return []
+    stems = {f: f.rsplit(".", 1)[0] for f in files}
+    turn, refused, now, earlier = True, set(), [], False
+    for line in lines_back(transcript):
+        if b'"tool_use"' not in line and b'"user"' not in line: continue
+        try: m = json.loads(line.decode(errors="replace"))
+        except ValueError: continue
+        if m.get("type") == "user":
+            for b in (m.get("message") or {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error") and "PreToolUse:" in str(b.get("content")):
+                    refused.add(b.get("tool_use_id"))
+                    if turn and FOLLOWUP in str(b.get("content")): return []  # asked once this turn already
+            if turn and (w := wake(m)):
+                if f"thread {thread}, from person)" not in w: return []  # this turn answers an agent, not the person
+                turn = False
+            continue
+        if m.get("type") != "assistant": continue
+        for b in (m.get("message") or {}).get("content") or []:
+            if not isinstance(b, dict) or b.get("type") != "tool_use": continue
+            text = json.dumps(b.get("input") or {})
+            if turn: now.append(text); continue
+            cmd = (b.get("input") or {}).get("command") or ""
+            if b.get("name") == "Bash" and POST.search(cmd) and thread in THREAD.findall(cmd) and b.get("id") not in refused:
+                earlier = True; break
+        if earlier: break
+    if turn or not earlier: return []
+    if any(stems[f] in t for f in files for t in now): return []
+    return files
+
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -214,6 +263,13 @@ def main():
             r = once(cmd + "#close", "This post tells someone their answer is \"close\" or \"almost there\". Work out the gap first: only say close if their number is within about 1% of the right one. "
                      "If it is further off, say plainly that it is not right, name the mistake, and let them see the correct steps (the year-by-year numbers) before or instead of any praise. "
                      "If it really is close, send the same post again and it goes through.")
+            if r: return r
+        if (th := THREAD.findall(cmd)) and (fs := followup_files(d["transcript_path"], th[0])):
+            names = ", ".join(fs[:3])
+            r = once(cmd + "#followup", f"This post {FOLLOWUP} {names}, and you haven't opened it since their new message. Before you send it: "
+                     f"search ~/files/{th[0]}/{fs[0]} for the words of their message and reread the parts that bear on it, then check this answer "
+                     "against what it says and against your earlier answers in this chat. Put in the post whatever of that the person needs. "
+                     "If nothing there bears on it, send the same post again and it goes through.")
             if r: return r
         if HEDGE.search(cmd) and web_reads(d["transcript_path"]):
             return once(cmd + "#count", "This post gives a count as \"about N\" or \"on my count\". For a counting question, quote a page that states each number "

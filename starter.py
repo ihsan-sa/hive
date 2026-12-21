@@ -745,7 +745,10 @@ INTERRUPT_END_S = 3  # how long a signalled command has to exit before "stopped"
 # 11-27 read-back (a1b7b): of 4 long calls that held the person's posts in 11-24..27, two were loops this missed: `for i in
 # $(seq 1 55); do …; sleep 10; done` (ac009, 316 s) and `timeout 300 tail -f /dev/null` (a884d, a sleep where foreground sleep
 # is refused; 141 s). Both count now; only_sleeping still leaves a loop doing work between its sleeps.
-WAIT_LOOP = re.compile(r"\b(until|while)\b[\s\S]*?\bsleep\b|\bfor\s+(?:\w+\s+in\b|\(\()[\s\S]*?\bsleep\b|\btail\s+-f\s+/dev/null\b")
+# 12-20 (improve-survey): `sleep 280; tail -4 run.log` held a post 80 s; such calls outnumber the loops. Only a call that opens with
+# the sleep (or `cd X` then the sleep) counts: a sleep after a command may be a settle between two steps (power off; sleep; power on).
+WAIT_LOOP = re.compile(r"\b(until|while)\b[\s\S]*?\bsleep\b|\bfor\s+(?:\w+\s+in\b|\(\()[\s\S]*?\bsleep\b|\btail\s+-f\s+/dev/null\b"
+                       r"|\A\s*(?:cd\s+[^\s;&|]+\s*(?:;|&&|\n)\s*)?sleep\s+\d")   # a call that opens with a plain sleep (`sleep 280; tail run.log`)
 WAIT_LOOP_MIN_S = 15  # a younger loop is most likely about to end anyway
 # A heredoc body is text, not commands: a test file written with `cat <<'EOF'` that mentions until and sleep is no wait loop
 # (78 of 745 matches in afba3's 4-day replay, 11260550182a).

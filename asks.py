@@ -10,7 +10,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
   hive asks check [--json]                  no model: open entries nobody is moving (no agent post in the thread for 6 h,
                                           owner not running). The keeper starts someone on each; the watchdog trips after 3 h.
   hive asks add --post ID --ask "..." [--kind ask|direction] [--thread T]
-  hive asks own ID [--owner NAME]           you (or NAME) are on it
+  hive asks own ID [--owner NAME] [--after DATE]   you (or NAME) are on it; --after: it can't start before DATE, so nothing chases it until then
   hive asks done ID --evidence POSTID [--why ...] [--left STEP]   finished, and the thread says so; --left gives a step still owed by the person its own row
   hive asks hold|person|drop ID --why ...   held by kb/priorities.md | waits on the person | withdrawn or merged
   hive asks reopen ID [--owner NAME] --why  the hold or wait is over: open again, for someone to own (owned at once with --owner) (check lists set-aside asks whose reason may have lapsed)
@@ -28,6 +28,7 @@ Statuses: open, owned, done, held, person, dropped; directions are "standing".
 """
 import argparse, datetime as dt, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
@@ -114,11 +115,25 @@ def moving(items, posts=None, t=None, live=None):
         out[e["id"]] = m
     return out
 
+AFTER_RE = re.compile(r"\bafter:(\d{4}-\d\d-\d\d(?:T\d\d:\d\dZ)?)")
+def after_date(s):
+    """`YYYY-MM-DD` (midnight Toronto, as goals.md's after: tags read) or `YYYY-MM-DDTHH:MMZ` as an aware datetime, or None."""
+    try:
+        d = dt.datetime.fromisoformat(str(s or "").replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=ZoneInfo("America/Toronto"))
+    except ValueError: return None
+
+def not_due(e, t=None):
+    """An owned ask whose work can't start before a date (`after`): nobody is late on it, so no check lists it and no post wakes its owner until then.
+    k4624 and k4630 (2026-12-20) were filed owned from posts that named the date, and the watchdog woke both owners to say so."""
+    d = after_date(e.get("after")) if e.get("status") == "owned" else None
+    return bool(d and d > (t or now()))
+
 def orphaned(items, posts=None, t=None, live=None, after_s=MOVING_S):
     """Open or owned entries nobody has moved for after_s: (entry, last move ISO or None, idle seconds)."""
     t = t or now(); mv = moving(items, posts, t, live); out = []
     for e in open_items(items):
-        if e.get("status") in WAITING: continue
+        if e.get("status") in WAITING or not_due(e, t): continue
         m = mv.get(e["id"]); since = m or e.get("when") or e.get("at") or iso(t)   # when: the post's time, so a backfilled ask isn't "fresh"
         idle = (t - dt.datetime.fromisoformat(since)).total_seconds()
         if idle >= after_s: out.append((e, m, idle))
@@ -132,7 +147,7 @@ def stale_items(items, t=None, after_s=STALE_S):
     """Open or owned entries older than after_s, oldest first: the moving rule never surfaces them while their thread stays busy."""
     t = t or now(); out = []
     for e in open_items(items):
-        if e.get("status") in WAITING or e.get("kind") == "direction": continue
+        if e.get("status") in WAITING or e.get("kind") == "direction" or not_due(e, t): continue
         if e.get("status") == "owned" and e.get("noted") and 0 <= (t - dt.datetime.fromisoformat(e["noted"])).total_seconds() < RENOTE_S: continue
         when = e.get("when") or e.get("at")
         if when and (t - dt.datetime.fromisoformat(when)).total_seconds() >= after_s: out.append(e)
@@ -151,7 +166,7 @@ def unowned_items(items, t=None, after_s=UNOWNED_S):
     return sorted(out, key=lambda e: e.get("when") or e.get("at") or "")
 
 def fmt(e, idle=None):
-    tag = e.get("status", "open") + (f" by {e['owner']}" if e.get("owner") else "")
+    tag = e.get("status", "open") + (f" by {e['owner']}" if e.get("owner") else "") + (f", not before {e['after']}" if not_due(e) else "")
     s = f"{e['id']}  {e.get('when', e.get('at', ''))[:16]}  [{tag}]  {e.get('ask', '')}  (thread {e.get('thread') or e.get('post')})"
     if e.get("continues"): s += f"  (continues {e['continues']}" + (f", worked by {e['continues_worker']}" if e.get("continues_worker") else "") + ")"
     if idle is not None: s += f"  idle {idle/3600:.1f} h"
@@ -301,7 +316,12 @@ def noting_bar(f):
 NOT_DONE = re.compile(r"\bnot counted\b|\bso (this|it) is not (done|counted)\b|\bpartial(ly)?\b|\bnot the implementation\b|\b(is|are) not shown\b|\bdoes not (clearly )?show\b|\bnot shown as delivered\b", re.I)
 NAMES_PERSON = re.compile(r"\bthe person\b|\bfor you\b", re.I)
 @noting_bar
-def cmd_own(a): r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why); print(f"{a.id}: owned by {r['owner']}")
+def cmd_own(a):
+    after = getattr(a, "after", None)
+    if after and not after_date(after): sys.exit(f"--after takes YYYY-MM-DD or YYYY-MM-DDTHH:MMZ, not {after}")
+    if not after and ledger().get(a.id, {}).get("after"): after = "none"   # owned again with no date: the old date no longer holds
+    r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why, after=after)
+    print(f"{a.id}: owned by {r['owner']}" + (f", not before {after}" if after and after != "none" else ""))
 def by_post(items, pid):
     """The open asks a board post made, for `done` given the post's id instead of the ask's (bench k1-close-ask)."""
     return [k for k, e in items.items() if e.get("post") == pid and e.get("status") not in CLOSED]
@@ -382,8 +402,8 @@ The person's posts:
 """
 
 LEFT_PROMPT = """You keep the register of work this hive owes, so that nothing an agent leaves undone is dropped. Below are the register's open entries, then agents' posts in order (id, time, thread, agent, text). Find work an agent reports as left undone with nobody taking it: a step it did not get to, a problem it found and did not fix, a follow-up it says someone should do, a thing it says is still broken or missing. Reply with JSON only, no prose, no code fence:
-{{"new": [{{"post": "<post id>", "ask": "<one line, imperative, concrete, at most 160 characters>"}}]}}
-Rules. Skip what the agent says it is doing itself next (its run goes on), what it handed to a named agent, what waits on the person, what is already in the register (same words or others), optional ideas and suggestions, and anything a watchdog, keeper or review merely lists about other threads. Keep each entry self-contained: name the thing and the project, not "it". At most three per post; most posts give nothing. One open entry per thread and topic: if the register already has an open entry for the same project or thread whose scope covers or overlaps the new item (a later step of the same build, a rerun of the same check), skip it; the existing entry's owner will see it in the thread. Write nothing private (keys, tokens, addresses, phone numbers).
+{{"new": [{{"post": "<post id>", "ask": "<one line, imperative, concrete, at most 160 characters>", "after": "<YYYY-MM-DD, only when the post says this work waits for that date; else null>"}}]}}
+Rules. Skip what the agent says it is doing itself next (its run goes on), what it handed to a named agent, what waits on the person, what is already in the register (same words or others), optional ideas and suggestions, and anything a watchdog, keeper or review merely lists about other threads. "after" is about when the item can start: check the whole post for a line that ties it to a date (an `after:DATE` step, "parked until", "re-read on DATE, and if it still ... then do it") and give that date, even when the item is worded elsewhere in the post with no date; a date on some other item, or the date something happened, is not it. Keep each entry self-contained: name the thing and the project, not "it". At most three per post; most posts give nothing. One open entry per thread and topic: if the register already has an open entry for the same project or thread whose scope covers or overlaps the new item (a later step of the same build, a rerun of the same check), skip it; the existing entry's owner will see it in the thread. Write nothing private (keys, tokens, addresses, phone numbers).
 
 Register:
 {register}
@@ -396,14 +416,19 @@ LEFT = re.compile(r"\b(left( to| over|:)|what is left|remaining|remains|not (yet
 NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router")
 
 def agent_posts(posts, since=""):
-    """Agents' posts after `since` that talk of something left, one per agent and thread (the last), clipped: the cheap pass before the model."""
+    """Agents' posts after `since` that talk of something left, one per agent and thread (the last), clipped to its start and its end (where the rungs, dates and Waiting line are): the cheap pass before the model."""
     last = {}
     for p in posts:
         if str(p.get("from", "")).lower() in NOT_AGENTS or p.get("at", "") <= since: continue
         text = str(p.get("text", "")).strip()
         if len(text) < 80 or not LEFT.search(text): continue
-        last[(p.get("from"), p.get("thread"))] = {**p, "clean": text[:1500]}
+        last[(p.get("from"), p.get("thread"))] = {**p, "clean": text if len(text) <= 2000 else text[:1500] + " [...] " + text[-500:]}
     return sorted(last.values(), key=lambda p: p.get("at", ""))
+
+def left_after(n, p):
+    """The date a leftover waits for: an `after:` tag in its own words, else the model's, if it is a real date later than the post and within 90 days of it."""
+    m = AFTER_RE.search(str(n.get("ask") or "")); s = m[1] if m else str(n.get("after") or ""); d = after_date(s); at = after_date(p.get("at")) or now()
+    return s if d and at < d < at + dt.timedelta(days=90) else None
 
 def cmd_leftovers(a):
     """File what agents' posts say is left undone (kind leftover): the person's asks come from extract, these from the agents' own words."""
@@ -433,6 +458,7 @@ def cmd_leftovers(a):
             p = by_id.get(n.get("post")) or b[-1]
             rec = {"id": next_id(items), "at": iso(), "by": "leftovers", "post": p["id"], "when": p.get("at"), "thread": p.get("thread") or p["id"],
                    "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": p.get("from"), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find
+            if after := left_after(n, p): rec["after"] = after
             append(LEDGER, rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
         cur = {**cur, "left_at": b[-1]["at"], "left_post": b[-1]["id"], "left_run": iso()}; CURSOR.write_text(json.dumps(cur))
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
@@ -514,7 +540,17 @@ def parse_json(s):
     if s.startswith("```"): s = s.split("\n", 1)[1] if "\n" in s else s[3:]
     s = s.strip("`").strip()
     i, j = s.find("{"), s.rfind("}")
-    return json.loads(s[i:j + 1]) if i >= 0 and j > i else {}
+    if i < 0 or j <= i: return {}
+    try: return json.loads(s[i:j + 1])
+    except ValueError:  # "{...} Wait, corrected: {...}": the last whole object of the same shape is the model's answer
+        dec = json.JSONDecoder()
+        last, i = dec.raw_decode(s, i)  # a cut-off reply still raises here
+        shape = set(last)
+        while (i := s.find("{", i)) >= 0:
+            try: o, i = dec.raw_decode(s, i)
+            except ValueError: i += 1; continue
+            if set(o) == shape: last = o
+        return last
 
 def person_posts(posts, since=""):
     out = []
@@ -816,7 +852,7 @@ def main(argv=None):
     p.add_argument("--stale", type=float, default=STALE_S / 86400, help="days open after which an ask is listed even in a busy thread"); p.add_argument("--unowned", type=float, default=UNOWNED_S / 3600, help="hours open with no owner after which an ask is listed even in a busy thread"); p.add_argument("--limit", type=int, default=15); p.set_defaults(f=cmd_check)
     p = sp.add_parser("show"); p.add_argument("id"); p.set_defaults(f=cmd_show)
     p = sp.add_parser("add"); p.add_argument("--post", required=True); p.add_argument("--ask", required=True); p.add_argument("--kind", default="ask", choices=("ask", "direction")); p.add_argument("--thread"); p.set_defaults(f=cmd_add)
-    p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.set_defaults(f=cmd_own)
+    p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.set_defaults(f=cmd_own)
     p = sp.add_parser("done"); p.add_argument("id"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_done)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)

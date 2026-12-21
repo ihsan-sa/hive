@@ -343,6 +343,29 @@ def catalog_date(page, today=None):
     return ""
 
 
+DOC_FILE = re.compile(r"(?:pdf|\.docx?|\.pptx?|\.odt)$", re.I)
+FILE_YEAR = re.compile(r"(?<!\d)(?:[01]\d(?:[0-3]\d)?)?(20\d\d)(?:[01]\d(?:[0-3]\d)?)?(?!\d)")   # "2022", "LSCConvocation2022WEB", "20220415", "07202026"
+FILE_SPAN = re.compile(r"(?<!\d)(20\d\d)[-_\u2013](\d\d)(?!\d)")   # "2025-26": the later year, when it is the next one
+DOC_DAYS = 365
+def old_document(page, url="", today=None):
+    """The date or year of a document file (a PDF, a Word or slide file) written more than 12 months before `today`, or ''. A document stays as it was on the day it was made, so its list of officers is no proof that one still holds the post: Lone Star's LSCConvocation2022WEB.pdf verified Smith's title in 2026, after his successor had started (deans3-1r68 and 1r69 reviews, WRONG in both). Its own date counts first, then the last year its address names, as that year's end; an address year gives way to a full date of the last 12 months in the text, a file replaced at its old address."""
+    page = page or {}
+    url = url or page.get("final_url") or page.get("url") or ""
+    path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+    if not DOC_FILE.search(path): return ""
+    today = today or dt.date.today()
+    d = page.get("date") or doc_date(page, url) or catalog_date(page, today) or url_date(url)
+    if d:
+        try: return d if (today - dt.date.fromisoformat(d[:10])).days > DOC_DAYS else ""
+        except ValueError: return ""
+    years = [int(m.group(1)) for m in FILE_YEAR.finditer(path)] + [int(m.group(1)) + 1 for m in FILE_SPAN.finditer(path) if (int(m.group(1)) + 1) % 100 == int(m.group(2))]
+    if not years or (today - dt.date(max(years), 12, 31)).days <= DOC_DAYS: return ""
+    for m in PRINTED_DATE.finditer(page.get("text") or ""):
+        try: x = dt.date(int(m.group(3)), MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2) or 1))
+        except ValueError: continue
+        if 0 <= (today - x).days <= DOC_DAYS: return ""
+    return str(max(years))
+
 
 def domain_of(url):
     h = (urllib.parse.urlsplit(url).hostname or "").lower()
