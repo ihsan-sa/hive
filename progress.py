@@ -15,7 +15,7 @@ Rules, from an earlier lesson: the loop never edits its own scorers, gates or ke
 ledger; the judge is never who proposed; a judgement needs the number, not a feeling. Append-only ledger: a judge adds a
 record, the last record per id wins. Every reader of the raw data is optional: a consumer Hive without hive-cost or
 rsi-loop still gets a scoreboard."""
-import importlib.util, argparse, datetime as dt, fcntl, json, math, os, re, subprocess, sys, time
+import importlib.util, argparse, datetime as dt, fcntl, json, math, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -297,11 +297,24 @@ def judged_with(items, e):
 
 # ---------- the measure as a command: a script judges it ----------
 
+def check_env():
+    return {"HOME": str(HOME), "PATH": f"{HOME}/.local/bin:{CORE}:" + os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
+
+GREP_COUNT_END = re.compile(r"""(?:^|[|;&])\s*[ef]?grep\s(?:'[^']*'|"[^"]*"|[^|;&'"])*$""")
+
+def clean_zero(cmd, r):
+    """grep -c prints 0 and exits 1 when nothing matches: a number, not a failure (i0510 and i0594 could never read held on it).
+    Only when everything before that grep succeeded, so a reader that died still fails the check."""
+    if r.returncode != 1 or r.stdout.strip() != "0" or r.stderr.strip() or not GREP_COUNT_END.search(cmd): return False
+    try: r = subprocess.run(["bash", "-c", cmd + "\necho \"pipe ${PIPESTATUS[*]}\""], cwd=HOME, env=check_env(), capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError): return False
+    return re.fullmatch(r"0\npipe (?:0 )*1", r.stdout.strip()) is not None
+
 def run_check(cmd):
     """(number, None), or (None, why not). The check must print exactly one number; it runs in ~ with nothing but HOME and PATH."""
-    env = {"HOME": str(HOME), "PATH": f"{HOME}/.local/bin:{CORE}:" + os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
-    try: r = subprocess.run(["bash", "-c", cmd], cwd=HOME, env=env, capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
+    try: r = subprocess.run(["bash", "-c", cmd], cwd=HOME, env=check_env(), capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as e: return None, f"did not finish: {type(e).__name__}"
+    if clean_zero(cmd, r): return 0.0, None
     if r.returncode: return None, f"exit {r.returncode}: {r.stderr.strip()[-120:]}"
     try: n = float(r.stdout.strip())
     except ValueError: return None, f"printed {r.stdout.strip()[:60]!r}, not one number"
@@ -314,6 +327,49 @@ def read_check(e):
     c, err = run_check(e["control"])
     return ((n, c), None) if c is not None else (None, f"control: {err}")
 
+UNIT_STARTED = "39f53479d3a045ac8e11786248231fbf"  # systemd's message id for "Finished X" (a oneshot that succeeded) and "Started X" (a service that came up)
+
+def journal_reads(check):
+    """[(units, the journalctl arguments that pick its journal and window)] for each journalctl -u in a check; [] when none is readable."""
+    try: lex = shlex.shlex(check or "", posix=True, punctuation_chars=True); lex.whitespace_split = True; words = list(lex)
+    except ValueError: return []
+    out, i = [], 0
+    while i < len(words):
+        if os.path.basename(words[i]) != "journalctl": i += 1; continue
+        units, keep, i = [], [], i + 1
+        while i < len(words) and not set(words[i]) <= set("|;&()<>"):
+            w, i = words[i], i + 1
+            if w == "--user": keep.append(w); continue
+            m = re.fullmatch(r"(--unit|--user-unit|--since|--until)=(.*)|(-[uSU])(.+)", w)
+            if m: k, v = m[1] or m[3], m[2] if m[1] else m[4]
+            elif w in ("-u", "--unit", "--user-unit", "-S", "--since", "-U", "--until") and i < len(words): k, v, i = w, words[i], i + 1
+            else: continue
+            if k in ("-u", "--unit", "--user-unit"): units.append(v)
+            else: keep.append(("--since=" if k in ("-S", "--since") else "--until=") + v)
+        if units: out.append((units, keep))
+    return out
+
+def never_ran(e):
+    """Why a low count says nothing: the thing it counts failures of did not run after the change landed. None when it ran, or when the
+    check doesn't show what to look for. A count of failure lines reads 0 on a dead timer just as it does on a fixed one."""
+    if e.get("ran"):
+        n, err = run_check(e["ran"])
+        return f"its run count failed ({err})" if n is None else None if n > 0 else "its run count (--ran) reads 0"
+    env = {**check_env(), "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
+    try: landed = dt.datetime.fromisoformat(str(e.get("at"))).timestamp()
+    except ValueError: landed = 0
+    for units, keep in journal_reads(e.get("check")):
+        for u in units:
+            try:
+                r = subprocess.run(["journalctl", *keep, "-u", u, f"MESSAGE_ID={UNIT_STARTED}", "-o", "json", "--output-fields=MESSAGE", "--no-pager"], cwd=HOME, env=env, capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
+                if r.returncode: return f"the journal of {u} could not be read for finished runs"
+                if any(int(json.loads(l)["__REALTIME_TIMESTAMP"]) / 1e6 >= landed for l in r.stdout.splitlines() if l.startswith("{")): continue
+                up = subprocess.run(["systemctl", *[k for k in keep if k == "--user"], "is-active", u], env=env, capture_output=True, text=True, timeout=60)
+                if up.stdout.strip() == "active": continue  # a service up since before the window
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as x: return f"the journal of {u} could not be read for finished runs ({type(x).__name__})"
+            return f"{u} finished no run in the window since landing"
+    return None
+
 def score(base, after, want, band=None):
     """The verdict for a move from base to after. band is the move that counts as noise: 5% of the baseline unless stated.
     Inside it a number says nothing, so inconclusive, except a count that wanted down and stayed at 0."""
@@ -325,7 +381,7 @@ def score(base, after, want, band=None):
 
 def check_fields(a):
     if a.want not in ("up", "down"): sys.exit("hive improve: --check needs --want up|down, the way the number should move.")
-    return {"check": a.check, "want": a.want, **({"band": a.band} if a.band is not None else {}), **({"rate": True} if getattr(a, "rate", False) else {}), **({"fixed": True} if getattr(a, "fixed", False) else {})}
+    return {"check": a.check, "want": a.want, **({"band": a.band} if a.band is not None else {}), **({"rate": True} if getattr(a, "rate", False) else {}), **({"fixed": True} if getattr(a, "fixed", False) else {}), **({"ran": a.ran} if getattr(a, "ran", None) else {})}
 
 def autojudge(post=True, t=None):
     """Judge every landed change whose check is due, with no model and no agent. Runs hourly after hive outcomes grade and at
@@ -347,11 +403,15 @@ def autojudge(post=True, t=None):
             if after is not None and base is not None and e.get("control") and e.get("control_before"): base = base * after[1] / e["control_before"]  # what the untouched thing says would have happened anyway
             control = after[1] if after is not None else None; after = after[0] if after is not None else None
             reading = "inconclusive" if after is None or base is None else score(base, after, e.get("want"), e.get("band"))
+            idle = never_ran(e) if reading == "held" and e.get("want") == "down" else None
+            if idle and not retries_over: continue  # its next run may still come: a day of hourly retries, as for a failed check
+            if idle: reading = "inconclusive"
             why = (f"check failed: {err}" if after is None else "no baseline" if base is None else f"{e.get('want')}: {e.get('before'):g} -> {after:g}" + (f" (expected {base:g} from control {e['control_before']:g} -> {control:g})" if e.get("control") else "") + (f" (noise band {e['band']:g})" if e.get("band") is not None else ""))
             seen = None if after is None or base is None else (after - base if e.get("want") == "up" else base - after)
             sized = seen is not None and isinstance(e.get("gain"), (int, float)) and not e.get("late")  # a check attached later is not the number the size was written for
             if sized: why += f"; sized at {e['gain']:g} before landing, came to {seen:g}" + (" net of the control" if e.get("control") else "")
             if not e.get("late"): why += "".join(f"; {label}: {str(e[k])[:100]}" for k, label in (("needs", "rests on"), ("beats", "to beat")) if e.get(k))
+            if idle: why += f"; {idle}, so the low count is not a pass"
             w, v = judged_with(items, e), reading
             pb, pa = paused_windows(e, t)
             if max(pb, pa) > PAUSED_MAX:  # a count reads the pause; a rate or paired comparison loses sample, not meaning (ae868, 11131132a3fd): noted, kept
@@ -592,6 +652,7 @@ def cmd_log(a):
         a.measure, a.no_check = a.measure or "judged: " + a.expect, a.no_check or "a gain read by eye, not by a number"
     if not a.measure: sys.exit("hive improve log: say how anyone will know it worked. --measure with --check CMD when a command can print the number; when the gain is one a reader sees and no number reads, --expect 'what will be visibly better, who could see it, and what would count as not better', and someone who didn't build it judges that at the revisit.")
     if a.control and not a.check: sys.exit("hive improve log: --control needs --check.")
+    if a.ran and not a.check: sys.exit("hive improve log: --ran needs --check.")
     if not a.check and not a.no_check: sys.exit("hive improve log: give --check CMD --want up|down, a command that prints the number now, so a script judges the change at its revisit and nobody grades their own. Written later it can't be a verdict. If no command can read this number, say why with --no-check WHY; if the gain is not a number at all, use --expect instead of forcing one.")
     if a.kind == "behaviour" and a.check and not a.control: sys.exit("hive improve log: a change meant to shift behaviour is compared against something it didn't touch: add --control CMD, printing the same number for that.")
     a.needs, a.beats = ((x or "").strip() or None for x in (a.needs, a.beats))
@@ -602,6 +663,11 @@ def cmd_log(a):
         if err: sys.exit(f"hive improve log: the check doesn't work yet ({err}). It must print one number, now, in ~.")
         d = not_begun(a.check) if fields["before"] == 0 and fields.get("want") == "down" else None
         if d: sys.exit(f"hive improve log: the check reads 0 now and you want it down, so it can never read held: it counts from {d}, which hasn't come, and the revisit is compared with this 0, not with --baseline (i0450 read 0 -> 51 as worse against a baseline of 100). Not logged. Count a rolling window that ends now (the last 24 h, the last 7 days), so it reads the baseline today and the change at the revisit.")
+        if a.ran:
+            if a.want != "down": sys.exit("hive improve log: --ran goes with --want down (a count of failures that reads 0 when nothing ran).")
+            n, err = run_check(a.ran)
+            if err: sys.exit(f"hive improve log: the --ran command doesn't work yet ({err}). It must print how many runs the check's window holds.")
+            if n <= 0: print("note: --ran reads 0 now; while it does, a low count reads inconclusive, not held.")
         if a.control:
             fields["control"] = a.control; fields["control_before"], err = run_check(a.control)
             if err: sys.exit(f"hive improve log: the control doesn't work yet ({err}).")
@@ -652,6 +718,13 @@ def cmd_log(a):
     if a.check and not a.fixed and fixed_hint(a.check):
         print(f"note: this check only reads a file under projects/, so a hive pause doesn't move its number; if that file is a fixed result, mark it now so autojudge reads it through pauses: hive improve fixed {rec['id']} --why 'what it reads' (by someone else), or log with --fixed next time.")
     print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} held|reverted|inconclusive --why ...")
+    if a.check and a.want == "down" and not a.ran and "journalctl" in a.check:
+        units = [u for us, _ in journal_reads(a.check) for u in us]
+        print(f"note: a held here also needs a finished run of {', '.join(units)} after landing, so a dead job can't pass. If it often exits nonzero for other reasons, count its runs yourself with --ran CMD." if units else
+              "note: this reads the journal but names no unit with -u, so nothing checks that the job ran; a dead job would read as fixed. Give --ran CMD, printing how many runs the window holds.")
+    elif a.check and a.want == "down" and not a.ran and not a.fixed and fields["before"] == 0:  # 15 rows were held on 0 -> 0 with no count of cases; i0480 had had none at all
+        print(f"ask: the check reads 0 before the change, so 0 at the revisit reads held even if the case never came up. Count the cases in the check's window (runs, prints, posts, whatever could have failed): "
+              f"have another agent run hive improve ran {rec['id']} --count CMD --why ... (you can't set it on your own row), or give --ran CMD when you log. While it prints 0 the row reads inconclusive.")
     if a.check:
         noise = abs(fields["before"]) * 0.05 if a.band is None else a.band
         if a.gain is not None and a.gain <= noise: print(f"note: the gain you expect ({a.gain:g}) is inside this check's noise band ({noise:g}): if the number moves by that much the check reads inconclusive, and only a move above {noise:g} reads held. A later cut-off, a steadier number, or --expect with a reader would say more.")
@@ -850,6 +923,21 @@ def cmd_fixed(a):
     if len((a.why or "").strip()) < 20: sys.exit("hive improve fixed: --why must say what file or grade the check reads and why a pause can't move it.")
     append(LEDGER, {"id": a.id, "fixed": True, "fixed_by": me, "fixed_at": iso(), "fixed_why": a.why})
     print(f"{a.id}: check marked fixed; the next autojudge reads it through a pause.")
+
+def cmd_ran(a):
+    """Give a landed want-down row the command that counts its runs: while it prints 0, a low count is inconclusive, not held. It
+    replaces the default (a finished run of each unit in the check's journalctl -u). Never by its owner, as with fixed."""
+    e = ledger().get(a.id)
+    if not e: sys.exit(f"hive improve ran: no improvement {a.id}")
+    me = os.environ.get("HIVE_NAME", os.environ.get("USER", "?"))
+    if e.get("by") == me: sys.exit(f"hive improve ran: {a.id} was logged by you; what counts as a run decides its verdict, so ask an agent that didn't.")
+    if e.get("status") != "landed": sys.exit(f"hive improve ran: {a.id} already reads {e.get('status')}.")
+    if not e.get("check") or e.get("want") != "down": sys.exit(f"hive improve ran: {a.id} has no --want down check to guard.")
+    if len((a.why or "").strip()) < 20: sys.exit("hive improve ran: --why must say what the command counts and why the default does not fit.")
+    n, err = run_check(a.count)
+    if err: sys.exit(f"hive improve ran: the command doesn't work ({err}). It must print one number, the runs in the check's window.")
+    append(LEDGER, {"id": a.id, "ran": a.count, "ran_by": me, "ran_at": iso(), "ran_why": a.why})
+    print(f"{a.id}: run count set; it reads {n:g} now." + ("" if n > 0 else " While it reads 0 a low count is not a pass."))
 
 def cmd_reading(a):
     """R47e: mark a logged row as a reading (it read a number, changed nothing), so no verdict is owed for it. Never by its owner."""
@@ -1576,6 +1664,7 @@ def main(argv=None):
     p.add_argument("--band", type=float, help="the move that counts as noise (default 5%% of the baseline)")
     p.add_argument("--rate", action="store_true", help="the check prints a rate or a paired comparison, not a count: a hive pause over its window is noted, not made inconclusive")
     p.add_argument("--fixed", action="store_true", help="the check reads a fixed result (a score file, a bench grade), not the hive's recent activity: autojudge reads it through a hive pause and notes the pause")
+    p.add_argument("--ran", metavar="CMD", help="with --want down: prints how many runs the check's window holds; at 0 a low count reads inconclusive, not held. Without it a journalctl -u check needs a finished run of that unit")
     p.add_argument("--gain", type=float, help="the size: the move you expect in the check's number by the cut-off (--revisit), in its own units and above 0 (--want gives the direction). The check reads at landing and once more at the cut-off, not between, and the verdict prints this beside what came. A --check row without --gain, --needs and --beats is logged all the same and marked unsized")
     p.add_argument("--needs", metavar="TEXT", help="what the number will rest on by the cut-off, e.g. '40 graded runs' or '12 days of readings'")
     p.add_argument("--beats", metavar="TEXT", help="the strongest cheap alternative the change must beat, e.g. 'last week's number' or 'the one-line version' (--control CMD is the do-nothing comparison and does not stand in for it). The verdict names it, for whoever reads the number")
@@ -1595,6 +1684,8 @@ def main(argv=None):
     p.add_argument("--base", help="BFROM..BTO (ISO; a time with no zone is UTC), with --apart: the baseline window, ending within the hour before this row landed, with --apart starting within the hour after, the two within a fifth of each other in length; a row it shares a number with that landed a whole window before BFROM (and was never read as reverted) is live in both, so it doesn't block. --why gives the number over each"); p.set_defaults(f=cmd_judge)
     p = sp.add_parser("fixed", help="mark a landed row's check as reading a fixed result file, so a hive pause neither delays nor voids its verdict; never by its owner: ID --why 'what it reads'")
     p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_fixed)
+    p = sp.add_parser("ran", help="give a landed --want down row the command that counts its runs, so a job that never ran can't read as fixed; never by its owner: ID --count CMD --why 'what it counts'")
+    p.add_argument("id"); p.add_argument("--count", required=True); p.add_argument("--why", required=True); p.set_defaults(f=cmd_ran)
     p = sp.add_parser("reading", help="mark a row that read a number and changed nothing (no --where, no --commit) as a reading, not owed a verdict; never by its owner: ID --why 'what it read, for what'")
     p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_reading)
     p = sp.add_parser("defer", help="move a due hand-judged row's revisit when what it rests on comes later; never by its owner, at most 21 days ahead and twice a row: ID --to YYYY-MM-DD --why 'what it waits on, with a post id or path'")

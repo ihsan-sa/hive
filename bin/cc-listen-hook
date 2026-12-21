@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Stop hook, run beside the turn's end (asyncRewake): while the run's background helper or workflow goes on, wait for a post and
+open a new turn with it (inbox.listen has the rule). Exit 2 wakes the run with what is on stderr; 0 leaves it be. Off unless
+config.json "listen_hook" is "on"; anything it can't read ends it quietly."""
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+def main():
+    try:
+        import inbox
+        name = os.environ.get("HIVE_NAME", "").lower()
+        if not name or os.environ.get("HIVE_DOOR") or not inbox.listen_on(): return 0
+        d = json.load(sys.stdin)
+        rec = json.loads((inbox.RUN / f"{name}.json").read_text())
+        if d.get("agent_id") or inbox.nested(rec, d): return 0
+        msg = inbox.listen(name, rec, d)
+    except Exception:
+        return 0
+    if not msg: return 0
+    print(msg, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

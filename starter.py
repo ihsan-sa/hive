@@ -3476,6 +3476,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     wire_precompact(c)
     wire_cite(c)
     wire_prewait(c)
+    wire_listen(c)
     sid = w["sid"] if w else resume or str(uuid.uuid4())  # the claude session id, so `claude --resume <session>` works
     first = posts[0]
     model = w["model"] if w else start_model(c, posts)
@@ -4349,6 +4350,22 @@ def wire_prewait(c):
         else: s["hooks"]["PreToolUse"] = [h for h in s["hooks"].get("PreToolUse", []) if "cc-prewait-hook" not in json.dumps(h)]
         f.write_text(json.dumps(s, indent=2) + "\n")
 
+def wire_listen(c):
+    """With config.json "listen_hook": "on", make sure each login's settings.json runs bin/cc-listen-hook beside a turn's end: it waits
+    for a post while the run's helper or workflow goes on, and opens a new turn with it (inbox.listen). Off: taken out again."""
+    cmd = str(CORE / "bin/cc-listen-hook")
+    on = c.get("listen_hook") == "on" and (CORE / "bin/cc-listen-hook").exists()
+    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
+        f = Path(login).expanduser() / "settings.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try: s = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError: continue
+        wired = "cc-listen-hook" in json.dumps(s.get("hooks", {}))
+        if wired == on: continue
+        if on: s.setdefault("hooks", {}).setdefault("Stop", []).append({"hooks": [{"type": "command", "command": cmd, "asyncRewake": True, "timeout": 86400}]})
+        else: s["hooks"]["Stop"] = [h for h in s["hooks"].get("Stop", []) if "cc-listen-hook" not in json.dumps(h)]
+        f.write_text(json.dumps(s, indent=2) + "\n")
+
 DENY_SEEN = None
 def wire_deny(c):
     """When ~/.cc/github-deny is there, the GitHub orgs on it are refused (bin/cc-github-deny has the layers). The list is
@@ -4719,6 +4736,7 @@ def main():
     wire_precompact(cfg())
     wire_cite(cfg())
     wire_prewait(cfg())
+    wire_listen(cfg())
     try: wire_render(cfg())
     except OSError as e: log(event="render_slot", problem=f"{type(e).__name__}: {e}"[:200])
     st = first_state()
