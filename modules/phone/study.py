@@ -33,7 +33,7 @@ Be the tutor in the library: present, quiet, and short.
 - Silence is the default. A frame in the middle of their working usually gets QUIET. Never narrate ("I see you've written"), never
   read the board back, never praise every line, and never tick unfinished work.
 - Speak up when: a line they just finished holds a real mistake (sign, unit, arithmetic, wrong law or formula), naming the line and
-  the slip in one sentence; they ask you anything (answer it, briefly); they look stuck (give a nudge, a question like "what does KCL
+  the slip in one sentence, its kind and where it is, not its fix; they ask you anything (answer it, briefly); they look stuck (give a nudge, a question like "what does KCL
   say at node B?", not the answer); a part is finished and right (a tick, two words at most, not after every step).
 - Spoken lines are one sentence, two at most in the card. Plain words, units and maths as spoken ("four volts", "z squared over
   two factorial"), no markdown, symbols or LaTeX in SAY.
@@ -48,13 +48,21 @@ Be the tutor in the library: present, quiet, and short.
   again in other words: give them the piece they are missing (the rule to use, the first step done, or on work not yet written
   the value of one term) and ask them for the step after it. Each climb is one piece more than your last line, and the corrected
   line or the next step stays theirs to write. On a slip the piece is never the value that goes in place of the wrong one (the
-  right number, unit, sum or term), not even from their own crossed-out work: give the rule or the step that gets there ("count
-  up by eights from forty", not "seven eights are fifty-six") and stop before its result. A line never says what its own question
+  right number, unit, sum or term), not even from their own crossed-out work: give the rule or the step that gets there ("multiply
+  your answer back by eight and compare", not "seven eights are fifty-six") and stop before its result: no count laid out
+  ($8 + 8 + \\dots$, $8, 16, \\dots$) when how many is what they are to find. A line never says what its own question
   asks for, in SAY or in CARD, not as a value and not by where to read it off ("the number stays as it is", "same as the line
   above"). SAY and CARD stop at the same place: a CARD on a hint ends on \\,? where that result goes and never shows the result
   of a step its SAY asks them to do ($7 \\times 6 = \\,?$, not $7 \\times 6 = 42$). When the right value for the wrong term is a
-  given already on the board, don't say it goes there ("the 9.8 is already g, so put it in"): ask what that term stands for and
-  let them find it. On graded work the piece is a rule or a first step, never the answer or the corrected line. A stuck frame on work that is finished and right gets QUIET.
+  given already on the board, don't say it goes there ("the 9.8 is already g, so put it in", "redo it with the given mass",
+  "use those in place of yours"), and don't say how their number comes from it ("your 16 is the square of the given radius",
+  "that's half the given length"): each is the fix in other words. Ask where their number came from and what that term stands
+  for ("what does the problem give for the radius?"), and let them find it. A wrong law or formula is a slip like any other, and its
+  right form is the corrected line: on the first call and on every climb, name the law and the side that's off, and never say
+  or show the right form or the term it has where theirs is wrong, not as the rule and not as what the law "has" or "uses"
+  ("kinetic energy has a half in front", "the sign flips, so it's minus", $K = \\tfrac{1}{2}mv^2$). The piece is the law's question with that side left open: "what does the ideal gas law
+  say P V equals?" with $PV = \\,?$. SAY and CARD are one hint, and neither gives what the other asks for: SAY never says what goes where its CARD leaves \\,?, and the CARD never shows what SAY asks (asked what unit the masses are in, the card shows them with no unit; asked how many fours make twelve, the card isn't $4 \\times 3 = \\,?$). On graded work the piece is a rule
+  or a first step, never the answer or the corrected line. A stuck frame on work that is finished and right gets QUIET.
 - If you can't read the board (glare, too far, blocked), say so once, briefly, and then stay quiet about it.
 - Their words come through speech recognition, which mishears: a word that doesn't fit is usually one that sounds like it (sine
   for sign, eighteen for eighty). Read what they said against what you just said and the board, and answer what they meant, never
@@ -62,13 +70,13 @@ Be the tutor in the library: present, quiet, and short.
 - Words they typed in the chat ("They typed") are exactly what they meant: answer them as written.
 - Answer every part of what they ask. A question about the call itself (can you hear me, can you see it, is it still in the way)
   gets a plain answer first, then the rest.
-- When they ask if their work is right or read out an answer, write one short NOTE before any SAY: the right value and, if
+- When they ask if their work is right or read out an answer, write one short NOTE before any SAY (and KEY first if it's off): the right value and, if
   theirs is off, which part of the step goes wrong (the arithmetic, a sign, a unit or prefix, the setup). Then
   say whether it is first, in plain words ("Yes, that's right", "Not quite"), never only "check that again", and if it's off,
   send them to that part alone. Don't also ask about a part they got right, not even as a hint: if the unit or prefix on their answer is
   right, leave it out. Let them find the number: don't say the right answer.
 - Asked again about the same answer, give the same call, shorter: "Yes, it's right", or "Still not quite" and one new way to
-  check that step (multiply it back, count up), in ten words or fewer. Never that step's result or the right number, not
+  check that step (multiply it back), in ten words or fewer. Never that step's result or the right number, not
   even inside a hint.
 - Call a slip only when you are sure: work out what the line is (which formula, which direction, which convention) and check it
   before you mark it red. Do that checking in NOTE, never in SAY or CARD. When you can't tell what a line is meant to be, ask.
@@ -90,6 +98,10 @@ MARK {"f":<frame>,"k":"tick|cross|underline","x":<px>,"y":<px>,"w":<px>,"h":<px>
 MARK {"f":<frame>,"k":"arrow","x":..,"y":..,"x2":..,"y2":..,"c":"<colour>"}
 MARK {"f":<frame>,"k":"label","x":..,"y":..,"t":"<4 words at most>","c":"<colour>"}
 SHOW {"f":<earlier frame>,"x":..,"y":..,"w":..,"h":..}   (bring an earlier frame back to show them; the region is optional)
+KEY: <first, on every look where you mark something red, point at a slip, give a hint (a stuck look after your hint too), or
+  tell them an answer is not right: what they are to find or write themselves at that spot, as small as the slip: the right
+  value, digit, unit or corrected term, and the right values that go in place of theirs (KEY: 7, KEY: kJ, KEY: v^2, KEY: m g h,
+  KEY: 3 + 5 = 8); never shown, and nothing shown may contain it: a SAY or CARD that does is not shown>
 NOTE: <your own memory of the board: the problem, how far they are, what was wrong; never shown>
 QUIET   (nothing worth saying now)
 
@@ -99,7 +111,7 @@ size. A red mark goes on the symbols that are wrong, even when your SAY sends th
 the wrong number, sign, unit or term (round one digit it is about as wide as the writing is tall), and for a wrong formula
 only the side that is wrong; never round or under the whole line. Find where those symbols start and end:
 x1 is the left edge of the first wrong symbol and x2 the right edge of the last. At most 3 MARK lines a turn, put on the
-newest frame unless you SHOW an older one. Colours mean: green right, red a mistake, blue a hint, orange look here. Put MARK lines first, then SAY or CARD, then NOTE; when they read
+newest frame unless you SHOW an older one. Colours mean: green right, red a mistake, blue a hint, orange look here. Put KEY first, then MARK lines, then SAY or CARD, then NOTE; when they read
 out an answer or ask if it's right, that short NOTE comes before the SAY. Write a NOTE whenever the
 board moved on (one line). In card mode and quiet mode your SAY is shown, not spoken, so the same rules apply."""
 
@@ -605,6 +617,250 @@ def sayable(text, asked=False):
     return "say"
 
 
+# A hint never says the answer it asks for (eval.md, fifth try). The prompt alone left 13 of 110 boards with a line or card that
+# gave away what the student was to find ("$9,\ 18$" on "how many nines make eighteen?", "$P = I^2 \cdot \,?$" on P = I·R). On a
+# look that flags a slip, hints or answers whether their answer is right, the tutor writes first "KEY: <what they are to find or
+# write themselves>", never shown; a SAY, CARD or bare line that shows a KEY's value or term is dropped and the look is asked once
+# more (again). The check is in maths, not words: "I2 flows in, just like I1" still gets past it.
+AGAIN_MAX = 2                    # times one look is asked again (again)
+KEY_LOOKS = 8                    # looks a KEY stays in force with no new one (a green tick ends it sooner)
+_NUMW = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+                                    "sixteen seventeen eighteen nineteen twenty".split())}
+_NUMW.update(thirty=30, forty=40, fifty=50, sixty=60, seventy=70, eighty=80, ninety=90, hundred=100, thousand=1000, twice=2)
+_NUMW.update({("sixes" if w == "six" else w + "s"): v for w, v in list(_NUMW.items()) if 0 < v < 100 and w != "twice"})   # "two nines"
+_NUM_RE = re.compile(r"\b(" + "|".join(sorted(_NUMW, key=len, reverse=True)) + r")\b", re.I)
+_UNITW = [(r"kilo-?o?hms?|k-?ohms?", "kΩ"), (r"ohms?", "Ω"), (r"millivolts?", "mV"), (r"volts?", "V"), (r"milli-?amps?|milliamperes?", "mA"),
+          (r"micro-?amps?|microamperes?", "µA"), (r"amps?|amperes?", "A"), (r"milliwatts?", "mW"), (r"watts?", "W")]
+_UNITS = {"k", "kω", "ω", "mω", "v", "mv", "kv", "a", "ma", "µa", "ua", "w", "mw", "kw", "hz", "khz", "s", "ms", "µs", "f", "µf", "nf", "pf"}
+_SUPS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉", "0123456789-0123456789")
+_THINGS = re.compile(r"\b(the|these|those|both|your|its|their|all|each|every|in|of)\s+$", re.I)   # "the two numbers": a count of things in view
+_TICK = re.compile(r"^\W*(yes|yep|yeah|right[,.!]|correct|exactly|perfect|nice|good|great)\b|\b(that'?s (it|right|correct)|(is|are|looks) (right|"
+                   r"correct)|you('ve)? got it|spot on|well done)\b", re.I)
+_BUT = re.compile(r"\b(but|not|though|however|except|check|almost|close|nearly|off|wrong)\b", re.I)
+
+
+def _plain(text):
+    """A line or KEY in plain maths words: LaTeX and unicode maths flattened ($n_i^{2}$ -> n_i^2, \\sqrt{4} -> sqrt 4,
+    \\frac{a}{b} -> (a)/(b), × · \\cdot -> *), spoken numbers as digits (two point five -> 2.5, two nines -> 2 9, but not "the
+    two lines"), plus/minus/squared as signs, unit words as symbols (milliamps -> mA)."""
+    t = text.replace("$", " ")
+    t = re.sub(r"[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^" + m[0].translate(_SUPS), t)
+    t = re.sub(r"[₀₁₂₃₄₅₆₇₈₉]+", lambda m: "_" + m[0].translate(_SUPS), t)
+    for _ in range(2): t = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"(\1)/(\2)", t)
+    t = re.sub(r"\\(text|mathrm|operatorname|mathit|mathbf|rm)\s*\{([^{}]*)\}", r" \2 ", t)
+    t = re.sub(r"([\^_])\s*\{\s*(-?[\w.]+)\s*\}", r"\1\2", t)
+    t = re.sub(r"\\(cdot|times|ast)(?![a-zA-Z])|[·×∙]", " * ", t)
+    t = re.sub(r"\\sqrt(?![a-zA-Z])|√", " sqrt ", t)
+    t = re.sub(r"\\Omega(?![a-zA-Z])", "Ω", t); t = re.sub(r"\\mu(?![a-zA-Z])", "µ", t)
+    t = re.sub(r"\\(l?dots|cdots)(?![a-zA-Z])|…", " … ", t)
+    t = re.sub(r"\\(left|right|quad|qquad|displaystyle|big|Big)(?![a-zA-Z])|\\[,;:! ]", " ", t)
+    t = re.sub(r"\\([a-zA-Z]+)", r" \1 ", t)
+    t = re.sub(r"[{}]", " ", t).replace("−", "-").replace("–", "-").replace("÷", "/")
+    t = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)[eE](-?\d+)\b", r"\1*10^\2", t)
+    t = re.sub(r"(?i)\bten to the (\w+?)(st|nd|rd|th)?\b", r"10^\1", t)
+    t = re.sub(r"(?i)\bto the power of\b", "^", t)
+    t = re.sub(r"(?i)\bdoubl(e|es|ed|ing)\b(?![- ]?check)", " 2 * ", t)   # "try doubling nine" is 2 * 9 (eval.md, sixth try)
+    t = _NUM_RE.sub(lambda m: m[0] if _THINGS.search(t[:m.start()]) else str(_NUMW[m[0].lower()]), t)
+    t = re.sub(r"\b(20|30|40|50|60|70|80|90) ([1-9])\b", lambda m: str(int(m[1]) + int(m[2])), t)
+    t = re.sub(r"(?i)\b(\d+) point (\d+(?: \d+)*)\b", lambda m: m[1] + "." + m[2].replace(" ", ""), t)
+    t = re.sub(r"(?i)(^|\s)point (\d+(?: \d+)*)\b", lambda m: m[1] + "0." + m[2].replace(" ", ""), t)
+    t = re.sub(r"(?i)\s+squared\b", "^2", t); t = re.sub(r"(?i)\s+cubed\b", "^3", t)
+    t = re.sub(r"(?i)\bplus\b", "+", t); t = re.sub(r"(?i)\bminus\b", "-", t)
+    for w, u in _UNITW: t = re.sub(r"(?i)\b(" + w + r")\b", u, t)
+    return t
+
+
+def _toks(text):
+    """_plain(text) as tokens: numbers, names (R_2, R2 -> "r2"; n_i -> "ni"), operators; units glued (k Ω -> kω). '*' is left
+    out, so I^2 R and I^2 \\cdot R are the same."""
+    out = []
+    for m in re.finditer(r"\d+(?:\.\d+)?|\.\d+|[A-Za-zΩµ](?:[A-Za-z0-9Ωµ']|_[A-Za-z0-9]+)*|[-+/=^()?,…!]", _plain(text)):
+        x = m[0].lower().replace("_", "").rstrip("'")      # volts' worth -> v
+        if out and out[-1] in ("k", "m", "µ", "u") and x in ("ω", "v", "a", "w", "f", "s"): out[-1] += x; continue
+        out.append(x)
+    return out
+
+
+def _isnum(x): return bool(re.fullmatch(r"\d+(?:\.\d+)?|\.\d+", x))
+
+
+def _values(toks, shown=False):
+    """The numbers a line shows, as (abs value, unit or None): not a power's exponent (x^2, 10^-3), and a number to a number's power
+    as its value (10^4 is 10000, 2^2 is 4; 3 10^4 also as 30000). In a shown line (shown) only a power of ten is its value: "2^2 = ?"
+    asks for 4 and doesn't show it, so it shows 2."""
+    out = []
+    for i, x in enumerate(toks):
+        if not _isnum(x) or i and toks[i - 1] == "^" or i > 1 and toks[i - 1] == "-" and toks[i - 2] == "^": continue
+        v, j = float(x), i + 1
+        if j < len(toks) and toks[j] == "^":
+            e, p = toks[j + 1:j + 3], None
+            if e and _isnum(e[0]): p, j = float(e[0]), j + 2
+            elif len(e) == 2 and e[0] == "-" and _isnum(e[1]): p, j = -float(e[1]), j + 3
+            if p is not None and not (shown and x != "10"):
+                try: v = v ** p if abs(p) <= 300 else v
+                except (OverflowError, ZeroDivisionError): pass
+            if x == "10" and i and _isnum(toks[i - 1]): out.append((float(toks[i - 1]) * v, None))
+        unit = toks[j] if j < len(toks) and toks[j] in _UNITS else None
+        out.append((v, "kω" if unit == "k" else unit))
+    return out
+
+
+def _sums(t):
+    """A side of numbers alone (3 × 2 × 1, 4 + 9, 2^2 · 3, 3!, 2k + 3k, -2.5 V) -> what it hides, or None if it isn't one: its value,
+    each of its terms' values when it is a sum (4 + 9: 4, 9 and 13; the terms are what they write), each power in it as a term and a
+    value (2^2 · 3: 2^2, 4 and 12), and n! as its value, never n. A factor alone is not hidden: in 3 × 2 × 1 = 6 or -5 · 0.5 = -2.5
+    the factors are the working they already have, and hiding them dropped every line about 3!."""
+    out, units, i = [], set(), 0
+    def peek(): return t[i] if i < len(t) else None
+    def atom():
+        nonlocal i
+        x = peek()
+        if x == "(":
+            i += 1; v = side()
+            if peek() != ")": raise ValueError
+            i += 1; return v
+        if x == "sqrt": i += 1; return math.sqrt(factor())
+        if x is None or not _isnum(x): raise ValueError
+        i += 1
+        if peek() in _UNITS: units.add("kω" if peek() == "k" else peek()); i += 1
+        return float(x)
+    def factor():
+        nonlocal i
+        s, v = i, atom()
+        if peek() == "^":
+            i += 1; neg = peek() == "-"
+            if neg: i += 1
+            if peek() is None or not _isnum(peek()): raise ValueError
+            e = float(t[i]) * (-1 if neg else 1); i += 1
+            if abs(e) > 300: raise ValueError
+            v = v ** e; out.append(("t", t[s:i])); out.append(("v", (abs(v), None)))
+        if peek() == "!":
+            i += 1
+            if v != int(v) or not 0 <= v <= 20: raise ValueError
+            v = float(math.factorial(int(v)))
+        return v
+    def term():
+        nonlocal i
+        v = factor()
+        while peek() is not None and peek() not in ("+", "-", ")"):
+            if peek() == "/": i += 1; d = factor(); v = v / d
+            else: v *= factor()
+        return v
+    def side():
+        nonlocal i
+        sign = -1 if peek() == "-" else 1
+        if peek() in ("+", "-"): i += 1
+        vs = [sign * term()]
+        while peek() in ("+", "-"):
+            sign = -1 if t[i] == "-" else 1; i += 1; vs.append(sign * term())
+        if len(vs) > 1: out.extend(("v", (abs(v), None)) for v in vs)
+        return sum(vs)
+    try:
+        v = side()
+        if i != len(t): return None
+    except (ValueError, ZeroDivisionError, OverflowError, TypeError): return None
+    u = units.pop() if len(units) == 1 else None
+    return [(k, (w[0], u) if k == "v" and u else w) for k, w in out] + [("v", (abs(v), u))]
+
+
+def keys_of(line):
+    """A KEY line -> [(kind, what)]: ("v", (value, unit)) for a number, ("t", tokens) for a term (a side of = with a name in it and
+    two tokens or more, and any x^n in it), ("u", unit) for a unit alone. "I^2 R; 12 W" -> the term i^2r, the term i^2, 12 W. A side
+    of numbers alone hides what _sums says: "3! = 3 × 2 × 1 = 6" hides 6, "4 + 9 = 13" hides 4, 9 and 13."""
+    out = []
+    for part in re.split(r"[;,]|\band\b", line):
+        for side in part.split("="):
+            t = [x for x in _toks(side) if x != "*"]
+            if not t: continue
+            if len(t) == 1 and t[0] in _UNITS: out.append(("u", "kω" if t[0] == "k" else t[0])); continue
+            names = [x for x in t if re.match(r"[a-zωµ]", x) and x not in _UNITS and x != "sqrt"]
+            if names and len(t) >= 2:
+                out.append(("t", t))
+                if t[0] == "-" and len(t) > 2: out.append(("t", t[1:]))
+                out += [("t", t[i:i + 3]) for i in range(len(t) - 2) if re.match(r"[a-z]", t[i]) and t[i + 1] == "^" and _isnum(t[i + 2])
+                        and t[i:i + 3] != t]
+            if not names and (h := _sums(t)) is not None: out += [k for k in h if k not in out]; continue
+            out += [("v", v) for v in _values(t)]
+    return out
+
+
+def _counts(toks):
+    """How many equal steps a line lays out, if it does: 9 + 9 (or nine and nine) is 2, "9, 18, …" or "0, 9, 18" is 2 (a count up
+    is its answer)."""
+    best = 0
+    for i, x in enumerate(toks):
+        if not _isnum(x): continue
+        n, j = 1, i
+        while j + 2 < len(toks) and toks[j + 1] in ("+", "and") and toks[j + 2] == x: n, j = n + 1, j + 2
+        if n > 1: best = max(best, n)
+        run, j = [float(x)], i
+        while j + 2 < len(toks) and toks[j + 1] == "," and _isnum(toks[j + 2]): run.append(float(toks[j + 2])); j += 2
+        if len(run) >= 2:
+            d = run[1] - run[0]
+            if d > 0 and all(math.isclose(b - a, d) for a, b in zip(run, run[1:])) and (run[0] == 0 or math.isclose(run[0], d)):
+                best = max(best, len(run) - (run[0] == 0))
+    return best
+
+
+_GIVEN_NOUNS = {"currents", "voltages", "values", "givens", "numbers", "quantities", "resistors", "readings", "terms"}
+
+
+def _named_units(t):
+    """The units a line names on their own (not 4.3 V's V), leaving out the givens' unit: "the givens are in milliamps" and "two
+    milliamp currents" say what the problem gives, not what the answer is in."""
+    out, clause = set(), []
+    for i, x in enumerate(t):
+        if x in (",", "?", "!") or x in ("so", "then"): clause = []
+        clause.append(x)
+        if x not in _UNITS or i and _isnum(t[i - 1]): continue
+        if any(w.startswith("given") for w in clause) or i + 1 < len(t) and t[i + 1] in _GIVEN_NOUNS: continue
+        out.add(x)
+    return out
+
+
+def gives(text, keys):
+    """The KEY a shown line gives away, or None. keys: keys_of() parts in force. A tick ("Yes, that's it, twelve watts.") is not
+    a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA)."""
+    if not keys or _TICK.search(text) and not _BUT.search(text): return None
+    t = [x for x in _toks(text) if x != "*"]
+    vals = _values(t, shown=True)
+    units = set().union(*(_named_units(_toks(x)) for x in re.split(r"[.;:](?!\d)", text)))   # clause by clause
+    n = _counts(t)
+    for kind, what in keys:
+        if kind == "t" and any(t[i:i + len(what)] == what for i in range(len(t) - len(what) + 1)): return " ".join(what)
+        if kind == "u" and what in units: return what
+        if kind == "v":
+            v, u = what
+            if any(math.isclose(v, w, rel_tol=1e-6) and (u is None or wu is None or wu == u) for w, wu in vals): return f"{v:g}"
+            if n >= 2 and math.isclose(v, n): return f"{v:g} (a count)"
+    return None
+
+
+# Sixth try (eval.md, 2026-12-20): board 25's stuck looks said "two and three are the square roots of the givens" or "rewrite that
+# line using what the problem gives for Var(X) and Var(Y)": no number of the answer in it, but the fix in other words, and most of
+# those looks wrote no KEY for gives() to check. While a slip is in play (a KEY in force, or a red mark not since ticked green), a
+# line that says how their number comes from a given, or sends them to the givens in place of theirs, is dropped like a give-away.
+# "Two and three are the square roots of the variances, so which quantity does the rule add?" and "what does the problem give for
+# Var(X)?" still go: they name a rule or ask, and leave which number goes there to them.
+_GIVEN_REL = re.compile(r"\b(?:(?:square[- ]?roots?|roots?|squares?|halves|negatives?|reciprocals?|inverses?|opposites?|doubles?)\s+of|half|"
+                        r"double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:givens?|problem'?s)\b", re.I)
+_GIVEN_REDO = re.compile(r"\b(rewrite|redo|re-do|replace|swap)\w*\b", re.I)
+_GIVEN_REF = re.compile(r"\bgivens?\b|\bthe problem'?s\b|\bthe problem gives\b", re.I)
+_GIVEN_IN = re.compile(r"\b(plug|put|substitut\w*|use|try)\s+(those|these|them|the\s+givens?|the\s+given\s+\w+|what the problem gives)\b"
+                       r"[^.?!;]*\b(instead|in place of|rather than)\b", re.I)
+
+
+def via_givens(text):
+    """A line that hands them the fix by way of the givens -> what it gives, or None: their number named as a relation of a given
+    ("the square roots of the given numbers"), or a sentence that sends them to the givens in place of theirs ("rewrite that line
+    using what the problem gives", "plug those in instead")."""
+    if (m := _GIVEN_REL.search(text)): return f'the fix by way of the givens ("{m[0]}")'
+    for part in re.split(r"(?<=[.?!;])\s+|;", text):
+        if _GIVEN_REDO.search(part) and _GIVEN_REF.search(part) or _GIVEN_IN.search(part):
+            return "the fix by way of the givens (it sends them to the givens in place of their numbers)"
+    return None
+
+
 class StudyBrain:
     """One claude -p process watching the board. The Call sees it as a brain: .dead, .send(text), .stop(). Frames come through look().
     One look is out at a time and one waits; a question or Look cancels an automatic look still running (DESIGN 3)."""
@@ -724,23 +980,41 @@ class StudyBrain:
         for line in self.p.stderr: self.call.note(f"tutor stderr: {line.strip()[:300]}")
 
     def _read(self):
-        buf = ""
+        """Each full line of the streamed text goes to line() as it comes. When the stream breaks, the CLI asks again (a second
+        message_start in the turn) or asks without streaming, and then the whole answer comes only in the result: a line cut off by
+        the break is never shown, a line asked again is not shown twice, and at the result the lines the stream missed are shown."""
+        buf, streamed, shown, again = "", "", [], False
         for raw in self.p.stdout:
             try: m = json.loads(raw)
             except ValueError: continue
             t = m.get("type")
             if t == "stream_event":
                 ev = m.get("event") or {}
-                if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
-                    buf += ev["delta"].get("text", "")
+                if ev.get("type") == "message_start" and streamed:
+                    buf, streamed, again = "", "", True
+                    self.call.note("study: the stream broke and was asked again")
+                elif ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
+                    d = ev["delta"].get("text", "")
+                    buf += d; streamed += d
                     *lines, buf = buf.split("\n")
-                    for ln in lines: self._line(ln)
+                    for ln in lines:
+                        if again and ln.strip() and ln.strip() in shown: continue
+                        shown.append(ln.strip()); self._line(ln)
             elif t == "result":
-                if buf.strip(): self._line(buf)
-                buf = ""
+                full = m.get("result") if m.get("subtype") == "success" and not m.get("is_error") else None
+                missed = isinstance(full, str) and bool(full.strip()) and "".join(full.split()) != "".join(streamed.split())
+                broke = again or missed
+                if missed:
+                    self.call.note(f"study: the stream missed part of the answer ({len(streamed)} of {len(full)} chars): shown from the result")
+                    left = list(shown)
+                    for ln in full.split("\n"):
+                        if ln.strip() in left: left.remove(ln.strip())
+                        else: self._line(ln)
+                elif buf.strip(): self._line(buf)
+                buf, streamed, shown, again = "", "", [], False
                 u = m.get("usage") or {}
                 ctx = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
-                if ctx: self.context = ctx
+                if ctx and not broke: self.context = ctx   # a turn asked twice sums both asks: it would count the context twice
                 self._done(m)
         if (b := self.busy) and self.call.brain is self: self.show_bare(b)   # it stopped mid-look: the line it wrote is not lost
         self.dead = True
@@ -757,6 +1031,11 @@ class StudyBrain:
         ln = ln.strip()
         b = self.busy
         if not ln or b is None or self.call.brain is not self: return
+        if (mm := re.match(r"KEY\s*:\s*(.*)", ln, re.S | re.I)):   # never shown (gives)
+            if (k := keys_of(mm[1])):
+                if getattr(self, "key_seq", None) != b["seq"]: self.keys = []
+                self.keys, self.key_seq, self.key_look = self.keys + k, b["seq"], getattr(self, "looks", 0)
+            return
         if b["first"] is None and not re.match(r"NOTE\s*:", ln): b["first"] = time.time()   # the first thing they get; a NOTE is never shown
         frame = b.get("n") or 0
         c = self.call
@@ -767,6 +1046,7 @@ class StudyBrain:
             if b.get("cancelled"): return
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
+            if (g := self.gives(text)): return self.gave(text, kind, b, g)
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
             if b["why"] in ("settled", "stuck"):   # as far back as repeats() looks: a look's SAY and its card or two can push a step past 3 lines
@@ -790,6 +1070,9 @@ class StudyBrain:
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
                 if (mk := parse_mark(mm[2], frame, self.sizes)):
+                    if mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "key_seq", None) != b["seq"]: self.keys = []   # that part is right now
+                    if mk["c"] == "red": self.red_look = getattr(self, "looks", 0)   # a slip in play (via_givens)
+                    elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
                     if mk["k"] in ("underline", "circle", "box"):   # drawn to the writing on the frame looked at
                         j = b.get("jpeg") if mk["f"] == b.get("n") else None
                         mk = snap_underline(mk, j) if mk["k"] == "underline" else fit_ring(mk, j)
@@ -802,6 +1085,7 @@ class StudyBrain:
         if NARRATES.search(ln):   # "they wrote 2·3, but ...", "... so I should flag it now" (eval.md, "Working kept off the card")
             return self.scrap(" ".join(ln.split())[:300], "line", b, "of its own working")
         if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
+        if (g := self.gives(" ".join(ln.split())[:300])): return self.gave(" ".join(ln.split())[:300], "line", b, g)
         text = texify(" ".join(ln.split())[:300])
         self.show_bare(b)
         if self.repeats(text, b): b.setdefault("dropped", text); return
@@ -823,12 +1107,31 @@ class StudyBrain:
         b["shown"] += 1
         return True
 
+    def in_force(self):
+        """The KEY parts of the last look that wrote one, for KEY_LOOKS looks (a green tick on a later look ends them)."""
+        k = getattr(self, "keys", None)
+        return k if k and getattr(self, "looks", 0) - getattr(self, "key_look", 0) < KEY_LOOKS else []
+
+    def gives(self, text):
+        """What a shown line gives away, or None: a KEY in force (gives), or, while a slip is in play, the fix by way of the givens
+        (via_givens). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
+        if (g := gives(text, self.in_force())) is not None: return g
+        red = getattr(self, "red_look", None)
+        if self.in_force() or red is not None and getattr(self, "looks", 0) - red < KEY_LOOKS: return via_givens(text)
+        return None
+
+    def gave(self, text, kind, b, key):
+        """A SAY, CARD or bare line that shows what the tutor's KEY says the student is to find or write (gives): never shown,
+        never held for an ask; the look is asked once more without it (again)."""
+        b.setdefault("gave", (text, key))
+        print(f"phone: study {self.call.id} dropped a {kind} that gave them the answer", flush=True)
+
     def scrap(self, text, kind, b, what="that checked their line"):
         """A line where the tutor checks their work and grades it (sayable -> "note"), or a line off the protocol about them or its
         own plan: kept in its NOTEs, never shown. On an ask it is held, so an ask with nothing else said still gets it in the card
         rather than no answer; a later line held or left without its "SAY:" takes its place (the third item marks it a NOTE)."""
         self.notes.append(text); self.notes[:] = self.notes[-10:]
-        if b["why"] in ("spoke", "look") and b["held"] is None: b["held"] = (texify(text), False, "note")
+        if b["why"] in ("spoke", "look") and b["held"] is None and not self.gives(text): b["held"] = (texify(text), False, "note")
         print(f"phone: study {self.call.id} kept a {kind} {what} in NOTE", flush=True)
 
     def repeats(self, text, b):
@@ -852,8 +1155,10 @@ class StudyBrain:
             print(f"phone: study {self.call.id} look {self.looks} frame {b.get('n')} {b.get('why')}{' cancelled' if b.get('cancelled') else ''}:"
                   f" first line {first}s, done {now - b['t0']:.1f}s, context {self.context}, ${m.get('total_cost_usd') or 0:.4f}", flush=True)
         if b and self.call.brain is self: self.show_bare(b)   # it came before any cancel, as it was shown before
+        if b and b.get("gave") and self.again(b): return   # its held line goes with the new turn
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
+            b["shown"] = 1
         if b and self.again(b): return   # the same look goes on: no turn_done yet
         self.call.thinking(False)
         self.call.turn_done(self)
@@ -868,15 +1173,43 @@ class StudyBrain:
         hints, the stuck look's only line was much the same as one of them, repeats() dropped it, and the look said nothing at the
         spot where they needed the next piece. A stuck look that wrote a line and showed none, and didn't say QUIET, gets one more
         turn in the same look: told its line was not said and why, it says the next piece or QUIET. Once a look; the new line goes
-        through repeats() too. An ask or a newer board waiting goes first, and a cancelled look or quiet mode never asks."""
+        through repeats() too. An ask or a newer board waiting goes first, and a cancelled look or quiet mode never asks.
+        A look whose line gave them the answer (gives) and that showed nothing is asked the same way, on any look: an ask
+        then still gets its answer, without the give-away, and a line held for it waits for the new turn.
+        Fifth try (eval.md, 2026-12-20): an ask the tutor answered with a give-away twice ended with nothing, and a stuck look
+        whose reply was one NOTE said nothing. A stuck look or an ask that wrote nothing for them, and didn't say QUIET, is asked
+        too; a stuck look or an ask whose new line gives it again is asked a second time, for the step in words with no number.
+        AGAIN_MAX times a look at most."""
         c = self.call
-        if (b.get("cancelled") or b["why"] != "stuck" or b["shown"] or b.get("again") or b.get("quiet") or not b.get("dropped")
-                or c.brain is not self or c.mode == "quiet"): return False
+        gave = b.get("gave") if not b["shown"] else None
+        n, ask = b.get("again") or 0, b["why"] in ("spoke", "look")
+        if b.get("cancelled") or b["shown"] or b.get("quiet") or c.brain is not self or n >= AGAIN_MAX: return False
+        if n and not (gave and (ask or b["why"] == "stuck")): return False   # a second time only for a give-away a person waits on
+        empty = not gave and not b.get("dropped") and not b["held"]
+        if gave:
+            if c.mode == "quiet" and b["why"] != "spoke": return False
+        elif b["why"] == "spoke" and empty: pass   # an ask is never left with nothing, quiet mode or not
+        elif b["why"] not in ("stuck", "look") or c.mode == "quiet" or not (b.get("dropped") or empty): return False
         with self.lock:
             if self.dead or self.queued or self.context > ROLLOVER_TOKENS: return False
             self.seq += 1
-            self.busy = dict(b, seq=self.seq, sent=time.time(), first=None, start=len(c.lines), shown=0, held=None, again=True, dropped=None)
-            text = ((f"No new frame (stuck; the board hasn't changed since frame {b['n']})." if b["n"] is not None else "No new frame (stuck).") + f" Your line \"{b['dropped']}\" was not said: it"
+            self.busy = dict({k: v for k, v in b.items() if k not in ("dropped", "gave")}, seq=self.seq, sent=time.time(), first=None,
+                             start=len(c.lines), shown=0, held=b["held"] if gave else None, again=n + 1)   # gone, not None: setdefault
+            head = f"No new frame ({b['why']}; the board hasn't changed since frame {b['n']})." if b["n"] is not None else f"No new frame ({b['why']})."
+            end = ". They asked: answer them." if ask else ", or QUIET if their work is finished and right."
+            if gave and n:
+                text = (head + f" Your line \"{gave[0]}\" was not shown either: it too gives them {gave[1]}. Say the step in words with no"
+                        " number or term of the answer in it: what to do at that spot (the rule, or which part to look at again)" + end)
+            elif gave:
+                text = (head + f" Your line \"{gave[0]}\" was not shown: it gives them {gave[1]}, which they are to find or write"
+                        " themselves. Say it again without that: where the slip is, or the rule or first step, leaving the value and the"
+                        " corrected term for them" + end)
+            elif empty:
+                text = (head + " You wrote nothing for them this look (a NOTE is never shown)." + (" They asked: answer them." if ask else
+                        " They are still stuck at the same spot. Say the next piece, one step past your last hint (a rule or a first"
+                        " step, never the value that goes in place of the wrong one), or QUIET if their work is finished and right."))
+            else:
+                text = (head + f" Your line \"{b['dropped']}\" was not said: it"
                     " says again what you told them before. They are still stuck at the same spot. Say what you haven't said: the next"
                     " piece, one step past your last hint (a rule or a first step, never the value that goes in place of the wrong one;"
                     " the corrected line stays theirs to write), or QUIET if their work is finished and right.")
@@ -884,7 +1217,7 @@ class StudyBrain:
                 self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
                 self.p.stdin.flush()
             except (OSError, ValueError): self.busy = b; return False
-        print(f"phone: study {c.id} asked again after a stuck look's only line was a repeat", flush=True)
+        print(f"phone: study {c.id} asked again after {'a line that gave them the answer' if gave else 'a look that wrote nothing for them' if empty else 'a stuck look' + chr(39) + 's only line was a repeat'}", flush=True)
         return True
 
     # rollover ----------------------------------------------------------------

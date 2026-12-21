@@ -2770,7 +2770,7 @@ class Hunt:
     def near_twin(self, name, org, k=None):
         """The key of a stored row (lead or near miss) at this organisation that is this person under another form of the name, or None."""
         for d in (self.leads, self.near):
-            for k2, r in d.items():
+            for k2, r in list(d.items()):   # a snapshot: another worker's weigh may store a near miss meanwhile (deans3-1r64 died on RuntimeError here, 6z12zzzzzzzg)
                 if k2 != k and r["organisation"] == org and people.same_person(name, r["name"]): return k2
         return None
 
@@ -4400,7 +4400,9 @@ class Hunt:
             if (org, a) in self.tried or (org, a) in self.failed: return None
         t0 = time.monotonic()
         srcs = self.site_sources()
-        try: hits, errs = self.search(q, n=8, only=srcs)
+        try:
+            hits, errs = self.search(q, n=8, only=srcs)
+            if errs and len(errs) >= len([x for x in srcs if x in self.sources]) and self.cooled_retry(errs): hits, errs = self.search(q, n=8, only=srcs)
         except Exception:
             with self.save_lock: self.failed.add((org, a))
             return None
@@ -4416,9 +4418,31 @@ class Hunt:
             if not (news and self.case and self.case.page(h["url"])): read += 1
             if (out := self.unit_page(r, org, doms, h["url"], units)) and (want is None or want(out)): break
             out = None   # a page `want` turns down (dated_unit_news: undated or over a year old) leaves the next hit its turn
+            self.weigh_named(r, org, h["url"], q)
         with self.save_lock: self.log_rows.append({"org": org, "angle": a, "hits": len(hits), "read": read, "found": 0, "secs": round(time.monotonic() - t0, 2), "at": now()})
         if out: self.log(f"  unit signal: {r['name']} ({org}) — {out[0]}")
         return out
+
+    def cooled_retry(self, errs):
+        """A unit search every site source turned down because ddg was cooling off waits the cool-off out and is asked once more, when the wait ends before the deadline (6z12zzzzzzzg step 2x): plain ddg fails at once while cooling, and the end-of-run unit search runs in the last minute or so, so in deans3-1r61 and 1r62 79 and 128 of the about 200 site searches there failed this way, McKenna's among them, and were never asked again."""
+        if not all("left alone" in str(e) for e in errs.values()): return False
+        left = engines.ddg_cool_left()
+        if left <= 0 or time.monotonic() + left + 5.0 >= self.deadline: return False
+        time.sleep(left + 0.5)
+        return True
+
+    def weigh_named(self, r, org, u, q):
+        """A page a held head's unit search opened that unit_page turned down, yet names that head, is weighed as held_unread weighs (6z12zzzzzzzg step 2w): in deans3-1r60 the news search for Bunker Hill's McKenna opened the convocation story naming her beside the college's AI Commission, turned down as not her unit's own page, and she stayed held; 1r58 and 1r59 listed her from that story, which a plain search had returned."""
+        if not self.case or not any(x is r for x in list(self.near.values())): return 0   # held heads only: a verified listed head's dated search (dated_unit_news) is not this
+        p = self.case.page_at(u)
+        if not p or p.get("status") != "ok" or not people.name_regex(r.get("name", "")).search(fold(p.get("text") or "")) or not self.wants_more(org): return 0
+        with self.save_lock:
+            if (org, "(named) " + u) in self.tried: return 0
+            self.tried.add((org, "(named) " + u))
+        try: return self.weigh(org, p, q) or 0
+        except Exception as e:
+            self.log(f"  unit search: weighing {u} failed: {e}")   # one bad page never ends a run
+            return 0
 
     def unit_events_due(self, r):
         """A held head the organisation's own site lists, held for want of a signal of their own (the organisation's isn't theirs, or none, or far from them), whose title names a careers or workforce unit, not looked up on the events calendar before."""
@@ -5579,6 +5603,16 @@ class Hunt:
         return n
 
     def run(self):
+        self._finish_lock, self._finished, self._hard_stop = threading.Lock(), None, threading.Event()
+        def watchdog(at):   # the result is written HARD_OVER past the run's time even when reads are still running; on_hard_stop (the CLI's) then prints it and exits
+            if self._hard_stop.wait(max(0.0, at - time.monotonic())): return
+            r = self._finish(True, hard=True)
+            if r is not None and getattr(self, "on_hard_stop", None): self.on_hard_stop(r)
+        threading.Thread(target=watchdog, args=(self.deadline + self.HARD_OVER,), daemon=True, name="hard-stop").start()
+        try: return self._run()
+        finally: self._hard_stop.set()
+
+    def _run(self):
         discover = self.discover_queries()
         workers = self.workers
         self.live0 = sum(engines.LIVE.values())
@@ -5662,15 +5696,46 @@ class Hunt:
         self.follow_pointers()
         self.mark_signals()
         self.merge_same_site()   # this run's discoveries too
-        if len(self.leads) >= self.target: self.stop_reason = f"reached the target of {self.target}"
-        elif out_of_time or time.monotonic() >= self.deadline: self.stop_reason = "ran out of time: run it again on this case to carry on"
-        elif self.failed and not self.answered: self.stop_reason = f"no source answered any of {len(self.failed)} searches, so this says nothing about the organisations: run it again on this case once they are back"
-        elif self.failed: self.stop_reason = f"tried what it could, but {len(self.failed)} searches got no answer from any source: run it again on this case to retry them"
-        else: self.stop_reason = "tried every angle on every organisation and every discovery search"
-        self.log(self.read_line())   # every read of the run, side steps and rechecks too: the time line's route split covers only the angle and site searches
-        self.save_reads()
-        self._save()
-        return self.report()
+        self._hard_stop.set()   # the end steps ran in time: the watchdog stands down
+        return self._finish(out_of_time)
+
+    stopped_hard = False   # the watchdog wrote the result, before the end steps
+    HARD_OVER = 20.0   # seconds past max_seconds before the watchdog writes the result: a deadline is only looked at before new work, so reads and weighs already running carried deans3-1r65 and -1r66 130 to 280 s past it into the caller's kill, which lost the whole pass (6z12zzzzzzzg); at 50 s deans3-1r67's report, slowed by the still-running reads, then needed more than the 80 s left
+
+    def _finish(self, out_of_time, hard=False):
+        """The stop reason, the read line, the saves and the report, once: from the end of run(), or from the watchdog when the run is HARD_OVER past its time and still busy (other workers may still be storing rows, so a scan that meets a changed dict is tried again)"""
+        with self._finish_lock:
+            if self._finished is not None: return None if hard else self._finished
+            if hard:
+                self.stopped_hard = True
+                self.deadline = time.monotonic() - 1.0   # nothing new starts; what is running is left to the exit
+                self.log(f"hard stop: {self.HARD_OVER:.0f} s past max_seconds with reads still running, so the result is written now")
+            if len(self.leads) >= self.target: self.stop_reason = f"reached the target of {self.target}"
+            elif out_of_time or time.monotonic() >= self.deadline: self.stop_reason = "ran out of time: run it again on this case to carry on"
+            elif self.failed and not self.answered: self.stop_reason = f"no source answered any of {len(self.failed)} searches, so this says nothing about the organisations: run it again on this case once they are back"
+            elif self.failed: self.stop_reason = f"tried what it could, but {len(self.failed)} searches got no answer from any source: run it again on this case to retry them"
+            else: self.stop_reason = "tried every angle on every organisation and every discovery search"
+            def again(f):
+                for n in range(5):
+                    t0 = time.monotonic()
+                    try:
+                        out = f()
+                        if hard: self.log(f"hard stop: {getattr(f, '__name__', 'step')} took {time.monotonic() - t0:.1f} s")
+                        return out
+                    except RuntimeError:   # "changed size during iteration": a worker still running stored a row
+                        if not hard or n == 4: raise
+                        time.sleep(0.2)
+            if hard: again(self.freeze_rows)
+            if hard: again(self.hold_thin)   # the end step that needs no network: ASU's Santanam stayed listed as verified under a community-college goal in deans3-1r68 and -1r69 (6z12zzzzzzzh)
+            again(lambda: self.log(self.read_line()))   # every read of the run, side steps and rechecks too: the time line's route split covers only the angle and site searches
+            again(self.save_reads)
+            again(self._save)
+            self._finished = again(self.report)
+            return self._finished
+
+    def freeze_rows(self):
+        """The result's rows as they stand now, as copies a worker still running can't change: the report of deans3-1r68 took 29 s, and Petrosian's row took another signal, a year and 5 days old, in the middle of it, past the age checks (6z12zzzzzzzh)."""
+        self.leads, self.near = {k: dict(r) for k, r in list(self.leads.items())}, {k: dict(r) for k, r in list(self.near.items())}
 
     def round_ahead(self, todo, upto, timed, workers, ahead=False, order=None):
         """One round: every org in `todo` at angle depth `upto`, a free worker taking the next. Once the round's last org has started, a worker that frees up starts the next round's work on an org not still running, rather than waiting on the round's slowest: in deans3-1qa and -1qb one org (Washington State) held round 1 about 2 minutes with 7 of 8 workers idle and no search sent, and round 2 then reached 56 and 49 orgs against 1pz's 98, Seminole (Kostenbauder) not among them (6z12zzzzw). `ahead` is off while discovery searches remain, so their colleges still get round 1 before anyone's later angles."""
@@ -5785,10 +5850,11 @@ class Hunt:
                     r["signal_date"] = signal_page_date(op, om.group(1))
                     with_event_note(r, op, om.group(1))
             if not r.get("signal_date") and r.get("signal") and not str(r["signal"]).startswith("(") and (r.get("signal_url") or r.get("source_url")) == r.get("source_url"): r["signal_date"] = r.get("page_date") or ""   # a signal read on the row's own page is as old as that page: fnwords119 left signal_date empty on 4 of 6 verified rows
+            if not r.get("signal_date") and r.get("check_status") == "verified" and id(r) in listed and r.get("signal") and not str(r["signal"]).startswith("(") and (sp := signal_page_of(r, self.case)): r["signal_date"] = signal_page_date(sp, stored_signal_url(r) or r.get("source_url") or "")   # a news story dated only by a line of its text: Lance's Germanna story of "Thursday, July 11, 2024" was listed undated and verified in 2026 (deans3-1r69 review, WEAK)
             if r.get("check_status") == "verified" and id(r) in listed: self.dated_org_signal(r)   # before the date check below marks it down: another dated page of the organisation's in the case says it (Petrosian, 1qr)
             r["signal_date_from"] = signal_date_from(r, self.case)   # here, after the last change to signal_date: set in mark_signals, Cormio's and four other own-page rows got none, their date filled from page_date just above (6z6 reload)
             age[id(r)] = with_age_note(r)
-            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r)):   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
+            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r) or (self.stopped_hard and (self.signal_why(r, signal_page_of(r, self.case)) or stale_own_why(dict(r, fresher_signal_tried="yes"))))):   # the last two: a run the watchdog stopped never reached mark_signals, so 1r68 and 1r69 listed rows as verified that the end steps mark (6z12zzzzzzzh); read here after _save, so the stored row still gets its search on a later run.   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
                 r["check_status"] = "partial"
                 if why not in str(r.get("note") or ""): r["note"] = "; ".join(x for x in (r.get("note"), why) if x)
         rows = sorted(self.leads.values(), key=lambda r: (r["check_status"] != "verified", r["signal_near_person"] != "yes", r["organisation"]))

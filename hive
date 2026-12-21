@@ -208,7 +208,7 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
     unread on 2026-11-25 (1125021746b0, 1125022053f9), as on 11-06 and 11-24 (memory mention-assignee-by-name). Two shapes:
     a line that opens with a backticked agent and a verb ("`a9d22`: fix X"), whoever else the post wakes, for any agent that
     has posted on the board; and a post that asks something ("please", "can you"...) outside code and quotes, wakes nobody
-    but its author, and backticks an agent that has posted in this thread. Never for an agent that is running or that the
+    but its author, and backticks rootwarden or an agent that has posted in this thread. Never for an agent that is running or that the
     post wakes. `board` and `running` are for replays. None on any error."""
     try:
         to = {str(n).lower() for n in to}
@@ -228,7 +228,7 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
         spoken = QUOTE_SPAN.sub(" ", CODE.sub(" ", plain))   # "please add ..." inside a quoted example or draft asks nothing
         if not (to - {me}) and any(ASK_WORDS.search(z) and not WHOEVER.search(z) for z in re.split(r"(?<=[.!?])\s+|\n", spoken)):
             asked = {m.group(1).lower() for c in CODE.finditer(WRITE_NAME.sub(" ", plain))
-                     if (m := re.fullmatch(ASKED_NAME, c.group(0).strip()))} & here   # an ask aimed at "whoever ..." is aimed at nobody named
+                     if (m := re.fullmatch(ASKED_NAME, c.group(0).strip()))} & (here | {"rootwarden"})   # an ask aimed at "whoever ..." is aimed at nobody named; root is asked before it has posted in a thread
         idle = sorted(n for n in (lined | asked) - to - {me} if not live(n))
     except Exception: return None
     if not idle: return None
@@ -352,6 +352,22 @@ def done_needs_standing(row, p):
     try: return dt.datetime.fromisoformat(str(first)).timestamp() > since
     except ValueError: return False
 
+def done_needs_told(row, p):
+    """The poster was already warned in this thread since the row began: warn once, not on every Done: (Done-warning read 12-14..12-20,
+    projects/hive-meta/person.md: 10 of 21 warnings were repeats to the same agent in the same thread, 9 of them one agent's landings
+    in an app thread waiting on a key, and no repeat was followed)."""
+    try: since = dt.datetime.fromisoformat(str(row.get("at"))).timestamp()
+    except ValueError: since = 0.0
+    me, th = str(p.get("from") or ""), p.get("thread")
+    try:
+        with open(STATE / "done-needs-notes.jsonl") as fh:
+            for line in fh:
+                try: n = json.loads(line)
+                except ValueError: continue
+                if n.get("from") == me and n.get("thread") == th and float(n.get("at") or 0) >= since: return True
+    except OSError: pass
+    return False
+
 def done_needs_say(p, text, closes=()):
     """For a running agent: a post whose stop line is Done: in a thread whose Needs-you summary row still waits on the person gets a
     warning, since the bar then says finished while the summary says waiting, and the lint flags it stale (hive-meta Person rung 120,
@@ -362,7 +378,7 @@ def done_needs_say(p, text, closes=()):
     try: rows = json.loads((HOME / "needs-you.json").read_text()).get("waiting") or []
     except (OSError, ValueError, AttributeError): return None
     row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes) and not done_needs_standing(r, p)), None)
-    if not row: return None
+    if not row or done_needs_told(row, p): return None
     what = " ".join(str(row.get("action") or "").split())[:120]
     return (f"hive post: this post ends Done:, but the person's summary still waits on them in this thread ({what}). "
             "If that is still theirs, end with `Needs the person:` and what is left, so the bar and the summary agree; "

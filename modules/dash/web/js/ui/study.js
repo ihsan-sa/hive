@@ -452,9 +452,10 @@ export function pathFor(m, f, seed) {
   if (m.k === "tick") return `M${j(cx - rx)} ${j(cy)} L${j(cx - rx * 0.25)} ${j(cy + ry)} L${j(cx + rx)} ${j(cy - ry)}`;
   if (m.k === "cross") return `M${j(cx - rx)} ${j(cy - ry)} L${j(cx + rx)} ${j(cy + ry)} M${j(cx + rx)} ${j(cy - ry)} L${j(cx - rx)} ${j(cy + ry)}`;
   if (m.k === "underline") {   // a: the server's tilt in degrees (snap_underline: it follows writing that slopes in the camera), turned about the line's lower end
-    const t = (+m.a || 0) * Math.PI / 180, px = t > 0 ? cx + rx : cx - rx, py = cy + ry, c = Math.cos(t), s = Math.sin(t);
+    // the line is 1/cos longer along its tilt so it spans the writing across (design pass 1220 #5: 3.4% short at 15°), from the same end
+    const t = (+m.a || 0) * Math.PI / 180, px = t > 0 ? cx + rx : cx - rx, py = cy + ry, c = Math.cos(t), s = Math.sin(t), L = rx / (c || 1), x0 = px - (t > 0 ? 2 * L : 0);
     const p = (x, y) => `${j(px + (x - px) * c - (y - py) * s)} ${j(py + (x - px) * s + (y - py) * c)}`;
-    return `M${p(cx - rx, cy + ry)} Q${p(cx, cy + ry * 1.3)} ${p(cx + rx, cy + ry * 0.9)}`;
+    return `M${p(x0, cy + ry)} Q${p(x0 + L, cy + ry * 1.3)} ${p(x0 + 2 * L, cy + ry * 0.9)}`;
   }
   if (m.k === "arrow") {
     const x2 = m.x2 * W, y2 = m.y2 * H, a = Math.atan2(y2 - cy, x2 - cx), hl = 0.05 * Math.min(W, H);
