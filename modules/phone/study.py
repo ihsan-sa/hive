@@ -700,10 +700,17 @@ _BUT = re.compile(r"\b(but|not|though|however|except|check|almost|close|nearly|o
                   r"(?:nice|good|great)\s+(?:try|effort|start|attempt|go|question|idea|thinking|guess)|now\s+(?:write|put|use|add|change|make))\b", re.I)
 
 
+# "which two resistors does it add?" asks which things, not for a 2 (eval.md, fourteenth try: board 1, KEY "2k + 3k = 5k"); "which two
+# numbers make 18?" still says the count is 2
+_WHICH = re.compile(r"\b(?:which|what)\s+$", re.I)
+_KINDS = re.compile(r"\s+(?:resistors?|resistances?|currents?|voltages?|variances?|givens?|sides?|lines?|steps?|branches|components?|elements?)\b", re.I)
+
+
 def _counted(t, m):
-    """Whether the number word m in t counts things in view ("the two lines", "which of the three") and isn't a number itself."""
+    """Whether the number word m in t counts things in view ("the two lines", "which of the three", "which two resistors") and isn't
+    a number itself."""
     before, d = t[:m.start()], _THINGS.search(t[:m.start()])
-    if not d: return False
+    if not d: return bool(_WHICH.search(before) and _KINDS.match(t, m.end()))
     d, alone = d[1].lower(), _ALONE.match(t, m.end())
     if d in ("the", "of") and (_PAIR.match(t, m.end()) or _PAIRED.search(before)): return False
     if d == "the":
@@ -932,7 +939,10 @@ def keys_of(line):
     board as well as in the answer, so its 0 and 1 are ("rv", value): hidden only where a line gives one as a result (_results). An
     index at the end of a part ("the sum starts at n = 1") is ("ix", (name, value)), hidden where a line sets it (_index).
     A plain product before the = of a formula is what the law is about, not the law: the n p of "n p = n_i^2" is ("lt", tokens),
-    hidden only where a line states it, so "what does n times p equal?" still goes."""
+    hidden only where a line states it, so "what does n times p equal?" still goes. A label beside a number alone, the Var(X) of
+    "Var(X) = 4", is the given's name, on the board already: ("gl", tokens), hidden only in a line that does more than put a rule up
+    with the result open (_gl_open), so "$Var(X) + Var(Y) = ?$" still goes and "replace your 2 with Var(X)" does not. ln(2) = 0.693 is
+    a value worked out, not a label: its ln(2) is a term."""
     line = _products(line)
     out, plain = [], _toks(_COMMA.sub("", line))
     series = bool(_SERIES.search(line))   # only a KEY about a sum's limits hides where an index starts: "z = 1" is a value
@@ -953,6 +963,8 @@ def keys_of(line):
             if names[i] and len(t) >= 2:
                 if nums and len(t) == 3 and t[1] == "^" and _isnum(t[2]): out.append(("pt", t)); continue   # I^2 = 4
                 if i == 0 and len(sides) > 1 and names[1] and all(x[0].isalpha() for x in t) and any(not x[0].isalpha() for x in sides[1]): out.append(("lt", t)); continue
+                if len(t) == 4 and t[1] == "(" and t[3] == ")" and t[0].isalpha() and t[2].isalpha() and len(sides) > 1 and not any(names[j] for j in range(len(sides)) if j != i):
+                    out.append(("gl", t)); continue   # the Var(X) of "Var(X) = 4": a given's label, not hidden (eval.md, fourteenth try)
                 out.append(("t", t))
                 if t[0] == "-" and len(t) > 2: out.append(("t", t[1:]))
                 out += [("t", t[j:j + 3]) for j in range(len(t) - 2) if re.match(r"[a-z]", t[j]) and t[j + 1] == "^" and _isnum(t[j + 2])
@@ -1222,7 +1234,10 @@ def _lacks(power):
     w = {"2": r"squar(?:e|ed|ing)", "3": r"cub(?:e|ed|ing)"}[power] + r"\b(?!\s+roots?\b)"
     gone = r"(?:miss(?:ing|es|ed)|without|lack\w*|los(?:t|es|ing)|drop\w*|needs?|(?:left|leav\w+)\s+(?:out|off)|forg[eo]t\w*|skip\w*)"
     return re.compile(rf"\b{gone}\b[^.?!;]*\b{w}|\b{w}[^.?!;]*\b(?:{gone}|gone)\b|\b{w}\s+in\s+(?:it|there)\b|\bun{w}"
-                      rf"|\b(?:once|should|must|has\s+to|isn't|wasn't|not)\b[^.?!;]*\b{w}", re.I)
+                      rf"|\b(?:once|should|must|has\s+to|isn't|wasn't|not)\b[^.?!;]*\b{w}"
+                      # "the law of mass action has a square somewhere on that line" (eval.md, fourteenth try, board 23): the law names
+                      # the term their line lacks. This alternative is only of a law, not of a line or formula of theirs.
+                      rf"|\blaws?\b[^.?!;]{{0,40}}?\b(?:has|have|needs?|wants?|includes?|uses?|takes?|carries|puts?)\s+(?:a|the|one)\s+{w}", re.I)
 
 
 _LACKS = {p: _lacks(p) for p in "23"}
@@ -1260,21 +1275,109 @@ def _as_said(text):
     return [x for x in _toks(re.sub(r"\bdivided by\b|\bover\b", " / ", text, flags=re.I)) if x != "*"]
 
 
+# Fourteenth try (eval.md), board 21, I = 4.3 V / 1 kΩ, a refix KEY of "4.3": "$4.3 V ÷ 1 kΩ = ?$", "what is four point three volts over
+# a thousand ohms in amps?" and \dfrac{4.3 V}{1000 Ω} were dropped for the 4.3 V they divide. That is the given they start from, and the
+# result is still theirs to work out. Only a stated quantity is put out of view, a number with its unit: "What is 10,000 over 100?"
+# under a KEY of 10000 still goes, as does "4.3 V over 2 kΩ" under a KEY in volts, and "4.3 ÷ 1 = ?" (through a bare 1 the digits stay).
+# After review: a quantity divided by a quantity of another kind only, whose quotient is a KEY value (up to a prefix) or left open,
+# and never where the line states what it comes to, so "−2.5 V over 0.5 V gives −5?" under a KEY of −2.5, "12 W ÷ 3 Ω" under 12,
+# "4.3 mA / 1000 = ? A", "5 kΩ / 2 = ?", "4.3 V ÷ 1.0 = ?" and "4.3 V over 1000 Ω is 0.0043 A" still go.
+_DIV = {"/", "div", "over"}
+_PREFIX = re.compile(r"[kmµunp](?=.)")
+_PREFIX_X = {"k": 1e3, "m": 1e-3, "µ": 1e-6, "u": 1e-6, "n": 1e-9, "p": 1e-12}
+_DIV_SAID = {"=", "is", "gives", "give", "equals", "makes", "comes", "gets", "→", "≈", "was"}
+
+def _dim(u):
+    """What a unit measures: kΩ, Ω and a bare k are all ohms; mA and A are amps."""
+    return "ω" if u == "k" else _PREFIX.sub("", u, count=1)
+
+
+def _scale(u):
+    """What a unit's prefix multiplies by: 1000 for kΩ and a bare k, 0.001 for mA, 1 for V."""
+    return 1e3 if u == "k" else _PREFIX_X[u[0]] if len(u) > 1 and _PREFIX.match(u) else 1.0
+
+
+def _open_tops(t, keep=(), key=()):
+    r"""Tokens with each stated quantity that is divided put out of view (4.3 V in "4.3 V / 1 kΩ", "four point three volts over a
+    thousand ohms", \dfrac{4.3 V}{1 kΩ}), for a line that leaves the result open: the number has a unit that measures none of keep
+    (the KEY's own); the divisor is a quantity of another kind, not 1; what it comes to is one of key (the KEY's values, up to a power
+    of 1000) or open ("? Ω", "that many ohms"), and the same as the number itself when that is one of key; and no result follows
+    ("= 0.0043 A", "is 4.3", "which is 0.0043 A", "(0.0043 A)": any later number the size of what it comes to)."""
+    out = list(t)
+    near = lambda a, b: b and any(math.isclose(a, b * 1000.0 ** n, rel_tol=1e-3) for n in range(-4, 5))
+    for i, x in enumerate(t):
+        if not _isnum(x) or i and t[i - 1] == "^": continue
+        j = i + 1
+        if j + 1 < len(t) and t[j] == "^" and _isnum(t[j + 1]): continue
+        if not (j < len(t) and t[j] in _UNITS) or _dim(t[j]) in keep: continue
+        top, j = abs(float(x)) * _scale(t[j]), j + 1
+        if j < len(t) and t[j] in _DIV: j += 1
+        elif t[j:j + 2] == ["divided", "by"]: j += 2
+        elif not (i and t[i - 1] in ("frac", "dfrac", "tfrac")): continue
+        while j < len(t) and t[j] in ("a", "that", "the", "("): j += 1
+        if j < len(t) and t[j] in ("?", "many"): bottom, j = None, j + 1
+        elif j < len(t) and _isnum(t[j]): bottom, j = abs(float(t[j])), j + 1
+        else: continue
+        while j < len(t) and t[j] == ")": j += 1
+        if not (j < len(t) and t[j] in _UNITS) or _dim(t[j]) == _dim(t[i + 1]): continue
+        if bottom is not None:
+            bottom *= _scale(t[j])
+            if math.isclose(bottom, 1.0) or not bottom: continue
+        j += 1
+        rest = t[j:j + 4]
+        p = next((k for k, w in enumerate(rest[:2]) if w in _DIV_SAID), None)
+        if p is not None and rest[p + 1:p + 2] != ["?"] and any(_isnum(w) for w in rest[p + 1:]): continue
+        if bottom is not None and any(_isnum(w) and math.isclose(abs(float(w)) * (_scale(t[k + 1]) if k + 1 < len(t) and t[k + 1] in _UNITS else 1.0),
+                                                                 top / bottom, rel_tol=1e-3) for k, w in enumerate(t[j:], j)): continue
+        mine = [v for v in key if near(abs(float(x)), v)]   # 4.3 V under a KEY of 4.3: only 4.3 V / 1 kΩ, which is 4.3 mA
+        if bottom is not None and not any(near(top / bottom, v) for v in (mine or key)): continue
+        out[i] = "#"
+    return out
+
+
+# A given's label ("gl") on a bare rule card ("$Var(X) + Var(Y) = ?$", "$\sqrt{Var(X)} = ?$") is on the board already. In any line with
+# words or numbers beside it ("replace your 2 with Var(X)", "square them first: Var(X) + Var(Y) = ?", "$2^2 + 3^2 = Var(X) + Var(Y) = ?$")
+# it can be the fix, and no list of words finds every way of saying so (eval.md, fourteenth try, review).
+_GL_LABEL = re.compile(r"\b[A-Za-z]+\s*\(\s*[A-Za-z](?:\s*[-+,−]\s*[A-Za-z])*\s*\)")
+
+
+def _gl_open(text, t):
+    """Whether a line is a bare rule card: maths only (LaTeX commands, labels like Var(X), single letters, signs), no number,
+    and its result left open."""
+    rest = _GL_LABEL.sub(" ", re.sub(r"[{}$]", " ", re.sub(r"\\[A-Za-z]+", " ", text)))
+    return any(a == "=" and b == "?" for a, b in zip(t, t[1:])) and not re.search(r"[A-Za-z]{2,}|\d", rest)
+
+
+
+def _sentences(text):
+    """A line cut after each . ? ! ; that ends a sentence: not before a digit (4.3) and not inside $...$, where "$I = 4.3 V/? Ω$"
+    is one card and its "?" an open number, not the end of a question."""
+    out, cur, math_ = [], "", False
+    for i, ch in enumerate(text):
+        cur += ch
+        if ch == "$": math_ = not math_
+        elif ch in ".?!;" and not math_ and not text[i + 1:i + 2].isdigit(): out.append(cur); cur = ""
+    return out + [cur] if cur else out
+
 def gives(text, keys):
     """The KEY a shown line gives away, or None. keys: keys_of() parts in force. A tick ("Yes, that's it, twelve watts.") is not
     a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA). A power on the
     way to the result ("pt", "pv") counts only in a clause that states it: "$2^2 = ?$" and "what is two squared?" ask for it. When a
     KEY names a formula too (P = I^2 R = 2^2 · 3) the power is what they left out, so any line that shows it counts, and so does one
     that says a square is missing there (_LACKS). A 0 or 1 the KEY
-    has on the board too ("rv") counts only as a result, and an index ("ix") only where the line sets it."""
+    has on the board too ("rv") counts only as a result, and an index ("ix") only where the line sets it. In a line that asks, a
+    quantity it divides (_open_tops: a number with a unit not the KEY's) is the start of the working, not the result."""
     text = text.replace("’", "'")
     if not keys or _TICK.search(text) and not _BUT.search(text): return None
     if any(k == "t" and any(x[0].isalpha() for x in w) for k, w in keys): keys = _hard(keys)
     text = _apart(text, keys)
     t = [x for x in _toks(text) if x != "*"]
-    vals = _values(t, shown=True)
+    keep = {_dim(w[1]) for k, w in keys if k == "v" and w[1]} | {_dim(w) for k, w in keys if k == "u"}
+    kv = [abs(w[0]) for k, w in keys if k in ("v", "pv") and w[0]]
+    top = (lambda x: _open_tops(x, keep, kv)) if "?" in text else list
+    vals = _values(top(t), shown=True)
     # 0.007 A is 7 mA, but not in a sentence that asks for the unit or names a number of theirs
-    turned = [v for s in re.split(r"(?<=[.?!;])(?!\d)", text) if not (_CONV.search(s) and not _TELLS.search(s) or _THEIRS.search(s) and not _SURE.search(s)) for v in _values(_toks(s), shown=True)]
+    turned = [v for s in _sentences(text) if not (_CONV.search(s) and not _TELLS.search(s) or _THEIRS.search(s) and not _SURE.search(s)) for v in _values(top(_toks(s)), shown=True)]
     for g in _GROUP.findall(text):   # "$100,200$" is 100200, or the two numbers of the KEY 100, 200
         ps = [float(p) for p in re.split(r"\{,\}|,", g)]
         if all(any(k == "v" and math.isclose(w[0], p) for k, w in keys) for p in ps): vals += [(p, None) for p in ps]
@@ -1288,6 +1391,7 @@ def gives(text, keys):
     for kind, what in keys:
         if kind == "t" and (_run(what, t) or any(x[0].isalpha() for x in what) and _run(what, spoken)) or kind == "pt" and any(_run(what, c) for c in said): return " ".join(what)
         if kind == "lt" and any(_run(what, _as_said(c)) for c in stated): return " ".join(what)
+        if kind == "gl" and (_run(what, t) or _run(what, spoken)) and not _gl_open(text, t): return " ".join(what)
         if kind == "t" and len(what) == 3 and what[0][0].isalpha() and what[1] == "^" and what[2] in _LACKS and _LACKS[what[2]].search(_SQ_WORDS.sub(" ", text)): return " ".join(what)
         if kind == "u" and what in units: return what
         if kind == "pv" and any(_shows(what, _values(c, shown=True)) for c in said): return f"{what[0]:g}"
@@ -1367,6 +1471,15 @@ _OWN = re.compile(r"\b" + _OWN_OLD + r"\s+(?:try|attempt|line|number|value|answe
                   r"|\s+(?:on|in)\s+(?!(?:that|this|your|the)\s+(?!same\b)(?:\w+\s+){0,2}(?:line|step|try|attempt|answer)\b))"
                   r"|\bsame\s+(?:numbers?|values?)\s+(?:as\s+)?(?:before|your|the|you|from)\b"
                   r"|\b(?:digits?|numbers?|values?)\s+(?:(?:stays?|stayed)(?!\s+(?:on|in|inside|under|together|where)\b)|should(?:n't| not)?\s+(?:stay(?!\s+the\s+same\s+on\b)|have\s+changed|change)|didn't\s+need)\b", re.I)
+# "dividing by one leaves a number unchanged, so what does that tell you about the digits of your answer?" (fourteenth try, board 21):
+# the digits they had are the answer's. "Adding zero leaves a number unchanged" is a rule about sums and still goes.
+_OWN_SAME = re.compile(r"\b(?:leaves?|leaving|keeps?|keeping)\s+(?:a|the|any|your|that)?\s*(?:numbers?|values?|digits?)\s+"
+                       r"(?:unchanged|the\s+same|as\s+(?:it|they)\s+(?:is|are|was|were))\b", re.I)
+
+# With another number in the line it is a rule ("...so what does multiplying your answer by 1000 do?"); the board's own divisor in
+# ohms ("dividing by 1000 Ω leaves your digits unchanged") is not another number.
+_OTHER_NUM = re.compile(r"\b(?:(?!1\b)\d+(?:\.\d+)?|ten|hundred|thousand|million)\b(?!\s*(?:k?Ω|k?ohms?|kilohms?)\b)", re.I)
+_YOURS = re.compile(r"\b(?:your|their)\s+(?:own\s+)?(?:answers?|digits?|numbers?|results?|values?)\b|\bdigits?\s+of\s+(?:your|their)\b", re.I)
 
 
 def via_own(text):
@@ -1375,7 +1488,33 @@ def via_own(text):
     from the gain line above" points at where a slip starts and still goes."""
     text = text.replace("’", "'")
     moved = any(_OWN_MOVED.search(p) and _OWN_NUM.search(p) for p in re.split(r"(?<=[.?!;])\s+", text))
-    if moved or _OWN.search(text) or _OWN_ONLY.search(text) and _OWN_OFF.search(text): return "the fix by way of their own earlier line"
+    if moved or _OWN.search(text) or _OWN_ONLY.search(text) and _OWN_OFF.search(text) or _OWN_SAME.search(text) and _YOURS.search(text) and not _OTHER_NUM.search(text):
+        return "the fix by way of their own earlier line"
+    return None
+
+
+# Fourteenth try (eval.md), board 1, where their first try had the right sum: "what does your first crossed-out line show for that
+# sum?" and "your first attempt had a different denominator; what did that one stand for?" name no number and say nothing was right,
+# but send them to read the fix off their old work, which the prompt rules out. While a slip is in play, a line that points at
+# their first try or at crossed-out work is dropped. "Check your first line" (line one of the work in front of them) still goes.
+_POINTER = re.compile(r"(?<!\bon the )(?<!\bon your )(?<!\bnice )(?<!\bgood )(?<!\bgreat )(?<!\bsolid )\b(?:first|earlier|previous|original|old)\s+"
+                      r"(?:try|tries|attempts?|versions?)\b(?!\s+of\s+(?:the|this)\s+(?:question|problem|task|exercise|board|sheet)\b)"
+                      r"|\b(?:crossed|struck|scribbled|scratched)[- ]out\b|\b(?:crossed|struck|scribbled|scratched)\s+(?:it|that|them|those)\s+out\b"
+                      r"|\b(?:line|work|one|part)s?\s+(?:you|they)\s+(?:crossed|struck|scribbled|scratched)\b", re.I)
+
+
+_POINTER_OFF = re.compile(r"(?:\b(?:ignore|ignoring|skip|skipping|forget|disregard|never\s+mind|leave|leaving|set\s+aside)\b"
+                          r"|\b(?:don't|do\s+not|no\s+need\s+to|never)\s+(?:need\s+to\s+)?(?:look|use|reuse|copy|trust|follow|check|worry|go\s+back)\b)"
+                          r"(?:\W+\w+){0,3}\W*$", re.I)
+
+
+def via_pointer(text):
+    """A line that sends them to their first try or crossed-out work -> what it gives, or None. "You can ignore the crossed-out
+    part" and "don't copy your first attempt" send them away from it; "don't worry about the units, what did your first attempt
+    have?" does not (the skip word has to govern the pointer, within three words of it)."""
+    text = text.replace("’", "'")
+    for m in _POINTER.finditer(text):
+        if not _POINTER_OFF.search(re.split(r"[.?!;:]", text[:m.start()])[-1]): return "the fix by way of their crossed-out work"
     return None
 
 
@@ -1670,10 +1809,10 @@ class StudyBrain:
 
     def gives(self, text):
         """What a shown line gives away, or None: a KEY in force (gives), the formula of the KEY before it (old_force), or, while a slip is in play, the fix by way of the givens
-        (via_givens) or of their own earlier line (via_own). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
+        (via_givens), of their own earlier line (via_own) or of their crossed-out work (via_pointer). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
         for keys in (self.in_force(), self.old_force()):
             if (g := gives(text, keys)) is not None: return g
-        if self.in_play(): return via_givens(text) or via_own(text)
+        if self.in_play(): return via_givens(text) or via_own(text) or via_pointer(text)
         return None
 
     def gave(self, text, kind, b, key):

@@ -120,6 +120,41 @@ def reread_on():
     try: return bool(json.loads((CORE / "config.json").read_text()).get(REREAD_FLAG))
     except (OSError, ValueError, AttributeError): return False
 
+TRACK_FLAG = "autojudge_track_checks"  # core/config.json; off by default. improve-survey 12-21 (k4678): all 104 scripts that ledger checks ran
+# under projects/ sat outside ~'s backup (its .gitignore starts /*), so a check could change or vanish with no history. With it on, each pass
+# force-adds such scripts to ~'s repo once; the starter's add -A then keeps their history like any tracked file.
+CHECK_SCRIPT = re.compile(r"(?<![\w.-])(?:~/|\$HOME/|/home/[\w-]+/)?(projects/[\w./-]+\.(?:sh|mjs|js|py))(?![\w/-])")
+TRACK_MAX = 1_000_000  # bytes; a check script is small, a bigger file named in a check is data, not the script
+
+def track_on():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(TRACK_FLAG))
+    except (OSError, ValueError, AttributeError): return False
+
+def untracked_checks(items):
+    """Scripts under ~/projects that a ledger check names and ~'s repo ignores: no nested repo holds them, and no copy is tracked."""
+    cand = set()
+    for e in items.values():
+        for rel in CHECK_SCRIPT.findall(str(e.get("check") or "")):
+            p = HOME / rel
+            if ".." in Path(rel).parts or p.is_symlink() or not p.is_file(): continue
+            try:
+                if p.stat().st_size > TRACK_MAX: continue
+            except OSError: continue
+            if any((d / ".git").exists() for d in p.parents if d != HOME and HOME in d.parents): continue  # that repo keeps its own history
+            cand.add(rel)
+    if not cand: return []
+    try: r = subprocess.run(["git", "-C", str(HOME), "check-ignore", "--stdin"], input="\n".join(sorted(cand)), capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired): return []
+    return sorted(set(r.stdout.split()) & cand)  # check-ignore leaves tracked files out: they aren't subject to ignore rules
+
+def track_checks(items):
+    """git add -f each untracked check script; returns the paths added. A busy index (the starter's backup) is tried again next pass."""
+    new = untracked_checks(items)
+    if not new: return []
+    try: r = subprocess.run(["git", "-C", str(HOME), "add", "-f", "--", *new], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired): return []
+    return new if r.returncode == 0 else []
+
 def reread_window(e, r, t):
     """The window to re-read row e in, or None. r is its last judge record. Only a row the script left inconclusive because
     its after window read a pause (or it was read waited out) gets one more read: never one with a hand verdict since,
@@ -463,6 +498,7 @@ def autojudge(post=True, t=None):
                             **({"gain_expected": e["gain"], "gain_seen": round(seen, 6)} if sized else {}), **({"with": w} if w else {}), **({"paused": [round(pb, 3), round(pa, 3)]} if max(pb, pa) > 0 else {}), **({"waited": True} if waited else {}), **({"reread": True} if rr is not None else {})})
             out.append((e, v if not (waited and reading == "reverted-candidate") else "waited-worse", why))
         if joint_on(): out += joint_verdicts(t)  # off until rsi-lab-challenge rules on it (rsi-lab goals.md, joint verdicts)
+        if track_on(): track_checks(items)  # a check script under projects/ gets history in ~'s backup (TRACK_FLAG)
     bad = [(e, why) for e, v, why in out if v in ("reverted-candidate", "waited-worse")]  # a worse number read through a pause is still named to its owner
     out = [(e, "inconclusive" if v == "waited-worse" else v, why) for e, v, why in out]
     if bad and post:

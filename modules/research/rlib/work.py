@@ -905,6 +905,16 @@ def unit_named(title, text, url="", units=None):
     return False
 
 
+TITLE_AFTER_UNIT = r"\W+(?:Director|Dean|Vice\W+President|Associate|Assistant|Executive|Senior|Coordinator|Manager|Chief|Officer|Specialist)\b"
+def unit_named_not_in_title(title, text, url=""):
+    """unit_named, not counting the unit's name where it opens a staff member's title: BMCC's expo story names "Continuing Education and Workforce Development" only in "BMCC Continuing Education and Workforce Development Director of ... Steven Nunez", quoted on the expo, not on its AI panel, which the college's AI Task Force ran; reviewers called Messina's row WEAK on it three times (deans3-1qw, -1r74, -1r75)."""
+    body = text or ""
+    for w in title_units(title):
+        cap = r"\W+(?:(?i:of|for|and|the)\W+)?".join(f"[{x[0].upper()}](?i:{re.escape(x[1:])})" for x in w)
+        body = re.sub(r"\b" + cap + TITLE_AFTER_UNIT, " ", body)
+    return unit_named(title, body, url)
+
+
 PROGRAM_PATH = re.compile(r"/(?:programs?|courses?|classes|certificates?|training)/", re.I)
 def program_title_unit(page_title, url, units):
     """Whether an AI program or course page names a careers or workforce unit of the person's title as the program's own unit in its page title's first part: CCM's /programs/artificial-intelligence-ai/ is titled "Artificial Intelligence (AI) Workforce Development | Programs Near Me", and its Associate Vice President of Academic Affairs & Workforce Development (Bell) runs that unit, which the page names in prose only in its menu and contact block (6z12zzzzzzu6). A headline's capitals name nothing, so only a page under a programs, courses, classes, certificates or training path counts, its title's first part must say AI, and the unit's words must stand in it capitalised; a program page titled for another unit ("AI Nursing Program") still names none."""
@@ -2585,7 +2595,7 @@ class Hunt:
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
-        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and not program_title_unit(sp.get("title", ""), url, title_units(row.get("title", ""))) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
+        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named_not_in_title(row.get("title", ""), sp.get("text", ""), url) and not program_title_unit(sp.get("title", ""), url, title_units(row.get("title", ""))) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
         own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", ""))) or program_title_unit(sp.get("title", ""), url, title_units(row.get("title", "")))   # the unit's words in the page's own address, or an AI program page titled for the unit: its own page (CCM's "Artificial Intelligence (AI) Workforce Development" program page, whose course paragraph opens "Artificial intelligence is rapidly reshaping ..." and says "This course invites you ..." later, 6z12zzzzzzu6)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, dict(row, _unit_page=own_unit))) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
@@ -5902,6 +5912,7 @@ class Hunt:
         listed = {id(r) for r in self.leads.values()}
         age = {}   # days between a verified row's signal and its reading, when over a year (with_age_note); not stored on the row
         for r in list(self.leads.values()) + list(self.near.values()):
+            undated = not r.get("signal_date")   # filled only below: no fresher_signal search could take the row (fresher_due needs a date)
             local_read_day(r, self.case)
             if r.get("signal") and not str(r["signal"]).startswith("(") and self.case and (sp := self.case.page_at(stored_signal_url(r) or r.get("source_url") or "")): r["signal"] = whole_quote(r["signal"], sp.get("text"))
             if r.get("signal") and not str(r["signal"]).startswith("("): r["signal"] = without_trailing_narration(r["signal"])
@@ -5920,7 +5931,7 @@ class Hunt:
             if r.get("check_status") == "verified" and id(r) in listed: self.dated_org_signal(r)   # before the date check below marks it down: another dated page of the organisation's in the case says it (Petrosian, 1qr)
             r["signal_date_from"] = signal_date_from(r, self.case)   # here, after the last change to signal_date: set in mark_signals, Cormio's and four other own-page rows got none, their date filled from page_date just above (6z6 reload)
             age[id(r)] = with_age_note(r)
-            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r) or (self.stopped_hard and (self.signal_why(r, signal_page_of(r, self.case)) or stale_own_why(dict(r, fresher_signal_tried="yes"))))):   # the last two: a run the watchdog stopped never reached mark_signals, so 1r68 and 1r69 listed rows as verified that the end steps mark (6z12zzzzzzzh); read here after _save, so the stored row still gets its search on a later run.   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
+            if r.get("check_status") == "verified" and id(r) in listed and (why := old_org_signal_why(r) or unsure_org_signal_why(r) or (self.stopped_hard and self.signal_why(r, signal_page_of(r, self.case))) or ((self.stopped_hard or (undated and r.get("fresher_signal_tried") != "yes")) and stale_own_why(dict(r, fresher_signal_tried="yes")))):   # stale_own_why also for a row whose date is filled only here, so never searched for a newer signal: deans3-1r75's McKenna (2025-09-12) got her date only above, from her page, so fresher_due never took her and she was listed verified (review WEAK). The last two: a run the watchdog stopped never reached mark_signals, so 1r68 and 1r69 listed rows as verified that the end steps mark (6z12zzzzzzzh); read here after _save, so the stored row still gets its search on a later run.   # here, not in mark_signals: a stored organisation signal's date is only filled in just above (Glover, fnwords150 reload)
                 r["check_status"] = "partial"
                 if why not in str(r.get("note") or ""): r["note"] = "; ".join(x for x in (r.get("note"), why) if x)
         for r in list(self.leads.values()):
