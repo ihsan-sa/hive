@@ -31,6 +31,9 @@ NEEDS = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?needs the person(?:\*\*|__)?\s
 AT_PERSON = re.compile(r"(?<![\w@])@person\b")
 PASSING = re.compile(r"for you\s*:|needs the person|(wait\w*|depends?) on (the person|you)\b", re.I)   # an ask said in passing
 CUT = 140
+# G3: a post that closes its work with a `Rungs:`, `Done:` or `Decided:` line is a delivery, and the one-line cut loses it (step 2: 26 of the 45 stretches where
+# G2 lost the latest result had that post folded). With `delivered=True` such a post stays in full.
+DELIVERED = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?(?:rungs|done|decided)(?:\*\*|__)?\s*:", re.I | re.M)
 MARK = re.compile(r"^\s*(?:#+|>+|[-*+]|\d+[.)])\s+")
 INLINE = re.compile(r"\*\*|__|`|~~")
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -99,7 +102,7 @@ def stretches(posts):
         yield cur
 
 
-def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(), reached=None, asking=True, byid=None):
+def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(), reached=None, asking=True, byid=None, delivered=False):
     """posts: one thread's rows, oldest first. agents: names that have run as agents (log start events). asked: ids of posts an ask was
     closed with. run_last: ids of each run's last post. reached: of those, the ids whose run a chain from the person reached (None: all)."""
     byid = byid if byid is not None else {p.get("id"): p for p in posts}
@@ -112,7 +115,7 @@ def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(),
             i, frm, text = p.get("id"), p.get("from") or "", p.get("text") or ""
             if is_script(frm, agents) and "person" not in mentions(p):
                 out[i] = {"show": "hidden", "line": None, "also": []}
-            elif (frm not in agents or i == newest or addresses(p, byid) or i in asked or PASSING.search(text)
+            elif (frm not in agents or i == newest or addresses(p, byid) or i in asked or PASSING.search(text) or (delivered and DELIVERED.search(text))
                   or (i in run_last and (reached is None or i in reached))):
                 out[i] = {"show": "full", "line": None, "also": []}
             else:

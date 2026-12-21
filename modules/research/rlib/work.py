@@ -906,13 +906,26 @@ def unit_named(title, text, url="", units=None):
 
 
 TITLE_AFTER_UNIT = r"\W+(?:Director|Dean|Vice\W+President|Associate|Assistant|Executive|Senior|Coordinator|Manager|Chief|Officer|Specialist)\b"
-def unit_named_not_in_title(title, text, url=""):
+REMIT_WORD = re.compile(r"^(?:training|education|learning)$")
+def remit_units(title):
+    """title_units, or for a title with none the parts of two words or more that name a training, education or learning office, ending in a unit noun: "Dean, Community Advancement & Business Training Center" gives business training center. Only for the organisation-signal unit test (org_signal_weak's NO_UNIT): El Camino's college-wide AI hub was verified for Anaya in deans3-1r77, and the review called it WRONG because the hub never names his unit; his title gave title_units nothing, so the test was skipped (rung 6z12zzzzzzzv)."""
+    out = title_units(title)
+    if out: return out
+    for seg in re.split(r",|;|&|/|\band\b|\bof\b|\bfor\b|\s[-\u2013\u2014]\s", fold(title or "")):
+        w = re.findall(r"[a-z]+", seg)
+        while w and RANK_WORD.match(w[0]): w.pop(0)
+        while w and RANK_WORD.match(w[-1]): w.pop()
+        if len(w) >= 2 and UNIT_NOUN.match(w[-1]) and any(REMIT_WORD.match(x) for x in w) and w not in out: out.append(w)   # an office's name ("... Training Center"), not a remit: "Corporate Education & Training" is Tuzzolo's side of a division, and Middlesex's AI course story, which names the division and not that side, was confirmed for her in every review
+    return out
+
+def unit_named_not_in_title(title, text, url="", units=None):
     """unit_named, not counting the unit's name where it opens a staff member's title: BMCC's expo story names "Continuing Education and Workforce Development" only in "BMCC Continuing Education and Workforce Development Director of ... Steven Nunez", quoted on the expo, not on its AI panel, which the college's AI Task Force ran; reviewers called Messina's row WEAK on it three times (deans3-1qw, -1r74, -1r75)."""
     body = text or ""
-    for w in title_units(title):
+    units = title_units(title) if units is None else units
+    for w in units:
         cap = r"\W+(?:(?i:of|for|and|the)\W+)?".join(f"[{x[0].upper()}](?i:{re.escape(x[1:])})" for x in w)
         body = re.sub(r"\b" + cap + TITLE_AFTER_UNIT, " ", body)
-    return unit_named(title, body, url)
+    return unit_named(title, body, url, units)
 
 
 PROGRAM_PATH = re.compile(r"/(?:programs?|courses?|classes|certificates?|training)/", re.I)
@@ -1855,6 +1868,27 @@ def line_starts(clean):
 class Hunt:
     """A list to a target. It keeps trying other angles and other organisations until it reaches the target or truly runs out, and it never pads: a row is in the list only if a saved page backs it.
     Running again on the same case picks up where the last run stopped; pages and searches are reused."""
+    @property
+    def leads(self):
+        """The listed rows; after a hard stop's freeze_rows, the frozen copies for the thread writing the result and the live ones for every other: deans3-1r79's run went on with its end steps while the watchdog wrote the report, and took Smith back from the near misses and gave Petrosian a year-old signal of her own after the report's per-row checks, so both were listed verified, Smith with no date and labelled a statement (rung 6z12zzzzzzzx)."""
+        f = self.__dict__.get("_frozen")
+        return f[0] if f and f[2] == threading.get_ident() else self.__dict__.get("_leads")
+    @leads.setter
+    def leads(self, v):
+        f = self.__dict__.get("_frozen")
+        if f and f[2] == threading.get_ident(): self._frozen = (v, f[1], f[2])
+        else: self.__dict__["_leads"] = v
+    @property
+    def near(self):
+        """The near misses, frozen for the result's thread as leads is."""
+        f = self.__dict__.get("_frozen")
+        return f[1] if f and f[2] == threading.get_ident() else self.__dict__.get("_near")
+    @near.setter
+    def near(self, v):
+        f = self.__dict__.get("_frozen")
+        if f and f[2] == threading.get_ident(): self._frozen = (f[0], v, f[2])
+        else: self.__dict__["_near"] = v
+
     def __init__(self, spec, case, log=print):
         spec = {k: v for k, v in spec.items() if v is not None or k not in ("target", "per_org", "workers", "max_seconds", "read_per_search", "stale_days")}  # a null number means the default
         self.s, self.case, self.log = spec, case, log
@@ -2595,7 +2629,7 @@ class Hunt:
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
-        if not shaped and title_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named_not_in_title(row.get("title", ""), sp.get("text", ""), url) and not program_title_unit(sp.get("title", ""), url, title_units(row.get("title", ""))) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
+        if not shaped and (ru := remit_units(row.get("title", ""))) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named_not_in_title(row.get("title", ""), sp.get("text", ""), url, ru) and not program_title_unit(sp.get("title", ""), url, ru) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
         own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", ""))) or program_title_unit(sp.get("title", ""), url, title_units(row.get("title", "")))   # the unit's words in the page's own address, or an AI program page titled for the unit: its own page (CCM's "Artificial Intelligence (AI) Workforce Development" program page, whose course paragraph opens "Artificial intelligence is rapidly reshaping ..." and says "This course invites you ..." later, 6z12zzzzzzu6)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, dict(row, _unit_page=own_unit))) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
@@ -5811,7 +5845,7 @@ class Hunt:
 
     def freeze_rows(self):
         """The result's rows as they stand now, as copies a worker still running can't change: the report of deans3-1r68 took 29 s, and Petrosian's row took another signal, a year and 5 days old, in the middle of it, past the age checks (6z12zzzzzzzh)."""
-        self.leads, self.near = {k: dict(r) for k, r in list(self.leads.items())}, {k: dict(r) for k, r in list(self.near.items())}
+        self._frozen = ({k: dict(r) for k, r in list(self.leads.items())}, {k: dict(r) for k, r in list(self.near.items())}, threading.get_ident())   # the copies are this thread's alone (the leads property): reassigned for every thread, the run's own end steps went on changing them mid-report (deans3-1r79)
 
     def round_ahead(self, todo, upto, timed, workers, ahead=False, order=None):
         """One round: every org in `todo` at angle depth `upto`, a free worker taking the next. Once the round's last org has started, a worker that frees up starts the next round's work on an org not still running, rather than waiting on the round's slowest: in deans3-1qa and -1qb one org (Washington State) held round 1 about 2 minutes with 7 of 8 workers idle and no search sent, and round 2 then reached 56 and 49 orgs against 1pz's 98, Seminole (Kostenbauder) not among them (6z12zzzzw). `ahead` is off while discovery searches remain, so their colleges still get round 1 before anyone's later angles."""

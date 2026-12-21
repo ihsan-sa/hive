@@ -631,6 +631,25 @@ export function ringFit(hits, own, aim = null) {
     else { gone.add(b); loosen(b, true).forEach(o => gone.add(o)); }   // too big to take in (a fraction's bar): the ring keeps to the aimed side of it
     u = un(hits);
   }
+  // a side the snap's grace carried past the aim (letters none of which was aimed at) goes back to the widest gap on its line between
+  // the aimed-at ink and those letters, when it beats the gap the side sits in by 2 or more (the Dec 21 nightly: ringed at "=-s" of
+  // "=-sin(x^3)", the grace took in "in" and the ring's side sat in the 6 between the n and "(", where the 8 between s and i was free)
+  if (aim && hits.some(meant)) for (const side of [1, -1]) {
+    const onRow = (b, v) => Math.min(b.y + b.h, v.y1) - Math.max(b.y, v.y) >= .5 * Math.min(b.h, v.y1 - v.y);
+    const gap = H => { const v = un(H), c = (v.x + v.x1) / 2; let g = Infinity;
+      for (const b of own) if (!H.includes(b) && onRow(b, v) && (b.x + b.w / 2 - c) * side > 0) g = Math.min(g, side > 0 ? b.x - v.x1 : v.x - b.x - b.w);
+      return g; };
+    const m = un(hits.filter(meant)), edge = L => side > 0 ? Math.min(...L.map(h => h.x)) : -Math.max(...L.map(h => h.x + h.w));
+    const past = letters().filter(L => !L.some(meant) && edge(L) >= (side > 0 ? m.x1 : -m.x) - 1).sort((p, q) => edge(p) - edge(q));
+    const g0 = gap(hits);
+    if (!past.length || g0 >= 8) continue;
+    let best = null;
+    for (let k = 0; k < past.length; k++) {   // keep the k letters nearest the aim; on a tie the ring keeps more
+      const drop = new Set(past.slice(k).flat()), H = hits.filter(h => !drop.has(h)), g = gap(H);
+      if (g >= (best ? best.g : Math.max(g0 + 2, 4))) best = { g, H };
+    }
+    if (best) hits = best.H;
+  }
   return { ...ringRound(hits, own.filter(b => !hits.includes(b))), hits };
 }
 // the unit ring of shape e at n even steps round, x and y in turn, kept for the next ring: clear() looks at each point of a few
