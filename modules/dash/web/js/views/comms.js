@@ -356,6 +356,9 @@ const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); retur
 
 // One-line rule (the person, 11101818169f): the server says per post whether to draw it full, as one line or not at all (/api/thread-shown, modules/dash/shown_rule.py).
 // A line opens on click or Enter and stays open for the visit; "Show every message" is one switch per conversation, remembered, so nobody is stuck behind the rule.
+// SWITCHED OFF (SHOWN_RULE_OFF below, design-pass-1221 #5): loadShown returns at once, so SH stays empty and shownHeld, shownOf, lineRow, the
+// "line" branches in pageRows and the "Show every message" button in the head never draw. Kept, not removed: the rule's next arm (G4,
+// projects/rsi-lab/shown/READER-TEST.md) goes back in by setting the flag false. Each dormant spot says "(rule off)".
 const SH = new Map(), OPENED = new Set(), ALL_KEY = "h2.showAllPosts";
 const showAll = th => { try { return (JSON.parse(localStorage.getItem(ALL_KEY)) || []).includes(th); } catch { return false; } };
 function setShowAll(th, on) { try { const l = new Set(JSON.parse(localStorage.getItem(ALL_KEY)) || []); on ? l.add(th) : l.delete(th); localStorage.setItem(ALL_KEY, JSON.stringify([...l])); } catch { /* this visit only */ } }
@@ -484,7 +487,7 @@ function rows(items) {
     }
     const dn = !OPENED.has(p.id) && docNotes(p);
     if (dn) { out.push(notesRow(p, dn)); L.prev = null; continue; }
-    if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) { out.push(lineRow(p, sh)); L.prev = null; continue; }
+    if (sh && sh.show === "line" && sh.line && !OPENED.has(p.id)) {   /* (rule off): sh is null while SHOWN_RULE_OFF */ out.push(lineRow(p, sh)); L.prev = null; continue; }
     L.names.add(p.from); for (const m of p.men) L.names.add(m);
     if (p.id === L.newId) { out.push(h("p", { class: "msg-new", role: "separator", "aria-label": "New messages", "data-key": "new:" + p.id }, "New")); L.prev = null; }
     const q = L.prev, cont = !!q && q.from === p.from && q.th === p.th && !p.reply_to && p.t - q.t < GROUP && sameTo(q, p) && sameSource(q, p);
@@ -575,10 +578,14 @@ function paint(box, ctx) {
   L.draftSig = "";   // steps placed above a message (L.early) were children of the list: syncDrafts puts the same nodes back
   for (const a of box.querySelectorAll(":scope > article")) { a._head = L.heads; L.io.observe(a); }
 }
+// design-pass-1221 #1: with nothing folded a long talk runs to dozens of phone screens, and the jump only showed for new posts. More than
+// 1.5 screens up from the end it shows as "Latest ↓" too; new posts still name their count. Set on scroll only when its words change.
 function setJump() {
   if (!L.jump) return;
-  L.jump.hidden = !L.unseen;
-  L.jump.textContent = L.unseen ? tr(`${plural(L.unseen, "new message")} ↓`) : "";
+  const b = L.box, far = !!b && b.scrollHeight - b.scrollTop - b.clientHeight > 1.5 * b.clientHeight;
+  const text = L.unseen ? tr(`${plural(L.unseen, "new message")} ↓`) : far ? tr("Latest") + " ↓" : "";
+  if (L.jump.textContent !== text) L.jump.textContent = text;
+  if (L.jump.hidden !== !text) L.jump.hidden = !text;
 }
 // R-1205-g4: an agent often sends one message as two posts seconds apart, an update and then its "For you:" step (shown_rule.py SPLIT keeps
 // both whole). Opening at the end showed the step and cut off the update above it, where the figures were (case 10: 2.18 sat 103 px above
@@ -744,7 +751,8 @@ function sync(c, ctx) {
         if (swiping()) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000) && !swiping());   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
-        if (L.stuck && L.unseen) { L.unseen = 0; setJump(); }
+        if (L.stuck && L.unseen) L.unseen = 0;
+        setJump();
         cardSeen(box);
         L.saved = L.stuck ? null : { key: L.key, fromEnd: box.scrollHeight - box.scrollTop };
         if (L.pin && L.hand > L.pin.at + 50) L.pin = null;   // the reader scrolled: the opened message is theirs to move
@@ -1943,6 +1951,7 @@ function head(c, ctx) {
       input({ type: "search", class: "input cm-find", placeholder: c.thread ? "Search here" : "Search messages", "aria-label": "Search these messages", value: C.q, oninput: e => { C.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(ctx.update, 120); }, onkeydown: e => { if (e.key === "Escape") { e.stopPropagation(); C.q = ""; C.find = false; e.target.blur(); ctx.update(); } } }),
       h("button", { type: "button", class: "btn", "data-kind": "icon", "aria-label": "Search here", title: "Search here", "aria-pressed": String(find),
         onclick: () => { C.find = !find; if (!C.find) C.q = ""; ctx.update(); if (C.find) queueMicrotask(() => document.querySelector(".cm-find")?.focus()); } }, icon("search")),
+      // (rule off): SH holds no map while SHOWN_RULE_OFF, so this switch never shows
       c.thread && SH.get(c.thread)?.map && Object.values(SH.get(c.thread).map).some(x => x.show !== "full") ? h("button", { type: "button", class: "btn cm-showall", "data-size": "s", "aria-pressed": String(showAll(c.thread)), title: "Show every message in full, not shortened to one line", "aria-label": "All: show every message", onclick: () => { setShowAll(c.thread, !showAll(c.thread)); L.rebuild = true; L.keep = true; ctx.update(); } }, h("span", { class: "cm-sa-l" }, "Show every message"), h("span", { class: "cm-sa-s", "aria-hidden": "true" }, "All")) : null,
       c.thread && app() && can("post") ? penButton() : null,   // ink: draw on the messages (ink/toolbar.js)
       c.thread && app() ? inkEyeButton(c.thread) : null,   // and hide what is drawn there (shows only when something is)

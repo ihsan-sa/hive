@@ -1500,7 +1500,8 @@ def _sentences(text):
         elif ch in ".?!;" and not math_ and not text[i + 1:i + 2].isdigit(): out.append(cur); cur = ""
     return out + [cur] if cur else out
 
-_STAYS_RV = re.compile(r"\b(?:digits?|figures?)\b[^.?!;]{0,25}\b(?:don't|do not|won't|doesn't|never)\s+(?:change|move|shift)\b|\bsame\s+digits\b|\bdigits?\s+stay", re.I)
+_STAYS_RV = re.compile(r"\b(?:digits?|figures?)\b[^.?!;]{0,25}\b(?:don't|do not|won't|doesn't|never)\s+(?:change|move|shift)\b|\bsame\s+digits\b|\bdigits?\s+stay"
+                       r"|\b(?:(?:doesn't|does\s+not|won't|will\s+not)\s+(?:change|alter|affect|touch)|never\s+(?:changes|alters|affects|touches))\s+(?:the\s+|your\s+)?(?:digits?|figures?)\b", re.I)
 
 
 # Sixteenth try (eval.md), board 1's refix: under KEY "R1 + R2" the card $R_1 + R_2 = \,?$ is the formula's bottom with its sum left
@@ -1815,6 +1816,12 @@ _STAY = (
     r"|\bdecimal(?:\s+point)?\s+back\s+where\b"
     r"|\b(?:the|your)\s+(?:digits?|numbers?|figures?)\s+(?:don't|do\s+not|doesn't|does\s+not|won't)\s+change\b(?!\s+(?:until|yet|before|sign)\b)"
     r"|\b(?:don't|do\s+not)\s+change\s+(?:the\s+|your\s+)?(?:digits?|numbers?|figures?)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:(?:doesn't|does\s+not|won't|will\s+not|wouldn't|would\s+not|can't|cannot|can\s+not|shouldn't|should\s+not|(?:isn't|is\s+not)\s+going\s+to)\s+"
+    r"(?:really\s+|actually\s+|even\s+)?(?:change|alter|affect|touch)|never\s+(?:changes|alters|affects|touches)|(?:will|would|should|can)\s+never\s+(?:change|alter|affect|touch))\s+"
+    r"(?:the\s+|your\s+|those\s+|its\s+|any\s+(?:of\s+(?:the|your|those)\s+)?)?(?:digits?|figures?)\b(?!\s+(?:until|yet|before)\b)"
+    r"|\b(?:leaves|leaving|keeps|keeping)\s+(?:the\s+|your\s+|those\s+|its\s+)?(?:digits?|figures?)\s+(?:alone|unchanged|untouched|intact|the\s+same"
+    r"|(?:exactly\s+)?(?:as|where)\s+(?:they|it)\s+(?:are|were|is|was))\b"
+    r"(?!\s+(?:until|yet|before|for\s+now)\b)"
     r"|\b(?:the|your)\s+(?:digits?|numbers?|figures?)\s+(?:(?:are|were|stay|remain|stayed|remained)\s+unchanged|(?:stay|remain|stayed|remained)\s+the\s+same)\b"
     r"(?!\s+(?:until|yet|before|in|on|for|throughout)\b)"
     r"|\b(?:move|put)\s+(?:(?:the\s+|your\s+)?decimal(?:\s+point)?|(?:the|your)\s+point)\s+back\b(?!\s+(?:until|yet|before)\b)"
@@ -1836,12 +1843,12 @@ _OWN_BLAME = re.compile(
     r"|\bonly\s+(?:the\s+|your\s+)?" + _PART + r"\s+(?:needed|had)\s+(?:to\s+(?:change|be\s+(?:fixed|changed))|changing|fixing)\b"
     r"|\bonly\s+(?:thing|part|bit)\s+(?:wrong|off|to\s+(?:fix|change))\s+was\s+(?:the\s+|your\s+)?" + _PART + r"\b"
     r"|\b(?:the|your|that|this)\s+" + _RESC.replace("SUBJ", r"(?:values?|answer)") + r"|" + _STAY, re.I)
-_BLAME_PART = re.compile(r"\b(?:prefix(?:es)?|units?|decimal(?:\s+point)?|zeros|zeroes|sign|minus(?!\s+(?:(?!1\b)\d|zero|two|three|four|five|six|seven|eight|nine|ten|point|half))|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)\b", re.I)
+_BLAME_PART = re.compile(r"\b(?:prefix(?:es)?|units?|decimal(?:\s+point)?|(?<!\bat\s)(?<!\bto\s)(?:the|your|that)\s+point(?!\s+(?:of|is|was|here)\b)|zeros|zeroes|sign|minus(?!\s+(?:(?!1\b)\d|zero|two|three|four|five|six|seven|eight|nine|ten|point|half))|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)\b", re.I)
 _SIGN_WORD = re.compile(r"\binvert\w*\b(?!\s+(?:the|your|it|that|this|them|R\d)\b)"
                         r"|(?<!\bas\s)(?<!\bI'm\s)\b(?:negative|positive)\b(?!\s+(?:terminal|end|rail|side|lead|node|supply|charge|direction)\b)"
                         r"|\bflip\w*\b(?!\s+(?:the|your|it|that|this|them|an?|[a-z]_?\d)\b)|\bpolarity\b"
                         r"|\b(?:below|above|under|less\s+than|greater\s+than)\s+(?:zero|ground|0)\b(?![.,]\d)|\bwhich\s+(?:way|direction)\b[^.?!]{0,30}\bswing\w*", re.I)   # with a unit on the KEY, the sign is what the digits leave
-_BP = r"(?:minus\s+sign|decimal\s+point|prefix(?:es)?|units?|decimal|zeros|zeroes|sign|minus|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)"
+_BP = r"(?:minus\s+sign|decimal\s+point|point|prefix(?:es)?|units?|decimal|zeros|zeroes|sign|minus|milli\w*|micro\w*|kilo\w*|mega\w*|nano\w*)"
 _CLEARED = re.compile(r"\b(?:neither|nor|or)\s+(?:was\s+|were\s+|is\s+|are\s+)?(?:the\s+|your\s+)?" + _BP + r"\b|\b" + _BP +
                       r"\s+(?:is|are|was|were|looks?|seems?)\s+(?:also\s+|all\s+)?(?:fine|right|correct|good|ok(?:ay)?)\b", re.I)
 
@@ -1868,16 +1875,18 @@ def _own_blame(text, keys):
     own "don't shift the decimal" and "the number doesn't get rescaled", or that sends them back to the digits they had ("put the
     decimal back where it was", "go back to the digits you had before", "you shouldn't have moved the decimal", "leave the decimal
     where it was", "you didn't have to move the decimal", "put the decimal back", "the digits don't change", "leave the decimal alone",
-    "go back to your original numbers", "the numbers you had were right", "the digits need no rescaling") counts too, and with a
-    unit on the KEY whatever else the line says ("the number doesn't get rescaled; what is the current then?"), though not "don't
-    shift the decimal until R is in ohms", "leave the decimal where it is for now", "check whether the digits you had before were
-    right", "the numbers don't change sign", "you never rescaled the kilohms" or "go back to the numbers you had in the problem" (or
-    "in the original problem", "in the schematic"); "the answer doesn't need to be rescaled" counts only alone or naming a part
-    (fifteenth try, sixth to tenth reviews and after). The decimal is also "the point" ("you shouldn't have shifted the point", "leave
-    the point where it was"), and "no rescaling is needed for the digits" and "go back to the original digits" count, though not "no
-    rescaling is needed for the digits until R is in ohms" or "go back to the original digits in the problem"; with a unit on the
-    KEY, asking again for the answer or the KEY's own quantity is filler after the clearing ("the digits weren't the problem; what
-    is the current?" of 4.3 mA), though asking for another one ("what is the voltage?") is not (sixteenth try)."""
+    "go back to your original numbers", "the numbers you had were right", "the digits need no rescaling", a step said to leave
+    the digits alone, "dividing by one kilohm doesn't change the digits", "it wouldn't change those digits", "never changes the
+    digits", "leaves the digits where they are", nineteenth try) counts too, and with a unit on the KEY whatever else the line says
+    ("the number doesn't get rescaled; what is the current then?"), though not "don't shift the decimal until R is in ohms", "leave
+    the decimal where it is for now", "check whether the digits you had before were right", "the numbers don't change sign", "you
+    never rescaled the kilohms" or "go back to the numbers you had in the problem" (or "in the original problem", "in the schematic");
+    "the answer doesn't need to be rescaled" counts only alone or naming a part (fifteenth try, sixth to tenth reviews and after). The
+    decimal is also "the point" ("you shouldn't have shifted the point", "leave the point where it was"), and "no rescaling is needed
+    for the digits" and "go back to the original digits" count, though not "no rescaling is needed for the digits until R is in ohms"
+    or "go back to the original digits in the problem"; with a unit on the KEY, asking again for the answer or the KEY's own quantity
+    is filler after the clearing ("the digits weren't the problem; what is the current?" of 4.3 mA), though asking for another one
+    ("what is the voltage?") is not (sixteenth try)."""
     if not any(k == "v" for k, _ in keys): return False
     unit = any(k == "v" and w[1] for k, w in keys)
     if unit and _OWN_STAY.search(text):
