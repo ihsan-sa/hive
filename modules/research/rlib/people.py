@@ -1,7 +1,7 @@
 """Names and roles on a page, and whether a page really backs a claim about someone. Pattern matching: it finds candidates and checks words on a page, and doesn't pretend to understand them."""
 import re
 import unicodedata
-from .extract import fold, registrable, domain_of, url_date, local_day, doc_date, catalog_date
+from .extract import fold, registrable, domain_of, url_date, local_day, doc_date, catalog_date, old_document
 
 ROLE = r"(?:(?:Senior |Associate |Assistant |Deputy |Interim |Acting |Executive |Founding |Vice |Co-?)*(?:President|Vice President|Vice Chancellor|Chancellor|Provost|Dean|Director|Chief [A-Z][a-z]+(?: [A-Z][a-z]+)* Officer|C[EOTFI]O|Chair(?:person|woman|man)?|Professor|Head|Manager|Coordinator|Superintendent|Founder|Partner|Principal|Lead|Secretary|Commissioner|Faculty|Instructor|Lecturer|Fellow|Officer|Editor|Researcher|Scientist|Engineer|Advisor|Adviser|Chief of Staff|General Counsel|Special Assistant|Comptroller|Controller|Registrar|Treasurer|Ombuds(?:person|man)?))"
 _ROLE_RE = re.compile(r"\b" + ROLE + r"\b", re.I)
@@ -1171,6 +1171,10 @@ def quote_from_open(text, quote):
     return " ".join(text[j:sp[1]].split())
 
 
+OLD_DOC_NOTE = "the title rests on a document from "
+def old_document_note(when): return f"{OLD_DOC_NOTE}{when}: no live page of the organisation read here shows the post is held now"
+
+
 def check(page, name, title, org="", domains=None, claim="", today=None):
     """Does this saved page back 'name holds title at org'? Returns {status, quote, note, ...}.
     verified: on a site that looks like the org's own, the role's words are attached to the name (same sentence or the lines under it, with no other person between). A pattern match, not a reading of the page, and a page saying they held a post doesn't show they hold it today. secondary: the same on another site. partial: the name is there and the role isn't, or the page says they've left.
@@ -1194,6 +1198,7 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
         try:
             if (today - dt.date.fromisoformat(res["page_date"])).days > STALE_DAYS: notes.append(f"the page is dated {res['page_date']}: may be out of date"); res["stale"] = True
         except ValueError: pass
+    if (old := old_document(page, today=today)): res["stale"] = True; res["old_document"] = old; notes.append(old_document_note(old))
     if claim:
         words = [w for w in _title_words(claim) if len(w) > 3]
         if words:

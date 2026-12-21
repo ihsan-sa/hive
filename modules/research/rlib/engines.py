@@ -148,6 +148,7 @@ def ddg_lite(q, n):
     r = _ddg_get(url)
     hits = _parse_ddg(r.text, n) if r.status == 200 and not r.error else []
     if hits: return hits
+    if r.error and not r.status: raise SourceError(f"ddg can't be reached ({r.error}): down, or it refuses this machine's connections")   # no answer at all, so a browser can't get one either: in deans3-1r70 no connection to ddg opened, and 39 site searches spent 4266 s in the browser (109 s each)
     t = time.monotonic()
     try: page = _browser_page(url)
     finally: _ddg_part("browser", time.monotonic() - t)

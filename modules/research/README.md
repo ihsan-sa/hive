@@ -40,7 +40,7 @@ Every command prints JSON or a report; `research <command> --help` lists the fla
 
 The browser route can't see a status (`http` is 0 in its output) and a site's own error page can read like a page, so give more weight to pages read directly.
 
-A note says when a page is over two years old or came from an archive copy (with the copy's date; `read_on` is still the day the run read it): both say what was true then. Every listed row whose signal is more than a year older than `read_on` says so ("an old signal: ..."), verified or not, and REPORT.md names them. `verify --find` searches for a better page when a row's own fails; it only replaces the row's page with one that backs the row, and says so in the note.
+A title read only in a document file (a PDF, a Word or slide file) from over 12 months ago, by its own date or the last year in its address, counts as partial until a live page of the organisation gives it. A note says when a page is over two years old or came from an archive copy (with the copy's date; `read_on` is still the day the run read it): both say what was true then. Every listed row whose signal is more than a year older than `read_on` says so ("an old signal: ..."), verified or not, and REPORT.md names them. `verify --find` searches for a better page when a row's own fails; it only replaces the row's page with one that backs the row, and says so in the note.
 
 ## A hunt
 

@@ -490,7 +490,7 @@ def titles_on_page(text, name):
 NAV_AI = re.compile(r"\b(?:skip to )?ai search\b|\bask ai\b|\bai chat\b|\bai assistant\b", re.I)
 ASIDE = re.compile(r"\b(?:as in|such as|e\.g\.,?)\s+[^,;:()\u2013\u2014.!?\"\u201c\u201d]{0,60}", re.I)  # "as technology continues to change, as in AI innovation, we ...": an example dropped in passing; the sentence is about something else (Lance's AWS partnership line, fnwords114 review)
 DATE_LINE = re.compile(r"(?im)^[ \t|]*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?" + extract._TEXT_DATE.pattern + r"[ \t|]*$")
-from .extract import INSTITUTION_DOC, institution_doc, PRINTED_DATE, printed_date, doc_date   # moved to extract: people.check dates a row's page by it too
+from .extract import INSTITUTION_DOC, institution_doc, PRINTED_DATE, printed_date, doc_date, old_document   # moved to extract: people.check dates a row's page by it too
 
 
 def strip_speaker(sig, name):
@@ -2074,6 +2074,10 @@ class Hunt:
             if (own := self.page_org(r.get("organisation", ""), self.case.page_at(r.get("source_url", "")))) != r.get("organisation"):
                 r["note"] = "; ".join(x for x in (str(r.get("note") or ""), f"the organisation is the one the person's page names (it was {r['organisation']})") if x)
                 r["organisation"] = own
+        for r in (*self.leads.values(), *self.near.values()):  # verified before people.check asked how old a document is: partial now, and its organisation's site is searched once more for a live page (Smith on LSCConvocation2022WEB.pdf, 1r68 and 1r69, 6z12zzzzzzzk)
+            if r.get("check_status") not in ("verified", "secondary") or not (pg := self.case.page_at(r.get("source_url", ""))) or not (old := old_document(pg, r["source_url"])): continue
+            r["check_status"] = "partial"; r.pop("official_recheck_tried", None)
+            r["note"] = "; ".join(x for x in (r.get("note"), people.old_document_note(old)) if x)
         for r in (*self.leads.values(), *self.near.values()): self.member_fix(r)
         for r in (*self.leads.values(), *self.near.values()): self.publisher_fix(r)
         for d in (self.leads, self.near):  # a page on another school's part of a shared domain is no page of the row's organisation (Hall on es.vccs.edu filed as Reynolds', Hardaway on gsep.pepperdine.edu as Seaver's, fnwords130)
@@ -4904,7 +4908,7 @@ class Hunt:
                     r2 = people.check(page, row["name"], per["title"], org, doms)
                     if r2["status"] == "verified": res, title = r2, per["title"]; break
             current = ""
-            if res["status"] == "partial" and res.get("stale") and not res.get("left") and not res.get("other_employer") and page.get("via") != "archive" and current_despite_date(page.get("text", ""), page.get("final_url") or h["url"], page.get("links")):
+            if res["status"] == "partial" and res.get("stale") and not res.get("old_document") and not res.get("left") and not res.get("other_employer") and page.get("via") != "archive" and current_despite_date(page.get("text", ""), page.get("final_url") or h["url"], page.get("links")):
                 r2 = people.check(page, row["name"], title, org, doms, today=dt.date.fromisoformat(res["page_date"]))  # the stale date was the only thing against it, and the text names this year: judged as a live run judges it
                 if r2["status"] == "verified" and not self.left_elsewhere(row["name"], org): res, current = r2, f"the page is dated {res['page_date']} but its text names this year or last"
             if res["status"] == "verified" and undated_story(h["url"], res["page_date"]): continue  # an undated story can't show the post is held now: GRCC's 2021 water-industry story put Parks back at "interim dean" and verified her, though she had left for Spokane (fnwords93 review)
@@ -4925,7 +4929,7 @@ class Hunt:
                     note += f"; filed under {parent}, whose site lists them (the signal names {org}, a part of it)"
                     row["organisation"] = parent
                 with self.save_lock: self.official_upgrades += 1
-                row.update(title=title, official_site="yes", source_url=h["url"], via=res["via"], page_date=res["page_date"], read_on=res["as_of"], check_status="verified", check_quote=res["quote"], note="; ".join(x for x in (note, row.get("note")) if x))
+                row.update(title=title, official_site="yes", source_url=h["url"], via=res["via"], page_date=res["page_date"], read_on=res["as_of"], check_status="verified", check_quote=res["quote"], note="; ".join(x for x in (note, *(n for n in note_items(row.get("note")) if not n.startswith(people.OLD_DOC_NOTE))) if x))
                 return True
         return False
 

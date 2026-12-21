@@ -1381,7 +1381,7 @@ export class Sheet {
     if (!e.isPrimary || !this.th || (e.pointerType === "touch" && (this.mode !== "focus" || this.cur || Date.now() - Math.max(this.penAt || 0, this.penNear || 0) < 1500))) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.target.closest && e.target.closest("a, button, .rc-im, input, .ink-emb")) return;
-    const at = this.pt(e), lp = this.lp = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY };
+    const at = this.pt(e), lp = this.lp = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, at: e.timeStamp };
     lp.t = setTimeout(() => {
       if (this.lp !== lp) return; this.lp = null;
       if (this.drag || this.pinch || (this.touches && this.touches.size > 1) || (this.palms && this.palms.has(lp.id)) || !this.emptyAt(at)) return;
@@ -1390,7 +1390,7 @@ export class Sheet {
       else if (this.cur) return;   // something else is writing
       this.press = null; this.tap = false;
       this.tapMenu(at, true);
-    }, 500);
+    }, HOLD_MS);
   }
   lpOff() { if (this.lp) { clearTimeout(this.lp.t); this.lp = null; } }
   /** Nothing of the person's or an agent's under (x, y): no stroke, picture, mark or selection. */
@@ -1686,7 +1686,7 @@ export class Sheet {
     if (this.cur.t === "hl") lp.setAttribute("data-tool", "hl"); else lp.removeAttribute("data-tool");
     if (this.cur.lasso) lp.removeAttribute("style"); else lp.setAttribute("style", K.inkStyle(this.cur));
     lp.setAttribute("d", "");
-    this.hold(at);
+    this.hold(at, e.timeStamp);
   }
   move(e) {
     if (this.lp && e.pointerId === this.lp.id && Math.hypot(e.clientX - this.lp.x, e.clientY - this.lp.y) > 8) { if (this.lp.ripe) this.tapOff(); this.lpOff(); }   // it moved: not a long press
@@ -1747,7 +1747,7 @@ export class Sheet {
       if (this.cur.box) { this.cur.p = boxPoly(this.cur.p[0], p); continue; }   // Boxed: a rectangle from where it began
       const q = this.cur.p.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < .8) continue;
       this.cur.p.push(p);
-      if (Math.hypot(p[0] - this.holdAt[0], p[1] - this.holdAt[1]) > 3) this.hold(p);
+      if (Math.hypot(p[0] - this.holdAt[0], p[1] - this.holdAt[1]) > 3) { const ts = ev.timeStamp || e.timeStamp; this.unsnap(ts); this.hold(p, ts); }
     }
     if (this.cur.erase) { this.hover(e); return; }   // the eraser's ring moves with it as it rubs (person, thread 11281131e5a7)
     // where the Pencil is about to be (Safari 18.2+, Chrome): drawn on the end of the live line for this frame only, never kept in
@@ -1829,15 +1829,23 @@ export class Sheet {
   }
   endPinch() { this.pan1 = null; if (this.pinch) { this.pinch = null; this.liveEnd(); } }
   moved(e) { const q = this.press; if (q && e.pointerId === q.id) q.far = Math.max(q.far, Math.hypot(e.clientX - q.x, e.clientY - q.y)); }
-  hold(p) {
-    this.holdAt = p; clearTimeout(this.holdT);
+  hold(p, ts) {
+    this.holdAt = p; this.holdTs = ts; clearTimeout(this.holdT);
     this.holdT = setTimeout(() => this.snapNow(), HOLD_MS);   // held still: the stroke becomes the shape it meant
   }
   snapNow() {
     if (!this.cur || this.cur.erase || this.cur.t === "hl" || this.cur.lasso) return false;
     const sn = snapShape(this.cur.p); if (!sn) return false;
+    this.cur.raw = { p: this.cur.p, n: sn.p.length };
     this.cur.p = sn.p; this.cur.snap = sn.k; this.livePath.setAttribute("d", outline(this.cur));
     return true;
+  }
+  /** The pen moved on or lifted at ts: if by the events' own times it had rested less than HOLD_MS, the page was stuck and the timer ran
+   *  before the queued move or lift (Safari's engine does that), so the shape goes and the stroke is as it was drawn. */
+  unsnap(ts) {
+    const c = this.cur, raw = c && c.raw; if (!raw) return;
+    delete c.raw;   // a real rest: the shape stays, whatever the pen does next
+    if (ts - this.holdTs < HOLD_MS) { c.p = raw.p.concat(c.p.slice(raw.n)); delete c.snap; }
   }
   /** The eraser rubs: what it touches goes from view at once, and from the sheet as one step (one undo) when it lifts. Erasing
    *  each stroke as it was touched repainted the sheet and saved it for every one, which lagged a long rub. */
@@ -1863,7 +1871,13 @@ export class Sheet {
   cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.clearLive(); this.el.removeAttribute("data-writing"); }
   up(e, cancelled) {
     mark((cancelled ? "cancel " : "up ") + (e.pointerType || ""));
-    if (this.lp && e.pointerId === this.lp.id) { if (this.lp.ripe && this.cur && this.pid === e.pointerId) this.cancel(); this.lpOff(); }   // a long press leaves no dot
+    if (this.lp && e.pointerId === this.lp.id) {
+      // A long press leaves no dot. A page stuck over HOLD_MS can run the timer before a lift that came long ago (Safari's engine does; Chrome
+      // hands over the lift first): by the events' own times that pen never rested, so its dot or short dash stays and the menu goes.
+      if (this.lp.ripe && e.timeStamp - this.lp.at < HOLD_MS) this.tapOff();
+      else if (this.lp.ripe && this.cur && this.pid === e.pointerId) this.cancel();
+      this.lpOff();
+    }
     if (this.drag && e.pointerId === this.drag.id) {
       const d = this.drag; this.drag = null; this.el.removeAttribute("data-dragging");
       // a finger that carried it is off the glass (a cancel by a new hand leaves it down, still counted for the pan)
@@ -1900,6 +1914,7 @@ export class Sheet {
     }
     if (!this.cur || e.pointerId !== this.pid) return;
     clearTimeout(this.holdT);
+    this.unsnap(e.timeStamp);
     const cur = this.cur; this.cur = null; this.el.removeAttribute("data-writing");
     if (cur.erase) { if (cancelled) this.unerase(cur); else if (cur.gone.size) { K.eraseStrokes(this.th, this.sid, [...cur.gone]); this.erasing = null; } return; }
     if (tap) { this.clearLive(); return; }   // it opens the page, so it leaves no dot

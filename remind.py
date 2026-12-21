@@ -374,6 +374,75 @@ def tick(store=None, now=None, post=post_as_remind, checker=check):
     return fired
 
 
+def live_jobs(d=None):
+    """Every `heavy --notify` wrapper's live file (~/.hive/heavy/notify/THREAD.NAME.live.PID: start time, family, command, thread), dead ones too."""
+    out = []
+    for f in sorted(((d or HEAVY_DIR) / "notify").glob("*.live.*")):
+        try: lines, mtime, (bk, pid) = f.read_text(errors="replace").split("\n"), f.stat().st_mtime, f.name.rsplit(".live.", 1)
+        except (OSError, ValueError): continue
+        if "." not in bk or not pid.isdigit(): continue
+        thread, name = bk.rsplit(".", 1); lines += [""] * 4
+        out.append({"file": f.name, "pid": int(pid), "start": lines[0], "name": name, "thread": lines[3] or thread, "cmd": lines[2] or lines[1], "mtime": mtime})
+    return out
+
+
+def job_alive(j):
+    """The wrapper still runs: its pid has the start time the file recorded (a reused pid does not)."""
+    try: return Path(f"/proc/{j['pid']}/stat").read_text().rsplit(")", 1)[1].split()[19] == j["start"]
+    except (OSError, IndexError): return False
+
+
+def post_lost(o, run=subprocess.run):
+    check_names(o["name"])
+    n, cmds = len(o["cmds"]), o["cmds"][:8]
+    text = (f"@{o['name']} The machine restarted just after {o['at']}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:\n"
+            + "\n".join("- `" + (c.replace("`", "'") or "(command not recorded)") + "`" for c in cmds) + (f"\n- and {n - 8} more" if n > 8 else "")
+            + "\n\nNo `finished` notice will come for them, and a reminder that waits for them to finish may never pass. What they wrote is still on disk, "
+            "though the last file may be cut short. Restart only what is missing, unless you already have.")
+    env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
+    run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", o["name"], "--thread=" + o["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+
+
+def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None):
+    """Tell agents about heavy jobs a machine restart killed. The wrapper that posts "finished rc N" dies with the job, so an agent that had
+    ended its run on Waiting: was never woken: after the hard reset of 2026-12-20 19:32, six agents were waiting on jobs that were gone.
+    Each tick keeps the list of wrappers seen alive; the first tick of a new boot posts once per agent and thread about those now gone. A
+    leftover file from an earlier SIGKILL was not on the list, so it is never reported; a job that ended before the restart removed its file.
+    HIVE_HEAVY_LOST_NOTICE=0 turns it off."""
+    if os.environ.get("HIVE_HEAVY_LOST_NOTICE") == "0": return []
+    d, store, now = d or HEAVY_DIR, store or STATE / "livejobs.json", now or dt.datetime.now()
+    try: boot = boot or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError: return []
+    if booted is None: booted = next((int(l.split()[1]) for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime")), now.timestamp())
+    st = load(store); st = st if isinstance(st, dict) else {}
+    jobs, owed, posted = live_jobs(d), st.get("owed", []), []
+    if st.get("boot") and st["boot"] != boot:
+        seen, at = {tuple(k) for k in st.get("live", [])}, dt.datetime.fromtimestamp(st["ts"]).strftime("%H:%M")
+        groups = {}
+        for j in jobs:
+            # started between the old boot's last tick and the restart: not on the list, but its file's time says so
+            if not alive(j) and ((j["file"], j["start"]) in seen or st["ts"] - 5 <= j["mtime"] < booted):
+                o = groups.setdefault((j["name"], j["thread"]), {"name": j["name"], "thread": j["thread"], "at": at, "cmds": [], "files": []})
+                o["cmds"].append(j["cmd"]); o["files"].append(j["file"])
+        owed = owed + list(groups.values())
+    st = {"boot": boot, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in jobs if alive(j)], "owed": owed}
+    save(st, store)   # before any post: a tick that dies here retries what is owed and finds nothing twice
+    for o in owed:
+        try: post(o); posted.append((o["name"], o["thread"]))
+        except SystemExit as e: print(f"remind: no lost-job notice for {o['name']}: {e}", file=sys.stderr)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            o["fails"] = o.get("fails", 0) + 1
+            if o["fails"] < MAX_FAILS: continue   # next tick
+            print(f"remind: gave up on the lost-job notice for {o['name']} in {o['thread']}", file=sys.stderr)
+        o["done"] = True
+        for f in o["files"]:   # a pid may come back as a live wrapper with the same file name
+            j = next((j for j in live_jobs(d) if j["file"] == f), None)
+            if j and not alive(j): (d / "notify" / f).unlink(missing_ok=True)
+        save({**st, "owed": [x for x in owed if not x.get("done")]}, store)
+    if owed: save({**st, "owed": [x for x in owed if not x.get("done")]}, store)
+    return posted
+
+
 def options(a):
     """--to NAME / --thread T (or --to=NAME) are read before the words, right after WHEN (`at 13:00 --to me TEXT`: else the flags were text and the
     reminder went to the person), and at the very end only, so text that says "--to" mid-sentence stays text; -- ends them."""
@@ -431,7 +500,10 @@ def main(argv):
             if len(keep) == len(items): fail(f"no reminder {a[1]} of yours or in this thread (see: hive remind list)")
             save(keep, STATE / "reminders.json")
         print("removed", a[1])
-    elif a[:1] == ["tick"]: tick()
+    elif a[:1] == ["tick"]:
+        try: lost_jobs()
+        except Exception as e: print(f"remind: lost_jobs: {e!r}", file=sys.stderr)   # never costs a reminder
+        tick()
     else: return print(__doc__) or 2
     return 0
 

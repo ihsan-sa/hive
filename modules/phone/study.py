@@ -361,15 +361,38 @@ def _fit(mk, g):
 class NoLogin(RuntimeError): pass
 
 
-def study_login():
+def _state(name, kind=dict):
+    """A file the starter keeps in ~/.hive, or an empty one: a missing or half-written file never stops a study call."""
+    try: v = json.loads((STATE / name).read_text())
+    except (OSError, ValueError): v = None
+    return v if isinstance(v, kind) else kind()
+
+
+REFUSED = {}   # login -> until when it is skipped: it refused a look of ours (switch_login)
+REFUSED_S = 900   # by then the starter's own files say it too
+# What the CLI writes when a login is at its limit or its sign-in is refused (as LIMIT_TEXT and AUTH_TEXT in the starter)
+_REFUSED = re.compile(r"(?:usage|rate) limit|hit your (?:\S+ )?limit|limit reached|out of (?:extra )?usage|not logged in|login expired|please run /login"
+                      r"|failed to authenticate|authentication_failed|invalid api key|oauth (?:token|session) (?:has|is|was|expired)"
+                      r"|sign-in was (?:refused|not accepted)", re.I)
+
+
+def study_login(now=None):
     """The subscription login with the most weekly room under 95 %, from ~/.hive/usage.json only: never an env fallback or a
-    pay-per-use login (DESIGN 3), so a study call never bills anything new. Raises NoLogin when none has room."""
-    try: u = json.loads((STATE / "usage.json").read_text())
-    except (OSError, ValueError): u = {}
-    ok = []
-    for k, v in u.items():
+    pay-per-use login (DESIGN 3), so a study call never bills anything new. Skipped as the starter skips them for a run: a login
+    paused in Settings (paused.json), one at its 5-hour limit until that resets (usage_5h.json, usage_resets.json), one held on a
+    limit or a refused sign-in (starter.json's limits), and one that refused this service a look (REFUSED). Before 2026-12-20 only
+    the weekly number was read, and a call got a tutor that never said a word. Raises NoLogin when none has room."""
+    now, num = now or time.time(), lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    five, resets, off, ok = _state("usage_5h.json"), _state("usage_resets.json"), _state("paused.json", list), []
+    held = _state("starter.json").get("limits")
+    held = held if isinstance(held, dict) else {}
+    for k, v in _state("usage.json").items():
         if not isinstance(k, str) or not k.startswith(("/", "~")) or "openrouter" in k.lower(): continue
-        if v is not None and not (isinstance(v, (int, float)) and v < 95): continue
+        if v is not None and not (num(v) and v < 95): continue
+        if k in off or any(num(u) and u > now for u in (held.get(k), REFUSED.get(str(Path(k).expanduser())))): continue
+        if num(f := five.get(k)) and f >= 95:
+            back = (resets.get(k) or {}).get("five_hour") if isinstance(resets.get(k), dict) else None
+            if not (num(back) and back <= now): continue
         d = Path(k).expanduser()
         if d.is_dir(): ok.append((v or 0, str(d)))
     if not ok: raise NoLogin("no login has room")
@@ -966,7 +989,7 @@ class StudyBrain:
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
         self.looks += 1; self.seq += 1
-        self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard,
+        self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard, "typed": q.get("typed"),
                      "start": len(c.lines), "shown": 0, "held": None,
                      "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
@@ -1154,6 +1177,7 @@ class StudyBrain:
             first = f"{b['first'] - b['t0']:.1f}" if b.get("first") else "-"
             print(f"phone: study {self.call.id} look {self.looks} frame {b.get('n')} {b.get('why')}{' cancelled' if b.get('cancelled') else ''}:"
                   f" first line {first}s, done {now - b['t0']:.1f}s, context {self.context}, ${m.get('total_cost_usd') or 0:.4f}", flush=True)
+        if self.switch_login(m, b): return
         if b and self.call.brain is self: self.show_bare(b)   # it came before any cancel, as it was shown before
         if b and b.get("gave") and self.again(b): return   # its held line goes with the new turn
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
@@ -1167,6 +1191,29 @@ class StudyBrain:
             if self.dead: return
             if self.context > ROLLOVER_TOKENS: return self.rollover("full")
             self._next()
+
+    def switch_login(self, m, b):
+        """This look came back refused, not answered: the login reached its limit in the middle of the call, or its sign-in ended
+        (2026-12-20: such a call went on with a tutor that never said a word). The call goes on with another login, which gets the
+        same look: their words are not lost. The login is skipped for REFUSED_S, so every refusal leaves fewer to try, and with none
+        left the call ends and says so (rollover)."""
+        said = m.get("result")
+        if not m.get("is_error") or not isinstance(said, str) or not _REFUSED.search(said) or self.call.brain is not self: return False
+        REFUSED[self.login] = time.time() + REFUSED_S
+        self.call.note(f"study: the login refused a look: {said.strip()[:200]}")
+        with self.lock:
+            if self.dead: return False
+            if b and not b.get("cancelled") and not b["shown"]:
+                q, asks = self.queued or {"n": None, "jpeg": None, "why": b["why"], "heard": [], "at": b["t0"]}, ("look", "spoke")
+                if q["jpeg"] is None and b.get("jpeg") is not None: q["n"], q["jpeg"] = b["n"], b["jpeg"]   # a newer board waiting goes instead
+                if b.get("heard"):
+                    q["typed"] = bool(b.get("typed")) and (not q["heard"] or bool(q.get("typed")))
+                    q["heard"] = [b["heard"]] + q["heard"]
+                if b["why"] in asks and q["why"] != "spoke": q["why"] = b["why"]
+                q["at"], self.queued = min(q["at"], b["t0"]), q
+            self.busy = None
+        self.rollover("the login refused a look")
+        return True
 
     def again(self, b):
         """Printed board 21 (eval.md, "A hint never says the answer it asks for", 2026-12-19): the person stayed stuck after two
@@ -1238,6 +1285,8 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
+        for k in ("looks", "keys", "key_look", "red_look"):   # what a hint may not say yet stays unsaid (in_force, gives)
+            if hasattr(self, k): setattr(new, k, getattr(self, k))
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()
         if self.call.ended:   # hung up while the new process started: Call.end stopped the brain it saw, which may have been this one
