@@ -4904,9 +4904,12 @@ def main():
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # resume limit-stopped sessions first, same name and session
             if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")) or compacting(n): continue
             if not gate.admit(c, [{"from": r.get("from")}], len(alive)): continue  # a resume takes a slot like any start
-            if paced(c, st, n, [{"from": r.get("from")}]): continue
             pa = False
+            # The tier before the memory gate: seven runs in paused tiers read as waiting for memory, and logged 553 of the 598
+            # `paced` events of one evening (2026-12-20). An entry left from before the pause goes, or the wait still reads as memory.
+            if n in st.get("paced", {}) and resume_held(c, r) and not person_asked(st["pending"].get(n)): st["paced"].pop(n)
             if resume_held(c, r) and not (pa := person_asked(st["pending"].get(n))): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
+            if paced(c, st, n, [{"from": r.get("from")}]): continue
             own, limits = r.get("login"), st.get("limits")
             if not provider_of(c, r.get("model")) and time.time() < r.get("reset", 0) and scope_held(limits, own, r.get("model")) \
                     and (ask := next((p["model"] for p in reversed(st["pending"].get(n, [])) if p.get("model") in MODELS

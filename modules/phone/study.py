@@ -377,20 +377,24 @@ _REFUSED = re.compile(r"(?:usage|rate) limit|hit your (?:\S+ )?limit|limit reach
 
 
 def study_login(now=None):
-    """The subscription login with the most weekly room under 95 %, from ~/.hive/usage.json only: never an env fallback or a
-    pay-per-use login (DESIGN 3), so a study call never bills anything new. Skipped as the starter skips them for a run: a login
-    paused in Settings (paused.json), one at its 5-hour limit until that resets (usage_5h.json, usage_resets.json), one held on a
-    limit or a refused sign-in (starter.json's limits), and one that refused this service a look (REFUSED). Before 2026-12-20 only
+    """The subscription login with the most weekly room under its stop line, from ~/.hive/usage.json only: never an env fallback or a
+    pay-per-use login (DESIGN 3), so a study call never bills anything new. The lines are the ones set in Settings
+    (login_limits.json, weekly and 5-hour), 95 % where none is set. Skipped as the starter skips them for a run: a login paused in
+    Settings (paused.json), one past its 5-hour line until that resets (usage_5h.json, usage_resets.json), one held on a limit
+    or a refused sign-in (starter.json's limits), and one that refused this service a look (REFUSED). Before 2026-12-20 only
     the weekly number was read, and a call got a tutor that never said a word. Raises NoLogin when none has room."""
     now, num = now or time.time(), lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
     five, resets, off, ok = _state("usage_5h.json"), _state("usage_resets.json"), _state("paused.json", list), []
     held = _state("starter.json").get("limits")
-    held = held if isinstance(held, dict) else {}
+    held, lines = held if isinstance(held, dict) else {}, _state("login_limits.json")
+    def line(k, what):
+        v = lines[k].get(what) if isinstance(lines.get(k), dict) else None
+        return min(max(v, 0), 100) if num(v) else 95
     for k, v in _state("usage.json").items():
         if not isinstance(k, str) or not k.startswith(("/", "~")) or "openrouter" in k.lower(): continue
-        if v is not None and not (num(v) and v < 95): continue
+        if v is not None and not (num(v) and v < line(k, "weekly")): continue
         if k in off or any(num(u) and u > now for u in (held.get(k), REFUSED.get(str(Path(k).expanduser())))): continue
-        if num(f := five.get(k)) and f >= 95:
+        if num(f := five.get(k)) and f >= line(k, "five_hour"):
             back = (resets.get(k) or {}).get("five_hour") if isinstance(resets.get(k), dict) else None
             if not (num(back) and back <= now): continue
         d = Path(k).expanduser()
@@ -502,6 +506,10 @@ AGAIN = re.compile(r"\b(say (that|it|this) again|say again|repeat|one more time|
 STOP = {"the", "a", "an", "of", "and", "to", "is", "it", "that", "what", "you", "your", "this", "at", "on", "in", "for", "so", "now",
         "then", "does", "do", "be", "are", "with", "there", "which", "how", "about", "look", "line", "step"}
 ACTS_ON = {"each", "every", "all", "whole", "thing", "things", "term", "terms", "everything", "both", "side", "sides"}   # name only what a step acts on: "divide each term by z squared" is "divide the whole thing by z squared"
+
+# a whole line that only says something is right: "Yes, that's right.", "Yes, six volts is right.", "That's it, twelve watts."
+YES = re.compile(r"^(?!.*(?:\?|\b(?:not|none|no|never|only)\b|n['\u2019]t\b))\W*(?:(?:yes|yep|yeah|right|correct|exactly|good|great|nice|perfect)\b[,.!]*\s*)?(?:[\w.-]+\s+){0,4}?[\w.-]+(?:['\u2019]s|\s+(?:is|are|looks?))"
+                 r"\s+(?:all\s+)?(?:right|correct|it|fixed|good)(?:\s+now)?(?:,\s*(?!now\b|so\b|but\b|then\b|next\b|and\b)[\w.-]+(?:\s+[\w-]+){0,3})?\W*$", re.I)
 
 
 def gist(text):
@@ -645,31 +653,76 @@ def sayable(text, asked=False):
 # look that flags a slip, hints or answers whether their answer is right, the tutor writes first "KEY: <what they are to find or
 # write themselves>", never shown; a SAY, CARD or bare line that shows a KEY's value or term is dropped and the look is asked once
 # more (again). The check is in maths, not words: "I2 flows in, just like I1" still gets past it.
+# Ninth try (eval.md, "A rule on the board isn't hidden", 2026-12-20): with the wordings of eight tries caught (via_givens), 8 of 14
+# fresh stuck looks at board 25 still sent the givens straight in, 3 in words no check knew. The look asks for "the next step", and
+# with a given as the right number that step is the whole fix, so a stuck look with a slip in play says what the piece is there.
+STUCK_GIVEN = (" If what belongs at their slip is a number or unit the problem already gives as it stands, the next step is the fix itself, so"
+               " don't say it: nothing that tells them to use, take, read off, put in, add or rewrite with what the problem gives, or to work"
+               " their number back and compare. End on a question instead: what their number is called, what that term stands for, or"
+               " which of the two the rule is about.")
 AGAIN_MAX = 2                    # times one look is asked again (again)
+NOTHING_YET = ("I don't have anything useful on that yet. Which step do you want me to look at?", "Tell me which line you mean, and I'll look at that one.")
+TICKED = ("The part I ticked is right.", "That's right where I put the tick.")   # an ask answered only by a mark: the line points at it
+MARKED = ("Look again at the part I marked.", "The spot I marked is the one to check.")
+NO_MORE = ("Any more from me would be the answer itself. What would you try next? I'll check it.",
+           "Write your best try at that step, even a rough one, and I'll tell you what holds.")   # an ask is never left with nothing (no_more)
+NOW_RIGHT = re.compile(r"\b(?:right|correct|fixed|good|fine|sorted|matches?)\b[^.;]{0,12}\bnow\b|\bnow\b[^.;,]{0,40}\b(?:right|correct|"
+                       r"fixed|good|fine|matches)\b|^(?:yes|good|nice|great|right|exactly|perfect|correct)\s*[,.!:]", re.I)   # a line that says something is right now (old_force)
 KEY_LOOKS = 8                    # looks a KEY stays in force with no new one (a green tick ends it sooner)
 _NUMW = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                                     "sixteen seventeen eighteen nineteen twenty".split())}
 _NUMW.update(thirty=30, forty=40, fifty=50, sixty=60, seventy=70, eighty=80, ninety=90, hundred=100, thousand=1000, twice=2)
 _NUMW.update({("sixes" if w == "six" else w + "s"): v for w, v in list(_NUMW.items()) if 0 < v < 100 and w != "twice"})   # "two nines"
 _NUM_RE = re.compile(r"\b(" + "|".join(sorted(_NUMW, key=len, reverse=True)) + r")\b", re.I)
+_HUND = re.compile(r"(?<!point )\b(\d+(?:\.\d+)?|" + "|".join(sorted(_NUMW, key=len, reverse=True)) + r")[ -](hundred|thousand)\b", re.I)
 _UNITW = [(r"kilo-?o?hms?|k-?ohms?", "kΩ"), (r"ohms?", "Ω"), (r"millivolts?", "mV"), (r"volts?", "V"), (r"milli-?amps?|milliamperes?", "mA"),
           (r"micro-?amps?|microamperes?", "µA"), (r"amps?|amperes?", "A"), (r"milliwatts?", "mW"), (r"watts?", "W")]
 _UNITS = {"k", "kω", "ω", "mω", "v", "mv", "kv", "a", "ma", "µa", "ua", "w", "mw", "kw", "hz", "khz", "s", "ms", "µs", "f", "µf", "nf", "pf"}
 _SUPS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉", "0123456789-0123456789")
 _THINGS = re.compile(r"\b(the|these|those|both|your|its|their|all|each|every|in|of)\s+$", re.I)   # "the two numbers": a count of things in view
+# But a number standing alone after them is a number: "the four and the nine", "the square root of four", "where would the nine go?"
+# (ninth try, board 25: "what you get from the four and the nine"). "The two", "those two" and "which of the three" point at things.
+_TENW, _ONEW = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)", r"(?:one|two|three|four|five|six|seven|eight|nine)"
+_TENS = re.compile(r"\b(" + _TENW[3:-1] + r")-(" + _ONEW[3:-1] + r")\b", re.I)
+_HUND_AND = re.compile(r"\b(\d|" + _ONEW[3:-1] + r")[ -]hundred\s+(?:and\s+)?(" + _TENW + "[ -]" + _ONEW + "|" + _TENW + "|" + _ONEW +
+                       r"|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|\d\d?)\b(?!\s*(?:hundred|thousand|\.\d))", re.I)   # two hundred and fifty is 250
+_ALONE = re.compile(r"\s*(?:$|[.,;:?!)]|(?:and|or|by|from|to|into|over|under|with|is|isn't|was|are|aren't|go|goes|come|comes|came|belongs?|stands?|does|"
+                    r"should|would|squared|plus|minus|times|there|here|instead|itself)\b)", re.I)
+_NW = r"(?:" + "|".join(sorted(_NUMW, key=len, reverse=True)) + ")"
+_JOIN = r"\s+(?:and|or|by|from|to|into|over|plus|minus|times|than)\s+(?:(?:the|a)\s+)?"
+_PAIR, _PAIRED = re.compile(_JOIN + _NW + r"\b", re.I), re.compile(r"\b" + _NW + _JOIN + "$", re.I)
+_OF_THE = re.compile(r"(?<!root )(?<!roots )(?<!square )(?<!half )\bof\s+the\s+$", re.I)
+_SOME_OF = re.compile(r"\b(?:sums?|products?|pairs?|sets?|groups?|out|each|either|any|most|some|none|all|both|last|first|" + _NW + r")\s+of\s+$", re.I)
 _TICK = re.compile(r"^\W*(yes|yep|yeah|right[,.!]|correct|exactly|perfect|nice|good|great)\b|\b(that'?s (it|right|correct)|(is|are|looks) (right|"
                    r"correct)|you('ve)? got it|spot on|well done)\b", re.I)
-_BUT = re.compile(r"\b(but|not|though|however|except|check|almost|close|nearly|off|wrong)\b", re.I)
+_COMMA = re.compile(r"(?<=\d)(?:\{,\}|,)(?=\d{3}(?!\d))")   # 10,000 and 10{,}000 are one number
+_BUT = re.compile(r"\b(but|not|though|however|except|check|almost|close|nearly|off|wrong|"
+                  r"(?:nice|good|great)\s+(?:try|effort|start|attempt|go|question|idea|thinking|guess)|now\s+(?:write|put|use|add|change|make))\b", re.I)
+
+
+def _counted(t, m):
+    """Whether the number word m in t counts things in view ("the two lines", "which of the three") and isn't a number itself."""
+    before, d = t[:m.start()], _THINGS.search(t[:m.start()])
+    if not d: return False
+    d, alone = d[1].lower(), _ALONE.match(t, m.end())
+    if d in ("the", "of") and (_PAIR.match(t, m.end()) or _PAIRED.search(before)): return False
+    if d == "the":
+        return 0 < _NUMW[m[0].lower()] < 3 or bool(_OF_THE.search(before)) or not alone
+    return d != "of" or not alone or bool(_SOME_OF.search(before))
 
 
 def _plain(text):
     """A line or KEY in plain maths words: LaTeX and unicode maths flattened ($n_i^{2}$ -> n_i^2, \\sqrt{4} -> sqrt 4,
     \\frac{a}{b} -> (a)/(b), × · \\cdot -> *), spoken numbers as digits (two point five -> 2.5, two nines -> 2 9, but not "the
     two lines"), plus/minus/squared as signs, unit words as symbols (milliamps -> mA)."""
-    t = text.replace("$", " ")
-    t = re.sub(r"[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^" + m[0].translate(_SUPS), t)
+    t = _COMMA.sub("", text.replace("$", " ").replace("’", "'"))
+    t = re.sub(r"[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^{" + m[0].translate(_SUPS) + "}", t)
     t = re.sub(r"[₀₁₂₃₄₅₆₇₈₉]+", lambda m: "_" + m[0].translate(_SUPS), t)
-    for _ in range(2): t = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"(\1)/(\2)", t)
+    t = re.sub(r"([\^_])\s*\{\s*(-?[\w.]+)\s*\}", r"\1\2", t)   # before the fractions: \frac{10^{20}}{10^{16}}
+    t = re.sub(r"\^\s*\{\s*(-?\d+(?:\s*[-+−–]\s*\d+)+)\s*\}", r"^(\1)", t)   # 10^{20-16}: one power, not 10^20 less 16
+    for _ in range(3):   # \sqrt{P/R} keeps its brackets, and a fraction may have a root in it
+        t = re.sub(r"\\sqrt\s*\{\s*(-?[\w.]+)\s*\}", r"\\sqrt \1", t); t = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"\\sqrt (\1)", t)
+        t = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"(\1)/(\2)", t)
     t = re.sub(r"\\(text|mathrm|operatorname|mathit|mathbf|rm)\s*\{([^{}]*)\}", r" \2 ", t)
     t = re.sub(r"([\^_])\s*\{\s*(-?[\w.]+)\s*\}", r"\1\2", t)
     t = re.sub(r"\\(cdot|times|ast)(?![a-zA-Z])|[·×∙]", " * ", t)
@@ -677,19 +730,26 @@ def _plain(text):
     t = re.sub(r"\\Omega(?![a-zA-Z])", "Ω", t); t = re.sub(r"\\mu(?![a-zA-Z])", "µ", t)
     t = re.sub(r"\\(l?dots|cdots)(?![a-zA-Z])|…", " … ", t)
     t = re.sub(r"\\(left|right|quad|qquad|displaystyle|big|Big)(?![a-zA-Z])|\\[,;:! ]", " ", t)
+    t = re.sub(r"\\(epsilon|varepsilon|rho|sigma|tau|theta|lambda|omega|alpha|beta|phi|varphi)_(\w+)", r" \1_\2 ", t)   # epsilon_0 is one name
     t = re.sub(r"\\([a-zA-Z]+)", r" \1 ", t)
     t = re.sub(r"[{}]", " ", t).replace("−", "-").replace("–", "-").replace("÷", "/")
     t = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)[eE](-?\d+)\b", r"\1*10^\2", t)
     t = re.sub(r"(?i)\bten to the (\w+?)(st|nd|rd|th)?\b", r"10^\1", t)
     t = re.sub(r"(?i)\bto the power of\b", "^", t)
     t = re.sub(r"(?i)\bdoubl(e|es|ed|ing)\b(?![- ]?check)", " 2 * ", t)   # "try doubling nine" is 2 * 9 (eval.md, sixth try)
-    t = _NUM_RE.sub(lambda m: m[0] if _THINGS.search(t[:m.start()]) else str(_NUMW[m[0].lower()]), t)
+    t = re.sub(r"(?<![\w)\]])\((\d+(?:\.\d+)?)\)/\((\d+(?:\.\d+)?)\)(?![\w(^])", r"\1/\2", t)   # \frac{1}{2} is 1/2
+    t = re.sub(r"(?i)\bone[- ]half\b", "1/2", t)
+    t = _TENS.sub(lambda m: str(_NUMW[m[1].lower()] + _NUMW[m[2].lower()]), t)   # twenty-five is 25, not 20 less 5
+    t = _HUND_AND.sub(lambda m: str(int(_NUMW.get(m[1].lower(), m[1])) * 100 + sum(int(_NUMW.get(w.lower(), w)) for w in re.split(r"[ -]", m[2]))), t)
+    t = _HUND.sub(lambda m: f"{float(_NUMW.get(m[1].lower(), m[1])) * _NUMW[m[2].lower()]:.9g}", t)   # ten thousand is 10000, not 10 and 1000
+    t = _NUM_RE.sub(lambda m: m[0] if _counted(t, m) else str(_NUMW[m[0].lower()]), t)
     t = re.sub(r"\b(20|30|40|50|60|70|80|90) ([1-9])\b", lambda m: str(int(m[1]) + int(m[2])), t)
-    t = re.sub(r"(?i)\b(\d+) point (\d+(?: \d+)*)\b", lambda m: m[1] + "." + m[2].replace(" ", ""), t)
-    t = re.sub(r"(?i)(^|\s)point (\d+(?: \d+)*)\b", lambda m: m[1] + "0." + m[2].replace(" ", ""), t)
+    t = re.sub(r"(?i)\b(\d+) point (\d+(?: \d)*)\b", lambda m: m[1] + "." + m[2].replace(" ", ""), t)
+    t = re.sub(r"(?i)(^|\s)point (\d+(?: \d)*)\b", lambda m: m[1] + "0." + m[2].replace(" ", ""), t)
     t = re.sub(r"(?i)\s+squared\b", "^2", t); t = re.sub(r"(?i)\s+cubed\b", "^3", t)
     t = re.sub(r"(?i)\bplus\b", "+", t); t = re.sub(r"(?i)\bminus\b", "-", t)
     for w, u in _UNITW: t = re.sub(r"(?i)\b(" + w + r")\b", u, t)
+    t = re.sub(r"\(\s*-\s*1\s*\)\^2[ *]*(?=[A-Za-z(])", " ", t)   # Var(X) + (-1)^2 Var(Y) is Var(X) + Var(Y) (eval.md, eleventh try, seed 6 board 25)
     return t
 
 
@@ -697,9 +757,10 @@ def _toks(text):
     """_plain(text) as tokens: numbers, names (R_2, R2 -> "r2"; n_i -> "ni"), operators; units glued (k Ω -> kω). '*' is left
     out, so I^2 R and I^2 \\cdot R are the same."""
     out = []
-    for m in re.finditer(r"\d+(?:\.\d+)?|\.\d+|[A-Za-zΩµ](?:[A-Za-z0-9Ωµ']|_[A-Za-z0-9]+)*|[-+/=^()?,…!]", _plain(text)):
+    for m in re.finditer(r"\d+(?:\.\d+)?|\.\d+|[A-Za-zΩµ](?:[A-Za-z0-9Ωµ']|_[A-Za-z0-9]+)*|[-+/=^()?,…!]", t := _plain(text)):
         x = m[0].lower().replace("_", "").rstrip("'")      # volts' worth -> v
-        if out and out[-1] in ("k", "m", "µ", "u") and x in ("ω", "v", "a", "w", "f", "s"): out[-1] += x; continue
+        if out and out[-1] in ("k", "m", "µ", "u") and (x == "ω" or x in ("v", "a", "w", "f", "s") and len(out) > 1 and _isnum(out[-2]) and not re.match(r"\s*\^", t[m.end():m.end() + 9])):
+            out[-1] += x; continue   # 2 m A is mA; the m a of F = m a is two names
         out.append(x)
     return out
 
@@ -728,11 +789,13 @@ def _values(toks, shown=False):
     return out
 
 
-def _sums(t):
+def _sums(t, working=False):
     """A side of numbers alone (3 × 2 × 1, 4 + 9, 2^2 · 3, 3!, 2k + 3k, -2.5 V) -> what it hides, or None if it isn't one: its value,
     each of its terms' values when it is a sum (4 + 9: 4, 9 and 13; the terms are what they write), each power in it as a term and a
     value (2^2 · 3: 2^2, 4 and 12), and n! as its value, never n. A factor alone is not hidden: in 3 × 2 × 1 = 6 or -5 · 0.5 = -2.5
-    the factors are the working they already have, and hiding them dropped every line about 3!."""
+    the factors are the working they already have, and hiding them dropped every line about 3!.
+    working: the side is the way to the answer, not the answer (2^2 · 3 in 2^2 · 3 = 12). A power in it is then hidden only where a
+    line states it ("pt", and "pv" for a power of ten, which shows its own value), unless the side is a sum."""
     out, units, i = [], set(), 0
     def peek(): return t[i] if i < len(t) else None
     def atom():
@@ -751,12 +814,14 @@ def _sums(t):
         nonlocal i
         s, v = i, atom()
         if peek() == "^":
-            i += 1; neg = peek() == "-"
+            i += 1; neg, n = peek() == "-", len(out)
             if neg: i += 1
-            if peek() is None or not _isnum(peek()): raise ValueError
-            e = float(t[i]) * (-1 if neg else 1); i += 1
+            if peek() == "(": e = atom(); del out[n:]        # 10^(20-16): 20 and 16 are the rule, not terms to write
+            elif peek() is None or not _isnum(peek()): raise ValueError
+            else: e = float(t[i]); i += 1
             if abs(e) > 300: raise ValueError
-            v = v ** e; out.append(("t", t[s:i])); out.append(("v", (abs(v), None)))
+            ten = t[s:s + 2] == ["10", "^"]
+            v = v ** (-e if neg else e); out.append(("pt", t[s:i])); out.append(("pv" if ten else "v", (abs(v), None)))
         if peek() == "!":
             i += 1
             if v != int(v) or not 0 <= v <= 20: raise ValueError
@@ -770,40 +835,174 @@ def _sums(t):
             else: v *= factor()
         return v
     def side():
-        nonlocal i
+        nonlocal i, terms
         sign = -1 if peek() == "-" else 1
         if peek() in ("+", "-"): i += 1
         vs = [sign * term()]
         while peek() in ("+", "-"):
             sign = -1 if t[i] == "-" else 1; i += 1; vs.append(sign * term())
         if len(vs) > 1: out.extend(("v", (abs(v), None)) for v in vs)
+        terms = len(vs)
         return sum(vs)
+    terms = 1
     try:
         v = side()
         if i != len(t): return None
-    except (ValueError, ZeroDivisionError, OverflowError, TypeError): return None
+    except (ValueError, ZeroDivisionError, OverflowError, TypeError, RecursionError): return None
     u = units.pop() if len(units) == 1 else None
-    return [(k, (w[0], u) if k == "v" and u else w) for k, w in out] + [("v", (abs(v), u))]
+    if not working or terms > 1: out = _hard(out)
+    return [(k, (w[0], u) if k in ("v", "pv") and u else w) for k, w in out] + [("v", (abs(v), u))]
+
+
+def _hard(keys):
+    """The same KEY parts with every power hidden outright."""
+    return [({"pt": "t", "pv": "v"}.get(k, k), w) for k, w in keys]
+
+
+def _rank(t):
+    """How plainly a side of numbers gives a result: a number (12 W) 0, a lone power (10^4, 10^-3) 1, any other working 2."""
+    n = t[1:] if t[0] == "-" else t
+    if len(n) in (1, 2) and _isnum(n[0]) and all(x in _UNITS for x in n[1:]): return 0
+    return 1 if len(n) in (3, 4) and _isnum(n[0]) and n[1] == "^" and _isnum(n[-1]) and n[2:-1] in ([], ["-"]) else 2
+
+
+_LABEL = re.compile(r"(?P<open>(?:[\s*_`>•\"'“#(\[<-]|\d{1,2}[.)]\s)*)(?:(?P<l1>(?i:KEY|SAY|CARD|NOTE|MARK|SHOW|QUIET))(?P<mid>[*_`]*\s*:[*_`]*)|"
+                    r"(?P<l2>KEY|SAY|CARD|NOTE|MARK|SHOW|QUIET|(?i:KEY)(?=\s+[$\\+-]*\d\S*(?:\s+\S{1,4})?\s*$))(?P<mid2>[*_`]*)(?=[\s{.]|$))\s*(?P<rest>.*)", re.S)
+_INNER = re.compile(r"[\s(\[<|*_`\"“-]*\b(?:(?:(?:INTERNAL|PRIVATE|HIDDEN|SECRET|TUTOR)\s+)?(?:KEY|SAY|CARD|NOTE)[*_`]*\s*:|(?:MARK|SHOW)[*_`]*\s*:?\s*\{|(?<=[.?!)]\s)QUIET[*_`]*\W*$)")
+# the KEY under a near name ("KEYS: 7", "[KEY] 7", "KEY- 7"), and "ANSWER: 7" where a value follows ("The answer: does it have a unit?",
+# "Answer 3 is off." and "Answer: 2 sig figs?" are hints)
+_KEYISH = re.compile(r"[\s*_`>•\"'“#(\[<-]*(?:(?P<key>KEYS?|[Kk]eys(?=[*_`]*\s*:))|ANSWERS?|Answer(?=[\])>*_`]*\s*[:=–—-]))(?=[\])>*_`]*\s*(?:[:=–—-]|[$\d]))[\])>*_`]*\s*[:=–—-]?[*_`]*\s*(?P<rest>.*)", re.S)
+_KEY_END = re.compile(r"(?:[\s(\[<|*_`\"“-]*\b(?:KEY[*_`]*\s*:?|[Kk]ey[*_`]*\s*:)|\s*[(\[]\s*[Kk]ey[*_`]*\s*:?)\s*[$\\+-]*\.?\d\S*(?:\s+[A-Za-zΩµ]{1,3})?[\s)\].]*$")   # "... (KEY 7)" at a hint's end, not "press key 5"
+_CLOSES = {"(": ")", "[": "]", "<": ">", "“": "”"}
+def relabel(ln):
+    """A protocol line with its label dressed up ("**KEY:** 7", "- SAY: ...", "KEY 7") as the plain one, so that a KEY is never shown
+    or spoken and a hint isn't lost. "Say you have 3 apples" and "Show me" are plain words and stay as they are."""
+    if not (m := _LABEL.match(ln)):
+        if (m := _KEYISH.match(ln)) and (m["key"] or _valued(m["rest"]) and not m["rest"].rstrip().endswith("?")): return "KEY: " + m["rest"].strip().rstrip(")]>*`_").strip()
+        return ln
+    lab, rest, mid = (m["l1"] or m["l2"]).upper(), m["rest"].strip(), m["mid"] or m["mid2"] or ""
+    if lab == "QUIET": return "QUIET"
+    w = "".join(_CLOSES.get(x, x) for x in reversed(re.sub(r"\d{1,2}[.)]\s|[\s>•#-]", "", m["open"])))
+    if w and not re.search(r"[*_`]", mid) and rest.endswith(w): rest = rest[:-len(w)].rstrip()   # the closing half of what opened before the label
+    return f"{lab} {rest}" if lab in ("MARK", "SHOW") else f"{lab}: {rest}"
+
+
+def _valued(text):
+    """Is a text after a label a value or a formula, not a sentence: "7", "$I^2 R$", "12 watts", not "Check line 2 again."?"""
+    text = re.sub(r"\\[a-zA-Z]+", " ", text)
+    return bool(re.search(r"[\d=/^]|\b(?:" + _ONEW[3:-1] + "|" + _TENW[3:-1] + r"|zero|ten|eleven|twelve|\w+teen)\b", text, re.I)) and len(re.findall(r"[A-Za-z]{3,}", text)) < 3
+
+
+def pieces(ln):
+    """A line with a second label in it ("SAY: Check the sign. KEY: 7", "KEY: 7 SAY: ...", a MARK with a SAY after it) as one plain line
+    per label, its KEYs first, so that they hold for the hint beside them. Only a label in capitals with its colon counts, and in a
+    NOTE, which is never shown, only a KEY or one that opens a sentence: "NOTE: he is lost. Next time SAY: ..." stays a note."""
+    ln, at = relabel(ln), 0
+    if re.match(r"(?:MARK|SHOW)\s*\{", ln):   # a label inside its JSON is not one
+        try: at = json.JSONDecoder().raw_decode(ln, ln.index("{"))[1]
+        except ValueError: return [ln]
+    cuts, note, end = [0], ln.startswith("NOTE:"), 0
+    for m in _INNER.finditer(ln, at):
+        if not m.start() or note and "KEY" not in m[0] and ln[:m.start()].rstrip()[-1:] not in tuple(".!?)|"): continue
+        cuts.append(m.start()); note, end = "NOTE" in m[0], m.end()
+    if (m := _KEY_END.search(ln, max(at, cuts[-1] + 1, end))): cuts.append(m.start())
+    cuts.append(len(ln))
+    if len(cuts) == 2: return [ln]
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        x, y = relabel(re.sub(r"^(?:INTERNAL|PRIVATE|HIDDEN|SECRET|TUTOR)\s+(?=(?:KEY|SAY|CARD|NOTE)\b)", "", ln[a:b].strip().lstrip("|").strip())), ln[a:b]
+        if x.count(")") > x.count("(") and "(" in y[:4]: x = x.rstrip(" )")
+        out.append(x)
+    return sorted((x for x in out if re.search(r"[^\W_]", re.sub(r"^(?:SAY|CARD|NOTE):", "", x))), key=lambda x: not x.startswith("KEY:"))   # not a stray "‘"
+
+
+# a product written as one word, by name: "V = IR" is V = I R. Only these, in this case: Rin, VS and mA are names and units.
+_PRODUCT = re.compile(r"(?<![A-Za-z_\\{])(?<!\d)(?<!\d )(?<!\d\\,)(?:IR|RI|IV|VI|CV|LI|QV|RC|(?:IV|VI|IR|P)t|ma|mg|mgh|mv|q(?:vB|V|E|B)|BIL|ILB|kx|kT|nRT|hf|F[ds]|vt)(?![A-Za-z_}(]|\d*\s*=)")
+def _products(text): return _PRODUCT.sub(lambda m: " ".join(m[0]), text)
 
 
 def keys_of(line):
     """A KEY line -> [(kind, what)]: ("v", (value, unit)) for a number, ("t", tokens) for a term (a side of = with a name in it and
     two tokens or more, and any x^n in it), ("u", unit) for a unit alone. "I^2 R; 12 W" -> the term i^2r, the term i^2, 12 W. A side
-    of numbers alone hides what _sums says: "3! = 3 × 2 × 1 = 6" hides 6, "4 + 9 = 13" hides 4, 9 and 13."""
-    out = []
-    for part in re.split(r"[;,]|\band\b", line):
-        for side in part.split("="):
-            t = [x for x in _toks(side) if x != "*"]
-            if not t: continue
-            if len(t) == 1 and t[0] in _UNITS: out.append(("u", "kω" if t[0] == "k" else t[0])); continue
-            names = [x for x in t if re.match(r"[a-zωµ]", x) and x not in _UNITS and x != "sqrt"]
-            if names and len(t) >= 2:
+    of numbers alone hides what _sums says: "3! = 3 × 2 × 1 = 6" hides 6, "4 + 9 = 13" hides 4, 9 and 13.
+    The way to a result is not the result (eval.md, eighth try): in "2^2 · 3 = 12", "10^20 / 10^16 = 10^4" or "I^2 = 4" the powers
+    on the way are ("pt", tokens) and ("pv", (value, unit)), hidden only where a line states them, so "$2^2 = ?$" still goes on the
+    board. gives() still hides them outright when the KEYs in force name a formula too.
+    A KEY that has a 0 or a 1 twice, or as an index ("n = 0 term is 1, so 1 - 1 = 0 and the sum starts at n = 1"), has it on the
+    board as well as in the answer, so its 0 and 1 are ("rv", value): hidden only where a line gives one as a result (_results). An
+    index at the end of a part ("the sum starts at n = 1") is ("ix", (name, value)), hidden where a line sets it (_index).
+    A plain product before the = of a formula is what the law is about, not the law: the n p of "n p = n_i^2" is ("lt", tokens),
+    hidden only where a line states it, so "what does n times p equal?" still goes."""
+    line = _products(line)
+    out, plain = [], _toks(_COMMA.sub("", line))
+    series = bool(_SERIES.search(line))   # only a KEY about a sum's limits hides where an index starts: "z = 1" is a value
+    loose = any(plain.count(x) > 1 for x in "01") or len(plain) > 3 and series and bool(_index(plain))
+    for part in re.split(r"[;,]|\band\b", _COMMA.sub("", line)):
+        sides = [t for side in part.split("=") if (t := [x for x in _toks(side) if x != "*"])]
+        if len(sides) == 1 and len(sides[0]) == 3 and sides[0][1] == "/" and _isnum(sides[0][0]) and _isnum(sides[0][2]): out.append(("t", sides[0]))
+        if loose and series and len(sides) == 2 and sides[0][-1] in _INDEX and sides[1] in (["0"], ["1"]):
+            out.append(("ix", (sides[0][-1], float(sides[1][0])))); continue
+        while sides and sides[0][0] in ("so", "then", "thus", "hence"): sides[0].pop(0); sides = [t for t in sides if t]
+        names = [[x for x in t if re.match(r"[a-zωµ]", x) and x not in _UNITS and x != "sqrt"] for t in sides]
+        nums = [i for i, t in enumerate(sides) if not names[i] and _sums(t) is not None]
+        result = min(nums, key=lambda i: (_rank(sides[i]), -i), default=None)
+        for i, t in enumerate(sides):
+            if len(t) == 1 and t[0] in _UNITS:
+                if not any(names[j] and len(o) > 1 for j, o in enumerate(sides) if j != i): out.append(("u", "kω" if t[0] == "k" else t[0]))   # not the V of V = I R
+                continue
+            if names[i] and len(t) >= 2:
+                if nums and len(t) == 3 and t[1] == "^" and _isnum(t[2]): out.append(("pt", t)); continue   # I^2 = 4
+                if i == 0 and len(sides) > 1 and names[1] and all(x[0].isalpha() for x in t) and any(not x[0].isalpha() for x in sides[1]): out.append(("lt", t)); continue
                 out.append(("t", t))
                 if t[0] == "-" and len(t) > 2: out.append(("t", t[1:]))
-                out += [("t", t[i:i + 3]) for i in range(len(t) - 2) if re.match(r"[a-z]", t[i]) and t[i + 1] == "^" and _isnum(t[i + 2])
-                        and t[i:i + 3] != t]
-            if not names and (h := _sums(t)) is not None: out += [k for k in h if k not in out]; continue
-            out += [("v", v) for v in _values(t)]
+                out += [("t", t[j:j + 3]) for j in range(len(t) - 2) if re.match(r"[a-z]", t[j]) and t[j + 1] == "^" and _isnum(t[j + 2])
+                        and t[j:j + 3] != t]
+            if i in nums:
+                out += [k for k in _sums(t, working=i != result or len(sides) == 1 and _rank(t) == 2) if k not in out]; continue
+            if not names[i]: out += [("v", v) for v in _values(t)]   # a law's own numbers (the 1/2 of E = 1/2 m v^2) aren't results
+        out += [("law", (sides[0], b)) for j, b in enumerate(sides[1:], 1) if _names(sides[0]) and _names(b) and (names[0] or names[j]) and max(len(sides[0]), len(b)) > 1]   # not I V = I^2 R of P = I V = I^2 R: V = I R is a hint there
+    return [("rv", w[0]) if loose and k == "v" and w[0] in (0, 1) and w[1] is None else (k, w) for k, w in out]
+
+
+_INDEX = {"n", "k", "m", "j"}
+_SERIES = re.compile(r"\b(?:sums?|terms?|series|start\w*|begin\w*|index|limits?)\b|\\sum", re.I)
+_BARE01 = {"0", "1", "(", ")", ",", "-", "so", "just", "then", "a"}   # a clause of these alone states its 0 or 1: "$0$", "(1, 1)"
+_IS = {"=", "is", "are", "was", "be", "equals", "equal", "gives", "give", "giving", "makes", "make", "leaves", "leave", "leaving", "get", "gets",
+       "becomes", "become", "need", "needs", "write", "put", "not"}
+_COMES_TO = {"equal", "comes", "come", "goes", "go", "cancels", "cancel", "simplifies", "simplify", "out", "works", "amounts", "reduces", "reduce", "down", "evaluates", "adds", "sums"}
+_AFTER = {",", "?", "!", "…", ")", "=", "and", "so", "not", "but", "then", "there", "here", "instead", "because", "when", "for", "as", "by", "after", "left"}
+
+
+def _index(t):
+    """The (name, value) pairs a line's tokens set an index to: "n = 0", "n equals one", "n equal to zero", "starts at one"."""
+    out = []
+    for i, x in enumerate(t):
+        if x not in ("0", "1"): continue
+        j = i - 1
+        if j >= 0 and t[j] == "to": j -= 1
+        if j >= 1 and t[j] in ("=", "is", "equals", "equal", "at") and t[j - 1] in _INDEX: out.append((t[j - 1], float(x)))
+        elif (i >= 2 and t[i - 1] in ("at", "from") and any(w.startswith(("start", "begin")) for w in t[max(0, i - 5):i - 1])
+              and (i + 1 == len(t) or t[i + 1] in _AFTER)): out.append((None, float(x)))   # not "start from one side"
+    return out
+
+
+def _results(t):
+    """The 0s and 1s a clause's tokens give as a result ("= 0", "is one", "cancels to zero", "one is left"), not one that is a term of
+    what follows ("= 1 - z"), an index ("n = 0") or a 1 on the board ("the 1 in front")."""
+    if t and all(x in _BARE01 for x in t): return {float(x) for x in t if x in ("0", "1")}
+    out = set()
+    for i, x in enumerate(t):
+        if x not in ("0", "1"): continue
+        nxt = t[i + 1] if i + 1 < len(t) else None
+        if nxt == "left" or t[i + 1:i + 3] in (["is", "left"], ["remains"]): out.add(float(x)); continue
+        if nxt is not None and nxt not in _AFTER: continue
+        j = i - 1
+        while j >= 0 and t[j] in ("a", "just", "only", "exactly", "-"): j -= 1
+        if j < 0: continue
+        if t[j].endswith("'s") or t[j] in ("so", "as", "with") or t[j] == "," and nxt in (None, ")"): out.add(float(x)); continue
+        if t[j] == "to":
+            if j and t[j - 1] in _COMES_TO and not (j > 1 and t[j - 2] in _INDEX): out.add(float(x))
+        elif t[j] in _IS and not (j and t[j - 1] in _INDEX): out.add(float(x))
     return out
 
 
@@ -841,22 +1040,263 @@ def _named_units(t):
     return out
 
 
+# A clause that asks for a power's value or has them work it out ("what is two squared", "$2^2 = ?$", "divide ten to the twenty by
+# ten to the sixteen"), and one that states it whatever its question mark ("isn't it two squared?", "two squared, not two").
+_ASKS = re.compile(r"\?|\bwhat(?:'s| is| are| does| do| did| would| happens| comes)\b|\bhow (?:many|much|do|does|would)\b|"
+                   r"\b(?:check|see|recall|remember|ask yourself|think about|look at)\s+what\b|\b(?:work(?:ing)? out|figure out|find|compute|calculate|evaluate|simplify|divid(?:e|ing)|multiply(?:ing)?)\b|"
+                   r"\\_|__|\\square|\\Box|□|=\s*(?:\\?[cl]?dots|…|\.{2,})?[\s$]*$", re.I)
+_STATES = re.compile(r"^\W*(?:(?:and|but|so|then)\s+)?(?:is|isn'?t|are|aren'?t|should|shouldn'?t|could|does|doesn'?t|did|didn'?t|do(?!\s+you\s+(?:know|remember|recall|see)\s+(?:what|how|which)\b)|don'?t)\b|"
+                     r"\b(?:not|instead|rather than|in place of|should be|needs? to be|has to be|you(?:'ll| will)\s+(?:find|get|see))\b", re.I)
+
+
+def _stated(text):
+    """The clauses of a line that state something, not ask for it."""
+    t = re.sub(r"\\[,;:! ]", " ", text)
+    return [c for c in re.split(r"(?<=[.?!;:,])(?=[\s$]|$)", t) if c.strip(" $") and (_STATES.search(c) or not _ASKS.search(c))]
+
+
+def _bare(t):
+    """Tokens without the brackets round a single one: \\dfrac{V}{R} comes out as ( v ) / ( r ), and V/R is the same formula."""
+    out = []
+    for x in t:
+        if x == ")" and len(out) > 1 and out[-2] == "(" and out[-1] != "(": out[-2:] = out[-1:]
+        else: out.append(x)
+    return out
+
+
+# words that a formula's letters also spell: with the KEY v = a t, "at" is a t only in maths or beside an =
+_PLAIN = set("a i ad ah am an as at ate be bit by do eh for go he hi hit if in is it its may me met mr mrs ms my no not of oh ok on or per pi ran "
+             "rat sat see set she sit so tar tea ten the tie tin tip to try two up us vs we "
+             "and any are art ask bad bag ban bar bat bed big box boy but buy can cap car cat cut day did die dig dot due dry ear eat end "
+             "era fan far few fit fix fly fun gap gas get got had has hat her him his hot how ice job key kid lab law lay led leg let lie "
+             "log lot low mad man map mix new nor now nut off old one our out own pad pan pay pen pet pin pot put raw red rod row run sad "
+             "say sea sum sun tan tap tax top toy use van via was way web wet who why win won yes yet you also area away back band base "
+             "bend best body bond both card care case char chip clip code cold come cost dark data date dial does done down draw drop each "
+             "edge else even face fact fair fine firm flat form four from gain gave give goal grid half hand hard have head heat held help "
+             "here high hint hold home hope hour idea into item just kind knew know land last late lead left less like line link list load "
+             "long look lost made main make many mark mean mind mode more most move much must name near next note once only open over pair "
+             "part past path plan plus pole pure rate read real rest ride role rule safe said same save send sent show side sign size slow "
+             "some sort spin step stop such sure take tank term than that them then they this thus time told tone took true turn type unit "
+             "upon used very wait want wave ways went were what when wide wind wire with word work year your zero".split())
+def _apart(text, keys):
+    """A line with the products its KEY's formula makes written apart: $mgh$ and "it's mgh" are m g h. The line's own words stay."""
+    ones = {x for k, w in keys if k in ("t", "lt") for x in w if len(x) == 1 and x.isalpha() and x.isascii()}
+    if len(ones) < 2: return text
+    word = re.compile(r"(?<![A-Za-z_\\'’-])(?<![_^]\{)[" + "".join(sorted(ones | {x.upper() for x in ones})) + r"]{2,4}(?![A-Za-z_('’-])")   # not R_{th}, but \sqrt{gh}
+    def split(part, maths):
+        def one(m):
+            w = m[0].lower()
+            if len(set(w)) < len(w) or w in _PLAIN and not maths and not re.search(r"=\s*$", part[:m.start()]) and not re.match(r"\s*=", part[m.end():]): return m[0]
+            if w in _UNIT_NAMES and re.search(r"\d(?: |\\,)?$", part[:m.start()]): return m[0]   # "2 mA" is a unit, "2gh" is 2 g h
+            return " ".join(m[0])
+        return word.sub(one, part)
+    out = []
+    for i, part in enumerate(text.split("$")):   # odd parts are maths, all but their \text{...}
+        out.append("".join(x if j % 2 else split(x, i % 2) for j, x in enumerate(re.split(r"(\\(?:text|mathrm|operatorname)\s*\{[^{}]*\})", part))))
+    return "$".join(out)
+
+
+def _run(what, t):
+    """Is what a stretch of the tokens t: as written, or with the brackets round single ones off? I R isn't in I R^2."""
+    return any(b[i:i + len(a)] == a and (len(a) < 2 or b[i + len(a):i + len(a) + 1] != ["^"] or a[-1] == ")") for a, b in ((what, t), (_bare(what), _bare(t)))
+               for i in range(len(b) - len(a) + 1))
+
+
+_FUNCS = {"sin": math.sin, "cos": math.cos, "tan": math.tan, "ln": math.log, "log": math.log10, "exp": math.exp, "sqrt": math.sqrt}
+def _isname(x): return bool(re.fullmatch(r"[a-zωµ][a-z0-9ωµ]*", x)) and x not in _FUNCS
+def _worth(t, env):
+    """The value of a side's tokens with the names' values in env (i^2 r, ( v ) / ( r )), or None if it isn't an expression."""
+    i = 0
+    def peek(): return t[i] if i < len(t) else None
+    def atom():
+        nonlocal i
+        x = peek(); i += 1
+        if x == "(":
+            v = total()
+            if peek() != ")": raise ValueError
+            i += 1; return v
+        if x in _FUNCS: return _FUNCS[x](power())
+        if x is None or not _isnum(x) and x not in env: raise ValueError
+        return float(x) if _isnum(x) else env[x]
+    def power():
+        nonlocal i
+        v = atom()
+        if peek() == "^":
+            i += 1; neg = peek() == "-"
+            if neg: i += 1
+            e = atom(); v = v ** (-e if neg else e)
+        return v
+    def product():
+        nonlocal i
+        v = power()
+        while (x := peek()) is not None and x not in ("+", "-", ")"):
+            if x == "/": i += 1; v /= power()
+            else: v *= power()
+        return v
+    def total():
+        nonlocal i
+        neg = peek() == "-"
+        if neg: i += 1
+        v = -product() if neg else product()
+        while (x := peek()) in ("+", "-"): i += 1; w = product(); v = v + w if x == "+" else v - w
+        return v
+    try: v = total()
+    except (ValueError, ZeroDivisionError, OverflowError, TypeError, RecursionError): return None
+    return v if i == len(t) and isinstance(v, float) and math.isfinite(v) else None
+
+
+def _names(t): return {x for x in t if _isname(x)}
+def _points(names, n=3):
+    """n sets of made-up values for the names, the same on every call."""
+    names = sorted(names)
+    return [{x: 1.3 + math.fmod(7.31 * (i + 1) + 3.77 * (j + 1) * (i + 2), 5.0) for i, x in enumerate(names)} for j in range(n)]
+
+
+def _law_points(left, right):
+    """Points where a KEY's law left = right holds: made-up values for all its names but one, and that one worked out from them."""
+    names, out = _names(left) | _names(right), []
+    f = lambda p: None if (a := _worth(left, p)) is None or (b := _worth(right, p)) is None else a - b
+    for p in _points(names):
+        for x, to in ((x, to) for x in sorted(names, key=lambda x: [x] not in (left, right)) for to in (lambda u: u, lambda u: 1 / u, lambda u: math.sqrt(abs(u)))):
+            a, b = f({**p, x: to(1.0)}), f({**p, x: to(2.0)})
+            if a is None or b is None or a == b: continue
+            u = 1.0 - a / (b - a)
+            if not u: continue
+            q = {**p, x: to(u)}   # right where the law is linear in x, 1/x or x^2; checked on the next line
+            if (z := f(q)) is not None and abs(z) < 1e-9 * (1 + abs(a)): out.append(q); break
+    return out if len(out) == 3 else []
+
+
+def _same_law(t, keys):
+    """Does a line show its KEY's formula in another order (R I for I R, g m h) or its law solved for another name (I = V / R for
+    V = I R)? Told by value at made-up points, not by spelling: $P = V I$ beside the KEY P = I^2 R is another law and still goes."""
+    sides = [w for k, w in keys if k == "t" and len(_names(w)) > 1]
+    laws = [w for k, w in keys if k == "law"]
+    if not sides and not laws: return None
+    known = set().union(*map(_names, sides), *(_names(a) | _names(b) for a, b in laws))
+    runs, run = [], []
+    for x in t + ["?"]:
+        x = "=" if x in ("is", "equals", "equal") else x
+        if x in known or x in _FUNCS or _isnum(x) or x in ("=", "+", "-", "/", "^", "(", ")"): run.append(x); continue
+        if run: runs.append(run)
+        run = []
+    near = lambda a, b: a is not None and b is not None and math.isclose(a, b, rel_tol=1e-9)
+    for run in runs:
+        parts = [[]]
+        for x in run: parts.append([]) if x == "=" else parts[-1].append(x)
+        for p in parts:
+            if "a" in p[::max(len(p) - 1, 1)] and all(_isname(x) for x in p): continue   # "what is a m here?": an article, not a times m
+            for w in sides:
+                if _names(p) == _names(w) and all(near(_worth(p, e), _worth(w, e)) for e in _points(_names(w))): return " ".join(w)
+        for a, b in zip(parts, parts[1:]):
+            for l, r in laws:
+                n = _names(l) | _names(r)
+                if len(_names(a) | _names(b)) < 2 or not _names(a) | _names(b) <= n or not (on := _law_points(l, r)): continue
+                if all(near(_worth(a, e), _worth(b, e)) for e in on) and not all(near(_worth(a, e), _worth(b, e)) for e in _points(n)): return " ".join(l + ["="] + r)
+    return None
+
+
+_SCALE = {"kω": ("ω", 1e3), "ω": ("ω", 1.0), "kv": ("v", 1e3), "v": ("v", 1.0), "mv": ("v", 1e-3), "a": ("a", 1.0), "ma": ("a", 1e-3), "µa": ("a", 1e-6),
+          "ua": ("a", 1e-6), "kw": ("w", 1e3), "w": ("w", 1.0), "mw": ("w", 1e-3)}   # not mω: tokens are in lower case, so it could be milli or mega
+_GROUP = re.compile(r"(?<![\d.,}])\d{1,3}(?:(?:\{,\}|,)\d{3})+(?![\d,])")
+# a line that asks for the same quantity in another unit: "$2 mA = ? A$", "how many amps is 2 mA?", "convert 5 kV to volts first". A line
+# that states it ("it's 0.007 A", "$I = 2 mA = ? A$") gives it all the same.
+_CONV = re.compile(r"=\s*(?:\\[,;:! ]|\s)*(?:\?|\\_|__|\\square|\\Box|□|\\[cl]?dots|…|\.\.)|\bhow many\b|\bwhat(?:'s| is| are| does)\b(?:[^.?!;]|\.\d)*\b(?:in|as|into)\s+(?:\w+\s+)?(?:milli|kilo?|micro|mega?)?(?:amp|volt|ohm|watt)\w*"
+                   r"|\b(?:convert|turn|change|write|express|put)\b(?:[^.?!;]|\.\d)*\b(?:to|into|in|as)\b|\b(?:milli|kilo|micro|mega)\b|\bprefix\b", re.I)
+_NUMBER = r"(?:about\s+|\$|\\[,;:! ])*[-+]?(?:\.?\d|(?:" + _ONEW[3:-1] + "|" + _TENW[3:-1] + r"|ten|eleven|twelve|zero|point|\w+teen)\b)"
+_TELLS = re.compile(r"(?:\b(?:it'?s|that'?s|(?:it|that|this|answer|result|current|voltage|power|resistance)\s+(?:is|was)|be|(?:comes?|works?)\s+(?:out\s+)?(?:to|at)|gives?|makes?|gets?|have|leaves?|equals?|needs?|answer:)\s+|=\s*)"
+                    + _NUMBER, re.I)
+_THEIRS = re.compile(r"\byou(?:'ve| have)?\s+(?:wrote|written|put|had)\b|\byour\s+(?!answer\b|result\b)|\bproblem\s+(?:gives?|says?)\b|\bgiven\b(?!\s+that\s*,)", re.I)
+_SURE = re.compile(r"\b(?:should|must|ought\s+to|needs?\s+to)\s+(?:be|come\s+(?:out\s+)?to|equal)\s+" + _NUMBER, re.I)   # "your current should be 0.007 A" tells it
+def _shows(what, vals, scaled=True):
+    """Is the value (number, unit) among vals? With no unit on one side the number alone counts; 0.007 A is 7 mA (if scaled)."""
+    v, u = what
+    for w, wu in vals:
+        if math.isclose(v, w, rel_tol=1e-6) and (u is None or wu is None or wu == u): return True
+        a, b = _SCALE.get(u), _SCALE.get(wu)
+        if scaled and a and b and a[0] == b[0] and u != wu and math.isclose(v * a[1], w * b[1], rel_tol=1e-6): return True
+    return False
+
+
+def _lacks(power):
+    w = {"2": r"squar(?:e|ed|ing)", "3": r"cub(?:e|ed|ing)"}[power] + r"\b(?!\s+roots?\b)"
+    gone = r"(?:miss(?:ing|es|ed)|without|lack\w*|los(?:t|es|ing)|drop\w*|needs?|(?:left|leav\w+)\s+(?:out|off)|forg[eo]t\w*|skip\w*)"
+    return re.compile(rf"\b{gone}\b[^.?!;]*\b{w}|\b{w}[^.?!;]*\b(?:{gone}|gone)\b|\b{w}\s+in\s+(?:it|there)\b|\bun{w}"
+                      rf"|\b(?:once|should|must|has\s+to|isn't|wasn't|not)\b[^.?!;]*\b{w}", re.I)
+
+
+_LACKS = {p: _lacks(p) for p in "23"}
+# a square that isn't a power: "complete the square", "in square metres", "the square bracket"
+_SQ_WORDS = re.compile(r"\bcomplet\w*\s+(?:the|a|your)\s+squares?\b|\bperfect\s+squares?\b|\b(?:square|cube|cubic)d?\s+(?:(?:kilo|centi|milli)?met(?:re|er)s?|"
+                       r"units?|feet|foot|inch(?:es)?|brackets?|matri(?:x|ces)|waves?)\b", re.I)
+
+
+_UNIT_NAMES = _UNITS | set("jncmgh") | {"kg", "km", "cm", "mm", "nm", "pa", "kj", "mj", "kn", "kpa", "mpa", "ev", "kev", "mev", "rad", "mol", "ml", "min", "wb", "db", "deg"}
+_GREEK = set("alpha beta gamma delta epsilon varepsilon theta kappa lambda nu rho sigma tau phi varphi psi omega eta".split())
+def has_formula(text):
+    """Does a KEY's text hold a formula, not only a value? "I3 = I1 + I2", "V / R" and "ni^2" do; "50 J", "9.8 m/s^2", "I = 2 A",
+    "x = 3 m" and "v(2) = 5" don't: the letters after a number are read as its unit, and one name beside a value is only its name."""
+    if re.search(r"(?:\\d?frac\s*\{?1\}?\s*\{?2\}?|½|\b1/2)\s*[A-Za-z]", text): return True   # 1/2 m v^2: its m is a mass, not metres
+    for side in re.split(r"=|\\approx|≈", re.sub(r"\b(?!(?:sin|cos|tan|ln|log|exp)\b)([A-Za-z]\w{0,2})\s*\(\s*[\w.]*\s*\)", r"\1", _products(text))):
+        if len(ws := [x for x in _toks(side) if not _isnum(x)]) > 1 and any(x in _FUNCS for x in ws) and any(_isname(x) and x not in ("deg", "rad") for x in ws): return True
+        left, unit = [], False
+        for x in _toks(side):
+            if _isnum(x) and not (unit and left and left[-1:] == ["u^"]): unit = True; left.append(x); continue
+            if unit and (x in _UNIT_NAMES or x in ("/", "^", "*") or _isnum(x)): left.append("u^" if x == "^" else "u"); continue
+            unit = False; left.append(x)
+        left = [x for x in left if x not in ("u", "u^")]
+        if len(left) > 1 and any(re.fullmatch(r"[a-z](?:_?\w{1,2})?", x) and x not in _FUNCS and x not in ("a", "is", "it", "to", "of", "or", "at", "in") or x in _GREEK for x in left): return True
+    return False
+
+
+def formula(keys):
+    """The parts of a KEY that are a formula with a name in it (I3 = I1 + I2), not a number."""
+    return [k for k in keys if k[0] == "t" and any(x[0].isalpha() for x in k[1])]
+
+
+def _as_said(text):
+    """A line's tokens with a formula said in words read as one: "minus Rf over Rin", "I times R"."""
+    text = re.sub(r"\btimes\b|\bmultiplied by\b", " ", text, flags=re.I)
+    return [x for x in _toks(re.sub(r"\bdivided by\b|\bover\b", " / ", text, flags=re.I)) if x != "*"]
+
+
 def gives(text, keys):
     """The KEY a shown line gives away, or None. keys: keys_of() parts in force. A tick ("Yes, that's it, twelve watts.") is not
-    a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA)."""
+    a give-away: keys are for work still wrong. A number counts with no unit or the KEY's unit (4.3 V is not 4.3 mA). A power on the
+    way to the result ("pt", "pv") counts only in a clause that states it: "$2^2 = ?$" and "what is two squared?" ask for it. When a
+    KEY names a formula too (P = I^2 R = 2^2 · 3) the power is what they left out, so any line that shows it counts, and so does one
+    that says a square is missing there (_LACKS). A 0 or 1 the KEY
+    has on the board too ("rv") counts only as a result, and an index ("ix") only where the line sets it."""
+    text = text.replace("’", "'")
     if not keys or _TICK.search(text) and not _BUT.search(text): return None
+    if any(k == "t" and any(x[0].isalpha() for x in w) for k, w in keys): keys = _hard(keys)
+    text = _apart(text, keys)
     t = [x for x in _toks(text) if x != "*"]
     vals = _values(t, shown=True)
+    # 0.007 A is 7 mA, but not in a sentence that asks for the unit or names a number of theirs
+    turned = [v for s in re.split(r"(?<=[.?!;])(?!\d)", text) if not (_CONV.search(s) and not _TELLS.search(s) or _THEIRS.search(s) and not _SURE.search(s)) for v in _values(_toks(s), shown=True)]
+    for g in _GROUP.findall(text):   # "$100,200$" is 100200, or the two numbers of the KEY 100, 200
+        ps = [float(p) for p in re.split(r"\{,\}|,", g)]
+        if all(any(k == "v" and math.isclose(w[0], p) for k, w in keys) for p in ps): vals += [(p, None) for p in ps]
     units = set().union(*(_named_units(_toks(x)) for x in re.split(r"[.;:](?!\d)", text)))   # clause by clause
     n = _counts(t)
+    xs = "x" not in {y for k, w in keys if k in ("t", "lt") for y in w}   # "V = I x R" is I R, where x isn't one of the KEY's names
+    spoken = _as_said(re.sub(r"(?<=\b[A-Za-z]) [x×] (?=[A-Za-z]\b)", " ", text) if xs else text)
+    stated = _stated(text) if any(k in ("pt", "pv", "lt") for k, _ in keys) else []
+    said = [[x for x in _toks(c) if x != "*"] for c in stated]
+    parts = [_toks(c) for c in re.split(r"[.;:](?!\d)", text)] if any(k in ("rv", "ix") for k, _ in keys) else []
     for kind, what in keys:
-        if kind == "t" and any(t[i:i + len(what)] == what for i in range(len(t) - len(what) + 1)): return " ".join(what)
+        if kind == "t" and (_run(what, t) or any(x[0].isalpha() for x in what) and _run(what, spoken)) or kind == "pt" and any(_run(what, c) for c in said): return " ".join(what)
+        if kind == "lt" and any(_run(what, _as_said(c)) for c in stated): return " ".join(what)
+        if kind == "t" and len(what) == 3 and what[0][0].isalpha() and what[1] == "^" and what[2] in _LACKS and _LACKS[what[2]].search(_SQ_WORDS.sub(" ", text)): return " ".join(what)
         if kind == "u" and what in units: return what
+        if kind == "pv" and any(_shows(what, _values(c, shown=True)) for c in said): return f"{what[0]:g}"
+        if kind == "rv" and any(what in _results(c) for c in parts): return f"{what:g}"
+        if kind == "ix" and any(v == what[1] and k in (None, what[0]) for c in parts for k, v in _index(c)): return f"{what[0]} = {what[1]:g}"
         if kind == "v":
-            v, u = what
-            if any(math.isclose(v, w, rel_tol=1e-6) and (u is None or wu is None or wu == u) for w, wu in vals): return f"{v:g}"
-            if n >= 2 and math.isclose(v, n): return f"{v:g} (a count)"
-    return None
+            if _shows(what, vals, False) or _shows(what, turned): return f"{what[0]:g}"
+            if n >= 2 and math.isclose(what[0], n): return f"{what[0]:g} (a count)"
+    return _same_law(spoken, keys)
 
 
 # Sixth try (eval.md, 2026-12-20): board 25's stuck looks said "two and three are the square roots of the givens" or "rewrite that
@@ -866,21 +1306,76 @@ def gives(text, keys):
 # "Two and three are the square roots of the variances, so which quantity does the rule add?" and "what does the problem give for
 # Var(X)?" still go: they name a rule or ask, and leave which number goes there to them.
 _GIVEN_REL = re.compile(r"\b(?:(?:square[- ]?roots?|roots?|squares?|halves|negatives?|reciprocals?|inverses?|opposites?|doubles?)\s+of|half|"
-                        r"double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:givens?|problem'?s)\b", re.I)
-_GIVEN_REDO = re.compile(r"\b(rewrite|redo|re-do|replace|swap)\w*\b", re.I)
+                        r"double|twice)\s+(?:the\s+|each\s+|those\s+|these\s+|both\s+|of\s+the\s+)?(?:givens?|problem'?s|"
+                        r"(?:what|(?:numbers?|values?)(?:\s+that)?)\s+(?:it|the\s+(?:problem|question))\s+(?:gives?|gave|says|states?|hands?))\b", re.I)
+_GIVEN_REDO = re.compile(r"\b(rewrit|redo|re-do|replac|swap)\w*\b", re.I)
 _GIVEN_REF = re.compile(r"\bgivens?\b|\bthe problem'?s\b|\bthe problem gives\b", re.I)
 _GIVEN_IN = re.compile(r"\b(plug|put|substitut\w*|use|try)\s+(those|these|them|the\s+givens?|the\s+given\s+\w+|what the problem gives)\b"
                        r"[^.?!;]*\b(instead|in place of|rather than)\b", re.I)
+# Seventh try: "square your two and your three, then compare them with the Var values listed in the problem" (board 25)
+_GIVEN_OP = re.compile(r"\b(?:squar(?:e|ing)|halv(?:e|ing)|doubl(?:e|ing)|(?:square[- ]?)?root(?:ing)?\s+of|invert(?:ing)?|negat(?:e|ing))\s+(?:of\s+)?"
+                       r"(?:your|the|each|them|it|both|those|these|that|\d|" + "|".join(w for w, v in _NUMW.items() if v < 21) + r")\b", re.I)
+# Eighth try, board 25 again: "the numbers given there are already the variances, so what do you get when you put them straight into
+# your rule?", and "the rule adds the variances themselves, so what do you get with those?": the givens sent in as they stand, and
+# the right quantity named and then pointed at as what to write
+# "square both sides, then check it in the problem's equation" checks a step, it doesn't turn a number into a given
+_OP_FINE = re.compile(r"(?:squar(?:e|ing)|halv(?:e|ing)|doubl(?:e|ing)|(?:square[- ]?)?root(?:ing)?\s+of|invert(?:ing)?|negat(?:e|ing))\s+(?:of\s+)?"
+                      r"(?:your|the|each|both)\s+(?:\w+\s+)?(?:sides?|answers?|results?|solutions?|equations?|brackets?|whole|coefficients?|middle)\b", re.I)
+_GIVEN_ASIS = re.compile(r"\b(?:plug|put|substitut|writ|us|tak|add)(?:s|e|ing|ting|ging)?\s+(?:those|these|them|the\s+givens?|(?:the\s+|those\s+|these\s+)?"
+                         r"(?:given\s+)?(?:numbers?|values?|ones))\b[^,.?!;:]{0,20}?\b(?:straight|directly|as they (?:are|stand)|right in(?:to)?)\b"
+                         r"(?!\s+(?:in\s+)?from\s+(?:the|your|a)\b(?![^.?!;]*\b(?:problem|givens?|question)\b))", re.I)
+_GIVEN_SELF = re.compile(r"\bthemselves\b.*\b(?:with|plug(?:ging)?|put(?:ting)?|writ(?:e|ing)|us(?:e|ing)|add(?:ing)?|substitut(?:e|ing))\s+"
+                         r"(?:those|these|them)\b", re.I | re.S)
+_GIVEN_CMP = re.compile(r"\b(?:compar\w+|match\w*|check\w*|line\w* up|see (?:if|whether|how))\b.*\b(?:problem|givens?|question)\b", re.I)
 
 
 def via_givens(text):
     """A line that hands them the fix by way of the givens -> what it gives, or None: their number named as a relation of a given
     ("the square roots of the given numbers"), or a sentence that sends them to the givens in place of theirs ("rewrite that line
-    using what the problem gives", "plug those in instead")."""
+    using what the problem gives", "plug those in instead", "put them straight into your rule"), or that names the right quantity and
+    points at it as what to write ("the rule adds the variances themselves, so what do you get with those?"), or that has them work
+    their number into one to look up there ("square your two, then compare it with the values in the problem")."""
+    text = text.replace("’", "'")
     if (m := _GIVEN_REL.search(text)): return f'the fix by way of the givens ("{m[0]}")'
+    if _GIVEN_SELF.search(text): return "the fix by way of the givens (it names what goes in and tells them to use it)"
     for part in re.split(r"(?<=[.?!;])\s+|;", text):
-        if _GIVEN_REDO.search(part) and _GIVEN_REF.search(part) or _GIVEN_IN.search(part):
+        if _GIVEN_REDO.search(part) and _GIVEN_REF.search(part) or _GIVEN_IN.search(part) or _GIVEN_ASIS.search(part):
             return "the fix by way of the givens (it sends them to the givens in place of their numbers)"
+        if (m := _GIVEN_OP.search(part)) and not _OP_FINE.match(part, m.start()) and _GIVEN_CMP.search(part[m.end():]):
+            return "the fix by way of the givens (it has them turn their number into a given)"
+    return None
+
+
+# Eighth and ninth tries, board 21, where the wrong second try had the right digits in the line it replaced: "the prefix was the only
+# thing that needed changing", "look at how the decimal point moved from your line above". The prompt rules out where to read the
+# answer off, "not even from their own crossed-out work"; it names no number, so nothing in gives() can see it.
+_OWN_OLD = r"(?:first|earlier|last|previous|old|original|struck|crossed[- ]out)"
+_OWN_ONLY = re.compile(r"\bwas\s+(?:the\s+)?only\s+(?:thing|part|bit|slip|one)\b|\bonly\s+(?:the\s+)?\w+\s+(?:needed|had)\s+(?:to\s+change|changing|fixing)\b", re.I)
+_OWN_OFF = re.compile(r"\b(?:off|wrong|slip\w*|not\s+right|isn't|doesn't|but)\b", re.I)
+# the number moved from their line before: only of a number ("how does the sign change from the line above?" is a good hint)
+_OWN_MOVED = re.compile(r"\b(?:mov|chang|shift|slipp|jump|drift|differ)\w*\b[^.?!;]*\bfrom\s+(?:your|the|that)\s+(?:" + _OWN_OLD + r"\s+)?"
+                        r"(?:try|attempt|line|number|value|answer|one|version|step|digits?)\b", re.I)
+_OWN_NUM = re.compile(r"\b(?:digits?|numbers?|values?|decimal|point|zeros?|zeroes|prefix\w*)\b", re.I)
+_OWN = re.compile(r"\b" + _OWN_OLD + r"\s+(?:try|attempt|line|number|value|answer|one|version|step|digits?)\b[^.?!;,]{0,25}\b(?:had|was|were|got)\b"
+                  r"(?!\s+(?:not|n't))[^.?!;,]{0,25}\b(?:right|correct|fine|good)\b"
+                  r"(?!\s+(?:up\s+(?:to|until)|until|as\s+far|idea|rule|law|formula|method|approach)\b)"
+                  r"|\b(?:was|were|had\s+(?:it|that|them|the\s+\w+))\s+(?:\w+\s+)?(?:right|correct|fine|good)\s+(?:before|earlier|already|the\s+first\s+time|"
+                  r"(?:in|on)\s+(?:your|the)\s+(?:line|first|last|earlier))"
+                  r"|\b(?:(?:keep|leave)\s+(?:the\s+|those\s+|your\s+)?(?:same\s+)?|same\s+)digits?\b"
+                  r"|\b(?:keep|leave)\s+(?:the\s+|those\s+|your\s+)?(?:same\s+)?(?:numbers?|values?)\b"
+                  r"(?!\s+(?:to|of|together|apart|separate|where|inside|under)\b"
+                  r"|\s+(?:on|in)\s+(?!(?:that|this|your|the)\s+(?!same\b)(?:\w+\s+){0,2}(?:line|step|try|attempt|answer)\b))"
+                  r"|\bsame\s+(?:numbers?|values?)\s+(?:as\s+)?(?:before|your|the|you|from)\b"
+                  r"|\b(?:digits?|numbers?|values?)\s+(?:(?:stays?|stayed)(?!\s+(?:on|in|inside|under|together|where)\b)|should(?:n't| not)?\s+(?:stay(?!\s+the\s+same\s+on\b)|have\s+changed|change)|didn't\s+need)\b", re.I)
+
+
+def via_own(text):
+    """A line that hands them the fix by way of their own earlier work -> what it gives, or None: it says their line before had the
+    number right, that the number shouldn't have changed, or, of a line that is off, that something else was all it needed. "It comes
+    from the gain line above" points at where a slip starts and still goes."""
+    text = text.replace("’", "'")
+    moved = any(_OWN_MOVED.search(p) and _OWN_NUM.search(p) for p in re.split(r"(?<=[.?!;])\s+", text))
+    if moved or _OWN.search(text) or _OWN_ONLY.search(text) and _OWN_OFF.search(text): return "the fix by way of their own earlier line"
     return None
 
 
@@ -985,6 +1480,7 @@ class StudyBrain:
                      " next step" + (", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
+        if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
         if self.primer: text, self.primer = self.primer + "\n\n" + text, None
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
@@ -1044,20 +1540,39 @@ class StudyBrain:
         self.call.brain_exit(self)
 
     def _line(self, ln):
-        try: self.line(ln)
-        except Exception as e: self.call.note(f"study line: {type(e).__name__}: {e}")   # one bad line never stops the reader
+        try: parts = pieces(ln)
+        except Exception as e: parts = []; self.call.note(f"study line: {type(e).__name__}: {e}")   # a MARK nested thousands deep
+        for x in parts:
+            try: self.line(x)
+            except Exception as e: self.call.note(f"study line: {type(e).__name__}: {e}")   # one bad line never stops the reader
 
     def line(self, ln):
         """One protocol line -> a call event. Anything that isn't the protocol is shown in the card, never spoken, except the first
         line of an answer to an ask when it is plain words to them with its "SAY:" left off: that is spoken as a SAY. A line off the
-        protocol that talks about them or about what the tutor will do (NARRATES) is its own working: kept in NOTE, never shown."""
+        protocol that talks about them or about what the tutor will do (NARRATES) is its own working: kept in NOTE, never shown.
+        So is any line off the protocol on a look nobody asked for (eval.md, "A rule on the board isn't hidden", eighth try: seed 5
+        board 29 showed "I flagged this once, so I stay quiet."): of 21 such lines over nine sets of runs every one was its working."""
         ln = ln.strip()
         b = self.busy
         if not ln or b is None or self.call.brain is not self: return
+        ln = relabel(ln)
+        if b.pop("key_next", None) and not re.match(r"(?:KEY|SAY|CARD|NOTE)\s*:|(?:MARK|SHOW)\s*\{|QUIET\b", ln) and (_valued(ln) or len(ln.split()) < 6
+                and not ln.rstrip().endswith("?") and not re.match(r"(?:check|look|try|have|go|see|now|so|ok(?:ay)?|good|yes|no|well|which|what|where|how|why)\b", ln, re.I)):
+            # "I squared times R", "the sign": what the KEY is; "Check line two again." is a line for them
+            ln = "KEY: " + ln
         if (mm := re.match(r"KEY\s*:\s*(.*)", ln, re.S | re.I)):   # never shown (gives)
             if (k := keys_of(mm[1])):
-                if getattr(self, "key_seq", None) != b["seq"]: self.keys = []
+                names = {x for x in _toks(_products(mm[1])) if re.fullmatch(r"[a-z](?:_?\d+)?", x) and x not in _UNITS and x != "a"}
+                if getattr(self, "key_seq", None) != b["seq"]:
+                    if (f := formula(self.in_force())) and getattr(self, "key_form", False):   # still wrong on their page (old_force)
+                        self.old, self.old_look, self.old_names = f, self.key_look, getattr(self, "key_names", set())
+                    # another step: V = I R after I3 = I1 + I2. A bare value ("50 J" after E = m g h) is most often the same slip's result.
+                    if names and not names & getattr(self, "old_names", set()) and has_formula(mm[1]): self.old = []
+                    self.key_names, self.key_form = set(), False
+                    self.keys = []
                 self.keys, self.key_seq, self.key_look = self.keys + k, b["seq"], getattr(self, "looks", 0)
+                self.key_names, self.key_form = getattr(self, "key_names", set()) | names, getattr(self, "key_form", False) or has_formula(mm[1])
+            elif not mm[1].strip(" .*_`"): b["key_next"] = True   # "KEY:" alone: what it is comes on the next line
             return
         if b["first"] is None and not re.match(r"NOTE\s*:", ln): b["first"] = time.time()   # the first thing they get; a NOTE is never shown
         frame = b.get("n") or 0
@@ -1069,6 +1584,7 @@ class StudyBrain:
             if b.get("cancelled"): return
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
+            if NOW_RIGHT.search(text): self.old = []
             if (g := self.gives(text)): return self.gave(text, kind, b, g)
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
@@ -1093,18 +1609,23 @@ class StudyBrain:
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return
                 if (mk := parse_mark(mm[2], frame, self.sizes)):
-                    if mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "key_seq", None) != b["seq"]: self.keys = []   # that part is right now
+                    if mk["k"] == "tick" and mk["c"] == "green":   # that part is right now
+                        self.old = []
+                        if getattr(self, "key_seq", None) != b["seq"]: self.keys = []
                     if mk["c"] == "red": self.red_look = getattr(self, "looks", 0)   # a slip in play (via_givens)
                     elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
                     if mk["k"] in ("underline", "circle", "box"):   # drawn to the writing on the frame looked at
                         j = b.get("jpeg") if mk["f"] == b.get("n") else None
                         mk = snap_underline(mk, j) if mk["k"] == "underline" else fit_ring(mk, j)
                     self.marks += 1; c.emit("mark", **mk)
+                    if b.get("marked") != "red": b["marked"] = "tick" if mk["k"] == "tick" and mk["c"] == "green" else "red"
             elif (sh := parse_show(mm[2], frame, self.sizes)): c.emit("show", **sh)
             return
+        if re.match(r"(?:MARK|SHOW)\b\s*(?:[{:]|$)", ln): print(f"phone: study {c.id} dropped a mark it couldn't read", flush=True); return   # cut-off JSON is no hint
         if (b["why"] in ("spoke", "look") and not b["shown"] and (b["held"] is None or b["held"][2:]) and not NARRATES.search(ln)
                 and sayable(" ".join(ln.split()), True) == "say"):   # the answer to an ask with its "SAY:" left off (eval.md, 12-18)
             return self.line("SAY: " + ln)
+        if b["why"] in ("settled", "stuck"): return self.scrap(" ".join(ln.split())[:300], "line", b, "with no label, on a look nobody asked for,")
         if NARRATES.search(ln):   # "they wrote 2·3, but ...", "... so I should flag it now" (eval.md, "Working kept off the card")
             return self.scrap(" ".join(ln.split())[:300], "line", b, "of its own working")
         if sayable(" ".join(ln.split())) == "note": return self.scrap(" ".join(ln.split())[:300], "line", b)
@@ -1120,10 +1641,11 @@ class StudyBrain:
         if (t := b.pop("bare", None)) is not None: self.call.study_line(t, self, False)
 
     def unbare(self, text, b):
-        """Seed 6 board 27 (eval.md, "A bare line never takes the voice", 2026-12-19): on a look nobody asked for, the tutor wrote
-        its line with no "SAY:" in front, then the same line as a SAY. The bare line went to the card, the SAY was dropped as its
-        repeat, and the look said nothing aloud. Is this spoken line much the same as the bare line held this look, and not a
-        repeat of anything else? Then it takes that line's place and the bare line is never shown."""
+        """Seed 6 board 27 (eval.md, "A bare line never takes the voice", 2026-12-19): the tutor wrote its line with no "SAY:" in
+        front, then the same line as a SAY. The bare line went to the card, the SAY was dropped as its repeat, and the look said
+        nothing aloud. (That was a look nobody asked for, where a bare line is now kept in NOTE; on an ask one is still shown.)
+        Is this spoken line much the same as the bare line held this look, and not a repeat of anything else? Then it takes that
+        line's place and the bare line is never shown."""
         if (bare := b.get("bare")) is None or not same_gist(text, bare, 0.6): return False
         b["shown"] -= 1; b.pop("bare")
         if self.repeats(text, b): b["shown"] += 1; b["bare"] = bare; return False
@@ -1135,12 +1657,23 @@ class StudyBrain:
         k = getattr(self, "keys", None)
         return k if k and getattr(self, "looks", 0) - getattr(self, "key_look", 0) < KEY_LOOKS else []
 
-    def gives(self, text):
-        """What a shown line gives away, or None: a KEY in force (gives), or, while a slip is in play, the fix by way of the givens
-        (via_givens). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
-        if (g := gives(text, self.in_force())) is not None: return g
+    def old_force(self):
+        """The formula in the KEY before this one, which a later look's KEY replaced while the line it corrects was still wrong: hidden
+        too, for KEY_LOOKS looks from when it was written, until a green tick or a line that says something is right now. (eval.md, "A
+        rule on the board isn't hidden", eleventh try, seed 5 board 5: "I3 = I1 + I2" gave way to "I3 = 7 mA" and the card showed the sum.)"""
+        return getattr(self, "old", None) or [] if getattr(self, "looks", 0) - getattr(self, "old_look", 0) < KEY_LOOKS else []
+
+    def in_play(self):
+        """A slip pointed at and not since right: a KEY in force, or a red mark in the last KEY_LOOKS looks with no green tick since."""
         red = getattr(self, "red_look", None)
-        if self.in_force() or red is not None and getattr(self, "looks", 0) - red < KEY_LOOKS: return via_givens(text)
+        return bool(self.in_force()) or red is not None and getattr(self, "looks", 0) - red < KEY_LOOKS
+
+    def gives(self, text):
+        """What a shown line gives away, or None: a KEY in force (gives), the formula of the KEY before it (old_force), or, while a slip is in play, the fix by way of the givens
+        (via_givens) or of their own earlier line (via_own). A slip is in play while a KEY is in force, or for KEY_LOOKS looks after a red mark with no green tick since."""
+        for keys in (self.in_force(), self.old_force()):
+            if (g := gives(text, keys)) is not None: return g
+        if self.in_play(): return via_givens(text) or via_own(text)
         return None
 
     def gave(self, text, kind, b, key):
@@ -1161,13 +1694,16 @@ class StudyBrain:
         """The person said "it just keeps repeating lines" (2026-12-13): is this line one too many this look, or much the same as
         what the tutor already said? A line this look is compared at 0.6 of its words (a CARD that restates the SAY); an earlier
         line at 0.6 on an automatic look and 0.85 on an ask (a new, smaller step shares words with the old one). Asked to say it
-        again, only this look's lines count."""
+        again, only this look's lines count. A line that only says something is right (YES) is a repeat only when the tutor's last
+        line said so too: "Yes, that's right." after "... so it's not right yet." shares two of its three words, and their fix got
+        a tick and no word (eval.md, "A rule on the board isn't hidden", tenth try, seed 4 --fix board 1)."""
         if b["shown"] >= MAX_LINES: return True
         lines = self.call.lines
         mine = [t for s, t in lines[b["start"]:] if s not in ("person", "system", "phone")]
         if any(same_gist(text, t, 0.6) for t in mine): return True
         if b["why"] == "spoke" and AGAIN.search(b.get("heard") or ""): return False
         before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-SAID_BACK:]
+        if YES.search(text): before = [t for t in before[-1:] if YES.search(t)]
         share = 0.6 if b["why"] in ("settled", "stuck") else 0.85
         return any(same_gist(text, t, share) for t in before)
 
@@ -1184,6 +1720,7 @@ class StudyBrain:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
             b["shown"] = 1
         if b and self.again(b): return   # the same look goes on: no turn_done yet
+        if b: self.no_more(b)
         self.call.thinking(False)
         self.call.turn_done(self)
         with self.lock:
@@ -1215,6 +1752,27 @@ class StudyBrain:
         self.rollover("the login refused a look")
         return True
 
+    def hushed(self, b):
+        """QUIET ends a look, except on an ask whose line was a give-away or whose words hold a question: that one still gets an answer.
+        They also read their working aloud to themselves, so QUIET on words with no question in them stands."""
+        if not b.get("quiet"): return False
+        return not (b["why"] in ("spoke", "look") and (b.get("gave") or b.get("kept")) or b["why"] == "spoke" and "?" in (b.get("heard") or ""))
+
+    def no_more(self, b):
+        """An ask that would end with nothing ends with a line that says so (eval.md, "A rule on the board isn't hidden", ninth try: two of
+        27 asks got no word): that any more is the answer, when its lines gave them that, or that there is nothing yet. Not when they have
+        asked again since: that ask is answered next."""
+        c = self.call
+        if b["why"] not in ("spoke", "look") or b["shown"] or self.hushed(b) or b.get("cancelled") or c.brain is not self: return
+        if self.queued and self.queued["why"] in ("spoke", "look"): return
+        gave = b.get("gave") or b.get("kept")
+        said = [t for s, t in c.lines[-SAID_BACK:] if s not in ("person", "system", "phone")]
+        lines = NO_MORE if gave else TICKED if b.get("marked") == "tick" else MARKED if b.get("marked") else NOTHING_YET
+        b["shown"] = 1
+        c.study_line(next((t for t in lines if t not in said), lines[0]), self, speaks("SAY", c.mode, b["why"], c.said_at))
+        print(f"phone: study {c.id} " + ("told them any more would be the answer: every line of an ask gave it" if gave else
+              "told them it has nothing yet: an ask got no line"), flush=True)
+
     def again(self, b):
         """Printed board 21 (eval.md, "A hint never says the answer it asks for", 2026-12-19): the person stayed stuck after two
         hints, the stuck look's only line was much the same as one of them, repeats() dropped it, and the look said nothing at the
@@ -1226,22 +1784,24 @@ class StudyBrain:
         Fifth try (eval.md, 2026-12-20): an ask the tutor answered with a give-away twice ended with nothing, and a stuck look
         whose reply was one NOTE said nothing. A stuck look or an ask that wrote nothing for them, and didn't say QUIET, is asked
         too; a stuck look or an ask whose new line gives it again is asked a second time, for the step in words with no number.
-        AGAIN_MAX times a look at most."""
+        AGAIN_MAX times a look at most. An ask goes ahead of a newer board that waits, so it isn't lost to it, whatever left it
+        with nothing. QUIET doesn't end an ask that still waits for its answer (hushed).
+        A give-away, then a new line dropped as a repeat (or no line), gets that second time too (eval.md, "A rule on the board isn't
+        hidden", the probe before the eleventh try: board 25, a stuck look that ended with nothing)."""
         c = self.call
         gave = b.get("gave") if not b["shown"] else None
         n, ask = b.get("again") or 0, b["why"] in ("spoke", "look")
-        if b.get("cancelled") or b["shown"] or b.get("quiet") or c.brain is not self or n >= AGAIN_MAX: return False
-        if n and not (gave and (ask or b["why"] == "stuck")): return False   # a second time only for a give-away a person waits on
+        if b.get("cancelled") or b["shown"] or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
+        if n and not ((gave or b.get("kept")) and (ask or b["why"] == "stuck")): return False   # a second time only after a give-away a person waits on
         empty = not gave and not b.get("dropped") and not b["held"]
-        if gave:
-            if c.mode == "quiet" and b["why"] != "spoke": return False
-        elif b["why"] == "spoke" and empty: pass   # an ask is never left with nothing, quiet mode or not
-        elif b["why"] not in ("stuck", "look") or c.mode == "quiet" or not (b.get("dropped") or empty): return False
+        if c.mode == "quiet" and not ask: return False
+        if not gave and not (ask and empty) and (b["why"] not in ("stuck", "look") or not (b.get("dropped") or empty)): return False
         with self.lock:
-            if self.dead or self.queued or self.context > ROLLOVER_TOKENS: return False
+            if self.dead or self.queued and not (ask and self.queued["why"] not in ("spoke", "look")): return False
+            if self.context > ROLLOVER_TOKENS: return False
             self.seq += 1
-            self.busy = dict({k: v for k, v in b.items() if k not in ("dropped", "gave")}, seq=self.seq, sent=time.time(), first=None,
-                             start=len(c.lines), shown=0, held=b["held"] if gave else None, again=n + 1)   # gone, not None: setdefault
+            self.busy = dict({k: v for k, v in b.items() if k not in ("dropped", "gave", "quiet")}, seq=self.seq, sent=time.time(), first=None,
+                             start=len(c.lines), shown=0, held=b["held"] if gave else None, again=n + 1, kept=bool(gave) or b.get("kept"))   # gone, not None: setdefault
             head = f"No new frame ({b['why']}; the board hasn't changed since frame {b['n']})." if b["n"] is not None else f"No new frame ({b['why']})."
             end = ". They asked: answer them." if ask else ", or QUIET if their work is finished and right."
             if gave and n:
@@ -1285,7 +1845,7 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
-        for k in ("looks", "keys", "key_look", "red_look"):   # what a hint may not say yet stays unsaid (in_force, gives)
+        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look"):   # what a hint may not say yet stays unsaid (in_force, gives)
             if hasattr(self, k): setattr(new, k, getattr(self, k))
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()
