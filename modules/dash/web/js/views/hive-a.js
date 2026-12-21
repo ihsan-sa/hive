@@ -299,13 +299,15 @@ function card(ctx) {
 const dayKey = t => new Date(t).toDateString();
 const longDay = t => new Date(t).toLocaleDateString(LOC, { weekday: "long", month: "short", day: "numeric" });
 const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
-const PAGE = 60, FIRST = 30;   // closed, the list is the newest day's (or week's) latest FIRST runs; "Earlier" opens the rest, PAGE at a time
+const PAGE = 60, FIRST = 30, FIRST_PHONE = 12;   // closed, the list is the newest day's (or week's) latest FIRST runs; "Earlier" opens the rest, PAGE at a time
+// On a phone a run's end line wraps to about 130 px, so 30 of them made History (#ledger and #progress land here) 5029 px tall at 390
+// on a busy day (Dec 21 nightly, drive_sweep_390_live, over its 5000): there it shows FIRST_PHONE, and the rest of the day is under Earlier
 function history(ctx) {
   const t = now(), week = V.span === "week";
   const ends = S.posts.filter(p => p.reason && !SYS.has(p.from) && p.from !== "person").reverse();   // reason: the Done:/Waiting: line a run ends on
   const head = p => (week ? (weekStart(p.t) === weekStart(t) ? "This week" : weekStart(p.t) === weekStart(weekStart(t) - DAY) ? "Last week" : "Week of " + dayName(weekStart(p.t)))
     : dayKey(p.t) === dayKey(t) ? "Today" : dayKey(p.t) === dayKey(new Date(t).setHours(0, 0, 0, 0) - 1) ? "Yesterday" : longDay(p.t));
-  let first = 0; while (first < Math.min(FIRST, ends.length) && head(ends[first]) === head(ends[0])) first++;
+  let first = 0; while (first < Math.min(window.innerWidth < 760 ? FIRST_PHONE : FIRST, ends.length) && head(ends[first]) === head(ends[0])) first++;
   const grouped = list => { const gs = []; for (const p of list) { const k = head(p); if (!gs.length || gs[gs.length - 1].k !== k) gs.push({ k, rows: [] }); gs[gs.length - 1].rows.push(p); } return gs; };
   const to = first + PAGE * (V.more + 1), recent = grouped(ends.slice(0, first)), older = V.earlier ? grouped(ends.slice(first, to)) : [];
   const line = p => { const s = String(p.reason || "").replace(/^done:\s*/i, "") || firstSentence(displayText(p)); return s.charAt(0).toUpperCase() + s.slice(1); };

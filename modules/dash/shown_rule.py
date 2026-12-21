@@ -34,6 +34,10 @@ CUT = 140
 # G3: a post that closes its work with a `Rungs:`, `Done:` or `Decided:` line is a delivery, and the one-line cut loses it (step 2: 26 of the 45 stretches where
 # G2 lost the latest result had that post folded). With `delivered=True` such a post stays in full.
 DELIVERED = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?(?:rungs|done|decided)(?:\*\*|__)?\s*:", re.I | re.M)
+# G4: G2 plus the stretch's newest agent post of LONG or more characters. On step 2, G3's extra full posts crowded out the latest result more often than the
+# cut folded it (projects/rsi-lab/shown/READER-TEST.md, "G4 candidates on paper"): a long post is the result, the short ones after it are check-ins.
+# With `long_result=LONG` that one post stays in full.
+LONG = 600
 MARK = re.compile(r"^\s*(?:#+|>+|[-*+]|\d+[.)])\s+")
 INLINE = re.compile(r"\*\*|__|`|~~")
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -102,7 +106,13 @@ def stretches(posts):
         yield cur
 
 
-def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(), reached=None, asking=True, byid=None, delivered=False):
+def newest_long(posts, agents, n=LONG):
+    """The id of the newest agent post of `n` or more characters among `posts` (one stretch's), or None."""
+    xs = [p.get("id") for p in posts if p.get("from") in agents and len(p.get("text") or "") >= n]
+    return xs[-1] if xs else None
+
+
+def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(), reached=None, asking=True, byid=None, delivered=False, long_result=None):
     """posts: one thread's rows, oldest first. agents: names that have run as agents (log start events). asked: ids of posts an ask was
     closed with. run_last: ids of each run's last post. reached: of those, the ids whose run a chain from the person reached (None: all)."""
     byid = byid if byid is not None else {p.get("id"): p for p in posts}
@@ -111,11 +121,12 @@ def decide(posts, agents, visible=None, asked=frozenset(), run_last=frozenset(),
         seen = [p for p in st if visible is None or p.get("id") in visible]
         mine = [p for p in seen if p.get("from") in agents]
         newest = mine[-1].get("id") if mine else None
+        long_ = newest_long(mine, agents, long_result) if long_result else None
         for p in seen:
             i, frm, text = p.get("id"), p.get("from") or "", p.get("text") or ""
             if is_script(frm, agents) and "person" not in mentions(p):
                 out[i] = {"show": "hidden", "line": None, "also": []}
-            elif (frm not in agents or i == newest or addresses(p, byid) or i in asked or PASSING.search(text) or (delivered and DELIVERED.search(text))
+            elif (frm not in agents or i == newest or i == long_ or addresses(p, byid) or i in asked or PASSING.search(text) or (delivered and DELIVERED.search(text))
                   or (i in run_last and (reached is None or i in reached))):
                 out[i] = {"show": "full", "line": None, "also": []}
             else:

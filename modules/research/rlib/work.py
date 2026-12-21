@@ -2557,6 +2557,7 @@ class Hunt:
 
     OTHER_UNIT = "the organisation's signal is another unit's"
     UNIT_STORY = "the organisation's signal is a story of one academic unit that names neither this person nor a unit of theirs"
+    COLLEGE_WIDE = "the organisation's signal is news of its AI work as a whole that names neither this person nor a unit of theirs"
     GOV_TEACH = "the organisation's signal is a governance or teaching page"
     HOWTO = "the organisation's signal is a generic AI how-to page"
     WIDE_DOC = "the organisation's signal is a whole-institution document whose AI passage names neither this person nor their unit"
@@ -2629,6 +2630,8 @@ class Hunt:
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
+        if not shaped and ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not remit_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_story(url, sp, row.get("organisation", "")) and not self.unit_carry(row, url, sp):
+            return f"{self.COLLEGE_WIDE} ({url})"  # a provost's or academic VP's title with no careers or workforce unit in it skips NO_UNIT, and a remit spanning every unit is no tie to the college's AI work as a whole: Petrosian on STC's "National interest growing for STC AI efforts", which never names her, was WEAK in 1qi's reviews and again in deans3-1r79 and -1r80 (rung 6z12zzzzzzzz)
         if not shaped and (ru := remit_units(row.get("title", ""))) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named_not_in_title(row.get("title", ""), sp.get("text", ""), url, ru) and not program_title_unit(sp.get("title", ""), url, ru) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
             return f"{self.NO_UNIT} ({url})"  # ACC's AI-initiative story beside its Career Life Design dean; Ivy Tech's Microsoft MOU beside a career-coaching director (fnwords93 review: 5 of 6 weak rows)
         own_unit = any(re.search(r"\b" + " ".join(w) + r"\b", " ".join(re.findall(r"[a-z]+", fold(urllib.parse.urlsplit(url).path)))) for w in title_units(row.get("title", ""))) or program_title_unit(sp.get("title", ""), url, title_units(row.get("title", "")))   # the unit's words in the page's own address, or an AI program page titled for the unit: its own page (CCM's "Artificial Intelligence (AI) Workforce Development" program page, whose course paragraph opens "Artificial intelligence is rapidly reshaping ..." and says "This course invites you ..." later, 6z12zzzzzzu6)
@@ -4402,7 +4405,21 @@ class Hunt:
             got = self.unit_stored(r)
             if got:
                 with self.save_lock: n += self.give_unit_signal(r["organisation"], *got)
+        if n and self.stored_unit_fresher(): self.stored_readmits()
         return n
+
+    def stored_unit_fresher(self):
+        """Held heads that unit_stored just gave a unit page over a year old get fresher_org_signal at once, side by side, with at least FRESHER_GRACE seconds: deans3-1r83 gave Bell CCM's AI program page of 2025-11-24 about 70 s before the hard stop, and the search for her unit's newer news waited for stored_readmits, after the unit searches the hard stop cut, so she stayed held where 1r82 listed her on the unit's current page (6z12zzzzzzzzb). A row that took a newer story is judged again here (the caller's stored_readmits), not after the floor. Returns how many took one."""
+        todo = [r for r in list(self.near.values()) if any(x.startswith(self.UNIT_GIVEN) for x in note_items(r.get("note"))[:2]) and self.fresher_org_due(r)]
+        if not todo: return 0
+        t0, f0, saved = time.monotonic(), self.fresher_signal_found, self.deadline
+        self.deadline = max(saved, t0 + self.FRESHER_GRACE)
+        try:
+            with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: list(ex.map(self.fresher_org_signal, todo))
+        finally: self.deadline = saved
+        got = self.fresher_signal_found - f0
+        self.log(f"unit stored fresher: searched for {len(todo)} held heads whose stored unit page is over a year old, found a newer story for {got} ({time.monotonic() - t0:.0f}s)")
+        return got
 
     UNIT_STORED_MAX = 40   # pages weighed per head: about 15 to 30 of an organisation's pages are in a case
     def unit_stored(self, r):
