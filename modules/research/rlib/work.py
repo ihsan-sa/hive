@@ -3014,7 +3014,8 @@ class Hunt:
         if other: return f"the title points elsewhere ({other})"
         head = head_on_page(row.get("title", ""), text)
         if head: return f"{self.UNDER_HEAD} ({head})"
-        if (dw := dismissive_ai_why(row, {"text": text}, self.must)): return dw   # Berry's "The trades are AI-proof" (fnwords158 review)
+        sp = self.case.page_at(stored_signal_url(row)) if stored_signal_url(row) else None   # a signal taken from the organisation's signal page (own_on_org_page) is judged on that page, not on the chart or directory that gave the title: Berry was listed or held by which page was read first (deans3-1r70 and -1r71)
+        if (dw := dismissive_ai_why(row, sp if (sp or {}).get("text") else {"text": text}, self.must)): return dw   # Berry's "The trades are AI-proof" (fnwords158 review)
         if self.max_age and row["page_date"] and not current_despite_date(text, row["source_url"], links):
             try:
                 if (dt.date.today() - dt.date.fromisoformat(row["page_date"])).days > self.max_age * 365: return f"the page is from {row['page_date']}"

@@ -420,6 +420,95 @@ def open_helpers(out_text):
         elif e.get("subtype") == "task_notification": open_.pop(e.get("task_id"), None)
     return list(open_.values())
 
+LISTEN_POLL_S = 2.0
+LISTEN_TASKS = ("subagent", "workflow")   # the Stop payload's background_tasks types that keep a finished turn from printing its result line
+
+def listen_on():
+    """config.json "listen_hook": "on" lets a run whose turn has ended while a helper or workflow still runs take posts (listen). Off unless set."""
+    try: return json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("listen_hook") == "on"
+    except (OSError, ValueError): return False
+
+def _listen_mark(name): return STATE / "listen" / name
+
+def listening(name, wait=1.0):
+    """A listener (listen) has just taken this Stop: its mark is seconds old. It starts beside this hook, so give it a moment. A run
+    started before the hook was wired has none, and still gets bg_helper_open's reminder."""
+    end = time.time() + wait
+    while True:
+        try:
+            if time.time() - _listen_mark(name).stat().st_mtime < 10: return True
+        except OSError: pass
+        if time.time() >= end: return False
+        time.sleep(0.05)
+
+def unlisten(name):
+    """The turn is going again (a tool call of the run itself): the hooks hand posts over, so a waiting listener leaves."""
+    try: _listen_mark(name).unlink()
+    except OSError: pass
+
+def board_msg(name, rec, ps, lead):
+    return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + gotcha_note(ps, name) + focus_hint(ps)
+            + person_note(ps) + model_note(name, rec, ps))
+
+def listen(name, rec, payload):
+    """bin/cc-listen-hook, a second Stop hook that runs beside the turn's end (asyncRewake): with a helper or workflow still open Claude
+    Code prints no result line, so the starter can't tell the run is parked and the person's post waited until the helper ended (ad454
+    12-16, 536 s). This waits for a post instead and returns it as text, which opens a new turn in the same process: nothing is
+    stopped, and the helper goes on (tried 12-20 on 2.1.347). It hands over a post from the person or another Hive in the run's
+    thread, and any post that names the agent; an agent's post waits while a pause holds the run. A superseding post is left to the
+    starter, which stops the reply. Returns None when there is nothing to wait for any more: the turn went on (unlisten), a later Stop
+    took over, the run or its helpers ended."""
+    mark, mine = _listen_mark(name), f"{os.getpid()} {time.time()}"
+    if not any(isinstance(b, dict) and b.get("type") in LISTEN_TASKS and b.get("status") == "running" for b in payload.get("background_tasks") or []):
+        unlisten(name); return None   # an older listener leaves too: it must not keep a finished run open
+    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(mine)
+    size, checked = -1, time.time()
+    while True:
+        time.sleep(LISTEN_POLL_S)   # first, so a post this same Stop hands over is already marked delivered
+        try:
+            if mark.read_text() != mine: return None
+            now = json.loads((RUN / f"{name}.json").read_text())
+        except (OSError, ValueError): return None
+        if now.get("at") != rec.get("at") or (rec.get("pid") and not Path(f"/proc/{rec['pid']}").exists()): return None
+        if time.time() - checked > 60:
+            checked = time.time()
+            try:
+                if not open_helpers(Path(rec["out"]).read_text(errors="replace")): return None
+            except (OSError, KeyError, TypeError): pass
+        try: grown = BOARD.stat().st_size
+        except OSError: continue
+        if grown == size: continue
+        size = grown
+        try: seen = set((STATE / "delivered" / name).read_text().split())
+        except OSError: seen = set()
+        lines, _ = read_new(name, rec)   # no done(): what isn't handed over here stays for the run's next tool call
+        ps = [p for p in new_posts(name, rec, seen, lines) if not p.get("supersede")
+              and (str(p.get("from", "")).lower() in ("person", "phone", "hives") or name in names(p))]
+        if ps and (h := _holding(name, rec, time.time())) and h[1]:
+            ps = [p for p in ps if str(p.get("from", "")).lower() in ("person", "phone")]
+            if not ps: size = -1   # look again: the pause can lift with no new post
+        if ps: ps = memory_wall(name, rec, ps, quiet=True)
+        if not ps: continue
+        d = STATE / "delivered"; d.mkdir(parents=True, exist_ok=True)
+        with (d / name).open("a") as fh: fh.write("".join(p["id"] + "\n" for p in ps) + f"@{int(time.time())}\n")
+        stop_log(name, rec, "listen", posts=[p["id"] for p in ps])
+        return board_msg(name, rec, ps, "New on the board for you. Your turn had ended, and your background helper or workflow is still running: it goes on "
+                         "by itself and its result still comes to you, so don't stop or restart it. Answer with hive post, then end your turn again:")
+
+def helper_end_held(name, rec):
+    """`hive post --end` ends the turn from PostToolUse, with no Stop, so no listener would start: with a helper or workflow open, hold it
+    once a run and let the turn end by itself."""
+    if os.environ.get("HIVE_DOOR") or not listen_on() or not rec.get("at"): return None
+    mark = STATE / "listen-end" / _run_key(name, rec)
+    if mark.exists(): return None
+    try: helpers = open_helpers(Path(rec.get("out") or "").read_text(errors="replace"))
+    except OSError: return None
+    if not helpers: return None
+    try: mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
+    except OSError: pass
+    return (f"Your background {'workflow' if helpers[0][0] == 'local_workflow' else 'helper'} \"{helpers[0][1]}\" is still running. Your post went through; "
+            "end your turn with one short line instead, so posts can still reach you while it runs.")
+
 def bg_helper_open(name, rec, posts=None, out_text=None):
     """Once per run, at Stop: the run ends its turn with a background Agent helper or workflow still open while the person is
     talking to it (a person post to it or in its thread within PREWAIT_S). With one of those open Claude Code prints no turn end
@@ -456,6 +545,7 @@ def bg_helper_open(name, rec, posts=None, out_text=None):
                and (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
                and (a := age(p)) is not None and -60 < a < PREWAIT_S]
     if not talking: return None
+    if listen_on() and listening(name): return None   # the listener takes the person's post: no need to wait in the foreground
     try: mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(rec.get("at")))
     except OSError: pass
     stop_log(name, rec, "bg_helper", helpers=[d for _, d in helpers])
@@ -602,7 +692,7 @@ def end_decision(name, rec, post):
     (these checks are once-only, so what they say can't wait for a Stop that would no longer repeat it). A post handed over by a tool call beside this
     one holds it first: ending would throw it away unread, and the starter counts it as delivered. The reply call this saves is 1.46% of run money."""
     if delivered_since(name, post_time(post) - END_FRESH_S): why = "A post reached you around this one, so read it first."
-    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
+    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec) or helper_end_held(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
     if why:
         d = STATE / "end-held"; d.mkdir(parents=True, exist_ok=True); (d / name).write_text(post["id"])
         return "Not ended on that post, because:\n\n" + why
@@ -1411,6 +1501,7 @@ def main():
             note = "\n\n".join(x for x in (note, overlap_note(name, rec, payload)) if x)
         if note: print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": note}}))
         return
+    if event in ("PostToolUse", "PostToolUseFailure"): unlisten(name)
     if event in ("PostToolUse", "PostToolUseFailure"):  # still going PAUSE_GRACE_S after a pause asked it to stop: end the turn, before any post is taken, so none is marked handed and lost
         try: pe = pause_end(name, rec)
         except Exception: pe = None  # never holds up a tool call
