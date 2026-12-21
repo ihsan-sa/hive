@@ -495,10 +495,12 @@ def origin(run, post, log, by_id, hops=5):
 
 def limit_times(log):
     """session, and ("name", agent) -> times of the starter's `limited` events: a run stopped on a usage limit, to be resumed at the reset.
-    By name too: a Codex run's ledger session is not the thread id the starter logs (7 of 13 Codex limit exits on 11-07..11-10 missed by session alone)."""
+    By name too: a Codex run's ledger session is not the thread id the starter logs (7 of 13 Codex limit exits on 11-07..11-10 missed by session alone).
+    An expired login (`login_rejected`, name only) counts too: a64b0's run on the person's post was cut 33 s in and resumed on another login,
+    which delivered, yet the cut run was the day's only silent grade (2026-12-20 21:44, post 12201643988c)."""
     out = {}
     for e in log:
-        if e.get("event") != "limited": continue
+        if e.get("event") not in ("limited", "login_rejected"): continue
         for k in (e.get("session"), e.get("name") and ("name", e["name"])):
             if k: out.setdefault(k, []).append(e.get("at", ""))
     return out
@@ -1191,12 +1193,14 @@ def rerule_found(rows, log, posts, since):
     18:22Z; the login_rejected cut (345c703, 22:22Z) and resume_carries (1f4cfbc, 23:16Z) replay them out of the score, yet on 12-01 both still
     counted as 2 of the 11 nothing grades in `hive progress` (hive-meta R101)."""
     by_id = {p.get("id"): p for p in posts}; pauses = person_pauses(posts); until = iso(now() - dt.timedelta(seconds=SETTLE_S)); found = {}
+    lims = limit_times(log)
     for r in rows:
-        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and line_stopped(r, log))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
+        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and (line_stopped(r, log) or not_run(r, [], lims, log)))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
         mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
         if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
         elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")
         elif mine and retracted(r, by_id.get(r.get("post")) or {}, posts): found[r["key"]] = ("retracted", "the waker took the ask back within 10 min")
+        elif r.get("by") == "rule" and not mine and not_run(r, mine, lims, log): found[r["key"]] = ("limit_resumed", "cut by a usage limit or an expired login before posting; the same session resumed on the same post and carries the ask")
         elif reap_resumed(r, log): found[r["key"]] = ("reap_resumed", "reaped on a background wait and resumed on the same post; that run carries the ask")
         elif line_stopped(r, log) and limit_cut(r, log, until): found[r["key"]] = ("limit_resumed", "stopped at the login's stop line and resumed on the same post; that run carries the ask")
         elif mine and (lc := limit_cut(r, log, until)):

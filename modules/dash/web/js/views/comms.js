@@ -359,7 +359,10 @@ const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); retur
 const SH = new Map(), OPENED = new Set(), ALL_KEY = "h2.showAllPosts";
 const showAll = th => { try { return (JSON.parse(localStorage.getItem(ALL_KEY)) || []).includes(th); } catch { return false; } };
 function setShowAll(th, on) { try { const l = new Set(JSON.parse(localStorage.getItem(ALL_KEY)) || []); on ? l.add(th) : l.delete(th); localStorage.setItem(ALL_KEY, JSON.stringify([...l])); } catch { /* this visit only */ } }
+// Off since the step 2 verdict (projects/rsi-lab/shown/READER-TEST.md, 2026-12-21): G2 missed the line on the latest result (-14.4 lower end). Set false to put it back.
+const SHOWN_RULE_OFF = true;
 function loadShown(th, ctx) {
+  if (SHOWN_RULE_OFF) return;
   const e = SH.get(th); if (!th || !app() || (e && now() - e.at < 5 * MIN)) return;
   // The first time a conversation opens, its messages wait for the rule (about a second) rather than draw in full and then fold
   // to a fifth of their height under the reader's eyes; past HOLD_MS, or if the rule fails, they draw in full.
