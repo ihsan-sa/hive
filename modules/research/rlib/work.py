@@ -708,7 +708,7 @@ def skipped_host(url, hosts=SKIP_HOSTS):
 JOB_POSTING = re.compile(r"/(?:job|jobs|requisition|vacancy|posting)s?/\d", re.I)
 
 
-LISTING_PATH = re.compile(r"/(?:taxonomy/term|tags?|topics?|categor(?:y|ies))/[^/]+/?(?:page/\d+/?)?$", re.I)  # an index of other pages' teasers, ending at the term (a post filed under /category/news/its-slug/ is a page of its own)
+LISTING_PATH = re.compile(r"/(?:taxonomy/term|tags?|topics?|categor(?:y|ies))/[^/]+/?(?:page/\d+/?)?$|/(?:news|news-?releases?|press-?releases?|newsroom|announcements)(?:/index)?(?:\.(?:php|html?|aspx?)|/page/\d+/?)$", re.I)  # an index of other pages' teasers, ending at the term (a post filed under /category/news/its-slug/ is a page of its own); a news index too: deans3-1r86 took GTCC's news-releases.php as Pitonzo's signal, dated by its top story (2026-12-15) while the AI item on it was from March (a bare /news stays a page: on many sites it is the one story list a short org has)
 
 
 LISTING_HELD = "named only on a listing of other pages, whose date is its newest item's, not this mention's"
@@ -814,6 +814,18 @@ HOWTO_PLACEHOLDER = re.compile(r"\[[a-z][a-z /\-]{1,30}\]", re.I)  # a prompt te
 HOWTO_WORD = re.compile(r"\b(?:prompts?|glossary|tip sheets?|tips|tools? (?:is|are) available|how to (?:effectively )?(?:use|leverage)|chatgpt|large language models?|llms?)\b", re.I)
 HOWTO_IMPERATIVE = re.compile(r"^(?:don'?t|do not|check|review|use|be|tailor|type|ask|pretend|read|learn|try|avoid|make sure|keep|explore|practice|remember|consider|ensure|write|create|start)\b", re.I)
 HOWTO_ACTIVITY = re.compile(r"\b(?:register(?: now| today| here)?|registration|funded by|grants?|awarded|announc\w+|press release|strategic plan|initiatives?|council|task ?force|partnership with|memorandum|mou|panel|conference|summit|keynote|said|says|according to|signed|launch(?:es|ed)? (?:a|an|the|its|our)\b)", re.I)
+
+
+ATTENDED_EVENT = re.compile(r"\battend(?:ed|s|ing)\b[^.;]{0,160}?\b(?:conference|summit|symposium|convention|forum|session|webinar|meeting)s?\b[^.;]{0,40}?\b(?:sessions?|topics?|discussions?|panels?|workshops?|speakers?|presentations?)\b[^.;]{0,30}?\b(?:focused|focusing|centered|covered|covering|included|including|addressed|explored|on)\b", re.I)
+def attended_event_excerpt(text, excerpt):
+    """The sentence holding an excerpt, when it tells of someone attending an event whose sessions covered the AI word (ATTENDED_EVENT), or '': Southern State's November 2026 president's report, "Amy McClellan attended the National Council for Workforce Education (NCWE) Annual Conference, where sessions focused on ... the growing role of artificial intelligence in workforce education", stood as her organisation signal in deans3-1r86, and the review called it WEAK: hearing a talk on AI is not the unit's own AI work."""
+    t = " ".join(fold(text or "").split())
+    e = " ".join(fold(excerpt or "").split())[:40]
+    at = t.find(e) if e else -1
+    if at < 0: return ""
+    start = max(t.rfind(". ", 0, at), t.rfind("\u2022", 0, at), t.rfind("; ", 0, at), at - 400)
+    sent = t[start + 1:at + len(e)]
+    return sent.strip() if ATTENDED_EVENT.search(sent) else ""
 
 
 def howto_page(text):
@@ -2256,9 +2268,21 @@ class Hunt:
         if not cc.search(str(self.s.get("goal") or "")) or not (uni.search(org) or unit) or cc.search(org) or called_in_group(r, cc, self.case): return ""
         return self.OFF_GROUP
 
+    ADVISORY_PAGE = re.compile(r"(?i)\badvisory[\s_-]+(?:committees?|boards?|councils?)\b")
+    ADVISORY_HELD = "the person's page lists the outside members of an advisory body, and their title names another employer"
+    def advisory_member_why(self, r):
+        """A row read off an advisory committee's page whose title ends in another body's name is an outside member, not the organisation's staff: deans3-1r86 listed Jon Cliborne, "Executive Director, Crater Criminal Justice Training Academy", from Brightpoint's Career and Technical Advisory Committees page next to police chiefs (the review called it WRONG). people.elsewhere lets an Academy pass, since a college runs academies of its own; a staff member on such a page has a title of the college's own."""
+        src = r.get("source_url") or ""
+        pg = (self.case.page_at(src) if self.case and src else None) or {}
+        if not (self.ADVISORY_PAGE.search(urllib.parse.unquote(urllib.parse.urlsplit(src).path).replace("-", " ")) or self.ADVISORY_PAGE.search(str(pg.get("title") or ""))): return ""
+        parts = [p.strip() for p in str(r.get("title") or "").split(",")[1:] if p.strip()]
+        if not parts or people.names_org(r.get("organisation") or "", parts[-1]): return ""
+        words = re.findall(r"[A-Za-z]+", parts[-1])
+        return self.ADVISORY_HELD if words and words[0][:1].isupper() and fold(words[-1]) in people._BODY else ""
+
     def thin_why(self, r):
-        """thin_signal_why on the row's signal page (its own page when the signal is from there), or off_group_why."""
-        if (og := self.off_group_why(r)): return og
+        """thin_signal_why on the row's signal page (its own page when the signal is from there), off_group_why or advisory_member_why."""
+        if (og := self.off_group_why(r) or self.advisory_member_why(r)): return og
         if not self.case or not r.get("signal") or str(r["signal"]).startswith("("): return ""
         pg = self.case.page_at(stored_signal_url(r) or r.get("signal_url") or r.get("source_url") or "") or {}
         return thin_signal_why(r, pg.get("text") or "", pg.get("title") or "", self.must)
@@ -2627,6 +2651,7 @@ class Hunt:
         if (h := howto_page(sp.get("text", ""))) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))):
             return f"{self.HOWTO} ({h}; {url})"
         if self.earlier_job_excerpt(sp.get("text", ""), excerpt): return f"{self.EARLIER} ({url})"
+        if attended_event_excerpt(sp.get("text", ""), excerpt): return f"{self.ATTENDED} ({url})"
         shaped = self.org_signal_shape(row)[0]  # its own unit's page, or a workforce VP's college news: the reviewer confirmed those without the unit named or an actor in the line (fnwords130)
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not unit_named(row.get("title", ""), sp.get("text", ""), url) and (su := unit_story(url, sp, row.get("organisation", ""))) and not (set(re.findall(r"[a-z]{4,}", fold(su))) - {"school", "center", "centre", "program", "programme", "department", "institute"}) & set(re.findall(r"[a-z]{4,}", fold(row.get("title", "")))):
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
@@ -2704,6 +2729,7 @@ class Hunt:
 
     NO_UNIT = "the organisation's signal page names neither this person nor their careers or workforce unit"  # only for a title that names such a unit: a spec of other roles (a CTO) keeps the org's signal as before
     EARLIER = "the organisation's signal is a bio about an earlier job"
+    ATTENDED = "the organisation's signal names AI only as a topic of an event someone attended"
     def earlier_job_excerpt(self, text, excerpt):
         """True when the stored excerpt's AI word sits in a sentence about an earlier job on its cached page, as a live run now judges it (Korngiebel, De Anza, fnwords90)."""
         low, e = fold(people.without_events(people.without_boilerplate(text))), fold(excerpt)
@@ -4405,7 +4431,9 @@ class Hunt:
             got = self.unit_stored(r)
             if got:
                 with self.save_lock: n += self.give_unit_signal(r["organisation"], *got)
-        if n and self.stored_unit_fresher(): self.stored_readmits()
+        if n:
+            self.stored_unit_fresher()
+            if self.stored_readmits(): self._save()   # at once, not after the unit searches: deans3-1r84 gave Smith (Harper) her unit's 2026 page here, and the hard stop came before the readmits at the end of finish_menu_rows, so she stayed held; 1r85, with time left, listed her verified
         return n
 
     def stored_unit_fresher(self):
