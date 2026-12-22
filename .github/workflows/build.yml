@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -233,7 +233,7 @@ jobs:
   # Inside an Apple silicon Mac's VM is arm64 Ubuntu 24.04. get-mac.sh runs the site's install.sh there as root with
   # HIVE_INSIDE=1, then asks `hive web` as the hive user for the address. The same steps here, on a real arm64 Ubuntu 24.04.
   linux-arm:
-    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -255,7 +255,7 @@ jobs:
   # (the line alone makes a hive user with sudo; --this-account installs in ~/hive). HIVE_ACCEPT=1 stands in for the yes
   # they type, since a runner has no terminal. The check is what they do next: open the address it ends on.
   linux-line:
-    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -288,6 +288,7 @@ jobs:
   # administrator runs one line. The Hive says so in two places: does either line really fix it? A container can't say (it
   # has the host's AppArmor). A commit with [sandbox only] in its message runs this job alone.
   linux-sandbox:
+    if: ${{ !contains(github.event.head_commit.message, '[fedora only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -301,3 +302,23 @@ jobs:
       - name: the sandbox check, before and after the line each place gives
         env: { HIVE_APP_REAL: '1' }
         run: bash test/aalimit.sh "$RUNNER_TEMP/out.txt"
+  # The .rpm from dnf to a running Hive on Fedora 45, in an account whose sudo asks a password (the build job's Fedora
+  # step stops at the app's first screen). It builds its own .rpm from the same commit, so it needn't wait for that job.
+  # A commit with [fedora only] in its message runs this job alone.
+  linux-fedora:
+    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: sudo apt-get install -y -qq rpm
+      - run: npx electron-builder --linux rpm --publish never
+      - name: the .rpm to a running Hive on Fedora 45
+        run: |
+          sudo loginctl enable-linger "$USER"; export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          sh test/fedora.sh dist/Hive-linux-x86_64.rpm 45
