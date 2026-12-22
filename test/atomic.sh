@@ -24,12 +24,16 @@ qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 8G -bios /usr/share/ovmf/OVMF
 trap 'kill "$(cat "$W/pid")" 2>/dev/null' EXIT
 O="-i $W/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=20"
 vm() { ssh $O -p 2222 "$1@127.0.0.1" "$2" </dev/null; }
-up() { for _ in $(seq 90); do vm root 'test "$(cat /proc/sys/kernel/random/boot_id)" != "'"${1:-}"'"' 2>/dev/null && return 0; sleep 4; done; echo "FAILED the VM never answered"; tail -c 3000 "$W/serial.log"; exit 1; }
+# up OLD: wait for a boot other than OLD that has lasted 2 minutes, since Bazzite may restart itself on its first start.
+up() { local id=
+  for _ in $(seq 200); do id=$(vm root 'read -r t _ < /proc/uptime; [ "${t%.*}" -ge 120 ] && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0; sleep 4; done
+  echo "FAILED the VM never stayed up"; tail -c 4000 "$W/serial.log"; exit 1; }
 hide() { sed 's/\(http:[^ #?]*\)[#?][^ ]*/\1#(key)/g'; }
 up
+echo "starts of the VM so far: $(grep -ac 'Linux version' "$W/serial.log")"
 vm root '. /etc/os-release; echo "$PRETTY_NAME, booted: $(rpm-ostree status --booted | grep -m1 "●"); SELinux $(getenforce); /usr is $(findmnt -no OPTIONS /usr 2>/dev/null | grep -o "^ro\|^rw" || echo "part of /, $(findmnt -no OPTIONS / | cut -d, -f1)"); /opt -> $(readlink /opt)"
 for u in line app; do useradd -m -G wheel $u; install -d -m 700 -o $u -g $u /home/$u/.ssh; install -m 600 -o $u -g $u /dev/stdin /home/$u/.ssh/authorized_keys <<< "'"$(cat "$W/key.pub")"'"; restorecon -R /home/$u/.ssh; loginctl enable-linger $u; done'
-scp $O -P 2222 "$rpm" root@127.0.0.1:/var/tmp/Hive-linux-x86_64.rpm && vm root 'chmod 644 /var/tmp/*.rpm' || { echo "FAILED copying the .rpm"; exit 1; }
+scp $O -P 2222 "$rpm" root@127.0.0.1:/var/tmp/Hive-linux-x86_64.rpm && vm root 'chmod 644 /var/tmp/*.rpm' || { echo "FAILED copying the .rpm"; tail -c 4000 "$W/serial.log"; exit 1; }
 
 echo "== 1. dnf install, as the page says for Fedora"
 vm root 'cd /var/tmp; dnf install -y ./Hive-linux-x86_64.rpm 2>&1 | tail -15; echo "dnf ended with ${PIPESTATUS[0]}; hive-app: $(rpm -q hive-app)"'
