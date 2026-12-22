@@ -5,7 +5,7 @@
 #   1. `dnf install` of the .rpm, as the download page says for Fedora (printed, not judged)
 #   2. the site's install line with --this-account, in an account of its own
 #   3. `rpm-ostree install` of the .rpm and a restart, then the app (real.js: to the Hive's web app; deb.js: its menu entry)
-#   4. a newer .rpm over the installed one, and a restart
+#   4. a newer .rpm over the installed one, and a restart (a plain install is refused, it must swap: --uninstall hive-app)
 #   5. the install line as the page gives it, which makes a separate user through sudo (passwordless here)
 # Prints "ok NAME install line: ..." and "ok NAME rpm-ostree: ..."; exits 1 if either is missing.
 # No screen in the VM: the X server is Xvfb in a container inside it, so GNOME and KDE themselves are not tested.
@@ -67,7 +67,7 @@ echo "sandbox check: $(vm app "$check")"
 echo "== 4. a newer .rpm over the old one"
 if [ -n "${3:-}" ]; then
   b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
-  scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; rpm-ostree install -y ./newer.rpm 2>&1 | tail -6'
+  scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; echo "a plain install: $(rpm-ostree install -y ./newer.rpm 2>&1 | tail -3)"; rpm-ostree install -y --uninstall hive-app ./newer.rpm 2>&1 | tail -6'
   vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
   if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; bad=1; fi
 fi
