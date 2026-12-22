@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -232,6 +233,7 @@ jobs:
   # Inside an Apple silicon Mac's VM is arm64 Ubuntu 24.04. get-mac.sh runs the site's install.sh there as root with
   # HIVE_INSIDE=1, then asks `hive web` as the hive user for the address. The same steps here, on a real arm64 Ubuntu 24.04.
   linux-arm:
+    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -253,6 +255,7 @@ jobs:
   # (the line alone makes a hive user with sudo; --this-account installs in ~/hive). HIVE_ACCEPT=1 stands in for the yes
   # they type, since a runner has no terminal. The check is what they do next: open the address it ends on.
   linux-line:
+    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -281,3 +284,20 @@ jobs:
       - name: the install log when it failed
         if: failure()
         run: tail -n 60 "$HOME/.hive-install.log" 2>/dev/null || true
+  # Ubuntu 24.04 lets bubblewrap make its private space only with an AppArmor profile, so no agent starts until an
+  # administrator runs one line. The Hive says so in two places: does either line really fix it? A container can't say (it
+  # has the host's AppArmor). A commit with [sandbox only] in its message runs this job alone.
+  linux-sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: the install the app does, in this account
+        env: { HIVE_ACCEPT: '1' }
+        shell: bash
+        run: |
+          set -o pipefail
+          curl -fsSL https://hivelab.ca/install.sh | sh -s -- --this-account 2>&1 | tee "$RUNNER_TEMP/out.txt" | sed 's/\(http:[^ #?]*\)[#?][^ ]*/\1#(key)/g'
+      - name: the sandbox check, before and after the line each place gives
+        env: { HIVE_APP_REAL: '1' }
+        run: bash test/aalimit.sh "$RUNNER_TEMP/out.txt"
