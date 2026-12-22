@@ -30,6 +30,23 @@ export function model(it, now = Date.now()) {
   catch (e) { return null; }
 }
 
+/** What outward.py's auto_why says of a waiting quote, in the page's words: "" means it can go under the standing word. A reason not listed is shown as it came. */
+const AUTO_WHY = {
+  "": "Root sends it on its own once every check passes. If it hasn't gone after 45 minutes, its card comes to you.",
+  "automatic quotes are off": "Waits for your yes: automatic quotes are off.",
+  "it carries files": "Waits for your yes: it carries files.",
+  "the checks here held it": "Waits for your yes: the checks here held it.",
+  "it didn't go out on its own": "Waits for your yes: it didn't go out on its own.",
+};
+export const autoWhy = w => typeof w !== "string" ? "" : Object.hasOwn(AUTO_WHY, w) ? AUTO_WHY[w] : w.startsWith("its text is over ") ? "Waits for your yes: its text is too long to go on its own." : w;
+
+/** Over: no longer waiting, and nothing has happened to it for two days. It leaves the list for the closed "Finished" row by itself. */
+export function over(d, now = Date.now()) {
+  if (d.state === "waiting" && d.tone !== "off") return false;
+  const t = Date.parse((d.root && d.root.at) || d.at || "");
+  return !(now - t < 2 * 864e5);   // no readable time counts as old
+}
+
 /** Ask why, then act at once. what: {do, id} or {do, kind}. */
 function askWhy(ctx, { title, ok, lead, body, key, done }) {
   const why = h("textarea", { class: "input", rows: "2", maxlength: "300", "aria-label": "Why", "data-key": "ob-why" });
@@ -82,6 +99,7 @@ function itemBlock(d, ctx) {
     d.files.length ? row("Files", ...thumbs(d), h("div", { class: "rc-buy-fine" }, `sha256 of all ${d.files.length}: ${d.files_sha}`)) : null,
     d.purpose ? row("For", d.purpose) : null,
     ...d.holds.map(x => row("Hold", x)),
+    d.state === "waiting" && d.tone !== "off" && autoWhy(d.raw.auto_why) ? row("Automatic", autoWhy(d.raw.auto_why)) : null,
     d.note ? row("Note", d.note) : null,
     checks.length ? row("Checks", ...checks.map(([k, v]) => h("div", null, `${k}: ${v}`))) : null,
     d.root && (d.root.why || d.root.state) ? row("Root", `${d.root.state || ""}${d.root.why ? ": " + d.root.why : ""}${d.root.at ? " (" + when(d.root.at) + ")" : ""}`) : null,
@@ -112,7 +130,7 @@ export default chatPlace("outbox", {
     if (!d) return h("div", { class: "page", "data-width": "narrow", "data-key": "outbox" }, head, empty("Reading…", { kind: "loading" }));
     const now = Date.now(), all = (d.items || []).map(it => [it, model(it, now)]), rows = all.map(x => x[1]).filter(Boolean);
     const odd = all.filter(x => !x[1]).map(x => x[0] && typeof x[0].id === "string" ? x[0].id.slice(0, 20) : "?");
-    const waiting = rows.filter(r => r.state === "waiting" && r.tone !== "off");
+    const waiting = rows.filter(r => r.state === "waiting" && r.tone !== "off"), done = rows.filter(r => over(r, now)), open = rows.filter(r => !over(r, now));
     return h("div", { class: "page", "data-width": "narrow", "data-key": "outbox" }, head,
       d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't read the outbox just now. This is what was there before; it tries again in 30 seconds." : "Couldn't read the outbox. It tries again in 30 seconds.") : null,
       d.paused ? note({ tone: "warn", title: "Outward mail is paused", key: "ob-paused" }, `Nothing goes out while it is paused${d.paused.at ? " (since " + when(d.paused.at) + ")" : ""}.${d.paused.why ? " " + d.paused.why : ""}`) : null,
@@ -121,7 +139,8 @@ export default chatPlace("outbox", {
         (d.auto || []).length ? section({ title: "Automatic", key: "ob-auto", note: "Kinds root may send without a card, under your standing word." }, blocks(...d.auto.filter(a => KIND[a.kind]).map(a => autoBlock(a, ctx, !!d.paused)))) : null,
         section({ title: waiting.length ? `Emails (${waiting.length} waiting for you)` : "Emails", key: "ob-items" },
           odd.length ? h("p", { class: "meta", "data-key": "ob-odd" }, `${odd.length} more this page can't show as written (${odd.join(", ")}); its thread has the card.`) : null,
-          rows.length ? blocks(...rows.map(r => itemBlock(r, ctx))) : odd.length ? null : empty("No emails yet. When an agent drafts one with h2-out, it shows here.")),
+          open.length ? blocks(...open.map(r => itemBlock(r, ctx))) : odd.length ? null : done.length ? empty("Nothing waiting.") : empty("No emails yet. When an agent drafts one with h2-out, it shows here.")),
+        done.length ? section({ title: "Finished", summary: String(done.length), fold: true, key: "ob-done" }, blocks(...done.map(r => itemBlock(r, ctx)))) : null,
       ));
   },
 });

@@ -358,8 +358,6 @@ export default {
   "Stop": "Parar",
   "It didn't stop": "No se paró",
   "This stops it right away. Anything it hasn't saved yet may be lost. Send a message here when you want it to carry on.": "Esto lo para en el acto. Puede perderse lo que aún no haya guardado. Envía un mensaje aquí cuando quieras que siga.",
-  "Stop after this step": "Parar después de este paso",
-  "It wasn't stopped": "No se paró",
   "Agents already running on it finish their runs. Runs stopped on a limit move to another account.": "Los agentes que ya funcionan en ella terminan sus ejecuciones. Las ejecuciones paradas por un límite pasan a otra cuenta.",
   "This is the last account not paused. Nothing can start until you resume one, not even runs you ask for.": "Es la última cuenta sin pausar. Nada puede empezar hasta que reanudes una, ni siquiera lo que pidas tú.",
   "Weekly, %": "Semanal, %",

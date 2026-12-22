@@ -411,7 +411,6 @@ export default {
 
   // ui/worktiers.js
   "Paused until": "तब तक रोका गया:",
-  "are paused": "रोके गए हैं",
   "Changing work tiers": "कार्य स्तर बदले जा रहे हैं",
   "Timer": "टाइमर",
   "its focus": "इसका फ़ोकस",

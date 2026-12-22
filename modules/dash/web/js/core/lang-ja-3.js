@@ -24,6 +24,7 @@ export default {
   "Box": "ボックス",
   "Other notes": "その他のノート",
   "History of the hives": "Hive の履歴",
+  "Drafts, not checked": "下書き(未確認)",
   "Dropped": "除外済み",
   "Show fewer": "表示を減らす",
   "· changed": "· 変更",
@@ -252,6 +253,7 @@ export default {
   // what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "あなた宛ての新しい返信",
   "waiting to start": "開始待ち",
+  "waiting for memory": "メモリの空き待ち",
   "new": "新着",
   "another agent": "別のエージェント", "a third agent": "3人目のエージェント", "a fourth agent": "4人目のエージェント", "a fifth agent": "5人目のエージェント",
   "a sixth agent": "6人目のエージェント", "one more agent": "もう1人のエージェント",

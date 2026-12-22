@@ -68,6 +68,7 @@ export default {
   "a new agent": "un agente nuevo",
   "Draft": "Borrador",
   "Waiting to start": "Esperando para empezar",
+  "Waiting for memory": "Esperando memoria",
   "Taking a break": "Tomando un descanso",
   "It carries on by itself once there's room.": "Seguirá solo en cuanto haya margen.",
   "A message that picks another model has it carry on now.": "Un mensaje que elija otro modelo hace que siga ya.",

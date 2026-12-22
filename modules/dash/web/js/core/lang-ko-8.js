@@ -308,7 +308,7 @@ export default {
     [/^A job in (.+)$/, "$1의 작업"],
     [/^Couldn't read the connectors: (.+)$/, "커넥터를 읽지 못했습니다: $1"],
     // the Work tiers dot beside every Settings section (ui/worktiers.js): the tier names stay, as the person names them
-    [/^(.+) are paused$/, "$1은(는) 일시 중지되었습니다"],
+    [/^(\d+) tiers paused$/, "$1개 등급 일시 중지됨"],
     [/^(.+) is paused$/, "$1은(는) 일시 중지되었습니다"],
   ],
 };

@@ -32,7 +32,9 @@ html[data-look=a] .la-hive .btn.hv-primary:hover{background:var(--accent);filter
 
 /* Working */
 html[data-look=a] .la-hive .hv-pause{display:flex;align-items:center;justify-content:flex-end;gap:12px;font-size:13px;color:var(--ink-3)}
-html[data-look=a] .la-hive .hv-pause>span{margin-right:auto}
+html[data-look=a] .la-hive .hv-stand{display:grid;gap:2px;min-width:0;margin-right:auto}
+html[data-look=a] .la-hive .hv-run{font-size:15px}
+html[data-look=a] .la-hive .hv-run b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 html[data-look=a] .la-hive .hv-agents{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 html[data-look=a] .la-hive .hv-groups{display:grid;gap:28px;margin-top:24px}
 html[data-look=a] .la-hive .hv-proj-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}
@@ -40,7 +42,7 @@ html[data-look=a] .la-hive .hv-proj-h a{color:inherit;text-decoration:none}
 @media (max-width:640px){html[data-look=a] .la-hive .hv-proj-h a{display:inline-flex;align-items:center;min-height:44px}}   /* a 44 px target on a phone (app_a11y_pages at 390: it was 23) */
 html[data-look=a] .la-hive .hv-proj-h a:hover{text-decoration:underline}
 html[data-look=a] .la-hive .hv-n{white-space:nowrap;font-size:12px;font-weight:400;color:var(--ink-3)}
-html[data-look=a] .la-hive .btn.hv-ppause{margin-left:auto;align-self:center}   /* a project's Pause… sits over its agents' Stop column (121219517005) */
+html[data-look=a] .la-hive .btn.hv-ppause{flex:none;margin-left:auto;align-self:center}   /* a project's Pause… sits over its agents' Stop column (121219517005) */
 html[data-look=a] .la-hive .hv-track+.hv-track{margin-top:12px}
 html[data-look=a] .la-hive .hv-track-h{margin:0 0 2px;font-size:12px;font-weight:500;color:var(--ink-3);text-transform:none}
 html[data-look=a] .la-hive .hv-agent{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;column-gap:16px;align-items:center;min-height:64px;margin:0 -12px;padding:8px 12px;border-radius:12px;cursor:pointer}
@@ -58,9 +60,10 @@ html[data-look=a] .la-hive .hv-up{font-size:13px;color:var(--ink-3);font-variant
 html[data-look=a] .la-hive .hv-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 html[data-look=a] .la-hive .now-stop{display:inline-flex}
 
-/* Working: the totals over the list, and what Show more opens under it */
+/* Usage: the totals, and what Show more opens under them */
 html[data-look=a] .la-hive .hv-stats{display:flex;align-items:flex-end;gap:16px}
 html[data-look=a] .la-hive .hv-figs{flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 24px}
+html[data-look=a] .la-hive .hv-stats .hv-figs{grid-template-columns:repeat(3,minmax(0,1fr))}
 html[data-look=a] .la-hive .hv-fig{display:grid;gap:2px;min-width:0}
 html[data-look=a] .la-hive .hv-figl{font-size:12px;color:var(--ink-3)}
 html[data-look=a] .la-hive .hv-fig b{font-size:20px;font-weight:600;line-height:28px;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -182,7 +185,7 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-root li{grid-template-columns:12px minmax(0,1fr) auto;column-gap:10px}
   html[data-look=a] .la-hive .hv-since{grid-column:2 / -1}
   html[data-look=a] .la-hive .hv-stats{flex-direction:column;align-items:stretch}
-  html[data-look=a] .la-hive .hv-figs{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
+  html[data-look=a] .la-hive .hv-figs,html[data-look=a] .la-hive .hv-stats .hv-figs{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
   html[data-look=a] .la-hive .hv-stats .hv-morebtn{align-self:flex-start}
   html[data-look=a] .la-hive .hv-every tr>:nth-child(2),html[data-look=a] .la-hive .hv-every tr>:nth-child(3),html[data-look=a] .la-hive .hv-every tr>:nth-child(5){display:none}
   html[data-look=a] .la-hive .hv-spans tr>:nth-child(3){display:none}
@@ -315,7 +318,8 @@ html[data-look=a] .pj-limit select.input:focus-visible{border-color:var(--edge)}
 html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-ctl-say{flex-basis:100%;margin:0;font-size:13px}
 @media (max-width:600px){html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:40px}}   /* a1831: the focus page's 40 px tap minimum (drive_focus) */
-/* on a phone the controls take two rows, not three (review 12-04 item 8: Waiting on you started half a screen down): Pause… and All limits on
-   the first, the limit on the second with its label on one line beside the select */
-@media (max-width:600px){html[data-look=a] .pj-limit{order:3;flex:1 1 100%;min-width:0}html[data-look=a] .pj-limit-l{white-space:nowrap}
-  html[data-look=a] .pj-limit select.input{flex:1 1 auto;min-width:0;width:100%;text-overflow:ellipsis}html[data-look=a] .pj-ctl-say{order:4}}
+/* on a phone the controls take one row (design round 12-22, change 3: Waiting on you started 522 px down): the select says what it is ("No limit
+   of its own", "Stops at 80%…"), so its label is for screen readers only. A project paused until a time can still wrap to a second row. */
+@media (max-width:600px){html[data-look=a] .pj-limit{flex:1 1 130px;min-width:0}
+  html[data-look=a] .pj-limit-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  html[data-look=a] .pj-limit select.input{flex:1 1 auto;min-width:0;width:100%;text-overflow:ellipsis}}

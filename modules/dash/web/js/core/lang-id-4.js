@@ -200,8 +200,6 @@ export default {
   "not built yet": "belum dibuat",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors; rung "Spanish in notices and confirms", test/lang_notices.mjs).
   "Doing now:": "Sedang dikerjakan:",
-  "Need it to stop this second?": "Perlu dihentikan detik ini juga?",
-  "Kill it instead": "Hentikan paksa saja",
   "that isn't a number": "itu bukan angka",
   "Give a number from 1 to 100": "Berikan angka dari 1 sampai 100",
   "Monthly limit for": "Batas bulanan untuk",

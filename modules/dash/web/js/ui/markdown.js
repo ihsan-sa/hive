@@ -17,15 +17,18 @@ import { utcTimes, localLabel } from "../core/localtime.js";
 const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|kicad_pcb|kicad_sch)";
 // A KiCad file can carry what an agent points at: boards/x.kicad_pcb#mark=U3,R5&net=GND (preview/cad.js shows it, the person dismisses it).
 const MARKFR = "(?:#mark=[\\w.,=&%+/~-]+)?";
+// What a pair of marks may hold: a paragraph's lines arrive joined by a newline, and a file is written hard-wrapped, so bold, code
+// and struck-out words run over a line break. Italic takes one break only: a lone * or _ is often just a glob or a name.
+const ACROSS = "([\\s\\S]+?)", ACROSS1 = "(.+?(?:\\n.+?)?)";
 const INLINE = new RegExp([
   "\\\\([\\\\`*_~\\[\\]()#>|!$-])",                                        // 1 escaped character
-  "(`+)(?!`)(.+?)(?<!`)\\2(?!`)",                                          // 2,3 code
+  "(`+)(?!`)" + ACROSS + "(?<!`)\\2(?!`)",                                          // 2,3 code
   "!?\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|#docs\\/[\\w.-]+)(?:\\s+\"[^\"]*\")?\\)",  // 4,5 link or image; [title](#docs/ID) is a library document
-  "\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*",                                      // 6 bold
-  "(?<![A-Za-z0-9_])__(?=\\S)(.+?)(?<=\\S)__(?![A-Za-z0-9_])",             // 7 bold
-  "(?<![^\\s(\\[\"'>])\\*(?=[^\\s*])(.+?)(?<=[^\\s*/])\\*(?![A-Za-z0-9*])", // 8 italic
-  "(?<![A-Za-z0-9_])_(?=[^\\s_])(.+?)(?<=[^\\s_])_(?![A-Za-z0-9_])",       // 9 italic
-  "~~(?=\\S)(.+?)(?<=\\S)~~",                                              // 10 struck out
+  "\\*\\*(?=\\S)" + ACROSS + "(?<=\\S)\\*\\*",                                      // 6 bold
+  "(?<![A-Za-z0-9_])__(?=\\S)" + ACROSS + "(?<=\\S)__(?![A-Za-z0-9_])",             // 7 bold
+  "(?<![^\\s(\\[\"'>])\\*(?=[^\\s*])" + ACROSS1 + "(?<=[^\\s*/])\\*(?![A-Za-z0-9*])", // 8 italic
+  "(?<![A-Za-z0-9_])_(?=[^\\s_])" + ACROSS1 + "(?<=[^\\s_])_(?![A-Za-z0-9_])",       // 9 italic
+  "~~(?=\\S)" + ACROSS + "(?<=\\S)~~",                                              // 10 struck out
   "https?:\\/\\/[^\\s<>]+",                                                // bare link
   "\\[\\^([^\\]\\s]+)\\]",                                                  // 11 footnote reference
   "(?<![\\w&#/])#([A-Za-z0-9][\\w.-]*[A-Za-z0-9_]|[A-Za-z0-9])",                // 12 #thread
@@ -148,14 +151,14 @@ function text(s, ms) {
 // as written; a reader on UTC sees the text unchanged. A file opened to read (opts.dated) does the same for times that carry their
 // date: one without a date has no post time to be nearest to, so it stays as written (thread meta-moving, moving.md § 12).
 function timed(s) {
-  if (!(says || dated) || !/\d:\d\d/.test(s)) return s;
+  if (!(says || dated) || !/\d:\d\d|\d\s?[ap]\.?m/i.test(s)) return s;
   const ref = postAt ?? Date.now();
   if (new Date(ref).getTimezoneOffset() === 0) return s;
   let parts = utcTimes(s, ref);
   if (!says) parts = parts.map(p => typeof p === "string" || /^(?:\d{4}-)?\d\d-\d\d[T ]/.test(p.src) ? p : p.src);
   if (parts.every(p => typeof p === "string")) return s;
   return parts.map(p => typeof p === "string" ? p
-    : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, localLabel(p.t, ref, p.t2)));
+    : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, localLabel(p.t, p.plain ? p.t : ref, p.t2)));
 }
 
 function run(s, ms) {
@@ -164,7 +167,7 @@ function run(s, ms) {
     if (m.index < at) continue;
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
-    else if (m[3] != null) { let c = raw(m[3], ms); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || HEXID.test(c) && idRef(c, "", h("code", null, c)) || h("code", null, c); }
+    else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || HEXID.test(c) && idRef(c, "", h("code", null, c)) || h("code", null, c); }
     else if (m[5] != null && m[5].startsWith("#docs/")) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
     else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }

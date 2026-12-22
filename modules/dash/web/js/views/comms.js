@@ -8,7 +8,8 @@
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, morphInto } from "../core/dom.js";
-import { S, SYS, can, OUTSIDE, built, post as apiPost, poll, jget, emit, streamDrafts } from "../core/store.js";
+import { sideOn } from "../ui/chatlook.js";
+import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
@@ -27,14 +28,14 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, delivery, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan } from "../ui/message.js";
+import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan } from "../ui/message.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
 import { cvSync } from "../ui/cvmsg.js";
 import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
-import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
+import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { pickBar, onPick } from "../ui/pick.js";
 import { when } from "../ui/when.js";
 import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords } from "../ui/worktiers.js";
@@ -55,7 +56,7 @@ import { composer, interruptButton, cancelReply, replyTo, yesNoFor, say, outFor,
 import { boxOrigin } from "../ui/rootbox.js";
 const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
 
-const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN, HELPER_AFTER = 3 * MIN;
+const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN;
 const NONE = [];
 const app = () => S.app.app;
 
@@ -120,6 +121,8 @@ const C = { laN: null, laP: null, view: (() => { try { const v = localStorage.ge
 // a failed action's line, in the reader's words: h() only swaps whole strings, so the lead and the reason are swapped one by one
 const oops = (lead, e) => tr(lead) + " " + tr(String((e && e.message) || e || "the server didn't answer")) + ".";
 const errLine = ctx => C.err ? h("p", { class: "fmsg cm-err", "data-tone": "bad", role: "alert", "data-key": "err" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null;
+// Where it shows: over the chat when one is open, where it is seen (a phone and a narrow window show the chat alone, and look A's list slides away), else under the list.
+const errOver = c => lookA() || !!c.thread;
 const tryMeta = (th, patch, ctx) => setMeta(th, patch).catch(e => { C.err = oops("Couldn't save that:", e); ctx.update(); });   // the error stays until its Close: no clock (WCAG 2.2.1)
 // What the message list holds. matched grows as posts arrive; pend is what sync() still has to append.
 const L = { key: null, src: null, seen: 0, matched: [], pend: [], evs: new Set(), rebuild: true, keep: false, shown: 0, day: "", prev: null, names: new Set(), opts: null,
@@ -401,9 +404,10 @@ function lineRow(p, sh, ctx) {
 // Notes sent from a document's viewer (ui/docviewer.js) or a file preview (preview/markup.js) are the app's words, not the person's:
 // the chat draws them as one line, "Comments on DOC sent", opened in full on a click; only what the person typed shows as their message (the person, 112211212a89).
 const NOTES_RE = /^(?:\([^)\n]*\)\s*)?(?:@[\w-]+\s+)*Notes on (?:"([^"\n]+)"|([^\n]+?)) \([^)\n]*\), from (?:the side panel in this conversation|the Documents page|the file preview in this conversation)\.\s*\n/;
+const PINS_RE = /^(?:\([^)\n]*\)\s*)?(?:@[\w-]+\s+)*Comments on ([^\n]+?)(?: \([^)\n]*\))?, pinned in the design viewer:\s*\n/;   // the board, schematic and 3D viewers (preview/model3d.js sendRow)
 export function docNotes(p) {
   if (!p || p.ev || p.from !== "person") return null;
-  const t = String(p.text || ""), m = NOTES_RE.exec(t);
+  const t = String(p.text || ""), m = NOTES_RE.exec(t) || PINS_RE.exec(t);
   if (!m) return null;
   const n = (t.slice(m[0].length).match(/^(?:#\d+ |\d+\. )/gm) || []).length;
   return { title: m[1] || m[2], n };
@@ -570,7 +574,7 @@ function paint(box, ctx) {
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
     ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
-      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
+      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [L.jumpTo && L.wantTh && !S.history ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
     out, drafts, L.jump]);
   const at = k => box.querySelector(`:scope > [data-key="${k}"]`);
   L.out = at("out"); L.drafts = at("drafts"); L.jump = at("jump");
@@ -585,7 +589,9 @@ function setJump() {
   const b = L.box, far = !!b && b.scrollHeight - b.scrollTop - b.clientHeight > 1.5 * b.clientHeight;
   const text = L.unseen ? tr(`${plural(L.unseen, "new message")} ↓`) : far ? tr("Latest") + " ↓" : "";
   if (L.jump.textContent !== text) L.jump.textContent = text;
-  if (L.jump.hidden !== !text) L.jump.hidden = !text;
+  // the button sits in the list's flow at the end: showing it grows scrollHeight, which the scroll hold reads as a shift from above and
+  // writes scrollTop mid-swipe (drive_chat_halfpx). Growth at the end moves nothing above, so the mark takes the new height.
+  if (L.jump.hidden !== !text) { const sh = b && b.scrollHeight; L.jump.hidden = !text; if (b && L.mark && L.mark.sh === sh) L.mark.sh = b.scrollHeight; }
 }
 // R-1205-g4: an agent often sends one message as two posts seconds apart, an update and then its "For you:" step (shown_rule.py SPLIT keeps
 // both whole). Opening at the end showed the step and cut off the update above it, where the figures were (case 10: 2.18 sat 103 px above
@@ -612,8 +618,17 @@ function flash(box, el) {
   L.stuck = atEnd(box);
   el.setAttribute("data-flash", ""); el.setAttribute("data-hl", ""); setTimeout(() => el.removeAttribute("data-flash"), 1800); setTimeout(() => el.removeAttribute("data-hl"), 2400);
 }
-const jumpTo = id => {
-  const p = S.byId[id], box = L.box; if (!p) return;
+const jumpTo = (id, link) => {
+  const p = S.byId[id], box = L.box;
+  // from a link to one message (app.js route(), which opens the conversation itself): paint() goes to it, once the older messages are in if it is one of those
+  L.wantTh = link || null; L.wantAt = performance.now();
+  if (link && (!p || !box || !box.isConnected || L.th !== link || p.th !== link)) {
+    if (!p && S.history) return;   // no such message: the conversation opens as it always does
+    L.jumpTo = id; if (L.th === link) { L.rebuild = true; L.keep = true; }
+    if (L.ctx) queueMicrotask(L.ctx.update);
+    return;
+  }
+  if (!p) return;
   // a quote inside the side panel (ui/sidechat.js) is found there; the main conversation stays where it is
   const there = btwParent(p.th) && document.querySelector(`.sc-log [data-key="${CSS.escape(id)}"]`);
   if (there) { there.scrollIntoView({ block: "center" }); there.setAttribute("data-flash", ""); there.setAttribute("data-hl", ""); setTimeout(() => { there.removeAttribute("data-flash"); there.removeAttribute("data-hl"); }, 1800); return; }
@@ -644,7 +659,7 @@ const toAgents = a => ((String(a.draft.text || "").match(/^\s*((?:@[\w.-]+[\s,:]
 // E11: a reply still being written shows under the messages and grows each read (0.1-0.2 s while it is written, E11b/E41; else the 1.5 s poll); it goes once the post is on the board.
 const HOLD = 5000;
 function syncDrafts(c, box) {
-  const th = c.thread; if (!th || !L.drafts) return;
+  const th = c.thread; if (!th || !L.drafts || heldStill(() => L.th === th && syncDrafts({ thread: th }, L.box), "drafts")) return;
   // Under the whiteboard (the Write page) the chat is covered: retyping a growing reply there (markdown, maths, its ink cards) every
   // 0.2 s stole the frames the pen needed, and writing froze for seconds while an agent answered (the person, 120116155d82). The
   // Write page draws the reply's ink itself; the chat catches up when it closes (closeFocus sends ink:change, which redraws).
@@ -821,6 +836,9 @@ function sync(c, ctx) {
       else if (L.splitWant && !L.jumpTo && splitOpen(box)) { /* opened at the top of a For you post's own update */ }
       else { box.scrollTop = box.scrollHeight; L.stuck = true; }
       if (L.splitWant && !box.querySelector(":scope > .cm-held")) L.splitWant = false;   // once, on the first draw past Loading
+      if (L.jumpTo && L.wantTh && c.thread !== L.wantTh) L.jumpTo = null;   // another conversation was opened while a linked message was still being read in
+      const far = L.jumpTo && L.wantTh && S.byId[L.jumpTo];
+      if (far && far.th !== c.thread) { const id = L.jumpTo; L.jumpTo = null; queueMicrotask(() => jumpTo(id)); }   // the link names another conversation than the message is in
       if (L.jumpTo) {
         const id = L.jumpTo, sel = `[data-key="${CSS.escape(id)}"]`, p = S.byId[id]; let el = box.querySelector(sel);
         if (!el && p) {   // older than what is drawn, or hidden by the Show setting: draw down to it (one more paint), or show everything
@@ -830,10 +848,12 @@ function sync(c, ctx) {
           else if (i < 0 && showMask() !== SHOW.ALL && L.src.includes(p)) { setShow(SHOW.ALL, ctx); return; }
         }
         const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
-        if (!held) { L.jumpTo = null; if (el) flash(box, el); }
+        const unread = !p && L.wantTh && !S.history && !(L.hand > L.wantAt);   // a linked message older than the part of the board read first: it lands with the rest, unless the reader has started reading
+        if (!held && !unread) { L.jumpTo = null; if (el) flash(box, el); }
       }
       L.mark = L.stuck || L.pin ? null : markAt(box);
-      for (const el of box.children) L.ro.observe(el);   // a message that grows after it lands (a table or code drawn late) keeps the list at its end
+      // Not the jump button: it shows partway through a jump up the chat (an ink card's), and its new size read as growth sent the list back to the end (drive_ink).
+      for (const el of box.children) if (el !== L.jump) L.ro.observe(el);   // a message that grows after it lands (a table or code drawn late) keeps the list at its end
     } else if (L.pend.length) {
       const stick = atEnd(box) || L.stuck;
       box.querySelector(":scope > .empty")?.remove();
@@ -1182,7 +1202,7 @@ const readSig = o => (o && typeof o === "object" ? readNo.get(o) || (readNo.set(
 // stuck or picks its work up again (model.js agentState reads the clock and the live read's jobs). A row kept "working" for up to half a minute after
 // the top of its conversation said "stuck" (HA-11). A stop at a limit or an error arrives as a log line, which moves S.ver by itself.
 const liveSig = () => (S.live ? S.live.agents : []).map(a => a.name + ":" + (a.thread || "") + ":" + agentState(a).key).sort().join() + "/" +
-  (S.live ? S.live.pending : []).map(p => p.name + ":" + (p.threads || []).join("+")).sort().join();
+  (S.live ? S.live.pending : []).map(p => p.name + ":" + (p.threads || []).join("+") + ":" + (p.why || "")).sort().join();
 // Look A's sidebar list (the person, 11291212a0cc: "is the web view gonna get this view with the sidebar like this"): Projects, one line each with
 // its state's mark, each a door to the project page; then Recent, one line per conversation with "working" or "needs you" after it, and the pages
 // modules bring. A search (or ?lafull=1, for the drives) shows the whole grouped list (sections, below) with its View line; Back comes here again.
@@ -1308,8 +1328,6 @@ function line(key, text, act, opts = {}) {
 /** An agent's name in a strip line: a link to it, without a second dot (the line has its own). */
 const who = (n, cap = true) => (simpleOn() ? hiveName() : agentRef(n, { dot: false, cap }));
 const d0 = th => { const d = S.threads.get(th); return d && d.posts[0] ? d.posts[0].from : "an agent"; };
-function lastMine(th) { const d = S.threads.get(th); if (!d) return null; for (let i = d.posts.length - 1; i >= 0; i--) if (d.posts[i].from === "person") return d.posts[i]; return null; }
-const notBuilt = () => h("span", { class: "nb", title: "Designed, not built yet: the server needs to do this" }, "not built yet");
 
 /**
  * Where the conversation stands, in its head (the person, 11160014bf8b: "tell me what I need to know when"). An agent's summary (`hive status`) opens with
@@ -1351,7 +1369,10 @@ const liveOn = th => (S.live ? S.live.agents : []).filter(a => a.thread === th);
 // The stand as the app look says it: no post id, ask id or leading step id in its lines (R16: the person cannot read them, and the home and the
 // focus pages never showed them). Taken out here, once, so a row, the line under a phone's title and the top of the chat say the same words
 // (test/drive_focus_leaks.mjs, test/drive_stand_words.mjs). The developer look keeps them: a developer follows an id.
-const standSay = s => (s && app() ? { ...s, text: scrub(s.text), also: scrub(s.also), more: s.more.map(scrub).filter(Boolean), lines: s.lines.map(scrub).filter(Boolean) } : s);
+const standSay = s => {   // the bar and the list rows draw these as plain text: no markdown marks in them
+  if (!s) return s; const say = app() ? t => mdPlain(scrub(t)) : mdPlain;
+  return { ...s, text: say(s.text), also: say(s.also), more: s.more.map(say).filter(Boolean), lines: s.lines.map(say).filter(Boolean) };
+};
 const stand = th => inConversation(th, () => standSay(threadStand(th, seen, waitOf(th))));   // not held back until the count is known: like the rail's Needs you group, it settles as the reads land
 // A stand in one line, for the places with no bar: the word, why the count doesn't have it when it is on the list but out of it ("You put this off":
 // the bar says that as its second fact), then the one line. standLine is that line as a hover text; standTail is what follows the word where it is
@@ -1384,9 +1405,9 @@ const stAge = s => `updated ${ago(s.at)}${s.since ? ` · ${plural(s.since, "mess
 const topWait = th => { const wo = th && can("post") ? waitOf(th) : null; return wo && wo.w ? wo : null; };
 function topActs(th, menu) {
   const wo = topWait(th); if (!wo) return null;
-  const done = () => { if (menu) C.menu = null; L.ctx && L.ctx.update(); };
-  const bs = wo.where === "now" || wo.where === "older" ? laterButtons(wo.w)
-    : [button("Bring back", e => { if (e) e.stopPropagation(); setLater(wo.w, "back").catch(() => {}); }, { size: "s", kind: "quiet", cls: "nd-back" })];
+  const done = () => { if (menu) C.menu = null; C.err = ""; L.ctx && L.ctx.update(); }, fail = say => { C.err = say; L.ctx && L.ctx.update(); };   // the chat's own error line: a phone's menu has shut by then
+  const bs = wo.where === "now" || wo.where === "older" ? laterButtons(wo.w, fail)
+    : [button(wo.where === "aside" ? "Show again" : "Bring back", e => { if (e) e.stopPropagation(); moveTo(wo.w, "back", fail); }, { size: "s", kind: "quiet", cls: "nd-back" })];
   for (const b of bs) { const go = b._on && b._on.click; (b._on ||= {}).click = e => { go && go(e); done(); }; }
   return h("span", { class: "cm-st-acts", role: "group", "aria-label": "Later or not needed" }, bs);
 }
@@ -1503,6 +1524,23 @@ function headPanel(th) {
     par ? sec("parent", null, h("p", { class: "cm-hp-l" }, "Part of ", h("a", { href: threadHref(par) }, threadTitle(par)))) : null,
     helpers);
 }
+/**
+ * What the panel beside the chat (js/preview/chatside.js) says of a conversation: where it stands, whose summary it is and how old, and the rows of what
+ * is on now (agents, side conversations at work, jobs). The rows carry no buttons: stopping is the head's ⋯, one place for it. stale: messages came
+ * after the summary was written.
+ */
+export function sideParts(th) {
+  const s = stand(th), kids = threadChildren(th).filter(k => kidStand(k) === "run").sort((a, b) => S.threads.get(b).last - S.threads.get(a).last);
+  const runs = inConversation(th, () => runLines(th, threadState(th, seen), false)); for (const r of runs) for (const b of r.querySelectorAll("button")) b.remove();
+  // What an agent says it is on (its own line, S.agentStatus) reads better than the step it happens to be at; the step stays on hover, and stands where there is no such line.
+  for (const r of runs) {
+    const m = (S.agentStatus || {})[String(r.dataset.key || "").replace(/^run:/, "")], say = m && now() - (m.at || 0) * 1e3 < DAY ? m.text || m.about : "", d = say && r.querySelector(".cm-line-do");
+    if (d) { d.title = d.textContent; d.replaceChildren(h("span", { "data-content": "" }, ...lineText(capFirst(scrub(say)), { topic: false }))); }
+  }
+  const lanes = kids.slice(0, 4).map(k => { const ks = stand(k); return h("div", { class: "cs-lane", "data-key": "kid:" + k }, standMark(ks), h("a", { href: threadHref(k), title: standLine(ks) }, threadTitle(k))); });
+  return { stand: s, age: s && s.at ? stAge(s) : "", by: s && s.from ? stBy(s, th) : "", stale: !!(s && s.at && s.since), on: [...runs, lanes.length ? h("div", { class: "cs-lanes", "data-key": "lanes" }, lanes) : null, jobList(th, true)].filter(Boolean), jump: jumpTo,
+    mark: s ? h("span", { class: "cs-state", title: standLine(s) }, standMark(s), h("span", null, s.word)) : null };
+}
 
 /**
  * HA-24: under the bar, each job running for this conversation with the newest line it wrote and how old that line is (model.js jobsFor,
@@ -1515,18 +1553,26 @@ function jobRows(th) {
   if (jobsFold(th)) return jobsOpen.has(th) && (!wideMq || wideMq.matches) ? headPanel(th) : null;   // folded behind the head's ⋯ (jobsToggle), in its panel; on a phone the title's menu has it (stMenu)
   return jobList(th);
 }
-function jobList(th) {
-  const js = inConversation(th, () => jobsFor(th)); if (!js.length) return null;
+// side: the panel beside the chat. What a job is for (the words it was started with, dash.py run_whats), never its raw last line, which is on hover; the
+// jobs nobody described are a count (abad5's reading, 12-21: "pressed This chat" was a test's own output).
+function jobList(th, side) {
+  let js = inConversation(th, () => jobsFor(th)), rest = 0; if (!js.length) return null;
+  if (side) { const told = js.filter(j => j.what); rest = js.length - told.length + Math.max(0, told.length - 4); js = told.slice(0, 4); }
   const say = t => (app() ? scrub(t) : t);
+  if (side) return h("div", { class: "cm-jobs cs-jobs", "data-key": "jobs", role: "status", "aria-label": "Jobs running" },
+    js.map(j => h("div", { class: "cm-job", "data-key": `job:${j.agent}:${j.kind}:${Math.round(j.since || 0)}`, "data-there": j.there ? "" : null, title: j.line || null },
+      statusDot("working", { live: true }), h("span", { class: "cs-job-t" }, j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, short(threadTitle(j.th), 40)) : h("span", { class: "cm-job-w" }, "Job"),
+        " ", h("span", { "data-content": "" }, say(j.what)), j.since ? [" ", h("span", { class: "meta cm-job-age" }, `started ${ago(j.since * 1e3)}`)] : null))),
+    rest ? h("span", { class: "meta cm-job-more" }, js.length ? `and ${rest} more` : rest === 1 ? "1 job running" : `${rest} jobs running`) : null);
   return h("div", { class: "cm-jobs", "data-key": "jobs", role: "status", "aria-label": "Jobs running" },
     js.slice(0, 4).map(j => {
       const age = j.line && j.at ? ago(j.at * 1e3) : j.since ? `started ${ago(j.since * 1e3)}` : "";
       // The app look shows no shell command: "mkdir -p $TMPDIR/… && cd …" told the person nothing (friction-dash, 11-25). It is on hover; the job's own line says how it goes.
       const lead = j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, short(threadTitle(j.th), 40)) : h("span", { class: "cm-job-w", title: app() && j.cmd ? plainStep("Running: " + j.cmd) : null }, "Job");
-      const what = app() ? (j.line ? null : "no output yet") : j.cmd ? short(say(j.cmd), 60) : inConversation(th, () => `${capFirst(agentLabel(j.agent))}'s job`);
+      const what = j.what ? say(j.what) : app() ? (j.line ? null : "no output yet") : j.cmd ? short(say(j.cmd), 60) : inConversation(th, () => `${capFirst(agentLabel(j.agent))}'s job`);
       return h("div", { class: "cm-job", "data-key": `job:${j.agent}:${j.kind}:${Math.round(j.since || 0)}`, "data-there": j.there ? "" : null },
         statusDot("working", { live: true }), lead,
-        what ? h("span", { class: "cm-job-c" + (app() ? " cm-job-who" : ""), title: app() ? null : j.cmd || null }, what) : null,
+        what ? h("span", { class: "cm-job-c" + (app() ? " cm-job-who" : ""), title: app() ? null : j.cmd || null, "data-content": j.what ? "" : null }, what) : null,
         j.line ? h("span", { class: "cm-job-l", title: j.line }, say(j.line)) : null,
         age ? h("span", { class: "meta cm-job-age" }, age) : null);
     }),
@@ -1607,10 +1653,6 @@ function stripLines(th) {
     out.push(line(on ? "working" : ask ? "asks" : "ended", [plural(kids.length, "side conversation"), parts.length ? [" (", parts.flatMap((p, i) => (i ? [", ", p] : [p])), ")"] : "", ": ", ...links, ks.length > 5 ? ` and ${ks.length - 5} more` : ""],
       post ? button(KIDS.has(th) ? "Hide in list" : "Show in list", () => { KIDS.has(th) ? KIDS.delete(th) : KIDS.add(th); L.ctx && L.ctx.update(); }, { size: "s" }) : null, { key: "kids", live: !!on }));
   }
-  // A second helper when the agent you wrote to is busy (not built): see PART1.md.
-  const mine = lastMine(th), wait = mine && now() - mine.t > HELPER_AFTER && now() - mine.t < 2 * HOUR ? mine.men.map(m => delivery(mine, m)).find(x => x && x.key === "waiting") : null;
-  if (wait && built("helper") && !simpleOn()) out.push(line("queue", [who(wait.who), ` is busy and hasn't seen your message for ${dur(now() - mine.t)}. If it still hasn't by ${clock(mine.t + 10 * MIN)}, a helper starts on it. `, notBuilt()],
-    post ? [button("Start a helper now", async (e, b) => { b.disabled = true; try { await apiPost("/api/helper", { post: mine.id }); poll(); } catch (x) { b.disabled = false; b.title = x.message; } }, { size: "s" })] : null, { key: "helper" }));
   // The app look says nothing when nobody is working (E10: "Nobody is on this right now. A message wakes a1b2c" read as hive talk around a plain answer); the developer look keeps the line.
   if (!out.length && th && !(app() && !simpleOn())) {
     const r = recipient(th);
@@ -1998,9 +2040,9 @@ const HOME_NOW = 3, HOME_NEEDS = 2, HOME_LATELY = 2, HOME_THREADS = 4, MISC_THRE
 // The card and the page, v3 (designs/ui-redesign-v3/V3-HANDOFF.md 3a, 3b): what needs the person first, then a time-first timeline, compact rows.
 /** A summary line as {text, at (ms)}: a line is a string (its time is the summary's) or {text, at} once the summary keeps a time per line. */
 export const sumLine = (x, sum, at) => typeof x === "string" ? { text: x, at: ((at || (sum && sum.at) || 0) * 1e3) || null } : { text: (x && x.text) || "", at: ((x && x.at) || at || (sum && sum.at) || 0) * 1e3 || null };
-// The head's Files button, open or shut as the panel's Files list is (ui/preview.js mark() keeps it so while the list opens and shuts; design pass 12-18 item 11)
+// The head's button for the panel beside the chat (its bullets and files), open or shut as the panel is (ui/preview.js mark() keeps it so while the list opens and shuts; design pass 12-18 item 11)
 function filesBtn() {
-  const b = button("Files", () => import("../ui/preview.js").then(m => m.toggleFiles()), { kind: "icon", icon: "folder", cls: "cm-files", title: "Files: this conversation's and the projects'" });
+  const b = button(!sideOn() ? "Files" : "This chat", () => import("../ui/preview.js").then(m => m.toggleFiles()), { kind: "icon", icon: !sideOn() ? "folder" : "sidebar", cls: "cm-files", title: !sideOn() ? "Files: this conversation's and the projects'" : "This chat: where it stands, what is new and its files" });
   b.setAttribute("aria-expanded", String(!!document.querySelector("aside.pv[data-kind=files]")));
   return b;
 }
@@ -2013,18 +2055,30 @@ export const sumLines = (sum, k) => ((sum && sum[k]) || []).map((x, i) => ({ ...
 const TOPIC = /^([A-Z0-9][^:\n]{1,70}?)(\s*\([^()\n]{0,60}\))?:\s+(?=\S)/;
 /** {key, rest} when a line opens with a short topic and a colon ("Topic: ..." or "Topic (#thread): ..."), else null. */
 export function topicOf(text) {
-  const t = String(text || ""), m = TOPIC.exec(t); if (!m) return null;
+  const t = String(text || "").replace(/^\*\*([^*\n]+?):?\*\*:?(?=\s)/, "$1:"), m = TOPIC.exec(t); if (!m) return null;
   const key = m[1].trim();
   if (!/[A-Za-z]/.test(key) || key.length > 48 || key.split(/\s+/).length > 6 || /[.!?;]\s|https?$|[@#`]/.test(key)) return null;
   return { key, rest: t.slice(key.length) };
+}
+// The markdown an agent writes in a line (**bold**, `code`, [a link](https://...)) is drawn, never shown as its marks. It runs after pills, so
+// an agent's pill can sit inside bold. A ** with no partner (a line cut short) is dropped.
+function mdRuns(xs) {
+  const toks = xs.flatMap(x => (typeof x === "string" ? x.split(/(`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|(?<![\w/*])\*\*(?![\s*/])|(?<![\s*/])\*\*(?![\w/*]))/).filter(Boolean) : [x]));
+  const out = []; let bold = null, left = toks.filter(t => t === "**").length;
+  for (const t of toks) {
+    if (t === "**") { left--; if (bold) { out.push(h("b", null, ...bold)); bold = null; } else if (left) bold = []; continue; }
+    const code = typeof t === "string" && /^`([^`]+)`$/.exec(t), link = typeof t === "string" && /^\[([^\]]+)\]\((https?:[^)]+)\)$/.exec(t);
+    (bold || out).push(code ? h("code", null, code[1]) : link ? h("a", { href: link[2], target: "_blank", rel: "noopener noreferrer" }, link[1]) : t);
+  }
+  return bold ? out.concat(bold) : out;
 }
 /** A line in running text: agents as the app's agent pill (V3 rule: no agent code outside a pill), a #thread as a quiet link (no square), so a sentence doesn't fill with chips. */
 export function lineText(text, { pill = true, topic = true } = {}) {   // pill: false draws an agent code as bold mono in the sentence (the Nov 8 handoff §1.5)
   if (topic) text = scrub(text);   // ids out first: a step id ("IM-3: …") or a post id is not what the line is about
   const tp = topic ? topicOf(text) : null;
   if (tp) return [h("b", { class: "ln-k" }, tp.key), ...(/^\s/.test(tp.rest) ? [" "] : []), ...lineText(tp.rest.trimStart(), { pill, topic: false })];   // the rest's own space was lost: "Ultra(Jlc quote hifi lite)" (a0ad9)
-  if (simpleOn()) return [].concat(plainPills(text));
-  return pills(text).map(x => x && x.nodeType === 1 && x.dataset.kind === "thread" ? h("a", { class: "th", href: x.getAttribute("href"), title: x.title }, x.textContent)
+  if (simpleOn()) return mdRuns([].concat(plainPills(text)));
+  return mdRuns(pills(text)).map(x => x && x.nodeType === 1 && x.dataset.kind === "thread" ? h("a", { class: "th", href: x.getAttribute("href"), title: x.title }, x.textContent)
     : x && x.nodeType === 1 && x.dataset.kind === "agent" ? (pill && x.classList.add("pill"), x) : x);
 }
 /** The same, inside a button: no link inside a button, so refs become spans. */
@@ -2400,7 +2454,8 @@ function homeNeeds(ws) {
       la && open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) :
       open ? h("div", { class: "cm-need-b" }, w.t ? h("span", { class: "row-t meta" }, when(w.t, "t")) : null,
         h("span", { class: "row-acts" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", onclick: open }, "Answer")), needMore(w))
-        : h("div", { class: "cm-need-b" }, h("a", { class: "btn cm-need-a", "data-size": "s", href: to }, "Answer")));
+        : h("div", { class: "cm-need-b" }, h("a", { class: "btn cm-need-a", "data-size": "s", href: to }, "Answer")),
+      open && !la ? moveErr(w) : null);
   };
   return h("ul", { class: "cm-needs", "data-key": "needs", "aria-label": "Needs you" }, ws.slice(0, HOME_WAITS).map(row),
     ws.length > HOME_WAITS ? h("li", { class: "cm-need-all" }, h("a", { href: needsHref() }, `All ${ws.length}`)) : null);
@@ -2763,7 +2818,7 @@ function frame(ctx, c, pane) {
           app() && c.list && !simpleOn() ? viewBar(ctx) : null,
           simpleOn() ? null : lookA() ? (laCalm() ? null : laView(ctx, () => showMenu(ctx), words(C.tq).length ? null : h("span", { class: "cm-scope la-scope" }, app() && !C.imp ? h("button", { type: "button", class: "la-back", "data-key": "la-back", title: "Back to projects and recent", onclick: () => laFull(false) }, icon("chevron-left"), h("span", null, "Back")) : null, scopeBtns(ctx)))) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
           app() ? brought() : null,
-          lookA() ? null : errLine(ctx)),
+          errOver(c) ? null : errLine(ctx)),
         h("div", { class: "cm-tl", "data-own": "", "data-sig": "own", tabindex: "-1" }),
         lookA() ? sideFoot(ctx) : null,
         grip()),   // last, so Tab reaches it after the list it sits on the right edge of (WCAG 2.4.3)
@@ -2771,7 +2826,7 @@ function frame(ctx, c, pane) {
         convo,
         noTop ? topShow() : null,
         !c.thread ? quickPanel(ctx.update) : null,
-        lookA() ? errLine(ctx) : null,   // look A's list slides away while a chat is open, so a refused save shows over the chat, where it is seen
+        errOver(c) ? errLine(ctx) : null,
         post && c.thread ? h("div", { class: "cm-drop", "aria-hidden": "true", "data-key": "drop" }, "Drop files to attach them") : null));
 }
 

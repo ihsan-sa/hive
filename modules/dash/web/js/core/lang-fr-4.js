@@ -27,6 +27,7 @@ export default {
   "Box": "Boîte",
   "Other notes": "Autres notes",
   "History of the hives": "Historique des ruches",
+  "Drafts, not checked": "Brouillons, non vérifiés",
   "Dropped": "Abandonnées",
   "Show fewer": "Afficher moins",
   "· changed": "· modifiée",
@@ -255,6 +256,7 @@ export default {
   // E18t: what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "nouvelle réponse pour toi",
   "waiting to start": "en attente de démarrer",
+  "waiting for memory": "en attente de mémoire",
   "new": "nouveau",   // HA-11: the mark on a focus row whose work finished since the last visit (the row's word is the list's own now)
   // HA-11: agents with no name of their own, told apart inside one summary (model.js labelCodes). They sit inside an agent's sentence, which stays
   // as written, so these are for the rare line that is nothing else.

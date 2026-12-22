@@ -257,10 +257,12 @@ def topic_near(o, k):
     a, b = w(o[0]), w(k[0])
     return bool(a and b and (a <= b or b <= a))
 
-def card_line(text, line):
+def card_line(text, line, dropped=None):
     """The summary `text` with one Now line put in (hive-meta L172c): the Now line whose topic (before the first colon, or the same
-    #thread in it) is the new line's own is replaced, else the line is added at the end of Now. Raises ValueError on a line with no
-    topic, one over MAX_BULLET, two Now lines it could mean, or a card that would pass MAX_SUMMARY. Returns (new text, "replaced"|"added")."""
+    #thread in it) is the new line's own is replaced, else the line is added at the end of Now. Lately's oldest lines drop off the end
+    while the card would pass MAX_SUMMARY, as card_done does (meta-moving 12-21: 50 of 123 post --end refusals 12-14..12-21 were a card
+    over the cap); their count is appended to the list `dropped` when one is given. Raises ValueError on a line with no topic, one over
+    MAX_BULLET, two Now lines it could mean, or a card still over MAX_SUMMARY with no Lately left. Returns (new text, "replaced"|"added")."""
     line = " ".join(re.sub(r"^[-*•]\s+", "", str(line).strip()).split())
     k = topic_key(line)
     if not k or not k[0] and not k[1]: raise ValueError('the line opens with no topic: write it as "Topic (#thread): what is being done"')
@@ -281,9 +283,17 @@ def card_line(text, line):
     elif last_now is not None: rows.insert(last_now + 1, "- " + line); how = "added"
     elif at is not None: rows.insert(at + 1, "- " + line); how = "added"
     else: rows = ["## Now", "- " + line, ""] + rows; how = "added"
-    out = "\n".join(rows).strip()
-    if len(out) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out)} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
-    return out, how
+    cur, lately = None, []
+    for i, ln in enumerate(rows):
+        s = ln.strip(); h = heading(s) if s else None
+        if h: cur = h; continue
+        if cur == "lately" and s: lately.append(i)
+    drop = set()
+    out = lambda: "\n".join(r for i, r in enumerate(rows) if i not in drop).strip()
+    while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
+    if len(out()) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out())} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
+    if dropped is not None: dropped.append(len(drop))
+    return (re.sub(r"\n{3,}", "\n\n", out()) if drop else out()), how
 
 def card_done(text, line):
     """The summary `text` with one Now line moved to the top of Lately (hive-meta L172e: 3 of 6 sampled hand-set cards only did this).
@@ -348,7 +358,7 @@ def aligned(lead, card):
     """HA-9h: an In short an agent saves gets its state word and "Yours:" tail made to agree with the card's Needs you lines, in code
     (rollup.align), as the timer's own writer already does; a cold reader got these wrong on the live cards the agents wrote."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import rollup   # hive runs this with -I: the folder is not on the path
+        core_path(); import rollup   # hive runs this with -I: the folder is not on the path
         return rollup.align(lead, card, MAX_LEAD)[:LEAD_CUT] or lead
     except Exception: return lead
 
@@ -364,6 +374,132 @@ def set_lead(f, text, r):
     f["lead"] = {"text": text, "state": st, "body": body, "from": r.get("from"), "at": r.get("at"),
                  "since": prev.get("since") if norm(prev.get("text") or "") == norm(text) else r.get("at"),
                  "was": prev.get("was") if same else prev.get("state"), "turned": prev.get("turned") if same else r.get("at")}
+
+def lead_follows():
+    """Whether the In shorts leave out what the person put away: `lead_putaway` in config.json (off unless true), on top of putaway.py's own switch for asks in other words."""
+    try: return json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("lead_putaway") is True
+    except (OSError, ValueError, AttributeError): return False
+
+def core_path():
+    """core's own folder on the import path: `python3 -I focus.py` leaves it out."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path: sys.path.insert(0, here)
+
+def judged():
+    """putaway.same(): {ask id: {key, why}} of the asks judged to be ones the person put away in other words; None when that match is off."""
+    try:
+        core_path(); import putaway
+        return putaway.same()
+    except Exception: return None
+
+def page_cut(s, n=120):
+    """The first `n` characters as a browser counts them (UTF-16: an emoji is two), which is how the page cuts a put-away's key."""
+    return s.encode("utf-16-le", "surrogatepass")[:2 * n].decode("utf-16-le", "surrogatepass")
+
+def held_off(fid, text, t, later, same):
+    """The put-away that keeps a card's Needs you line off the page, or None: the page's own rule (needs.js laterOf). `later`: {key: entry}; `same`: judged(); `t`: when the line first showed."""
+    secs = lambda x: float(x or 0) / (1000 if float(x or 0) >= 1e11 else 1)   # the page sends ms, `hive focus` seconds
+    flat = " ".join(str(text or "").split()); e = later.get(f"sum:{fid}:{page_cut(flat)}")
+    if e and same is not None and e.get("text"):   # one key, other words after its first 120 characters: a new line, unless the entry itself was cut at 300
+        was = " ".join(str(e["text"]).split())
+        if was != flat and not (len(was) >= 290 and e.get("t") and t and flat.startswith(was)): e = None
+    if e and t and e.get("t") and secs(e["t"]) < secs(t) and e.get("text") != text: e = None   # said again since
+    try: core_path(); import putaway; i = putaway.ask_id({"src": "summary", "focus": fid, "text": text}); r = None if e or not same else same.get(i)
+    except Exception: return e
+    e = later.get(r["key"]) if r else e
+    try:
+        import front   # with the queue on, an ask an agent put in Later comes back when something waits on it
+        return None if e and front.returns(i, e) else e
+    except Exception: return e
+
+def shown_card(f, later, same):
+    """(the summary as the page shows it: without the Needs you lines the person put away, and the lines that left). A Now line that opens with "Needs you:" is an ask too."""
+    s = f.get("summary")
+    if not isinstance(s, dict): return s, []
+    out, gone = dict(s), []
+    for k in ("needs", "now"):
+        rows = list(zip(s.get(k) or [], list(s.get(k + "_at") or []) + [None] * len(s.get(k) or [])))
+        away = [bool((k == "needs" or re.match(r"(Needs you|For you|Yours?):", b)) and held_off(f["id"], b, a or s.get("at"), later, same)) for b, a in rows]
+        gone += [b for (b, _), x in zip(rows, away) if x]
+        out[k], out[k + "_at"] = [b for (b, _), x in zip(rows, away) if not x], [a for (_, a), x in zip(rows, away) if not x]
+    return out, gone
+
+YOURS_END = re.compile(r"(?:^|(?<=[.;:,!?—–-]\s))(Yours?(?: if you want)?:)\s*(.*)$", re.S)   # an In short's end that names what is theirs; "the choice is Yours: ..." inside a sentence is not one
+NOTHING_END = re.compile(r"[\s;,]*\bnothing is yours(?:; nothing to decide)?\.?\s*$", re.I)
+
+def says_ask(part, ask):
+    """How much of `part` (one ask as an In short says it) is in the words of `ask`: 0 to 1."""
+    w = re.findall(r"[a-z0-9]+", part.lower()); a = re.findall(r"[a-z0-9]+", ask.lower())
+    if w and part.rstrip(" ;,").endswith("...") and any(x.startswith(w[-1]) for x in a): w = w[:-1] or w   # cut mid-word
+    return sum(x in a for x in w) / len(w) if w else 0
+
+SMALL = frozenset("the and for you your yours with that this from are was its a an of to at it is as by be or".split())   # words that carry no part of an ask ("not" does, so do on/off/in/out, and capitals: plan A, IT)
+ASKING = re.compile(r"(?:^|[.;:!?,]\s+|\b(?:and|then|to|please)\s+)(?:accept|add|answer|approve|ask|book|bring|buy|call|cancel|charge|check|choose|click|confirm|connect|decide|delete|drop|email|enter|fill|find|forward|get|give|go|hold|install|invite|join|keep|let|log|look|mail|make|measure|message|move|name|open|order|pay|pick|plug|post|press|print|put|read|register|remove|renew|reply|restart|review|run|say|scan|schedule|see|send|set|ship|show|sign|solder|submit|swap|switch|take|talk|tell|test|top up|transfer|try|turn|type|unplug|update|upload|use|visit|watch|write)\b|\?|\byou(?:rs?)?\b|\b(?:needs?|must|should|due|overdue|deadline|waits?|waiting|by (?:mon|tues|wednes|thurs|fri|satur|sun)day|by tomorrow)\b", re.I)
+STATES = re.compile(r"^(?:the|an?|all|no|its?|in|on|at|both|each|\d)\b|\b(?:is|are|was|were|has|have|had|will|won|passed|runs|now)\b", re.I)
+
+def may_ask(body):
+    """True unless every sentence of `body` plainly reports something: when it is unsure, "Needs you" stays until the next writing."""
+    return bool(ASKING.search(body)) or not all(STATES.search(x) for x in re.split(r"(?<=[.;!])\s+", body.strip()) if x)
+
+def only_says(part, ask):
+    """True when `part` says nothing `ask` does not: its meaning words are in the ask, in the same order, and no "not" is jumped over. A part that joins a second ask, or names another thing, is not the same ask."""
+    w = re.findall(r"[A-Za-z0-9]+", part); a = [x.lower() for x in re.findall(r"[A-Za-z0-9]+", ask)]
+    if w and part.rstrip(" ;,").endswith("...") and any(x.startswith(w[-1].lower()) for x in a): w = w[:-1]   # cut mid-word
+    w = [x.lower() for x in w if x not in SMALL and not (len(x) > 1 and not x.isupper() and x.lower() in SMALL)]; i = 0
+    for k, x in enumerate(w):
+        try: j = a.index(x, i)
+        except ValueError: return False
+        if {"not", "no", "never", "without", "except", "t"} & set(a[i:j]): return False
+        i = j + 1
+    return bool(w)
+
+def without(parts, gone, left):
+    """`parts` less the put-away asks: each takes out at most one run of neighbours (an ask can hold a ";" itself), and none that a remaining ask also says unless the words are the put-away's own."""
+    plain = lambda t: re.sub(r"^(?:needs you|for you|yours?) ", "", " ".join(re.findall(r"[a-z0-9]+", t.lower())))
+    kept, free, i = [], list(gone), 0
+    while i < len(parts):
+        for j in range(len(parts), i, -1):
+            run = "; ".join(parts[i:j]); g = next((g for g in sorted(free, key=lambda g: plain(g) != plain(run)) if only_says(run, g)), None)
+            if g is not None and (not any(only_says(run, n) for n in left) or plain(run) == plain(g) and plain(run) not in map(plain, left)): free.remove(g); i = j; break
+        else: kept.append(parts[i]); i += 1
+    return kept
+
+def todo_waits(f, gone):
+    """An open "For you:" to-do of this focus that is neither an offer nor a step the person put away: the focus still needs them."""
+    todo = [b for b in (todo_body(c) for c in f.get("checks") or [] if not c.get("done")) if b and not NO_RUSH.search(b)]
+    return any(not any(near_key(ask_key(b), ask_key(g), 4, 0.5) for g in gone) for b in todo)
+
+def lead_end(text):
+    """An In short as (what comes before its "Yours:" end, that end's label or "", its asks)."""
+    m = YOURS_END.search(text)
+    return (text[:m.start()].rstrip(), m[1], [p.strip() for p in re.split(r";\s+", m[2].strip()) if p.strip(" .")]) if m else (text.strip(), "", [])
+
+def page_lead(f, later, same):
+    """The In short as the page shows it: an ask the person put away since it was written leaves its "Yours:" end at once (one they brought back returns with the next writing). The record keeps
+    what was written; the person's own words are never changed. Only an ask that was put away leaves: one the card doesn't list stays as said, and so does one named inside the
+    sentence (the next writing drops it). With nothing left that is theirs a "Needs you" goes, without another state in its place and without saying that nothing is theirs."""
+    lead = f.get("lead")
+    if not lead or not lead.get("state") or lead.get("from") == "person" or not isinstance(f.get("summary"), dict): return lead
+    try:
+        core_path(); import rollup
+        shown, gone = shown_card(f, later, same); card = rollup.card_text({**f, "summary": shown})
+        left = list(dict.fromkeys(rollup.asks_of(card) + [re.sub(r"^(Needs you|For you|Yours?):\s*", "", n) for n in shown.get("now") or [] if re.match(r"(Needs you|For you|Yours?):", n)]))
+        old = " ".join(lead["text"].split()); head, label, parts = lead_end(old)
+        kept = without(parts, gone, left); text = old
+        if len(kept) < len(parts):
+            tail = "; ".join(p if p.endswith("...") else p.rstrip(".") for p in kept)   # "..." says it was cut: that stays
+            text = f"{head} {label} {tail}{'' if tail.endswith('...') else '.'}" if kept else head
+            if not kept and left:   # all it named is put away: name what the card still asks, when nothing before the end changes by it
+                new = rollup.align(text, card, MAX_LEAD)[:LEAD_CUT]; hive, _, p2 = lead_end(new)
+                if p2 and hive.rstrip(" .") == head.rstrip(" .") and without(p2, gone, left) == p2: text = new
+        st, body = lead_state(text)
+        if not kept and not left and gone and (st == "needs you" or VERDICT_RX.fullmatch(text + " ")):
+            body = NOTHING_END.sub("", body).strip() if st else ""
+            if not body: return None   # it said nothing but the ask
+            if not (st == "needs you" and (may_ask(body) or todo_waits(f, gone))) and not any(says_ask(g, body) >= 0.7 for g in gone): return {**lead, "text": body, "state": None, "body": body, "was": None, "turned": None}
+        if text == old: return lead
+        return {**lead, "text": text, "state": st, "body": body, **({} if st == lead["state"] else {"was": None, "turned": None})}
+    except Exception: return lead
 
 def look(p, t):
     """The person's looks at one place (a focus's page, the home) after one more at time `t`; `p` is the record before, or None.
@@ -599,7 +735,10 @@ def state(recs=None, pri=None, posts=None):
     for r in recs:
         if r["kind"] == "later" and r.get("key"):
             if r.get("what") == "back": later.pop(r["key"], None)
-            elif r.get("what") in ("later", "moot"): later[r["key"]] = {k: r.get(k) for k in ("key", "th", "focus", "text", "t", "what", "from", "at")}
+            elif r.get("what") in ("later", "moot"):
+                was, by = later.get(r["key"]) or {}, r.get("from")
+                if r["what"] == was.get("what") == "later" and was.get("from") == "person": by = "person"   # what the person put off stays theirs when an agent puts it off again
+                later[r["key"]] = {**{k: r.get(k) for k in ("key", "th", "focus", "text", "t", "what", "at")}, "from": by}
     return {"foci": [foci[i] for i in order], "tags": tags, "track_of": track_of, "agent_tracks": agent_tracks, "order": order, "later": sorted(later.values(), key=lambda x: -(x.get("at") or 0)), "moved": moved, "home_seen": seen.get(HOME_ID)}
 
 TRACK_POSTS = 20   # single posts a track keeps (hive post --track): the newest
@@ -746,6 +885,17 @@ def late_dates(text, written, at=None):
     for i, (m, d) in enumerate(found):
         if i + 1 < len(found) and DATE_TO.match(text[m.end():found[i + 1][0].start()]): continue   # a span's start: its end decides
         if day0 < d < today: out.append((m.group(0).strip(), d))
+    return out
+
+ARC_CARD_OLD = 3 * 86400
+def arc_doubts(card, text, at=None):
+    """What to check in a big picture just written: the page dates it today, so words taken from an old card read as today's news
+    (12220907125a: "getting ready to defend", stamped 12-22, from a card of 12-12 about a meeting on 12-09). Lines to print, or []."""
+    at, out = at or now(), []
+    if card and card.get("at") and at - float(card["at"]) > ARC_CARD_OLD:
+        out.append(f"the card was last written {days(card['at'], at)} ago and the page now dates your text today: read the newest posts of its chats and check that every sentence is still true.")
+        late = late_dates(card.get("text"), card["at"], at)
+        if late: out.append("the card names a date that has passed since: " + ", ".join(w for w, _ in late[:3]) + ". Say what came of it, or that the record doesn't tell.")
     return out
 
 def tag_history(recs, thread):
@@ -1025,7 +1175,7 @@ def lint(st, posts=None, only=None, waits=None, at=None):
             # HA-9i (2026-11-18): the one thing an In short names must be a Now line; a cold reader marked the rest wrong
             if lead and (s or {}).get("now"):
                 try:
-                    sys.path.insert(0, str(Path(__file__).resolve().parent)); import rollup
+                    core_path(); import rollup
                     _card = "## Now\n" + "\n".join("- " + n for n in s["now"]) + "\n## Needs you\n" + "\n".join("- " + n for n in s.get("needs") or [])
                     _ok = rollup.on_now(lead["text"], _card) and not rollup.stray_figures(lead["text"], _card)
                 except Exception: _ok = True
@@ -1187,6 +1337,10 @@ def _new_run_since(name, at):
         return ts(r.get("at")) > at and run_live(r)
     except (OSError, ValueError, KeyError, TypeError, AttributeError): return False
 
+def test_chat(thread, posts):
+    """A chat a test browser or test post opened (dash TEST_PERSON) that the person never wrote in: nothing to file or title."""
+    return any(p.get("id") == thread and p.get("from") == "person-test" for p in posts) and not any(p.get("thread") == thread and p.get("from") == "person" for p in posts)
+
 def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
     """For the inbox hook: one line, once per conversation ever, when `name` posted in `thread` since `since` and the thread is in no
     focus (nobody ever tagged it, so the person has not put it in Misc on purpose) or still has its board id for a title. The agent
@@ -1196,6 +1350,7 @@ def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
     `name` was never asked about it."""
     st = state() if st is None else st; posts = board_posts() if posts is None else posts
     if not any(p.get("thread") == thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since for p in posts): return None
+    if test_chat(thread, posts): return None
     if run_since is not None and not any(p.get("thread") == thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= run_since for p in posts):
         try:
             if any(r.get("thread") == thread and r.get("name") == name for r in map(json.loads, filter(str.strip, FILE_ASKED.read_text().splitlines()))): return None
@@ -1234,6 +1389,15 @@ def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
         out.append(f"The conversation still shows its first words as a title. Give it a short title in plain words that says what it is about: "
                    f"hive rename {thread} \"…\" (the person's own title always wins).")
     return " ".join(out)
+
+def put_away(fid, needs):
+    """Tells the agent which of the Needs you lines it just wrote the person already put away (putaway.py; off unless config.json turns it on). After the write, which it never blocks."""
+    if not needs: return
+    try:
+        import putaway
+        sys.stdout.flush()
+        if said := putaway.notice([{"src": "summary", "focus": fid, "text": n, "t": time.time()} for n in needs]): print(said, file=sys.stderr)
+    except Exception: pass   # the write has landed: nothing here may make it look failed
 
 def fmt_lint(items, each=0):
     """The flags as lines. each: at most that many of one kind in one focus, then a line counting the rest (`set` prints the
@@ -1290,7 +1454,7 @@ def main(argv=None):
     p = sp.add_parser("check"); p.add_argument("what", choices=["add", "list", "done", "untick", "confirm", "ticked"]); p.add_argument("args", nargs="*", help="add: FOCUS TEXT; done/untick/confirm: ids (c0123), or words from one item's text, after an optional FOCUS"); p.add_argument("--why", default="")
     p = sp.add_parser("later", help="put off a needs-you item: later (moved to the focus page's Later), moot (not needed), back (shown again)")
     p.add_argument("what", choices=["later", "moot", "back", "list"]); p.add_argument("key", nargs="?"); p.add_argument("--th", default=""); p.add_argument("--focus", default="")
-    p.add_argument("--text", default=""); p.add_argument("--t", type=float, default=0)
+    p.add_argument("--text", default=""); p.add_argument("--t", type=float, default=0); p.add_argument("--ask", default="")   # back: the ask's own id (putaway.py ask_id), never folded again until it is put away anew
     p = sp.add_parser("lint"); p.add_argument("focus", nargs="?"); p.add_argument("--json", action="store_true")
     p = sp.add_parser("file"); p.add_argument("path"); p.add_argument("--post"); p.add_argument("--focus"); p.add_argument("--off", action="store_true")   # a kb note filed under a focus (kb file --from/--focus calls this)
     p = sp.add_parser("brief", help="the group's own instructions and files, given to every agent started in it")
@@ -1418,7 +1582,9 @@ def main(argv=None):
         if len(text) > ARC_CUT:
             print(f"hive focus arc: {len(text)} characters, the arc keeps {ARC_CUT}: the end was CUT OFF. Two to four sentences.", file=sys.stderr); text = text[:ARC_CUT]
         append({"kind": "arc", "focus": f["id"], "text": text})
-        print(f"arc set on {f['id']}"); return
+        print(f"arc set on {f['id']}")
+        for w in arc_doubts(f.get("summary"), text): print("  " + w)
+        return
     if a.cmd in ("set", "show", "keeper", "reader", "lead", "line"):
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus: no focus {a.focus!r} (hive focus list; hive focus new ID \"name\" adds one)")
@@ -1439,7 +1605,7 @@ def main(argv=None):
             text = split_lead(raw)[0] or " ".join(raw.split())
             if len(text) > LEAD_CUT:
                 print(f"hive focus lead: {len(text)} characters, In short keeps {LEAD_CUT}: the end was CUT OFF. It is one or two sentences; the rest belongs in the lines.", file=sys.stderr); text = text[:LEAD_CUT]
-            try: sys.path.insert(0, str(Path(__file__).resolve().parent)); import rollup; _card = rollup.card_text(f)
+            try: core_path(); import rollup; _card = rollup.card_text(f)
             except Exception: _card = (f.get("summary") or {}).get("text") or ""
             text = aligned(text, _card)
             same = bool(cur) and norm(cur["text"]) == norm(text)
@@ -1453,7 +1619,9 @@ def main(argv=None):
             sm = f.get("summary")
             try:
                 if getattr(a, "done", False): text, how, gone = card_done(sm["text"] if sm else "", " ".join(a.text)); how += " to Lately" + (f" ({gone} oldest Lately line{'s' * (gone != 1)} dropped to fit)" if gone else "")
-                else: text, how = card_line(sm["text"] if sm else "", " ".join(a.text))
+                else:
+                    gl = []; text, how = card_line(sm["text"] if sm else "", " ".join(a.text), gl)
+                    if gl and gl[0]: print(f"hive focus line: {gl[0]} oldest Lately line{'s' * (gl[0] != 1)} dropped to fit the card", file=sys.stderr)
             except ValueError as e: sys.exit(f"hive focus line: card not changed: {e}")
             append({"kind": "summary", "focus": f["id"], "text": text, "line": how})
             if a.lead:
@@ -1464,6 +1632,7 @@ def main(argv=None):
             echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {' '.join(re.sub(r'^[-*•]\s+', '', ' '.join(a.text).strip()).split())}"
             print((f"{how}: a line on {f['id']}" if a.done else f"{how} a Now line on {f['id']}") + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else "")) + echo
                   + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
+            put_away(f["id"], [n for n in parse_summary(text)["needs"] if n not in parse_summary(sm["text"] if sm else "")["needs"]])
             return
         if a.cmd == "show":
             s = f.get("summary")
@@ -1496,6 +1665,7 @@ def main(argv=None):
         f = find(st, f["id"])   # as set: the lines' first-seen times feed the reader line
         still = "" if new_lead or not f.get("lead") else (f"\nIn short still reads, from {days(f['lead']['at'])} ago: \"{f['lead']['text']}\"\nIf the lines you just set change that, rewrite it (hive focus lead {f['id']} \"On track: …\"); if it holds, set the same text again to say so.")
         print(f"summary set on {f['id']} ({'In short, ' if new_lead else ''}{len(parts['now'])} now, {len(parts['lately'])} lately" + (f", {len(parts['needs'])} for the person" if parts["needs"] else "") + ")" + still + "\n" + reader(f, board_posts()) + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
+        put_away(f["id"], parts["needs"])
         return
     if a.cmd == "check":
         recs = records()
@@ -1615,7 +1785,7 @@ def main(argv=None):
         if not a.key or len(a.key) > 200: sys.exit("hive focus later later|moot|back KEY [--th T --focus F --text X --t SECONDS]")
         if a.what == "back" and a.key not in {x["key"] for x in st["later"]}: sys.exit(f"hive focus later: {a.key!r} isn't put off")
         f = find(st, a.focus) if a.focus else None
-        append({"kind": "later", "key": a.key, "what": a.what, **({} if a.what == "back" else {"th": a.th[:80] or None, "focus": f["id"] if f else None, "text": " ".join(a.text.split())[:300], "t": a.t or None})})
+        append({"kind": "later", "key": a.key, "what": a.what, **(({"ask": a.ask[:200], "text": " ".join(a.text.split())[:300]} if a.ask else {}) if a.what == "back" else {"th": a.th[:80] or None, "focus": f["id"] if f else None, "text": " ".join(a.text.split())[:300], "t": a.t or None})})
         print(f"{a.what}: {a.key}"); return
     if a.cmd == "moved":
         mt = re.fullmatch(r"(\d+(?:\.\d+)?)([mhd])", a.since.strip())
@@ -1632,6 +1802,9 @@ def main(argv=None):
         home = seen_out(st["home_seen"])
         for f in st["foci"]: f["seen"] = seen_out(f.get("seen"))
         out = {"foci": st["foci"], "tags": st["tags"], "track_of": st["track_of"], "agent_tracks": st["agent_tracks"], "later": st["later"], "moved": st["moved"], "misc": MISC, "home_seen": home, "seen_visit": SEEN_VISIT, "lint": lint(st, posts, waits=person_waits(st, posts)), "activity": activity(st, posts, run_starts(now() - WINDOWS["week"])), "at": now()}
+        if lead_follows():   # after the lint, which reads what the agents wrote
+            later, same = {x["key"]: x for x in st["later"]}, judged()
+            for f in st["foci"]: f["lead"] = page_lead(f, later, same)
         print(json.dumps(out, default=str)); return
 
 if __name__ == "__main__": main()

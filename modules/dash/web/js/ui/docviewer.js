@@ -7,7 +7,7 @@
 // sideViewer(base, thread): the same viewer in the chat's side panel (ui/preview.js), its notes and replies sent to that conversation
 // and its agent rather than doc-<id> (the person, 112122559e33).
 import { h, mount, selecting, tr } from "../core/dom.js";
-import { S, jget, post } from "../core/store.js";
+import { S, heldStill, jget, post } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
@@ -61,7 +61,7 @@ async function load(v) {
   v.loading = true;
   try {
     const d = await jget(`/api/docs/doc?id=${encodeURIComponent(v.base)}` + (v.rev ? `&rev=${encodeURIComponent(v.rev)}` : ""));
-    if (v.ac.signal.aborted) return;
+    if (v.ac.signal.aborted || heldStill(() => load(v), v)) return;
     // The banner is for a revision that arrived while the page was open, not for the person switching back to the latest.
     const was = v.d, last = d.revs?.at(-1)?.rev, newer = was && v.latest && last !== v.latest && !v.rev;
     v.latest = last;

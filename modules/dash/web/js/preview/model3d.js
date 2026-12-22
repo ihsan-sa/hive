@@ -9,6 +9,7 @@
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
+import { noteBox, deleteButton } from "./notebox.js";
 
 const API = "/api/cad/";
 const V = "../../vendor/three/";
@@ -37,7 +38,7 @@ export const threadOf = it => (it && it.thread) || ((m => m && decodeURIComponen
 /** Send, under a design's comments list: the open comments not sent yet go to this conversation's agent as one post, under the hood,
  *  as the file preview's notes do (markup.js). Pinning alone only keeps a comment on the design; the person, 121719546fd2:
  *  "how am i supposed to send the comment". The server marks what went (do: "sent"); an edit or a reopen makes it due again.
- *  → { node, paint(notes) }; onSent(notes) gets the list back. */
+ *  → { node, paint(notes), send() }; onSent(notes) gets the list back. send() is the button's own act, for Ctrl+Enter in a comment box. */
 export function sendRow({ api, name, path, thread, onSent }) {
   const node = h("div", { class: "m3d-send" });
   // held: posted to the chat here but the server didn't mark them sent; they stay off due() so Send can't post them twice (design pass 1218 #4)
@@ -75,7 +76,7 @@ export function sendRow({ api, name, path, thread, onSent }) {
     node.replaceChildren(...[k || busy ? b : null, line].filter(Boolean));
     node.hidden = !node.childNodes.length;
   }
-  return { node, paint };
+  return { node, paint, send };
 }
 
 const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]], ["Front", [0, 0, 1]], ["Side", [1, 0, 0]], ["Below", [0, -1, 0.0001]]];
@@ -84,8 +85,9 @@ const instName = s => !s || /^=>|^\[?\d+(:\d+)+\]?$/.test(s);   // KiCad's "=>[0
 
 /** A viewer for one GLB: { node, tools, reset, key, select }. opts: name, info (a line under it), big (no extras for ~1 M triangles),
  *  doc (notes id; no comments without it), onPick(name) when a part is clicked,
- *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here). */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null } = {}) {
+ *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here),
+ *  onAim(on) when commenting is turned on or off (+ Comment or C). */
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -104,6 +106,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   for (const [label, dir, title] of VIEWS) tools.push(B(label, title || "Look from " + label.toLowerCase(), () => call("look", dir)));
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
+  const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false" }) : null;
   const moveB = B("Move", "Drag the selected part to move it (M)", () => call("moveMode"), { "aria-pressed": "false", disabled: "" });
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
   const ex = h("input", { type: "range", min: "0", max: "100", value: "0", class: "m3d-range", "aria-label": "Explode" });
@@ -128,6 +131,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   const moreW = h("span", { class: "m3d-morew" }, moreB, menu);
   moreW.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); setMenu(false); moreB.focus(); } });
   document.addEventListener("pointerdown", away, true);
+  if (addB) tools.push(addB);
   tools.push(moreW);
 
   let dead = false;
@@ -256,7 +260,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && down.b === 0; down = null;
       if (!still) return;
       const x = hit(e);
-      if (commenting) { commenting = false; hint.hidden = true; canvas.classList.remove("m3d-aim"); if (x) askNote(x); return; }
+      if (doc && (commenting || e.shiftKey)) { if (x) askNote(x); return; }   // commenting stays on until C, the button or Escape
       choose(x ? partOf(x.object) : null, true);
     });
     canvas.addEventListener("dblclick", e => { const x = hit(e); if (x) frame(partOf(x.object)); });
@@ -396,22 +400,25 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         askNote(x || { point: c, object: o });
         return;
       }
-      commenting = true; hint.textContent = tr("Click the part to comment on (Esc cancels)"); hint.hidden = false; canvas.classList.add("m3d-aim");
+      comment(true);
+    }
+    function comment(on = !commenting) {
+      if (!doc || on === commenting) return;
+      commenting = on; hint.textContent = tr("Click a part to comment · Esc stops"); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
+      addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);
     }
     function askNote(x) {
       const o = partOf(x.object) || model, tgt = o === model ? "" : label(o);
       const local = o.worldToLocal(x.point.clone());
-      const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: tgt ? "Comment on " + tgt : "Comment" });
-      const f = h("form", { class: "m3d-ask" }, h("b", {}, tgt || "Comment"), ta,
-        h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Pin it"), B("Cancel", "", () => f.remove())));
-      f.addEventListener("submit", async e => {
-        e.preventDefault(); const text = ta.value.trim(); if (!text) return;
-        try { notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text }); f.remove(); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); showCard(); }
-        catch (err) { ta.setCustomValidity(err.message || String(err)); ta.reportValidity(); }
-      });
-      ta.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); f.remove(); } if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) f.requestSubmit(); });
-      stage.querySelector(".m3d-ask")?.remove(); stage.append(f); ta.focus();
+      const f = noteBox({ title: tgt || "Comment", place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); canvas.focus({ preventScroll: true }); }, send: sendAll,
+        save: async text => {
+          notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text });
+          f.remove(); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); showCard();
+        } });
+      stage.querySelector(".m3d-ask")?.remove(); stage.append(f); f.focus();
     }
+    hint._shut = () => { const f = stage.querySelector(".m3d-ask"); f ? f._shut() : comment(false); };   // the panel's Escape (ui/preview.js) stops the aim
+    function sendAll() { if (notesEl.hidden) side("notes"); else fillNotes(); if (nSend) nSend.send(); }
     const findPart = name => parts.find(p => p.name === name) || null;
     function pinWorld(n) {
       if (!n.at) return null;
@@ -456,12 +463,10 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
           h("span", { class: "m3d-card-b" },
             B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
             B("Edit", "", () => {
-              const ta = h("textarea", { class: "m3d-ta", rows: "3" }); ta.value = n.text;
-              const f = h("form", { class: "m3d-edit" }, ta, h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Save"), B("Cancel", "", () => fillNotes())));
-              f.addEventListener("submit", e => { e.preventDefault(); if (ta.value.trim()) act("edit", ta.value.trim()); });
-              t.replaceWith(f); ta.focus();
+              const f = noteBox({ text: n.text, yes: "Save", edit: true, cancel: () => fillNotes(), send: sendAll, save: words => nApi.act(n.id, "edit", words).then(x => { notes = x; drawPins(); fillNotes(); showCard(); }) });
+              t.replaceWith(f); f.focus();
             }),
-            B("Delete", "", () => { if (confirm("Delete comment " + n.id + "?")) act("delete"); })));
+            deleteButton(n.id, () => act("delete"))));
         li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) openNote(n.id); });
         return li;
       }));
@@ -486,7 +491,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (e.target.closest && e.target.closest("input,textarea,select")) return;
       const k = e.key;
       if (k === "f" || k === "F" || k === "0") frame(null, HOME);
-      else if (k === "Escape" && (commenting || sel)) { if (commenting) { commenting = false; hint.hidden = true; canvas.classList.remove("m3d-aim"); } else choose(null); }
+      else if (k === "Escape" && (commenting || sel)) { if (commenting) hint._shut(); else choose(null); }
+      else if ((k === "c" || k === "C") && doc && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) comment(); }
       else if ((k === "h" || k === "H") && sel) hide(sel);
       else if ((k === "i" || k === "I") && sel) isolate(sel);
       else if ((k === "m" || k === "M") && sel) moveMode();
@@ -497,7 +503,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     canvas.addEventListener("keydown", keyFn);
 
     Object.assign(api, {
-      look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, fitOut, section,
+      look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, fitOut, section, comment,
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
       dispose: () => { cancelAnimationFrame(raf); ro.disconnect(); tc.dispose(); controls.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); },
@@ -523,7 +529,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   }
 
   const key = e => api.ready && api.key(e);
-  return { node, tools, key, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), mv: canvas };
+  return { node, tools, key, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), comment: on => call("comment", on), mv: canvas };
 }
 
 /** The panel's view of a 3D file (preview/render.js). */

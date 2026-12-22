@@ -6,7 +6,7 @@
 // There, with root's box on (rootbox.js boxOrigin), the comment is written in root's box inside the overlay, so it is signed as the person (aff3f,
 // 12011209a82e: the person's sends go through root's box); the page and the screenshot go under it as the dash's line (dash.py focus attach).
 import { h, tr, copyText } from "../core/dom.js";
-import { S, can, post, setupDone } from "../core/store.js";
+import { S, can, post, setupDone, holdStill } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { button } from "./kit.js";
 import { snapshot } from "./snapshot.js";
@@ -26,6 +26,7 @@ addEventListener("keydown", e => {
   if (!(ctrlAlt || altShift) || e.repeat || !canFeedback()) return;
   e.preventDefault(); openFeedback();
 });
+addEventListener("boxfeedback", () => { if (canFeedback()) openFeedback(); });   // the same keys with the cursor in root's box, whose page this one can't hear
 
 // Opening feedback must leave the page where it is (the person, 11041326d0c5: Alt+Shift+S scrolled it). The snapshot briefly un-sticks headers and closing
 // the window hands focus back to whatever had it, either of which can move a scroller in some browsers: note every scroll position and put them back.
@@ -82,10 +83,13 @@ export function offerDraft(d) {
   openFeedback();
 }
 
-/** Open the overlay: the grey comes up at once, then the frozen picture under it. The overlay itself is left out of the picture. */
+/** Open the overlay: grey over the page as it stands, held still until it closes. */
 export async function openFeedback() {
   if (FB.open) return; FB.open = true;
-  let pic = null, boxes = [], drag = null, corner = null, only = false, away = false, frozen = false;
+  // live: the page itself shows through, and `view` only holds the grey and the boxes, so nothing can look different from before (the copy never matched it
+  // everywhere: the person, 122118365b68 and six times before). `pic` is the copy, made behind it for the file that's sent. Not live: `pic` shows, a pasted one say.
+  let pic = null, boxes = [], drag = null, corner = null, only = false, away = false, live = true, copying = null;
+  const root = document.documentElement, size = () => { if (!live) return { w: pic.width, h: pic.height }; const k = Math.min(devicePixelRatio || 1, 2); return { w: Math.round(root.clientWidth * k), h: Math.round(root.clientHeight * k) }; };   // live: the copy's own size (snapshot.js), so a box is at the same place in both
   const view = h("canvas", { class: "fb-c", "aria-label": "The screen, frozen. Drag to draw a box, or click one corner and then the other." });
   const stage = h("div", { class: "fb-s" });
   const say = h("p", { class: "meta", role: "alert", "data-tone": "bad", style: "color:var(--ci)", hidden: true });
@@ -121,7 +125,7 @@ export async function openFeedback() {
   const drafted = FB.comment.trim() ? h("div", { class: "fb-draft meta" }, h("span", null, "Drafted for you: copy it into the box and change what you like."),
     h("blockquote", null, FB.comment.slice(0, 600)), button("Copy", () => copyText(FB.comment).catch(() => {}), { size: "s", kind: "quiet" })) : null;
   const boxCb = {
-    quote: () => ({ who: "Feedback form", where: page(), text: page(), kind: "feedback", files: pic ? picture().then(f => uploadFile(f)).then(r => [r]) : [] }),
+    quote: () => ({ who: "Feedback form", where: page(), text: page(), kind: "feedback", files: pic || copying ? withPicture() : [] }),
     sent: () => { FB.comment = ""; if (FB.draftId) { post("/api/feedback-draft-done", { id: FB.draftId }).catch(() => {}); FB.draftId = null; } if (dlg.open) dlg.close(); sentNote(); },
     refresh: () => { boxed = false; layout(); text.focus({ preventScroll: true }); },   // root's box didn't load and the person chose this page's own
     dropReply: () => {}, dropQuote: () => {},
@@ -136,33 +140,34 @@ export async function openFeedback() {
   text.before(slot); layout();
 
   function drawBoxes(ctx, list, dx = 0, dy = 0) {
-    ctx.strokeStyle = BOX; ctx.lineWidth = Math.max(2, pic.width / 500);
+    ctx.strokeStyle = BOX; ctx.lineWidth = Math.max(2, size().w / 500);
     for (const b of list) ctx.strokeRect(b.x - dx, b.y - dy, b.w, b.h);
   }
   function paint() {
-    if (!pic) return;
-    view.width = pic.width; view.height = pic.height;
-    const c = view.getContext("2d"), list = drag ? [...boxes, drag] : boxes; c.drawImage(pic, 0, 0);
-    c.fillStyle = GREY; c.fillRect(0, 0, pic.width, pic.height);
-    for (const b of list) if (b.w && b.h) c.drawImage(pic, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h);
+    if (!live && !pic) return;
+    const { w, h: hh } = size(); view.width = w; view.height = hh;
+    const c = view.getContext("2d"), list = drag ? [...boxes, drag] : boxes; if (!live) c.drawImage(pic, 0, 0);
+    c.fillStyle = GREY; c.fillRect(0, 0, w, hh);
+    for (const b of list) if (b.w && b.h) { if (live) c.clearRect(b.x, b.y, b.w, b.h); else c.drawImage(pic, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h); }
     drawBoxes(c, list);
-    if (corner) { const r = Math.max(4, pic.width / 300); c.fillStyle = BOX; c.fillRect(corner.x - r, corner.y - r, 2 * r, 2 * r); }   // the first corner of a box drawn by two clicks
+    if (corner) { const r = Math.max(4, w / 300); c.fillStyle = BOX; c.fillRect(corner.x - r, corner.y - r, 2 * r, 2 * r); }   // the first corner of a box drawn by two clicks
     dodge(list[list.length - 1]);
   }
   function dodge(b) {   // the card moves to the other corner rather than sit on what's being boxed
     if (!b) return;
-    const k = view.getBoundingClientRect().width / pic.width, v = view.getBoundingClientRect(), r = card.getBoundingClientRect();
+    const k = view.getBoundingClientRect().width / size().w, v = view.getBoundingClientRect(), r = card.getBoundingClientRect();
     const x0 = v.left + b.x * k, x1 = v.left + (b.x + b.w) * k, y = v.top + b.y * k < r.bottom && v.top + (b.y + b.h) * k > r.top;
     const on = (l, rt) => y && x0 < rt && x1 > l, side = card.parentElement.getBoundingClientRect(), ml = side.left + side.right - r.right;
     // Move only if the other corner is clear: a box across both corners would make the card jump back and forth on every drag step.
     if (on(r.left, r.right) && !on(ml, ml + r.width)) card.toggleAttribute("data-left");
   }
   function sync() {
-    undo.hidden = !boxes.length; onlyL.hidden = !boxes.length; again.hidden = !pic; more.hidden = again.hidden && gh.hidden; hint.hidden = !pic || !!boxes.length;
+    undo.hidden = !boxes.length; onlyL.hidden = !boxes.length; again.hidden = !pic && !live; more.hidden = again.hidden && gh.hidden; hint.hidden = !pic && !live || !!boxes.length;
     if (!boxes.length) { only = false; onlyBox.checked = false; }
   }
   function show(why) {
-    if (pic) { stage.replaceChildren(view); paint(); view.classList.toggle("fb-full", frozen); }
+    dlg.classList.toggle("fb-live", live); view.classList.toggle("fb-full", live);
+    if (live || pic) { stage.replaceChildren(view); paint(); }
     else stage.replaceChildren(h("div", { class: "fb-none" },
       h("p", null, (why ? why + " " : "") + "You can paste or drop a picture here, choose one, or just write a comment."),
       h("div", { class: "fb-r" }, button("Take a screenshot", () => take(), { size: "s" }), button("Choose an image", () => pick.click(), { size: "s" }))));
@@ -173,11 +178,11 @@ export async function openFeedback() {
     const closed = new Promise(ok => dlg.addEventListener("close", ok, { once: true }));   // close fires a moment later: where grab() answers at once it mustn't arrive after we reopen, or it ends the overlay
     dlg.close();
     const r = await grab(); await closed;
-    if (r.pic) { pic = r.pic; boxes = []; corner = null; frozen = false; }
+    if (r.pic) { pic = r.pic; boxes = []; corner = null; live = false; copying = null; }
     dlg.showModal(); away = false; show(r.why); text.focus({ preventScroll: true });
   }
   async function load(f) {
-    try { const b = await createImageBitmap(f); pic = toCanvas(b, b.width, b.height); boxes = []; corner = null; frozen = false; b.close(); say.hidden = true; show(); }
+    try { const b = await createImageBitmap(f); pic = toCanvas(b, b.width, b.height); boxes = []; corner = null; live = false; copying = null; b.close(); say.hidden = true; show(); }
     catch (e) { say.textContent = tr("That file isn't a picture this browser can read."); say.hidden = false; }
   }
   pick.addEventListener("change", () => { if (pick.files[0]) load(pick.files[0]); pick.value = ""; });
@@ -190,8 +195,8 @@ export async function openFeedback() {
   dlg.addEventListener("drop", e => { const f = [...e.dataTransfer.files].find(f => f.type.startsWith("image/")); if (f) { e.preventDefault(); load(f); } });
 
   // ---- boxes: canvas pixels, whatever size it's shown at ----
-  const at = e => { const r = view.getBoundingClientRect(), k = pic.width / r.width;
-    return { x: Math.max(0, Math.min(pic.width, (e.clientX - r.left) * k)), y: Math.max(0, Math.min(pic.height, (e.clientY - r.top) * k)) }; };
+  const at = e => { const r = view.getBoundingClientRect(), { w, h: hh } = size(), k = w / r.width;
+    return { x: Math.max(0, Math.min(w, (e.clientX - r.left) * k)), y: Math.max(0, Math.min(hh, (e.clientY - r.top) * k)) }; };
   let start = null;
   view.addEventListener("pointerdown", e => { start = at(e); view.setPointerCapture(e.pointerId); e.preventDefault(); });
   view.addEventListener("pointermove", e => { if (!start) return; const p = at(e);
@@ -217,8 +222,9 @@ export async function openFeedback() {
     const c = framed();
     return new Promise((ok, no) => c.toBlob(b => (b ? ok(new File([b], "screenshot.png", { type: "image/png" })) : no(Error("the picture couldn't be made"))), "image/png"));
   }
+  async function withPicture() { await copying; return pic ? [await uploadFile(await picture())] : []; }   // sent in the moment before the copy is done: wait for it
   async function go() {
-    const said = text.value.trim();
+    const said = text.value.trim(); await copying;
     const withPic = pic && !(toMakers() && noPicBox.checked);
     if (!said && !withPic) { say.textContent = tr("Write a comment or add a picture first."); say.hidden = false; return; }
     say.hidden = true; send.disabled = true; send.textContent = tr("Sending…");
@@ -226,7 +232,7 @@ export async function openFeedback() {
     try {
       if (toMakers()) await post("/api/feedback", { text: said, page: where, ...(withPic ? { image: jpeg(framed()) } : {}) });
       else {
-        const files = pic ? [await uploadFile(await picture())] : [];
+        const files = await withPicture();
         await post("/api/post", { text: `Feedback on the app, from the ${where} page:\n\n${said || "(no comment, see the screenshot)"}`, thread: "feedback", files });
       }
       FB.comment = "";
@@ -247,11 +253,19 @@ export async function openFeedback() {
   }
   dlg.addEventListener("keydown", e => e.stopPropagation());   // what's open under the picture stays as it is: Escape closes this overlay only, and no shortcut acts on the page under it
   dlg.addEventListener("close", () => { if (FB.draftId && !away) { post("/api/feedback-draft-done", { id: FB.draftId }).catch(() => {}); FB.draftId = null; }
-    if (!away) { dlg.remove(); FB.open = false; back(); requestAnimationFrame(back); } });
-  const back = holdScroll();
-  document.body.append(dlg); dlg.showModal(); text.focus({ preventScroll: true }); back();
-  await new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 100); });   // let the grey show first: copying a big page takes a moment (the timeout is for a tab with no frames)
-  let why = "";
-  try { pic = await snapshot(); frozen = true; back(); } catch (e) { why = "The screen couldn't be frozen here."; console.warn("feedback: snapshot failed:", e); }
-  if (dlg.open) show(why);
+    if (!away) { removeEventListener("resize", resized); dlg.remove(); FB.open = false; holdStill(false); back(); requestAnimationFrame(back); } });
+  // The page is laid out anew at another size, so boxes drawn on the old one would sit on the wrong thing: from there on the copy shows.
+  const resized = async () => { if (!live || away) return; await copying; if (live && pic && dlg.open && (size().w !== pic.width || size().h !== pic.height)) { live = false; show(); } };
+  addEventListener("resize", resized);
+  const back = holdScroll(); holdStill(true);
+  document.body.append(dlg); show(); dlg.showModal(); text.focus({ preventScroll: true }); back();
+  copying = (async () => {
+    await new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 100); });   // the grey first: copying a big page takes a moment (the timeout is for a tab with no frames)
+    let c = null, why = "";
+    try { c = await snapshot(); } catch (e) { why = "The screen couldn't be frozen here."; console.warn("feedback: snapshot failed:", e); }
+    if (!dlg.isConnected || !live) return;   // closed, or another picture was put in meanwhile
+    back(); pic = c;
+    if (!pic) { live = false; boxes = []; corner = start = drag = null; show(why); }
+  })();
+  await copying;
 }

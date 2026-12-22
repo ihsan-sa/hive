@@ -28,6 +28,7 @@ export default {
   "Box": "Caja",
   "Other notes": "Otras notas",
   "History of the hives": "Historia de las colmenas",
+  "Drafts, not checked": "Borradores, sin revisar",
   "Dropped": "Descartadas",
   "Show fewer": "Mostrar menos",
   "· changed": "· cambiada",
@@ -280,6 +281,7 @@ export default {
   // E18t: what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "nueva respuesta para ti",
   "waiting to start": "esperando para empezar",
+  "waiting for memory": "esperando memoria",
   "new": "nueva",   // comms.js rowMarks: the mark on a conversation (la conversación) of the person's that finished since the last visit; the only screen that says "new" alone
   // HA-11: agents with no name of their own, told apart inside one summary (model.js labelCodes). They sit inside an agent's sentence, which stays
   // as written, so these are for the rare line that is nothing else.

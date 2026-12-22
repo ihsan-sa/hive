@@ -1,0 +1,74 @@
+// What the agents of a chat were told before they started, what they then decided without asking, and where a check stopped them (the person, 12-21: "i have no
+// insight or view into how many rules are actually being fed to the models etc, vs where just their judgement comes in"). core/told.py does the counting.
+// The counts come with the chat's side panel (chatside.js); the lines themselves are fetched when a fold is opened. The facts about the person are counted, never listed.
+import { h } from "../core/dom.js";
+import { S, can, jget } from "../core/store.js";
+import { go } from "../core/router.js";
+import { mdPlain } from "../core/format.js";
+import { agentLabel } from "../core/model.js";
+import { prefill } from "../ui/composer.js";
+import { button } from "../ui/kit.js";
+
+const AGAIN = 6e4, HELD = new Map(), LINES = new Map(), OPEN = new Set();
+const KINDS = [["limit", "hard limit", "hard limits"], ["rule", "rule on how to act", "rules on how to act"], ["how", "line on how things work here", "lines on how things work here"], ["", "line not sorted yet", "lines not sorted yet"]];
+const FROM = { page: "From the page every agent starts with", memory: "From the agents' memory list", wake: "From the message that started it" };
+const PLACE = { page: "the page every agent starts with", memory: "the agents' memory list", wake: "the message that starts an agent" };
+const BY = { "cc-cite-hook": "The check on posts", "cc-prewait-hook": "The check on waiting", "cc-github-deny-hook": "The GitHub block list", "cc-listen-hook": "The check for new messages", end: "The check at the end of a turn" };
+
+const some = (n, one, many) => n.toLocaleString("en-US") + " " + (n === 1 ? one : many);
+const nOf = (a, k) => ((a.told || {})[k] || {}).n || 0;
+const late = (x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0);
+
+/** The counts for a chat: asked for when it is first drawn and again when it has a new message, once a minute at most. A read that fails leaves what was there. */
+function counts(th, redraw) {
+  const n = ((S.threads.get(th) || {}).posts || []).length, was = HELD.get(th);
+  if (was && (was.busy || Date.now() - was.at < AGAIN || (was.data && was.n === n))) return was.data;
+  const now = { data: was ? was.data : null, n, at: Date.now(), busy: true }; HELD.set(th, now);
+  jget("/api/told?thread=" + encodeURIComponent(th)).then(d => { if (d && d.agents && d.agents.length) now.data = d; }, () => {}).then(() => { now.busy = false; if (now.data) redraw(); });
+  return now.data;
+}
+/** The lines one agent was given. */
+function linesOf(th, name, redraw) {
+  const k = th + "|" + name; let l = LINES.get(k); if (l) return l;
+  LINES.set(k, l = { rows: null, failed: false });
+  jget("/api/told?thread=" + encodeURIComponent(th) + "&rows=" + encodeURIComponent(name)).then(d => { l.rows = (d && d.rows) || []; }, () => { l.failed = true; }).then(redraw);
+  return l;
+}
+
+/** The body of the "Rules and judgement" section, or null while there is nothing to say. time, jump: chatside.js's; redraw draws the panel again. */
+export function toldList(th, { time, jump, redraw }) {
+  const d = can("config") ? counts(th, redraw) : null; if (!d) return null;
+  // A fold is remembered here: the panel is drawn again with every new message. The click is remembered at once, the toggle event comes a task later (kit.js section).
+  const fold = (key, sum, body) => { const k = th + "|" + key, on = OPEN.has(k);
+    return h("details", { class: "cs-fold", "data-key": "f:" + key, open: on ? "" : null, ontoggle: (e, n) => { if (e.target !== n) return; if (n.open) OPEN.add(k); else OPEN.delete(k); if (n.open && n.childElementCount < 2) redraw(); } },
+      h("summary", { onclick: (e, n) => { if (n.parentNode.open) OPEN.delete(k); else OPEN.add(k); } }, sum), on ? h("div", { class: "cs-in-fold" }, body()) : null); };
+  const topic = (t, says) => [h("b", null, t), " ", h("span", { class: "cs-n" }, says)];
+  const gave = (r, l) => some(r, "rule", "rules") + ", " + some(l, "hard limit", "hard limits");
+
+  const lines = (a, k) => {
+    const l = linesOf(th, a.name, redraw);
+    if (l.failed) return h("p", { class: "cs-from" }, h("span", null, "Couldn't load these."), " ", button("Try again", () => { LINES.delete(th + "|" + a.name); redraw(); }, { kind: "quiet", size: "s" }));
+    if (!l.rows) return h("p", { class: "cs-from" }, "Loading…");
+    return Object.keys(FROM).map(src => {
+      const rs = l.rows.filter(r => r.k === k && r.src === src); if (!rs.length) return null;
+      return [h("h4", { class: "cs-from", "data-key": "h:" + src }, FROM[src]), h("ul", { class: "cs-rules", "data-key": "u:" + src }, rs.map((r, i) => h("li", { "data-key": src + i }, h("span", { "data-content": "" }, mdPlain(r.t)),
+        k === "limit" ? null : [" ", button("Change this", () => { go("comms", "~new"); prefill(null, `Change this rule agents are given, so it leaves more to their judgement: “${mdPlain(r.t)}” (it's in ${PLACE[src]})`); },
+          { kind: "quiet", size: "s", cls: "cs-ch", title: "Start a chat about changing this. Nothing is sent until you press Send." })])))];
+    });
+  };
+  const given = a => [h("p", { class: "cs-from", "data-key": "all" }, some(a.told.words || 0, "word", "words") + " in all" + (nOf(a, "you") ? ", with " + some(nOf(a, "you"), "fact", "facts") + " about you" : "")),
+    ...KINDS.filter(([k]) => nOf(a, k)).map(([k, one, many]) => fold(a.name + ":" + (k || "other"), h("span", null, some(nOf(a, k), one, many)), () => lines(a, k)))];
+
+  const as = d.agents, many = as.length > 1, top = k => Math.max(...as.map(a => nOf(a, k))), out = [];
+  if (top("rule") || top("limit")) out.push(fold("told", topic("Told at the start", (many ? "up to " : "") + gave(top("rule"), top("limit"))), () => many
+    ? [...as.map(a => fold("a:" + a.name, [h("span", null, agentLabel(a.name)), " ", h("span", { class: "cs-n" }, gave(nOf(a, "rule"), nOf(a, "limit")))], () => given(a))),
+      d.more ? h("p", { class: "cs-from", "data-key": "more" }, "And " + some(d.more, "earlier agent", "earlier agents")) : null]
+    : given(as[0])));
+  const own = as.flatMap(a => a.decided || []).sort(late), held = as.flatMap(a => a.stopped || []).sort(late);
+  if (own.length) out.push(fold("own", topic("Decided without asking", some(own.length, "thing", "things")), () => h("ul", { class: "cs-list" }, own.map((x, i) => h("li", { "data-key": "d:" + x.post + i },
+    S.byId[x.post] ? h("button", { type: "button", class: "cs-t cs-go", title: "Show this message in the conversation", "data-content": "", onclick: () => jump(x.post) }, mdPlain(x.text)) : h("span", { class: "cs-t", "data-content": "" }, mdPlain(x.text)),
+    " ", time(Date.parse(x.at)))))));
+  if (held.length) out.push(fold("stopped", topic("Stopped by a check", some(held.length, "time", "times")), () => h("ul", { class: "cs-list" }, held.map((x, i) => h("li", { "data-key": "s:" + x.at + i },
+    h("span", { class: "cs-t" }, h("b", null, BY[x.by] || "A check"), " ", h("span", { "data-content": "" }, mdPlain(x.text))), " ", time(Date.parse(x.at)))))));
+  return out.length ? h("div", { class: "cs-told" }, out) : null;
+}

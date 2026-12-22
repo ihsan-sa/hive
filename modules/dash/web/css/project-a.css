@@ -79,6 +79,8 @@ html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radi
 @media (max-width:700px){
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane:has(>.page.pj){padding:calc(env(safe-area-inset-top,0px) + 72px) 20px 48px}
   html[data-look=a] .pj-bar-name{display:block;position:fixed;z-index:19;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 56px);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 54px 0 58px;line-height:56px;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--bg)}
+  /* the bar above says the name: once is enough to look at, and the heading stays for screen readers (design round 12-22, change 3) */
+  html[data-look=a] .pj-hd .pj-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   html[data-look=a] .pj-top .pj-menu-b{top:calc(env(safe-area-inset-top,0px) + 6px);right:6px;width:44px;height:44px;border-radius:22px}
   html[data-look=a] .pj :is(.pj-conv,.pj-made a){min-height:44px}
   html[data-look=a] .pj :is(.pj-new,.pj-more-b){min-height:44px;font-size:14px}

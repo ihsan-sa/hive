@@ -24,6 +24,7 @@ export default {
   "Box": "박스",
   "Other notes": "기타 노트",
   "History of the hives": "Hive 기록",
+  "Drafts, not checked": "초안, 확인 안 됨",
   "Dropped": "제외됨",
   "Show fewer": "간단히 보기",
   "· changed": "· 변경됨",
@@ -252,6 +253,7 @@ export default {
   // what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "나에게 온 새 답변",
   "waiting to start": "시작 대기 중",
+  "waiting for memory": "메모리 대기 중",
   "new": "새 항목",
   // agents with no name of their own, told apart inside one summary (model.js labelCodes).
   "another agent": "다른 에이전트", "a third agent": "세 번째 에이전트", "a fourth agent": "네 번째 에이전트", "a fifth agent": "다섯 번째 에이전트",

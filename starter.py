@@ -286,7 +286,7 @@ def asked_model(p, c):
 def step_clause(model):
     """Said at a fresh start (not on a sleeper's wake: inbox.model_check asks again at call 40), the natural point to weigh the model (the person, 2026-11-05, thread model-stepping). Self-judged switches were 0 of 12."""
     if model in ("haiku", "sonnet"): return f' You\'re on {model}: if this turns into design or debugging you\'re stuck on, run `hive model opus "why"` and end your turn.'
-    if model in ("opus", "fable"): return f' You\'re on {model}: if this is routine with a good stretch to do, run `hive model sonnet "why"` and end your turn. A short job, just do it.'
+    if model in ("opus", "fable"): return f' You\'re on {model}: if this is routine with a good stretch to do, run `hive model sonnet "why"` and end your turn.'
     return ""
 
 def is_free_now(st, name):
@@ -709,8 +709,49 @@ def out_of_room(c, login, limits):
     if login in room and pick_login(c, {login: room[login]}, limits): return False
     return pick_login(c, room, limits) not in (None, login)
 
+LOGIN_SAVE_S = 20   # longest a stop waits for claude to save a renewed login
+def login_saving(tree):
+    """Whether claude is renewing the login that a process in tree runs on. The lock's time moves while it works, so an old one is a leftover."""
+    for d in {e[18:] for q in tree for e in _environ(q) if e.startswith(b"CLAUDE_CONFIG_DIR=")}:
+        try:
+            if abs(time.time() - os.stat(os.path.join(d, b".oauth_refresh.lock")).st_mtime) < 30: return True
+        except (OSError, ValueError): pass
+    return False
+
+def _environ(pid):
+    try: return Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError: return []
+
+def let_login_save(pid):
+    """Before a kill: wait while claude renews the login. The old refresh token is spent by then, so a kill before the new one is
+    saved leaves the login dead until the person signs in again."""
+    end = time.time() + LOGIN_SAVE_S
+    while time.time() < end and login_saving(tree_of(pid)): time.sleep(.1)
+
+OLD_LOCK_S, OLD_LOCK_LOOK_S = 600, 60
+_old_locks = {}   # lock -> (its time, when this starter first saw it so old)
+def clear_old_locks(c):
+    """Set a leftover renewal lock aside. A claude killed while it renews the login leaves `.oauth_refresh.lock`, and Claude Code before
+    2.1.354 then never renews again: every run ends as a rejected login. A lock in use keeps moving its time, except across a sleep of
+    the machine, so with a process still on the login it goes only once it has stood still for OLD_LOCK_LOOK_S of time awake."""
+    for f in own_settings(c):
+        lock, t = f.with_name(".oauth_refresh.lock"), None
+        try:
+            t = lock.lstat().st_mtime
+            if time.time() - t < OLD_LOCK_S: _old_locks.pop(lock, None); continue
+            if _old_locks.get(lock, (None, 0))[0] != t: _old_locks[lock] = (t, time.monotonic())
+            mine = b"CLAUDE_CONFIG_DIR=" + os.fsencode(f.parent)
+            if time.monotonic() - _old_locks[lock][1] < OLD_LOCK_LOOK_S and any(mine in _environ(d.name) for d in Path("/proc").iterdir() if d.name.isdigit()): continue
+            lock.rename(lock.with_name(f"{lock.name}.old-{int(time.time())}"))
+            log(event="old_login_lock", login=f.parent.name, age_h=round((time.time() - t) / 3600, 1))
+        except FileNotFoundError: _old_locks.pop(lock, None)
+        except OSError as e:
+            if _old_locks.get(lock, (0, 0))[1] != float("inf"): log(event="old_login_lock", login=f.parent.name, problem=str(e)[:200])
+            _old_locks[lock] = (t, float("inf"))   # said once
+
 def kill_tree(pid):
     """SIGTERM pid and every descendant (they may sit in their own sessions/groups), then SIGKILL survivors."""
+    let_login_save(pid)
     tree = tree_of(pid)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for q in reversed(tree):
@@ -1229,6 +1270,7 @@ def answered_since(name, ps):
 def release_shells(pid):
     """End the agent's parked claude but leave its background shells running, with their place in the heavy queue. Only SIGKILL
     does that: claude can't clean up, and the shells write to their task files, not to it. Anything else it started is ended."""
+    let_login_save(pid)
     shells, rest = [], []
     for q in tree_of(pid)[1:]:
         try:
@@ -1924,7 +1966,8 @@ def fail_cause(r, rc, by):
 def fail_do(cause, m):
     """What the owner can do about a cause, by its side (the report module's cause_side)."""
     side = m.cause_side(cause) if m and hasattr(m, "cause_side") else "hive"
-    if cause == "login rejected": return "Sign in again to Claude under Settings > Accounts."   # the starter's own sign-in notice says the same; "check your plan" sent owners to the wrong place
+    if cause == "login rejected (renewal not saved)": return "The renewed Claude login could not be saved: check that this computer's disk isn't full and its keychain is unlocked."
+    if cause.startswith("login rejected"): return "Sign in again to Claude under Settings > Accounts."   # the starter's own sign-in notice says the same; "check your plan" sent owners to the wrong place
     if side == "plan": return "Check your Claude account in Settings > Accounts: its plan may have run out or been held."
     if cause == "connection error (API 5xx)": return "The Claude service is having trouble; it usually passes on its own."
     if side == "network": return "Check this computer's internet connection."
@@ -2519,13 +2562,32 @@ def pick_login(c, u, limits=None, stop=None, model=False):
 
 APP_CG = f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice"
 
-def under_pressure(c, posts=()):
+def slice_room():
+    """MB app.slice can still take before its own MemoryHigh, or None when it has no limit or can't be read. Cache counts as room:
+    the kernel drops it when something needs the memory, and heavy's queue doesn't count it either. (2026-12-21: the slice read
+    268 MB free with 2.4 GB of cache in it, and 357 starts waited that day, 48 of them over ten minutes, at under 1 % stall.)
+    All of the idle file pages, half of the active ones and half of the reclaimable slab: the kernel can't always get the rest."""
+    try:
+        cg = Path(APP_CG); hi = (cg / "memory.high").read_text().strip()
+        if hi == "max": return None
+        room = int(hi) - int((cg / "memory.current").read_text())
+    except (OSError, ValueError): return None
+    try:
+        m = dict(l.split() for l in (cg / "memory.stat").read_text().splitlines())
+        room += int(m.get("inactive_file", 0)) + (int(m.get("active_file", 0)) + int(m.get("slab_reclaimable", 0))) // 2
+    except (OSError, ValueError): pass
+    return room // 2**20
+
+def under_pressure(c, posts=(), waited=0):
     """Why a new run should wait a moment, or None. This paces starts, it is not a cap: the run still starts once the
     machine can take it, however many are running (2026-11-02: 44 starts in 20 min took swap to full and load to 292).
     Runs start at once while memory lasts (the person, 2026-11-03: a fan-out should all spawn instantly). A run started
     moments ago doesn't show in MemAvailable yet, so each one counts as start_reserve_mb until start_settle_s has passed:
     without that a burst reads the same free memory for every start. start_gap_s, off by default, spaces starts as well, and
     resume_gap_s (off) spaces them for resume_window_s after a usage pause lifts.
+    waited: seconds this run has waited already. After start_wait_max_s (5 min) app.slice being full no longer holds it, one run per
+    settle time: a run is about 150 MB, and a full slice is mostly batch jobs that can stay for hours. The machine running short, or
+    stalling, still does.
     The person, the box and the warden never wait."""
     if any(p.get("from") == "person" or p.get("from") == "hives" for p in posts): return None
     if time.time() - last_start[0] < c.get("start_gap_s", 0): return "gap"
@@ -2542,20 +2604,21 @@ def under_pressure(c, posts=()):
     if avail < c.get("start_min_avail_mb", 3000): return f"{avail} MB available"
     if stall >= c.get("start_max_stall", 20): return f"memory stall {stall:.0f}%"
     # app.slice at its own MemoryHigh is throttled and swapping even when the host shows memory free (2026-11-16)
-    try:
-        cg = Path(APP_CG)
-        cur, hi = int((cg / "memory.current").read_text()), (cg / "memory.high").read_text().strip()
-        if hi != "max" and (int(hi) - cur) // 2**20 - len(recent_starts) * c.get("start_reserve_mb", 400) < c.get("start_min_app_room_mb", 1500):
-            return f"app.slice has {(int(hi) - cur) // 2**20} MB under its limit"
-    except (OSError, ValueError): pass
+    room = slice_room()
+    if room is not None and room - len(recent_starts) * c.get("start_reserve_mb", 400) < c.get("start_min_app_room_mb", 1500) \
+            and (recent_starts or waited < c.get("start_wait_max_s", 300)):
+        return f"app.slice has {room} MB under its limit"
     return None
 
 def paced(c, st, n, posts):
     """True if run n waits for now. Logged once per wait, and only for real pressure, not the gap."""
-    why = under_pressure(c, posts)
-    if why and why != "gap" and st.setdefault("paced", {}).get(n) is None:
-        st["paced"][n] = why; log(event="paced", name=n, why=why)
-    if not why: st.get("paced", {}).pop(n, None)
+    held, at = st.setdefault("paced", {}), st.setdefault("paced_at", {})
+    waited = time.time() - at.setdefault(n, time.time()) if n in held else 0   # a wait older than this code counts from now
+    why = under_pressure(c, posts, waited)
+    if why and why != "gap" and held.get(n) is None:
+        held[n] = why; at[n] = time.time(); log(event="paced", name=n, why=why)
+    if not why:
+        held.pop(n, None); at.pop(n, None)
     return bool(why)
 
 def run_model(posts):
@@ -2741,7 +2804,8 @@ def wake(c, st, n, posts, to, room):
     if n in effort_picks[0]: effort_picks[0][new] = {k: v for k, v in effort_picks[0][n].items() if k != "asked"}  # the heir has not been asked
     elif efforts[0].get(n) in HIGH_EFFORTS: effort_picks[0][new] = old_pick(n, efforts[0][n])  # the heir's own log holds no earlier start
     log(event="heir", name=n, heir=new, why=why)
-    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out")})
+    left = {} if barred or any(from_outside(p) for p in posts) else asks_left(n, st["heirs"])
+    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out"), "asks": left})
     return new
 
 RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
@@ -3105,14 +3169,14 @@ def first_line_note(posts):
     everyday E262a (ae232, 12-01): on E261 t68 the line said "I'm scanning your home network now" and the reply said 14 s later it
     could not see the network; a blind reader called it a claim taken back, so the line names only work the agent can do.
     everyday E362 (ae232, a0716's bounded clause, 12-10): a web lookup posted "back in a few minutes" before its answer on E360 t162;
-    with this clause 0 of 18 box replies on t162..t170 had a holding post, and research past five minutes keeps the line."""
+    with this clause 0 of 18 box replies on t162..t170 had a holding post, and research past five minutes keeps the line.
+    Cut from 133 words to 62 on 2026-12-21 (abad5; the person, 122117: too many rules, too little judgment): the E262a line was written
+    for one case, "a quick look needs no such line" only repeats "more than about two minutes", and E362's clause keeps its measured part.
+    Bring a sentence back when its fault comes back, not before."""
     if not any(str(p.get("from", "")).lower() == "person" for p in posts): return ""
     return (" If answering the person takes more than about two minutes of work (reading files, running checks, building), first post one "
             "line in their thread saying what you are taking and when to expect the result, then do the work: they chase after a minute "
-            "of silence. That line names only work you know you can do from here: never \"I'm scanning your network\" or \"checking your "
-            "device\" when you cannot reach it. An answer you can give from what you know or one quick look needs no such line. A question you "
-            "answer by looking things up on the web is usually answered inside two minutes, so the answer is your one post, with no \"looking "
-            "it up\" line before it; only research you expect to run past five minutes gets the line.")
+            "of silence. A web lookup is usually done inside two minutes, so its answer is your one post.")
 
 SHORT_ASK = re.compile(r"\b(in (a|one|two|three|a couple of) (few )?(lines?|sentences?|words)|in a few lines|briefly|short answer|in short|tl;?dr|quick(ly)? explain|one[- ]liner|keep it (short|brief))\b", re.I)
 
@@ -3148,6 +3212,39 @@ def job_wake_note(posts):
     return (" This wake is a job's end or a reminder. If the step you take now starts another job longer than about 15 min, post what "
             "you built or fixed as the result and, on a ladder, tick it as its own `- [x]` rung with your post id and turn the open rung "
             "into the reading of the job with a `` when:`CHECK` `` gate on its result file or post, so your post delivers that part.")
+
+def long_wake_note(name, posts, most=300_000, seen=30):
+    """rsi-lab-rules 1221184824bf (a686a, 2026-12-21): a cold start for a name that was asked things in this thread further back than the
+    30 posts `hive read` shows did only the ask that woke it (bench h40, h41, h42: 0 of 9 on the message without this). With these reads it
+    did them all in 23 of 24. `--to NAME` alone lost: it hides the agent's own promises and a handover that names someone else. Nothing
+    when the reads would pass `most` characters (h42 was 282,000), on an error, or with goals.LONG_WAKE off."""
+    try:
+        import goals as G
+        if not G.LONG_WAKE: return ""
+        tid = str(posts[0].get("thread") or posts[0]["id"])
+        if not re.fullmatch(r"[\w.-]+", tid): return ""
+        key, th = json.dumps(tid).encode(), []
+        with open(BOARD, "rb") as f:
+            for l in f:
+                if key not in l: continue
+                try: p = json.loads(l)
+                except ValueError: continue
+                if isinstance(p, dict) and (p.get("thread") or p.get("id")) == tid: th.append(p)
+        low = lambda x: str(x or "").lstrip("@").lower()
+        to = lambda p: {low(n) for n in ([p["to"]] if isinstance(p.get("to"), str) else p.get("to") or [])}
+        asks = [(i, low(p.get("from"))) for i, p in enumerate(th) if name in to(p) and low(p.get("from")) != name
+                and re.fullmatch(r"a[0-9a-f]{4}|person", low(p.get("from")))]
+        if not asks or asks[0][0] >= len(th) - seen: return ""   # the plain read shows every ask
+        n = {}
+        for _, a in asks: n[a] = n.get(a, 0) + 1
+        who = sorted(n, key=lambda a: -n[a])[:3]
+        if sum(len(str(p.get("text") or "")) for p in th if low(p.get("from")) in {*who, name}) > most: return ""
+    except Exception: return ""
+    reads = [f"`hive read --thread {tid} --from {a} -n 0`" for a in who]
+    return (" Your earlier session is gone, so find what you still owe here before you act. " + (", ".join(reads[:-1]) + " and " if reads[1:] else "") + reads[-1]
+            + ": everything those who asked you wrote, so both their asks of you and what they later dropped or gave to someone else. "
+            f"`hive read --thread {tid} --from {name} -n 0`: what you did and promised. Then do each ask and promise of yours still open, "
+            "not only the one that woke you, and post the answers there.")
 
 def start_model(c, posts):
     """The model a start runs on: a provider wins (main loop picked it), then a model a post asked for, then the default."""
@@ -3497,10 +3594,15 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
     if not resume: prompt += side_note(posts)
     if not resume: prompt += job_wake_note(posts)
+    if not resume and kind != "warden": prompt += long_wake_note(name, posts)
     if heir_of:
         prompt += (f" You are a new agent taking over from @{heir_of['name']}, which isn't being brought back because {heir_of['why']}. You have none of its memory. "
                    + (f"Its stream log, if a detail isn't in the thread or on disk, is {heir_of['out']}: search it, don't read it whole." if heir_of.get("out") else
                       "Its session holds the person's private facts, so don't read its logs or its session: work from the thread and the files on disk."))
+        if heir_of.get("asks"):
+            prompt += (" Asks of the person's that it still owned: " + ", ".join(f"{i} (thread {th})" for i, th in heir_of["asks"].items())
+                       + ". Read each with `hive asks show ID`. If your work here is part of one, it is yours now: take it with `hive asks own ID`, and when that work is done "
+                       "or stops, post where the ask stands in the ask's own thread too, then close or hold it there. Its thread hears nothing from a post made only here.")
     asked = resume and slept and any(str(p.get("from", "")).lower() == name and p.get("model") in MODELS for p in posts)
     if asked:
         prompt = (f"You are still @{name}: this is your own session, resumed on {model} because you asked for it with `hive model`. "
@@ -3808,7 +3910,7 @@ def collapse_held(c, st, key="held"):
         ns.sort(key=lambda n: max(str(p.get("id", "")) for p in st[key][n]))   # ids start with the post's minute: the newest last
         for n in ns[:-1]:
             ps = st[key].pop(n); st.get("chosen", {}).pop(n, None)
-            for k in ("fallback_held", "fallback_paced", "paced"): (st.get(k) or {}).pop(n, None)
+            for k in ("fallback_held", "fallback_paced", "paced", "paced_at"): (st.get(k) or {}).pop(n, None)
             log(event="held_collapsed" if key == "held" else "pending_collapsed", name=n, thread=th, src=src, posts=[p.get("id") for p in ps], kept=ns[-1])
 
 def release_held(c, st, t=None):
@@ -3883,6 +3985,24 @@ def owned_asks(thread, path=None):
                 e = items.setdefault(i, {}); e.update({k: v for k, v in r.items() if k in ("thread", "status", "owner")} if e else r)
     except OSError: return {}
     return {i: e.get("owner") for i, e in items.items() if e.get("thread") == thread and e.get("status") == "owned" and e.get("owner")}
+
+def asks_left(n, heirs=None, path=None):
+    """{ask id: thread} the asks now owned by agent n, or by one n itself took over from (heirs: replaced agent -> its heir), for the prompt of n's
+    heir. An ask keeps its owner when that agent is replaced, and nothing told the heir: k4640's owner a0983 was replaced on 2026-12-21, its heir
+    finished the reviews and said Done in their threads only, and the ask's thread stayed silent until the watchdog tripped (thread improve-survey)."""
+    names, more = set(), {str(n).lower()}
+    while more:
+        names |= more; more = {str(k).lower() for k, v in (heirs or {}).items() if str(v).lower() in names} - names
+    items = {}
+    try:
+        with open(path or HOME / "asks.jsonl", errors="replace") as f:
+            for line in f:
+                try: r = json.loads(line); i = r.get("id")
+                except (ValueError, AttributeError): continue
+                if not i: continue
+                e = items.setdefault(i, {}); e.update({k: v for k, v in r.items() if k in ("thread", "status", "owner") or k == "post" and k not in e})
+    except OSError: return {}
+    return {i: e.get("thread") or e.get("post") for i, e in items.items() if e.get("status") == "owned" and str(e.get("owner") or "").lower() in names and (e.get("thread") or e.get("post"))}
 
 def floor_find(r, t, alive, posts=None, asks=None):
     """L183 (hive-meta, 2026-12-01): what this floor start found to move, and which event should have carried it. The person's
@@ -4281,6 +4401,14 @@ def heal_backup(st, why):
     log(event="backup-healed", why=why[-200:], lost=len(gone), head=head[:12], to=good[:12])
     return True
 
+def own_settings(c):
+    """The settings.json of each login (and provider) inside this hive's own home. One elsewhere is borrowed, as a trial hive in a
+    throwaway home borrows the real logins: what it wrote there outlived it (13 lines for old trials' precompact.py in each of two
+    logins, found 2026-12-22), so a borrowed login is never written to."""
+    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
+        d = Path(login).expanduser()
+        if d.is_relative_to(HOME): yield d / "settings.json"
+
 def hook_inbox(c):
     """Make sure each login's settings.json runs inbox.py after every tool call (one that fails too: a command stopped for the
     person's Interrupt ends that way) and on stop (see inbox.py).
@@ -4288,8 +4416,7 @@ def hook_inbox(c):
     h = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 10}]}
     first = Path(c["logins"][0]).expanduser()
     slug = str(HOME).replace("/", "-")
-    for login in c["logins"] + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)  # a fresh install may not have logged in yet
         for rel in ("skills", f"projects/{slug}/memory"):
             to, src = f.parent / rel, first / rel
@@ -4305,27 +4432,30 @@ def hook_inbox(c):
         f.write_text(json.dumps(s, indent=2) + "\n")
 
 def wire_precompact(c):
-    """Make sure each login's settings.json runs precompact.py before a compaction. The hook asks every summary to mark unchecked claims
-    UNVERIFIED, and asks for a length only under a live trial in ~/.hive/compact_limit.json (see precompact.py)."""
+    """Make sure each login's settings.json runs precompact.py before a compaction: once, this core's own, and no other hive's copy. The
+    hook asks every summary to mark unchecked claims UNVERIFIED, and asks for a length only under a live trial in
+    ~/.hive/compact_limit.json (see precompact.py)."""
     cmd = str(CORE / "precompact.py")
     if not (CORE / "precompact.py").exists(): return
-    for login in c["logins"] + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
-        if cmd in json.dumps(s.get("hooks", {}).get("PreCompact", [])): continue
-        s.setdefault("hooks", {}).setdefault("PreCompact", []).append({"hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
+        runs = lambda h: [x.get("command", "") for x in h.get("hooks", [])]
+        was = s.get("hooks", {}).get("PreCompact", [])
+        now = [h for h in was if cmd in runs(h) or not any(x.endswith("/core/precompact.py") for x in runs(h))]
+        if not any(cmd in runs(h) for h in now): now.append({"hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
+        if now == was: continue
+        s.setdefault("hooks", {})["PreCompact"] = now
         f.write_text(json.dumps(s, indent=2) + "\n")
 
 def wire_cite(c):
-    """Make sure each login's settings.json runs bin/cc-cite-hook before a Bash call: a post that answers from web pages it
-    read is sent back once to add footnotes (a second identical send goes through). Everyday E14b: the Sources rule alone
+    """Make sure each login's settings.json runs bin/cc-cite-hook before a Bash call: a long post that answers from web
+    pages it read is sent back once to add footnotes, at most once an hour (a second identical send goes through). Everyday E14b: the Sources rule alone
     left about one search answer in three uncited."""
     cmd = str(CORE / "bin/cc-cite-hook")
     if not (CORE / "bin/cc-cite-hook").exists(): return
-    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
@@ -4339,8 +4469,7 @@ def wire_prewait(c):
     pointer (inbox.prewait). Off: the hook is taken out again, so no login pays its start-up on each call."""
     cmd = str(CORE / "bin/cc-prewait-hook")
     on = c.get("prewait_note") == "on" and (CORE / "bin/cc-prewait-hook").exists()
-    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
@@ -4355,8 +4484,7 @@ def wire_listen(c):
     for a post while the run's helper or workflow goes on, and opens a new turn with it (inbox.listen). Off: taken out again."""
     cmd = str(CORE / "bin/cc-listen-hook")
     on = c.get("listen_hook") == "on" and (CORE / "bin/cc-listen-hook").exists()
-    for login in c.get("logins", []) + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
@@ -4375,8 +4503,7 @@ def wire_deny(c):
     lst, bin_ = HOME / ".cc/github-deny", CORE / "bin"
     if not os.access(lst, os.R_OK): return
     hook = {"matcher": "Bash|WebFetch", "hooks": [{"type": "command", "command": str(bin_ / "cc-github-deny-hook"), "timeout": 10}]}
-    for login in c["logins"] + [pc["config_dir"] for pc in c.get("providers", {}).values() if pc.get("config_dir")]:
-        f = Path(login).expanduser() / "settings.json"
+    for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
@@ -4854,6 +4981,7 @@ def main():
         except Exception as e: log(event="line_stop_error", why=f"{type(e).__name__}: {e}"[:300])
         by_hand = False
         drop_killed(st)
+        clear_old_locks(c)
         auth_watch(c, st)
         apply_model_sets(st, c)
         apply_effort_sets(st)

@@ -12,6 +12,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
   hive asks add --post ID --ask "..." [--kind ask|direction] [--thread T]
   hive asks own ID [--owner NAME] [--after DATE]   you (or NAME) are on it; --after: it can't start before DATE, so nothing chases it until then
   hive asks done ID --evidence POSTID [--why ...] [--left STEP]   finished, and the thread says so; --left gives a step still owed by the person its own row
+  hive asks hold ID --why ... [--ends FORM]  FORM is what ends it (holdends.py); when that happens it comes back by itself: hive asks due
   hive asks hold|person|drop ID --why ...   held by kb/priorities.md | waits on the person | withdrawn or merged
   hive asks reopen ID [--owner NAME] --why  the hold or wait is over: open again, for someone to own (owned at once with --owner) (check lists set-aside asks whose reason may have lapsed)
   hive asks show ID
@@ -26,9 +27,10 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
 Entry: {id "kNNNN", at, by, post, when (the post's time), thread, ask, kind, status, owner, evidence, why, done_at}.
 Statuses: open, owned, done, held, person, dropped; directions are "standing".
 """
-import argparse, datetime as dt, json, os, re, shutil, subprocess, sys, time
+import argparse, datetime as dt, importlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves its own folder off the path
 
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
@@ -68,7 +70,7 @@ def ledger():
         if not i: continue
         if i not in items:
             items[i] = dict(r)
-            if r.get("status"): items[i]["status_at"] = r.get("at")
+            if r.get("status"): items[i]["status_at"] = items[i]["set_at"] = r.get("at")
         else:
             e = items[i]
             # status_at: when the ask moved into the state it is in now. A person ask waits from then, not from when the person
@@ -76,6 +78,7 @@ def ledger():
             if r.get("status") and r["status"] != e.get("status"): e["status_at"] = r.get("at")
             e.update({k: v for k, v in r.items() if k not in ("id", "at", "by", "post", "when", "ask", "kind")})
             e["updated"] = r.get("at")
+            if r.get("status"): e["set_at"] = r.get("at")   # when anyone last said where it stands; a machine's note on it is not that
             if AGENT_RE.match(str(r.get("by") or "")): e["noted"], e["noted_by"] = r.get("at"), r.get("by")   # an agent's own row, not reconcile/extract
             if r.get("status") in ("done", "dropped"): e["done_at"] = r.get("at")
     return items
@@ -223,6 +226,18 @@ def hold_touched(e, changed):
     keys = {th, str(e.get("post") or "")} | ({w for w in re.split(r"[-_]", th) if len(w) >= 4 and w.lower() not in SLUG_STOP} if not re.fullmatch(r"[0-9a-f]{12}", th) else set())
     return any(k and k.lower() in low for k in keys)
 
+def speaks_of(e, p):
+    """Does this post name the ask, share two of its longer words, or is it a few words with no subject ("ok go ahead"), which may be its
+    answer? A busy thread's other talk is not about the held ask in it."""
+    t = str(p.get("text") or "").lower()
+    if str(e.get("id")) in t or str(e.get("post")) in t: return True
+    bare = re.sub(r"@\S+", " ", FROM.sub("", t)).strip()
+    if len(bare.split()) <= 12 or GO_AHEAD.search(bare): return True
+    w = lambda s: {x for x in re.findall(r"[a-z0-9]{5,}", s.lower())} - SPEAK_STOP
+    return len(w(str(e.get("ask") or "")) & w(t)) >= 2
+GO_AHEAD = re.compile(r"^\W*(?:yes|yeah|yep|ok|okay|sure|please start|start|resume|do it)\b|\b(?:go ahead|go for it|changed my mind|resume|unpause|start (?:on )?(?:this|it|that))\b")
+SPEAK_STOP = set("person their there which should would could about after before other where these those agent agents hive thread wants still again every first".split())
+
 def waiting_items(items, posts=None, t=None, priorities=None):
     """Held or person-waiting entries whose reason may have lapsed, oldest first, with why: the person posted in the ask's
     thread after it was set aside, or it is held under priorities (its why says so) and kb/priorities.md changed since.
@@ -230,17 +245,22 @@ def waiting_items(items, posts=None, t=None, priorities=None):
     posts = board() if posts is None else posts; t = t or now(); priorities = PRIORITIES if priorities is None else priorities
     try: pri = dt.datetime.fromtimestamp(Path(priorities).stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds")
     except OSError: pri = ""
-    person = {}
+    person, said = {}, {}
     for p in posts:
         if str(p.get("from", "")).lower() != "person": continue
-        th = p.get("thread") or p.get("id")
+        th = p.get("thread") or p.get("id"); said.setdefault(th, []).append(p)
         if p.get("at", "") > person.get(th, ""): person[th] = p["at"]
     out, cur, change = [], None, {}
+    try: import holdends; selfend = holdends.on()
+    except Exception: selfend = False
     for e in open_items(items):
         if e.get("status") not in WAITING or e.get("kind") == "direction": continue
-        since = e.get("updated") or e.get("at") or ""
+        ends = selfend and e.get("status") == "held" and e.get("ends")
+        since = (selfend and e.get("status") == "held" and e.get("set_at")) or e.get("updated") or e.get("at") or ""
         th = e.get("thread") or e.get("post")
-        if person.get(th, "") > since: out.append((e, f"the person posted in its thread at {person[th][:16]}, after it was set aside"))
+        # it comes back by itself (holdends.py), so only words about it bring it up here
+        if ends and person.get(th, "") > since and not any(speaks_of(e, p) for p in said.get(th, []) if p.get("at", "") > since): pass
+        elif person.get(th, "") > since: out.append((e, f"the person posted in its thread at {person[th][:16]}, after it was set aside"))
         elif e.get("status") == "held" and re.search(r"priorit|pause|hold|held", str(e.get("why") or ""), re.I) and pri > since:
             if since[:16] not in change:  # what the edits since the hold changed; None when the backup can't say or a pause was lifted
                 if cur is None:
@@ -248,7 +268,7 @@ def waiting_items(items, posts=None, t=None, priorities=None):
                     except OSError: cur = ""
                 was = pri_before(since, priorities); change[since[:16]] = pri_change(was, cur) if was is not None else None
             ch = change[since[:16]]
-            if ch is None or hold_touched(e, ch):
+            if (ch is None and not ends) or (ch and hold_touched(e, ch)):
                 out.append((e, f"held under priorities, and kb/priorities.md changed at {pri[11:16]} UTC, after the hold" + (", on a line naming its thread" if ch else "")))
     return sorted(out, key=lambda x: x[0].get("updated") or x[0].get("at") or "")
 
@@ -303,7 +323,7 @@ def set_status(id_, status, **kw):
     items = ledger()
     if id_ not in items: sys.exit(f"no entry {id_}")
     if items[id_].get("kind") == "direction" and status != "dropped": sys.exit(f"{id_} is a direction: it is never done; `drop` it if the person withdrew it")
-    rec = {"id": id_, "at": iso(), "by": me(), "status": status, **{k: v for k, v in kw.items() if v}}
+    rec = {"id": id_, "at": iso(), "by": me(), "status": status, **{k: v for k, v in kw.items() if v or k == "ends"}}   # ends=None clears the old one
     append(LEDGER, rec); return rec
 
 def remind(fn, *args):
@@ -352,9 +372,28 @@ HOLD_OK = re.compile(r"duplicate|priorities|pause|carried|covered by|not (?:on )
 def hold_on_person(why):
     """A hold whose reason says it waits on the person: held is for kb/priorities.md and other set-asides, so `person` is the state that keeps it on Needs you. Three of these on 2026-11-25 (k2971, k0529, k3011) left a thread on the summary with nothing open by evidence."""
     return bool(HOLD_ON_PERSON.search(why or "")) and not HOLD_OK.search(why or "")
+def hold_ends(id_, why, was, given=None):
+    """(what ends this hold, what to say about it): as given, else as its reason says, else the end it already had if that is still to come."""
+    import holdends as H
+    items, note = ledger(), []; e = was if was.get("status") == "held" else {}
+    try: tier = H.tier_now(was.get("thread") or was.get("post"))[0]
+    except Exception: tier = None
+    if given and not H.clean(given): note.append(f"--ends {given!r} is none of {H.FORMS}.")
+    for src, get in (("given", lambda: H.clean(given)), ("reason", lambda: H.guess(why, me=id_, tier=tier)), ("before", lambda: e.get("ends"))):
+        new = get()
+        if not new: continue
+        no = H.unusable(new, items)
+        if not no: return new, note
+        if src != "before": note.append(f"{new} can't end it: {no}.")
+    return "", note
 @noting_bar
 def cmd_hold(a):
-    need_why(a); set_status(a.id, "held", why=a.why); print(f"{a.id}: held ({a.why})")
+    need_why(a); end, note, kw = "", [], {}
+    try: end, note = hold_ends(a.id, a.why, ledger().get(a.id) or {}, getattr(a, "ends", None)); kw = {"ends": end or None}
+    except Exception as x: note = [f"(what ends it was not worked out: {type(x).__name__}: {x})"]
+    set_status(a.id, "held", why=a.why, **kw); print("\n".join([f"{a.id}: held ({a.why})", *note]))
+    if end: print(f"Comes back when: {end}")
+    elif kw: print(f"Nothing says what ends it, so it is judged again in two weeks. If you know, add it: hive asks hold {a.id} --why \"...\" --ends FORM, FORM one of {importlib.import_module('holdends').FORMS}.")
     if hold_on_person(a.why): print(f"Its reason says it waits on the person, and held hides it from Needs you. If nothing but the person moves it: hive asks person {a.id} --why \"...\"")
 def cmd_person(a):
     need_why(a); set_status(a.id, "person", why=a.why); print(f"{a.id}: waits on the person ({a.why})")
@@ -369,6 +408,10 @@ def cmd_reopen(a):
         r = set_status(a.id, "owned", owner=a.owner.lstrip("@"), why=a.why); print(f"{a.id}: open again and owned by {r['owner']} ({a.why})"); return
     append(LEDGER, {"id": a.id, "at": iso(), "by": me(), "status": "open", "why": a.why, "owner": None})  # the old owner released it when it was set aside
     print(f"{a.id}: open again ({a.why}), nobody's until someone owns it (`--owner NAME` when an agent is on it)")
+def cmd_due(a):
+    import holdends as H
+    if a.apply and not H.on(): print("hold_ends is off in config.json: nothing changed (without --apply this shows what is due)"); return
+    H.run(apply=a.apply)
 def need_why(a):
     if not a.why: sys.exit("Say why: --why ...")
 
@@ -532,8 +575,9 @@ def ask_model(prompt, model, timeout=900):
     env = {**os.environ, "CLAUDE_CONFIG_DIR": login_dir(), "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
-    cmd = [exe, "-p", prompt, "--model", model, "--output-format", "json", "--tools", "", "--setting-sources", ""]
-    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, cwd=tmp)
+    long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
+    cmd = [exe, "-p", *([] if long else [prompt]), "--model", model, "--output-format", "json", "--tools", "", "--setting-sources", ""]
+    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
     try: res = json.loads(p.stdout)
     except ValueError: raise RuntimeError(f"claude gave no JSON (exit {p.returncode}): {p.stdout[-300:]} {p.stderr[-300:]}")
     if res.get("is_error") or res.get("subtype", "success") != "success" or not res.get("result"):
@@ -760,6 +804,40 @@ def ask_windows(es, posts, chars, per=6, head=10, tail=6):
             want[p["id"]] = p; n += k
         yield run, [p for p in after if p["id"] in want]
 
+SAID = re.compile(r"^(Done|Waiting|Blocked|Needs the person|Told to stop)\b")
+# An ask that only wants words back ("Tell H4 to ..." is work), and no second half that wants something done ("Say whether it holds, and fix it").
+ANSWER = re.compile(r"^\W*(?:answer|say|tell (?:the person|them|me|us|how|what|why|whether|if|which|where|when|who)|explain|advise|confirm|clarify|describe|recommend|suggest|compare|assess|estimate|state|"
+                    r"give (?:an?|your|the|their) (?:\w+ )?(?:answer|opinion|view|verdict|estimate|recommendation|take|explanation))\b", re.I)
+DO = re.compile(r"(?:\band\b|\bthen\b|[;,.:])\s+(?:then\s+|also\s+|to\s+)?(?:fix|make|build|add|remove|change|update|set|put|move|create|write|implement|turn|"
+                r"install|replace|run|test|send|order|get|launch|start|keep|ensure|improve|clean|redo|design|draw|post|file|merge|restore|stop|switch|"
+                r"bring|rebuild|land|ship|deploy|publish|prepare|show)\b|[;,]\s+(?:and\s+|then\s+|also\s+)?\w+ing\s+(?:it|them|this|that|these|those|the|an?|any)\b", re.I)
+
+def wants_answer(ask):
+    return bool(ANSWER.match(ask or "")) and not DO.search(ask or "")
+
+def last_word(p):
+    """What an agent's post says of its own work: Done, Waiting, Blocked, Needs the person or Told to stop, from its last line. None in the middle of a run."""
+    lines = [l.strip() for l in str(p.get("text") or "").splitlines() if l.strip()]
+    for l in (str(p.get("reason") or "").strip(), lines[-1] if lines else ""):
+        if m := SAID.match(l): return m.group(1)
+    return None
+
+def too_early(e, evidence, by):
+    """Why ask `e` may not be closed on this post yet and who is on it, as (why, agent), or None when it may. The reader closes on the first
+    post that delivers something, so an ask with more to it was ticked off with the rest undone and nobody brought it back: from 2026-12-01 to
+    12-21 it closed 531 of the person's asks, 140 of them before whoever was on it had said Done (replayed, thread 12211722ad01). So the evidence is a post made after the ask in its own thread, and unless the ask only wants an answer, the
+    agent on it, or whoever wrote the evidence, has said Done in that thread since. Their own `hive asks done` closes it any time."""
+    posts = by.get(e.get("thread") or e.get("post"), []); eid = re.sub(r"[\s#]", "", str(evidence or ""))
+    ev = next((p for p in posts if p.get("id") == eid), None)
+    if not ev: return f"its evidence {eid[:20]} is not a post in its thread", None
+    if ev.get("at", "") <= (e.get("when") or ""): return f"its evidence {eid} is older than the ask", None
+    who = str(ev.get("from", "")).lower()
+    if who in NOT_AGENTS: return None if e.get("status") == "person" or who == "person" else (f"its evidence {eid} is not an agent's post", None)
+    if e.get("status") == "person" or wants_answer(e.get("ask")): return None
+    on = str(e.get("owner") or who).lower()
+    said = [w for p in posts if p.get("at", "") >= ev["at"] and str(p.get("from", "")).lower() in (on, who) and (w := last_word(p))]
+    return None if "Done" in said else (f"{on} hasn't said Done since {eid}" + (f" (last: {said[-1]})" if said else ""), on)   # any Done since: the last word may be about a newer ask
+
 def split_wait(items, e, wait, post, by):
     """A question closes on its first answer; a step it leaves for the person goes on its own row, so the wait isn't lost with the question (review D3)."""
     rec = {"id": next_id(items), "at": iso(), "by": by, "post": post, "when": e.get("when") or iso(), "thread": e.get("thread") or e.get("post"),
@@ -834,12 +912,21 @@ def cmd_reconcile(a):
                 # A done whose own why says the delivery isn't shown ("Not counted", "partial", "filing, not the implementation") is the model
                 # contradicting itself: leave the ask as it was, for a later read. 10 such rows since 11-04; k2129 and k2579 were still undone at the audit (2026-11-26, thread meta-person).
                 if key == "done" and NOT_DONE.search(d.get("why") or ""): print(f"~ {e['id']} not marked done: its why says it isn't: {(d.get('why') or '')[:120]}"); continue
+                if key == "done" and not d.get("wait") and (early := too_early(e, d["evidence"], by)):
+                    print(f"~ {e['id']} not marked done: {early[0]}")
+                    if (ledger().get(e["id"]) or {}).get("status") == "open" and re.fullmatch(r"a[0-9a-f]{4}", early[1] or ""):   # nobody was on it: the agent that delivered this much is, until it says Done
+                        rec = {"id": e["id"], "at": iso(), "by": "reconcile", "status": "owned", "owner": early[1], "evidence": d["evidence"], "why": early[0]}
+                        append(LEDGER, rec); e.update(rec); changed += 1
+                    continue
                 # Owned and still owned by the same agent is no change. Written anyway (about 100 a day), each row refreshed `updated`, so moving()'s
                 # own-grace held the ask as moving forever and the orphan checks never saw it (k1731, k2077, k2146, 2026-11-17, thread meta-moving).
                 if key == "owned" and e.get("status") == "owned" and (not d.get("owner") or d.get("owner") == e.get("owner")): continue
                 rec = {"id": e["id"], "at": iso(), "by": "reconcile", "status": key, "evidence": d.get("evidence"), "owner": d.get("owner"), "why": (d.get("why") or "")[:300],
                        "rechecked": iso() if e.get("status") == "person" else None}
                 rec = {k: v for k, v in rec.items() if v}
+                if key == "held":
+                    try: rec["ends"] = hold_ends(e["id"], rec.get("why"), e)[0] or None
+                    except Exception as x: print(f"~ {e['id']} what ends it was not worked out: {x}", file=sys.stderr)
                 append(LEDGER, rec); e.update(rec); changed += 1; print(f"= {e['id']} {key}: {rec.get('why') or rec.get('owner') or ''}")
                 if key == "done" and d.get("wait"): print(f"+ {split_wait(items, e, d['wait'], d['evidence'], 'reconcile')['id']} waits on the person, split from {e['id']}")
         batch, n = [], 0
@@ -865,7 +952,9 @@ def main(argv=None):
     p = sp.add_parser("done"); p.add_argument("id"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_done)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)
+        if name == "hold": p.add_argument("--ends", help="what ends it: date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, order:WHAT, other:WHAT")
         if name == "reopen": p.add_argument("--owner", help="the agent working it now: reopen straight to owned")
+    p = sp.add_parser("due", help="held asks whose end has come: shows them; --apply brings a few back (the hourly timer runs that)"); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_due)
     p = sp.add_parser("directions"); p.add_argument("--write", action="store_true"); p.set_defaults(f=cmd_directions)
     p = sp.add_parser("extract"); p.add_argument("--all", action="store_true"); p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0, help="batches to run, 0 = all"); p.set_defaults(f=cmd_extract)
     p = sp.add_parser("reconcile", help="a model reads each open ask's thread and marks what agents delivered (done with evidence), own, or waits on the person")

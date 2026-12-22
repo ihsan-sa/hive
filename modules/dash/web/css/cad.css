@@ -129,5 +129,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cad-pin text{fill:#fff;font:600 11px system-ui,sans-serif;text-anchor:middle;pointer-events:none}
 .cad-notes{left:8px;cursor:auto;user-select:text;-webkit-user-select:text}
 .cad-view .m3d-ask{cursor:auto;user-select:text;-webkit-user-select:text}
-.cad-view.cad-aim{cursor:crosshair}
+.cad-view:has(.m3d-ask) .m3d-hint{display:none}
+.cad-view.cad-aim,.cad-view.cad-shift{cursor:crosshair!important}   /* over the pointer that onHover sets on the element */
+.cad-view.cad-aim .cad-notes,.cad-view.cad-aim .cad-card{display:none}
 .cad-ncount{display:inline-block;margin-left:4px;min-width:16px;padding:0 4px;border-radius:8px;background:#e8590c;color:#fff;font-size:10px;line-height:16px;text-align:center}

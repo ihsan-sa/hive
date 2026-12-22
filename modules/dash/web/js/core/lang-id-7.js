@@ -421,7 +421,6 @@ export default {
 
   // ui/worktiers.js
   "Paused until": "Dijeda sampai",
-  "are paused": "dijeda",
   "Changing work tiers": "Mengubah tingkat kerja",
   "Timer": "Pengatur waktu",
   "its focus": "fokusnya",

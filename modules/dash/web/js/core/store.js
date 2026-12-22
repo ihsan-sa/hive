@@ -41,7 +41,12 @@ export const setupDone = () => { const s = S.app.setup; if (S.app.settings && S.
 // ---- change notification ----
 const subs = new Set();
 export const subscribe = fn => (subs.add(fn), () => subs.delete(fn));
-export const emit = what => { for (const f of subs) f(what); };
+// While the feedback screen is open the page under it must not change, so the boxes stay on what they were drawn round: news waits here and is told in order when it closes.
+let still = null;
+export const holdStill = on => { if (on) { still ||= []; return; } const q = still || []; still = null; for (const f of q) f(); };
+/** true when held: fn runs once the page may change again. A draw on a timer of its own gives a key: only its first call waits, not one per tick. */
+export const heldStill = (fn, key) => { if (!still) return false; if (key && still.some(f => f.key === key)) return true; const f = () => fn(); f.key = key; still.push(f); return true; };
+export const emit = what => { if (heldStill(() => emit(what))) return; for (const f of subs) f(what); };
 
 // ---- API ----
 // The person's own input in the last minute: sent with reads so a full sign-in from outside stays full while they use the app (dash.py FULL_IDLE_S).
@@ -171,8 +176,13 @@ function ingestLog(items) {
     }
   }
 }
+// A test browser (web/test/cdp.mjs marks itself with this cookie) posts as person-test, so nothing takes its words for the person's. In that
+// browser only, those posts are drawn as the person's own, or a test round can't see how a sent message looks. The board keeps person-test.
+const testPage = () => /(?:^|;\s*)h2_test_\d+=./.test(globalThis.document?.cookie || "");
 function ingestBoard(items) {
+  const test = testPage();
   for (const p of items) {
+    if (test && p.from === "person-test") p.from = "person";
     p.t = Date.parse(p.at); p.men = (p.to || []).map(x => String(x).replace(/^@/, ""));
     const th = p.thread || "(none)"; p.th = th;
     S.posts.push(p); S.byId[p.id] = p;

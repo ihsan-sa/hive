@@ -8,11 +8,11 @@
 // A thread an agent is working in now is not waiting on them (the home lists it under Working now); nor is one archived by hand,
 // faded, a system thread, or one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
-import { S, jget, emit } from "./store.js";
+import { S, jget, emit, post, can } from "./store.js";
 import { threadState, isSystemThread, btwParent, displayText, agentLabel, stRead, ASK_FOR, FOR_YOU } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
-import { firstSentence, askSentence, mdPlain, now, DAY, MIN } from "./format.js";
+import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
 import { faded, archived, meta as tmeta } from "../ui/threadmeta.js";
 import { APP_NAV } from "./nav.js";
 
@@ -97,7 +97,8 @@ const readsNow = () => [S.ver, S.foci, S.needsYou, IB.items, S.live, S.pending, 
 let memo = null, memoAt = null, acts = 0;
 if (typeof document !== "undefined") for (const ev of ["click", "change", "submit"]) document.addEventListener(ev, () => { acts++; setTimeout(() => { acts++; }, 0); }, true);   // before and after the handler's own marks
 const all = () => { const at = readsNow(); if (!memo || !sameReads(memoAt, at)) { memo = waitingOnNow(); memoAt = at; } return memo; };
-export function waitingOn() { return all().filter(w => !laterOf(w)); }
+/** On the list now. What the look found nothing waits on comes after the rest (S.foci.aside with no fold); each part keeps its order, newest first. */
+export function waitingOn() { const ws = all().filter(w => !laterOf(w)); return S.foci && S.foci.aside ? [...ws.filter(w => !lookOf(w)), ...ws.filter(w => lookOf(w))] : ws; }
 /** Later and Not needed (the person, 1108133400fb): the person puts a needs-you item off, or says it isn't needed any more.
  *  It leaves the top level (the badge, the home, the rail) and a Later one lists on its focus page until they bring it back.
  *  The key is the item's: its post for a question, its words for a summary bullet (the bullets are renumbered when a summary is rewritten).
@@ -106,17 +107,54 @@ export const laterKey = w => (w.src === "summary" ? `sum:${w.focus}:${String(w.t
 // Built once per foci read: laterOf runs for every waiting item on every draw, and rebuilt the map each time.
 let LATER = { of: undefined, l: undefined, m: new Map() };
 const laterMap = () => { const l = S.foci && S.foci.later; if (LATER.of === S.foci && LATER.l === l) return LATER.m; const m = new Map(); for (const e of l || []) if (e && e.key && !m.has(e.key)) m.set(e.key, e); LATER = { of: S.foci, l, m }; return m; };
-/** The later entry that holds this item off, or null. */
-export function laterOf(w) {
+/** An item's id for the put-away judge (core/putaway.py ask_id): its key and a hash (FNV-1a) of all its words, so a change at the end is a new ask.
+ *  A live ask is its post, whose words don't change: its id is its key. A register row's post is often the one they asked in, so its own words count. */
+const flatText = s => String(s || "").replace(/\s+/g, " ").trim(), HASHES = new Map();
+const fnv = t => { let x = HASHES.get(t); if (x) return x; let n = 0x811c9dc5; for (const b of new TextEncoder().encode(t)) n = Math.imul(n ^ b, 0x01000193) >>> 0; x = n.toString(16).padStart(8, "0"); if (HASHES.size > 2000) HASHES.clear(); HASHES.set(t, x); return x; };
+export const askId = w => { const t = flatText(w.text); return w.src === "summary" ? `sum:${w.focus}:${Array.from(t).slice(0, 120).join("")} ~${fnv(t)}` : w.src === "live" && w.post ? "p:" + w.post : `${w.post ? "p:" + w.post : w.src + ":" + w.th} ~${fnv(t)}`; };
+/** The entry a model judged this item to be again, in other words or from another source (core/putaway.py, off unless its switch in
+ *  core/config.json is on), with why; null once that entry is brought back. */
+const sameOf = w => { const s = S.foci && S.foci.same && S.foci.same[askId(w)], e = s && laterMap().get(s.key); return e ? { ...e, same: s.why || true } : null; };
+/** What the model look says of this item (core/asklook.py, off unless its switch in core/config.json is on): an entry {what: "aside", fold, why} when it
+ *  is over, an agent's to do, optional or another one again. A copy folds only while the ask it copies is on the list itself, and in the count if this one is, so one of the two always shows. */
+const lookOf = w => (S.foci && S.foci.aside && S.foci.aside[askId(w)]) || null;
+const asideOf = w => {
+  const a = lookOf(w); if (!a || !a.fold) return null;
+  if (a.fold === "copy" && !all().some(o => askId(o) === a.of && (!isOlder(o) || isOlder(w)) && !exactLater(o) && !sameOf(o) && !(lookOf(o) || {}).fold)) return null;
+  return { what: "aside", key: null, aside: a.fold, text: w.text || "", why: a.why || "" };
+};
+/** The entry that holds this item off, or null: put away by the person, the same as one they put away, or folded by the look. */
+export function laterOf(w) { return exactLater(w) || sameOf(w) || asideOf(w); }
+function exactLater(w) {
   const e = laterMap().get(laterKey(w));
+  // a card line's key is its first 120 characters: with the judge on, one whose words differ is a new line, for the judge to settle. An entry keeps 300
+  // characters: one cut there holds a longer line only when both have a time, which the check below compares.
+  if (e && w.src === "summary" && S.foci && S.foci.same && e.text) { const a = flatText(e.text), b = flatText(w.text); if (a !== b && !(a.length >= 290 && e.t && w.t && b.startsWith(a))) return null; }
   const et = e && e.t && e.t < 1e11 ? e.t * 1000 : e && e.t;   // the later action's t takes seconds; the page sends ms
   return e && (!w.t || !et || et >= w.t || (e.text && e.text === w.text)) ? e : null;
 }
+/** What the judge is asked about: everything that waits and no entry's own key holds. Sent when the list changes, and every few minutes for what the
+ *  person said or put away since; the answer comes back with the next read of the foci (`same`). Until then an item shows. */
+const JUDGE = { sig: "", at: 0 };
+export function judgePutAway(more = []) {
+  if (!S.foci || !(S.foci.same || S.foci.aside) || !can("config")) return;
+  const rows = all().concat(more).filter(w => !exactLater(w)).slice(0, 200), sig = rows.map(askId).join("\n") + "\n" + (S.foci.later || []).length, gone = Date.now() - JUDGE.at;
+  if (!rows.length || gone < 25e3 || (sig === JUDGE.sig && gone < 5 * MIN)) return;
+  JUDGE.at = Date.now();
+  post("/api/focus", { asks: rows.map(w => ({ id: askId(w), text: w.text || "", th: w.th || "", focus: w.focus || (S.foci.tags || {})[w.th] || "", src: w.src, post: w.post || "", t: w.t || 0, ...(sameOf(w) ? { off: 1 } : {}) })) }).then(r => { if (r && r.judging) JUDGE.sig = sig; }, () => {});
+}
+/** Under an item held off as one they put away in other words: which one and when, so a wrong match shows and Bring back undoes it. */
+export const laterSays = w => (w.later && w.later.aside ? asideSays(w.later) : w.later && w.later.same ? `Taken as the same one ${!w.later.from || w.later.from === "person" ? "you" : w.later.from} put away${w.later.at ? " " + new Date(w.later.at * 1e3).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}: \u201c${short(mdPlain(w.later.text || ""), 140)}\u201d` : "");
+/** Why the look folded one, in the page's words and then the model's. */
+const ASIDE = { over: "Looks done or past", ours: "An agent can do this", optional: "Nothing waits on it", copy: "Same as another one here" };
+const asideSays = e => `${ASIDE[e.aside] || "Probably not yours now"}${e.why ? ": " + e.why : ""}`;
 /** The items put off for later (not the Not needed ones), newest first, each with its entry: {...w, later: e}. */
 export const waitingPutOff = (what = "later") => all().map(w => ({ w, e: laterOf(w) })).filter(x => x.e && x.e.what === what).map(x => ({ ...x.w, later: x.e }));
 export const waitingLater = () => waitingPutOff("later");
 /** Not needed is an archive, not a delete (the person, 11081355ecce): the full Waits on you page lists them, to bring one back. */
 export const waitingMoot = () => waitingPutOff("moot");
+/** What the look folded: shown under its own heading with the reason, and Show again. */
+export const waitingAside = () => waitingPutOff("aside");
 function waitingOnNow() {
   const live = liveStates(), out = [], has = new Set();
   const take = w => { const k = w.key || w.th; if (has.has(k)) return; has.add(k); out.push(w); };
@@ -256,7 +294,7 @@ export const waitsOn = th => {
   if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } }
   return onSet.has(th);
 };
-/** This conversation's own place on the list, for its head (model.js threadStand): {where: "now" | "older" | "later" | "moot", text, src, st, t}, or null when it isn't on it.
+/** This conversation's own place on the list, for its head (model.js threadStand): {where: "now" | "older" | "later" | "moot" | "aside", text, src, st, t}, or null when it isn't on it.
  *  where is "now" exactly when waitsOn(th) is true, so the head and the count can't disagree. A conversation folded into another's row (one act settles both) is where
  *  that row is and answers with its own words. A focus summary's asks belong to the focus, not here. */
 export function waitOf(th) {
@@ -264,7 +302,7 @@ export function waitOf(th) {
   if (!w) return null;
   const e = laterOf(w), own = w.th === th ? w : (w.folded || []).find(x => x.th === th) || w;
   // w: the list's item, so the chat's top puts off or brings back the same thing its row on the list does (HA-12)
-  return { where: e ? (e.what === "moot" ? "moot" : "later") : isOlder(w) ? "older" : "now", text: own.text || w.text || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
+  return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
 }
 // Where the full list is read: the Needs you page, when this build has one (an installed Hive hasn't; the simple look lists the live ones on the home).
 // The literal "#needs", not href("needs"): the export removes every line with that call.

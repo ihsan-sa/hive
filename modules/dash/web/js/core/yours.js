@@ -1,5 +1,5 @@
 // Yours: one serial stream of every exchange the person had, built from the board alone with the same classification Chat's For you uses:
-// what they said, everything addressed to them, and each finished run's closing word in a conversation they are part of (model.js closingPosts).
+// what they said, everything addressed to them, and the closing word of each finished run that worked for them (model.js closingPosts).
 // Newest first. The Yours page (views/yours.js) draws it with a day heading and a thin rule at each change of conversation; Chat's @ question
 // looks here before it asks an agent. Pure: no fetch, no DOM.
 import { S } from "./store.js";

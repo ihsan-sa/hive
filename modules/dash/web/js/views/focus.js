@@ -3,7 +3,7 @@
 // A focus is an abstraction for the person (person-doc-2026-11-07): the rail's By focus view and the home's cards open it.
 // Stats hide in simple mode. Misc is the unfiled conversations: a plain list, no summary, no to-do.
 // It shows in the chat's layout (comms.js inChat), where a conversation would: the rail beside it, its focus marked there.
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { LOC } from "../core/format.js";
 import { S, can, post } from "../core/store.js";
 import { threadTitle, agentOn, threadRun, threadParent } from "../core/model.js";
@@ -16,12 +16,12 @@ import { agentRef } from "../ui/refs.js";
 import { openPreview, fileHref } from "../ui/preview.js";
 import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
-import { waitingLater } from "../core/needs.js";
+import { waitingLater, waitingAside, laterSays } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { draft, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
-import { quickIs, laterButtons, setLater, decideBar, popup } from "../ui/quick.js";
+import { quickIs, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
 import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
 import { railSay, foci } from "../core/foci.js";
@@ -58,16 +58,19 @@ function threadRow(r) {
     s ? h("span", { class: "lr-x clamp-1", title: x.line }, x.word, s.why ? [" \u00b7 ", s.why] : null, s.text ? [" \u00b7 ", S.app && S.app.app ? s.text : pills(s.text)] : null) : null));
 }
 // A box the person can tick (the person, 110812372f5e): it marks the item done for the agents (the focus check done command), an untick reopens it.
+// One that couldn't be saved comes undone and says so under the item, until the next press (drive_need_down.mjs).
+const TICK_ERR = new Map();   // the item's id -> the line
 function tick(c, ctx) {
+  TICK_ERR.delete(c.id);
   const was = c.done, wok = c.ok; c.done = was ? null : Date.now() / 1e3; c.ok = null; ctx.update();
-  return post("/api/focus", { check: c.id, done: !was }).then(() => loadFoci(true), () => { c.done = was; c.ok = wok; }).then(() => ctx.update());
+  return post("/api/focus", { check: c.id, done: !was }).then(() => loadFoci(true), e => { c.done = was; c.ok = wok; TICK_ERR.set(c.id, tr("Couldn't save that:") + " " + tr(String((e && e.message) || "can't reach the server").replace(/\.$/, "")) + "."); }).then(() => ctx.update());
 }
 const box = (c, ctx) => ctx && can("post") ? h("input", { type: "checkbox", class: "fp-box", checked: !!c.done, "aria-label": (c.done ? "Reopen: " : "Mark done: ") + c.text, onchange: () => tick(c, ctx) })
   : h("span", { class: "fp-box", "aria-hidden": "true" }, c.done ? "✓" : "");
 // The person's tick waits for an agent (the person, 1108133400fb): it stays in the list, ticked, "an agent will check it", until
 // an agent confirms it (the focus check confirm command) or reopens it with a why. Confirmed and agent-done steps sit last, struck through.
 const finished = c => c.done && (c.ok || c.ok === undefined);   // ok undefined: a server from before the confirm step
-const todoNote = c => c.done && !finished(c) ? h("span", { class: "fp-tnote" }, "ticked by you · an agent will check it")
+const todoNote = c => TICK_ERR.has(c.id) ? h("span", { class: "fp-tnote", role: "status", "data-state": "failed" }, TICK_ERR.get(c.id)) : c.done && !finished(c) ? h("span", { class: "fp-tnote" }, "ticked by you · an agent will check it")
   : !c.done && c.why ? h("span", { class: "fp-tnote" }, "reopened: " + c.why) : null;
 const todoList = (rows, id, ctx) => h("ul", { class: "fp-todo" }, rows.map(c => h("li", { "data-key": "c:" + (c.id || c.text), "data-done": finished(c) ? "" : null, "data-ticked": c.done && !finished(c) ? "" : null }, box(c, ctx),
   h("span", null, say(scrub(c.done ? c.text.replace(/^For you:\s*/i, "") : c.text)), c.focus && c.focus !== id ? h("span", { class: "meta" }, " · ", focusName(c.focus)) : null, todoNote(c)), c.done ? when(c.done * 1e3, "t", "ticked") : h("span"))));
@@ -119,17 +122,17 @@ function askRow(w, src, ctx, since) {
   if (nw === "") body[0].prepend(newMark());
   if (!open) return h("li", { "data-key": key, "data-new": nw }, h("div", { class: "fp-ask" }, body));
   return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body),
-    h("div", { class: "fp-ask-b" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), onclick: open }, "Answer")));
+    h("div", { class: "fp-ask-b" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), onclick: open }, "Answer")), moveErr(w));
 }
 
 /** Later (the person, 1108133400fb): what they put off here, out of the home and its count, each with Bring back. */
 function laterSec(id, ctx) {
-  const ls = [...waitingLater().filter(w => (w.focus || focusOf(w.th) || null) === (id || null) || (w.later && w.later.focus === id)), ...hiddenAsks(focusById(id), { later: true })];
+  const ls = [...[...waitingLater(), ...waitingAside()].filter(w => (w.focus || focusOf(w.th) || null) === (id || null) || (w.later && w.later.focus === id)), ...hiddenAsks(focusById(id), { later: true })];
   if (!ls.length) return null;
   return section({ title: `Later · ${ls.length}`, key: "fp-later:" + (id || "misc"), fold: true },
     h("ul", { class: "fp-later" }, ls.map(w => h("li", { class: "fp-later-i", "data-key": "l:" + (w.key || w.th + (w.post || "")) },
-      h("span", { class: "fp-ask-x" }, flat(lineText(w.text))), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
-      can("post") ? button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx.update(); }, { size: "s", kind: "quiet" }) : null))));
+      h("span", { class: "fp-ask-x" }, flat(lineText(w.text)), laterSays(w) ? h("span", { class: "meta" }, " ", laterSays(w)) : null), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
+      can("post") ? button(w.later && w.later.aside ? "Show again" : "Bring back", () => { moveTo(w, "back"); ctx.update(); }, { size: "s", kind: "quiet" }) : null, moveErr(w)))));
 }
 
 /** Yours here (the person, 11081533a572): the Yours page cut to this focus, what was said to the person in its conversations (and,
@@ -361,13 +364,14 @@ function projectPage(ctx, f, x) {
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
-        arc ? h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null) : null,
         waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
           const open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(liftIn(w.text).text))), w.t ? when(w.t, "pj-time") : null];
           const key = w.key || w.th + ":" + (w.post || w.src);
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }))) : null,
+        // what waits on the person first, then where it stands (design round 12-22, change 3)
+        arc ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
         laterSec(id, ctx),
         pjYours(f, waits, ctx),
         story ? storySec(id, rows, pjSec, "main", storyMore) : null,

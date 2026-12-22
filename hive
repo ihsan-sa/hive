@@ -611,7 +611,7 @@ def bare_reason(p):
     return (prev, lines[0].strip().strip("*_ ").strip()) if prev else None
 
 def reason_bar(p):
-    """The reason line chat_reason took out of the post goes to the thread's status bar, as `hive status` would write it (line 1 kept)."""
+    """The reason line chat_reason took out of the post goes to the thread's status bar, as `hive status` would write it (line 1 and the bullets kept)."""
     import inbox
     st = inbox.last_status(p["thread"])
     line1 = (str(st.get("text", "")).strip().splitlines() or [""])[0].strip()
@@ -621,7 +621,7 @@ def reason_bar(p):
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         with open(STATE / "thread-status.jsonl", "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps({"thread": p["thread"], "from": p["from"], "text": f"{line1}\n{p['reason']}"[:400], "at": time.time(), "via": "post-reason " + p["id"]}) + "\n")
+            fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps({"thread": p["thread"], "from": p["from"], "text": inbox.state_bar(st, line1, p["reason"]), "at": time.time(), "via": "post-reason " + p["id"]}) + "\n")
     except OSError: pass
 
 def order_hint(p):
@@ -693,6 +693,36 @@ def card_precheck(a):
         except ValueError as e: return f"{flag} {cl[:80]!r}: {e}"
     return None
 
+def tick_precheck(a):
+    """--tick tried on the goals.md copies before anything is posted (hive-meta, 12-21 reading of post --end failures): 15 of 123
+    failures in 7 days were a --tick refused after the post was out, 11 of them a fresh thread or one with no ladder and no --goals,
+    the rest words that picked several rungs or none. Refuses only what the step would refuse too: goals.goals() finds a thread's
+    ladders exactly but takes ~20 s, so with no --goals this reads every goals.md that could hold one (the project of that name, one
+    whose name the thread starts with, or one naming the thread) and refuses when none can, or none has exactly one open rung for
+    the words. The ticks run in order on one copy of each file. Returns the refusal, or None (also when the check can't run)."""
+    ticks = getattr(a, "tick", None) or []
+    if not ticks: return None
+    try:
+        import goals
+        if getattr(a, "goals", None): paths = [goals.goals_file(a.goals)]
+        elif not a.thread: return f"--tick {ticks[0]!r}: a post with no --thread starts a fresh thread, which has no ladder: give --goals projects/X/goals.md"
+        else:
+            th = a.thread; named = re.compile(r"(?<![\w-])" + re.escape(th) + r"(?![\w-])")
+            paths = [f for f in sorted(goals.PROJECTS.glob("*/goals.md")) if not f.parent.name.startswith("_") and (
+                     f.parent.name == th or th.startswith(f.parent.name + "-") or th.startswith(f.parent.name + "_") or named.search(f.read_text(errors="replace")))]
+            if not paths: return f"--tick {ticks[0]!r}: no goals.md has a ladder in thread {th}: give --goals projects/X/goals.md"
+    except ValueError as e: return f"--tick {ticks[0]!r}: {e}"
+    except Exception: return None
+    texts = {}
+    for r in ticks:
+        hits, why = [], []
+        for f in paths:
+            try: hits.append((str(f), goals.tick(texts[str(f)] if str(f) in texts else Path(f).read_text(errors="replace"), r, "PRECHECK")[0]))
+            except (OSError, ValueError) as e: why.append(f"{f}: {e}" if len(paths) > 1 else str(e))
+        if not hits: return f"--tick {r!r}: " + "; ".join(why[:3]) + (f"; and {len(why) - 3} more goals.md files" if len(why) > 3 else "")
+        if len(hits) == 1: texts[hits[0][0]] = hits[0][1]   # several could be the thread's: goals.py picks, so the check stops short
+    return None
+
 def cmd_post(a):
     text = " ".join(a.text) if a.text and a.text != ["-"] else sys.stdin.read()   # a lone - means stdin; agents write it, and it once went out as the whole message
     if SHELL_BODY.fullmatch(text.strip()):
@@ -717,6 +747,8 @@ def cmd_post(a):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "as_written": bool(getattr(a, "as_written", False)), "text": text}, a.file or [])
     if (why := card_precheck(a)):
         sys.exit(f"hive post: nothing posted. {why}. Fix the line and send the post again with it.")
+    if (why := tick_precheck(a)):
+        sys.exit(f"hive post: nothing posted. {why}. Fix the words and send the post again with them.")
     given = [post_tag(t) for t in getattr(a, "tag", None) or []]   # checked before anything else, so a bad tag costs a re-post and nothing more
     if (tr := getattr(a, "track", None)):
         foc, _, tid = tr.strip().lstrip("#").lower().partition("/"); tid = tid.lstrip("#")
@@ -828,6 +860,13 @@ def cmd_post(a):
     if mem: p["text"], p["memory"] = mem
     reason = chat_reason(p) if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ else None
     if reason: p["text"], p["reason"] = reason[0], reason[1]
+    # The second pass: a fresh reader with web tools checks an answer before the person sees it (core/secondpass.py). Behind config.json "second_pass".
+    second = None
+    if c.get("second_pass") and HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_:
+        try:
+            import secondpass
+            if secondpass.wanted(p, c, posts()): second = p["text"]; p["text"] = secondpass.run(p, c, posts(), STATE, files); p["at"] = now()
+        except Exception: pass   # a copied hive with no secondpass.py: posting still works
     if getattr(a, "end", False):  # the run's last act: the hook ends the run here, with no further model call, if nothing holds the stop
         import inbox
         if inbox.has_stop_line(text): p["end"] = True
@@ -861,6 +900,11 @@ def cmd_post(a):
         f.write(json.dumps(p) + "\n")
     print(pid, flush=True)
     me = (a.as_ or os.environ.get("HIVE_NAME", "")).lower()
+    if second is not None and second.strip() != p["text"].strip():
+        print("hive post: a second reader checked your answer and changed it before it was posted. This is what the person sees; go on from it, and don't post it again:\n\n" + p["text"], flush=True)
+    # A conversation an agent opens by posting (a reviewer's ruling, an ask to rootwarden) is owed a title at once: the Stop ask comes too late in a run that stays up for hours (tidy 12-22: five untitled, the run still live).
+    if p["thread"] == pid and not a.as_ and HASH_NAME.fullmatch(str(p["from"]).lower()):
+        print(f'hive post: this opens a new conversation. Give it a short plain title now: hive rename {pid} "…"', file=sys.stderr)
     if reason: reason_bar(p)
     for t, who in dict(copies).items():
         if relay_post(p, t, who, me, model=a.model): print(f"hive post: copied to thread {t} for @{who}" + (" (nobody is there: a new agent)" if who == "new" else ""), file=sys.stderr)
@@ -882,6 +926,11 @@ def cmd_post(a):
         except Exception: pass
     if not a.as_ and (w := pasteback_say(p)): print(w, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_ and (w := order_hint(p)): print(w, file=sys.stderr, flush=True)
+    if HASH_NAME.fullmatch(me or "") and not a.as_:  # "I couldn't open X" with nothing filed: name the saved key or `hive wall`, once a thread (walls.py)
+        try:
+            import walls
+            if (w := walls.post_note(me, p["thread"], text)): print(w, file=sys.stderr, flush=True)
+        except Exception: pass
     for k in getattr(a, "done", None) or []:  # the result post closes the ask it delivers: no separate `hive asks done` turn
         subprocess.run([sys.executable, "-I", str(CORE / "asks.py"), "done", k, "--evidence", pid])
     if getattr(a, "done", None):  # a closed ask's durable part goes in the kb, linked back to this post, so the focus page can list it
@@ -2317,7 +2366,8 @@ def cmd_fade(a):
     print(("took the not-needed mark off " if a.off else "greyed as likely not needed: ") + th)
 
 def cmd_status(a):
-    """hive status THREAD [text on stdin]: set or read the two-line status bar the dashboard shows at the top of a thread."""
+    """hive status THREAD [text on stdin]: set or read a thread's status bar, which the dashboard draws as bullets beside the chat: line 1 what it is about, then one line per
+    topic ("Topic: a sentence or two"), last the state ("Done: ...", "Waiting: ..."). An unchanged line keeps its own time, so copy the lines that still hold word for word."""
     th = (a.thread or "").lstrip("#")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}", th): sys.exit("hive status: give a thread name (letters, digits and . _ : -)")
     f_ = STATE / "thread-status.jsonl"
@@ -2331,7 +2381,9 @@ def cmd_status(a):
                 if r.get("thread") == th: best = r
         except OSError: pass
         print(best["text"] if best else "(no status yet)"); return
-    full = "\n".join([l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()][:6])
+    lines = [l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()]
+    kept = lines if len(lines) <= STATUS_LINES else lines[:STATUS_LINES - 1] + lines[-1:]   # the last line says where it stands: it is never the one that goes
+    full = "\n".join(kept)
     text = status_cut(full)
     if not text: sys.exit("hive status: empty text; give two short lines on stdin: what the thread is about, then where it stands now")
     if not any(p.get("thread") == th for p in posts()): sys.exit(f"hive status: no thread named {th} on the board")
@@ -2348,7 +2400,10 @@ def cmd_status(a):
     with open(f_, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(rec) + "\n")
     print(f"status set on {th}")
-    if text != full: print(f"hive status: the bar is {len(full)} characters and keeps {STATUS_MAX}; its last line stays whole and the lines above it were cut. Set it again in fewer words if a cut line still matters.", file=sys.stderr)
+    if text != "\n".join(lines):
+        shown = set(text.splitlines()); lost = [l for l in lines if l not in shown]
+        why = " and ".join([f"has {len(lines)} lines and keeps {STATUS_LINES}"] * (len(lines) > STATUS_LINES) + [f"is {len(full)} characters and keeps {STATUS_MAX}"] * (text != full))
+        print(f"hive status: the bar {why}, its last line always. Dropped or cut:\n" + "\n".join(f"  {l[:160]}" for l in lost) + "\nSet it again in fewer words if one of these still matters.", file=sys.stderr)
     try:
         import away
         if w := away.done_but_open(th, text): print(w, file=sys.stderr)
@@ -2364,7 +2419,7 @@ def cmd_status(a):
                   "\nThe bar replaces the whole bar. If a finished result or side line there still holds, set it again with that line kept (HA-28c: 5 of 5 readers missed a result a newer bar dropped).", file=sys.stderr)
     except Exception: pass  # a hint: never costs the bar that was just written
 
-STATUS_MAX = 900
+STATUS_MAX, STATUS_LINES = 900, 10   # inbox.BAR_MAX, BAR_LINES keep the same
 STATUS_DONE_RE = re.compile(r"^(?:[-*\u2022]\s*)?done\b[^:\n]{0,24}:", re.I)
 
 def status_cut(text, n=STATUS_MAX):
@@ -2594,7 +2649,7 @@ p = sp.add_parser("fade", help="hive fade THREAD --why \"...\" [--off]: mark a t
 p.add_argument("thread"); p.add_argument("--why", default=""); p.add_argument("--off", action="store_true"); p.set_defaults(f=cmd_fade)
 p = sp.add_parser("foryou", help="hive foryou list [--thread T] | close POST... --why WHY | close --thread T --why WHY | reopen POST... --why WHY: what's open on the person from For you lines, and the way to retract one that is obsolete, already decided or not a real wait. Dropping a thread from the summary closes nothing; this does")
 p.add_argument("do", nargs="?", default="list", choices=["list", "close", "reopen"]); p.add_argument("posts", nargs="*"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.set_defaults(f=cmd_foryou)  # bare `hive foryou` lists (af3f2 2026-11-20)
-p = sp.add_parser("status", help="hive status THREAD <<'X' ...: set the status bar the dashboard shows at the top of a thread (line 1: what it is about; line 2: where it stands now, what it waits on; up to four more lines of detail, folded by default: this is the thread's summary, depth 3 of the person's four depths). --read prints it. Update it when you change a thread's state; before you stop, line 2 is why, starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop:")
+p = sp.add_parser("status", help="hive status THREAD <<'X' ...: set the thread's status, which the dashboard draws as bullets beside the chat. Line 1: what it is about. Then up to eight lines, one per topic, written to the person as you: `Topic: a sentence or two`. Last line: the state, starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop:. It replaces the whole text, and an unchanged line keeps its own time, so copy the lines that still hold word for word. --read prints it. Set it when something moves, and before you stop")
 p.add_argument("thread"); p.add_argument("words", nargs="*", help=argparse.SUPPRESS); p.add_argument("--read", action="store_true"); p.add_argument("--via", help=argparse.SUPPRESS); p.set_defaults(f=cmd_status)
 p = sp.add_parser("me", help="hive me \"what you are on\": one dated line per agent on what you are broadly on now (the direction, not the step; like a thread status but per agent). Update it when your focus shifts; hive me alone prints yours. The dashboard's Agents page and agent pages show it, so the person or an agent can find who is on a similar thing and write to them. --about \"...\": a standing line on who you are and what you do; the composer's @ menu shows it when your thread has no status line")
 p.add_argument("text", nargs="*"); p.add_argument("--about", action="store_true"); p.set_defaults(f=cmd_me)
@@ -2703,6 +2758,9 @@ if sys.argv[1:2] == ["improve"]: cmd_progress(argparse.Namespace(rest=sys.argv[2
 if sys.argv[1:2] == ["mcp"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "mcptool.py")] + sys.argv[2:])
 sp.add_parser("gotchas", help="hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)")
 if sys.argv[1:2] == ["gotchas"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "gotchas.py")] + sys.argv[2:])
+sp.add_parser("keys", help="hive keys [WORD]: the saved keys by name, what each opens and how to use it; never a value. Look here before you say a key is missing. Notes: ~/kb/saved-keys.md (core/walls.py)")
+sp.add_parser("wall", help="hive wall \"THING\" \"what you needed it for\": you could not open, read or do something and nothing here opens it. Files it as an open ask with no owner, which the keeper hands out; the same thing filed again joins the open entry. hive wall --list: the walls with a known way through (~/kb/walls.md) (core/walls.py)")
+if sys.argv[1:2] in (["keys"], ["wall"]): os.execv(sys.executable, [sys.executable, "-I", str(CORE / "walls.py")] + sys.argv[1:])
 if sys.argv[1:2] == ["fresh"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "fresh.py")] + sys.argv[2:])
 if sys.argv[1:2] == ["progress"]: cmd_progress(argparse.Namespace(rest=["progress"] + sys.argv[2:]))
 if sys.argv[1:2] == ["steer"]: cmd_progress(argparse.Namespace(rest=["steer", "--"] + sys.argv[2:]))  # the lab's index, flags handed over whole

@@ -12,6 +12,8 @@ The starter reads it through one gate, starter.held(), and only while config.jso
 """
 import contextlib, datetime as dt, fcntl, json, os, re, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # hive runs this with python3 -I, which leaves this folder off the path
+import zone
 
 STATE = Path(os.environ.get("HIVE_STATE") or Path.home() / ".hive")
 HOLDS = Path(os.environ.get("HIVE_HOLDS") or STATE / "holds.json")
@@ -91,7 +93,7 @@ def held(thread=None, focus=None, now=None, path=None):
     for h in live(now, path):
         if covers(h, thread, focus):
             what = "the hive" if h["scope"] == "hive" else f"{h['scope']} {h.get('id')}"
-            return f"{what} paused by {h.get('by') or '?'}" + (f" until {toronto(h['until'])}" if h.get("until") else "") + (f": {h['why']}" if h.get("why") else "")
+            return f"{what} paused by {h.get('by') or '?'}" + (f" until {local(h['until'])}" if h.get("until") else "") + (f": {h['why']}" if h.get("why") else "")
     return None
 
 
@@ -117,7 +119,7 @@ def resume(scope, id_, by, path=None):
 
 
 def parse_until(s, now=None):
-    """+2h, +30m, +1d, HH:MM (Toronto, next such time), YYYY-MM-DD HH:MM (Toronto), or a full ISO time. UTC ISO back."""
+    """+2h, +30m, +1d, HH:MM (the person's clock, zone.py; next such time), YYYY-MM-DD HH:MM (the same), or a full ISO time. UTC ISO back."""
     now = now or _now()
     if m := re.fullmatch(r"\+(\d+)([mhd])", s.strip()):
         return _iso(now + dt.timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[m[2]]: int(m[1])}))
@@ -127,21 +129,20 @@ def parse_until(s, now=None):
         if t <= loc: t += dt.timedelta(days=1)
         return _iso(t.astimezone(dt.timezone.utc))
     try: t = dt.datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
-    except ValueError: raise SystemExit(f"hive pause: can't read --until {s!r}: use +2h, 18:00 or \"2026-12-06 09:00\" (Toronto)")
+    except ValueError: raise SystemExit(f"hive pause: can't read --until {s!r}: use +2h, 18:00 or \"2026-12-06 09:00\" ({zone.label()})")
     t = (t if t.tzinfo else t.replace(tzinfo=tz)).astimezone(dt.timezone.utc)
     if t <= now: raise SystemExit(f"hive pause: --until {s!r} is already past. Nothing changed.")
     return _iso(t)
 
 
 def _tz():
-    from zoneinfo import ZoneInfo   # no silent UTC: a Toronto time read as UTC would lift the hold 5 hours off
-    return ZoneInfo("America/Toronto")
+    return zone.tz()   # the person's clock, never a silent UTC: that would lift the hold hours off
 
 
-def toronto(iso):
-    """A hold's until as the person reads it: Toronto time."""
+def local(iso):
+    """A hold's until as the person reads it, with their city."""
     t = _t(iso)
-    try: return t.astimezone(_tz()).strftime("%a %b %-d %H:%M") + " Toronto" if t else str(iso)
+    try: return t.astimezone(_tz()).strftime("%a %b %-d %H:%M") + " " + zone.label() if t else str(iso)
     except Exception: return str(iso)
 
 
@@ -194,7 +195,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog=f"hive {cmd}")
     ap.add_argument("target", nargs="?", help="hive (default), a focus id or a thread id" + (", or all" if cmd == "resume" else ""))
     if cmd == "pause":
-        ap.add_argument("--until", help="lifts by itself then: +2h, 18:00, \"2026-12-06 09:00\" (Toronto)")
+        ap.add_argument("--until", help="lifts by itself then: +2h, 18:00, \"2026-12-06 09:00\" (" + zone.label() + ")")
         ap.add_argument("--why", default="")
         ap.add_argument("--list", action="store_true", help="show the holds standing now")
     ap.add_argument("--post", help="the person's post that asked for this (an agent needs it to pause, or to lift the person's hold)")
@@ -203,7 +204,7 @@ def main(argv):
     if cmd == "pause" and a.list:
         hs = live()
         if off: print(off.strip())
-        for h in hs: print(f"{h['scope']:6} {h.get('id') or '':20} by {h.get('by')}" + (f" until {toronto(h['until'])}" if h.get("until") else "") + (f"  {h['why']}" if h.get("why") else ""))
+        for h in hs: print(f"{h['scope']:6} {h.get('id') or '':20} by {h.get('by')}" + (f" until {local(h['until'])}" if h.get("until") else "") + (f"  {h['why']}" if h.get("why") else ""))
         if not hs: print("no holds: everything runs")
         return
     by = who(a.post)
@@ -211,7 +212,7 @@ def main(argv):
         if by != "person": sys.exit("hive pause: an agent pauses only for the person: add --post ID (their post that asked for it). Nothing changed.")
         scope, id_ = _scope(a.target)
         h = pause(scope, id_, by, parse_until(a.until) if a.until else None, a.why, post=a.post)
-        print(f"paused {scope}{' ' + id_ if id_ else ''}" + (f" until {toronto(h['until'])}" if h["until"] else "") + ": new runs there wait, posts are kept and start on resume" + off)
+        print(f"paused {scope}{' ' + id_ if id_ else ''}" + (f" until {local(h['until'])}" if h["until"] else "") + ": new runs there wait, posts are kept and start on resume" + off)
         return
     scope, id_ = ("all", None) if a.target == "all" else _scope(a.target)
     out, kept = resume(scope, id_, by)

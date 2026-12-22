@@ -136,9 +136,20 @@ def reopen_for_yous(posts, by, why):
     with open(CLOSED, "a") as f:
         for p in posts: f.write(json.dumps({"post": p, "at": time.time(), "by": by, "why": why, "reopened": True}, ensure_ascii=False) + "\n")
 
+def bar_put_away(th, text):
+    """What `hive status` says when a bar ends `Needs the person:` on something the person already put away (putaway.py, off unless config.json turns it on)."""
+    for line in reversed(str(text or "").splitlines()):
+        if not (m := REASON.match(line.strip())): continue
+        what = line.strip()[m.end():].strip(" :*") if m[1] == "Needs the person" else ""
+        if not what: return None
+        try: import putaway
+        except Exception: return None
+        return putaway.notice([{"src": "bar", "th": th, "text": what, "t": time.time()}], how="End the bar on another reason")
+    return None
+
 def done_but_open(th, text):
     """What `hive status` warns about when a bar says Done and something in the thread still waits on the person: `Done:` hides a For you, and an ask stays on their list under a finished bar. None when it's consistent."""
-    if not bar_done(text): return None
+    if not bar_done(text): return bar_put_away(th, text)
     t = open_on_person(done=set())["threads"].get(th)
     if not t: return None
     said = ", ".join(t["asks"] + [f"For you {p}" for p in t["for_yous"]])

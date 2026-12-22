@@ -67,6 +67,7 @@ export default {
   "a new agent": "un nouvel agent",
   "Draft": "Brouillon",
   "Waiting to start": "En attente de démarrage",
+  "Waiting for memory": "En attente de mémoire",
   "Stopped at a usage limit": "Arrêté à une limite d'utilisation",
   "Taking a break": "En pause",
   "Stopped with an error": "Arrêté à cause d'une erreur",

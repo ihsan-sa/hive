@@ -341,6 +341,19 @@ def person_waiter(p, running=()):
     if not lines or not WAIT_PERSON.match(lines[-1]) or name in running: return None
     return name
 
+HOOK_VIA = re.compile(r"^(?:run-end|post-reason|post)\s+")   # a bar line a hook copied from the post named after it
+def copied_line(got, s, posts):
+    """A bar line a hook copied from one of the run's posts, read from that post: ("next" or "stop", line). The copy is cut at 160 characters and drops
+    each "@", so a `when:` gate or `check:` past the cut was lost and a shut gate didn't hold (12-22; 440 of 573 steps read off such a bar were cut)."""
+    pid = HOOK_VIA.sub("", str(s.get("via", ""))) if HOOK_VIA.match(str(s.get("via", ""))) else None
+    p = next((p for p in posts if pid and p.get("id") == pid), None)
+    if not p: return got
+    flat = lambda l: re.sub(r"@([\w.-]+)", r"\1", l)
+    for l in [str(p.get("reason") or "")] + str(p.get("text", "")).splitlines()[::-1]:
+        l = clean(l)
+        if len(l) > len(got[1]) and flat(l).startswith(got[1]): return got[0], l
+    return got
+
 def find_next(r, busy=()):
     """The step a run ended on, from its newest own post and newest own status line in its thread: newest first, a Next line counts and a stop reason
     wins. A plain newest post does not cancel a Next in the bar; an older post of the run is not read, since the newer one overtook it. {line, post, since}, or None.
@@ -350,10 +363,11 @@ def find_next(r, busy=()):
     for at, _, kind, x in said:
         got = post_line(x) if kind == "post" else status_line(x)
         if not got: continue
+        if kind == "status": got = copied_line(got, x, posts)
         if got[0] == "stop":
             if kind == "status" and got[1].lower().startswith("waiting:") and (wait_holds(got[1], at, busy) or 0) <= now().timestamp(): continue
             return None
-        src = x["id"] if kind == "post" else (str(x.get("via", "")).removeprefix("post ").strip() or (posts[-1]["id"] if posts else all_posts[-1]["id"] if all_posts else None))
+        src = x["id"] if kind == "post" else (HOOK_VIA.sub("", str(x.get("via", ""))).strip() or (posts[-1]["id"] if posts else all_posts[-1]["id"] if all_posts else None))
         return {"line": got[1], "post": src, "since": at} if src else None
     return None
 
@@ -736,7 +750,7 @@ def helper_file(r, line):
 JOB_ETA = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
 # The same estimate in the person's clock, as agents now write it to the person: "likely before 1 am Toronto time", "around 6:30 pm Toronto"
 # (a12a5 12-04 02:57Z, hive-meta moving.md 11: the only job-class early hop of 11-29..12-05 had its end that way).
-JOB_ETA_TO = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s+Toronto\b", re.I)
+JOB_ETA_TO = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s+(Toronto|Vancouver|Eastern|Pacific)\b", re.I)
 JOB_ETA_MAX = 12 * 3600   # an estimate further off than this is not read as the next one (it may be a time already past today)
 def job_eta(line, t=None):
     """The time a job named by no path should end, when the step gives it: "palace_via.py report once the four vias finish, about 01:00Z". job_marker
@@ -751,8 +765,8 @@ def job_eta(line, t=None):
         if not 1 <= h <= 12: return None
         h = h % 12 + (12 if m.group(3).lower() == "p" else 0)
         try:
-            from zoneinfo import ZoneInfo
-            tz = ZoneInfo("America/Toronto")
+            import zone
+            tz = zone.of(m.group(4))
         except Exception: return None
     else: return None
     if h > 23 or mi > 59: return None

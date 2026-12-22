@@ -181,7 +181,6 @@ export default {
 
   // ui/worktiers.js
   "Paused until": "En pausa hasta",
-  "are paused": "están en pausa",
   "Changing work tiers": "Cambiando los niveles de trabajo",
   "Timer": "Temporizador",
   "its focus": "su enfoque",

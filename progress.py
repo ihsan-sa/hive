@@ -481,6 +481,9 @@ def autojudge(post=True, t=None):
             if sized: why += f"; sized at {e['gain']:g} before landing, came to {seen:g}" + (" net of the control" if e.get("control") else "")
             if not e.get("late"): why += "".join(f"; {label}: {str(e[k])[:100]}" for k, label in (("needs", "rests on"), ("beats", "to beat")) if e.get(k))
             if idle: why += f"; {idle}, so the low count is not a pass"
+            # a failure count that did not move while its case came up is the fix not showing, not the pause (i0594: 1 -> 1, and the reason read "88% paused")
+            cases = run_check(e["ran"])[0] if e.get("ran") and reading == "inconclusive" and e.get("want") == "down" and base and after else None
+            if cases: why += f"; its case came up (run count {cases:g}) and the failure still shows, with no clear drop: read what still fails, it may be another fault the check also counts"
             w, v = judged_with(items, e), reading
             pb, pa = paused_windows(e, t)
             if rr is not None: pa, why = paused_share(t - rr, t), why + f"; re-read on the {round(rr.total_seconds() / 86400, 1):g} days before now, {round(100 * paused_share(t - rr, t))}% paused, after a first read the pause left inconclusive ({REREAD_FLAG})"
@@ -488,7 +491,7 @@ def autojudge(post=True, t=None):
                 # a count that wanted down and read 0 over an after window with no pause in it holds on the after window alone:
                 # a paused baseline cannot make a clean week read 0 (i0316, i0317, i0353, i0355 were held by hand on this)
                 zero_clean = reading == "held" and base == after == 0 and e.get("want") == "down" and pa <= PAUSED_MAX
-                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", so the number reads the pause")
+                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", which does not explain a failure that came up after landing" if cases and pa <= PAUSED_MAX else ", so the number reads the pause")
                 if not e.get("rate") and not e.get("fixed") and not zero_clean: v = "inconclusive"
             if waited: v, why = "inconclusive", why + f"; read {PAUSED_WAIT.days} days or more past due while the last day was {round(100 * rp)}% paused, so this {reading} reading is not a verdict: a hand verdict may follow ({WAIT_CAP_FLAG})"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"
@@ -1452,9 +1455,9 @@ def cost_split(tp, t0, cached=True):
 
 def commits_in(t0, t1):
     try:
-        out = subprocess.run(["git", "log", f"--since={t0}", f"--until={t1}", "--oneline"], cwd=CORE, capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run(["git", "log", f"--since={t0}", f"--until={t1}", "--oneline"], cwd=CORE, capture_output=True, text=True, timeout=120).stdout
         return len(out.splitlines())
-    except OSError: return None
+    except (OSError, subprocess.TimeoutExpired): return None
 
 def projects_unmeasured():
     bad = []

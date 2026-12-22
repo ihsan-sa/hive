@@ -308,7 +308,7 @@ export default {
     [/^A job in (.+)$/, "Sebuah pekerjaan di $1"],
     [/^Couldn't read the connectors: (.+)$/, "Tidak dapat membaca konektor: $1"],
     // the Work tiers dot beside every Settings section (ui/worktiers.js): the tier names stay, as the person names them
-    [/^(.+) are paused$/, "$1 dijeda"],
+    [/^(\d+) tiers paused$/, "$1 tingkat dijeda"],
     [/^(.+) is paused$/, "$1 dijeda"],
   ],
 };

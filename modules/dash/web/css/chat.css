@@ -523,6 +523,8 @@ html[data-read="1.3"]{--read-scale:1.3}
   .cm-head>.cm-status[data-open] .cm-st-l{display:block}
   .cm-head>.cm-status.cm-strip[data-open]>.cm-strip-m{order:2;flex:0 0 100%;display:block;white-space:normal;padding-top:2px}
 }
+/* the panel beside the chat is open and says where it stands in full (preview/chatside.js): the row keeps its height, so nothing moves; the state stands by the panel's name */
+@media (min-width:701px){body[data-chatside] .cm-head>.cm-status:not([data-open]) :is(.cm-st-main>.st,.cm-st-w,.cm-st-t,.cm-st-also,.cm-st-you,.cm-st-lanes,.cm-st-age){visibility:hidden}body[data-chatside] .cm-head>.cm-status:not([data-open]) .cm-st-main{text-overflow:clip}}
 @media (max-width:699px){.cm-head>.cm-status.cm-strip,.cm-head>.cm-status.cm-strip:not([data-open]),.cm-head>.cm-status.cm-strip[data-open]{display:none}}   /* phone: the title button's sub line says it; the title's menu has the whole summary */
 /* a phone under 600px: who is here, Files, Contents, Show every message, the side questions and the board panel fold behind one More button, so the
    title keeps its room (at 481px it had 152px with every tool out); More opens them as a row of their own under the title */

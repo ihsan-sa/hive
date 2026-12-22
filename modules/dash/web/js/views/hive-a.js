@@ -87,11 +87,14 @@ function pauseRow(ctx) {
   const stop = hiveStopped(), mayTier = can("tier");
   if (mayTier) loadTiers(ctx.update);
   const held = mayTier && !stop && allPaused();
-  const row = (say, control, title) => h("div", { class: "hv-pause", "data-key": "pause" }, say ? h("span", { title: title || null }, say) : null, control);
+  // One line over the agents: how many run, and Pause beside it. The totals are on the Usage tab (design round 12-22, change 3).
+  const running = S.live.agents.filter(a => a.alive).length, nh = liveHelpers().length;
+  const count = running || nh ? h("span", { class: "hv-run", "data-key": "run", "data-n": String(running) }, h("b", null, `${int(running)} running`), nh ? [" · ", h("span", null, plural(nh, "helper"))] : null) : null;
+  const row = (say, control, title) => h("div", { class: "hv-pause", "data-key": "pause" }, h("div", { class: "hv-stand" }, count, say ? h("span", { class: "hv-say", title: title || null }, say) : null), control);
   if (held) return row("All work is paused", button("Resume", () => resumeAll(ctx.update), { cls: "hv-btn hv-resume" }), PAUSE_SAYS);
   if (stop && stop.why === "off") return row("The Hive is paused", can("config") ? button("Resume", async () => { await post("/api/starter", { do: "start" }); await new Promise(r => setTimeout(r, 4000)); await loadApp(); ctx.update(); }, { cls: "hv-btn hv-resume" }) : null);
   if (stop) return row("New agents wait for the usage limit" + (stop.until ? " until " + clock(stop.until) : ""), button("Usage", null, { cls: "hv-btn", href: href("now", "usage") }));
-  return mayTier ? row(null, button("Pause", () => pauseAll(ctx.update), { cls: "hv-btn hv-pauseb", title: PAUSE_SAYS })) : null;
+  return mayTier ? row(null, button("Pause", () => pauseAll(ctx.update), { cls: "hv-btn hv-pauseb", title: PAUSE_SAYS })) : count ? row(null, null) : null;
 }
 
 function agentLi(a, { waits, t }, helpers, ctx, also) {
@@ -170,7 +173,7 @@ function groups(L) {
 function working(ctx) {
   if (Date.now() - M.helpAt > 60000) { M.helpAt = Date.now(); loadHelpers(false); }
   const L = runList(), helpers = liveHelpersBy();
-  if (!L.rows.length) return [pauseRow(ctx), totals(ctx), more(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(liveLoose())];
+  if (!L.rows.length) return [pauseRow(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(liveLoose())];
   // On a phone each track shows its first FOLD agents (and every one waiting on the person, who come first) and a Show N more:
   // 28 running agents at 144 px a row made the Working tab 5635 px tall at 390 (Dec 3 nightly, drive_sweep_390_live, over its 5000)
   const phone = laPhone();   // the one phone width the CSS uses too (700 px, looka.js PHONE; design-pass-1221 #4)
@@ -181,7 +184,7 @@ function working(ctx) {
       : null;
     return [h("ul", { class: "hv-agents" }, (hid > 0 ? rs.slice(0, cut) : rs).map(r => agentLi(r.a, L, helpers, ctx, r.also))), fold];
   };
-  return [pauseRow(ctx), totals(ctx), more(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
+  return [pauseRow(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
     h("section", { class: "hv-proj", "data-key": "p:" + (g.focus || "") },
       h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
       g.tracks.map(t => t.track
@@ -189,7 +192,7 @@ function working(ctx) {
         : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(liveLoose())];
 }
 
-// ---- The totals over the list, and Show more under it (the person, 11300902d88f): every agent's numbers and who started whom ----
+// ---- Usage: the totals, and Show more under them (the person, 11300902d88f; they stood over the Working list until 12-22): every agent's numbers and who started whom ----
 // One record per agent comes from the Agents page (agentRows): cost and tokens from the transcripts, at API list prices.
 const M = { open: false, sort: "new", span: "day", n: 25, costAt: 0, helpAt: 0, wide: new Set() };
 const FOLD = 5;   // agents a track shows on a phone before its Show N more (working)
@@ -225,11 +228,10 @@ const fig = (key, label, value, note) => h("div", { class: "hv-fig", "data-key":
 function totals(ctx) {
   fresh();
   const all = rows(), t = now(), day = dayStart(t), wk = weekStart(t), pend = costsPending(), old = !S.history;
-  const sum = f => all.reduce((a, x) => a + f(x), 0), running = S.live.agents.filter(a => a.alive).length, nh = liveHelpers().length;
+  const sum = f => all.reduce((a, x) => a + f(x), 0);
   const usd = sum(a => a.usd), tok = sum(a => a.tok), today = all.filter(a => a.when >= day);
   return h("section", { class: "hv-stats", "aria-label": "Totals", "data-key": "stats" },
     h("div", { class: "hv-figs" },
-      fig("run", "Running now", int(running), nh ? "and " + plural(nh, "helper") : "agents"),
       fig("n", "Agents", old ? figPending() : int(all.length), old ? null : `${int(today.length)} today · ${int(all.filter(a => a.when >= wk).length)} this week`),
       fig("tok", "Tokens", pend || old ? figPending() : toks(tok), "all agents, all time"),
       fig("usd", "Cost", pend || old ? figPending() : money(usd), pend || old ? null : `${money(today.reduce((a, x) => a + x.usd, 0))} today · API prices, not billed`)),
@@ -300,9 +302,10 @@ function card(ctx) {
 const dayKey = t => new Date(t).toDateString();
 const longDay = t => new Date(t).toLocaleDateString(LOC, { weekday: "long", month: "short", day: "numeric" });
 const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
-const PAGE = 60, FIRST = 30, FIRST_PHONE = 12, PAGE_PHONE = 24;   // closed, the list is the newest day's (or week's) latest FIRST runs; "Earlier" opens the rest, PAGE at a time (PAGE_PHONE on a phone: 60 opened at once ran History to about 4,000 px at 390, design-pass-1221 #3)
+const PAGE = 60, FIRST = 30, FIRST_PHONE = 20, PAGE_PHONE = 24;   // closed, the list is the newest day's (or week's) latest FIRST runs; "Earlier" opens the rest, PAGE at a time (PAGE_PHONE on a phone: 60 opened at once ran History to about 4,000 px at 390, design-pass-1221 #3)
 // On a phone a run's end line wraps to about 130 px, so 30 of them made History (#ledger and #progress land here) 5029 px tall at 390
-// on a busy day (Dec 21 nightly, drive_sweep_390_live, over its 5000): there it shows FIRST_PHONE, and the rest of the day is under Earlier
+// on a busy day (Dec 21 nightly, drive_sweep_390_live, over its 5000): there it shows FIRST_PHONE, and the rest of the day is under Earlier.
+// Re-weighed Dec 21 once the line stopped wrapping (about 55 px a row): 12 rows drew History 2020 px at 390, so 20 rows land near 2,500, under the sweep's 3500 mark
 function history(ctx) {
   const t = now(), week = V.span === "week";
   const ends = S.posts.filter(p => p.reason && !SYS.has(p.from) && p.from !== "person").reverse();   // reason: the Done:/Waiting: line a run ends on
@@ -377,7 +380,8 @@ const bars = (key, rs, name) => { const top = rs.length ? rs[0][1] : 0; return h
   h("span", { class: "hv-mname" }, name ? name(k) : k), h("span", { class: "hv-mbar", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(1, Math.round(100 * v / top))}%` })), h("span", { class: "num" }, money(v))))); };
 function usage(ctx) {
   const U = S.usage;
-  if (!U) return waiting(false, "Reading…", "usage", "usage");
+  const sums = [h("section", { class: "hv-sec", "data-key": "u:totals" }, h("h3", null, "Totals"), totals(ctx)), more(ctx)];
+  if (!U) return [waiting(false, "Reading…", "usage", "usage"), ...sums];
   const t = now(), A = leftAnswer(U, t), logins = U.logins || [], day = dayStart(t), wk = weekStart(t);
   const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
   const out = [
@@ -385,7 +389,7 @@ function usage(ctx) {
     A.figures.length ? h("div", { class: "hv-figs", "data-key": "u:figs" }, A.figures.slice(0, 4).map((f, i) => fig("u" + i, f.label, f.value, f.note))) : null,
     h("section", { class: "hv-sec", "data-key": "u:logins" }, h("h3", null, logins.length > 1 ? "Accounts" : "Account"),
       logins.length ? h("ul", { class: "hv-logins", "aria-label": "Each account's week" }, logins.map(l => loginLi(U, l, t))) : h("p", { class: "hv-none" }, "No Claude account yet. Sign in under Settings.")),
-    h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, h("p", { class: "hv-note" }, `Work done: ${money(spendSince(day))} today, ${money(spendSince(wk))} this week, at API list prices. The plans cost the same whatever this says.`), fold("usage", ctx))];
+    h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, !U.scanning && Object.keys(U.files || {}).length ? h("p", { class: "hv-note" }, `Work done: ${money(spendSince(day))} today, ${money(spendSince(wk))} this week, at API list prices. The plans cost the same whatever this says.`) : null, fold("usage", ctx))];
   if (F.usage) {
     const W = weekSpend(U, wk);
     out.push(h("div", { class: "hv-more-body", "data-key": "u:more" },
@@ -398,7 +402,7 @@ function usage(ctx) {
         (p.actions || []).length ? h("div", { class: "hv-urow" }, h("span", { class: "hv-grow" }), ...p.actions) : null)))) : null,
       can("config") ? h("div", { class: "hv-row", "data-key": "u:stop" }, h("span", { class: "hv-note" }, `New agents stop at ${U.stop_pct ?? 100}% of an account's week unless it has its own line.`), button("Change", () => askStopLine(U), { cls: "hv-btn" })) : null));
   }
-  return out;
+  return [...out, ...sums];
 }
 
 // ---- Machine: how busy the computer is, the big jobs, and what root was asked ----

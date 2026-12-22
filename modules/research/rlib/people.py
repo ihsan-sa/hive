@@ -99,6 +99,19 @@ _STAFF_HEAD = re.compile(r"(?:Meet\s+(?:the|our)\s+)?([A-Z][\w&',. -]{2,60}?)\s+
 _UNIT_LINE = re.compile(r"(?:[A-Z][\w&'.-]*\s+){1,5}(?:Center|Centre|Studio|Services|Office|Department|Division|Hub)")
 _BARE_RANK = re.compile(r"(?:(?:Senior|Executive|Interim|Acting|Managing)\s+)*(?:Director|Dean|Vice President|Vice Chancellor|Head)")  # a heading line that names a unit: "MDC WORKS Career Studio", "Career Development Center"
 _WRAP_TAIL = re.compile(r"([A-Z][\w&'’-]*(?:\s+(?:of\s+|for\s+|and\s+|&\s+)?[A-Z][\w&'’-]*){0,2}),\s")  # the start of a line that ends a wrapped post: "Development, Henry M. Example College"
+# What shows that a long post was cut at the line's end: it stops on a joining word, or the next line opens with one or with the noun its last words wait for ("... and Workforce" / "Development, ..."). Without one of these the next line is its own: a campus and room ("Columbia Campus, Hickman 107"), a degree ("MBA, Example University"), the department again ("Workforce Development, College & Career Pathways"). Of 493 joins over 23,611 saved pages five were real cuts, and all five show it (heldout2, 6z13g).
+_CUT_POST = re.compile(r"(?:\b(?:of|for|and|the)|&)$", re.I)
+_CUT_NOUN = re.compile(r"(?:Development|Programs?|Affairs|Services|Initiatives|Partnerships|Operations|Engagement|Relations|Advancement|Management)\b")
+
+
+def _cut_mid_phrase(post, tail):
+    """True when `tail`, the words opening the line under `post`, finish it."""
+    if _CUT_POST.search(post) or re.match(r"(?:And|Of|For)\s", tail): return True
+    if fold(tail) in fold(post) and (" " in tail or fold(post).endswith(fold(tail))): return False  # the unit's name again; one word may stand earlier in the post ("Correctional Education Programs, ... Prison Education" / "Programs, ...")
+    return bool(_CUT_NOUN.match(tail) or tail.startswith("Technology") and re.search(r"\b(?:Information|Instructional|Educational)$", post))
+
+
+_TOWN_LINE = re.compile(r"[A-Z][\w.'’ -]{1,40},\s*(?:A[BKLRZ]|BC|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ABDEINOST]|N[BCDEHJLMSTVY]|O[HKNR]|P[AER]|QC|RI|S[CDK]|T[NX]|UT|V[AT]|W[AIVY]|YT)\.?(?:\s+[A-Z\d][\w -]{3,9})?")  # a contact card's town: "Allentown, PA", "Allentown, PA. 18101"
 _ORGISH = re.compile(r"\b(?:University|College|Institute|School|Academy|Inc|LLC|Ltd|Corporation|Company|Foundation|Department|Office|Center|Centre|Services|Division)\b")
 _CONTACT = re.compile(r"@|\bemail\b|\[email|^\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}$", re.I)
 
@@ -212,7 +225,7 @@ def people_in(text, ld=(), alts=None):
                 b = b.rstrip(", ") + ", " + c
                 if inv := re.match(r"([^,]+),\s+(Senior|Associate|Assistant|Executive|Interim|Acting|Deputy|Managing)\s*,\s*(.+)$", b): b = f"{inv.group(2)} {inv.group(1)}, {inv.group(3)}"
             # A long post the page wrapped mid-phrase, its last words opening the next line before the employer: "Associate Dean for Industry Partnerships and Workforce" / "Development, Example College of Engineering" (a college's event PDF, Mack in the fnwords123 review).
-            elif len(b) >= 40 and not re.search(r"[,.;:)]$", b) and (w := _WRAP_TAIL.match(c)) and not _ORGISH.search(w.group(1)) and not _LINE_ROLE.match(c) and not _cell_name(c)[0]:
+            elif len(b) >= 40 and not re.search(r"[,.;:)]$", b) and (w := _WRAP_TAIL.match(c)) and not _TOWN_LINE.fullmatch(c) and not _ORGISH.search(w.group(1)) and not _LINE_ROLE.match(c) and not _cell_name(c)[0] and _cut_mid_phrase(b, w.group(1)):
                 b = b + " " + w.group(1)
             add(a, b + (", " + unit if unit and not re.search(r"\b(?:of|for)\b|,", b) and fold(unit) not in fold(b) else ""), "directory")  # a bare post on a unit's staff list is that unit's: "Interim Executive Director" on "Continuing Education & Workforce Training Staff" (DMACC, fnwords106)
     # A cabinet page of boxes, each the post, the name and a link word, a blank line between boxes: "Vice Chancellor for Economic Mobility and Workforce Development" / "Sammi Morrill, Ph.D." / "Profile" (Alamo's administration page, fnwords128). The rules above want the line under the name to be a post, so they read only the boxes whose link word was missing.

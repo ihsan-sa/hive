@@ -5,3 +5,5 @@ Description=Hive progress snapshot (hive progress --snapshot --post): appends ~/
 Type=oneshot
 Nice=15
 ExecStart=/usr/bin/python3 -I %h/core/progress.py progress --since 1d --snapshot --post
+# gives new sentences on the starting page, in memory lists and in wake messages their kind (rule, limit, how), so told.py's counts stay whole; a failure here fails nothing
+ExecStartPost=-/usr/bin/python3 -I %h/core/told.py label --most 60

@@ -17,6 +17,9 @@ then stop. Do coordinating and small fixes yourself; hand anything bigger to an 
    was delivered, `hive asks done ID --evidence POST`; if it waits on the person or is held by priorities, mark it so with `--why`; if it is
    superseded, `drop` it; otherwise it is step 2 work: start an agent on it with a brief and `hive asks own ID --owner NAME`. Oldest first,
    and never leave the list as you found it. `~/kb/person-asks.md` is the older hand-kept table, kept only for its notes.
+   A hold names what ends it (`--ends date:2027-01-05`, `ask:k0123`, `tier:4`, `pr:OWNER/REPO#7`, `order:the parts`; left out, it is read from `--why`) and
+   comes back by itself when that happens, three a day, as an open or owned ask whose why starts "its hold ended": treat it like any other
+   open ask. One whose end no program can see is judged again after two weeks. `hive asks due` shows what is about to come back.
    **Runs that delivered nothing:** `hive outcomes list --grade silent` and `--grade nothing` (core/outcomes.py grades each run hourly on
    whether it did what its post asked). A silent run of the person's is an ask with no answer: check the register has it and someone owns it.
 2. **Unstick.** For each stalled thread that really has work left: if its jobs are still alive, leave it.

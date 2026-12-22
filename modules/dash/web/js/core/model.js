@@ -312,7 +312,8 @@ export function agentSay(n, thread) {
 // ---- the agent card: what an agent runs on. One list of rows, so a new harness or option adds a row here. ----
 // E203g: a run asked for by its short word (--model opus, as a resumed run is) reads as the composer's menu does, not "opus"
 const MODEL_WORD = { opus: "Opus 5.5", sonnet: "Sonnet 5.5", haiku: "Haiku 5.5", fable: "Fable 5.2" };
-export function modelName(id) { const m = /^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/.exec(id || ""); return m ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${m[2]}.${m[3]}` : MODEL_WORD[id] || id; }
+// config.json's model_ids can pin a word to a newer model than Claude Code's own (S.app.model_ids); the pin is what runs, so it names it.
+export function modelName(id) { const pin = S.app && S.app.model_ids && Object.hasOwn(S.app.model_ids, id || "") ? S.app.model_ids[id] : id, m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(pin || ""); return m ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}` : MODEL_WORD[id] || id; }
 export function loginName(path) { const l = ((S.live && S.live.logins) || []).find(x => x.path === path); return l ? l.name : path ? String(path).replace(/^.*\/\.claude-?/, "") || "main" : null; }
 /** [{k, v, short, hint}] — short is the compact form used on Now cards. */
 export function agentCard(n) {
@@ -775,12 +776,20 @@ export function threadKinds(d) {
   if (d.lvN !== d.posts.length) { let v = d.lvN ? d.lv : 0; for (let i = d.lvN || 0; i < d.posts.length; i++) v |= postKind(d.posts[i]); d.lv = v; d.lvN = d.posts.length; }
   return d.lv;
 }
-/** Each finished run's last word in a thread the person is part of. Agents report a result without naming the person, so For you needs these or it never shows the answer. */
+/** The last word of each finished run that worked for the person (ranForPerson), in a thread they are part of. Agents report a result without naming the person, so For you needs these or it never shows the answer. */
 // 16k sessions each walked back through their thread from its newest post cost 125 ms a call, and it ran on every post that arrived (a43dd's profile,
 // 2026-11-30). Now a run's last word is kept on the session once its window has closed (a post after end + 5 s is in), until the agents known or the
 // older board (S.history) change what it reads; the walk starts at the window's end, found by halving (a thread's posts are in board order, which is
 // time order to within a writer's clock: the minute of slack covers that); and the whole set is kept per read. Callers must not change the set.
 let closeSet = null, closeAt = "";
+/** Run s's last word p is owed to the person: their post started the run, they wrote in the conversation while it was at work, or it is the agent their last
+ *  message there started, back within a day (a helper's report woke it). Without this every run that ended in a conversation they once wrote in counted:
+ *  more than half of Yours was agents reporting to each other (design round, 2026-12-22). */
+function ranForPerson(s, p) {
+  if (s.from === "person" || (s.post && S.byId[s.post]?.from === "person")) return true;
+  const a = askBefore(p); if (!a) return false;
+  return a.t >= s.start || (p.t - a.t < ANSWER_FOR && (S.woke[a.id] || []).some(w => w.name === s.name));
+}
 export function closingPosts() {
   const at = S.ver + ":" + S.sessions.length + ":" + S.agents.size + ":" + S.threads.size;
   if (closeSet && closeAt === at) return closeSet;
@@ -794,7 +803,7 @@ export function closingPosts() {
     let id = null;
     for (let i = lo - 1; i >= 0 && ps[i].t >= s.start; i--) {
       const p = ps[i];
-      if (p.from === s.name && p.t <= upto) { if (postKind(p) !== SHOW.comms) id = p.id; break; }
+      if (p.from === s.name && p.t <= upto) { if (postKind(p) !== SHOW.comms && ranForPerson(s, p)) id = p.id; break; }
     }
     if (id) out.add(id);
     if (ps.length && ps[ps.length - 1].t > upto + 60000) { s.closeK = key; s.closeId = id; }   // its window is closed: nothing later can land in it
@@ -848,7 +857,7 @@ export function threadRun(th) {
   // "Waiting to start" for it, with Carry on beside it (the review of HA-14).
   const qs = (S.live ? S.live.pending : []).filter(p => (p.threads || []).includes(th));
   const q = qs.find(p => !parkedSess(S.lastSess[p.name]));
-  if (q) return { key: "queued", label: "waiting to start", who: q.name };
+  if (q) return { key: "queued", label: q.why === "memory" ? "waiting for memory" : "waiting to start", who: q.name, why: q.why };
   const paused = (s, ids) => (s.limited && S.limitedNow.has(s.session) ? { key: "limited", label: "stopped at a usage limit", who: s.name, t: s.end, until: S.limitedUntil[s.session] || null, scoped: !!S.limitedScope[s.session], ids }
     : { key: "limited", label: "stopped, carries on by itself", who: s.name, t: s.end, retry: s.retry, ids });
   // What is paused here: this conversation's own last run, then every agent the queue holds a message for (all of them parked, or q had one). The
@@ -950,7 +959,7 @@ export function jobsFor(th) {
 const RUN_WORD = { working: "Working", quiet: "Working quietly", queue: "Waiting its turn", queued: "Waiting to start" };   // "Waiting to start", not "Starting": at the cap on agents at once it can wait a long while, and Agents and the guide call it that
 const NOW_BAD = new Set(["stuck", "failed", "limited"]);   // what a conversation without a summary still stands on: its run broke or paused
 // A conversation that is on the needs list but out of the count (needs.js waitOf): the head's word, why it isn't counted, and its label as a second fact.
-const OFF_COUNT = { later: ["Later", "You put this off", "Later"], older: ["Asked earlier", "In Stuff to address", "Asked earlier"], moot: ["Not needed", "You said it isn't needed", "Not needed"] };
+const OFF_COUNT = { later: ["Later", "You put this off", "Later"], older: ["Asked earlier", "In Stuff to address", "Asked earlier"], moot: ["Not needed", "You said it isn't needed", "Not needed"], aside: ["Folded", "It looked like it isn't yours to do now", "Folded"] };
 // An entry that asks nothing (an unread reply written for the person, needs.js "foryou") is not "asked": past its time it reads "For you".
 const OFF_FORYOU = ["For you", "In Stuff to address", "Earlier"];
 const sameWords = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();
@@ -1050,7 +1059,7 @@ export function threadStand(th, read, waits) {
     // Busy elsewhere, nothing here is about to start: the usual case is a lead whose helper finished and wrote its result to it (the starter holds
     // posts for a running agent until its run ends, starter.py "posts waiting for a running agent are no extra run"). "Waiting to start" on five
     // finished helpers read as five stuck agents (the person, fusion lab 2026-12-15).
-    const w = busyElse ? "Waiting on others" : RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} reads this when it finishes what it's on` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
+    const w = busyElse ? "Waiting on others" : cur.key === "queued" && cur.why === "memory" ? "Waiting for memory" : RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} reads this when it finishes what it's on` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
     // Nothing written yet: when this run began is the one fact there is (the line under it names the agent and its step). One still waiting to
     // start has no fact to add, so its word stands alone.
     if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `this run started ${ago(began)}` : "on it now", offAlso);   // "started 56m ago" didn't say what started (review-1204 item 4)

@@ -49,6 +49,7 @@ WAIT = re.compile(r"no step left|changed nothing|nothing (has )?changed|nothing 
 ROUND = re.compile(r"\bkeeper round\b", re.I)
 BUILD = re.compile(r"\b(built|landed|committed|shipped|implemented|prototype|first version)\b", re.I)   # a post that says something was built
 JOB_SPLIT = True   # R113e (hive-meta Reflection, 2026-12-19): the job-start split line in the keeper brief; long-job was 28 of 49 misses on 12-17..12-19 and keeper rung runs delivered 57.9%. Off: False.
+LONG_WAKE = True   # rsi-lab-rules (a686a, 2026-12-21): a cold wake in a long thread names the reads that show what the agent still owes there (starter.long_wake_note). Off: False.
 JOB_SPLIT_LINE = ("- Your rung's step starts a job longer than about 15 min (a sim, a long build, a soak): land and tick the part you built as its own `- [x]` rung with your post id "
                   "(`hive goals --file PROJECT --rung \"words\" --add-after 'TEXT. check: ...'`, then `--tick`), and turn the open rung into the reading of the job with a `` when:`CHECK` `` "
                   "that passes only once the job's result file or post exists. Your post then delivers the built part, and no round is woken to wait on the job.\n")

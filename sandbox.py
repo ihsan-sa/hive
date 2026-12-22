@@ -15,7 +15,11 @@ CORE, STATE, RUN = HOME / "core", HOME / ".hive", HOME / "run"
 SETTINGS, BOX_HOME, SOCKETS = HOME / "settings.json", HOME / ".sandbox" / "home", STATE / "broker"
 INSIDE, PORT = "/run/sandbox", 31280
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt")
+SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt",
+          "/nix/store", "/nix/var/nix/profiles", "/gnu/store", "/run/current-system")
+# Nix and Guix keep every program in a store, reached through /run/current-system and the profiles folder; elsewhere none of these exist and the
+# loops skip them. Never /nix as a whole: read-only doesn't stop connect(), and through /nix/var/nix/daemon-socket the daemon, which is outside
+# the box, would fetch URLs for an agent around the proxy.
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
@@ -79,7 +83,7 @@ def _flags():
     except (OSError, subprocess.SubprocessError): pass
     fl = {"size": "--size" in out, "nouserns": False}
     if "--disable-userns" in out:
-        try: fl["nouserns"] = subprocess.run([bw, "--unshare-user", "--disable-userns", "--ro-bind", "/", "/", "/bin/true"], capture_output=True, timeout=5).returncode == 0
+        try: fl["nouserns"] = subprocess.run([bw, "--unshare-user", "--disable-userns", "--ro-bind", "/", "/", shutil.which("true") or "/bin/true"], capture_output=True, timeout=5).returncode == 0
         except (OSError, subprocess.SubprocessError): pass
     return fl
 

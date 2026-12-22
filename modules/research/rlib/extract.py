@@ -185,6 +185,9 @@ def published_date(meta, ld_items):
 _DATELINE = re.compile(r"(?m)^[ \t]*" + _TEXT_DATE.pattern + r"\s*[,\u2013\u2014-]\s*[A-Z][A-Z.'\-]+(?:\s+[A-Z][A-Z.'\-]+)*\b(?![a-z])")
 
 
+_PLACE_DATE = re.compile(r"(?m)^[ \t]*[A-Z][A-Za-z.'\- ]{1,30},[ \t]*[A-Z][A-Za-z.]{1,13}(?:,[ \t]*|[ \t]+|[ \t]*\([ \t]*)" + _TEXT_DATE.pattern + r"[ \t]*\)?[ \t]*[\u2013\u2014-]+[ \t]*(?!" + "|".join(m.capitalize() for m in MONTHS) + r")[\"\u201c]?[A-Z]")   # a dateline with the place first: "Red Wing, MN (Sept. 10, 2026) \u2013 Workforce Education at ..." (rung 6z13j). A month after the dash is an event's span
+
+
 _PUBLISHED_AT = re.compile(r"(?mi)^[ \t]*(?:published|posted)\b:?[ \t]*(?:on[ \t]+)?(?:\d{1,2}:\d\d[ \t]*[ap]\.?m\.?[ \t]+[a-z]{2,4}[ \t]+)?" + _TEXT_DATE.pattern + r"[^\n]{0,30}$")
 
 
@@ -222,6 +225,8 @@ def text_date(text, title="", today=None):
     if not text: return ""
     today = today or dt.date.today()
     for m in _DATELINE.finditer(text):
+        if (d := _past(m, today)): return d
+    for m in _PLACE_DATE.finditer(text):
         if (d := _past(m, today)): return d
     for m in _PUBLISHED_AT.finditer(text):   # a line of its own that says when: "PUBLISHED 5:00 PM CT Sep. 06, 2026" under Spectrum News's byline, past a menu of 2,500 characters and with no headline in the text (Griffith, rung 6z12zzzzzzt)
         if (d := _past(m, today)): return d

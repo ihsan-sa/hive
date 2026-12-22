@@ -22,7 +22,8 @@ is set, an agent outside the lead's thread that edits the area is told once a ru
 landing it alone. Back-test on 11-28..30 hourly: only modules/dash, first at 11-29 01Z, 19 h before the person asked.
 
   overlap.py crowds                         the crowded areas now
-  overlap.py lead AREA AGENT THREAD [HOURS] name AREA's lead for HOURS (default 48); `overlap.py lead AREA --clear` ends it
+  overlap.py lead AREA AGENT THREAD [HOURS] name AREA's lead for HOURS (default 48); `overlap.py lead AREA --clear` ends it.
+                                            A lapsed lead still editing a crowded area is renewed by the watchdog
   overlap.py leads                          the leads in force"""
 import json, os, re, shlex, sys, time
 from pathlib import Path
@@ -188,16 +189,20 @@ def crowds(t=None, log=None):
            and max(map(len, F[a].values())) >= CROWD_SHARED]
     return sorted(out, key=lambda x: -len(x[1]))
 
-def leads(t=None):
-    """{area: {agent, thread, until, why}} for leads still in force."""
-    t = time.time() if t is None else t
+def named():
+    """{area: {agent, thread, since, until}} for every lead named and not cleared, lapsed ones too (the watchdog renews those)."""
     try: d = json.loads(LEADS.read_text())
     except (OSError, ValueError): return {}
-    return {a: v for a, v in d.items() if isinstance(v, dict) and v.get("until", 0) > t} if isinstance(d, dict) else {}
+    return {a: v for a, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+def leads(t=None):
+    """named(), only those still in force."""
+    t = time.time() if t is None else t
+    return {a: v for a, v in named().items() if v.get("until", 0) > t}
 
 def set_lead(a, agent=None, thread=None, hours=LEAD_H, t=None):
     t = time.time() if t is None else t
-    d = leads(t)
+    d = named()
     if agent: d[a] = {"agent": agent, "thread": thread, "since": round(t), "until": round(t + float(hours) * 3600)}
     else: d.pop(a, None)
     STATE.mkdir(parents=True, exist_ok=True)

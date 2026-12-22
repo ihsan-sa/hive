@@ -22,6 +22,7 @@ export default {
   "Box": "Kotak",
   "Other notes": "Catatan lain",
   "History of the hives": "Sejarah Hive",
+  "Drafts, not checked": "Draf, belum diperiksa",
   "Dropped": "Dibuang",
   "Show fewer": "Tampilkan lebih sedikit",
   "· changed": "· diubah",
@@ -250,6 +251,7 @@ export default {
   // E18t: what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "balasan baru untuk Anda",
   "waiting to start": "menunggu untuk dimulai",
+  "waiting for memory": "menunggu memori",
   "new": "baru",   // comms.js rowMarks: the mark on a conversation of the person's that finished since the last visit
   // HA-11: agents with no name of their own, told apart inside one summary (model.js labelCodes).
   "another agent": "agen lain", "a third agent": "agen ketiga", "a fourth agent": "agen keempat", "a fifth agent": "agen kelima",

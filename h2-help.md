@@ -36,7 +36,7 @@ hive foryou list [--thread T] | close POST... --why WHY | close --thread T --why
 
 ## hive status
 
-hive status THREAD <<'X' ...: set the status bar the dashboard shows at the top of a thread (line 1: what it is about; line 2: where it stands now, what it waits on; up to four more lines of detail, folded by default: this is the thread's summary, depth 3 of the person's four depths). --read prints it. Update it when you change a thread's state; before you stop, line 2 is why, starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop:
+hive status THREAD <<'X' ...: set the thread's status, which the dashboard draws as bullets beside the chat. Line 1: what it is about. Then up to eight lines, one per topic, written to the person as you: `Topic: a sentence or two`. Last line: the state, starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop:. It replaces the whole text, and an unchanged line keeps its own time, so copy the lines that still hold word for word. --read prints it. Set it when something moves, and before you stop
 
 ## hive me
 
@@ -229,6 +229,14 @@ hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief 
 ## hive gotchas
 
 hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)
+
+## hive keys
+
+hive keys [WORD]: the saved keys by name, what each opens and how to use it; never a value. Look here before you say a key is missing. Notes: ~/kb/saved-keys.md (core/walls.py)
+
+## hive wall
+
+hive wall "THING" "what you needed it for": you could not open, read or do something and nothing here opens it. Files it as an open ask with no owner, which the keeper hands out; the same thing filed again joins the open entry. hive wall --list: the walls with a known way through (~/kb/walls.md) (core/walls.py)
 
 ## hive mcp
 

@@ -4,7 +4,7 @@
 import { h } from "../core/dom.js";
 import { S, can, fullEnded, unreached, getPref, jget, post, setPref, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { ago, plural, stamp, fix, int } from "../core/format.js";
-import { href, threadHref } from "../core/router.js";
+import { href, postHref } from "../core/router.js";
 import { labelCodes, threadTitle } from "../core/model.js";
 import { button, empty, skeleton, waiting, field, fieldErr, input, invalid, list, needFull, copyPress, seg } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -182,7 +182,7 @@ function related(d) {
     linked.length ? h("section", { class: "sec", "data-key": "linked" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Named in"), h("span", { class: "sec-n" }, plural(linked.length, "note"))),
       h("div", { class: "kb-links" }, linked.map(p => h("a", { class: "kb-link", href: open(p), "data-key": p }, h("b", null, p.split("/").pop()), h("span", { class: "meta" }, p))))) : null,
     posts.length ? h("section", { class: "sec", "data-key": "threads" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, S.app.app ? "Conversations" : "Threads"), h("span", { class: "sec-n" }, "latest")),
-      h("div", { class: "kb-links" }, posts.map(p => h("a", { class: "kb-link", href: threadHref(p.thread), "data-key": p.id }, h("b", null, threadTitle(p.thread)), h("span", { class: "meta" }, p.from))))) : null);
+      h("div", { class: "kb-links" }, posts.map(p => h("a", { class: "kb-link", href: postHref(p.thread, p.id), "data-key": p.id }, h("b", null, threadTitle(p.thread)), h("span", { class: "meta" }, p.from))))) : null);
 }
 
 // A project's plan. The text to edit comes unredacted from /api/plans, so a save can't write "[hidden]" over a real line.
@@ -258,7 +258,7 @@ function crumbs(path) {
 }
 
 const words = () => (K.res && K.res.ranked && K.res.ranked.words) || K.q.toLowerCase().split(/\s+/).filter(Boolean);
-const passageHref = x => (x.thread ? threadHref(x.thread) : open(x.path, x.line));
+const passageHref = x => (x.thread ? postHref(x.thread, x.post) : open(x.path, x.line));
 const passageTitle = x => (x.thread ? threadTitle(x.thread) : x.title || x.path.split("/").pop());
 const passagePlace = x => (x.thread ? "board" : x.source === "kb" ? parent(x.path).replace(/^kb\/?/, "notes/").replace(/\/$/, "") || "notes" : parent(x.path));
 const passages = () => (K.res && K.res.ranked && K.res.ranked.passages) || [];
@@ -320,7 +320,7 @@ function recentRows() {
   const rows = getPref(RECENT, []);
   return rows.length ? list(rows.map(r => ({ key: "o:" + r.path, href: open(r.path), lead: icon("file"), title: r.title, text: parent(r.path), meta: ago(r.at).replace(" ago", "") })), { dense: true }) : null;
 }
-const TOPIC = { general: "Other notes", history: "History of the hives", _dropped: "Dropped" };
+const TOPIC = { general: "Other notes", history: "History of the hives", _drafts: "Drafts, not checked", _dropped: "Dropped" };
 const topicName = (t, folder) => TOPIC[t] || (folder ? t + "/" : (t[0].toUpperCase() + t.slice(1)).replace(/-+$/, "") + " notes");
 // Notes grouped by topic (their folder, or a name prefix two or more share). Each row: a bar for its size, shaded for how recent it is.
 function mapView(ctx) {
@@ -329,7 +329,9 @@ function mapView(ctx) {
   if (!m.notes.length) return m.failed ? empty(`Couldn't read the notes: ${m.failed}`, { kind: "error" }) : empty("No notes yet.");
   const groups = new Map(), now = Date.now() / 1e3, big = Math.log(Math.max(...m.notes.map(n => n.size), 2));
   for (const n of m.notes) { if (!groups.has(n.topic)) groups.set(n.topic, []); groups.get(n.topic).push(n); }
-  const order = [...groups].sort((a, b) => (a[0] === "general") - (b[0] === "general") || b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  // Drafts nobody checked and dropped notes are the biggest folders and the least use: they come after everything else.
+  const last = t => t[0] === "_" ? 2 : t === "general" ? 1 : 0;
+  const order = [...groups].sort((a, b) => last(a[0]) - last(b[0]) || b[1].length - a[1].length || a[0].localeCompare(b[0]));
   // On a phone the topics stack one card a row (about 350 px each with 6 notes): 56 of them made Knowledge 15009 px at 390 (R-1124-c), so the
   // biggest 6 show with their 3 newest notes, and the rest are one tap away (the page's Show all, or a topic's own).
   const phone = order.length > 10 && matchMedia("(max-width: 640px)").matches, cut = phone && !K.allTopics, few = cut ? 3 : 6;

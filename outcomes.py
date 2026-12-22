@@ -622,13 +622,20 @@ def completion_share(since, log=None, posts=None):
 
 def clip(s, n): s = str(s or "").strip(); return s if len(s) <= n else s[:n] + " …"
 
+def shown_posts(run, mine):
+    """(the posts the grader sees, those of them given room). Six at most: the first few, and the last, since the result comes at the end.
+    When the last went to another thread, the last one in the waking thread (not its own job's notice) takes the fifth place, or the result there is never seen (L206c: ac7dc 12-22)."""
+    if len(mine) <= 6: return mine, mine[-1:]
+    home = next((p for p in reversed(mine[5:-1]) if p.get("thread") == run["thread"] and not job_notice(p, run["name"]) and not str(p.get("text")).startswith("heavy: `")), None) if mine[-1].get("thread") != run["thread"] else None
+    return (mine[:4] + [home, mine[-1]], [home, mine[-1]]) if home else (mine[:5] + mine[-1:], mine[-1:])
+
 def block(run, post, mine, after):
     lines = [f"RUN {run['key']}: agent {run['name']}, woken by {run['from']} in thread {run['thread']}, ran {run['started'][11:16]} to {run['ended'][11:16]} UTC, " + (f"ended its turn waiting on a background job, then was restarted to hand it a new post and carried on to {run['parked_through'][11:16]} UTC (not a crash: the posts below include that resumed run's)" if run.get("parked_through") else "ended its turn waiting on a background job, then was restarted to hand it a new post (not a crash: its work goes on in its next run)" if run.get("parked") else f"exit {run['exit']}"),
              f"  WAKING POST ({post.get('from') if post else '?'}): {clip((post or {}).get('text'), 1500)}{attached(post)}"]
-    shown = mine if len(mine) <= 6 else mine[:5] + mine[-1:]   # the first few, and the last: the result comes at the end
+    shown, whole = shown_posts(run, mine)
     for i, p in enumerate(shown):
-        if i == 5 and len(mine) > 6: lines.append(f"  ... and {len(mine) - 6} more posts")
-        lines.append(f"  AGENT POSTED (thread {p.get('thread')}, post {p.get('id')}): {clip(p.get('text'), RESULT_CLIP if p is shown[-1] else POST_CLIP)}")
+        if len(mine) > 6 and p is whole[0]: lines.append(f"  ... and {len(mine) - 6} more posts")
+        lines.append(f"  AGENT POSTED (thread {p.get('thread')}, post {p.get('id')}): {clip(p.get('text'), RESULT_CLIP if any(p is w for w in whole) else POST_CLIP)}")
     for p in after: lines.append(f"  AFTER, {p.get('from')} said: {clip(p.get('text'), 400)}")
     return "\n".join(lines)
 

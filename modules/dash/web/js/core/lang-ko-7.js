@@ -412,7 +412,6 @@ export default {
 
   // ui/worktiers.js
   "Paused until": "일시 중지 기한:",
-  "are paused": "일시 중지되었습니다",
   "Changing work tiers": "작업 티어 변경 중",
   "Timer": "타이머",
   "its focus": "해당 포커스",

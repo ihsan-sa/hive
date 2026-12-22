@@ -6,7 +6,7 @@ export default {
   "All limits": "Todos los límites",
   "Every tier, pause and limit": "Cada nivel, pausa y límite",
   "Run, pause and limit": "Marcha, pausa y límite",
-  "None of its own": "Ninguno propio",
+  "No limit of its own": "Sin límite propio",
   "Stops at": "Para en",
   "Past this share of the week's usage, nothing new in this project starts.": "Pasada esta parte del uso de la semana, nada nuevo empieza en este proyecto.",
   __patterns: [

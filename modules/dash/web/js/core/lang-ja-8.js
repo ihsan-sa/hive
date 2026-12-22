@@ -308,7 +308,7 @@ export default {
     [/^A job in (.+)$/, "$1のジョブ"],
     [/^Couldn't read the connectors: (.+)$/, "コネクタを読み取れませんでした: $1"],
     // the Work tiers dot beside every Settings section (ui/worktiers.js): the tier names stay, as the person names them
-    [/^(.+) are paused$/, "$1は一時停止中です"],
+    [/^(\d+) tiers paused$/, "$1個のティアが一時停止中"],
     [/^(.+) is paused$/, "$1は一時停止中です"],
   ],
 };

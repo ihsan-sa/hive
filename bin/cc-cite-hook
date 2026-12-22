@@ -5,15 +5,25 @@ If the agent read outside web pages (WebFetch, WebSearch, or curl/wget to an htt
 API hosts and the Hive's own domains in ~/.hive/own-hosts) since its last post,
 and the post it is about to send has no footnote (`[^`; a plain link is not enough), the post is refused once with a note saying
 how to cite. The same post sent again goes through, so this can never block an agent for good (a post that rightly
-has nothing to cite just repeats). Anything it can't read lets the call through."""
-import functools, hashlib, json, os, re, sys
+has nothing to cite just repeats). Anything it can't read lets the call through.
+
+Sources are asked for only on a post of LONG characters or more, and at most once in EVERY seconds per session. Of 95 posts
+refused in five days (12-17 to 12-22), 75 were sent again unchanged and 15 came back with sources, 14 of those 15 at 700
+characters or more. With both limits 34 would have been asked, 11 of the 15 among them.
+
+Every ask, and every unchanged resend after one, is a row in ~/.hive/cite-asks.jsonl with the rule's name (never the text), so a
+rule that is mostly answered by sending the same thing again shows up there and can be narrowed or dropped."""
+import functools, hashlib, json, os, re, sys, time
 from pathlib import Path
+
+LONG = int(os.environ.get("HIVE_CITE_LONG") or 700)
+EVERY = int(os.environ.get("HIVE_CITE_EVERY") or 3600)
 
 # A post is `hive post` / `hive post` where a command starts (line start, after ; & | ( { $( or then/do/else, behind VAR=x,
 # timeout N, env, nice, nohup, exec, time), outside a heredoc body. The bare words anywhere matched 2.6% of Bash calls that
 # weren't posts (`grep 'hive post'`, a test script written by heredoc, a sandbox harness), refusing them and resetting web reads.
 POST_CMD = re.compile(r"(?:^|[;&|(`{]|\$\(|\bthen\b|\bdo\b|\belse\b)\s*(?:[A-Za-z_]\w*=\S*\s+|(?:timeout|env|nice|nohup|command|exec|time)\s+(?:-\S+\s+)*(?:\d\S*\s+)?)*"
-                      r"(?:\S*/)?(?:hive|hive)\s+post\b", re.M)
+                      r"(?:\S*/)?(?:hive|hive)\s+post\b(?!\s+(?:--help|-h)\b)", re.M)  # asking for the help is no post
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)(?:^\s*\2\s*$|\Z)", re.S | re.M)
 
 
@@ -25,6 +35,42 @@ class _Post:
 
 
 POST = _Post()
+# After `hive post`: a quoted argument, a redirect with its target, or the end of the command.
+REDIR = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|(<<<|<<-?|<)\s*(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s;&|<>()]+)|[;|\n]|(?<!>)&(?!>)", re.S)
+SET = re.compile(r"(?:^|[;&|\n]\s*)(?:export\s+)?(?:cd\s+|([A-Za-z_]\w*)=)(\"[^\"]*\"|'[^']*'|[^\s;&|]+)")
+
+
+def post_texts(cmd, cwd):
+    """The text of each post in cmd: its heredoc, its here-string or the file after `<` (left out when it can't be read).
+    The whole command when no post in it has one of those (a pipe, an argument)."""
+    bodies, texts, found = [], [], False
+    def lift(m):  # a heredoc's body out of the way, its number in its place
+        bodies.append(m.group(3))
+        s, a, b = m.group(0), m.start(3) - m.start(0), m.end(3) - m.start(0)
+        return f"{s[:a]}\0{len(bodies) - 1}\0\n{s[b:]}"
+    bare = HEREDOC.sub(lift, cmd).replace("\\\n", " ")
+    for p in POST_CMD.finditer(bare):
+        for t in REDIR.finditer(bare, p.end()):
+            how, what = t.group(1), t.group(2)
+            if not how:
+                if t.group(0)[0] in "\"'": continue
+                break
+            found = True
+            if how == "<<<": texts.append(what.strip("\"'"))
+            elif how != "<":
+                if n := re.search(r"\0(\d+)\0", bare[t.end():]): texts.append(bodies[int(n.group(1))])
+            else:  # the folder and the variables this command set before the post
+                env, at = dict(os.environ), cwd or "."
+                full = lambda x: os.path.expanduser(re.sub(r"\$\{?(\w+)\}?", lambda v: env.get(v.group(1), v.group(0)), x.strip("\"'")))
+                for name, val in SET.findall(bare[:p.end()]):
+                    if name: env[name] = full(val)
+                    else: at = os.path.join(at, full(val))
+                try: texts.append(Path(os.path.join(at, full(what))).read_text(errors="replace"))
+                except OSError: pass
+            break
+    return texts if found else [cmd]
+
+
 FETCH = re.compile(r"\b(curl|wget)\b([^|;&]*)", re.S)
 HOST = re.compile(r"https?://(?:[^/\s'\"@]*@)?(\[[^\]]*\]|[^/\s'\"?#:@]+(?=[/\s'\"?#:]|$))")
 # Not the outside web: this machine, the LAN, the tailnet, and API hosts that return data rather than pages to cite.
@@ -245,57 +291,72 @@ def main():
             r = once(cmd + "#remotewait", "This background shell only waits on GitHub or a web page, so it uses no CPU here. If you keep working in this turn, send it again and it goes through. "
                      "If you mean to end your turn on it: the starter ends an idle wait 15 min after your turn ends (later each time) and resumes you only to look, and you'd park it again. "
                      f"Instead end your turn with `hive remind at +20m \"check WHAT\" --to {me} --if \"TEST\"`, where TEST is your loop's done test "
-                     "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it runs every 15 min and wakes you, with your memory, once it passes.")
+                     "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it runs every 15 min and wakes you, with your memory, once it passes.", "remote-wait")
             if r: return r
         if (pat := self_wait(cmd)):
             r = once(cmd + "#selfwait", f"This loop waits on `pgrep -f {pat}`, but the shell running it has that text in its own command line, so pgrep always finds it "
                      "and the loop never ends (the starter kills the idle wait after 15 min). Wait on the pid instead: `tail --pid=PID -f /dev/null`, "
                      f"or put one letter of the pattern in brackets so it can't match itself: `pgrep -f '[{pat[0]}]{pat[1:]}'` (only if the plain text isn't elsewhere in the same command, as when it also starts the job). "
-                     "If you are sure it can't match itself, send the same command again and it goes through.")
+                     "If you are sure it can't match itself, send the same command again and it goes through.", "self-wait")
             if r: return r
         if not POST.search(cmd) or "--done-quiet" in cmd: return 0
         if SELFAUDIT.search(cmd):
             r = once(cmd + "#audit", "This post ends with a note about how you checked (\"didn't watch it play\", \"didn't open the pages\"). The reader takes it as your note to yourself. "
                      "Drop it. If something specific could be broken and the person needs to know (a button you could not press, a number you could not look up), say that in one plain clause aimed at them, "
-                     "e.g. \"I haven't tried the Pause button; tell me if it doesn't work.\" If it truly matters, send the same post again and it goes through.")
+                     "e.g. \"I haven't tried the Pause button; tell me if it doesn't work.\" If it truly matters, send the same post again and it goes through.", "self-audit")
             if r: return r
         if CLOSE.search(cmd):
             r = once(cmd + "#close", "This post tells someone their answer is \"close\" or \"almost there\". Work out the gap first: only say close if their number is within about 1% of the right one. "
                      "If it is further off, say plainly that it is not right, name the mistake, and let them see the correct steps (the year-by-year numbers) before or instead of any praise. "
-                     "If it really is close, send the same post again and it goes through.")
+                     "If it really is close, send the same post again and it goes through.", "close")
             if r: return r
         if (th := THREAD.findall(cmd)) and (fs := followup_files(d["transcript_path"], th[0])):
             names = ", ".join(fs[:3])
             r = once(cmd + "#followup", f"This post {FOLLOWUP} {names}, and you haven't opened it since their new message. Before you send it: "
                      f"search ~/files/{th[0]}/{fs[0]} for the words of their message and reread the parts that bear on it, then check this answer "
                      "against what it says and against your earlier answers in this chat. Put in the post whatever of that the person needs. "
-                     "If nothing there bears on it, send the same post again and it goes through.")
+                     "If nothing there bears on it, send the same post again and it goes through.", "follow-up")
             if r: return r
         if HEDGE.search(cmd) and web_reads(d["transcript_path"]):
             return once(cmd + "#count", "This post gives a count as \"about N\" or \"on my count\". For a counting question, quote a page that states each number "
                         "(cite it with a footnote) or finish the tally with code, then give exact numbers, say what was counted and as of which year, and make the numbers agree with each other. "
-                        "If the number truly is approximate at the source, send the same post again and it goes through.")
-        if "[^" in cmd: return 0  # a footnote; a bare or inline link alone draws no Sources list
-        if not web_reads(d["transcript_path"]): return 0
+                        "If the number truly is approximate at the source, send the same post again and it goes through.", "count")
+        # a footnote; a bare or inline link alone draws no Sources list
+        bare = [t for t in post_texts(cmd, d.get("cwd")) if len(t) >= LONG and "[^" not in t]
+        if not bare or not web_reads(d["transcript_path"]): return 0
     except Exception:
         return 0
-    return once(cmd, "This post has no sources, but you read web pages for it. Cite each fact from a page with a footnote: "
+    return once("\n".join(bare), "This post has no sources, but you read web pages for it. Cite each fact from a page with a footnote: "
                 "`...fact.[^1]` in the text and `[^1]: [Page title](https://...)` at the end, one link per note, for the pages you "
-                "actually opened. If nothing in it came from the web, send the same post again and it goes through.")
+                "actually opened. If nothing in it came from the web, send the same post again and it goes through.", "sources", hold=d["transcript_path"])
 
 
-def once(cmd, note):
-    """Refuse this exact post once (exit 2 with the note); the same post again goes through."""
+def once(what, note, rule, hold=None):
+    """Refuse this exact post (or command) once, exit 2 with the note; the same again goes through. With hold (the session's
+    transcript), a session that was asked by this rule less than EVERY seconds ago isn't asked again."""
     seen = Path(os.environ.get("TMPDIR") or "/tmp") / "cc-cite-hook"
-    key = hashlib.sha256(cmd.encode()).hexdigest()[:16]
+    key = hashlib.sha256(what.encode(errors="replace")).hexdigest()[:16]
+    last = seen / f"last-{rule}-{hashlib.sha256(hold.encode()).hexdigest()[:16]}" if hold else None
     try:
         seen.mkdir(parents=True, exist_ok=True)
-        if (seen / key).exists(): return 0
+        if (seen / key).exists(): return note_ask(rule, "again", key, len(what))
+        if last and last.exists() and time.time() - last.stat().st_mtime < EVERY: return note_ask(rule, "held", key, len(what))
         (seen / key).touch()
+        if last: last.touch()
     except OSError:
         return 0
+    note_ask(rule, "asked", key, len(what))
     print(note, file=sys.stderr)
     return 2
+
+
+def note_ask(rule, what, key, n):
+    """One row in ~/.hive/cite-asks.jsonl: asked, again (sent unchanged after an ask) or held (not asked, too soon after the last)."""
+    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "by": os.environ.get("HIVE_NAME", ""), "rule": rule, "what": what, "key": key, "n": n}
+    try:
+        with open(Path.home() / ".hive/cite-asks.jsonl", "a") as f: f.write(json.dumps(row) + "\n")
+    except OSError: pass
+    return 0
 
 
 if __name__ == "__main__":

@@ -389,7 +389,6 @@ export default {
   "backup commits": "commits de sauvegarde",
   "As recorded at": "Tel qu'enregistré à",
   "Paused until": "En pause jusqu'à",
-  "are paused": "sont en pause",
   "Changing work tiers": "Changer de palier de travail",
   "Timer": "Minuteur",
   "its focus": "son focus",
