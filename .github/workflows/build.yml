@@ -327,7 +327,7 @@ jobs:
   linux-atomic:
     if: ${{ !contains(github.event.head_commit.message, ' only]') || contains(github.event.head_commit.message, '[atomic only]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -339,7 +339,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm qemu-system-x86 ovmf
       - run: npx electron-builder --linux rpm --publish never
+      # The same app under a higher number, to install over the first one.
+      - run: npx electron-builder --linux rpm --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer
       # The image and the VM's disk need about 40 GB; these toolchains are the runner's largest and nothing here uses them.
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h / /mnt
       - name: the read-only Fedora, from the download to a running Hive
-        run: sudo HIVE_APP_REAL=1 bash test/atomic.sh "${{ matrix.image }}" dist/Hive-linux-x86_64.rpm
+        run: sudo HIVE_APP_REAL=1 bash test/atomic.sh "${{ matrix.image }}" dist/Hive-linux-x86_64.rpm newer/Hive-linux-x86_64.rpm

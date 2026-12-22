@@ -1,10 +1,12 @@
 #!/bin/bash
-# sudo test/atomic.sh IMAGE RPM : a Fedora with a read-only system (Silverblue, Bazzite), booted for real in a VM, on a
+# sudo test/atomic.sh IMAGE RPM [NEWER-RPM] : a Fedora with a read-only system (Silverblue, Bazzite), booted for real in a VM, on a
 # throwaway machine with KVM (a CI runner). The system's own published image goes onto a disk with its own `bootc install`,
 # so /usr is read-only, /opt is a link into /var and SELinux enforces, none of which a container shows. Then what a person tries:
 #   1. `dnf install` of the .rpm, as the download page says for Fedora (printed, not judged)
 #   2. the site's install line with --this-account, in an account of its own
 #   3. `rpm-ostree install` of the .rpm and a restart, then the app (real.js: to the Hive's web app; deb.js: its menu entry)
+#   4. a newer .rpm over the installed one, and a restart
+#   5. the install line as the page gives it, which makes a separate user through sudo (passwordless here)
 # Prints "ok NAME install line: ..." and "ok NAME rpm-ostree: ..."; exits 1 if either is missing.
 # No screen in the VM: the X server is Xvfb in a container inside it, so GNOME and KDE themselves are not tested.
 set -u
@@ -52,7 +54,7 @@ b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
 vm root 'cd /var/tmp; rpm-ostree install -y ./Hive-linux-x86_64.rpm 2>&1 | tail -15; exit ${PIPESTATUS[0]}' || { echo "FAILED $name rpm-ostree install"; exit 1; }
 vm root 'systemctl reboot'; up "$b"
 vm root 'echo "after the restart: $(rpm -q hive-app); $(ls -ld /opt/Hive); $(command -v hive-app)"'
-tar -C "$src" --exclude=./dist --exclude=./.git -cf - . | ssh $O -p 2222 root@127.0.0.1 'mkdir -p /var/src && tar -xf - -C /var/src && chmod -R a+rX /var/src
+tar -C "$src" --exclude=./dist --exclude=./newer --exclude=./.git -cf - . | ssh $O -p 2222 root@127.0.0.1 'mkdir -p /var/src && tar -xf - -C /var/src && chmod -R a+rX /var/src
 mkdir -p /var/testnode && curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /var/testnode --strip-components=1
 podman run -d --name x --network=host registry.fedoraproject.org/fedora:45 sh -c "dnf install -y -q xorg-x11-server-Xvfb >/dev/null 2>&1; exec Xvfb :99 -screen 0 1280x1024x24 -ac -listen tcp" >/dev/null
 for _ in $(seq 60); do (: < /dev/tcp/127.0.0.1/6099) 2>/dev/null && break; sleep 2; done; (: < /dev/tcp/127.0.0.1/6099) && echo "a screen is up"'
@@ -61,5 +63,20 @@ if vm app "$E HIVE_APP_REAL=1 HIVE_REPORT=0 HIVE_REAL_MINUTES=20 /var/testnode/b
 else echo "FAILED $name rpm-ostree: the app"; vm app 'tail -40 ~/.hive-install.log; systemctl --user --no-pager --failed'; vm root 'ausearch -m avc -ts boot 2>/dev/null | tail -20'; bad=1; fi
 if vm app "$E /var/testnode/bin/node /var/src/test/deb.js" 2>&1 | hide; [ "${PIPESTATUS[0]}" = 0 ]; then echo "ok $name menu entry: opens the app at the Hive"; else echo "FAILED $name menu entry"; bad=1; fi
 echo "sandbox check: $(vm app "$check")"
+
+echo "== 4. a newer .rpm over the old one"
+if [ -n "${3:-}" ]; then
+  b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
+  scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; rpm-ostree install -y ./newer.rpm 2>&1 | tail -6'
+  vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
+  if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; bad=1; fi
+fi
+
+echo "== 5. the install line without --this-account: a separate user, through sudo"
+vm root 'loginctl disable-linger app; loginctl terminate-user app; useradd -m -G wheel sep; install -d -m 700 -o sep -g sep /home/sep/.ssh; install -m 600 -o sep -g sep /home/app/.ssh/authorized_keys /home/sep/.ssh/; restorecon -R /home/sep/.ssh; echo "sep ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/sep' 2>/dev/null
+vm sep 'set -o pipefail; curl -fsSL https://hivelab.ca/install.sh | HIVE_ACCEPT=1 HIVE_REPORT=0 sh > ~/out.txt 2>&1; echo "install line ended with $?"'
+vm sep 'tail -15 ~/out.txt' | hide
+if vm sep 'a=$(sed -n "s/^  \(http:[^ ]*\).*/\1/p" ~/out.txt | head -n 1); [ -n "$a" ] && p=$(curl -fsSL -m 20 "$a") && [ ${#p} -gt 500 ]'; then echo "ok $name install line, separate user: the web app answers"
+else echo "FAILED $name install line, separate user"; vm root 'tail -40 /home/*/.hive-install.log /root/.hive-install.log 2>/dev/null; systemctl --no-pager --failed'; bad=1; fi
 echo "SELinux refusals of the Hive or its app: $(vm root 'ausearch -m avc -ts boot 2>/dev/null | grep -ciE "hive|bwrap|claude"')"
 exit $bad
