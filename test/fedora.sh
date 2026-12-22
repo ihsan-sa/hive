@@ -7,6 +7,7 @@
 # Not a Fedora desktop: no SELinux enforcing, GNOME or Wayland (Xvfb stands in). Runs with podman.
 # Build the image outside heavy first (see crostini.sh): FEDORA_BUILD_ONLY=1 sh test/fedora.sh RPM; then heavy --quick timeout 285
 # sh test/fedora.sh RPM (under 5 min on 2026-12-22; heavy timeout 3000 when the machine is slow).
+# build.yml's linux-fedora job runs it on every push, so each weekly re-proof does.
 set -u
 case "${DBUS_SESSION_BUS_ADDRESS:-}" in *h2-heavy-no-bus) export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus";; esac
 rpm=$(readlink -f "${1:?usage: test/fedora.sh PATH.rpm [45]}"); rel=${2:-45}; src=$(cd "$(dirname "$0")/.." && pwd)

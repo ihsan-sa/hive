@@ -288,7 +288,7 @@ jobs:
   # administrator runs one line. The Hive says so in two places: does either line really fix it? A container can't say (it
   # has the host's AppArmor). A commit with [sandbox only] in its message runs this job alone.
   linux-sandbox:
-    if: ${{ !contains(github.event.head_commit.message, '[fedora only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') || contains(github.event.head_commit.message, '[sandbox only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -306,7 +306,7 @@ jobs:
   # step stops at the app's first screen). It builds its own .rpm from the same commit, so it needn't wait for that job.
   # A commit with [fedora only] in its message runs this job alone.
   linux-fedora:
-    if: ${{ !contains(github.event.head_commit.message, '[sandbox only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') || contains(github.event.head_commit.message, '[fedora only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -322,3 +322,24 @@ jobs:
           for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
           export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
           sh test/fedora.sh dist/Hive-linux-x86_64.rpm 45
+  # Fedora with a read-only system, booted in a VM from the system's own published image: does the .rpm go in, and does the
+  # install line work? A commit with [atomic only] in its message runs this job alone.
+  linux-atomic:
+    if: ${{ !contains(github.event.head_commit.message, ' only]') || contains(github.event.head_commit.message, '[atomic only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['quay.io/fedora/fedora-silverblue:45', 'ghcr.io/ublue-os/bazzite:stable']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm qemu-system-x86 ovmf
+      - run: npx electron-builder --linux rpm --publish never
+      # The image and the VM's disk need about 40 GB; these toolchains are the runner's largest and nothing here uses them.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h / /mnt
+      - name: the read-only Fedora, from the download to a running Hive
+        run: sudo HIVE_APP_REAL=1 bash test/atomic.sh "${{ matrix.image }}" dist/Hive-linux-x86_64.rpm
