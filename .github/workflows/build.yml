@@ -345,3 +345,20 @@ jobs:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h / /mnt
       - name: the read-only Fedora, from the download to a running Hive
         run: sudo HIVE_APP_REAL=1 bash test/atomic.sh "${{ matrix.image }}" dist/Hive-linux-x86_64.rpm newer/Hive-linux-x86_64.rpm
+  # The Hive's own uninstaller, as a person runs it: installed with the site's installer on real Windows and on an Intel
+  # Mac (Apple silicon runners can't start the VM), removed pressing Enter at each question, projects, notes and board
+  # must be in the kept folder. A commit with [unhive only] in its message runs this job alone.
+  unhive:
+    if: ${{ !contains(github.event.head_commit.message, ' only]') || contains(github.event.head_commit.message, '[unhive only]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node test/unhive.js
+        env: { HIVE_APP_REAL: "1" }
