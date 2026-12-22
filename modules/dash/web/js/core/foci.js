@@ -5,10 +5,10 @@
 import { h } from "./dom.js";
 import { S, jget, emit, post, can } from "./store.js";
 import { threadParent, isSystemThread, btwParent, isAgent, isRunning, threadTitle, agentLabel, inScope } from "./model.js";
-import { now, DAY, short, fix, fenceWords } from "./format.js";
+import { mdPlain, now, DAY, short, fix, fenceWords } from "./format.js";
 import { faded, archived } from "../ui/threadmeta.js";
 import { agentRef, threadRef } from "../ui/refs.js";
-import { waitingNow , laterOf } from "./needs.js";
+import { waitingNow , laterOf, judgePutAway } from "./needs.js";
 import { plainName } from "./simple.js";
 
 export const FOCI_EVERY = 20e3, ACTIVE_FOR = 7 * DAY;
@@ -24,8 +24,9 @@ export function loadFoci(force) {
     L.p = null; L.failed = !v;
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
     if (L.want) { if (now() - L.want.at > 60e3 || sameOrder(v.foci, L.want.ids)) L.want = null; else v.foci = arrange(v.foci, L.want.ids); }   // a read that left before the move landed keeps the moved order
-    const sig = x => JSON.stringify(x && [x.tags, (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
+    const sig = x => JSON.stringify(x && [x.tags, x.same, x.aside, (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
     if (sig(v) !== sig(S.foci)) { S.foci = v; emit({ foci: true }); }
+    judgePutAway(((S.foci && S.foci.foci) || []).flatMap(f => hiddenAsks(f)));
     return v;
   });
   return L.p;
@@ -112,7 +113,7 @@ export function hiddenAsks(f, { later = false } = {}) {
     const text = (s.now || [])[i]; if (!text || typeof text !== "string") continue;
     if ((s.needs || []).includes(text)) continue;
     const w = { th: f.thread || f.id, text, t: ((s.now_at && s.now_at[i]) || s.at || 0) * 1e3 || null, src: "summary", focus: f.id, key: `hid:${f.id}:${text.replace(/\s+/g, " ").slice(0, 120)}`, hidden: true };
-    const e = laterOf(w); if (later ? e && e.what === "later" : !e) out.push(later ? { ...w, later: e } : w);
+    const e = laterOf(w); if (later ? e && (e.what === "later" || e.what === "aside") : !e) out.push(later ? { ...w, later: e } : w);
   }
   return out;
 }
@@ -243,7 +244,7 @@ export function scrub(text) {
     .replace(/\s*\((?:post\s+)?[0-9a-f]{12}\)/g, "")
     .replace(/(?:\b(?:in|from|see|at)\s+)?\bpost\s+[0-9a-f]{12}\b/gi, "")
     .replace(/(^|[\s(:,])(?:(?:on|in|from|at|see|by)\s+)?[0-9a-f]{12}\b/g, "$1"))
-    .replace(/\(\s*[,;]?\s*\)/g, "").replace(/\s+([,.;:)])/g, "$1").replace(/([,;:])\s*([.,;:])/g, "$2").replace(/[:,;]\s*$/, "").replace(/\s{2,}/g, " ").trim();
+    .replace(/\(\s*[,;]?\s*\)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s+([,.;:)])/g, "$1").replace(/([,;:])\s*([.,;:])/g, "$2").replace(/[:,;]\s*$/, "").replace(/\s{2,}/g, " ").trim();
 }
 const WORD = /(^|[\s(\[,;:"'/])(?:([@#])([A-Za-z0-9_][A-Za-z0-9_.:-]*[A-Za-z0-9_])|`([a-z][0-9a-f]{4})`|([a-z][0-9a-f]{4})(?![\w-]))/g;
 /** Summary, status and needs text as nodes: @agent, a backticked or bare agent code and #thread as the chat's pills, ids scrubbed (above). */
@@ -254,7 +255,7 @@ export function pills(text) {
     const at = m.index + m[1].length, word = m[3] || m[4] || m[5];
     const el = m[2] === "#" ? (S.threads.has(word) ? threadRef(word) : null)
       : m[2] === "@" ? (isAgent(word) || /^[a-f0-9]{5}$/.test(word) || word === "person" ? agentRef(word, { dot: false }) : null)
-      : m[4] || isCode(word) ? agentRef(word, { dot: false }) : null;
+      : m[4] || isCode(word) ? agentRef(word, { dot: false, cap: /(?:^|[.!?:]\s|\n)\s*(?:[-*]\s*)?$/.test(text.slice(0, at)) }) : null;
     if (!el && m[2] === "@" && /^(new|free|claude|codex|opus|sonnet|haiku|fable|astra)$/.test(word)) { out.push(text.slice(last, at), word); last = at + m[0].length - m[1].length; continue; }   // "@new builder" read as a word, not a mention
     if (!el) continue;
     out.push(text.slice(last, at), el); last = at + m[0].length - m[1].length;
@@ -279,7 +280,7 @@ export function railSay(text, max = 70) {
 /** The same text for the simple view: ids scrubbed and every agent named as the hive, as plain words. */
 export const plainPills = text => scrub(text).replace(WORD, (m, a, at, w1, w2, w3) => (at === "#" ? m : at === "@" || w2 || isCode(w3) ? a + plainName(w1 || w2 || w3) : m));
 /** A thread's one-line description: its status bar's first line, else nothing (the title says what it is). */
-export function threadLine(th) { const r = S.threadStatus && S.threadStatus[th]; const l = r && scrub(r.text.split("\n")[0].replace(/\s*\(a[0-9a-f]{4,5}\)/g, "")); return l && l !== threadTitle(th) ? l : ""; }
+export function threadLine(th) { const r = S.threadStatus && S.threadStatus[th]; const l = r && mdPlain(scrub(r.text.split("\n")[0]).replace(/\s*\(a[0-9a-f]{4,5}\)/g, "")); return l && l !== threadTitle(th) ? l : ""; }
 /** Where a needs row comes from, said for the person: the conversation it is in (friction pass: the focus's name made the Amazon cart ask
  *  read "The web app beats the chat apps"); a focus summary's line names its focus, which is where it comes from. */
 export function needSource(w) {

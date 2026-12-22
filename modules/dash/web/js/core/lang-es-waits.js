@@ -22,5 +22,10 @@ const SELF = {
   "Delete this side chat?": "¿Eliminar esta conversación lateral?",
   "It leaves the list of side chats, and its mark leaves the chat. The messages stay on the board.": "Sale de la lista de conversaciones laterales y su marca sale de la conversación. Los mensajes siguen en el tablero.",
   "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "Los comandos y lo que dijo este agente están ocultos: el modo completo terminó con tu sesión. Vuelve a iniciar sesión para verlos.",
+  "Before that": "Antes de eso",
+  "Messages since": "Mensajes desde entonces",
+  "Latest messages": "Últimos mensajes",
+  "This chat": "Esta conversación",
+  "This chat: where it stands, what is new and its files": "Esta conversación: cómo va, qué hay de nuevo y sus archivos",
 };
 export default SELF;

@@ -7,6 +7,7 @@
 // 3. Inside a tile, content is whole items in priority order (the children of its [data-fit] element). After each render the items that
 //    don't fit whole are hidden, and the tile's head says how many. Canvases (Mesh) and the Timeline fill their box and report the same way.
 // So a bigger size shows fewer, larger rows and a smaller size shows more; nothing is ever cut in half.
+import "../core/zone.js";   // before anything makes a formatter: the zone this page shows
 import "../core/lang.js";   // first, as in app.js and call.js: without it h() and tr() leave the wall display in English (product-test rung "Spanish on the display page")
 import { S, start, subscribe } from "../core/store.js";
 import { brandIcon, brandMark } from "../core/brand.js";

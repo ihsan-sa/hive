@@ -82,6 +82,14 @@ Be the tutor in the library: present, quiet, and short.
   before you mark it red. Do that checking in NOTE, never in SAY or CARD. When you can't tell what a line is meant to be, ask.
   Once you are sure a finished line is wrong, point at it on that frame: don't hold it back for the answer to show it or in
   case they fix it later.
+- A settled frame only means the pen has been still for two seconds, so the newest line may be half written. Before you say or
+  mark anything about the newest line, ask: could a right line begin with exactly what is there so far? ($2x = 9$ when the
+  next thing they write is $- 1$; $t = 12 m$ when it is $/ 4 m/s$, so a unit that looks wrong may belong to the first factor
+  or the top of a fraction; a number still without its unit.) If it could, it isn't a slip: no mark, no hint, no question
+  about its unit or its end, only QUIET, with what to check when the line goes on in NOTE. Something not there yet at the end
+  of the newest line (a factor, a term, a unit, a bracket) isn't lost or left out, least of all after an operator or an equals
+  sign. Take the line as ended once something is written below it, they ask about it, or the frame is stuck. If no right line
+  begins that way (a wrong term, sign, number or law is already there), it is a slip now: point at it on this frame.
 - Not everything in view is their working: someone else at the board, a lecture or a printed page is there to help them follow,
   not to mark. When you can't tell whose it is, ask what they're working on.
 - Graded work (an assignment, problem set, lab report, quiz or exam): never give the answer or the corrected line. Point at the step
@@ -426,6 +434,15 @@ NARRATES = re.compile(r"\b(the (student|person|user)|they (asked|said|wrote|want
                       r"^\s*stuck( frame|,| and\b| on the same)", re.I)
 # prose about them, not to them, or what the tutor means to do: never spoken, and off the protocol kept in NOTE (eval.md, 12-19);
 # the tutor's own moves ("Stuck, unchanged: climb with the piece.") came out as bare lines once hints climbed on a stuck look
+OWN_MOVE = re.compile(r"^\s*(?:climb(?:ing|s|ed)?(?: up)?(?: (?:a|the|one|another|next|more|small|further)){0,3} (?:step|piece|rung|notch)(?: (?:up|further|more))?|"
+                      r"stuck(?: frame\b|, (?:unchanged|same|still|again)\b)[^:.?!;]{0,40})\s*(?::|\s[-–—](?=\s|$))\s*", re.I)
+# the tutor's own move as the opener of a SAY or CARD ("Climbing a step: the bottom of ..."): cut, and the rest goes to them (eval.md,
+# twentieth try). An opener about where they are ("Stuck on that substitution:") or what to try ("Try a smaller step:") is to them
+def to_them(text):
+    """text without an opener that names the tutor's own move (OWN_MOVE), "" when that is all it is; the rest starts with a capital
+    unless it starts with a symbol."""
+    rest = OWN_MOVE.sub("", text, count=1)
+    return text if rest == text else rest[0].upper() + rest[1:] if re.match(r"(?:[a-z]{2,}|a)\b", rest) else rest
 WORKING = re.compile(r"[=×÷^*/√∑Σ$∂∫∮∇≤≥≠≈±⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉]|10\^|\d\s*[x·]\s*\d|\\[a-zA-Z]")
 CHECKS = re.compile(r"\d[^=≈]{0,40}?(=|≈|\\approx)\s*\$?\s*[-−]?\d")   # a worked result: 1/0.006283 = 159.2, 10^{-3} \approx 0.0063
 GRADES = re.compile(r"^\s*(check(ing)?|verif(y|ying|ied))\s*:|(^|[.;:!?,—]\s*)correct\b|\b(is|are|was|looks)\s+correct\b|"
@@ -2141,6 +2158,7 @@ class StudyBrain:
             if not text: return
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
             if b.get("cancelled") and not b.get("releasing"): return   # a line held before the cancel goes as it would have
+            if not (text := to_them(text)): return
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
             if NOW_RIGHT.search(text): self.old = []

@@ -14,7 +14,7 @@ import { S, can, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, 
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go } from "../core/router.js";
-import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState } from "../core/model.js";
+import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
 import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
 import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
@@ -302,7 +302,7 @@ const readUnsent = () => { try { const v = JSON.parse(localStorage.getItem(UNSEN
 const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); } catch (e) {} };
 const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Date.now() - (x.at || 0) < CLAIM_MS;
 const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x.wire, reply: x.reply ? { id: x.reply.id, from: x.reply.from, text: x.reply.text, th: x.reply.th } : null,
-  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
+  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || undefined, dec: x.dec || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
   const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
@@ -462,7 +462,7 @@ addEventListener("online", () => { netN = 0; netSoon(800); });
 addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !netT && OUT.some(netDue)) netSoon(500); });
 if (OUT.some(netDue)) netSoon(3000);   // kept from before a reload
 function queue(th, d, r, interrupt = false) {
-  const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, state: "sending", err: "", t: now() };
+  const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, dec: d.dec || undefined, state: "sending", err: "", t: now() };
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
   // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
@@ -688,18 +688,22 @@ function toBox(th, reply, text = "") {
 }
 /** Answer from outside the conversation (the quick-answer panel, ui/quick.js): the same queue, signing, outbox and Retry as the box.
  *  reply: the post answered (it goes to its author, as a reply does); to: a name or focus id to address it to; quote: shown above the words.
+ *  dec: what a waiting card's press said ({k, yes, w}, ui/quick.js decide), kept with the message through a reload.
  *  Returns the outbox item, whose state goes sending, sent or failed. */
-export function answer(th, text, { reply = null, to = null, quote = null } = {}) {
+export function answer(th, text, { reply = null, to = null, quote = null, dec = null } = {}) {
   if (boxOrigin()) return toBox(th, reply, text);
   const s = serverWho(th), sv = (s && s.who) || null;
   const r = reply ? { who: agentish(reply.from) ? reply.from : sv, why: "reply", server: sv } : to ? { who: to, why: "chosen", server: sv } : recipient(th);
-  const it = queue(th, { text, files: [], reply, quote, name: "" }, r); refresh();
+  const it = queue(th, { text, files: [], reply, quote, name: "", dec }, r); refresh();
   return it;
 }
+/** The answer already given on the card k: the message on its way or waiting to go again, or one another tab is sending now; null when none. */
+export const answerFor = k => OUT.find(x => x.dec && x.dec.k === k) || readUnsent().map(x => x.dec && x.dec.k === k && claimedElsewhere(x) ? { dec: x.dec, state: "sending", away: true } : null).find(Boolean) || null;
 export const actions = {
   // A file lost in a reload can't go again by itself: posting the words alone would leave out what they're about, so Try again
   // puts the message back in its box with the file to attach (WCAG 3.3.4), and nothing is posted until Send.
   retry: async (it, quiet) => {
+    if (!OUT.includes(it)) return refresh();   // discarded or taken back since the button was drawn: splicing it out again took the last message in the list, another one
     if (it.state === "sending") { if (it.quiet && !quiet) { it.quiet = false; it.uploading = it.files.length > 0 && !it.refs; refresh(); } return; }   // Try again during a resend that went by itself: show it going, never post it twice
     if (it.loading) { await it.loading; if (it.state !== "failed" || !OUT.includes(it)) return; }   // its kept file was still being read back after a reload; a second press meanwhile goes no further
     // Sent, discarded or being sent from another tab since this one drew it: drop it here rather than post it twice.
@@ -1315,7 +1319,7 @@ function modelPick(d, r, th) {
     h("button", { type: "button", class: "dd cp-model", "data-picked": d.model ? "" : null, "data-value": cur, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Model: " + (label === "Model" ? "Default" : label), title: note + ". Pick another to change it.", onclick: (e, b) => { const r = (b || e.target.closest(".cp-model")).getBoundingClientRect(); CP.mdown = innerHeight - r.bottom > r.top; toggle("model")(); } }, h("span", { class: "cp-lab", "aria-hidden": "true" }, "Model"), label === "Model" ? "Default" : label, icon("chevron")),
     open ? h("div", { class: "menu cp-mmenu", role: "listbox", "aria-label": "Model", "data-side": CP.mdown ? "bottom-end" : "top-end", "data-w": "wide", "data-key": "mm" },
       menuHead(note, "h"),
-      [["", first, live || row ? "Leave it as it is" : "The default"], ...MODELS.filter(([v]) => live || row || v !== def).map(([v, l, s]) => [v, l, s])].map(([v, l, s]) =>
+      [["", first, live || row ? "Leave it as it is" : "The default"], ...MODELS.filter(([v]) => live || row || v !== def).map(([v, l, s]) => [v, v === "astra" ? l : modelName(v), s])].map(([v, l, s]) =>
         menuItem(l, s, () => pick(v), { role: "option", key: "m:" + v, sel: cur === v, cls: "cp-mopt" })),
       menuSep("sep"),
       h("p", { class: "cp-menu-n", "data-key": "foot" }, "It holds on that agent from its next run. Typing @opus or @sonnet in the message does the same.")) : null);

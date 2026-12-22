@@ -201,8 +201,6 @@ export default {
   "in the job queue": "in der Job-Warteschlange",
   "not built yet": "noch nicht gebaut",
   "Doing now:": "Gerade in Arbeit:",
-  "Need it to stop this second?": "Muss es sofort stoppen?",
-  "Kill it instead": "Stattdessen abbrechen",
   "that isn't a number": "das ist keine Zahl",
   "Give a number from 1 to 100": "Gib eine Zahl von 1 bis 100 an",
   "Monthly limit for": "Monatslimit für",

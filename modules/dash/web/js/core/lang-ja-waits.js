@@ -56,8 +56,22 @@ const SELF = {
   "Your signed No was sent.": "署名付きの「いいえ」を送信しました。",
   "Your signed Yes was sent. The request closes once it's read.": "署名付きの「はい」を送信しました。リクエストは読まれると閉じます。",
   __patterns: [
+    [/^(1) job running$/, "実行中のジョブ $1 件"],
+    [/^(\d+) jobs running$/, "実行中のジョブ $1 件"],
+    [/^(1) job running: show them$/, "実行中のジョブ $1 件：表示"],
+    [/^(\d+) jobs running: show them$/, "実行中のジョブ $1 件：表示"],
+    [/^Show the jobs \((\d+) jobs? running\)$/, "ジョブを表示（実行中 $1 件）"],
+    [/^Hide the jobs \((\d+) jobs? running\)$/, "ジョブを隠す（実行中 $1 件）"],
+    [/^Answers \u201c(.+)\u201d$/, "「$1」と答えます"],   // a choice's button on a waiting question (ui/quick.js)
+    [/^(.{1,28}) · (Sent|Sending…)$/, (_, a, b) => `${({ Approved: "承認済み", Denied: "却下", Done: "完了" }[a] || a)} · ${b === "Sent" ? "送信済み" : "送信中…"}`],
+    [/^Couldn't (?:send|post) (?!it\b)(.{1,28}?)(?:: (.+))?$/, (_, a, e) => `${({ Approved: "承認済み", Denied: "却下", Done: "完了" }[a] || a)} を送信できませんでした${e ? ": " + e : ""}`],
     [/^Zoom (\d+)%, back to the sheet's width$/, "ズーム $1%、シートの幅に戻す"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "設定、すべてのページとヘルプ" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "新着メール"],
   ],
+  "Before that": "それ以前",
+  "Messages since": "その後のメッセージ",
+  "Latest messages": "最新のメッセージ",
+  "This chat": "このチャット",
+  "This chat: where it stands, what is new and its files": "このチャット：現在の状況、新着、ファイル",
 };
 export default SELF;

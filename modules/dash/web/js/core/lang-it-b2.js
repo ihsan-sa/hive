@@ -39,7 +39,7 @@ const SELF = {
   "All limits": "Tutti i limiti",
   "Every tier, pause and limit": "Ogni livello, pausa e limite",
   "Run, pause and limit": "Avvio, pausa e limite",
-  "None of its own": "Nessuno proprio",
+  "No limit of its own": "Nessun limite proprio",
   "Stops at": "Si ferma a",
   "Past this share of the week's usage, nothing new in this project starts.": "Oltre questa quota dell'uso della settimana, in questo progetto non parte nulla di nuovo.",
   __patterns: [

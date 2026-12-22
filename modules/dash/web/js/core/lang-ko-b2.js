@@ -39,7 +39,7 @@ const SELF = {
   "All limits": "모든 한도",
   "Every tier, pause and limit": "모든 티어, 일시 중지, 한도",
   "Run, pause and limit": "실행, 일시 중지, 한도",
-  "None of its own": "자체 설정 없음",
+  "No limit of its own": "자체 한도 없음",
   "Stops at": "중지 지점",
   "Past this share of the week's usage, nothing new in this project starts.": "주간 사용량 중 이 비율을 넘으면 이 프로젝트에서 새 작업이 시작되지 않습니다.",
   __patterns: [

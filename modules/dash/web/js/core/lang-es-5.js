@@ -197,8 +197,6 @@ export default {
   "not built yet": "aún sin hacer",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors; rung "Spanish in notices and confirms", test/lang_notices.mjs).
   "Doing now:": "Haciendo ahora:",
-  "Need it to stop this second?": "¿Necesitas que pare en este mismo momento?",
-  "Kill it instead": "Mátalo en su lugar",
   "that isn't a number": "eso no es un número",
   "Give a number from 1 to 100": "Da un número del 1 al 100",
   "Monthly limit for": "Límite mensual de",

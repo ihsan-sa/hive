@@ -52,7 +52,7 @@ export default chatPlace("mail", {
       pageHeader(a ? { title: "Mail", hint: about } : { title: "Mail", lead: about + (d.checked ? " Checked " + ago(Date.parse(d.checked)) + "." : "") }),
       d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
       d.error && !rows.length ? null : rows.length || !held ? list(rows, { empty: d.unset ? "Mail isn't connected on this machine." : "No mail yet." }) : null,
-      held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);
+      held ? h("p", { class: "mail-held" }, held === 1 ? "One message isn't shown here because it may have grades in it." : held + " messages aren't shown here because they may have grades in them.") : null);
   },
 });
 
@@ -91,7 +91,7 @@ function reader(ctx, d) {
       h("span", { class: "mr-who" }, (out ? "To " : "") + (m.with || m.box || "")),
       h("span", { class: "mr-when" }, m.at || m.received_at ? ago(Date.parse(m.at || m.received_at)) : m.date || ""),
       h("span", { class: "mr-sub" }, m.subject || "(no subject)"),
-      h("span", { class: "mr-snip" }, wait ? "Not sent yet" : ((last.text || "").replace(/\s+/g, " ").trim().slice(0, 120) || (ms.length > 1 ? ms.length + " emails" : "")))));
+      h("span", { class: "mr-snip" }, wait ? ms.find(unsent).state : ((last.text || "").replace(/\s+/g, " ").trim().slice(0, 120) || (ms.length > 1 ? ms.length + " emails" : "")))));
   };
   const field = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [];
   const mail = (x, m) => h("article", { class: "mr-msg", "data-dir": x.dir },
@@ -121,7 +121,7 @@ function reader(ctx, d) {
     h("p", { class: "mr-howto" }, h("span", null, "To send an email, ask an agent in a chat."), " ", h("a", { href: "#outbox" }, "What agents sent")),
     d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
     items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : cur.key ? "Nothing here." : "No mail yet."),
-    held ? h("p", { class: "mail-held" }, held === 1 ? "One message is held back and not shown here." : held + " messages are held back and not shown here.") : null);
+    held ? h("p", { class: "mail-held" }, held === 1 ? "One message isn't shown here because it may have grades in it." : held + " messages aren't shown here because they may have grades in them.") : null);
   if (want && want[0] !== "~" && !open && every.length) setTimeout(() => go("mail"), 0);   // an email that's gone: back to the list
   return h("div", { class: "page mr", "data-key": "mail", "data-open": open ? "" : null, "data-boxes": pick ? "" : null }, boxPane, listPane, readPane);
 }

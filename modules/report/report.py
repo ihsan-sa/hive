@@ -189,15 +189,27 @@ ERROR_TEXT = (("context too long", r"prompt is too long|context (length|window) 
 NORESULT_TEXT = (("out of memory", r"heap out of memory|ENOMEM|cannot allocate memory"),
                  ("disk full", r"ENOSPC|no space left"),
                  ("crashed", r"uncaught|unhandled|^\s*at .+:\d+:\d+|traceback|panic|segmentation fault|core dumped|^\w*error:"))
+# Which rejection it was, in Claude Code's own words (seen from 2.1.347, or read in its binary). The order matters: a login that expired and
+# couldn't be renewed says both, and a bare 401 often says "expired" too. Every one still starts "login rejected", which is what readers test for.
+AUTH_EXACT = (("renewal blocked", r"(refresh oauth token|refresh your login).{0,20}another claude code process"),   # another process holds the login's lock, or died holding it
+              ("renewal not saved", r"(refresh oauth token|refresh your login|oauth access token could not be refreshed)\W{0,3}(can't save|the disk that holds)"),
+              ("time limit reached", r"login reached its time limit"),
+              ("could not be renewed", r"session expired and could not be refreshed"),
+              ("revoked", r"oauth token (has been |was |is )?revoked"),
+              ("API key refused", r"invalid api key|disabled api key authentication"),
+              ("refused with 401", r"API Error: 401"),
+              ("expired", r"(login|session|token) (has )?expired"),
+              ("not signed in", r"not logged in"))
 SIGNALS = {9: "killed by SIGKILL", 6: "crashed (SIGABRT)", 11: "crashed (SIGSEGV)", 1: "hung up (SIGHUP)", 2: "interrupted (SIGINT)"}
-_EXACT = {"never started": [x for x, _ in NEVER_TEXT] + ["no output", "other"],
+_EXACT = {"login rejected": [x for x, _ in AUTH_EXACT],
+          "never started": [x for x, _ in NEVER_TEXT] + ["no output", "other"],
           "error result": [x for x, _ in ERROR_TEXT] + ["error during run", "other"],
           "no result": [x for x, _ in NORESULT_TEXT] + list(SIGNALS.values()) + ["killed by the Hive", "output stopped"],
           "connection error": ["network", "API 5xx"]}
 EXIT_CAUSES = ("login rejected", "never started", "resume failed", "stalled", "connection error", "turn budget", "error result", "no result") + tuple(
     "%s (%s)" % (k, x) for k, v in _EXACT.items() for x in v)
 # Which side a cause is on, so a Hive can tell its own fault from its Claude plan's or the network's (thread 112416015163)
-PLAN_CAUSES = {"login rejected", "error result (usage limit)", "error result (rate limited)", "error result (credit too low)", "error result (access denied)"}
+PLAN_CAUSES = {c for c in EXIT_CAUSES if c.startswith("login rejected")} | {"error result (usage limit)", "error result (rate limited)", "error result (credit too low)", "error result (access denied)"}
 NET_CAUSES = {"connection error", "connection error (network)", "connection error (API 5xx)"}
 STOP_CAUSES = {"no result (killed by the Hive)"}
 def cause_side(cause):
@@ -221,6 +233,7 @@ def classify(r):
     f = {k: v for k, v in m.groupdict().items() if v and k != "why"}
     if "unit" in f: f["unit"] = f["unit"].replace("[name]-", "hive-")   # older clients scrubbed a user named hive out of unit names
     if f.get("code") in EXPECTED_EXIT: return None, "expected"
+    if f.get("cause", "").startswith("login rejected"): f["cause"] = "login rejected"   # one public issue for every kind of rejection, as before the exact labels
     return kind + "".join(":" + f[k].replace(" ", "-") for k in sorted(f)), f   # no spaces: the issue's marker reads sig=\S+
 
 def title_of(kind, fields):
@@ -284,6 +297,7 @@ def unit_failures(st):
 
 AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to authenticate|authentication_failed|invalid api key|oauth token (has|is|was)|authentication required . sign in again|sign-in was (refused|not accepted)|disabled api key authentication", re.I)
 NET_TEXT = re.compile(r"connection|network|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket|overloaded|API Error: 5\d\d|^server_error$", re.I)
+AUTH_BUSY = re.compile("|".join(rx for _, rx in AUTH_EXACT[:2]), re.I)   # a renewal that couldn't run: its words are none of AUTH_TEXT's
 
 def _first(table, said):
     return next((label for label, rx in table if any(re.search(rx, x, re.I | re.M) for x in said)), None)
@@ -297,15 +311,17 @@ def exit_cause(out, events=(), code=None):
     """One label from EXIT_CAUSES for a run that exited non-zero, read from its output file's tail, its exit code and the starter's
     events for the same run (stalled, login_rejected, launch_failed, wake_failed, killed). The text is matched here and never leaves."""
     events = set(events)
-    if "login_rejected" in events: return "login rejected"
-    if "stalled" in events: return "stalled"
-    if events & {"killed", "reaped"}: return "no result (killed by the Hive)"   # reaped: the starter ended a run that stayed up after its turn
+    rejected = "login_rejected" in events   # it wins over everything below; the text only says which rejection
+    if rejected: pass
+    elif "stalled" in events: return "stalled"
+    elif events & {"killed", "reaped"}: return "no result (killed by the Hive)"   # reaped: the starter ended a run that stayed up after its turn
     lines, cut = None, False
     try:
         with open(out, "rb") as f:
             f.seek(0, 2); cut = f.tell() > 262144; f.seek(max(0, f.tell() - 262144)); lines = f.read().decode(errors="replace").splitlines()
     except (OSError, TypeError, ValueError): pass
     if lines is None:
+        if rejected: return "login rejected"
         if "launch_failed" in events: return "never started"
         return ("no result (%s)" % SIGNALS[_signal(code)]) if _signal(code) in SIGNALS else None
     lines = lines[1 if cut else 0:][-200:]   # a cut tail starts mid-line
@@ -322,11 +338,14 @@ def exit_cause(out, events=(), code=None):
         if t == "assistant" and e.get("error"): said.append(str(e["error"]))
         if t in ("error", "turn.failed"):
             er = e.get("error"); said.append(str(e.get("message") or (er.get("message", "") if isinstance(er, dict) else er or "")))
-    if result is not None and result.get("type") == "result" and not result.get("is_error"): return None   # it finished cleanly: its text is the agent's own words
+    if result is not None and result.get("type") == "result" and not result.get("is_error"): return "login rejected" if rejected else None   # it finished cleanly: its text is the agent's own words
     if result is not None: said.append(str(result.get("result", "")))
     said = [x[:2000] for x in said[-6:]]
+    auth = [x for x in said if AUTH_TEXT.search(x) or AUTH_BUSY.search(x)]
+    if rejected or (auth and "wake_failed" not in events):
+        why = _first(AUTH_EXACT, auth)
+        return "login rejected (%s)" % why if why else "login rejected"
     if "wake_failed" in events: return "resume failed"   # most often "No conversation found", with no JSON line at all
-    if any(AUTH_TEXT.search(x) for x in said): return "login rejected"
     if "launch_failed" not in events and not js and _signal(code) in SIGNALS: return "no result (%s)" % (_first(NORESULT_TEXT[:2], said) or SIGNALS[_signal(code)])   # killed before its first line
     if "launch_failed" in events or (not js and not cut):
         if not any(x.strip() for x in said): return "never started (no output)"

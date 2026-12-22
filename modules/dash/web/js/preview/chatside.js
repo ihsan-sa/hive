@@ -1,0 +1,99 @@
+// The part of the panel beside a chat that says how the work stands (the person, 12-21: it is hard to keep track of progress in a chat, and the project
+// page's bullets are the part that works). From the top: the conversation's bullets, one for each line of its status, each with the time
+// that line last changed and the ones new since your last look first; what waits on you; who is on it now. Its files and links follow
+// (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
+import { h, mount, selecting } from "../core/dom.js";
+import { S } from "../core/store.js";
+import { firstSentence, mdPlain } from "../core/format.js";
+import { displayText, inConversation, isAgent } from "../core/model.js";
+import { waitOf } from "../core/needs.js";
+import { openFor, doneFor } from "../ui/threadmeta.js";
+import { flat, lineText, topicOf, liveAgo, sideParts } from "../views/comms.js";
+import { exact } from "../ui/when.js";
+import { jobNotice } from "../ui/message.js";
+import { button } from "../ui/kit.js";
+import { lookedAt, sideOn } from "../ui/chatlook.js";
+import { toldList } from "./told.js";
+
+const LONG = 320, SHORT = 60, LATEST = 3, GRACE = 3 * 6e4;
+// Notes agents leave for each other in a line: a wait's command and a step's check.
+function clean(t) {
+  t = t.replace(/^\s*(?:[-*•]\s+)/, "").replace(/\s*\bwhen:\s*`[^`]*`/g, "");
+  for (let i; (i = t.search(/\(check:/i)) >= 0;) { let d = 0, j = i; for (; j < t.length; j++) { if (t[j] === "(") d++; else if (t[j] === ")" && !--d) break; } t = t.slice(0, i).trimEnd() + t.slice(j + 1); }
+  return t.trim();
+}
+// A paragraph as bullets, a sentence each; a short one stays with the one before it.
+function split(t) {
+  const out = [];
+  for (const s of t.split(/(?<=[.!?]["')\]]?)\s+(?=["'(\[]?[A-Z0-9@#`])/)) {
+    if (out.length && (s.length < SHORT || out.at(-1).length < SHORT) && out.at(-1).length + s.length < LONG) out[out.length - 1] += " " + s; else out.push(s);
+  }
+  return out;
+}
+/** A status as {intro, items: [{text, at, more}]}: what the conversation is about, then a bullet a line. more: it goes on from the one above. */
+export function bulletsOf(r) {
+  const raw = String((r && r.text) || "").split("\n"), at = (r && r.line_at) || []; let n = -1, intro = "";
+  const lines = [];
+  for (const l of raw) { if (!l.trim()) continue; n++; const text = clean(l); if (text) lines.push({ text, at: (at[n] || r.at || 0) * 1e3 }); }
+  if (lines.length > 1 && !topicOf(lines[0].text) && lines[0].text.length <= LONG) intro = lines.shift().text;
+  const items = lines.flatMap(l => (lines.length === 1 && !intro) || l.text.length > LONG ? split(l.text).map((text, i) => ({ text, at: l.at, more: i > 0 })) : [l]);
+  return { intro, items };
+}
+
+// What a message says, in a line or two: its first sentence, and the next where that one is only a lead-in ("Here's the shops list.").
+function gist(text) {
+  let t = mdPlain(String(text || "").replace(/^[ \t`]*yes:.*$/gmi, "").replace(/\[([^\]\n]+)\]\([^\s)]+\)/g, "$1")).replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "").replace(/\s+/g, " ").trim(), out = "";
+  while (t && out.length < SHORT) { const s = firstSentence(t); if (!s || (out && out.length + s.length > 200)) break; out += (out ? " " : "") + s; const i = t.indexOf(s); if (i < 0) break; t = t.slice(i + s.length).trim(); }
+  return out;
+}
+const time = t => (t ? h("time", { class: "cs-at", datetime: new Date(t).toISOString(), title: exact(t) }, liveAgo(t)) : null);
+const sec = (key, title, ...body) => h("section", { class: "cs-sec", "data-key": key, "aria-label": title || null }, title ? h("h3", { class: "pf-h" }, title) : null, ...body);
+const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text)), " ", l.more ? null : time(l.at));
+
+/** The newest messages: all there is without a status, and what the status can't know yet when they came after it. A chat of a few messages has them all in view, so they are not said twice. */
+function latestOf(th, r, titled, p) {
+  const all = ((S.threads.get(th) || {}).posts || []).filter(x => !x.ev); if (all.length <= LATEST) return null;
+  const latest = all.filter(x => isAgent(x.from) && !jobNotice(x) && (!r || !r.at || x.t > r.at * 1e3 + GRACE)).slice(-LATEST).reverse().map(x => ({ x, text: gist(displayText(x)) })).filter(l => l.text);
+  return latest.length ? sec("latest", titled ? "Messages since" : "Latest messages", h("ul", { class: "cs-list" }, latest.map(({ x, text }) => h("li", { "data-key": "p:" + x.id },
+    h("button", { type: "button", class: "cs-t cs-go", title: "Show this message in the conversation", "data-content": "", onclick: () => p.jump(x.id) }, flat(lineText(text, { topic: false }))), " ", time(x.t))))) : null;
+}
+/** The parts of the panel: {top, end}, over the files and under them. */
+function parts(th) {
+  const r = (S.threadStatus || {})[th], base = lookedAt(th), p = sideParts(th), out = [];
+  const { intro, items } = r && r.text ? bulletsOf(r) : { intro: "", items: [] };
+  const isNew = l => base > 0 && l.at > base, fresh = items.filter(isNew), rest = items.filter(l => !isNew(l));
+  const list = ls => h("ul", { class: "cs-list" }, ls.map(l => bullet(l, "l:" + l.text.slice(0, 80))));
+  if (intro) out.push(h("p", { class: "cs-intro", "data-key": "intro", "data-content": "" }, lineText(intro)));
+  if (fresh.length) out.push(sec("new", "Since you last looked", list(fresh)));
+  if (rest.length) out.push(sec("stands", fresh.length ? "Before that" : "Where it stands", list(rest)));
+
+  // What waits on you here, as the Needs you list and the card over the messages count it.
+  const w = waitOf(th), o = openFor(th), asks = [], put = (id, text, t) => { const k = text.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !asks.some(a => a.k === k || (id && a.id === id))) asks.push({ k, id, text, t }); };
+  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || (w.w && w.w.post) || null, clean(mdPlain(w.text)), w.t);
+  if (o && doneFor(th) !== o.last) for (const x of o.items.slice(0, 4)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
+  if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", "Waiting on you", h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
+    h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && S.byId[a.id] ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), time(a.t))))));
+
+  if (p.on.length) out.push(sec("on", "On it now", h("div", { class: "cs-on" }, p.on)));
+  const titled = !!(items.length || intro), latest = latestOf(th, r, titled, p);
+  if (latest && !titled) out.push(latest);   // with no status they are the account of the work, so they lead
+  // What its agents were told, decided and were stopped on: last, so nothing above it moves when the counts arrive.
+  const told = toldList(th, { time, jump: p.jump, redraw: () => { for (const b of document.querySelectorAll(".cs[data-th]")) if (b.dataset.th === th) drawSide(b, th); } });
+  const end = [latest && titled ? latest : null, told ? sec("told", "Rules and judgement", told) : null].filter(Boolean);
+  return { top: out, end: end.length ? end : null, mark: p.mark };
+}
+
+/** The bullets of the conversation shown, or null where the panel keeps to its files (a shared link, a limited sign-in, no conversation). */
+export function chatSide(th) {
+  if (!th || !sideOn()) return null;
+  const box = h("div", { class: "cs", "data-th": th }); drawSide(box, th); return box;
+}
+export function drawSide(box, th) {
+  const body = box.parentElement, pv = box.closest(".pv"), end = body && body.querySelector(":scope>.cs-end"), at = selecting() && getSelection().anchorNode;
+  if (at && (box.contains(at) || (end && end.contains(at)))) return;   // words you are selecting stay put
+  const p = inConversation(th, () => parts(th));
+  mount(box, h("div", { class: "cs-in" }, p.top));
+  box.toggleAttribute("data-empty", !box.querySelector(".cs-sec,.cs-intro"));
+  if (end) mount(end, h("div", { class: "cs-in" }, p.end));
+  const st = pv && pv.querySelector(".pv-h .cs-st"); if (st) mount(st, h("span", null, p.mark));   // the state, by the panel's name: the head's own row gives way to it (chat.css)
+}

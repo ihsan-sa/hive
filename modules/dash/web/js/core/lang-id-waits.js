@@ -56,8 +56,22 @@ const SELF = {
   "Your signed No was sent.": "Tidak bertanda tangan Anda sudah terkirim.",
   "Your signed Yes was sent. The request closes once it's read.": "Ya bertanda tangan Anda sudah terkirim. Permintaan ditutup setelah dibaca.",
   __patterns: [
+    [/^(1) job running$/, "$1 pekerjaan berjalan"],
+    [/^(\d+) jobs running$/, "$1 pekerjaan berjalan"],
+    [/^(1) job running: show them$/, "$1 pekerjaan berjalan: tampilkan"],
+    [/^(\d+) jobs running: show them$/, "$1 pekerjaan berjalan: tampilkan"],
+    [/^Show the jobs \((\d+) jobs? running\)$/, "Tampilkan pekerjaan ($1 berjalan)"],
+    [/^Hide the jobs \((\d+) jobs? running\)$/, "Sembunyikan pekerjaan ($1 berjalan)"],
+    [/^Answers \u201c(.+)\u201d$/, "Menjawab “$1”"],   // a choice's button on a waiting question (ui/quick.js)
+    [/^(.{1,28}) · (Sent|Sending…)$/, (_, a, b) => `${({ Approved: "Disetujui", Denied: "Ditolak", Done: "Selesai" }[a] || a)} · ${b === "Sent" ? "Terkirim" : "Mengirim…"}`],
+    [/^Couldn't (?:send|post) (?!it\b)(.{1,28}?)(?:: (.+))?$/, (_, a, e) => `Tidak bisa mengirim ${({ Approved: "Disetujui", Denied: "Ditolak", Done: "Selesai" }[a] || a)}${e ? ": " + e : ""}`],
     [/^Zoom (\d+)%, back to the sheet's width$/, "Zoom $1%, kembali ke lebar lembar"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Pengaturan, semua halaman, dan bantuan" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "surat baru"],
   ],
+  "Before that": "Sebelum itu",
+  "Messages since": "Pesan sejak itu",
+  "Latest messages": "Pesan terbaru",
+  "This chat": "Obrolan ini",
+  "This chat: where it stands, what is new and its files": "Obrolan ini: sampai di mana, apa yang baru, dan filenya",
 };
 export default SELF;

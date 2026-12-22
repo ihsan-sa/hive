@@ -308,7 +308,7 @@ export default {
     [/^A job in (.+)$/, "Um trabalho em $1"],
     [/^Couldn't read the connectors: (.+)$/, "Não foi possível ler os conectores: $1"],
     // the Work tiers dot beside every Settings section (ui/worktiers.js): the tier names stay, as the person names them
-    [/^(.+) are paused$/, "$1 estão em pausa"],
+    [/^(\d+) tiers paused$/, "$1 níveis em pausa"],
     [/^(.+) is paused$/, "$1 está em pausa"],
   ],
 };

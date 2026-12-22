@@ -10,6 +10,9 @@ RestartSec=5
 KillMode=process
 # A job OOM-killed in this cgroup is that job's problem. Default (stop) restarted the starter 5 times on 2026-11-02.
 OOMPolicy=continue
+# Agents run in this cgroup. At the default 100 one background job in a scope of its own got as much CPU as all of them together
+# (nice does not reach across cgroups; 2026-12-22, load 107). heavy's jobs slice is 50.
+CPUWeight=500
 
 [Install]
 WantedBy=default.target

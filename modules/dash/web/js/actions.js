@@ -1,6 +1,6 @@
 // Things that change the hive. Each is a confirm window; controls appear only where can() allows.
 import { h, tr } from "./core/dom.js";
-import { S, can, built, post, poll, pollUsage } from "./core/store.js";
+import { S, can, post, poll, pollUsage } from "./core/store.js";
 import { simpleOn } from "./core/simple.js";
 import { short } from "./core/format.js";
 import { threadTitle, tierOf, agentLabel, capFirst, ownStep, plainStep } from "./core/model.js";
@@ -43,9 +43,7 @@ export function askKill(n, said) {
   });
 }
 
-// ---- Stop: the plain way to stop an agent, from the conversation. Not built yet on the server (POST /api/stop). ----
-// "After this step" lets it finish what it's doing and save, then end; a message wakes it again. Kill stays the hard stop
-// with its typed code, one click further.
+// ---- Stop: the plain way to stop an agent, from the conversation: the kill window in plain words, with no typed code. ----
 export function askStop(n, said = agentLabel(n)) {
   if (!can("stop")) return;
   if (simpleOn()) return confirm({
@@ -53,17 +51,7 @@ export function askStop(n, said = agentLabel(n)) {
     body: ["This stops it right away. Anything it hasn't saved yet may be lost. Send a message here when you want it to carry on."],
     onOk: async () => { await post("/api/kill", { name: n, confirm: n }); await poll(); },
   });
-  if (!built("stop")) return askKill(n, `Stop ${said} now`);
-  const L = S.running.get(n);
-  const dlg = confirm({
-    title: `Stop ${said}?`, ok: "Stop after this step", failText: "It wasn't stopped",
-    body: [
-      L && L.doing && !(S.app && S.app.app && ownStep(L.doing)) ? h("p", { class: "meta" }, "Doing now: ", h("span", { "data-content": "" }, short(S.app && S.app.app ? plainStep(L.doing) : L.doing, 160))) : null,
-      `${said === n ? n : capFirst(said)} finishes the step it's on, saves what it has, and stops. Nothing is lost, and a message in its conversation wakes it again.`,
-      h("p", { class: "meta" }, "Need it to stop this second? ", h("button", { type: "button", class: "linkbtn", onclick: () => { dlg.close(); askKill(n); } }, "Kill it instead"), ", which ends it at once without saving."),
-    ],
-    onOk: async () => { await post("/api/stop", { name: n, when: "after-step" }); await poll(); },
-  });
+  askKill(n, `Stop ${said} now`);
 }
 
 // E203e (GAPS row 22, the E203c reader): the conversation's own Stop is one click, as in Claude.ai and ChatGPT: it stops the run at once, and a

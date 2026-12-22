@@ -90,10 +90,10 @@ export function threadTierChip(th, fid) {
   return apart || held ? tierChip(t, { key: "tier-thread" }) : null;
 }
 
-/** For the Settings nav dot: "Extra paused" when any tier is paused or stopped, else null. */
+/** For the Settings nav dot: "Extra is paused" for one, "4 tiers paused" for more (their names run together read as one garbled name), else null. */
 export function pausedTiers() {
   const held = tiers().filter(t => String(t.id) !== OFF && ["paused", "atstop"].includes(tierState(t)[0]));
-  return held.length ? held.map(t => t.name).join(", ") + (held.length === 1 ? " is paused" : " are paused") : null;
+  return held.length ? held.length === 1 ? held[0].name + " is paused" : `${held.length} tiers paused` : null;
 }
 
 // ---- Settings > Work tiers ----
@@ -399,7 +399,7 @@ export function projectControls(fid, done) {
       title: shared ? `It shares the ${t.name} work tier${t.default ? " with everything that has no tier of its own" : ""}; a limit set here gives this project a tier of its own.` : "Past this share of the week's usage, nothing new in this project starts.",
       disabled: isBusy("tiers-limit") || null, onchange: e => setLimit(fid, e.target.value, done) },
       shared ? h("option", { value: "", selected: "" }, `${t.name} tier: ${t.stop == null ? "no limit" : t.stop + "% of the week"}`) : null,
-      STOPS.map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "None of its own" : l.replace("Stop at", "Stops at")))));
+      STOPS.map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "No limit of its own" : l.replace("Stop at", "Stops at")))));
   const say = PL.f === fid && PL.say ? h("p", { class: "fmsg pj-ctl-say", "data-tone": PL.say.tone, role: "status" }, PL.say.text) : null;
   return h("div", { class: "pj-ctl", "data-key": "pj-ctl", role: "group", "aria-label": "Run, pause and limit" }, state, pause, limit,
     h("a", { class: "pj-ctl-more", href: tiersAt(), title: "Every tier, pause and limit" }, "All limits"), say);

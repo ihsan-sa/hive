@@ -7,6 +7,9 @@ import { can, said, jget } from "../core/store.js";
 import { button, icon } from "../ui/kit.js";
 import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
 import { fix } from "../core/format.js";
+import { agentLabel, inConversation } from "../core/model.js";
+import { sideOn } from "../ui/chatlook.js";
+import { chatSide, drawSide } from "./chatside.js";
 
 const KEY = "pv.dir", ROOT = "projects";
 let dir = null;   // the folder shown, kept between openings
@@ -14,7 +17,8 @@ try { dir = localStorage.getItem(KEY); } catch (e) {}
 if (!dir || !(dir === ROOT || dir.startsWith(ROOT + "/"))) dir = ROOT;
 
 const fsize = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " kB" : fix((n / 1048576), 1) + " MB");
-const who = f => (f.from ? (f.from === "person" ? "you" : f.from) : "");
+// The sender as the messages name them: "the agent", "Agent B", never a code like a1b2c.
+const who = f => (f.from ? (f.from === "person" ? "you" : inConversation(shelfThread(), () => agentLabel(f.from))) : "");
 
 // A long name is cut in its stem and keeps its ending: "wombat-no….md", not "wombat-notes.…" (design re-check 12-10, 8).
 const nameParts = n => { const m = /^(.+?)(\.[A-Za-z0-9]{1,6})$/.exec(n); return m ? [h("span", { class: "pf-st", style: `--e:${m[2].length + 1}ch` }, m[1]), h("span", { class: "pf-ext" }, m[2])] : [h("span", { class: "pf-st" }, n)]; };   // inline, not flex: flex items would put a line break in the name's text
@@ -55,26 +59,32 @@ function conversation(open) {
     linkGroup.push(h("button", { type: "button", class: "pf-more pf-x", onclick: e => { allLinks = th; redrawHere(e.target.closest(".pf"), open); } }, "Show all " + linkRows.length + " links"));
   }
   const all = [files.length ? files.length + (files.length === 1 ? " file" : " files") : "", links.length ? links.length + (links.length === 1 ? " link" : " links") : ""].filter(Boolean).join(" and ");
-  return h("section", { class: "pf-sec pf-here", "aria-label": "In this conversation" },
+  return h("section", { class: "pf-sec pf-here", "aria-label": "In this conversation", "data-none": all ? null : "" },
     ...(all ? [...group("Outputs", out), ...group("Sources", src), ...linkGroup,
-      h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles() }, files.length + links.length > AUTO_N ? "All " + all : "All files and links")]
-      : [h("h3", { class: "pf-h" }, "In this conversation"), h("p", { class: "meta pf-none" }, "No files or links here yet. Attach one, or ask an agent to.")]));
+      h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles(undefined, true) }, files.length + links.length > AUTO_N ? "All " + all : "All files and links")]
+      : [h("h3", { class: "pf-h" }, "In this conversation"), h("p", { class: "meta pf-none" }, "No files or links here yet. Attach one, or ask an agent to."),
+        can("files") ? h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles(undefined, true) }, "All files") : null]));
 }
 /** A new post while the list is open: redraw this conversation's part, leaving the folder and documents as they are. */
 export function redrawHere(body, open) {
   const old = body.querySelector(".pf-here"); if (old) old.replaceWith(conversation(open));
 }
 
-export function drawFiles(head, body, { open, close }) {
+/** The conversation's own part (chatside.js), as its status, messages and runs change. */
+export function redrawSide(body) { const b = body.querySelector(".cs"); if (b) drawSide(b, b.dataset.th); }
+export function drawFiles(head, body, { open, close, side }) {
+  const own = side && sideOn() && shelfThread() ? chatSide(shelfThread()) : null;
   head.replaceChildren(h("div", { class: "pv-t" },
-    icon("folder", { cls: "pf-ic" }),
-    h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, "Files")),
-    headEnd({ link: panelLink("files"), close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
+    icon(own ? "sidebar" : "folder", { cls: "pf-ic" }),
+    h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, own ? "This chat" : "Files"), own ? h("span", { class: "cs-st" }) : null),
+    headEnd({ link: panelLink("files"), esc: !own, close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
   const here = conversation(open);
-  const proj = can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h" }, "Project files"), h("div", { class: "pf-dir" })) : null;
+  // Beside a chat the panel is that chat's: the project folders and the library are behind its "All files" (abad5, 12-21).
+  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h" }, "Project files"), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).
-  const docs = can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
-  body.replaceChildren(h("div", { class: "pf" }, here, docs, proj));
+  const docs = !own && can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
+  body.replaceChildren(h("div", { class: "pf" }, own, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
+  if (own) drawSide(own, own.dataset.th);   // in place now: its messages under the files, its state by the panel's name
   body.scrollTop = 0;
   if (docs) library(docs, open);
   if (proj) browse(proj.lastChild, dir, open);

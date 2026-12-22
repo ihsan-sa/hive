@@ -56,8 +56,22 @@ const SELF = {
   "Your signed No was sent.": "서명된 ‘아니요’를 보냈습니다.",
   "Your signed Yes was sent. The request closes once it's read.": "서명된 ‘예’를 보냈습니다. 요청은 읽히면 닫힙니다.",
   __patterns: [
+    [/^(1) job running$/, "실행 중인 작업 $1개"],
+    [/^(\d+) jobs running$/, "실행 중인 작업 $1개"],
+    [/^(1) job running: show them$/, "실행 중인 작업 $1개: 표시"],
+    [/^(\d+) jobs running: show them$/, "실행 중인 작업 $1개: 표시"],
+    [/^Show the jobs \((\d+) jobs? running\)$/, "작업 표시(실행 중 $1개)"],
+    [/^Hide the jobs \((\d+) jobs? running\)$/, "작업 숨기기(실행 중 $1개)"],
+    [/^Answers \u201c(.+)\u201d$/, "“$1”(으)로 답합니다"],   // a choice's button on a waiting question (ui/quick.js)
+    [/^(.{1,28}) · (Sent|Sending…)$/, (_, a, b) => `${({ Approved: "승인됨", Denied: "거부됨", Done: "완료" }[a] || a)} · ${b === "Sent" ? "전송됨" : "전송 중…"}`],
+    [/^Couldn't (?:send|post) (?!it\b)(.{1,28}?)(?:: (.+))?$/, (_, a, e) => `${({ Approved: "승인됨", Denied: "거부됨", Done: "완료" }[a] || a)} 전송 실패${e ? ": " + e : ""}`],
     [/^Zoom (\d+)%, back to the sheet's width$/, "확대/축소 $1%, 시트 너비로 되돌리기"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "설정, 모든 페이지 및 도움말" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "새 메일"],
   ],
+  "Before that": "그 이전",
+  "Messages since": "그 이후 메시지",
+  "Latest messages": "최근 메시지",
+  "This chat": "이 대화",
+  "This chat: where it stands, what is new and its files": "이 대화: 현재 상황, 새로운 내용, 파일",
 };
 export default SELF;

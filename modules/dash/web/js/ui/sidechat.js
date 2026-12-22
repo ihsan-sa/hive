@@ -7,7 +7,7 @@
 // Where a mark sits is kept in this browser (localStorage "sc.anchors": the post, the offset and the words), and the first
 // message of the side thread carries the quote too, so another browser still shows the pin and the quote, finding the words again.
 import { h, tr, morph } from "../core/dom.js";
-import { S, subscribe, emit, can, jget, OUTSIDE, streamDrafts } from "../core/store.js";
+import { S, subscribe, emit, can, jget, OUTSIDE, heldStill, streamDrafts } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { displayText, btwText, btwParent, threadTitle, postSource, inConversation } from "../core/model.js";
 import { ago, short, clock, dayName, now, MIN } from "../core/format.js";
@@ -258,7 +258,7 @@ addEventListener("cp:side", e => {
 });
 
 function draw(force) {
-  if (!cur) return;
+  if (!cur || heldStill(() => draw(force), force ? "side-force" : "side")) return;
   if (!cur.api.alive()) return stop();
   const { it, api } = cur;
   const th = it.chat, list = th === "list", d = !list && th !== "new" ? S.threads.get(th) : null, posts = d ? d.posts : [];

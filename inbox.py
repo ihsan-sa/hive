@@ -576,6 +576,20 @@ def _keep_bar_from():
     except ValueError: return float("inf")
 KEEP_BAR_FROM = _keep_bar_from()
 
+BAR_MAX, BAR_LINES = 900, 10  # as hive status keeps (STATUS_MAX, STATUS_LINES)
+def state_bar(st, line1, state, keep=""):
+    """The bar's text once the thread's state is `state`: line 1, the lines between (its bullets), then the new last line. The panel beside a chat
+    shows each line as a bullet with its own time, and every run's end used to rewrite the bar as two lines, which dropped the rest
+    (post 1221185647ee). The old last line is the state this one answers, so it goes; so does a line further up that starts with a stop
+    word other than Done (an old ask or wait must not outlive the bar that named it). keep: another agent's wait (kept_wait), after the state."""
+    old = [l.strip() for l in str(st.get("text", "")).strip().splitlines() if l.strip()]
+    stop = re.compile(r"[-*\u2022\s]*(?:%s)\b[^:\n]{0,24}:" % "|".join(w for w in STOP_WORDS if w != "Done"), re.I)
+    last = old[-1:] if len(old) > 2 and (st.get("via") or "stop-cleared") == "stop-cleared" and not re.match(r"[-*\u2022\s]*(?:%s)\b[^:\n]{0,24}:" % "|".join(STOP_WORDS), old[-1], re.I) else []  # set by hand with no state line: its last line is a bullet too
+    mid = [l for l in old[1:-1] + last if not stop.match(l) and l not in (state, keep)][:BAR_LINES - 2 - bool(keep)]
+    tail = [state[:395 - len(line1) - len(keep)] if keep else state] + ([keep] if keep else [])
+    while mid and len("\n".join([line1, *mid, *tail])) > BAR_MAX: mid.pop()
+    return "\n".join([line1, *mid, *tail])[:BAR_MAX if mid else 400]
+
 def write_bar(rec):
     """Append a bar record. In the sandbox ~/.hive is the box's own and the real file is read-only, so the broker writes it (projects/everyday E30)."""
     if os.environ.get("HIVE_BROKER"):
@@ -635,7 +649,7 @@ def reason_from_post(name, rec, thread, st, since, t=None):
     if held and t >= KEEP_BAR_FROM: return got + ("post, bar kept",)
     line1 = (str(st.get("text", "")).strip().splitlines() or [""])[0].strip() or (lines[0][:120] if len(lines) > 1 else thread)
     try:
-        write_bar({"thread": thread, "from": name, "text": f"{line1}\n{got[1]}"[:400], "at": t, "via": "post " + str(p.get("id", ""))})
+        write_bar({"thread": thread, "from": name, "text": state_bar(st, line1, got[1]), "at": t, "via": "post " + str(p.get("id", ""))})
     except OSError: pass
     return got + ("post",)
 
@@ -744,7 +758,7 @@ def run_end_bars(name, rec, t=None):
         line1 = (str(st.get("text", "")).strip().splitlines() or [""])[0].strip() or thread
         keep = kept_wait(name, thread, st, line, t)
         try:
-            text = f"{line1}\n{line[:395 - len(line1) - len(keep)]}\n{keep}" if keep else f"{line1}\n{line}"[:400]
+            text = state_bar(st, line1, line, keep)
             write_bar({"thread": thread, "from": name, "text": text, "at": t, "via": "run-end " + str(p.get("id", ""))})
             wrote.append(thread)
         except OSError: pass
@@ -1362,10 +1376,10 @@ def _grace(p):
     except Exception: return PAUSE_GRACE_S, 300
 
 def _local(at, fmt="%-I:%M %p"):
-    """A time as the person reads it (Toronto), not UTC."""
+    """A time as the person reads it (zone.py), not UTC."""
     try:
-        from zoneinfo import ZoneInfo
-        return dt.datetime.fromtimestamp(at, ZoneInfo("America/Toronto")).strftime(fmt)
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import zone
+        return dt.datetime.fromtimestamp(at, zone.tz()).strftime(fmt)
     except Exception: return time.strftime(fmt, time.localtime(at))
 
 def pause_note(name, rec, t=None, tier_of_thread=None):
@@ -1499,6 +1513,11 @@ def main():
                 note = "\n\n".join(x for x in (livecheck.check(payload), note) if x)
             except Exception: pass
             note = "\n\n".join(x for x in (note, overlap_note(name, rec, payload)) if x)
+        if event in ("PostToolUse", "PostToolUseFailure"):
+            try:
+                import walls
+                note = "\n\n".join(x for x in (note, walls.note(name, rec.get("at", ""), payload)) if x)
+            except Exception: pass
         if note: print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": note}}))
         return
     if event in ("PostToolUse", "PostToolUseFailure"): unlisten(name)
@@ -1535,6 +1554,11 @@ def main():
         try:
             import goalshint
             if (gh := goalshint.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, gh.strip()) if x)
+        except Exception: pass
+    if event in ("PostToolUse", "PostToolUseFailure") and not os.environ.get("HIVE_DOOR"):  # a wall others already got through (no right, no such tool, a page that refuses): say the way, once a run (walls.py)
+        try:
+            import walls
+            if (w := walls.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, w) if x)
         except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure"):  # a pause made after this run began reaches it here, once (pause_note)
         try: pn = pause_note(name, rec)

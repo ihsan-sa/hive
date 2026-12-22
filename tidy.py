@@ -134,6 +134,7 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None
             if th in held: hold[th] = held[th]
             continue
         if not any(is_agent(p.get("from")) and fc.ts(p.get("at")) >= s for p in ps): continue
+        if fc.test_chat(th, ps): continue
         first = min(ps, key=lambda p: fc.ts(p.get("at"))); title = quiet((str(first.get("text", "")).strip().splitlines() or [""])[0])[:70]
         mine = []
         if th in grey and not revived(ps, grey[th]): continue

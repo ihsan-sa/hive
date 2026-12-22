@@ -13,6 +13,7 @@ import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
 import { S, can } from "../core/store.js";
 import { linksNamed } from "./markdown.js";
+import { sideOn, onBack } from "./chatlook.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
 const GUESTPV = () => !!(S.app && S.app.guest);
 
@@ -190,11 +191,12 @@ addEventListener("beforeunload", e => { if (editing()) { e.preventDefault(); e.r
 export function openPreview(items, i = 0) {
   items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools === true) && x.name);
   if (!items.length || !leaveOk()) return;
+  if (P.root && P.list && P.auto && !P.hand && sideOn()) P.again = shelfThread();   // opened from the chat's panel, which comes back when the file is closed
   shell();
   const was = P.root && !P.list && P.items[P.i];
   if (was && was.onclose && items[i] && keyOf(was) !== keyOf(items[i])) was.onclose();   // another item takes the panel: the one it had is closed
   if (items[i] && items[i].back) P.back = items[i].back;   // the control that opened it, even when the panel was already open for another item
-  P.items = items; P.list = false; P.i = Math.max(0, Math.min(i, items.length - 1));
+  P.items = items; P.list = false; P.i = Math.max(0, Math.min(i, items.length - 1)); sideMark();
   fitW();   // a side chat and a file each open at their own width
   show(i, true);
   P.root.focus({ preventScroll: true });
@@ -203,15 +205,18 @@ export function openPreview(items, i = 0) {
 /** The Files list in the panel: this conversation's files and a project's folders. */
 // auto: true, it opened by itself; "float", the head's Files button: the same small floating card, opened by hand (the person, 121600444273:
 // "clicking files should just bring up floating menu not the full side panel"); none, the side panel (the card's "All files and links").
-export function openFiles(auto) {
+// all: on a phone, the whole list (the library and the project folders too) instead of the chat's own panel, which is that sheet there.
+export function openFiles(auto, all) {
   if (!leaveOk()) return;
-  if (auto !== true) { try { localStorage.removeItem(AUTO); } catch (e) {} }   // opened by hand: it opens by itself again
+  if (auto !== true) { try { localStorage.removeItem(offKey()); } catch (e) {} }   // opened by hand: it opens by itself again
+  document.documentElement.toggleAttribute("data-has-pvauto", !!auto);   // before the page is laid out again: the page's own watcher says it a moment later, and a column narrowed in between lost its place in the messages
   shell();
   P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
-  P.root.setAttribute("aria-label", tr("Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
-  P.hand = auto === "float"; P.auto = auto === true || P.hand; P.root.toggleAttribute("data-auto", P.auto); placeFiles();   // the small card (components.css): by itself or from the head's button; else the side panel
+  const beside = auto === "float" && besideRoom();   // the chat's own panel with room beside the messages stays open, however it was opened
+  P.root.setAttribute("aria-label", tr(sideOn() && (auto || (SHEET.matches && !all)) ? "This chat" : "Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
+  P.hand = auto === "float" && !beside; P.auto = !!auto; P.root.toggleAttribute("data-auto", P.auto); placeFiles(); watchCol(); sideMark();   // the small card (components.css): by itself or from the head's button; else the side panel
   mark();
-  import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview }); });
+  import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview, side: P.auto || (SHEET.matches && !all) }); });
   if (auto !== true) P.root.focus({ preventScroll: true });
 }
 /** The head's Files button: the floating list, or shut it when it is already the floating list. */
@@ -226,10 +231,21 @@ addEventListener("pointerdown", e => {
 }, true);
 
 // The Files list opens by itself, small and floating, when a conversation is shown on a wide window; closing it by hand turns that off.
-const AUTO = "pv.autoFiles.off";
-let autoFor = null, autoSig = "";
-const shelfAny = () => { const s = threadShelf(); return s.files.length + s.links.length; };
+// With the conversation's bullets on top (js/preview/chatside.js) it is the chat's own panel: it has something to say in any chat with a status or
+// more than a few messages (chatside.js LATEST), and a setting of its own, so a Files list closed long ago doesn't keep it from being seen once.
+const AUTO = "pv.autoFiles.off", SIDE = "pv.side.off";
+const offKey = () => (sideOn() ? SIDE : AUTO);
+let autoFor = null, autoSig = "", sideT = 0;
+const shelfAny = () => {
+  const s = threadShelf(), n = s.files.length + s.links.length, th = shelfThread(); if (n || !sideOn() || !th) return n;
+  return ((S.threadStatus[th] || {}).text || ((S.threads.get(th) || {}).posts || []).filter(p => !p.ev).length > 3) ? 1 : 0;
+};
+// The bullets follow every render of the conversation (a status set, a message, a run's step), a few times a second at most.
+const drawSideSoon = () => { if (!sideT) sideT = setTimeout(() => { sideT = 0; if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawSide(P.body); }); }, 400); };
+onBack(drawSideSoon);
+const sideMark = () => document.body.toggleAttribute("data-chatside", !!(P.root && P.list && P.auto && !P.hand && sideOn()));   // the head's own line gives way to it (chat.css)
 export function autoFiles(key) {
+  if (key === autoFor && P.root && P.list && sideOn()) drawSideSoon();
   const s = threadShelf(false), sig = s.files.length + " " + s.links.length + " " + Math.max(-1, ...[...s.files, ...s.links].map(x => x.seq));
   const same = key === autoFor; if (same && sig === autoSig) return; autoFor = key; autoSig = sig;
   let tries = 0;
@@ -241,31 +257,36 @@ export function autoFiles(key) {
   if (same && P.root && P.list) return settled(() => { if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawHere(P.body, openPreview); }); });   // something new was posted
   if (P.root && P.list) {   // another conversation: its files, still the hand's if the hand opened it; one that opened by itself shuts where there are none
     const by = P.auto, hand = P.hand;
-    return settled(() => { if (!P.root || !P.list) return; if (by && !hand && !shelfAny()) return closePreview(); openFiles(hand ? "float" : true); P.auto = by; P.root.toggleAttribute("data-auto", by); });
+    return settled(() => { if (!P.root || !P.list) return; if (by && !hand && !shelfAny()) return closePreview(); openFiles(hand ? "float" : by ? true : undefined); });
   }
-  let off = false; try { off = !!localStorage.getItem(AUTO); } catch (e) {}
+  let off = false; try { off = !!localStorage.getItem(offKey()); } catch (e) {}
   if (innerWidth < 1100) autoFor = null;   // seen while narrow doesn't count: the same conversation on a wider window gets its list
   if (off || innerWidth < 1100 || P.root) return;   // narrower, there is never room beside the messages
   setTimeout(() => settled(() => {   // the messages draw first: open only when this conversation has files and room beside them
-    if (P.root || !shelfAny() || !filesRoom()) return;
+    if (P.root) return;
+    if (!shelfAny() || !filesRoom()) { if (sideOn()) autoFor = null; return; }   // nothing to say yet, no room, or you had already left: the next render looks again
     import("./panel.js").then(m => { if (!m.panelOpen()) openFiles(true); }, () => openFiles(true));
   }), 500);
 }
-// Room for the small Files list (208px wide, 16px in from the right: components.css) clear of the message column, with a gap.
-const FILES_W = 208 + 16 + 16;
-export function filesRoom() {
+// Room for the small Files list (208px wide, 16px in from the right: components.css) clear of the message column and the box under it, with a gap.
+const FILES_W = 208 + 16 + 16, SIDE_W = 320;
+function roomRight() {
   let right = 0;
-  for (const m of document.querySelectorAll("#main .cm-msgs .msg")) right = Math.max(right, m.getBoundingClientRect().right);
-  return right > 0 && innerWidth - right >= FILES_W;
+  for (const m of document.querySelectorAll("#main .cm-msgs .msg,#main .cm-convo .cp-box")) right = Math.max(right, m.getBoundingClientRect().right);
+  return right > 0 ? innerWidth - right : 0;
 }
+export function filesRoom() { return roomRight() >= FILES_W; }
+const besideRoom = () => sideOn() && innerWidth >= 1100 && filesRoom();
 // The small list sits just under the conversation's head, whose controls it covered when placed by a fixed offset (the top bar's height changes).
+// The chat's panel takes the room there is beside the messages, up to SIDE_W; opened by hand where there is none, it covers them at that width.
 function placeFiles() {
   const head = P.root && document.querySelector("#main .cm-head");
   if (head) P.root.style.setProperty("--files-top", Math.round(head.getBoundingClientRect().bottom + 8) + "px");
+  if (P.root && sideOn()) P.root.style.setProperty("--files-w", (P.hand ? SIDE_W : Math.max(208, Math.min(SIDE_W, Math.floor(roomRight() - 32)))) + "px");
 }
 // A list that opened by itself goes when the window narrows and it would cover the messages; one opened by hand stays.
 let filesResize = 0;
-addEventListener("resize", () => {
+const refit = () => {
   clearTimeout(filesResize);
   filesResize = setTimeout(() => {
     if (!P.root) return;
@@ -274,8 +295,12 @@ addEventListener("resize", () => {
     placeFiles();
     if (P.auto && !P.hand && (innerWidth < 1100 || !filesRoom())) { autoFor = null; closePreview(); }   // one opened by hand stays
   }, 150);
-});
-export function filesClosedByHand() { try { localStorage.setItem(AUTO, "1"); } catch (e) {} }
+};
+addEventListener("resize", refit);
+// The column itself changes with the window's width standing still: the left sidebar kept open or put away, the list of conversations drawn late.
+const colRo = new ResizeObserver(() => { if (P.root && P.list && P.auto) refit(); });
+function watchCol() { colRo.disconnect(); const c = document.querySelector("#main .cm-convo"); if (c) colRo.observe(c); }
+export function filesClosedByHand() { try { localStorage.setItem(offKey(), "1"); } catch (e) {} }
 
 function shell() {
   import("./panel.js").then(m => { if (m.panelOpen()) m.closePanel(); }, () => {});   // one side panel at a time
@@ -312,7 +337,9 @@ export function closePreview() {
   // to (opened from ?panel= on load, or from a menu item that's gone), the page itself, not <body> (design pass 12-11, finding 4)
   const back = !gone ? P.back : (it && it.refocus && it.refocus()) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));
   Object.assign(P, { root: null, head: null, body: null, foot: null, grip: null, items: [], i: 0, back: null, ctl: null, list: false, hand: false });
-  sheetInert();
+  sideMark(); sheetInert();
+  const again = P.again; P.again = null;
+  if (again && again === shelfThread()) { autoFor = null; autoFiles(again); }
   mark();
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
 }
@@ -466,12 +493,12 @@ export function fullBtn() {
 
 // The end of every panel's head, in one order (design pass 12-11, findings 8-10; re-check 12-10, 1): open it elsewhere, Copy link,
 // Expand, Close. open: a link (newTab() for a new tab) or null; link: () => the address Copy link copies, or null for none.
-export function headEnd({ open = null, link = null, close = closePreview } = {}) {
+export function headEnd({ open = null, link = null, close = closePreview, esc = true } = {}) {   // esc: false on the chat's own panel, which Escape leaves alone
   return h("span", { class: "pv-end" },
     open,
     link && !GUESTPV() ? button("Copy link", (e, b) => copyPress(b, link()), { kind: "icon", icon: "link", size: "s", cls: "pv-link" }) : null,
     fullBtn(),
-    button("Close (Esc)", close, { kind: "icon", icon: "close", size: "s", cls: "pv-x" }));
+    button(esc ? "Close (Esc)" : "Close", close, { kind: "icon", icon: "close", size: "s", cls: "pv-x" }));
 }
 /** A new-tab link for a panel's head: one quiet icon everywhere; a web page adds the words beside it (the person, 112514142c42: "an obvious
  *  open in other tab button"), and on a phone only the icon shows (look-a.css). */
@@ -634,9 +661,12 @@ addEventListener("keydown", e => {
   if (document.fullscreenElement) return;
   if (!e.target.closest?.("aside.pv") && [...document.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true]")].some(b => !b.closest("aside.pv") && b.getClientRects().length)) return;   // a menu open on the page (a thread's title menu over the auto Files card): it closes first (design pass 12-11, finding 1)
   if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
+  if (P.list && P.auto && !P.hand && sideOn() && !P.root.querySelector(".pv-menu:not([hidden])")) return;   // the chat's own panel is part of the page: its × or the head's button closes it
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
   if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
+  const nb = [...P.root.querySelectorAll(".m3d-hint:not([hidden]),.m3d-ask,.m3d-edit")].find(x => x._shut && x.getClientRects().length);
+  if (nb) { e.preventDefault(); e.stopPropagation(); nb._shut(); return; }   // a comment on a board or 3D model being written, or its spot being picked: Escape drops that first (preview/notebox.js)
   if (document.body.hasAttribute("data-sc-box") || document.querySelector(".sc-menu")) return;   // a side chat's box being drawn, or its menu open (sidechat.js): those close first
   const cv = P.items && P.items[P.i] && P.items[P.i].conv, cpt = e.target.closest?.("aside.pv .cp-t");
   const bare = cv && cpt && !cpt.value && !P.root.querySelector(".cp .pop > .menu, .cp-ac, .cp-files > *");   // a row's conversation opened by Comment or Answer, nothing typed: one Escape closes it (the quote it was opened with goes with it)
@@ -651,7 +681,8 @@ addEventListener("keydown", e => {
   if (m) m._shut(); else closePreview();
 }, true);
 addEventListener("hashchange", () => {
-  if (P.root && P.list && !/^#comms\/./.test(location.hash)) { closePreview(); return; }
+  if (P.root && P.list && !/^#comms\/./.test(location.hash)) { closePreview(); if (sideOn()) autoFor = null; return; }   // the chat's own panel is there again when you come back
+  if (P.root && P.list && SHEET.matches) { closePreview(); return; }   // a phone's sheet covers the page: a chat opened from it is behind it
   const it = P.root && !P.list && P.items[P.i];
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
   if (it && it.conv && (location.hash.split("?")[0] !== it.from || hashThread() === it.chat)) { closePreview(); return; }   // a waiting item's conversation (ui/quick.js openConv) stays while its page does

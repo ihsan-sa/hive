@@ -4,9 +4,9 @@
 import { h } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
-import { waitingOn, waitingLater, waitingMoot, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
+import { waitingOn, laterSays, waitingLater, waitingMoot, waitingAside, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
-import { quickPanel, closeQuick, laterButtons, setLater, quickIs, decideBar, popup } from "../ui/quick.js";
+import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, popup } from "../ui/quick.js";
 import { answerer, flat, chatPlace, lineText, liftIn } from "./comms.js";
 import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
@@ -40,13 +40,14 @@ const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work t
  *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). */
 function waitParts(rows, ctx) {
   const now = rows.filter(w => !olderWhy(w)), old = rows.filter(w => olderWhy(w));
-  const later = putOff(waitingLater, Y.q), moot = putOff(waitingMoot, Y.q);
+  const later = putOff(waitingLater, Y.q), moot = putOff(waitingMoot, Y.q), aside = putOff(waitingAside, Y.q);
   const part = (k, title, lead, list, kind) => list.length ? [
     h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, `${title} \u00b7 ${list.length}`),
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)] : [];
   return h("div", { "data-key": "wparts" },
     now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, Y.kind ? KIND[Y.kind][1] : rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
     ...part("older", "Stuff to address", "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
+    ...part("aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside),
     ...part("later", "Later", "You put these off. They stay out of the count until you bring one back.", later),
     ...part("moot", "Not needed", "You said these aren't needed. They're kept here in case you want one back.", moot));
 }
@@ -62,6 +63,7 @@ function grouped(rows, key, ctx) {
     h("h3", { class: "yr-gt" }, f ? focusName(f) : "No focus", h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
 }
 const WHY = { moved: "its work moved on", quiet: "quiet work" };
+const OFF = new Set(["later", "moot", "aside"]), BACK = k => (k === "aside" ? "Show again" : "Bring back");
 function waitList(rows, key = "waits", ctx) {
   const open = w => e => { if (!w.post || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(w.post); };
   const post = can("post");
@@ -69,14 +71,15 @@ function waitList(rows, key = "waits", ctx) {
   const cap = innerWidth < 640 ? (Y.cap[key] || 6) : Infinity, left = rows.length - cap;
   const shown = left > 0 ? rows.slice(0, cap) : rows;
   const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
-    const ans = post && key !== "later" && key !== "moot" ? answerer(w) : null, why = key === "older" ? WHY[olderWhy(w)] : null;
+    const ans = post && !OFF.has(key) ? answerer(w) : null, why = key === "older" ? WHY[olderWhy(w)] : null;
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) },
       h("a", { class: "lr-in", href: threadHref(w.th), onclick: open(w), title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" },
         h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t)].filter(Boolean).join(" \u00b7 "))),
-        h("div", { class: "lr-x clamp-2" }, w.text ? railSay(w.text, 400) : "Waits on you")),
+        h("div", { class: "lr-x clamp-2" }, w.text ? railSay(w.text, 400) : "Waits on you"),
+        laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
-        key === "later" || key === "moot" ? button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
-          : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null);
+        OFF.has(key) ? button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
+          : [laterButtons(w), ans ? h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), onclick: ans }, "Answer") : null]) : null, post ? moveErr(w) : null);
   }));
   return left > 0 ? h("div", { class: "yr-capped", "data-key": key + "-c" }, ul, h("div", { class: "lr-more", "data-key": key + "-more" }, button(`Show ${Math.min(left, 20)} more`, () => { Y.cap[key] = cap + 20; ctx && ctx.update(); }, { kind: "quiet", size: "s" }))) : ul;
 }
@@ -85,7 +88,7 @@ function waitList(rows, key = "waits", ctx) {
  *  its project on top (not under By focus, where the heading says it), the question, where and when, and Approve, Deny, Comment, Later and
  *  Not needed under it. The whole row is Comment; the meta line's conversation link opens it at that message. Put-off ones keep Bring back. */
 function rowA(w, key, ctx, post) {
-  const off = key === "later" || key === "moot", open = post && !off ? answerer(w) : null, lf = liftIn(w.text || ""), why = key === "older" ? WHY[olderWhy(w)] : null;
+  const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = liftIn(w.text || ""), why = key === "older" ? WHY[olderWhy(w)] : null;
   const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
   const jumpTo = e => { if (!w.post || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(w.post); };
   return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th), "data-open": open ? "" : null, "data-dec": "",
@@ -96,7 +99,8 @@ function rowA(w, key, ctx, post) {
     h("p", { class: "cm-need-q" }, w.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
     h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: threadHref(lf.th || w.th), onclick: jumpTo, title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
       why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
-    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button("Bring back", () => { setLater(w, "back").catch(() => {}); ctx && ctx.update(); }, { size: "s", kind: "quiet" })) : null)
+    off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
+    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)
       : open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) : null);
 }
 
@@ -150,7 +154,7 @@ function page(ctx) {
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), order);
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx) : stream(yoursItems(rows), ctx);
   const held = !waits && !Y.q && !S.history && !S.failed && performance.now() - Y.at < HOLD_MS;   // a failed read has nothing coming: say so now
   const px = heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !waits && !Y.q && Y.limit === 40 });

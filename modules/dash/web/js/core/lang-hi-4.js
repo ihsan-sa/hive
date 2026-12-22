@@ -200,8 +200,6 @@ export default {
   "not built yet": "अभी बना नहीं है",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors; rung "Spanish in notices and confirms", test/lang_notices.mjs).
   "Doing now:": "अभी कर रहा है:",
-  "Need it to stop this second?": "क्या इसे इसी क्षण रोकना है?",
-  "Kill it instead": "इसके बजाय इसे बलपूर्वक बंद करें",
   "that isn't a number": "यह कोई संख्या नहीं है",
   "Give a number from 1 to 100": "1 से 100 के बीच कोई संख्या दें",
   "Monthly limit for": "मासिक सीमा:",

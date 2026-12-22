@@ -2,12 +2,13 @@
 // KiCad draws every layer and sheet (kicad-cli, dash.py /api/cad/svg, cached by the files' hash); cad.py reads the file for what
 // can be pointed at (parts, pads, nets, tracks, wires, labels). The canvas shows KiCad's own drawing, so it looks like KiCad.
 // Tabs: Board · Schematic · BOM · Checks (DRC and ERC, run by kicad-cli). Click a part for its card, a track or wire for its net;
-// Shift-drag (or the box tool) marks a region. "Ask about this" puts a reference in the chat box. An agent can link a file with
+// The box tool marks a region. + Comment (or C) turns on commenting, Shift comments without it. "Ask about this" puts a reference in the chat box. An agent can link a file with
 // #mark=U3,R5&net=GND to point at parts and a net; the person dismisses it.
 // Pan: drag. Zoom: wheel or pinch, about the pointer. F fits, Esc clears. During a gesture the stage moves by a CSS transform; when
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
 import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
+import { noteBox, deleteButton } from "./notebox.js";
 
 const API = "/api/cad/";
 const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
@@ -23,6 +24,10 @@ const SCH_NET = "#0A84FF", SCH_HALO = "#9CD0FF";
 const CAP_Z = 400;   // px per mm at the closest zoom
 const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
 const thread = it => it.thread || (/^#comms\/([^/?]+)/.exec(location.hash) || [])[1] && decodeURIComponent(/^#comms\/([^/?]+)/.exec(location.hash)[1]);
+// A comment on a marked region keeps its corners in the words, so opening it marks the region again.
+const regionName = b => `region ${b[0].toFixed(1)}, ${b[1].toFixed(1)} to ${b[2].toFixed(1)}, ${b[3].toFixed(1)} mm`;
+const regionOf = t => { const m = /^region (-?[\d.]+), (-?[\d.]+) to (-?[\d.]+), (-?[\d.]+) mm$/.exec(t || ""); return m && m.slice(1).map(Number); };
+const mid = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
 const shortFp = fp => String(fp || "").split(":").pop();
 const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw new Error(m || "the server said " + r.status); };
 const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(said);
@@ -94,6 +99,10 @@ function parseMarks(m) {
   return refs.length || net ? { refs, net } : null;
 }
 
+// What lies on the canvas (cards, lists, the comment box) keeps its own presses. Without this the canvas captures the
+// pointer at pointerdown, and the click goes to the board under a card instead of to the card's button.
+const keep = el => { for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "dblclick"]) el.addEventListener(ev, e => e.stopPropagation()); };
+
 // ---------- the canvas: pan and zoom over KiCad's drawings ----------
 function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
   const [bx, by, bw, bh] = box;
@@ -101,7 +110,7 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
   const stage = h("div", { class: "cad-stage" }), ov = s("svg", { class: "cad-ov", xmlns: "http://www.w3.org/2000/svg" });
   const hud = h("div", { class: "cad-hud", "aria-live": "polite" });
   stage.append(...layers.map(L => L.el), ov); view.append(stage, hud);
-  const c = { z: 1, tx: 0, ty: 0, zc: 1, txc: 0, tyc: 0, W: 0, H: 0, fz: 1, boxMode: false, el: view, ov, hud };
+  const c = { z: 1, tx: 0, ty: 0, zc: 1, txc: 0, tyc: 0, W: 0, H: 0, fz: 1, boxMode: false, aim: false, el: view, ov, hud };   // aim: commenting is on, so a click or a drag comments instead of picking or panning
   let timer = 0;
   // Laid out: the stage covers the view and half again on each side; each drawing is placed by its mask or background.
   function commit() {
@@ -153,16 +162,21 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
     if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * .5 && e.deltaMode === 0 && Math.abs(e.deltaX) > 0) { c.tx -= e.deltaX; c.ty -= e.deltaY; move(); return; }
     c.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * d * (e.ctrlKey ? .01 : .0018)));
   }, { passive: false });
-  // Pointers: one drags (or boxes, with Shift or the box tool), two pinch; a press that doesn't move is a click.
+  // Pointers: one drags (or boxes: to comment with Shift or while commenting is on, to mark a region with the box tool), two pinch;
+  // a press that doesn't move is a click. The middle button pans in every mode.
   const pts = new Map(); let g = null, rect = null;
+  const noBox = () => { if (rect) rect.remove(); rect = null; };
+  view.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });   // no autoscroll under a middle-button pan
   view.addEventListener("pointerdown", e => {
-    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (e.button !== 0 && e.button !== 1 && e.pointerType === "mouse") return;
     view.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
     const r = view.getBoundingClientRect();
-    if (pts.size === 2) { const [a, b] = [...pts.values()]; g = { pinch: true, d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2 - r.left, my: (a[1] + b[1]) / 2 - r.top }; return; }
-    g = { x: e.clientX, y: e.clientY, tx: c.tx, ty: c.ty, moved: false, box: (e.shiftKey || c.boxMode) && onBox, at: c.toMM(e.clientX, e.clientY) };
+    if (pts.size === 2) { noBox(); const [a, b] = [...pts.values()]; g = { pinch: true, d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2 - r.left, my: (a[1] + b[1]) / 2 - r.top }; return; }
+    const pan = e.button === 1, note = !pan && (e.shiftKey || c.aim);
+    g = { x: e.clientX, y: e.clientY, tx: c.tx, ty: c.ty, moved: false, pan, note, box: !pan && (note || c.boxMode) && onBox, at: c.toMM(e.clientX, e.clientY) };
   });
   view.addEventListener("pointermove", e => {
+    view.classList.toggle("cad-shift", e.shiftKey);   // the cursor says a click would comment
     if (!pts.has(e.pointerId)) { if (e.pointerType === "mouse" && onHover) onHover(c.toMM(e.clientX, e.clientY), e); return; }
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (!g) return;
@@ -171,7 +185,7 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
       const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2 - r.left, my = (a[1] + b[1]) / 2 - r.top;
       c.tx += mx - g.mx; c.ty += my - g.my; c.zoomAt(mx, my, d / (g.d || d)); g.d = d; g.mx = mx; g.my = my; return;
     }
-    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < (g.note ? 14 : e.pointerType === "touch" ? 10 : 5)) return;
     g.moved = true;
     if (g.box) {
       const b = c.toMM(e.clientX, e.clientY);
@@ -186,13 +200,14 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId); delete view.dataset.drag;
     if (g && g.pinch) { if (!pts.size) g = null; return; }
-    if (g && !g.moved && e.type === "pointerup" && onClick) onClick(c.toMM(e.clientX, e.clientY), e);
-    else if (g && g.box && rect) { const b = c.toMM(e.clientX, e.clientY); rect.remove(); rect = null; onBox([Math.min(g.at[0], b[0]), Math.min(g.at[1], b[1]), Math.max(g.at[0], b[0]), Math.max(g.at[1], b[1])]); }
+    if (e.type !== "pointerup") noBox();
+    else if (g && !g.moved) { if (onClick && !g.pan) onClick(c.toMM(e.clientX, e.clientY), g.note); }
+    else if (g && g.box && rect) { const b = c.toMM(e.clientX, e.clientY); noBox(); onBox([Math.min(g.at[0], b[0]), Math.min(g.at[1], b[1]), Math.max(g.at[0], b[0]), Math.max(g.at[1], b[1])], g.note); }
     g = null;
   };
   view.addEventListener("pointerup", end); view.addEventListener("pointercancel", end);
   view.addEventListener("pointerleave", () => onHover && onHover(null));
-  view.addEventListener("dblclick", e => { const r = view.getBoundingClientRect(); c.zoomAt(e.clientX - r.left, e.clientY - r.top, 2); });
+  view.addEventListener("dblclick", e => { if (c.aim || e.shiftKey) return; const r = view.getBoundingClientRect(); c.zoomAt(e.clientX - r.left, e.clientY - r.top, 2); });
   c.key = e => {
     if (e.key === "f" || e.key === "F" || e.key === "Home") { c.fit(); e.preventDefault(); return true; }
     if (e.key === "+" || e.key === "=") { c.zoomAt(c.W / 2, c.H / 2, 1.5); return true; }
@@ -276,20 +291,24 @@ function boardPane(P, st, { it, path, root, go }) {
   let N = null;   // comments (notes2d)
   const c = canvas(P.box, {
     bg: BOARD_BG, layers,
-    onClick: (pt, e) => { if (N && N.click(pt)) return; const r = hit(pt, c); hover(null); if (!r) return clear(); if (r.fp != null) pick(r.fp, r.pad); else netOn(r.net, true); },
+    onClick: (pt, note) => { if (N && N.click(pt, note)) return; const r = hit(pt, c); hover(null); if (!r) return clear(); if (r.fp != null) pick(r.fp, r.pad); else netOn(r.net, true, pt); },
     onHover: (pt) => {
       if (!pt) { c.hud.textContent = ""; hover(null); return; }
       const r = hit(pt, c); c.el.style.cursor = r ? "pointer" : ""; hover(r);
       c.hud.textContent = !r ? "" : r.fp != null ? [P.fps[r.fp].ref, P.fps[r.fp].val, r.pad != null ? tr(`pad ${P.fps[r.fp].pads[r.pad][0]}`) + (P.nets[r.net] ? " · " + P.nets[r.net] : "") : ""].filter(Boolean).join(" · ") : (P.nets[r.net] || tr("no net"));
     },
-    onBox: b => region(b),
+    onBox: (b, note) => note ? N.ask(mid(b), regionName(b), b) : region(b),
     onRedraw: () => { for (const l of halos) l.setAttribute("stroke-width", +l.dataset.w + c.px(2.5)); N && N.redraw(); },
   });
   c.ov.append(gHoles, gNet, gHov, gSel, gMark, gBox);
-  c.el.append(markBar, card);
+  keep(markBar); keep(card); c.el.append(markBar, card);
   N = notes2d({ st, view: "board", go,
-    targetAt: pt => { const r = hit(pt, c); return r && r.fp != null ? P.fps[r.fp].ref : ""; },
-    onOpen: n => { const i = n.target ? P.fps.findIndex(f => f.ref === n.target) : -1; if (i >= 0) pick(i); c.fly(n.at[0], n.at[1], 12); } });
+    targetAt: pt => { const r = hit(pt, c); return !r ? "" : r.fp != null ? P.fps[r.fp].ref : (r.track != null || r.via != null) && P.nets[r.net] ? "net " + P.nets[r.net] : ""; },
+    onOpen: n => {
+      const i = n.target ? P.fps.findIndex(f => f.ref === n.target) : -1, net = /^net /.test(n.target || "") ? P.nets.indexOf(n.target.slice(4)) : -1, r = regionOf(n.target);
+      if (i >= 0) pick(i); else if (net > 0) netOn(net, true, n.at); else if (r) { region(r); return c.flyBox(r); }
+      c.fly(n.at[0], n.at[1], 12);
+    } });
   N.attach(c);
 
   // A net through the board, over the dimmed board: tracks and pads in a bright tint of their own layer's colour with a white
@@ -333,10 +352,10 @@ function boardPane(P, st, { it, path, root, go }) {
     else if (r.via != null) { const v = P.vias[r.via]; gHov.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, ...a })); }
     else if (r.layer != null) { for (const z of P.zones) if (z.net === r.net) for (const [l, pts] of z.fill || []) if (l === r.layer) gHov.append(s("polygon", { points: pts.map(p => p.join(",")).join(" "), ...a, "stroke-dasharray": "6 4" })); }
   }
-  function netOn(net, withCard) {
+  function netOn(net, withCard, at) {   // at: where it was clicked, for a comment on it
     hover(null); sel.net = net || 0; sel.fp = -1; gSel.replaceChildren(); drawNet(gNet, sel.net, HI);
     root.toggleAttribute("data-net", !!sel.net); flag();
-    if (withCard && sel.net) netCard(sel.net); else if (!sel.net) card.hidden = true;
+    if (withCard && sel.net) netCard(sel.net, at); else if (!sel.net) card.hidden = true;
   }
   function pick(i, pad) {
     const f = P.fps[i]; sel.fp = i; sel.net = pad != null ? f.pads[pad][7] : 0;
@@ -370,7 +389,8 @@ function boardPane(P, st, { it, path, root, go }) {
         st.schPath ? linkBtn("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.focus && q.focus([f.ref]); }) : null),
       askBtn(() => `${f.ref} (${[f.val, shortFp(f.fp), f.side === "B" ? "bottom" : "top"].filter(Boolean).join(", ")})${pad != null ? ` pad ${f.pads[pad][0]}${P.nets[f.pads[pad][7]] ? " on " + P.nets[f.pads[pad][7]] : ""}` : ""} on ${path}`));
   }
-  function netCard(net) {
+  const onNet = net => { const t = P.tracks.find(x => x[6] === net), v = t ? null : P.vias.find(x => x[4] === net), f = t || v ? null : P.fps.find(x => x.pads.some(p => p[7] === net)); return t ? mid(t) : v ? [v[0], v[1]] : f ? f.at : mid(P.box); };
+  function netCard(net, at) {
     const name = P.nets[net], parts = new Map(); let len = 0, n = 0;
     for (const t of P.tracks) if (t[6] === net) { len += Math.hypot(t[2] - t[0], t[3] - t[1]); n++; }
     for (const f of P.fps) for (const p of f.pads) if (p[7] === net) (parts.get(f.ref) || parts.set(f.ref, []).get(f.ref)).push(p[0]);
@@ -378,7 +398,7 @@ function boardPane(P, st, { it, path, root, go }) {
     for (const z of P.zones) if (z.net === net) for (const [l] of z.fill || []) planes.add(String(lname[l] || l));
     fillCard(h("h3", null, name || "No net"),
       h("dl", null, h("dt", null, "Pads"), h("dd", null, String([...parts.values()].reduce((a, b) => a + b.length, 0))), h("dt", null, "Tracks"), h("dd", null, `${n} · ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias)), planes.size ? [h("dt", null, "Planes"), h("dd", null, [...planes].join(", "))] : null),
-      h("p", { class: "cad-acts" }, linkBtn("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath ? linkBtn("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }) : null),
+      h("p", { class: "cad-acts" }, linkBtn("Comment", () => N.ask(at || onNet(net), "net " + name)), linkBtn("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath ? linkBtn("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }) : null),
       parts.size ? [h("h4", null, "Parts"), h("p", { class: "cad-refs" }, [...parts.keys()].slice(0, 60).map((r, i) => { const b = h("button", { type: "button", class: "cad-link" }, r); b.addEventListener("click", () => { const k = P.fps.findIndex(f => f.ref === r); if (k >= 0) { pick(k); c.flyBox(P.fps[k].box); } }); return [i ? ", " : "", b]; }), parts.size > 60 ? ` and ${parts.size - 60} more` : "")] : null,
       askBtn(() => `net ${name} (${parts.size} parts: ${[...parts.keys()].slice(0, 12).join(", ")}${parts.size > 12 ? "…" : ""}) on ${path}`));
   }
@@ -391,6 +411,7 @@ function boardPane(P, st, { it, path, root, go }) {
     fillCard(h("h3", null, "Region"), h("p", { class: "meta" }, where),
       inside.length ? [h("h4", null, `${inside.length} part${inside.length === 1 ? "" : "s"}`), h("p", { class: "cad-refs" }, inside.slice(0, 40).join(", "), inside.length > 40 ? "…" : "")] : null,
       nets.size ? [h("h4", null, "Nets"), h("p", { class: "cad-refs" }, [...nets].slice(0, 20).join(", "), nets.size > 20 ? "…" : "")] : null,
+      h("p", { class: "cad-acts" }, linkBtn("Comment", () => N.ask(mid(b), regionName(b)))),
       askBtn(() => `the region ${where} on ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + (inside.length > 20 ? "…" : "") + ")" : ""}`));
     flag();
   }
@@ -424,12 +445,12 @@ function boardPane(P, st, { it, path, root, go }) {
   });
   list.append(h("h4", null, "Layers"), ...rowsL);
   const layersBtn = btn("Layers", "layers", () => { list.hidden = !list.hidden; layersBtn.setAttribute("aria-pressed", String(!list.hidden)); }, { "aria-pressed": "false" });
-  const boxBtn = btn("Mark a region (or Shift-drag)", "marquee", () => { c.boxMode = !c.boxMode; boxBtn.setAttribute("aria-pressed", String(c.boxMode)); }, { "aria-pressed": "false" });
+  const boxBtn = btn("Mark a region", "marquee", () => { c.boxMode = !c.boxMode; boxBtn.setAttribute("aria-pressed", String(c.boxMode)); }, { "aria-pressed": "false" });
   const fitBtn = btn("Fit (F)", "fit", () => c.fit());
   const node = h("div", { class: "cad-split" }, list, c.el);
   if (st.marks) marks();
   return {
-    node, tools: [N.tool, boxBtn, layersBtn, fitBtn], notes: N, shown: () => N.load(),
+    node, tools: [N.add, N.tool, boxBtn, layersBtn, fitBtn], notes: N, shown: () => N.shown(),
     key: e => { if (N.key(e)) return; if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || !card.hidden) clear(); else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
     net: name => { const id = P.nets.indexOf(name); if (id > 0) { netOn(id, true); const b = netBox(id); if (b) requestAnimationFrame(() => requestAnimationFrame(() => c.flyBox(b))); } },
     focus: (refs, at) => {   // from BOM or Checks
@@ -475,24 +496,27 @@ function schPane(S, st, { it, path, root, go }) {
     const nameOf = g => sh.gnet[g] || "";
     c = canvas(sh.box, {
       bg: PAPER, layers: [L],
-      onClick: pt => {
-        if (N && N.click(pt)) return;
+      onClick: (pt, note) => {
+        if (N && N.click(pt, note)) return;
         const r = hit(pt); hover(null); if (!r) return clear();
         if (r.sheet != null) { const to = S.sheets.findIndex(x => x.path === sh.sheets[r.sheet].path); if (to >= 0) return open(to); }
         if (r.sym != null && !r.pin && !sh.syms[r.sym].power) return pickSym(r.sym);
-        if (r.sym != null && sh.syms[r.sym].power && !r.pin) { const p = sh.syms[r.sym].pins[0]; if (p) return netOn(nameOf(p[6]) || p[7], true); }
-        netOn(nameOf(r.g) || (r.pin && r.pin[7]) || "", true, r.g);
+        if (r.sym != null && sh.syms[r.sym].power && !r.pin) { const p = sh.syms[r.sym].pins[0]; if (p) return netOn(nameOf(p[6]) || p[7], true, null, pt); }
+        netOn(nameOf(r.g) || (r.pin && r.pin[7]) || "", true, r.g, pt);
       },
       onHover: pt => {
         if (!pt) { c.hud.textContent = ""; hover(null); return; }
         const r = hit(pt); c.el.style.cursor = r ? "pointer" : ""; hover(r);
         c.hud.textContent = !r ? "" : r.sheet != null ? tr(`Sheet ${sh.sheets[r.sheet].name}`) : r.sym != null && !r.pin ? [sh.syms[r.sym].ref.replace(/^#/, ""), sh.syms[r.sym].val].join(" · ") : (r.pin ? tr(`${sh.syms[r.sym].ref} pin ${r.pin[0]}${r.pin[1] && r.pin[1] !== "~" ? " (" + r.pin[1] + ")" : ""}`) + " · " : "") + (nameOf(r.g) || (r.pin && r.pin[7]) || tr("unnamed net"));
       },
-      onBox: b => region(b),
+      onBox: (b, note) => note ? N.ask(mid(b), regionName(b), b) : region(b),
       onRedraw: () => { for (const e of gNet.querySelectorAll("[data-px]")) e.setAttribute("r", c.px(+e.dataset.px)); N && N.redraw(); },
     });
-    c.ov.append(gNet, gHov, gSel, gBox); c.el.append(card);
-    c.hitRef = pt => { const r = hit(pt); return r && r.sym != null && !sh.syms[r.sym].power ? sh.syms[r.sym].ref : ""; };
+    c.ov.append(gNet, gHov, gSel, gBox); keep(card); c.el.append(card);
+    c.hitName = pt => {   // what a comment here is about: the part, else the net of the wire, label or power symbol
+      const r = hit(pt), y = r && r.sym != null ? sh.syms[r.sym] : null; if (!r || r.sheet != null) return ""; if (y && !y.power) return y.ref;
+      const p = y ? y.pins[0] : null, n = y ? p && (nameOf(p[6]) || p[7]) : nameOf(r.g); return n ? "net " + n : "";
+    };
     if (N) N.attach(c);
     const old = wrap.querySelector(".cad-view"); old ? old.replaceWith(c.el) : wrap.append(c.el);
     gSel.replaceChildren(); gBox.replaceChildren(); sel.sym = -1; sel.box = null;
@@ -530,7 +554,7 @@ function schPane(S, st, { it, path, root, go }) {
   }
   const linkBtn = (label, on) => { const b = h("button", { type: "button", class: "cad-link" }, label); b.addEventListener("click", on); return b; };
   const onBoard = on => st.pcbPath ? linkBtn("Show on board", async () => { await go("board"); const q = st.panes.board; q && on(q); }) : null;
-  function netOn(name, withCard, g) {
+  function netOn(name, withCard, g, at) {   // at: where it was clicked, for a comment on it
     hover(null); net = name; sel.sym = -1; gSel.replaceChildren(); drawNet(name, name ? null : g); flag();
     if (!withCard) return;
     const where = S.sheets.map((sh, i) => [i, sh.gnet.filter(n => n === name).length, sh]).filter(([, n]) => n && name);
@@ -538,7 +562,7 @@ function schPane(S, st, { it, path, root, go }) {
     fillCard(h("h3", null, name || "Unnamed net"),
       pins.length ? [h("h4", null, `${pins.length} pin${pins.length === 1 ? "" : "s"}`), h("p", { class: "cad-refs" }, [...new Set(pins)].slice(0, 60).join(", "), pins.length > 60 ? "…" : "")] : null,
       where.length > 1 ? [h("h4", null, "On sheets"), h("p", { class: "cad-refs" }, where.map(([i, , sh], k) => { const b = h("button", { type: "button", class: "cad-link" }, sh.name === "Root" ? (sh.title || "Top") : sh.name); b.addEventListener("click", () => open(i)); return [k ? ", " : "", b]; }))] : null,
-      name ? h("p", { class: "cad-acts" }, onBoard(q => q.net && q.net(name))) : null,
+      name ? h("p", { class: "cad-acts" }, at ? linkBtn("Comment", () => N.ask(at, "net " + name)) : null, onBoard(q => q.net && q.net(name))) : null,
       name ? askButton(it, () => `net ${name} (${[...new Set(pins)].slice(0, 12).join(", ")}${pins.length > 12 ? "…" : ""}) in ${path}`, "schematic") : null);
   }
   function pickSym(k) {
@@ -561,19 +585,20 @@ function schPane(S, st, { it, path, root, go }) {
     const name = sh.name === "Root" ? (sh.title || "Top") : sh.name;
     fillCard(h("h3", null, "Region"), h("p", { class: "meta" }, "Sheet ", name),
       inside.length ? [h("h4", null, `${inside.length} part${inside.length === 1 ? "" : "s"}`), h("p", { class: "cad-refs" }, inside.slice(0, 40).join(", "))] : null,
+      h("p", { class: "cad-acts" }, linkBtn("Comment", () => N.ask(mid(b), regionName(b)))),
       askButton(it, () => `the region ${b.map(v => v.toFixed(0)).join(", ")} mm on sheet ${name} of ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + ")" : ""}`, "schematic"));
     flag();
   }
   function clear() { net = ""; sel.sym = -1; sel.box = null; gNet.replaceChildren(); gSel.replaceChildren(); gBox.replaceChildren(); card.hidden = true; root.removeAttribute("data-net"); flag(); }
   function fillCard(...kids) { card.replaceChildren(btn("Close", "close", clear), ...kids.flat().filter(Boolean)); card.hidden = false; }
   open(0);
-  N = notes2d({ st, view: "sch", go, sheet: () => S.sheets[cur].path || "", targetAt: pt => c.hitRef(pt),
-    onOpen: n => { const i = S.sheets.findIndex(sh => (sh.path || "") === (n.sheet || "")); const fly = () => { const k = n.target ? S.sheets[cur].syms.findIndex(y => y.ref === n.target) : -1; if (k >= 0) pickSym(k); c.fly(n.at[0], n.at[1], 60); }; if (i >= 0 && i !== cur) open(i, () => requestAnimationFrame(fly)); else fly(); } });
+  N = notes2d({ st, view: "sch", go, sheet: () => S.sheets[cur].path || "", targetAt: pt => c.hitName(pt),
+    onOpen: n => { const i = S.sheets.findIndex(sh => (sh.path || "") === (n.sheet || "")); const fly = () => { const k = n.target ? S.sheets[cur].syms.findIndex(y => y.ref === n.target) : -1; const r = regionOf(n.target); if (k >= 0) pickSym(k); else if (/^net /.test(n.target || "")) netOn(n.target.slice(4), true, null, n.at); else if (r) { region(r); return c.flyBox(r); } c.fly(n.at[0], n.at[1], 60); }; if (i >= 0 && i !== cur) open(i, () => requestAnimationFrame(fly)); else fly(); } });
   N.attach(c);
-  const boxBtn = btn("Mark a region (or Shift-drag)", "marquee", () => { c.boxMode = !c.boxMode; boxBtn.setAttribute("aria-pressed", String(c.boxMode)); }, { "aria-pressed": "false" });
+  const boxBtn = btn("Mark a region", "marquee", () => { c.boxMode = !c.boxMode; boxBtn.setAttribute("aria-pressed", String(c.boxMode)); }, { "aria-pressed": "false" });
   const fitBtn = btn("Fit (F)", "fit", () => c.fit());
   return {
-    node: wrap, tools: [N.tool, boxBtn, fitBtn], notes: N, shown: () => N.load(),
+    node: wrap, tools: [N.add, N.tool, boxBtn, fitBtn], notes: N, shown: () => N.shown(),
     key: e => { if (N.key(e)) return; if (e.key === "Escape" && root.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); clear(); return; } c.key(e); },
     net: name => {   // from the board: open the first sheet the net is on, light it and fit to it
       const i = S.sheets.findIndex(sh => sh.gnet.includes(name)); if (i < 0) return;
@@ -683,17 +708,17 @@ async function checksPane(st, { signal, go }) {
 // Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
 function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen = () => {} }) {
   const doc = "path:" + String(st.pcbPath || st.schPath || "").replace(/^\/+/, "");
-  let c = null, api = null, notes = [], sel = 0, aim = false, loaded = null;
+  let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null;   // asking: the open box { f, at, sheet, area, shut }
   const g = s("g", { class: "cad-pins" });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
   const list = h("ol", { class: "m3d-nl" });
   let sender = null; const sendBox = h("div");   // Send to the chat (model3d.js sendRow), made with the notes api
   const side = h("div", { class: "m3d-side cad-notes", hidden: "" },
-    h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a spot to pin a comment there", () => start()), B("×", "Close", () => toggle(false))),
+    h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Comment on the drawing (C)", () => start()), B("×", "Close", () => toggle(false))),
     h("p", { class: "meta m3d-nhelp" }, "One list for the board, schematic and 3D. Everyone opening this design sees it."), list, sendBox);
   const hint = h("div", { class: "m3d-hint", hidden: "" });
-  const tool = B("Comments", "Comments pinned to the design", () => toggle(side.hidden), { "aria-pressed": "false" });
-  const keep = el => { for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "dblclick"]) el.addEventListener(ev, e => e.stopPropagation()); };
+  const tool = B("Comments", "Comments pinned to the design", () => { if (aim) { stop(); toggle(true); } else toggle(side.hidden); }, { "aria-pressed": "false" });
+  const add = B("+ Comment", "Comment on the drawing (C)", () => aim ? stop() : start(), { "aria-pressed": "false" });
   keep(side);
   const shown = n => n.view === view && n.at && (view !== "sch" || (n.sheet || "") === sheet());
   const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => {
@@ -714,30 +739,33 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
       p.append(s("title", {}, (n.target ? n.target + ": " : "") + n.text));
       return p;
     }));
+    if (asking && (view !== "sch" || asking.sheet === sheet())) g.append(asking.area ? s("rect", { x: asking.area[0], y: asking.area[1], width: asking.area[2] - asking.area[0], height: asking.area[3] - asking.area[1], class: "cad-region", "vector-effect": "non-scaling-stroke" }) : "", s("g", { transform: `translate(${asking.at[0]} ${asking.at[1]}) scale(${k})`, class: "cad-pin on" },   // where the open box's comment will go
+      s("path", { d: "M0 0 L-6 -10 L6 -10 Z" }), s("circle", { cx: 0, cy: -17, r: 11 }), s("text", { x: 0, y: -13 }, "+")));
   }
   function toggle(on) {
     side.hidden = !on; tool.setAttribute("aria-pressed", String(on));
     if (on) { fill(); load(); }
   }
-  function start() { aim = true; hint.textContent = tr("Click where the comment goes (Esc cancels)"); hint.hidden = false; c && c.el.classList.add("cad-aim"); }
-  function stop() { aim = false; hint.hidden = true; c && c.el.classList.remove("cad-aim"); }
-  function ask(at, target) {
-    stop();
-    const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: target ? "Comment on " + target : "Comment" });
-    const f = h("form", { class: "m3d-ask" }, h("b", {}, target || (view === "sch" ? "Schematic" : "Board")), ta,
-      h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Pin it"), B("Cancel", "", () => f.remove())));
-    keep(f);
-    f.addEventListener("submit", async e => {
-      e.preventDefault(); const text = ta.value.trim(); if (!text) return;
-      try {
+  // Commenting (aim) stays on from one comment to the next, until C, the button or Escape. The list and the card step aside (cad.css
+  // .cad-aim), so any spot can be clicked. st.aim carries it from tab to tab.
+  const aimOn = () => { st.aim = aim; add.setAttribute("aria-pressed", String(aim)); hint.hidden = !aim; if (c) { c.el.classList.toggle("cad-aim", aim); c.aim = aim; } };
+  function start() { aim = true; hint.textContent = tr("Click a part or drag a box · Esc stops"); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
+  function stop() { aim = false; aimOn(); }
+  const back = () => asking ? asking.shut() : stop();   // Escape: the open box first, then commenting itself
+  hint._shut = back;   // the panel's Escape (ui/preview.js) comes here, wherever the focus is
+  function ask(at, target, area = null) {   // area: the box dragged for it, drawn while the words are written
+    const on = view === "sch" ? sheet() : "", text = asking ? asking.f.words() : "";   // aimed again with words in the box: they come along
+    const shut = () => { f.remove(); asking = null; draw(); c.el.focus({ preventScroll: true }); };
+    const f = noteBox({ title: target || (view === "sch" ? "Schematic" : "Board"), place: target ? "Comment on " + target : "Comment", text, cancel: shut, send: sendAll,
+      save: async words => {
         if (!api) await load();
-        notes = await api.add({ view, target: target || "", at: [+at[0].toFixed(3), +at[1].toFixed(3)], sheet: view === "sch" ? sheet() : "", text });
-        f.remove(); sel = notes.length ? notes[notes.length - 1].id : 0; draw(); if (side.hidden) toggle(true); else fill();
-      } catch (err) { ta.setCustomValidity(err.message || String(err)); ta.reportValidity(); }
-    });
-    ta.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") f.remove(); if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) f.requestSubmit(); });
-    c.el.querySelector(".m3d-ask")?.remove(); c.el.append(f); ta.focus();
+        notes = await api.add({ view, target: target || "", at: [+at[0].toFixed(3), +at[1].toFixed(3)], sheet: on, text: words });
+        sel = notes.length ? notes[notes.length - 1].id : 0; shut(); if (side.hidden) toggle(true); else fill();
+      } });
+    keep(f); if (asking) asking.f.remove();
+    asking = { f, at, sheet: on, area, shut }; draw(); c.el.append(f); f.focus();
   }
+  async function sendAll() { if (side.hidden) toggle(true); if (!api) await load(); fill(); sender.send(); }
   async function open(id) {
     if (loaded) await loaded;   // opened from another tab right after this one was made: wait for its list
     const n = notes.find(x => x.id === id); if (!n) return;
@@ -763,33 +791,36 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
         h("span", { class: "m3d-card-b" },
           B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
           B("Edit", "", () => {
-            const ta = h("textarea", { class: "m3d-ta", rows: "3" }); ta.value = n.text;
-            ta.addEventListener("keydown", e => e.stopPropagation());
-            const f = h("form", { class: "m3d-edit" }, ta, h("span", { class: "m3d-card-b" }, h("button", { type: "submit", class: "m3d-b m3d-go" }, "Save"), B("Cancel", "", () => fill())));
-            f.addEventListener("submit", e => { e.preventDefault(); if (ta.value.trim()) act("edit", ta.value.trim()); });
-            t.replaceWith(f); ta.focus();
+            const f = noteBox({ text: n.text, yes: "Save", edit: true, cancel: () => fill(), send: sendAll, save: words => api.act(n.id, "edit", words).then(x => { notes = x; draw(); fill(); }) });
+            t.replaceWith(f); f.focus();
           }),
-          B("Delete", "", () => { if (confirm("Delete comment " + n.id + "?")) act("delete"); })));
+          deleteButton(n.id, () => act("delete"))));
       li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) open(n.id); });
       return li;
     }));
-    if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Press + Comment and click a spot, or Comment on a part's card."));
+    if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Press + Comment (or C), then click a part or drag a box. Holding Shift does the same."));
     if (sender) sender.paint(notes);
     list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   }
   const N = {
-    tool, open, load, ask: (at, target) => ask(at, target),
-    notes: () => notes, pins: () => g.childNodes.length,
-    attach(cv) { c = cv; c.ov.append(g); c.el.append(side, hint); if (aim) c.el.classList.add("cad-aim"); draw(); },
+    add, tool, open, load, ask,
+    shown() { if (!!st.aim !== aim) st.aim ? start() : stop(); return load(); },
+    notes: () => notes, pins: () => g.childNodes.length, aiming: () => aim,
+    attach(cv) { c = cv; c.aim = aim; c.ov.append(g); c.el.append(side, hint); aim ? start() : aimOn(); draw(); },
     redraw: draw,
-    // A click: on a pin opens it; while aiming, places a comment. True when it took the click.
-    click(pt) {
-      if (aim) { ask(pt, targetAt(pt)); return true; }
+    // A click: with note (Shift, or commenting is on) it places a comment, else one on a pin opens it. True when it took the click.
+    click(pt, note) {
+      if (note) { ask(pt, targetAt(pt)); return true; }
       const k = c.px(1);
       for (const n of notes.filter(shown)) if (Math.hypot(pt[0] - n.at[0], pt[1] - (n.at[1] - 17 * k)) <= 12 * k) { open(n.id); return true; }
       return false;
     },
-    key(e) { if (e.key === "Escape" && aim) { e.preventDefault(); e.stopPropagation(); stop(); return true; } return false; },
+    key(e) {
+      const on = (e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!on && !(e.key === "Escape" && (aim || asking))) return false;
+      e.preventDefault(); e.stopPropagation(); if (!on) back(); else if (!e.repeat) aim ? stop() : start();
+      return true;
+    },
   };
   load();
   return N;
@@ -802,9 +833,9 @@ async function board3dPane(st, { signal, go }) {
   const m = await import("./model3d.js");
   const r = await m.mesh({ path: st.pcbPath }, signal);
   const miss = r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : "";
-  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread,
+  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, onAim: on => { st.aim = on; },
     onNote: async n => { await go(n.view); const q = st.panes[n.view]; if (q && q.notes) q.notes.open(n.id); } });   // a board or schematic comment opens in its tab
   v.node.classList.add("cad-3d");
   if (st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view
-  return { node: v.node, tools: v.tools, key: v.key, notes: { open: id => v.openNote(id) }, shown: () => v.loadNotes() };   // a 3D comment opened from the board or schematic list
+  return { node: v.node, tools: v.tools, key: v.key, notes: { open: id => v.openNote(id) }, shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
 }

@@ -12,6 +12,7 @@ const SELF = {
   "Done: tells the conversation you've done it": "Hecho: le dice a la conversación que ya lo hiciste",
   __patterns: [
     [/^(\d+) jobs running$/, "$1 tareas en marcha"],
+    [/^1 job running$/, "1 tarea en marcha"],
     [/^1 job running: show them$/, "1 tarea en marcha: mostrarla"],
     [/^(\d+) jobs running: show them$/, "$1 tareas en marcha: mostrarlas"],
     [/^Show the jobs \(1 job running\)$/, "Mostrar las tareas (1 en marcha)"],
@@ -19,6 +20,9 @@ const SELF = {
     [/^Hide the jobs \((\d+) jobs? running\)$/, "Ocultar las tareas ($1 en marcha)"],
     [/^(Approved|Denied|Done) · (Sent|Sending…)$/, (_, a, b) => `${(a === "Approved" ? "Aprobado" : a === "Done" ? "Hecho" : "Rechazado")} · ${b === "Sent" ? "Enviado" : "Enviando…"}`],
     [/^Couldn't send (Approved|Denied|Done)(?:: (.+))?$/, (_, a, e) => `No se pudo enviar ${(a === "Approved" ? "Aprobado" : a === "Done" ? "Hecho" : "Rechazado")}${e ? ": " + e : ""}`],
+    [/^Answers \u201c(.+)\u201d$/, "Responde «$1»"],   // a choice's button on a waiting question (ui/quick.js)
+    [/^(.{1,28}) · (Sent|Sending…)$/, (_, a, b) => `${({ Approved: "Aprobado", Denied: "Rechazado", Done: "Hecho" }[a] || a)} · ${b === "Sent" ? "Enviado" : "Enviando…"}`],
+    [/^Couldn't (?:send|post) (?!it\b)(.{1,28}?)(?:: (.+))?$/, (_, a, e) => `No se pudo enviar ${({ Approved: "Aprobado", Denied: "Rechazado", Done: "Hecho" }[a] || a)}${e ? ": " + e : ""}`],
   ],
 };
 export default SELF;

@@ -412,7 +412,6 @@ export default {
 
   // ui/worktiers.js
   "Paused until": "一時停止の期限:",
-  "are paused": "は一時停止中です",
   "Changing work tiers": "作業ティアを変更中",
   "Timer": "タイマー",
   "its focus": "そのフォーカス",

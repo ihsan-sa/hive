@@ -8,14 +8,14 @@ Reads only: ~/run/*.json, ~/sessions/*.jsonl (tails), ~/log.jsonl, ~/board.jsonl
 ~/.hive/login_limits.json (POST /api/login-limit) and the "Set from the dashboard" section of ~/kb/priorities.md
 (POST /api/tier). POST /api/kill is the only thing that signals: it kills one agent's run, writes ~/.hive/killed/<name>.json for
 the starter, and appends a line each to ~/log.jsonl and ~/board.jsonl.
-The web page is web/ next to this file (ui.html, the previous page, is at /old); it does all its own counting in the browser.
+The web page is web/ next to this file; it does all its own counting in the browser.
 
   hive-dash                 text snapshot
   hive-dash --watch [S]     redraw every S seconds (default 5)
   hive-dash serve [--port P] web UI on http://127.0.0.1:P/ (loopback only; default 8077)
   hive-dash --json          the snapshot as JSON
 """
-import base64, bisect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib
+import base64, bisect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -25,7 +25,6 @@ RUN, LOG, BOARD = HOME / "run", HOME / "log.jsonl", HOME / "board.jsonl"
 HOME_FILES = HOME / "files"
 STATE, PROJECTS = HOME / ".hive", HOME / "projects"
 PRIORITIES = HOME / "kb" / "priorities.md"
-UI = Path(__file__).resolve().parent / "ui.html"
 UI_DIR = Path(__file__).resolve().parent / "web"  # the rebuilt page: index.html, css/, js/, vendor/ (local copies of the libraries the chat draws with). Only those are served, not its preview or fixtures.
 DISPLAY_PAGES = ("/single-screen", "/dual-screen", "/dual-screen/1", "/dual-screen/2")  # TV pages: web/display.html; which tiles each shows is in js/display/layouts.js
 UI_CT = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2",
@@ -35,9 +34,9 @@ THREAD_HOURS = 12
 
 
 _VISIT = [0.0]
-def is_visit(path, display, mode):
-    """The person opening the app: not the sign-in page, a wall display, or a read-only guest (who must change nothing)."""
-    return not display and path not in ("/login", MCP_OAUTH_PATH) and mode != "view"
+def is_visit(path, display, mode, test=False):
+    """The person opening the app: not the sign-in page, a wall display, a read-only guest (who must change nothing), or a test."""
+    return not display and not test and path not in ("/login", MCP_OAUTH_PATH) and mode != "view"
 
 
 def note_visit(now=None):
@@ -221,7 +220,8 @@ def job_lines(runs=None):
     """HA-24: each job an agent started that is running now, with the newest line it wrote, for the head of its conversation.
     Two kinds: a run's background shells (their stdout is the task file) and heavy's lanes (the lane's .pid file names the heavy process,
     whose stdout the job inherits). One job seen both ways is one row, the lane's. A job writing to a pipe has no line: line None.
-    [{"agent", "thread", "kind": "shell"|lane name, "cmd", "since", "line", "at": when its file last changed}]."""
+    "what" is what the agent said the job is for when it started it (run_whats), None where it said nothing.
+    [{"agent", "thread", "kind": "shell"|lane name, "cmd", "what", "since", "line", "at": when its file last changed}]."""
     d, out, runs = STATE / "heavy", {}, runs if runs is not None else [jload(f, {}) or {} for f in sorted(RUN.glob("*.json"))]
     thread_of, shell_key = {}, {}
     def lane_since(lane, pid):
@@ -232,10 +232,11 @@ def job_lines(runs=None):
         except (OSError, ValueError, IndexError): return 0
     for r in runs:
         if not alive(r.get("pid")): continue
-        name = r.get("name"); thread_of.setdefault(name, r.get("thread"))
+        name = r.get("name"); thread_of.setdefault(name, r.get("thread")); whats = None
         for q in bg_shell_pids(r.get("pid")):
             o = job_out(q); shell_key[int(q)] = k = o[0] if o else f"pid:{q}"
-            out[k] = {"agent": name, "thread": r.get("thread"), "kind": "shell", "cmd": short(redact(shell_cmd(q)), 200), "since": proc_since(q),
+            cmd = shell_cmd(q); whats = run_whats(r.get("out")) if whats is None else whats
+            out[k] = {"agent": name, "thread": r.get("thread"), "kind": "shell", "cmd": short(redact(cmd), 200), "what": whats.get(cmd.strip()), "since": proc_since(q),
                        "line": tail_line(o[0]) if o else None, "at": o[1] if o else None}
     for pf in sorted(d.glob("*.pid")):
         lane = pf.stem
@@ -250,7 +251,7 @@ def job_lines(runs=None):
         k = shell_key.get(up) or (o[0] if o else f"pid:{pid}"); was = out.pop(k, None) or {}
         if not o and was.get("line"): o = (k, was.get("at"))
         name = who[0] if who and who[0] not in ("?", "") else (was.get("agent") or "?")
-        out[k] = {"agent": name, "thread": was.get("thread") or thread_of.get(name), "kind": lane, "cmd": short(redact(who[2] if len(who) > 2 else ""), 200),
+        out[k] = {"agent": name, "thread": was.get("thread") or thread_of.get(name), "kind": lane, "cmd": short(redact(who[2] if len(who) > 2 else ""), 200), "what": was.get("what"),
                   "since": min([x for x in (was.get("since"), lane_since(lane, pid)) if x] or [None]),
                   "line": tail_line(o[0]) if o else None, "at": o[1] if o else None}
     return sorted(out.values(), key=lambda j: j["since"] or 0)
@@ -311,6 +312,7 @@ _steps = {}  # out path -> [bytes read, tool calls so far, mid-line]: a run's st
 _steps_lock = threading.Lock()   # live() runs on more than one request thread at once
 _STEP = re.compile(rb'"type"\s*:\s*"tool_use"')
 _SUB = re.compile(rb'"parent_tool_use_id"\s*:\s*"')   # a helper's (subagent's) line: its calls are the helper's, shown under it
+_whats = {}  # out path -> {a Bash command: what the run said it is for}, filled by the same read as _steps
 STEP_READ = 4 << 20   # bytes read per poll at most, so a run first seen with a long log doesn't hold the poll
 
 
@@ -323,7 +325,7 @@ def run_steps(out):
     except OSError: return None
     with _steps_lock:
         at, k, mid = _steps.get(p) or [0, 0, False]
-        if n < at: at, k, mid = 0, 0, False   # a new file under the same name
+        if n < at: at, k, mid = 0, 0, False; _whats.pop(p, None)   # a new file under the same name
         if n > at:
             try:
                 with open(p, "rb") as f:
@@ -335,11 +337,29 @@ def run_steps(out):
                 lines = data[:end].split(b"\n")
                 if mid and lines: lines = lines[1:]; mid = False   # the tail of a line passed over
                 for line in lines:
+                    if b'"Bash"' in line and b'"description"' in line and line.startswith((b'{"type":"assistant"', b'{"type": "assistant"')): note_whats(p, line)
                     if (line.startswith(b'{"type":"assistant"') or line.startswith(b'{"type": "assistant"')) and not _SUB.search(line):
                         k += len(_STEP.findall(line))
                 at += end
         _steps[p] = [at, k, mid]
         return k
+
+
+def note_whats(p, line):
+    """Keep what each Bash call of a stream-json line says it is for, by its command (run_whats)."""
+    try: body = json.loads(line)["message"]["content"]
+    except (ValueError, KeyError, TypeError): return
+    for c in body if isinstance(body, list) else []:
+        inp = c.get("input") if isinstance(c, dict) and c.get("name") == "Bash" else None
+        if isinstance(inp, dict) and isinstance(inp.get("command"), str) and isinstance(inp.get("description"), str) and inp["description"].strip():
+            _whats.setdefault(p, {})[inp["command"].strip()] = short(redact(" ".join(inp["description"].split())), 160)
+
+
+def run_whats(out):
+    """{command: what it is for} of a run's Bash calls so far, helpers' too. A background shell's own command line finds its words here:
+    its last line of output told the person nothing ("pressed This chat")."""
+    if run_steps(out) is None: return {}
+    with _steps_lock: return dict(_whats.get(str(out or "")) or {})
 
 
 def activity(out):
@@ -622,6 +642,22 @@ def core_json(script, *args, timeout=90):
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
     except (OSError, ValueError, subprocess.TimeoutExpired): return None
 
+TOLD, TOLD_LOCK = {}, threading.Lock()   # chat -> (read at, core/told.py's answer)
+def told_now(thread, who=""):
+    """What one chat's agents were told at the start, decided without asking and were stopped on (core/told.py), kept a minute.
+    Without `who`: the counts, the decisions and the stops, for the side panel's closed rows. With an agent's name: the lines it was
+    given, minus the facts about the person and the ask itself, which the panel only counts."""
+    now = time.time()
+    with TOLD_LOCK: at, d = TOLD.get(thread, (0, None))
+    if d is None or (now - at > 60 and not who):
+        d = core_json("told.py", "chat", thread, "--json", timeout=30) or {}
+        with TOLD_LOCK:
+            for k in [k for k, (t, _) in TOLD.items() if now - t > 600]: del TOLD[k]
+            TOLD[thread] = (now, d)
+    agents = d.get("agents") or []
+    if who: return {"rows": [{k: r.get(k, "") for k in ("k", "t", "src")} for a in agents if a.get("name") == who for r in a.get("rows") or [] if r.get("k") not in ("you", "task")]}
+    return {"thread": thread, "more": d.get("more") or 0, "agents": [{k: v for k, v in a.items() if k != "rows"} for a in agents]}
+
 def asks_ledger():
     """~/asks.jsonl merged per id the way core/asks.py ledger() merges it: the first record keeps who asked and when, later ones add
     the state, and `updated` / `done_at` are those later records' times. The file itself never carries the two, so a reader that
@@ -861,6 +897,7 @@ def dismiss_shown(d):
 CHECKLIST = STATE / "checklist.json"   # needs_you.CHECKS: {"items": [...]}; agents write it with `hive summary check`
 
 FOCUS_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,60}")
+CHOICE_RE = re.compile(r"(?!.*\b(?:yes|approved?)\s*:)[^\x00-\x1f\x7f\u2028\u2029@`]{1,160}", re.I)   # a choice pressed on a question's card: one plain line, never a mention or a word
 def focus_new_id(name):
     """An id for a focus named from the page: the name's letters as a slug, never one in use or retired (focus.py new on a used id renames it,
     on a retired one brings its old chats back), "group" when the name has no Latin letters."""
@@ -993,8 +1030,12 @@ def focus_do(d, full=True, driven=False):
         x = d.get("later") if isinstance(d.get("later"), dict) else {}
         what, key = str(x.get("what") or ""), str(x.get("key") or "")
         if what not in ("later", "moot", "back") or not key or len(key) > 200 or not key.isprintable(): raise ValueError("bad later")
+        pick = x.get("choice")   # checked before the card is put away
+        if pick is not None and not (isinstance(pick, str) and CHOICE_RE.fullmatch(pick)): raise ValueError("bad choice")
         args = ["later", what, key]
-        if what != "back":
+        if what == "back":   # the ask's own id beside the entry's: an ask they brought back is never folded onto another entry (core/putaway.py)
+            if (ask := str(x.get("ask") or "")) and len(ask) <= 200 and ask.isprintable(): args += ["--ask=" + ask, "--text=" + str(x.get("text") or "")[:300].replace("\n", " ")]
+        else:
             th, fid = str(x.get("th") or ""), str(x.get("focus") or "").lower()
             if th and THREAD_NAME.fullmatch(th): args += ["--th", th]
             if fid and FOCUS_ID.fullmatch(fid): args += ["--focus", fid]
@@ -1011,11 +1052,29 @@ def focus_do(d, full=True, driven=False):
             rp, to = str(x.get("reply") or ""), str(x.get("to") or "")
             cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th] + (["--reply-to", rp] if re.fullmatch(r"[0-9a-f]{12}", rp) else []) + (["--to", to] if NAME_RE.fullmatch(to) and to not in ("person", "dash") else [])
             line = "✓ Done. The person pressed Done on this item's Needs you card (a button on the dash, not a signed message)."
+            # A question's card has its choices as buttons (js/core/choices.js): the press is the answer the agent asked for, and no approval of anything.
+            if pick is not None:
+                line = f"Answer: {pick}. The person pressed this choice on the question's Needs you card (a button on the dash, not a signed message). It answers the question; buying anything or an approval still needs its own word."
             # A limited sign-in's press goes out marked limited, as its words do (person_post, side_ask): memory.outside() counts it outside (G1d).
             p = subprocess.run(cmd, input=line, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
             if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
             return {"ok": True, "later": what, "key": key, "said": p.stdout.strip()}
         return {"ok": True, "later": what, "key": key}
+    if "ask_show" in d:   # an ask core/asklook.py folded, put back by the person: neither it nor the same ask in near words is folded again
+        x = d.get("ask_show") if isinstance(d.get("ask_show"), dict) else {}
+        i, t = str(x.get("id") or ""), str(x.get("text") or "")[:2100]
+        if not i or len(i) > 500 or not t.strip(): raise ValueError("bad ask")
+        r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "asklook.py"), "show"], input=json.dumps({"id": i, "text": t}), capture_output=True, text=True, timeout=30, env=child_env())
+        if r.returncode: raise ValueError((r.stderr or r.stdout or "asklook.py failed").strip()[:200])
+        foci_c.t = 0
+        return {"ok": True, "shown": i}
+    if "asks" in d:   # what the page shows as the person's, in its order: read behind the answer (ask_pass). off: one already put away, which asklook leaves out
+        rows = d.get("asks")
+        if not isinstance(rows, list) or len(rows) > 200: raise ValueError("bad asks")
+        on = [k for k in ASK_PASS if full and not driven and ask_pass_on(k)]
+        rows = [{k: r[k] if k == "t" else str(r[k])[:2100] for k in ("id", "text", "th", "focus", "src", "post", "t", "off") if isinstance(r.get(k), (str, int, float))} for r in rows if isinstance(r, dict)]
+        ran = [ask_pass(k, [r for r in rows if not r.get("off")] if k == "ask_look" else [{a: b for a, b in r.items() if a != "off"} for r in rows]) for k in on]
+        return {"ok": True, "judging": bool(ran) and all(ran)}
     if "attach" in d:   # {attach: {th, post, who, where, text, kind?, files?}}: a Needs-you line the person commented on from root's signed box
         # Root's box takes no quote (only a post to reply to), so a summary line's words were lost from the comment (the person,
         # 1201005353aa: "comment on needs me ... doesnt attacht the needs me"). Once the signed message posts, the page sends its id and
@@ -1280,16 +1339,24 @@ def bar_cut(text, n=BAR_MAX):
         cut = cut[:i] if i > room // 2 else cut.rstrip() + "…"
     return cut + ("\n" + keep if keep else "") + "\n" + last
 
+def bar_lines(text): return [l.strip() for l in text.split("\n") if l.strip()]
+
 def thread_status():
-    out = {}
+    """The newest bar of each thread, with `line_at`: when each of its lines first said what it says now. The log keeps every bar whole, so
+    a line's time is that of the first bar in an unbroken run that had it; the page's side panel gives each bullet its own age from it."""
+    out, first = {}, {}
     try: lines = THREAD_STATUS.read_text().splitlines()[-3000:]
     except OSError: return out
     for ln in lines:
         try: r = json.loads(ln)
         except ValueError: continue
         if isinstance(r, dict) and THREAD_NAME.fullmatch(str(r.get("thread") or "")) and r.get("text"):
-            try: out[r["thread"]] = {"text": bar_cut(str(r["text"])), "from": str(r.get("from") or "")[:40], "at": float(r.get("at") or 0)}
-            except (TypeError, ValueError): pass
+            th = r["thread"]
+            try: out[th] = {"text": bar_cut(str(r["text"])), "from": str(r.get("from") or "")[:40], "at": float(r.get("at") or 0)}
+            except (TypeError, ValueError): continue
+            was, at = first.get(th, {}), out[th]["at"]
+            first[th] = {l: was.get(l, at) for l in bar_lines(str(r["text"]))}
+    for th, b in out.items(): b["line_at"] = [first[th].get(l, b["at"]) for l in bar_lines(b["text"])]
     return out
 
 # ---------- what each agent says it is on (GET /api/agent-status) ----------
@@ -2113,9 +2180,10 @@ def live():
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
     with _steps_lock:
-        for k in [k for k in _steps if k not in keep]: del _steps[k]
+        for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None)
     st = jload(STATE / "starter.json", {}) or {}
-    pending = [{"name": n, "posts": len(v), "threads": sorted({x.get("thread") or "" for x in v}), "ids": [x.get("id") for x in v][-50:]}
+    pending = [{"name": n, "posts": len(v), "threads": sorted({x.get("thread") or "" for x in v}), "ids": [x.get("id") for x in v][-50:],
+                **({"why": "memory"} if n in (st.get("paced") or {}) else {})}   # held until there is memory for another run, not behind other work
                for n, v in (st.get("pending") or {}).items()]
     usage = {k: v for k, v in (jload(STATE / "usage.json", {}) or {}).items() if not k.startswith("_")}
     return {"signin": signin_waiting(st), "now": time.time(), "agents": agents, "jobs": {"running": sum(j["running"] for j in jobs.values()), "queued": sum(j["queued"] for j in jobs.values())}, "pending": pending, "usage": usage, "logins": logins(),
@@ -3297,13 +3365,24 @@ def static_cache(route):
     """Cache-Control for the page's own css and js: a minute of reuse through the tunnel, a revalidation every load on this machine."""
     return "private, max-age=60" if route == "outside" else "no-cache, private"
 
+def zone_tag(page):
+    """The page with the zone it should show, when ~/.hive/zone names one ("America/Vancouver"): js/core/zone.js reads the tag. The offset goes with
+    the name because a browser's own zone table can be out of date (BC's clocks, 2026). No file, or a name nobody knows: every device keeps its own clock."""
+    try:
+        from zoneinfo import ZoneInfo
+        name = (HOME / ".hive" / "zone").read_text().strip()
+        mins = int(datetime.now(ZoneInfo(name)).utcoffset().total_seconds() // 60)
+    except Exception: return page
+    if not re.fullmatch(r"[A-Za-z0-9_+/-]+", name): return page
+    return page.replace(b"<head>", b'<head>\n<meta name="zone" content="%s %d">' % (name.encode(), mins), 1)
+
 _index = [None, b""]
 def index_html():
     """index.html with a modulepreload link for every module app.js imports, found by following the static imports.
     Without them the browser finds the 120 modules one import level at a time: seven round trips through the tunnel before anything draws."""
     look = (jload(HOME / "core" / "config.json", {}) or {}).get("look", "a")   # look A is every Hive's default; "look": "off" keeps the classic look, and a browser's own pick wins (js/ui/looka.js)
     stamp = web_stamp() + repr(look)
-    if _index[0] == stamp: return _index[1]
+    if _index[0] == stamp: return zone_tag(_index[1])   # the zone after the cache: its offset changes by itself twice a year
     page = (UI_DIR / "index.html").read_bytes()
     if look == "a": page = page.replace(b'<html lang="en">', b'<html lang="en" data-look-default="a">', 1)
     js = (UI_DIR / "js").resolve(); seen, todo = set(), [js / "app.js"]
@@ -3321,7 +3400,7 @@ def index_html():
     css = lambda m: b'href="css/%s?v=%x"' % (m[1], (UI_DIR / "css" / m[1].decode()).stat().st_mtime_ns if (UI_DIR / "css" / m[1].decode()).is_file() else 0)
     out = re.sub(rb'href="css/([a-z0-9_-]+\.css)"', css, out)
     _index[:] = [stamp, out]
-    return out
+    return zone_tag(out)
 
 
 class Cached:
@@ -3429,7 +3508,7 @@ def agents_for(view, full):
     """/api/live and /json as a caller may see them: the same rule as jobs_for. What an agent is doing or said can quote a command, so a limited sign-in sees who runs, not that."""
     if full or not isinstance(view, dict): return view
     return {**view, "agents": [{f: v for f, v in a.items() if f not in ("doing", "said", "draft")} for a in view.get("agents") or []],
-            **({"joblines": [{f: v for f, v in j.items() if f not in ("cmd", "line")} for j in view.get("joblines") or []]} if "joblines" in view else {})}
+            **({"joblines": [{f: v for f, v in j.items() if f not in ("cmd", "line", "what")} for j in view.get("joblines") or []]} if "joblines" in view else {})}
 
 
 def feed_for(rows, full):
@@ -4053,6 +4132,7 @@ POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
 GET_CAP["/api/recap"] = "read"
+GET_CAP["/api/told"] = "config"   # told_now: the rules a chat's agents were given. Lines of their memory list are in it, so the owner's sign-in only
 GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = POST_CAP["/api/share-update"] = "post"   # share_links.py
 GET_CAP["/api/files/list"] = GET_CAP["/api/files/get"] = GET_CAP["/api/files/zip"] = "files"   # the Files page (files_list, files_get): and a full sign-in, checked in do_GET
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
@@ -4556,6 +4636,7 @@ PERSON = "person"
 # test's post never stands in for them (ui-redesign, reviewer ruling 12052311381c). The cookie can only take authority away, so anyone may set it.
 TEST_PERSON, REQ = "person-test", threading.local()
 def test_session(): return bool(getattr(REQ, "test", False))
+LOCK_AGENT = re.compile(r"(?!(?:person|dash)$)[a-z][a-z0-9]{3,11}")
 MAX_FILE = 100 * 2**20  # one request: Cloudflare in front of the dash refuses a single body over 100 MB
 MAX_CHUNK = 64 * 2**20  # one piece of a big file (under the cap, with room for headers)
 MAX_BIG = 4 * 2**30     # a whole file sent in pieces
@@ -4585,6 +4666,7 @@ class BoardIndex:
         self.stopped = {}   # stop notices: post id -> the agent whose run the person stopped, for a retry of that reply (everyday E203k)
         self.turns = {}   # thread -> [post ids since the person's last message, the agent the person stopped in them or None] (everyday E203l)
         self.threads, self.names = set(), None
+        self.where, self.tests, self.wrote = {}, set(), {}   # for the test lock: post id -> thread, the chats a test session began, agent -> threads it wrote in
         self.pfiles = {}   # the person's posts with files: id -> (thread, first version's id, [paths]), so an edit keeps them (everyday E12d)
 
     def targets(self, p):
@@ -4604,7 +4686,9 @@ class BoardIndex:
                 except ValueError: continue
                 if not isinstance(p, dict): continue
                 who, th = str(p.get("from", "")), p.get("thread") or p.get("id")
-                self.authors[p.get("id")] = who; self.threads.add(th)
+                self.authors[p.get("id")] = who; self.threads.add(th); self.where[p.get("id")] = th
+                if who == TEST_PERSON and th == p.get("id"): self.tests.add(th)   # a new chat's thread is its first post's id
+                if LOCK_AGENT.fullmatch(who.lower()): self.wrote.setdefault(who.lower(), set()).add(th)
                 if who == "dash" and isinstance(p.get("stopped"), str): self.stopped[p.get("id")] = p["stopped"]
                 if who == PERSON and p.get("retry_of"): self.turns.get(th, [None, None])[1] = None   # a new attempt: the stop was the old one's
                 elif who == PERSON: self.turns[th] = [set(), None]
@@ -4625,6 +4709,82 @@ class BoardIndex:
 
 
 INDEX = BoardIndex()
+
+
+# ---------- the test lock: what a test session may press on a Hive's own dash ----------
+# Test rounds drive the real app (projects/friction/ROUNDS.md, ui-redesign 12212252c93b). Their browser guard (tools/live.mjs, judge()) refuses
+# what a test must never press; the server refuses the same here, so a script that goes round the guard is still held. Only what's listed passes:
+# anything new is refused until someone adds it. It holds a session that says it's a test (the h2_test_<port> cookie); one that drops the cookie
+# is not a test session any more, and this can't tell. On a throwaway dash (HIVE_HOME elsewhere) there's nothing to protect, so it's off.
+TEST_LOCK = os.environ.get("HIVE_TEST_LOCK") == "1" or HOME.resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()   # the variable can only turn it on
+TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
+TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime"} | TEST_HOLD
+TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|signin|slack-door|share-)")   # reads that do something, or show a secret
+TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
+TEST_KEYS = {"/api/post": {"text", "thread", "reply_to", "files", "simple", "model", "effort", "sig", "interrupt", "edit_of", "retry_of", "files_from", "quote"},
+             "/api/thread-meta": {"thread", "title", "pin", "archived", "important", "faded"}, "/api/shown": {"thread"}, "/api/tier": {"thread", "tier"}}
+TEST_MODELS, TEST_EFFORTS, TEST_MAY_START = {"opus", "sonnet", "haiku"}, {"low", "medium", "high"}, {"new", "opus", "sonnet", "haiku"}
+
+
+def test_path_refusal(path, to=False):
+    """Why a test session may not POST to this path at all, or None. Asked before the body is read. to: an upload aimed at Projects."""
+    if path not in TEST_POSTS: return "a test may not press this on the live app"
+    if path == "/api/upload" and to: return "it puts a file in Projects"
+
+
+def test_refusal(path, d):
+    """Why a test session may not send this body, "" when it's to be answered and dropped, or None when it passes."""
+    if path in TEST_HOLD: return ""
+    if path == "/api/focus": return "" if "seen" in d or "seen_home" in d or "asks" in d else "a test may not change a group on the live app"
+    if path == "/api/cad/notes": return None if d.get("do") == "list" else "it writes a note on a real board"
+    if path in ("/api/loadtime", "/api/upload"): return None
+    INDEX.refresh()
+    runs = {r["name"]: r.get("thread") for r in (jload(f, {}) or {} for f in RUN.glob("*.json")) if isinstance(r, dict) and isinstance(r.get("name"), str)}
+    with INDEX.lock: tests, wrote = set(INDEX.tests), {a: set(t) for a, t in INDEX.wrote.items()}
+    def own(t):
+        if not isinstance(t, str): return False
+        side = BTW_THREAD.fullmatch(t)
+        return t in tests or bool(side) and side[1] in tests
+    elsewhere = lambda a: any(not own(t) for t in wrote.get(a, ()))
+    def mine(a):   # why this agent isn't one a test may call or stop
+        if not isinstance(a, str) or not re.fullmatch(r"[a-z0-9]{3,12}", a): return "it names no agent"
+        if a not in runs: return f"{a} isn't running"
+        if not own(runs[a]): return f"{a} works in a chat no test made"
+        if elsewhere(a): return f"{a} has written in other chats, so it isn't a test agent"
+    def strangers(t):   # agents in this chat who also work outside the tests' chats: a plain message could wake one
+        here = {a for a, ts in wrote.items() if t in ts} | {a for a, th in runs.items() if th == t}
+        return sorted(a for a in here if elsewhere(a) or a in runs and not own(runs[a]))
+    keys = TEST_KEYS.get(path)
+    if keys:
+        extra = sorted(str(k) for k, v in d.items() if k not in keys and v not in (None, False, ""))
+        if extra: return "it carries " + ", ".join(extra)[:120]
+        t = d.get("thread")
+        if not own(t) and not (path == "/api/post" and t in (None, "")): return "it's about a chat no test made"
+    if path in ("/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort"):
+        why = mine(d.get("name"))
+        if why: return why
+        if path == "/api/agent-model" and d.get("model") not in ("opus", "sonnet", "haiku"): return "a test agent runs on opus, sonnet or haiku"
+        if path == "/api/agent-effort" and d.get("effort") not in ("", "low", "medium", "high"): return "a test agent runs at high effort at most"
+    if path != "/api/post": return None
+    t, text = d.get("thread"), d.get("text")
+    if text is not None and not isinstance(text, str): return "its text isn't text"
+    said = text or ""   # as it goes on the board
+    text = re.sub(r"[\r\x0b\x0c\x85\u2028\u2029]", "\n", said)
+    text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cf", "Cc"))   # characters no one sees could split a word looked for below
+    if TEST_WORD.search(text): return "it has a line that could be read as an approval or a pairing"
+    chats = {t} if t else set()
+    for k in ("reply_to", "edit_of", "retry_of", "files_from"):
+        if d.get(k):
+            at = INDEX.where.get(d[k]) if isinstance(d[k], str) else None
+            if not t or not own(at): return f"{k} is a post outside the tests' own chats"
+            chats.add(at)
+    met = sorted({a for c in chats for a in strangers(c)})
+    if met: return f"{', '.join(met)} is in this chat and isn't a test agent, so a message here could wake it"
+    for a in {m.lower() for m in MENTION.findall(said) + MENTION.findall(text)} - TEST_MAY_START:
+        why = mine(a) if t else "a new chat may only start a new agent"
+        if why: return f"it calls `{a}`: {why}"
+    if d.get("model") and (not isinstance(d["model"], str) or d["model"] not in TEST_MODELS): return "a test chat runs on opus, sonnet or haiku"
+    if d.get("effort") and (not isinstance(d["effort"], str) or d["effort"] not in TEST_EFFORTS): return "a test chat runs at high effort at most"
 
 
 def known_agents():
@@ -6482,6 +6642,39 @@ def track_post_briefs(ids, chunk=1 << 20):
         for i in want: _TP[i] = (None, now)
     return {i: _TP[i] for i in ids if isinstance(_TP.get(i), dict)}
 
+# Two background readings of what the page shows as the person's: which asks are ones they put away in other words (core/putaway.py), and which
+# are over, an agent's to do, optional or another one again (core/asklook.py). Each has its own switch in core/config.json, off unless true.
+ASK_PASS = {"putaway_match": ("putaway.py", "judge", 900), "ask_look": ("asklook.py", "look", 2400)}
+_ASKP, _ASKP_L = {k: {"at": 0.0, "busy": False} for k in ASK_PASS}, threading.Lock()
+def ask_pass_on(k):
+    try: return json.loads((HOME / "core" / "config.json").read_text()).get(k) is True
+    except (OSError, ValueError, AttributeError): return False
+def ask_pass(k, rows):
+    """One pass of each kind at a time, 20 s apart, in a thread of its own; the foci are read again after it, which carry what it found (`same`, `aside`)."""
+    st, (tool, verb, secs) = _ASKP[k], ASK_PASS[k]
+    with _ASKP_L:
+        if not rows or st["busy"] or time.time() - st["at"] < 20: return False
+        st.update(at=time.time(), busy=True)
+    def run():
+        try: subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / tool), verb], input=json.dumps({"asks": rows}), capture_output=True, text=True, timeout=secs, env=child_env())
+        except (OSError, subprocess.SubprocessError): pass
+        finally: st.update(at=time.time(), busy=False); foci_c.t = 0
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+def putaway_same():
+    """{ask id: {key, why}} that core/putaway.py judged to be one the person put away; None when its switch in core/config.json is off."""
+    if not ask_pass_on("putaway_match"): return None
+    try: v = json.loads((STATE / "putaway.json").read_text())
+    except (OSError, ValueError): return {}
+    return {i: {"key": r["key"], "why": r.get("why") or ""} for i, r in v.items() if isinstance(r, dict) and r.get("key")} if isinstance(v, dict) else {}
+
+def asks_aside():
+    """{ask id: {fold, why, of}}: what core/asklook.py folds, and (fold null) what it lists below the rest; None when its switch is off."""
+    if not ask_pass_on("ask_look"): return None
+    v = core_json("asklook.py", "aside", timeout=20)
+    return v if isinstance(v, dict) else {}
+
 def foci_bytes():
     """core/focus.py json: the foci (labels, hand-written summaries, to-do, lint) the home's cards are built from (2026-11-07),
     with each one's share of the hive's runs, posts and cost over the last day and week (activity: focus.py's counts, the costs from Usage here)."""
@@ -6494,6 +6687,8 @@ def foci_bytes():
         for x in out.get("retired") or []:
             m = (out["moves"].get("merged") or {}).get(x["id"])
             if m: x["merged_into"] = {"id": m["to"], "name": next((f.get("name") for f in out.get("foci") or [] if f.get("id") == m["to"]), m.get("to_name")), "move": m["move"]}
+    if isinstance(out, dict) and (same := putaway_same()) is not None: out["same"] = same
+    if isinstance(out, dict) and (aside := asks_aside()) is not None: out["aside"] = aside
     if isinstance(out, dict):   # R-1205-f: posts filed under a track (hive post --track) get what the lane shows: their chat, time and result line
         tps = [p for f in out.get("foci") or [] for t in f.get("tracks") or [] for p in t.get("posts") or [] if isinstance(p, dict) and p.get("post")]
         br = track_post_briefs([str(p["post"]) for p in tps])
@@ -6522,14 +6717,25 @@ def ladder_now(ttl=20):
         return json.dumps(d).encode() if live else raw
     except (ValueError, AttributeError): return raw
 
+def closed_asks():
+    """Ids of the posts whose ask is over (`hive foryou close`): withdrawn, answered elsewhere, or done by an agent."""
+    out = set()
+    try: lines = (STATE / "for-you-closed.jsonl").read_text(errors="replace").splitlines()
+    except OSError: return out
+    for ln in lines:
+        try: out.add(str(json.loads(ln).get("post") or ""))
+        except (ValueError, AttributeError): pass
+    return out - {""}
+
+
 def inbox_view(limit=200, brief=False):
     """Posts addressed to the person, newest first. "read" means handed over, by this page or by the door: both use the door's
     file (~/.hive/delivered/person), so what's been read in one isn't handed over again in the other.
     brief: what the desktop app polls for each Hive (projects/hive-app/goals.md, App layer): the unread count and, per post, only
     id, thread, thread name, time, read and the first 120 characters."""
     INDEX.refresh()
-    seen = delivered()
-    items = [{**p, "read": p["id"] in seen, "answered": INDEX.answered.get(p["thread"], "") > str(p.get("at", ""))} for p in INDEX.mine]
+    seen, shut = delivered(), closed_asks()
+    items = [{**p, "read": p["id"] in seen, "answered": INDEX.answered.get(p["thread"], "") > str(p.get("at", "")), "closed": p["id"] in shut} for p in INDEX.mine]
     out = items[-limit:][::-1]
     if brief:
         names = thread_names()
@@ -6581,8 +6787,9 @@ def phone_do(what, headers):
 
 # ---------- Web Push (module conn-webpush): the browser list and its checks live there. An install without that module has no such switch ----------
 def _webpush():
-    f = Path(__file__).resolve().parent.parent / "conn-webpush" / "webpush_subs.py"
-    if not f.exists(): return None
+    mods = Path(__file__).resolve().parent.parent   # `hive module add reach` puts it inside modules/reach
+    f = next((p for d in ("reach/conn-webpush", "conn-webpush") if (p := mods / d / "webpush_subs.py").exists()), None)
+    if not f: return None
     spec = importlib.util.spec_from_file_location("hive_webpush_subs", f); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     return m
 
@@ -9867,9 +10074,17 @@ def serve(port):
         def deny(self, code, why):
             self.send(json.dumps({"error": why}).encode(), "application/json", status=code)
 
+        def mark_test(self):
+            REQ.test = any(c.strip().startswith(f"h2_test_{port}=") for c in (self.headers.get("Cookie") or "").split(";"))   # TEST_PERSON
+            return REQ.test
+
+        def test_no(self, why):   # a refusal by the test lock; the body may still be unread, so the connection ends with it
+            self.close_connection = True
+            self.deny(403, "refused for a test session: " + why)
+
         def admit(self, path, page=False):
             """Sets route, can and signed for this request, or answers it and returns False. Checked on every request."""
-            REQ.test = any(c.strip().startswith(f"h2_test_{port}=") for c in (self.headers.get("Cookie") or "").split(";"))   # TEST_PERSON
+            self.mark_test()
             web = web_cfg()
             if web is None: return True  # the open dash: no web.json here, as on a site that hasn't set one up
             self.route, self.can, self.signed, self.signer, self.simple, self.email = "refused", (), False, None, False, ""; self.own_site = False; self.full_iat = self.signin_key = None
@@ -10174,6 +10389,7 @@ def serve(port):
             if self.route != "open" and install_id(): info["install"] = install_id()   # the report module's install code, shown at the foot of Settings so the owner can match this Hive to its reports
             if self.route != "open": info["who"] = hashlib.sha256(f"{self.route}\n{self.email}".encode()).hexdigest()[:16]   # E207: tags the chats a phone keeps for offline reading; the copy goes when a different sign-in reads this device
             if self.route != "open": info["default_model"] = default_model(); info["voice"] = voice_ready(); info["phone"] = phone_ready() and "post" in self.can
+            if self.route != "open" and isinstance(mids := (jload(HOME / "core" / "config.json", {}) or {}).get("model_ids"), dict): info["model_ids"] = {k: x for k, x in mids.items() if isinstance(x, str)}   # what opus, sonnet, ... are pinned to, so the model menu names the version that runs
             if self.route != "open" and "post" in self.can and word_shell(): info["word_shell"] = word_shell()
             if self.route != "open" and "post" in self.can and word_shell("word_card"): info["word_card"] = word_shell("word_card")   # root's approval card (k2992)
             if self.route != "open" and "post" in self.can and word_shell("word_composer"): info["word_composer"] = word_shell("word_composer")   # root's box drawn in place of the composer (k3014, ui/rootbox.js)
@@ -10197,10 +10413,11 @@ def serve(port):
             q = parse_qs(u.query)
             shown = re.fullmatch(r"(.+?)(/light|/dark)?/?", u.path)   # a display page takes /light or /dark on the end
             display = bool(shown) and shown[1] in DISPLAY_PAGES
-            page = u.path in ("/", "/index.html", "/login", "/old", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
+            page = u.path in ("/", "/index.html", "/login", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
             if (sm := SHARE_SUB.fullmatch(u.path)) and (sm[3] is None or sm[1] or sm[3] in ("/frame", "/ask")): return self.shared(sm[2], sm[3], bool(sm[1]), q)   # before admit: a share link opens for whom the link says, not the app's list
             if not self.admit(u.path, page=page): return
-            if page and is_visit(u.path, display, getattr(self, "mode", None)): note_visit()
+            if TEST_LOCK and test_session() and TEST_NO_GET.match(u.path): return self.test_no("this read does something or shows a secret")
+            if page and is_visit(u.path, display, getattr(self, "mode", None), test_session()): note_visit()
             if u.path == "/api/proof":   # before sign-in on purpose: the asker has not sent the key yet, and learns nothing it could use as one
                 n, w = (q.get("n") or [""])[0], web_cfg()
                 if self.route != "local" or not w or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", n): return self.send_error(404)
@@ -10227,7 +10444,7 @@ def serve(port):
             if display and shown[1] == "/dual-screen":
                 self.send_response(302); self.send_header("Location", "/dual-screen/1" + (shown[2] or "")); self.send_header("Content-Length", "0"); self.end_headers(); return
             if display:
-                return self.send((UI_DIR / "display.html").read_bytes(), "text/html; charset=utf-8", framed_here=True)
+                return self.send(zone_tag((UI_DIR / "display.html").read_bytes()), "text/html; charset=utf-8", framed_here=True)
             if u.path == "/new":  # index.html's links are relative, so it needs the slash
                 self.send_response(302); self.send_header("Location", "/new/"); self.send_header("Content-Length", "0"); self.end_headers(); return
             if u.path == "/call":
@@ -10236,8 +10453,6 @@ def serve(port):
                 return self.send((UI_DIR / "call.html").read_bytes(), "text/html; charset=utf-8")
             if u.path in ("/", "/index.html", "/new/"):
                 return self.send(index_html(), "text/html; charset=utf-8")
-            if u.path == "/old":  # the previous page, kept for now
-                return self.send(UI.read_bytes(), "text/html; charset=utf-8")
             m = re.fullmatch(r"(?:/new)?/((?:css|js)(?:/[a-zA-Z0-9_-]+)*/[a-zA-Z0-9_-]+\.(?:js|css))", u.path)
             if m:
                 f = UI_DIR / m[1]
@@ -10412,6 +10627,11 @@ def serve(port):
             elif u.path == "/api/recap":
                 d = q.get("days", ["7"])[0]
                 self.send(json.dumps(recap(int(d) if d.isdigit() else 7), default=str).encode(), J)
+            elif u.path == "/api/told":
+                if self.route == "open": return self.send_error(404)   # the open dash has no sign-in to ask for the right
+                th = q.get("thread", [""])[0]
+                if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,120}", th): return self.deny(400, "Which chat? Give ?thread=")
+                self.send(json.dumps(told_now(th, q.get("rows", [""])[0][:80])).encode(), J)
             elif u.path == "/api/away-banner":
                 self.send(json.dumps(away_now()).encode(), J)
             elif u.path == "/api/checklist":
@@ -10595,6 +10815,8 @@ def serve(port):
             u = urlparse(self.path)
             try: n = int(self.headers.get("Content-Length") or 0)
             except ValueError: n = -1
+            locked = TEST_LOCK and self.mark_test()
+            if locked and (why := test_path_refusal(u.path, "to" in parse_qs(u.query, keep_blank_values=True))): return self.test_no(why)
             if (sm := SHARE_SUB.fullmatch(u.path)) and sm[1] and sm[3] == "/api/post": return self.shared(sm[2], sm[3], True, None, post=True)   # a live chat link's guest writing: its own door, not the app's list
             if (sm := SHARE_SUB.fullmatch(u.path)) and sm[3] == "/ask": return self.shared(sm[2], sm[3], bool(sm[1]), None, post=True)   # E379: a shared page's question; shared() refuses it at /s/
             if not self.admit(u.path): return
@@ -10664,6 +10886,7 @@ def serve(port):
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
+            if locked and (why := test_refusal(u.path, d)) is not None: return self.test_no(why) if why else self.send(b'{"ok":true}', "application/json")
             num = lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
             J = "application/json"
             if u.path == "/api/door":   # a page in the preview's locked frame reaching its own local service; the owner's full sign-in only

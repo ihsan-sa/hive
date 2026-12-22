@@ -12,7 +12,7 @@ import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int 
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
-import { agentHref, threadHref } from "../core/router.js";
+import { agentHref, threadHref, postHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
 import { replyTo, quoteRef } from "./composer.js";
 import { placeName } from "../ink/sheet.js";
@@ -444,7 +444,7 @@ function bodyOf(p, ws) {
 let jumper = null;
 export const onJump = fn => { jumper = fn; };
 /** Open post id in its conversation, highlighted (Chat says how; before Chat has drawn, it opens the conversation first). */
-export const jump = id => { if (jumper) jumper(id); else location.hash = "#comms"; };
+export const jump = (id, th) => { if (jumper) jumper(id, th); else location.hash = "#comms"; };   // th: the conversation a link named, for a message not read in yet
 const who = n => (GUEST() ? GUEST().name(n) : n === "person" ? "You" : simpleOn() ? hiveName() : agentLabel(n) === n ? n : capFirst(agentLabel(n)));   // a code stays as written
 
 // A post passed on from another thread (a relay, or @thread in the text) says where it came from; the original says where its copies went.
@@ -857,7 +857,7 @@ function ranStep(p, s, i) {
 }
 
 // The hover toolbar (.msg-tools): Reply, Copy text, and … for Quote, Copy link, Open in Yours and Details. Nothing edits or takes back a sent message.
-const linkOf = p => `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(p.th)}/${p.id}`;
+const linkOf = p => `${location.origin}${location.pathname}${location.search}${postHref(p.th, p.id)}`;
 const DETAILS = { id: null };
 function toolsMenu(p, ws) {
   const item = (label, fn, sub, cls) => h("button", { type: "button", class: "menu-i" + (cls ? " " + cls : ""), role: "menuitem", onclick: fn }, label, sub ? h("small", null, sub) : null);
@@ -944,7 +944,7 @@ function devTools(p, ws) {
   return h("div", { class: "msg-tools" },
     can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", title: "Reply" }) : null,
     button("Copy text", (e, b) => copyPress(b, devBody(p)), { kind: "icon", size: "s", icon: "copy", title: "Copy text" }),
-    button("Copy link", (e, b) => copyPress(b, `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(p.th)}/${p.id}`), { kind: "icon", size: "s", icon: "link", title: "Copy link" }),
+    button("Copy link", (e, b) => copyPress(b, `${location.origin}${location.pathname}${location.search}${postHref(p.th, p.id)}`), { kind: "icon", size: "s", icon: "link", title: "Copy link" }),
     h("span", { class: "rc-more pop" },
       h("button", { type: "button", class: "btn msg-moreb", "data-kind": "icon", "data-size": "s", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More for this post", title: "More", onclick: (e, b) => {
         const was = menuFor === p.id; closeMenu();
@@ -1039,9 +1039,11 @@ export function helperFolds(th, t, done, opts = {}) {
 }
 /** HA-28w: a helper's newest result, one line at the time it was posted, so the conversation's newest messages carry what the helper finished. */
 const NOT_RESULT = new Set(["person", "starter", "keeper"]);
+/** A finished job's own notice, posted in the agent's name (heavy: "heavy: `…` finished rc 0 (auto notify)"): not something the agent said. */
+export const jobNotice = p => /^\s*heavy: `[\s\S]*?` finished rc -?\d+/.test(String(p.text || ""));
 function helperResult(k) {
   const asker = k.posts[0].from;   // the agent that started the helper: its own later lines (a thanks, a follow-up) are not the helper's result
-  for (let i = k.posts.length - 1; i >= 0; i--) { const p = k.posts[i]; if (p.from !== asker && !NOT_RESULT.has(p.from) && !String(p.text || "").startsWith("@new")) return p; }
+  for (let i = k.posts.length - 1; i >= 0; i--) { const p = k.posts[i]; if (p.from !== asker && !NOT_RESULT.has(p.from) && !jobNotice(p) && !String(p.text || "").startsWith("@new")) return p; }
   return null;
 }
 /** The result lines for th's helpers whose newest result was posted at or before t and not yet in done. */

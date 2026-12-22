@@ -51,8 +51,32 @@ def load(strict=False):
         return json.loads(json.dumps(DEFAULT))
 
 
+PAUSE_AGE = 3600   # an agent's new tier paused within this many seconds was made to hold that pause
+
+
+def tidy(d, now=None):
+    """Drop the tiers agents made only to pause something (cmd_pause marks them) once that pause is over, and put what they held back
+    where it stood, else in the default tier. They used to stay for good under names like "PLL pause" (twelve by 2026-12-21).
+    Runs at every save. Returns the names dropped."""
+    now, gone = time.time() if now is None else now, []
+    for t in list(d["tiers"]):
+        p, tid = t.get("paused"), str(t["id"])
+        if not t.get("for_pause") or tid in (OFF, str(d["default"])) or (p and (p.get("until") is None or now < p["until"])): continue
+        d["tiers"].remove(t); ids = {str(x["id"]) for x in d["tiers"]}; back = t.get("came_from") or {}
+        for k in [k for k, v in d["place"].items() if str(v) == tid]:
+            if k in back and back[k] is None: d["place"].pop(k)
+            else: d["place"][k] = back[k] if back.get(k) in ids else str(d["default"])
+        for m in ("was", "kept"):
+            for k, v in (d.get(m) or {}).items():
+                if str(v) == tid: d[m][k] = str(d["default"])
+        gone.append(t["name"])
+    return gone
+
+
 def save(d, who, what, post=None):
     """Write atomically and log the change (who, what, post id)."""
+    gone = tidy(d)
+    if gone: what += f"; dropped {', '.join(gone)}, made for a pause that is over"
     STATE.mkdir(parents=True, exist_ok=True)
     tmp = STATE / f".{FILE}.{os.getpid()}"
     tmp.write_text(json.dumps(d, indent=1) + "\n"); tmp.replace(STATE / FILE)
@@ -367,6 +391,7 @@ def cmd_set(a, d):
         if getattr(a, "mode", None) in MODES: d.setdefault("off_mode", {})[k] = a.mode   # how the pause reaches work at it (inbox._offs reads it)
         else: d.get("off_mode", {}).pop(k, None)
     else: d.get("was", {}).pop(k, None); d.get("off_mode", {}).pop(k, None)
+    if t.get("agent_made") and was != str(t["id"]): t.setdefault("came_from", {})[k] = was   # for tidy(), when the tier turns out to be a pause's
     d["place"][k] = str(t["id"]); save(d, by, f"set {k} {was} -> {t['id']}", a.post)
     print(f"{k.replace(':', ' ', 1)}: now in tier {t['id']} {t['name']} (was {was or 'not placed / default'}); it is {state_text(d, t)}")
     if k.startswith("job:") and not (UNITS / f"{k[4:]}.service.d" / DROPIN).exists():
@@ -501,6 +526,7 @@ def cmd_pause(a, d):
         t = tier(d, x)
         if not t: sys.exit(f"hive tier: no tier {x!r}")
         if str(t["id"]) == OFF: continue
+        if time.time() - t.get("agent_made", 0) < PAUSE_AGE and t.get("stop") is None: t["for_pause"] = True   # gone when the pause is (tidy)
         t["paused"] = {"until": until, "why": a.why, "by": by, "at": time.time(), **({"mode": a.mode} if a.mode in MODES else {})}
         print(f"Tier {t['id']} {t['name']}: paused " + (f"until {when(until)}; it starts again by itself then" if until else "until `hive tier resume`")
               + f". {MODE_SAYS.get(a.mode, MODE_SAYS[None])}.")
@@ -549,7 +575,7 @@ def cmd_resume(a, d):
         w = level_want(t, under) if q else None   # resumed past its usage level (an auto pause, or a hand one over it): not paused again until under it
         if q and q.get("auto") == "usage" and q.get("mode") == "hard": w = "hard"
         if w or (q and q.get("auto") == "usage"): t["level_skip"] = w or q.get("mode")
-        print(f"Tier {t['id']} {t['name']}: {state_text(d, t)}")
+        print(f"Tier {t['id']} {t['name']}: {state_text(d, t)}" + ("; it was made for this pause, so it is dropped and its work goes back where it stood" if t.get("for_pause") else ""))
     save(d, by, f"resume {' '.join(a.tiers)}", a.post)
 
 
@@ -558,6 +584,7 @@ def cmd_new(a, d):
     if tier(d, a.name): sys.exit(f"hive tier: a tier {a.name!r} exists")
     ids = [int(t["id"]) for t in d["tiers"] if str(t["id"]).isdigit()]
     t = {"id": str(max(ids, default=0) + 1), "name": a.name, "stop": pct(a.stop) if a.stop else None}
+    if by != "person": t["agent_made"] = time.time()
     d["tiers"].insert(len([x for x in d["tiers"] if str(x["id"]) != OFF]), t)
     save(d, by, f"new {t}", a.post); print(f"Tier {t['id']} {t['name']}: {stop_text(t)}")
 

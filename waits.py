@@ -58,8 +58,12 @@ def same_wait(thread, undo, skip_post=None, skip_ask=None):
 
 def on_for_you(text, thread, pid):
     """After `hive post` with a For you line, in a thread that already has one open."""
-    if not [l for l in foryou.lines(text) if not foryou.NOTHING.match(l)]: return None
-    return same_wait(thread, f'`hive foryou close {pid} --why "same wait as ID"`, naming the open one.', skip_post=pid)
+    lines = [l for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
+    if not lines: return None
+    try: import putaway
+    except Exception: putaway = None
+    said = putaway and putaway.notice([{"src": "live", "th": thread, "post": pid, "text": " ".join(lines), "t": time.time()}], how=f'Close it (`hive foryou close {pid} --why "put away"`)')
+    return "\n".join(x for x in (said, same_wait(thread, f'`hive foryou close {pid} --why "same wait as ID"`, naming the open one.', skip_post=pid)) if x) or None
 
 def on_person(id_, why):
     """After `hive asks person`: the six-way test on the reason, and any wait already open in the thread."""

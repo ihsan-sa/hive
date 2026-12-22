@@ -188,8 +188,6 @@ export default {
   "in the job queue": "dans la file des tâches",
   "not built yet": "pas encore construit",
   "Doing now:": "En cours :",
-  "Need it to stop this second?": "Besoin qu'il s'arrête tout de suite ?",
-  "Kill it instead": "Tue-le plutôt",
   "that isn't a number": "ce n'est pas un nombre",
   "Give a number from 1 to 100": "Donne un nombre de 1 à 100",
   "Monthly limit for": "Limite mensuelle pour",

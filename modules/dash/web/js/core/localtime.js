@@ -9,6 +9,41 @@ const DAY = 864e5;
 // dash or a clock's colon, so ids, versions ("v1.2:30Z") and longer clocks stay as written; "after:18:00Z" still reads.
 const RE = /(?<![\w.\-]|\d:)(?:(?:(\d{4})-)?(\d{2})-(\d{2})[T ])?([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s?[–-]\s?([01]?\d|2[0-3]):([0-5]\d))?(?:Z(?![\w])|\s?(?:UTC|GMT)\b)(?![+-]\d)/g;
 
+// "9:30 PM Toronto", "5:50 to 5:59 pm Toronto time", "8:30 AM ET": Eastern clock times agents wrote out in words, for a reader who has left that zone.
+const EAST = /(?<![\w.\-:])(?:(\d{1,2})(?::([0-5]\d))?\s?([ap]m)?\s?(?:[–-]|to)\s?)?(\d{1,2})(?::([0-5]\d))?\s?([ap])\.?m\.?,?\s(?:\((?:Toronto|Eastern|EST|EDT|ET)(?:\s(?:local\s)?time)?\)|(?:Toronto|Eastern|EST|EDT|ET)(?:\s(?:local\s)?time)?\b)/gi;
+// "17:40 EST", the hive's own stop notes. The empty groups keep EAST's numbering.
+const EAST24 = /(?<![\w.\-:])()()()([01]?\d|2[0-3]):([0-5]\d)()\s(?:EST|EDT|ET|Toronto(?:\stime)?)\b/g;
+const DATED = /(?:\b(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s?(?:\d{1,2})?|\d{1,2}|\btomorrow|\btonight|\btoday)(?:,|\sat|\sby)?\s*$/i;
+let ef;
+/** Minutes east of UTC in Toronto at t. */
+function eastOff(t) {
+  ef ||= new Intl.DateTimeFormat("en-US", { timeZone: "America/Toronto", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  const p = Object.fromEntries(ef.formatToParts(t).map(x => [x.type, +x.value]));
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 6e4) * 6e4) / 6e4);
+}
+const h24 = (h, ap) => !ap ? +h : (+h % 12) + (/p/i.test(ap) ? 12 : 0);
+/** Eastern clock times in one plain stretch of text, like utcTimes. A reader still on that clock keeps the text as written. */
+function eastTimes(text, ref) {
+  const off = eastOff(ref), out = []; let last = 0;
+  if (-new Date(ref).getTimezoneOffset() === off || !/[ap]\.?m|E[SD]?T|Toronto/i.test(text)) return [text];
+  for (const m of [...text.matchAll(EAST), ...text.matchAll(EAST24)].sort((x, y) => x.index - y.index)) {
+    const [src, h1, m1, ap1, h, mi, ap] = m;
+    if ((ap && (+h < 1 || +h > 12)) || (h1 && (+h1 < 1 || +h1 > 12))) continue;
+    const utc = (hh, mm) => at(ref, 0, 0) + (hh * 60 + +(mm || 0) - off) * 6e4;
+    const near = t => [t - DAY, t, t + DAY].reduce((a, b) => (Math.abs(b - ref) < Math.abs(a - ref) ? b : a));
+    let t = near(utc(h24(h, ap), mi)), t2 = null;
+    if (h1) { t2 = t; t = utc(h24(h1, ap1 || ap), m1); while (t > t2) t -= DAY; while (t2 - t >= DAY) t += DAY; }
+    // "Wed 23 Dec, 1:10 am Toronto" is Tuesday night here: with a day already written in front, only a time on that same day is safe to swap.
+    const day = z => Math.floor((t + z * 6e4) / DAY), dated = DATED.test(text.slice(0, m.index));
+    if (dated && day(off) !== day(-new Date(t).getTimezoneOffset())) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ src, t, t2, plain: dated });
+    last = m.index + src.length;
+  }
+  if (last < text.length || !out.length) out.push(text.slice(last));
+  return out;
+}
+
 const at = (base, h, m) => { const d = new Date(base); d.setUTCHours(+h, +m, 0, 0); return d.getTime(); };
 function nearest(ref, h, m) {
   const t = at(ref, h, m);
@@ -29,7 +64,7 @@ export function utcTimes(text, ref) {
     last = m.index + src.length;
   }
   if (last < text.length) out.push(text.slice(last));
-  return out;
+  return out.flatMap(p => (typeof p === "string" ? eastTimes(p, ref) : [p]));
 }
 
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); };
@@ -43,12 +78,12 @@ export function localLabel(t, ref, t2 = null) {
 }
 
 const SKIP = "code, pre, a, time, kbd, samp, .katex, .rc-fig, svg, textarea, [contenteditable]";
-/** Rewrites UTC times in root's text into <time> elements. Leaves code, links and drawings alone, and does nothing for a reader on UTC. */
+/** Rewrites UTC (and Toronto) times in root's text into <time> elements. Leaves code, links and drawings alone, and does nothing for a reader on UTC. */
 export function localizeTimes(root, ref = Date.now()) {
   if (!root || new Date(ref).getTimezoneOffset() === 0) return;
   const doc = root.ownerDocument, walk = doc.createTreeWalker(root, 4 /* text */), hits = [];
   for (let n; (n = walk.nextNode());) {
-    if (!/\d:\d\d/.test(n.data) || n.parentElement?.closest(SKIP)) continue;
+    if (!/\d:\d\d|\d\s?[ap]\.?m/i.test(n.data) || n.parentElement?.closest(SKIP)) continue;
     const parts = utcTimes(n.data, ref);
     if (parts.length > 1 || typeof parts[0] !== "string") hits.push([n, parts]);
   }
@@ -59,7 +94,7 @@ export function localizeTimes(root, ref = Date.now()) {
       const el = doc.createElement("time");
       el.dateTime = new Date(p.t).toISOString();
       el.title = p.src;
-      el.textContent = localLabel(p.t, ref, p.t2);
+      el.textContent = localLabel(p.t, p.plain ? p.t : ref, p.t2);
       frag.append(el);
     }
     n.replaceWith(frag);

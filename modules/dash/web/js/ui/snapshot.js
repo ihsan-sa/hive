@@ -1,6 +1,8 @@
 // A picture of the page as it stands, with no browser prompt. The page is copied into an SVG image (foreignObject) with its own style sheets, so it
 // keeps the same selectors, tokens and container queries, and the image is drawn on a canvas. A library like html2canvas re-implements CSS and can't read light-dark().
-// Not in the picture: iframes, and WebGL canvases. A browser that can't do this (Safari taints or blanks it) throws, and the caller offers its other ways.
+// Not in the picture: what an iframe shows (a plain box with a line of words stands in its place), and WebGL canvases. A browser that can't do this (Safari taints or blanks it) throws, and the caller offers its other ways.
+import { tr } from "../core/dom.js";
+
 const LIMIT_MS = 4000;
 
 function cssOf(sheet, fonts) {
@@ -29,13 +31,41 @@ async function fontsIn(sheets) {
   for (const s of sheets) await walk(s);
   return fonts;
 }
-function urlOf(src, w, hh) {   // a same-origin picture as a data: URL at the size it's shown: an SVG image can't load anything itself
-  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(hh));
-  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+const NOTHING = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";   // one clear pixel
+function urlOf(im, w, hh) {   // a same-origin picture as a data: URL big enough for the size it's shown, in its own proportions (object-fit still crops it)
+  const c = document.createElement("canvas"), k = Math.max(w / im.naturalWidth, hh / im.naturalHeight), fit = n => Math.min(4096, Math.max(1, Math.round(n * k)));
+  c.width = fit(im.naturalWidth); c.height = fit(im.naturalHeight);
+  c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   return c.toDataURL("image/png");
 }
+const inWindow = r => r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < document.documentElement.clientHeight && r.left < document.documentElement.clientWidth;
+/** Pictures a script put on an element as its background or mask (the KiCad viewer's drawing layers, js/preview/cad.js) are files too, so they came out blank
+ *  (the person, 12211739e6d8). Loaded here first, because the copy is made in one go. Element -> [style property, its image]. */
+async function stylePics() {
+  const pics = new Map(), wait = [];
+  for (const el of document.body.querySelectorAll("[style*='url(']")) {
+    const mask = el.style.maskImage || el.style.webkitMaskImage, m = /^url\(["']?((?!data:)[^"')]+)["']?\)$/.exec(mask || el.style.backgroundImage);
+    if (!m || !inWindow(el.getBoundingClientRect())) continue;
+    const im = new Image(); im.src = m[1];
+    wait.push(im.decode().then(() => pics.set(el, [mask ? "mask" : "background", im]), () => {}));
+  }
+  await Promise.race([Promise.all(wait), new Promise(ok => setTimeout(ok, LIMIT_MS / 2))]);
+  return pics;
+}
+/** Draws the part of that picture that's in the window, so a sheet zoomed to many times the screen stays one screen of pixels. */
+function keepStylePic(el, t, cs, [kind, im], scale) {
+  const px = v => v.split(" ").map(parseFloat), size = cs[kind + "Size"], pos = cs[kind + "Position"];
+  if (!/^[\d.]+px [\d.]+px$/.test(size) || !/^-?[\d.]+px -?[\d.]+px$/.test(pos)) return;   // only the placed-by-pixels kind
+  const [w, h] = px(size), [x, y] = px(pos), r = el.getBoundingClientRect(), k = r.width / el.offsetWidth || 1;
+  const x0 = Math.max(0, -r.left / k), y0 = Math.max(0, -r.top / k), x1 = Math.min(el.offsetWidth, (innerWidth - r.left) / k), y1 = Math.min(el.offsetHeight, (innerHeight - r.top) / k);
+  if (x1 <= x0 || y1 <= y0) return;
+  const c = document.createElement("canvas"), q = k * scale; c.width = Math.ceil((x1 - x0) * q); c.height = Math.ceil((y1 - y0) * q);
+  c.getContext("2d").drawImage(im, (x - x0) * q, (y - y0) * q, w * q, h * q);
+  const set = (p, v) => { t.style.setProperty(kind + p, v); if (kind === "mask") t.style.setProperty("-webkit-mask" + p, v); };
+  set("-image", `url("${c.toDataURL("image/png")}")`); set("-size", `${c.width / q}px ${c.height / q}px`); set("-position", `${x0}px ${y0}px`);
+}
 /** Show the element's scroll position in a copy that can't scroll. `translate` leaves any transform of its own alone and doesn't change layout. */
-function keepScroll(from, to) {
+function keepScroll(from, to, placed) {
   const x = from.scrollLeft, y = from.scrollTop; if (!x && !y) return;
   // The copy sits at its top, so its scrollbar would show the thumb at the top while the page's is wherever the person scrolled to: the frozen screen
   // looked as if it had jumped. Keep the scrollbar's room, leave the thumb out.
@@ -74,9 +104,14 @@ function keepScroll(from, to) {
     inner = rs.getBoundingClientRect().top - r0.getBoundingClientRect().top - mt(rs) + mt(r0);
     cutAt = i;   // the kid whose rows were cut: it and the ones after it move by the cut less
   });
+  const lastSeen = kids.findLastIndex(c => flows(c) && seen(c));
   kids.forEach((c, i) => {
     const t = twins[i]; if (!t) return;
     if (!seen(c)) { t.style.setProperty("display", "none", "important"); return; }
+    if (i > lastSeen && getComputedStyle(c).position === "sticky") {   // stuck to the bottom (the chat's Latest button): its own place is under rows left out here
+      const r = c.getBoundingClientRect(); placed.add(c); if (getComputedStyle(from).position === "static") to.style.position = "relative";
+      Object.assign(t.style, { position: "absolute", inset: "auto", margin: "0", boxSizing: "border-box", width: r.width + "px", height: r.height + "px", left: r.left - box.left - from.clientLeft + "px", top: r.top - box.top - from.clientTop + "px" }); return;
+    }
     if (flows(c)) {
       const cs = getComputedStyle(c), rel = cs.position === "relative", top = parseFloat(cs.top) || 0, left = parseFloat(cs.left) || 0;
       t.style.position = "relative"; t.style.top = (rel ? top : 0) - (cutAt >= 0 && i >= cutAt ? yy - inner : yy) + "px"; t.style.left = (rel ? left : 0) - x + "px"; t.style.bottom = t.style.right = "auto";
@@ -114,17 +149,18 @@ function keepModal(modals, copy, ox, oy) {
     copy.append(shade, t);   // out of whatever it was opened in, which might clip it
   });
 }
-function copyPage(scale) {
-  const body = document.body, W = document.documentElement.clientWidth;
+function copyPage(scale, pics) {
+  const body = document.body;
   const copy = body.cloneNode(true), all = [...body.querySelectorAll("*")], twins = [...copy.querySelectorAll("*")];
-  const drop = [], stuck = [], modals = [], b = body.getBoundingClientRect(), ox = -b.left - body.clientLeft, oy = -b.top - body.clientTop, moved = scrollX || scrollY;
+  const drop = [], stuck = [], modals = [], placed = new Set(), b = body.getBoundingClientRect(), ox = -b.left - body.clientLeft, oy = -b.top - body.clientTop, moved = scrollX || scrollY;
   all.forEach((el, i) => {
     const t = twins[i];
     if (el.matches("script,noscript,dialog.fb,.fb-sent,.new-ver,.star-note")) { drop.push(t); return; }
-    if (el.scrollLeft || el.scrollTop) keepScroll(el, t);
+    if (el.scrollLeft || el.scrollTop) keepScroll(el, t, placed);
     if (el.matches("dialog:modal")) modals.push([el, t]);
     const cs = getComputedStyle(el);
-    if (cs.position === "sticky") stuck.push([el, t]);
+    if (pics.has(el)) try { keepStylePic(el, t, cs, pics.get(el), scale); } catch {}
+    if (cs.position === "sticky") placed.has(el) || stuck.push([el, t]);
     else if (cs.position === "fixed" && moved) keepFixed(cs, t, ox, oy);
     if (el instanceof HTMLInputElement) {
       if (el.type === "password") t.removeAttribute("value");   // shown as dots on the page; not worth carrying into a picture at all
@@ -133,10 +169,17 @@ function copyPage(scale) {
     } else if (el instanceof HTMLTextAreaElement) t.textContent = el.value;
     else if (el instanceof HTMLSelectElement) { const o = t.options[el.selectedIndex]; if (o) o.setAttribute("selected", ""); }
     else if (el instanceof HTMLImageElement) {
+      // It keeps the size it has on the page: one out of view, in a message that's partly in it, folded to nothing and the chat moved up (the person, 122117385cb5).
       t.removeAttribute("srcset"); t.removeAttribute("loading");
-      const r = el.getBoundingClientRect(), seen = r.width && r.height && r.bottom > 0 && r.top < document.documentElement.clientHeight && r.right > 0 && r.left < W;
-      try { if (seen && el.complete && el.naturalWidth) t.setAttribute("src", urlOf(el, r.width * scale, r.height * scale)); else t.removeAttribute("src"); }
-      catch { t.removeAttribute("src"); }
+      if (/px$/.test(cs.width) && /px$/.test(cs.height)) Object.assign(t.style, { width: cs.width, height: cs.height, maxWidth: "none", maxHeight: "none" });
+      const r = el.getBoundingClientRect(); let src = NOTHING;
+      try { if (inWindow(r) && el.complete && el.naturalWidth) src = urlOf(el, r.width * scale, r.height * scale); } catch {}
+      t.setAttribute("src", src);
+    } else if (el instanceof HTMLIFrameElement) {
+      const d = document.createElement("div"); for (const a of t.attributes) if (/^(class|style)$/.test(a.name)) d.setAttribute(a.name, a.value);
+      Object.assign(d.style, { boxSizing: "border-box", width: cs.width, height: cs.height, padding: "12px 16px", overflow: "hidden", border: "1px solid var(--line-2)", borderRadius: "12px", background: "var(--surface)", color: "var(--ink-2)", font: "13px sans-serif" });
+      d.textContent = el.matches(".rb-f") ? tr("The prompt box is here. Its words can't be copied into the picture.") : tr("This part of the page can't be copied into the picture.");
+      t.replaceWith(d);
     } else if (el instanceof HTMLCanvasElement) {
       const im = document.createElement("img"); for (const a of t.attributes) im.setAttribute(a.name, a.value);
       const r = el.getBoundingClientRect(); im.style.width = r.width + "px"; im.style.height = r.height + "px";
@@ -156,7 +199,7 @@ const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, 
 export async function snapshot() {
   const root = document.documentElement, W = root.clientWidth, H = root.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
   const sheets = [...document.styleSheets], fonts = await fontsIn(sheets), css = sheets.map(s => cssOf(s, fonts)).join("\n");
-  const body = new XMLSerializer().serializeToString(copyPage(scale));
+  const pics = await stylePics(), body = new XMLSerializer().serializeToString(copyPage(scale, pics));
   // Root rules (:root, its data-theme and so on) land on the svg, which is the root in there, so it gets the page root's attributes and the resolved colour scheme.
   // The html inside gets them too: rules written html[data-look=a] ... (the new look, css/look-a.css) or html[data-theme] ... match on it, or the picture is drawn in the old look.
   const attrs = [...root.attributes].filter(a => !/^(xmlns|style|lang)/.test(a.name)).map(a => ` ${a.name}="${esc(a.value)}"`).join("");

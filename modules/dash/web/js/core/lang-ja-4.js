@@ -200,8 +200,6 @@ export default {
   "not built yet": "未作成",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors; rung "Spanish in notices and confirms", test/lang_notices.mjs).
   "Doing now:": "現在の作業:",
-  "Need it to stop this second?": "今すぐ止める必要がありますか?",
-  "Kill it instead": "代わりに強制終了",
   "that isn't a number": "数値ではありません",
   "Give a number from 1 to 100": "1から100までの数値を入力してください",
   "Monthly limit for": "月間上限:",

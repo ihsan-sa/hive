@@ -13,6 +13,8 @@ Never due: one on the person until they speak in the thread; one handed to the k
   promises.py due [--now ISO] [--days N]      what wake_waits would wake now (no posting)"""
 import datetime as dt, json, re, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # hive runs this with python3 -I, which leaves this folder off the path
+import zone
 
 HOME = Path.home(); STATE = HOME / ".hive"
 DEFAULT_S = 3 * 3600   # a wait with no time in it: hand-offs close in a median 0.1 h, 75% within 6 h (followups.py, 7 days to 2026-11-25)
@@ -23,10 +25,10 @@ AGENT = re.compile(r"[a-z][0-9a-f]{4,}")   # hive's HASH_NAME: only an agent's p
 NOT_AGENT = ("person", "hives", "starter", "remind", "watchdog", "box", "progress", "asks", "keeper-timer", "postland", "leftover-router")
 ON_PERSON = re.compile(r"\b(the person|person's|your (answer|choice|call|reply|go|test|attempt)|send your)\b|@person\b|\byou\b|\byour\b(?!\s+time)", re.I)
 ON_KEEPER = re.compile(r"\b(the keeper|next keeper|keeper's (next )?round|keeper (wake|round)|next round)\b", re.I)
-LOCAL = dt.datetime.now().astimezone().tzinfo
+LOCAL = zone.tz()   # a time with no zone is on the person's clock
 
 TZ = {"z": 0, "utc": 0, "gmt": 0, "est": -5, "edt": -4, "et": None, "local": None, "cet": 1, "pst": -8, "pdt": -7}
-ZONE = r"(z|utc|gmt|est|edt|et|local|cet|pst|pdt)\b"
+ZONE = r"(z|utc|gmt|est|edt|et|local|cet|pst|pdt|toronto|vancouver)\b"
 CLOCK = re.compile(r"(?<![\d:.])(\d{1,2})(?::(\d{2}))?(?::\d{2})?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![a-z]))?(?:\s*" + ZONE + ")?", re.I)
 DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)(?:[T ](\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(\+00:00|" + ZONE[1:-3] + r")\b)?)?", re.I)
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -52,6 +54,7 @@ def ts(x):
 
 
 def _tz(z):
+    if (z or "").lower() in ("toronto", "vancouver"): return zone.of(z)
     off = TZ.get((z or "local").lower())
     return LOCAL if off is None else dt.timezone(dt.timedelta(hours=off))
 

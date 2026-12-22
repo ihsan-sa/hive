@@ -47,7 +47,7 @@ export default chatPlace("inbox", {
         onClick: w && unread.length ? () => mark({ ids: unread }) : null,
         lead: unread.length ? h("span", { class: "inb-new", "data-tone": "info" }, "New") : null,
         title: threadTitle(p.thread), sub: agentLabel(p.from),
-        meta: [ago(Date.parse(p.at)), all.length > 1 ? `${all.length} like this` : null, p.answered ? "you've replied since" : null, p.files ? plural(p.files, "file") : null].filter(Boolean).join(" · "),
+        meta: [ago(Date.parse(p.at)), all.length > 1 ? `${all.length} like this` : null, p.closed ? "no longer needs you" : p.answered ? "you've replied since" : null, p.files ? plural(p.files, "file") : null].filter(Boolean).join(" · "),
         text: firstSentence(displayText({ text: body(p) })),
       }; }), { limit: innerWidth < 640 ? IB.shown || 12 : undefined, onMore: () => { IB.shown = (IB.shown || 12) + 20; update && update(); }, empty: "Nothing yet. When an agent needs you or finishes something you asked for, it shows here." }))],
     });

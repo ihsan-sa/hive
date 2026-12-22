@@ -22,6 +22,7 @@ export default {
   "Box": "बॉक्स",
   "Other notes": "अन्य नोट",
   "History of the hives": "Hive का इतिहास",
+  "Drafts, not checked": "मसौदे, जाँचे नहीं गए",
   "Dropped": "हटाए गए",
   "Show fewer": "कम दिखाएँ",
   "· changed": "· बदला गया",
@@ -250,6 +251,7 @@ export default {
   // what shows while a For you is open (home, a conversation's state mark)
   "new reply for you": "आपके लिए नया जवाब",
   "waiting to start": "शुरू होने की प्रतीक्षा में",
+  "waiting for memory": "मेमोरी की प्रतीक्षा में",
   "new": "नया",   // comms.js rowMarks: the mark on a conversation of the person's that finished since the last visit; the only screen that says "new" alone
   // agents with no name of their own, told apart inside one summary (model.js labelCodes).
   "another agent": "एक और एजेंट", "a third agent": "तीसरा एजेंट", "a fourth agent": "चौथा एजेंट", "a fifth agent": "पाँचवाँ एजेंट",

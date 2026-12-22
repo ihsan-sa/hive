@@ -39,7 +39,7 @@ const SELF = {
   "All limits": "Semua batas",
   "Every tier, pause and limit": "Setiap tingkat, jeda, dan batas",
   "Run, pause and limit": "Jalan, jeda, dan batas",
-  "None of its own": "Tidak punya sendiri",
+  "No limit of its own": "Tanpa batas sendiri",
   "Stops at": "Berhenti di",
   "Past this share of the week's usage, nothing new in this project starts.": "Setelah melewati bagian penggunaan minggu ini, tidak ada hal baru yang dimulai di proyek ini.",
   __patterns: [

@@ -49,8 +49,8 @@ export function median(a) { if (!a.length) return null; a = [...a].sort((x, y) =
 
 /** A bare link in a one-line title reads as its site: "https://www.x.org/a/b?c" becomes "x.org". */
 export const bareLinks = s => String(s || "").replace(/https?:\/\/(?:www\.)?([^\s/?#)]+)\S*/g, "$1");
-// Markdown to plain text, for one-line previews.
-export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\(https?:[^\s)]+\)/g, "$1").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
+// Markdown to plain text, for one-line previews. A footnote's mark and its note go: the preview has no foot to put them at.
+export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\(https?:[^\s)]+\)/g, "$1").replace(/^ {0,3}\[\^[\w-]+\]:.*$/gm, "").replace(/\[\^\d{1,3}\]/g, "").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
 // A fenced block in a one-line preview reads as what it draws ("a chart", "a table, \"Costs\""), not its raw CSV or code (History showed chart data)
 const FENCE_WORD = { chart: "a chart", plot: "a chart", csv: "a table", tsv: "a table", svg: "a drawing", mermaid: "a diagram", html: "a page", wavedrom: "a waveform",
   spice: "a circuit", cir: "a circuit", sp: "a circuit", touchstone: "an S-parameter plot", s1p: "an S-parameter plot", s2p: "an S-parameter plot", s3p: "an S-parameter plot",

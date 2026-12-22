@@ -56,8 +56,22 @@ const SELF = {
   "Your signed No was sent.": "आपका हस्ताक्षरित ‘नहीं’ भेज दिया गया।",
   "Your signed Yes was sent. The request closes once it's read.": "आपका हस्ताक्षरित ‘हाँ’ भेज दिया गया। पढ़े जाते ही अनुरोध बंद हो जाता है।",
   __patterns: [
+    [/^(1) job running$/, "$1 काम चल रहा है"],
+    [/^(\d+) jobs running$/, "$1 काम चल रहे हैं"],
+    [/^(1) job running: show them$/, "$1 काम चल रहा है: दिखाएँ"],
+    [/^(\d+) jobs running: show them$/, "$1 काम चल रहे हैं: दिखाएँ"],
+    [/^Show the jobs \((\d+) jobs? running\)$/, "काम दिखाएँ ($1 चल रहे)"],
+    [/^Hide the jobs \((\d+) jobs? running\)$/, "काम छिपाएँ ($1 चल रहे)"],
+    [/^Answers \u201c(.+)\u201d$/, "“$1” जवाब देता है"],   // a choice's button on a waiting question (ui/quick.js)
+    [/^(.{1,28}) · (Sent|Sending…)$/, (_, a, b) => `${({ Approved: "स्वीकृत", Denied: "अस्वीकृत", Done: "हो गया" }[a] || a)} · ${b === "Sent" ? "भेजा गया" : "भेजा जा रहा है…"}`],
+    [/^Couldn't (?:send|post) (?!it\b)(.{1,28}?)(?:: (.+))?$/, (_, a, e) => `${({ Approved: "स्वीकृत", Denied: "अस्वीकृत", Done: "हो गया" }[a] || a)} भेजा नहीं जा सका${e ? ": " + e : ""}`],
     [/^Zoom (\d+)%, back to the sheet's width$/, "ज़ूम $1%, शीट की चौड़ाई पर वापस"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "सेटिंग, सभी पेज और सहायता" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "नया मेल"],
   ],
+  "Before that": "उससे पहले",
+  "Messages since": "तब से आए संदेश",
+  "Latest messages": "नए संदेश",
+  "This chat": "यह बातचीत",
+  "This chat: where it stands, what is new and its files": "यह बातचीत: अभी कहाँ है, क्या नया है और इसकी फ़ाइलें",
 };
 export default SELF;

@@ -804,11 +804,14 @@ function connectorsSection(ctx) {
         x.shared ? h("p", { class: "conn-shared muted" }, x.saved ? "Its key is saved. The phone line uses the same key, so it isn't changed from here: use Secrets." : "The phone line uses this key too: saving it here changes the phone line's key.") : null,
         msg("conn-" + x.name)));
   };
+  // Off, and nothing on this page turns it on: such rows wait in a closed fold, not among the ones that work
+  const shut = x => (x.state === "off" || x.state === "two_way") && !x.link && !x.can_finish_here;
   const body = () => !C.installed
     ? block({ title: "Connect other apps", sub: "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.",
         actions: button("Add", () => bundle("add"), { size: "s", kind: "primary", busy: F.busy.reach }) },
         h("p", { class: "muted mod-none" }, "A module's code runs with the same rights as your agents, so only add ones you trust."))
-    : [h("ul", { class: "list conn-list" }, C.rows.map(row)),
+    : [h("ul", { class: "list conn-list" }, C.rows.filter(x => !shut(x)).map(row)),
+       C.rows.some(shut) ? section({ title: "Not connected", summary: String(C.rows.filter(shut).length), fold: true, key: "conn-shut" }, h("ul", { class: "list conn-list" }, C.rows.filter(shut).map(row))) : null,
        C.removable ? h("div", { class: "lr-more" }, button("Remove the connectors", () => confirm({ title: "Remove every connector?", body: ["They all come off this Hive, with any that are on. You can add them back from this page."], ok: "Remove", kind: "danger", onOk: () => bundle("remove") }), { size: "s", kind: "quiet", busy: F.busy.reach })) : null];
   return section({ title: "Connectors", level: 1, note: "other apps that can reach you, or that the agent can read" },
     shopsBlock(),

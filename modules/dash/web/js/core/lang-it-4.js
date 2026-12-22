@@ -200,8 +200,6 @@ export default {
   "not built yet": "non ancora realizzato",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors).
   "Doing now:": "In corso ora:",
-  "Need it to stop this second?": "Ti serve che si fermi subito?",
-  "Kill it instead": "Terminalo invece",
   "that isn't a number": "non è un numero",
   "Give a number from 1 to 100": "Inserisci un numero da 1 a 100",
   "Monthly limit for": "Limite mensile per",

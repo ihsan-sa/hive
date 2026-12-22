@@ -10,6 +10,7 @@ import { focusOf, focusName } from "../core/foci.js";
 import { href } from "../core/router.js";
 import { confirm } from "./dialog.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
+import { sideOn } from "./chatlook.js";
 
 export const meta = th => (S.threadMeta && S.threadMeta[th]) || {};
 export const pinned = th => !!meta(th).pin;
@@ -62,6 +63,7 @@ export async function setMeta(th, patch) {
   S.threadMeta = { ...S.threadMeta }; if (Object.keys(next).length) S.threadMeta[th] = next; else delete S.threadMeta[th];
   S.ver++; emit({ names: true });
   try { await post("/api/thread-meta", { thread: th, ...patch }); }
+  catch (e) { if (S.threadMeta[th] === (Object.keys(next).length ? next : undefined)) { S.threadMeta = { ...S.threadMeta }; if (was) S.threadMeta[th] = was; else delete S.threadMeta[th]; S.ver++; emit({ names: true }); } throw e; }   // back as it was at once: with the server down the read below brings nothing
   finally { loadThreadMeta(); }
 }
 
@@ -180,12 +182,13 @@ export function threadCrumb(th) {
     h("a", { href: href("focus", f || "misc"), title: f ? "Open the focus this conversation is filed under" : "Not filed under a focus" }, f ? focusName(f) : "Other"),
     icon("chevron-right"));
 }
-/** Title menu rows: Files here, Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, and Copy link. close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */
+/** Title menu rows: This chat (Files here where the panel keeps to files), Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, and Copy link. close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */
 export function titleExtras(th, { files, close, approvals }) {
   const row = (label, ic, fn, title, cls) => button(label, fn, { size: "s", kind: "quiet", icon: ic, title, cls });
   const link = `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(th)}`;
   return [
-    row("Files here", "folder", () => { close(); files(); }, "This conversation's files, beside it", "cm-m-files"),
+    sideOn() ? row("This chat", "sidebar", () => { close(); files(); }, "This chat: where it stands, what is new and its files", "cm-m-files")
+      : row("Files here", "folder", () => { close(); files(); }, "This conversation's files, beside it", "cm-m-files"),
     approvals ? row(approvals.n ? ["Approvals here", h("small", { class: "cm-m-n" }, String(approvals.n))] : "Approvals here", "shield", () => { close(); approvals.open(); },
       approvals.n ? `${approvals.n} card${approvals.n === 1 ? "" : "s"} in this conversation waiting for your approval, beside it` : "Cards in this conversation waiting for your approval, beside it", "cm-m-appr") : null,
     row("Your messages in Yours", "chat", () => { close(); location.hash = "#yours"; }, "Every exchange you had, newest first", "cm-m-yours"),

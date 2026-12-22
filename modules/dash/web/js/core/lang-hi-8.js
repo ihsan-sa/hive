@@ -308,7 +308,7 @@ export default {
     [/^A job in (.+)$/, "$1 में एक कार्य"],
     [/^Couldn't read the connectors: (.+)$/, "कनेक्टर नहीं पढ़े जा सके: $1"],
     // the Work tiers dot beside every Settings section (ui/worktiers.js): the tier names stay, as the person names them
-    [/^(.+) are paused$/, "$1 रुके हुए हैं"],
+    [/^(\d+) tiers paused$/, "$1 स्तर रुके हुए हैं"],
     [/^(.+) is paused$/, "$1 रुका हुआ है"],
   ],
 };

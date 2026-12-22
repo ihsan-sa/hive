@@ -200,8 +200,6 @@ export default {
   "not built yet": "아직 만들지 않음",
   // NOTICES: what the app says after an action (confirm windows, status lines, notes, errors; rung "Spanish in notices and confirms", test/lang_notices.mjs).
   "Doing now:": "현재 작업:",
-  "Need it to stop this second?": "지금 당장 멈춰야 합니까?",
-  "Kill it instead": "대신 강제 종료",
   "that isn't a number": "숫자가 아닙니다",
   "Give a number from 1 to 100": "1에서 100 사이의 숫자를 입력하세요",
   "Monthly limit for": "월 한도:",

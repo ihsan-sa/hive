@@ -4,6 +4,37 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Fewer sign-outs, 2026-12-22
+
+- A Hive that was cut off while renewing its Claude login now clears the leftover lock itself. Before, its agents could stay signed out.
+- Stopping an agent while Claude renews your sign-in no longer signs your Hive out.
+- Failure reports now say which kind of sign-in problem it was, such as a login that expired, was revoked or could not be saved, and a login that could not be saved no longer tells you to sign in again.
+
+## Feed watch and push alerts say more, 2026-12-22
+
+- In the reach module (v0.1.5), `watch` on a page of listings now reports each new one with its title and price, and no longer reports menus, headers or counts that only changed number.
+- Push alerts from a newly set up key name the chat and show the start of the reply, encrypted to each browser, and a tap opens that chat. A key you already have keeps the short fixed line, and `"pings": "short"` keeps it for a new one.
+- Tested with the module's own tests and fake push servers, not with a real phone.
+
+## Finished things leave the page by themselves, 2026-12-22
+
+- Orders, Mail and Outbox no longer mix what is over with what waits for you. An order nobody placed closes after 10 days, or 2 days after the day it was needed, and says "not ordered". One that arrived closes after 7 days. Refused and dropped letters leave Mail, and the Outbox keeps them, with the reason, in a closed "Finished" row.
+- An Inbox message about something that has since been closed now says "no longer needs you".
+- Connectors you never set up sit in a closed row, "Not connected", in Settings. Opening it still shows how to set one up.
+- Several buttons and labels for things that were never built are gone, and so is the previous version of the app at `/old`.
+
+## Smaller fixes, 2026-12-21
+
+- The agent sandbox now mounts the Nix store, a first step towards running the Hive on NixOS. NixOS itself is not supported yet.
+
+## Comments on boards, schematics and 3D models work again, 2026-12-21
+
+- On a KiCad board, the Comment button on a part's or net's card did nothing when you clicked it with a mouse. It works now, and nets, traces and areas you drag over can be commented on too, not only parts. The comment box has the same keys as every other file, on boards, schematics and 3D models: Enter adds the comment, Ctrl+Enter sends all of them to the agent, and Escape closes only the box. The chat shows one line, "Comments on ... sent". If a comment can't be saved, the box says so and keeps your words. Tested with real mouse presses and keys in a desktop browser, and at phone width for boards, but not with a finger on a phone.
+
+## Buying: check a Digi-Key list before you upload it, 2026-12-21
+
+- `hive-dk-check LIST.csv`, new in the buy module, reads a Digi-Key parts list and flags lines Digi-Key would likely refuse: full-reel numbers, incomplete numbers, lines with only a maker's part number, bad quantities and parts noted as obsolete. After an upload, `hive-dk-check --cart CART.txt` lists each refused line of a saved cart page with its reason. It works offline and doesn't look up stock or prices, and the cart reader has been checked against one real cart.
+
 ## Study call: the tutor rings the wrong side of a short formula, 2026-12-18
 
 - When the study tutor rings a mistake in red, it now says where the wrong symbols start and end, instead of giving a centre and a width. On a short formula such as "P = I · R", where only "I · R" is wrong, it used to centre its ring on the whole line. Now it more often finds where the wrong side starts. Tests used 5 boards with a planted slip, each seen 6 times through a simulated camera and once as a clean print. On "P = I · R" the ring went round "I · R" alone in 5 of 7 runs, up from 3. One of the 30 camera draws had a first mark covering 90% or more of the line, down from 2. The tutor caught 29 of the 30 slips and all 5 in print, and its first mark landed on the wrong term every time it caught one. It raised no false alarm on the boards with no slip. One change to note: on a wrong minus sign, the ring now often takes in the sign and the term after it, not the sign alone.

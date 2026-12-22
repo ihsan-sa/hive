@@ -1,14 +1,16 @@
 // App: mounts the shell, routes, and re-renders the current view when data or the route changes.
 // Rendering is a morph of a freshly built tree onto the live one: only changed nodes are touched.
+import "./core/zone.js";   // before anything makes a formatter: the zone this page shows
 import "./core/lang.js";   // first: the interface language has to be set before anything is built
 import { brandIcon, brandName } from "./core/brand.js";
 import { dropFiles } from "./ui/dropfiles.js";
-import { S, can, needsAccount, onOwnFail, setupDone, start, subscribe } from "./core/store.js";
+import { S, can, heldStill, needsAccount, onOwnFail, setupDone, start, subscribe } from "./core/store.js";
 import { loadFoci } from "./core/foci.js";
 import { loadNeedsYou } from "./core/needs.js";
 import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
 import { go, parse, href } from "./core/router.js";
+import { jump } from "./ui/message.js";
 import { topBar } from "./ui/shell.js";
 import { lookA } from "./ui/looka.js";
 import { laFramed, chatLeave, chatEscape } from "./views/comms.js";
@@ -117,8 +119,10 @@ function crashPage(v, e) {
 const TYPE_HOLD = 600, TYPE_MAX = 10000;
 let typedAt = 0, heldSince = 0, heldT = 0, penT = 0;
 addEventListener("keydown", e => { if (e.target && e.target.closest && e.target.closest("textarea, input, [contenteditable]")) typedAt = performance.now(); }, { capture: true, passive: true });
-let penForce = false;
+let penForce = false, stillForce = null;
 function schedule(force) {
+  if (stillForce !== null) { stillForce ||= force; return; }   // one redraw waits for the feedback screen to close, however many were asked for
+  if (heldStill(() => { const f = stillForce; stillForce = null; schedule(f); })) { stillForce = !!force; return; }
   // Under the whiteboard the app is not shown: even a forced redraw (a Send refreshes the box and the chat) waits until it closes.
   // A Send from the board redrew the hidden chat, 173 changes, and froze the pen for 2.2 s (the person's live log, 22:46:29).
   if (inkPage()) { penForce ||= force; if (!penT) penT = setTimeout(() => { penT = 0; const f = penForce; penForce = false; schedule(f); }, 1000); return; }
@@ -139,6 +143,7 @@ function route() {
   if (lookA() && S.app.app && RETIRED_A[r.id]) { location.replace(href("now", RETIRED_A[r.id])); return; }   // the new look shows these on the Hive page's tabs
   if (booted && r.id && !byId.get(r.id)) { location.replace("#" + home().id); return; }   // a stale or mistyped address lands on the first page and says so in the address bar, so Back and reload agree with what is on screen
   const next = (r.id && byId.get(r.id)) || home();
+  if (r.post) { history.replaceState(history.state, "", href(r.id, r.arg)); jump(r.post, r.arg); }   // a link to one message: the address is the conversation's from here on, and Chat goes to the message once it holds it
   if (!entered || next !== cur || r.arg !== arg) {
     entered = true;
     scrolls[cur.id + (arg || "")] = scrollY;

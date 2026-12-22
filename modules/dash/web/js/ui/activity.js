@@ -2,6 +2,7 @@
 // acts, from fixed text and the server's answer. Keys, sign-in codes and a sign-in's raw terminal output never go in one.
 import { h } from "../core/dom.js";
 import { LOC } from "../core/format.js";
+import { heldStill } from "../core/store.js";
 import { copyButton } from "./refs.js";
 
 const A = { rows: [], n: 0, timer: 0, update: null };
@@ -13,7 +14,7 @@ function ticking(update) {
   A.update = update;
   if (A.timer) return;
   A.timer = setInterval(() => {
-    if (A.rows.some(r => r.state === "busy")) return A.update && A.update();
+    if (A.rows.some(r => r.state === "busy")) return A.update && !heldStill(() => A.update(), "activity") && A.update();
     clearInterval(A.timer); A.timer = 0;
   }, 1000);
 }

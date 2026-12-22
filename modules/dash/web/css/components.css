@@ -1177,6 +1177,9 @@ a.msg-file .msg-open svg{width:14px;height:14px}
 .pv[data-kind=files][data-auto]{top:72px;bottom:auto;right:16px;width:min(340px,calc(100% - 32px));max-height:min(540px,calc(100vh - 160px));box-shadow:var(--e2)}
 .pv[data-kind=files][data-auto]~.pv-grip,html[data-has-pvauto] body .pv-grip{display:none}
 html[data-has-pvauto] body[data-pv] :is(#top,#main){margin-right:0}
+/* the messages' scroll bar: a thin mark in the page's own ink, no grey track or arrows in the dark; under the chat's card its mark isn't drawn (the card would cut it), its width stays, so no line moves */
+.cm-msgs{scrollbar-color:var(--line-2,var(--line)) transparent}
+@media (min-width:701px){html[data-has-pvauto] .cm-msgs{scrollbar-color:transparent transparent}}
 }
 /* A page full screen inside the app (views/page.js, #page/...): it covers the bars, a slim bar on top keeps the way back. */
 .pgv{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;background:var(--surface);color:var(--ink)}
@@ -1241,13 +1244,13 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-tab:hover{color:var(--ink)}
 .pv-tab:is([aria-pressed=true],[aria-selected=true]){background:var(--surface);color:var(--ink);box-shadow:var(--e1)}
 @media (max-width:700px){.pv-tab{min-height:var(--ctl)}.pv-sw{min-height:var(--ctl)}.pv .pv-zb{min-width:var(--ctl);height:var(--ctl)}.pv .pv-files,.pv .pv-prev,.pv .pv-next,.pv .pv-link,.pv .pv-x,.pv .pv-full{min-width:var(--ctl)}}
-.pv-s{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;position:relative}
+.pv-s{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;position:relative;scrollbar-color:var(--line-2,var(--line)) transparent}
 .pv-s:has(>.pv-frame,>.pv-page,>.pv-av,>.pv-media,>.cad){overflow:hidden;display:flex;flex-direction:column}
 .pv-wait{padding:var(--s4);text-align:center}
 /* the Files list */
 .pf{padding:var(--s2) var(--s2) var(--s4)}
 .pf-ic{flex:none;margin:0 2px;color:var(--ink-2)}
-.pf-sec+.pf-sec{margin-top:var(--s3)}
+.pf-sec~.pf-sec{margin-top:var(--s3)}
 .pf-h{margin:var(--s2) 6px 4px;font-size:var(--fs-micro);font-weight:var(--w-bold);color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
 .pf-c{margin-left:6px;font-weight:400;font-variant-numeric:tabular-nums}
 .pf-none{margin:4px 6px}
@@ -1259,10 +1262,55 @@ a.pf-row{box-sizing:border-box;text-decoration:none}
 .pf-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
 .pf-fn{display:block;min-width:0;white-space:nowrap;overflow:hidden}
 .pf-st{display:inline-block;vertical-align:top;max-width:calc(100% - var(--e,0px));overflow:hidden;text-overflow:ellipsis}
+/* the conversation's own part, over its files (preview/chatside.js): the bullets of a project page, at the panel's width */
+.cs{padding:0 6px;font-size:var(--fs-small);line-height:1.5}
+.cs .pill.ref{display:inline;height:auto;padding:0;background:none;box-shadow:none;font-size:inherit}   /* a name inside a sentence is a word, not a chip: "the agent's print" */
+.cs-sec{margin:0 0 14px}
+.cs-sec>.pf-h{margin-left:0;margin-right:0;padding-left:0}
+.cs-intro{margin:2px 0 12px;color:var(--ink-2);overflow-wrap:anywhere}
+.cs-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+.cs-list>li{overflow-wrap:anywhere}
+.cs-at{font-size:12px;color:var(--ink-3);white-space:nowrap}
+button.cs-go{display:inline;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
+.cs-on{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);overflow-wrap:anywhere}
+.cs-jobs{display:grid;gap:4px}
+.cs-jobs .cm-job{align-items:flex-start;white-space:normal}
+.cs-jobs .cm-job>.st{align-self:auto;margin-top:.45em}
+.cs-job-t{min-width:0;overflow-wrap:anywhere}
+.cs-jobs a.cm-job-w{max-width:none}
+.cs-lane{display:flex;gap:var(--s2);align-items:baseline;min-width:0}
+.cs-lanes{display:flex;flex-wrap:wrap;gap:4px var(--s3)}
+.cs-on .cm-line{display:flex;align-items:flex-start;min-height:0;white-space:normal}
+.cs-on .cm-line :is(.cm-line-x,.cm-line-do){flex:0 1 auto;max-width:none;overflow:visible;white-space:normal;text-overflow:clip;overflow-wrap:anywhere}   /* the panel has the height: a line is read whole */
+.cs .cs-on .cm-line[data-key^="run:"] .cm-line-x{display:block}   /* one sentence, wrapped like text: who, the step, then its time and model */
+.cs .cs-on .cm-line[data-key^="run:"] .cm-line-x>*{display:inline;margin-left:0;white-space:normal}
+.cs-end{margin-top:14px}
+.cs-end:not(:has(.cs-sec)){display:none}
+.cs-st{display:block;min-height:18px;font-size:var(--fs-meta);font-weight:400;color:var(--ink-2)}
+.cs-state{display:inline-flex;align-items:center;gap:6px}
+/* its last part, "Rules and judgement" (preview/told.js): three folded rows, each a topic and its count; the lines come when a fold is opened */
+.cs-told{display:grid;grid-template-columns:minmax(0,1fr)}
+.cs-fold>summary{position:relative;padding:3px 0 3px 16px;list-style:none;cursor:pointer;border-radius:var(--r-s);overflow-wrap:anywhere}
+.cs-fold>summary::-webkit-details-marker{display:none}
+.cs-fold>summary::before{content:"";position:absolute;left:3px;top:calc(3px + .5lh - 4px);width:5px;height:5px;border-right:1.5px solid var(--ink-3);border-bottom:1.5px solid var(--ink-3);transform:rotate(-45deg);transition:transform .12s}
+.cs-fold[open]>summary::before{transform:rotate(45deg)}
+.cs-in-fold{padding:0 0 8px 16px}
+.cs-in-fold .cs-list{margin-top:4px}
+.cs-n,.cs-from{color:var(--ink-3);font-size:var(--fs-meta)}
+.cs-from{margin:4px 0 2px;font-weight:400}
+.cs-rules{margin:2px 0 10px;padding:0;list-style:none}
+.cs-rules>li{padding:5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.cs-rules .cs-ch{vertical-align:baseline}
+@media (hover:hover){.cs-rules>li:not(:hover,:focus-within) .cs-ch{opacity:0}}
+@media (pointer:coarse),(max-width:640px){.cs-fold>summary{--p:calc((44px - 1lh)/2);padding-block:var(--p)}.cs-fold>summary::before{top:calc(var(--p) + .5lh - 4px)}.cs-rules .cs-ch{display:flex;width:max-content;margin-inline-start:-11px}}
+@media (prefers-reduced-motion:reduce){.cs-fold>summary::before{transition:none}}
+html[data-look=a] .cs-state>.cm-row-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){display:none}   /* a mark at rest isn't drawn: no gap where it would be */
+.cs:not([data-empty])+.pf-here[data-none]>:not(.pf-all){display:none}
 /* the card that opens by itself: this conversation's first few files and a way to the rest, never a scrolling list (files.js) */
-.pf-all,.pv[data-kind=files][data-auto] .pf-sec+.pf-sec{display:none}
+.pf-all,.pv[data-kind=files][data-auto] .pf-sec~.pf-sec{display:none}
 .pv[data-kind=files][data-auto] :is(.pf-x){display:none}
-.pv[data-kind=files][data-auto] .pf-all{display:block;margin:6px 0 2px;padding:6px;font-size:var(--fs-meta)}
+:is(.pv[data-kind=files][data-auto],.cs+.pf-here) .pf-all{display:block;margin:6px 0 2px;padding:6px;font-size:var(--fs-meta)}
 .pf-n>.meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-micro)}
 .pf-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 6px 4px;font-size:var(--fs-meta)}
 .pf-crumb{padding:1px 4px;border:0;border-radius:var(--r-s);background:transparent;color:var(--accent-ink,var(--accent));font:inherit;cursor:pointer}
@@ -1486,6 +1534,9 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .cm-side-f{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);padding:6px var(--s3);border-top:1px solid var(--line)}
 .cm mark{background:color-mix(in oklab,var(--warn) 40%,transparent);color:inherit;border-radius:2px}
 .cm-convo{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--surface)}
+/* a refused save over the chat, until its Close: look A always, and a phone in either look */
+.cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100% - 2 * var(--s3)));margin:0;padding:var(--s1) var(--s1) var(--s1) var(--s3);display:flex;align-items:center;gap:var(--s2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m,10px);box-shadow:0 4px 16px rgb(0 0 0 / .14)}
+@media (max-width:700px){.cm-convo>.cm-err{top:56px}}
 .cm-head{display:grid;gap:var(--s2);padding:14px var(--s4);border-bottom:1px solid var(--line);background:var(--surface)}
 .cm-tt{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--s3);min-width:0}
 .cm-title{flex:0 0 auto;font-size:var(--fs-lead);font-weight:var(--w-bold);overflow-wrap:anywhere;max-width:100%}
@@ -1588,7 +1639,7 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .cm-goal-m a{color:var(--ink-2)}
 .cm-goal-w{grid-column:2;grid-row:1/span 2}
 .cm-goal-say{margin:0}
-.yr-older{margin:var(--s5) 0 var(--s1)}
+.sec-t.yr-older{margin:var(--s5) 0 var(--s1)} .sec-t.yr-older+.meta{margin-bottom:var(--s2)}
 /* --- the focus card, v3 (designs/ui-redesign-v3/V3-HANDOFF.md 3a): needs first, a time-first timeline, compact rows --- */
 .t{font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:400}
 .cm-foci{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--s4);max-width:1100px;margin:var(--s6) auto 0;align-items:start}   /* a short card doesn't stretch to its neighbour's height */
@@ -2300,6 +2351,7 @@ html:not([data-dev]) .av>.st[data-tone=ended]{display:none}   /* design 1110g: i
 dialog.fb[open] .tour-w{display:none}
 dialog.fb{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;color:var(--ink);overflow:hidden}
 dialog.fb::backdrop{background:rgb(0 0 0 / .38)}
+dialog.fb.fb-live::backdrop{background:none}   /* the canvas over the page holds the grey, so a box lets the page through */
 .fb-s{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .fb-c{display:block;max-width:100%;max-height:100%;cursor:crosshair;touch-action:none}
 .fb-c.fb-full{width:100%;height:100%;max-width:none;max-height:none}
@@ -2935,7 +2987,9 @@ text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--in
 .tm-showwrap>.tm-show{gap:3px;padding-left:8px}
 .tm-showwrap .tm-chip-imp{padding:0 6px}
 /* design item 7: the small Files panel opens below the thread head, in the margin beside the column */
-@media (min-width:701px){.pv[data-kind=files][data-auto]{top:var(--files-top,calc(var(--top-h,52px) + 52px));width:208px}}   /* wide only: on a phone Files is the bottom sheet */
+@media (min-width:701px){.pv[data-kind=files][data-auto]{top:var(--files-top,calc(var(--top-h,52px) + 52px));width:var(--files-w,208px);max-height:min(760px,calc(100vh - var(--files-top,104px) - 24px))}}   /* wide only: on a phone Files is the bottom sheet */
+@media (min-width:701px){body[data-chatside] .pv[data-kind=files][data-auto]{max-height:calc(100vh - var(--files-top,104px) - 16px)}}   /* the chat's own panel: all the height there is */
+@media (min-width:701px){html[data-look=a] body[data-chatside] .pv[data-kind=files][data-auto]{max-height:calc(100vh - var(--files-top,104px) - 24px)}}   /* look A stands it 8px lower (its margin) */
 .pv[data-kind=files][data-auto] .pv-h small{display:none}
 .pv[data-kind=files][data-auto] .pv-end>:not(.pv-x){display:none}   /* the card that opens by itself: Close only */
 .cm-status-r{margin-left:10px;border:0;background:none;color:var(--accent,var(--ink));font:inherit;font-size:var(--fs-meta);font-weight:600;cursor:pointer;padding:0 2px}
@@ -3373,6 +3427,12 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .fp-steer-o li[data-state=failed] .meta{color:var(--bad-ink,var(--ink-2))}
 .fp-later{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .fp-later-i{display:flex;align-items:center;gap:8px}
+/* a press that couldn't be saved says so on its own line under the item (quick.js moveErr) */
+.need-err{display:flex;align-items:center;gap:6px;flex:0 0 100%;grid-column:1/-1;min-width:0;padding-block:4px;font-size:13px;color:var(--bad-ink,var(--ink))}
+.need-err svg{width:14px;height:14px;flex:none}
+.yr-w:has(>.need-err),.fp-ask-li:has(>.need-err),.fp-later-i:has(>.need-err),.cm-need-dec:has(>.need-err),.dec:has(>.need-err),html[data-look=a] .dec:has(>.need-err){flex-wrap:wrap}
+html:not([data-look=a]) .fp-ask-li>.need-err{padding-inline:8px}
+.fp-tnote[data-state=failed]{color:var(--bad-ink,var(--ink))}
 .fp-later-i>span:first-child{flex:1;min-width:0}
 .yr-w{display:flex;align-items:flex-start;gap:8px}
 .yr-w .lr-in{flex:1;min-width:0}
@@ -4261,7 +4321,13 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 .dec-out{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}   /* Needs you row: Yes and No for the email it points at (ui/outyes.js) */
 .dec-out-l{max-width:min(18rem,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dec-out-n{flex-basis:100%}
-.dec[data-kind=out],html[data-look=a] .dec[data-kind=out]{flex-wrap:wrap}
+.dec[data-kind=out],.dec[data-kind=choice],html[data-look=a] .dec:is([data-kind=out],[data-kind=choice]){flex-wrap:wrap}
+.dec-pick{max-width:100%}
+.dec-opts{flex:0 0 100%;display:grid;gap:2px;margin-bottom:4px;font-size:var(--fs-small);line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere;white-space:normal;text-align:start}
+.dec-opt>b{font-weight:var(--w-med);color:var(--ink)}
+/* a question is read whole where it is answered: on its own page, on a phone, and wherever its choices are the buttons */
+.yr-needs .cm-need-q,.cm-need:has(.dec[data-kind=choice]) .cm-need-q,html[data-look=a] li:has(.dec[data-kind=choice]) .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere}
+@media (max-width:640px){.cm-need-q,html[data-look=a] .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere}}
 /* The Outbox page (views/outbox.js): an attached PNG or JPEG as a small picture, the line under it */
 .ob-file{margin:0 0 var(--s2)}
 .ob-th{display:inline-flex;align-items:center;min-height:24px}   /* a link on its own in a row: a 24 px target (WCAG 2.5.8, drive_app_a11y_pages) */
@@ -4917,6 +4983,8 @@ button.ink-mi:active{background:var(--tint)}
 .ink-chip .ink-go:hover small{color:var(--ink);text-decoration:underline}
 /* k3014: root's own box, framed in the composer's place (ui/rootbox.js). The frame draws its own field and border. */
 .cp-root .rb{max-width:var(--chat-col);width:100%;margin:0 auto}
+.rb{display:flow-root}   /* rb-over's negative margin stays inside */
+.rb-f.rb-over{position:relative;z-index:40}
 .cp-root .rb-f{display:block;width:100%;border:0;background:transparent;color-scheme:normal}
 .cp-root .rb-note{margin-top:var(--s-2,8px);padding:var(--s-2,8px) var(--s-3,12px);border:1px solid var(--edge);border-radius:var(--r-l);background:var(--surface)}
 .cp-root .rb-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
