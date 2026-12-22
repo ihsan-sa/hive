@@ -59,7 +59,11 @@ if (win) {
   console.log(out);
   if (r.status !== 0) fail('the uninstaller ended ' + r.status);
 }
-for (const q of ['your projects (projects)', "the Hive's notes (kb)", 'the board: your chats and their files']) if (!out.includes(`Delete ${q}`)) fail('did not ask: ' + q);
+// Windows PowerShell does not write Read-Host's prompt to a pipe. There the three questions show by what was read:
+// the line that introduces them, then three Enters taken before "delete" reaches the last prompt.
+if (win) {
+  for (const line of ['Press Enter to keep each one', 'Kept: projects, notes and board']) if (!out.includes(line)) fail('not in the output: ' + line);
+} else for (const q of ['your projects (projects)', "the Hive's notes (kb)", 'the board: your chats and their files']) if (!out.includes(`Delete ${q}`)) fail('did not ask: ' + q);
 
 if (win) {
   if (/^Hive\r?$/m.test(wslList())) fail('the Hive Linux system is still there');
