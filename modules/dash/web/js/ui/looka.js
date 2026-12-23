@@ -172,7 +172,7 @@ function menu() {
     h("a", { class: "la-mi", role: "menuitem", href: HELP, target: "_blank", rel: "noopener", "data-key": "help", onclick: () => { M.open = false; } }, "User guide"),
     S.app && S.app.app ? act("tour", "Take the tour", startTour) : null,
     act("shortcuts", "Keyboard shortcuts", openShortcuts, "?"),
-    canFeedback() ? act("feedback", "Send feedback", openFeedback, FEEDBACK_KEY) : null);
+    canFeedback() ? act("feedback", "Send feedback", () => { laDrawer(false); openFeedback(); }, FEEDBACK_KEY) : null);
 }
 
 // Which entry a page lights: a tab's own pages and the pages that belong to it (core/nav.js) light that tab.

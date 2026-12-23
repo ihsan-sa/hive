@@ -71,7 +71,7 @@ def canon(path, cwd=None):
         if (wt := worktree_root(p.parent)): p = wt[1] / p.relative_to(wt[0])
         r = p.relative_to(HOME).as_posix()
     except (ValueError, OSError, RuntimeError): return None
-    return r if r.startswith(SCOPE) and not SKIP.search(r) else None
+    return r if r.startswith(SCOPE) and not SKIP.search(r) and "$" not in r else None   # `$D/x`: a variable we can't resolve, mostly scratch
 
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n\2[ \t]*(?=\n|$)", re.S)
 PY_LIT = r"(['\"])([^'\"\n]+)\{q}"
@@ -179,7 +179,7 @@ def crowds(t=None, log=None):
     A, T, H, F = {}, {}, {}, {}
     for e in (recent(t) if log is None else log):
         if not (t - WINDOW_H * 3600 <= e.get("t", 0) <= t + 1) or not e.get("agent") or e.get("agent") == "nightly": continue
-        if os.path.basename(e.get("path", "")) in COORD: continue
+        if os.path.basename(e.get("path", "")) in COORD or "$" in e.get("path", ""): continue   # `$`: logged before canon dropped it
         a = area(e.get("path", ""))
         A.setdefault(a, set()).add(e["agent"]); T.setdefault(a, set()).add(e.get("thread"))
         F.setdefault(a, {}).setdefault(e.get("path"), set()).update(() if os.path.basename(e.get("path", "")) in CONTRACTS else (e.get("thread") or e["agent"],))

@@ -4,6 +4,7 @@ import { S, SYS } from "../core/store.js";
 import { threadTitle, agentLabel, capFirst, labelCodes, agentOn, agentSay, agentState, isRunning, hiveStats, tierHours, agentThread, spendSince, sEnd, hasTiers, activeUse, limitStop, liveHelpersBy, liveLoose } from "../core/model.js";
 import { needsKnown, needsN } from "../core/needs.js";
 import { now, ago, dur, clock, money, pct, plural, firstSentence, short, HOUR, DAY, MIN, fix } from "../core/format.js";
+import { hereTimes } from "../core/localtime.js";
 import { TIERS, status } from "../core/status.js";
 import { threadHref, agentHref, href } from "../core/router.js";
 import { overview, cols } from "../templates.js";
@@ -57,7 +58,7 @@ export function askedLine(task, from) {
   if (!task) return null;
   const who = from || task.from;
   if (who && who !== "person") return `${capFirst(agentLabel(who))} asked it`;
-  const words = plainPaths(labelCodes(firstSentence(displayText(task)))).trim();
+  const words = plainPaths(labelCodes(hereTimes(firstSentence(displayText(task)), task.t))).trim();
   return words && !/^[\w.@+-]+\.\w+$/.test(words) ? `You asked: ${words}` : null;
 }
 
@@ -114,8 +115,8 @@ function needsYou(run, states, waiting, L) {
 const MORE = { work: false, queue: false };
 function devTables(run, states, t, ctx, hp) {
   const own = a => { const on = agentOn(a.name); return on && on.said ? on : null; };
-  const doing = a => { const task = S.byId[a.post], say = nowSay(a); return say ? railSay(say.text, 200) : task ? "Asked by " + firstSentence(displayText(task)) : "–"; };
-  const title = a => { const task = S.byId[a.post], me = own(a); return [me ? `On: ${me.text} (said ${ago(me.at)})` : null, a.doing ? "Last step: " + a.doing : null, task ? "Asked by " + (a.from || "") + ": " + firstSentence(displayText(task)) : null].filter(Boolean).join("\n") || null; };
+  const doing = a => { const task = S.byId[a.post], say = nowSay(a); return say ? railSay(say.text, 200) : task ? "Asked by " + hereTimes(firstSentence(displayText(task)), task.t) : "–"; };
+  const title = a => { const task = S.byId[a.post], me = own(a); return [me ? `On: ${me.text} (said ${ago(me.at)})` : null, a.doing ? "Last step: " + a.doing : null, task ? "Asked by " + (a.from || "") + ": " + hereTimes(firstSentence(displayText(task)), task.t) : null].filter(Boolean).join("\n") || null; };
   const wl = (a, b) => ((b.jobs || {}).waited || 0) - ((a.jobs || {}).waited || 0);
   const working = run.filter(a => states.get(a.name).key !== "queue").sort((a, b) => (a.since || 0) - (b.since || 0) || String(a.name).localeCompare(String(b.name)));
   const queued = run.filter(a => states.get(a.name).key === "queue").sort((a, b) => wl(a, b) || String(a.name).localeCompare(String(b.name)));

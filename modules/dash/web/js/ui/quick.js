@@ -3,12 +3,12 @@
 // chat's own path (composer.answer: same signing, outbox, sending/sent/failed and Retry). The page under it stays put.
 import { h, tr } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
-import { threadHref, go } from "../core/router.js";
+import { postHref, go } from "../core/router.js";
 import { displayText, agentish, threadTitle } from "../core/model.js";
 import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
-import { askId, laterKey, laterOf } from "../core/needs.js";
+import { askId, laterKey, laterOf, rowWords, opensAt } from "../core/needs.js";
 import { readChoices } from "../core/choices.js";
 import { OUT, answer, answerFor, actions, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
@@ -159,7 +159,7 @@ const POLAR = /^(?:should|shall|can|may|could|do|does|is|are|will|would|want|ok(
 // and each has its own card in the conversation. Its Approve opened the chat with the line quoted and said nothing about why (the person, 120108373e3f)
 const CARDS = /\b(?:[2-9]|1\d|two|three|four|five|six|seven|eight|nine|ten|several)\s+(?:root\s+)?(?:approve|approval|yes)\s+(?:cards|presses|clicks|words)\b/i;
 /** The choices w's card can offer, or null: none when its post asks for a root word, which only that word's own card gives. */
-export function choicesOf(w) { const p = w.post && S.byId[w.post]; return p && wordAsked(p) ? null : readChoices(w.text, p && agentish(p.from) ? p.text : ""); }
+export function choicesOf(w) { const p = w.post && S.byId[w.post], o = askPost(w); return (p && wordAsked(p)) || (o && wordAsked(o)) ? null : readChoices(w.text, p && agentish(p.from) ? p.text : ""); }
 export const needKind = w => { const t = String(w.text || "").replace(/^\s*(?:\*\*[^*]*\*\*\s*)?(?:\([^)]*\)\s*)?:?\s*/, "");
   if (CARDS.test(t)) return "cards";
   if (choicesOf(w)) return "choice";
@@ -178,7 +178,7 @@ const choiceButtons = (w, press) => (choicesOf(w) || []).map(c => h("button", { 
  *  date in the post that asked was only in the button's tip, which a phone never shows (12220454c9c3). */
 const same = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}$%.]+/gu, " ").replace(/[. ]+$/, "").trim();
 function choiceLines(w) {
-  const cs = choicesOf(w) || [], said = same(w.text), more = c => same(c.full) !== same(c.label) && !said.includes(same(c.full));
+  const cs = choicesOf(w) || [], said = same(rowWords(w)), more = c => same(c.full) !== same(c.label) && !said.includes(same(c.full));
   if (!cs.some(more)) return null;
   return h("span", { class: "dec-opts", role: "list" }, cs.map(c => { const l = c.label, on = c.full.toLowerCase().startsWith(l.toLowerCase());
     return h("span", { class: "dec-opt", role: "listitem", "data-key": "co:" + c.key }, h("b", null, on ? c.full.slice(0, l.length) : l), on ? c.full.slice(l.length) : c.full && same(c.full) !== same(l) ? ": " + c.full : ""); }));
@@ -292,15 +292,18 @@ export function decided(w) {
 /** The last conversation a line names as #id that this page knows, or null. */
 const ownThread = t => { let th = null; for (const m of String(t || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)) { const id = m[1].replace(/[.-]+$/, ""); if (S.threads && S.threads.has(id)) th = id; } return th; };
 /** Where it is answered and how: {th, reply, to, quote, focus}. */
+/** The agent's post the row opens at (core/needs.js opensAt), once it is read in: the question the panel shows, and the first place its word is looked for. Which post an answer
+ *  replies to stays with `post`: `opens` may be the closest match, not a post the ask names. */
+const askPost = w => { const o = S.byId[opensAt(w)]; return o && agentish(o.from) ? o : null; };
 function target(w) {
   const f = w.focus ? focusById(w.focus) : null;
   // a summary line answers in the conversation it names ("… (#113014246535)." or ", in #th"), the item's own chat; with none, in the focus's
   // a bullet that took a file row's post (needs.js saidBySummary) answers that post, so Approve and Comment reply to the agent that asked (the person, 1201005353aa)
   if (w.src === "summary") { const own = ownThread(w.text), q = w.post && S.byId[w.post];
     if (q && agentish(q.from)) return { th: q.th, reply: q, to: null, quote: null, focus: f, post: q };
-    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f }; }
+    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f, post: (o => (o && o.th === (own || w.th) ? o : null))(askPost(w)) }; }
   const p = w.post && S.byId[w.post];
-  return { th: w.th, reply: p && agentish(p.from) ? p : null, to: null, quote: null, focus: f, post: p || null };
+  return { th: w.th, reply: p && agentish(p.from) ? p : null, to: null, quote: null, focus: f, post: (p && agentish(p.from) ? p : askPost(w) || p) || null };
 }
 
 function send(el) {
@@ -336,7 +339,7 @@ export function quickPanel(update) {
   const head = w.src === "summary" ? "From the focus summary" : reply ? "Reply" : "Waiting on you";
   const pending = Q.sent.filter(it => !(it.id && S.byId[it.id]) || it.state !== "sent");
   const done = Q.sent.some(it => it.state === "sent");
-  const qtext = g.post ? mdPlain(displayText(g.post)).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim() : String(w.text || "");
+  const qtext = g.post ? mdPlain(displayText(g.post)).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim() : rowWords(w);
   const long = qtext.length > LONG;
   const by = g.post ? [reply ? "From " : "Asked by ", g.post.from === "person" ? "you" : agentRef(g.post.from, { dot: false, pill: true }), " · ", when(g.post.t)]
     : w.t ? ["Since ", when(w.t)] : [];
@@ -367,7 +370,7 @@ export function quickPanel(update) {
         h("textarea", { class: "input qa-in", "data-key": "in:" + keyOf(w), rows: 3, placeholder: done ? "Add something…" : reply ? "Your reply…" : "Your answer…", "aria-label": reply ? "Your reply" : "Your answer",
           onkeydown: (e, n) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !phone()) { e.preventDefault(); send(n || e.target); } } }),
         h("div", { class: "qa-fa" },
-          h("a", { class: "btn qa-open", href: threadHref(g.th), onclick: () => { Q.w = null; Q.opener = null; Q.sent = []; refresh(); } }, "Open the conversation"),
+          h("a", { class: "btn qa-open", href: postHref(g.th, g.post && g.post.th === g.th ? g.post.id : ""), onclick: () => { Q.w = null; Q.opener = null; Q.sent = []; refresh(); } }, "Open the conversation"),
           ...(reply ? [] : laterButtons(w)),
           button("Send", e => send(e.target.closest(".qa").querySelector(".qa-in")), { kind: "primary", cls: "qa-send" })))));
 }

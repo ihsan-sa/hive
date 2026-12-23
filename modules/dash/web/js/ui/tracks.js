@@ -6,8 +6,9 @@
 // Pure parts first (resultsOf, laneOf) so node can test them.
 import { h } from "../core/dom.js";
 import { S, can } from "../core/store.js";
-import { threadTitle, threadStand, inConversation } from "../core/model.js";
-import { plural } from "../core/format.js";
+import { threadTitle, threadStand, inConversation, displayText, FOR_YOU, postKind, SHOW } from "../core/model.js";
+import { plural, firstSentence } from "../core/format.js";
+import { stopPutAway, keyWords } from "../core/needs.js";
 import { threadHref, go } from "../core/router.js";
 import { when, exact } from "./when.js";
 import { jump } from "./message.js";
@@ -36,6 +37,40 @@ export function resultsOf(posts, from) {
   for (const p of posts || []) if (p.reason && p.t >= from) out.push({ id: p.id, t: p.t, reason: String(p.reason).trim(), kind: kindOf(p.reason) });
   return out;
 }
+/** A stop whose ask was put away (needs.js stopPutAway) is no longer one that needs the person: its kind is "away", so nothing draws it in the warning colour. */
+export const calm = r => (r.kind === "person" && stopPutAway(r) ? { ...r, kind: "away" } : r);
+// Words by which a post's first sentence is itself the ask, not what the post did.
+const ASKS = /\?|@person\b|\bneeds? (?:the person|you|your)\b|\b(?:waits?|waiting|depends?|blocked|held) (?:only )?(?:on|for) (?:the person|you)\b|\b(?:your|the person's) (?:ok|okay|yes|go|go-ahead|pick|call|choice|word|answer|approval|decision|reply|signature|sign-off)\b|\b(?:is|are) yours\b|\byou (?:still )?(?:need to|must|have to|should|can)\b/i;
+// What a sentence needs to be a report: it tells what is or was done, doesn't speak to the reader, and doesn't open with an instruction. In doubt it isn't one.
+const TELLS = /\b(?:\w{2,}ed|is|are|was|were|has|have|built|made|done|sent|ran|found|wrote|went|got|cut|put|set|took|kept|left)\b/i, TO_READER = /\b(?:you|your|yours|me|please|need(?:s|ed)?|required?|requires|must|ha(?:s|ve) to|ready (?:to|for)|to be \w+|the person|choices?|options?|left:|either|waits?|waiting|pending|approval)\b|:\s*\S.*\bor\b/i;
+const ORDERS = /^\W*(?:just |then |now |first |so )?(?:if|once|when|unless|until|add|allow|answer|approve|ask|book|buy|call|check|choose|click|confirm|decide|connect|copy|delete|download|drop|enter|fill|give|go|install|keep|let|look|make|mark|name|open|order|paste|pay|pick|plug|post|press|put|read|remove|reply|review|run|say|see|select|send|set|share|sign|take|tap|tell|test|try|turn|type|update|upload|use|write)\b(?!-)/i;
+const reports = s => TELLS.test(s) && !TO_READER.test(s) && !ORDERS.test(s) && !ASKS.test(s) && !FOR_YOU.test(s);
+/** Whether sentence `s` says the stop's own ask again: half or more of its telling words are the stop's. */
+const saysAgain = (s, reason) => { const a = keyWords(s), b = keyWords(String(reason).replace(STOP, "")); return [...a].filter(x => b.has(x)).length >= a.size / 2; };
+/** A wait its own agent has posted past: that later post, by its first sentence and in its plain kind ("said"), since "Waiting: the 6-song bench" is no longer the latest word once the agent
+ *  writes "Paused mid-round". Only the same agent's posts count (another's note doesn't end a wait), and not one that is itself an ask, says the wait still holds, was relayed, or is behind the
+ *  scenes (a job's finish note, a line to another agent). The wait stays a result in the lists and lanes. */
+const HOLDS = /\bstill (?:holds?|stands?|waits?|waiting|blocked|on hold)\b/i;
+function movedOn(r) {
+  const p0 = (r.kind === "waiting" || r.kind === "blocked") && S.byId[r.id], d = p0 && S.threads.get(p0.th), ps = (d && d.posts) || [];
+  for (let i = ps.length - 1; i >= 0 && ps[i].t > r.t; i--) {
+    const p = ps[i]; if (p.from !== p0.from || p.reason || p.via === "relay" || postKind(p) === SHOW.comms) continue;
+    const s = firstSentence(displayText(p)); if (s && !HOLDS.test(s) && !ASKS.test(s) && !FOR_YOU.test(s)) return { ...r, id: p.id, t: p.t, reason: s, kind: "said" };
+  }
+  return r;
+}
+/** The newest result as a line. For one put away it is what that post says it did, its first sentence; when that asks too, or the post isn't here, the result before it, but never an
+ *  older stop on the person, or wait on their word, from the same conversation: nothing of it waits (stopPutAway), so that one is over. rs: newest first. */
+export function latestOf(rs) {
+  const away = new Set();
+  for (const r of rs) {
+    if (r.kind !== "away") { if (away.has(r.th) && (r.kind === "person" || ASKS.test(r.reason))) continue; return movedOn(r); }
+    away.add(r.th);
+    const p = S.byId[r.id], s = p ? firstSentence(displayText(p)) : "";
+    if (s && reports(s) && !saysAgain(s, r.reason)) return { ...r, reason: s };
+  }
+  return null;
+}
 /** Where each result sits on a lane from `from` to `to`, 0..100, with whether it is new since the person's last look. */
 export const laneOf = (rs, from, to, since) => rs.map(r => ({ ...r, x: Math.max(0, Math.min(100, ((r.t - from) / (to - from)) * 100)), nw: !!since && r.t > since }));
 
@@ -53,12 +88,12 @@ function lane(th, marks, since, from, to) {
 
 function row(r, since, from, to) {
   const d = S.threads.get(r.th), x = rowStand(r.th), s = x.s;
-  const marks = laneOf(resultsOf(d && d.posts, from), from, to, since);
-  const said = s && s.text ? s.text : marks.length ? marks[marks.length - 1].reason.replace(STOP, "").replace(/^[:\s]+/, "") : "";
+  const marks = laneOf(resultsOf(d && d.posts, from).map(m => calm({ ...m, th: r.th })), from, to, since), lm = latestOf(marks.slice().reverse());
+  const said = s && s.text ? s.text : lm ? lm.reason.replace(STOP, "").replace(/^[:\s]+/, "") : "";
   return h("li", { class: "tk", "data-key": "tk:" + r.th, "data-new": marks.some(m => m.nw) ? "" : null },
     h("a", { class: "tk-t", href: threadHref(r.th) }, h("b", { class: "clamp-1" }, threadTitle(r.th)), d ? when(d.last, "t") : null),
     lane(r.th, marks, since, from, to),
-    h("span", { class: "tk-s" }, h("span", { class: "tk-w" }, x.mark, x.word || (marks.length ? KIND_WORD[marks[marks.length - 1].kind] : null)),
+    h("span", { class: "tk-s" }, h("span", { class: "tk-w" }, x.mark, x.word || (lm ? KIND_WORD[lm.kind] : null)),
       said ? h("span", { class: "tk-x clamp-1", title: said }, said) : null));
 }
 
@@ -173,8 +208,8 @@ export function trackState(t, waitTh) {
   // A named track has no conversation of its own: its newest one stands for it, and any of them shows through.
   const urgent = (t.named ? all : all.slice(1)).filter(x => RANK[x.state] <= URGENT);
   const state = [root, ...urgent].sort((a, b) => RANK[a.state] - RANK[b.state])[0].state;
-  const own = all.flatMap(x => x.rs.map(r => ({ ...r, th: x.th })));
-  const results = (t.named ? [...own, ...filedOn(t.named.key, new Set(all.map(x => x.th)), own)] : own).sort((a, b) => b.t - a.t);
+  const own = all.flatMap(x => x.rs.map(r => calm({ ...r, th: x.th })));
+  const results = (t.named ? [...own, ...filedOn(t.named.key, new Set(all.map(x => x.th)), own).map(calm)] : own).sort((a, b) => b.t - a.t);
   const last = Math.max(...all.map(x => x.last || 0), results.length ? results[0].t : 0);
   const key = t.named ? "n:" + t.named.key : t.th, title = t.named ? t.named.name : threadTitle(t.th);
   return { ...t, key, title, state, last, root, all, results, doneAt: state === "done" ? last : 0 };
@@ -196,7 +231,7 @@ export function agentsOn(key, agentTracks = (S.foci && S.foci.agent_tracks) || {
 }
 /** A named track with no chat filed under it yet (D25: a track is a lane in its project, it needs no lead thread): working while an agent on it runs, else quiet. */
 function emptyTrack(t) {
-  const ag = agentsOn(t.named.key), results = filedOn(t.named.key).sort((a, b) => b.t - a.t);
+  const ag = agentsOn(t.named.key), results = filedOn(t.named.key).map(calm).sort((a, b) => b.t - a.t);
   return { ...t, key: "n:" + t.named.key, title: t.named.name, state: ag.working.length ? "working" : "quiet", last: Math.max(t.named.made ? t.named.made * 1e3 : 0, results.length ? results[0].t : 0), root: { s: null }, all: [], results, doneAt: 0 };
 }
 /** Named tracks with no chat in `ths` yet join the groups as empty ones: tracks (the focus's live tracks, foci.js shape) minus those already grouped. */
@@ -237,7 +272,7 @@ function block(x, since, update, move) {
   // more; without either, its latest result
   const st = S.threadStatus && S.threadStatus[x.th], ns = x.named && x.named.summary;
   const bar = ns && ns.text ? [String(ns.text).trim()] : st && st.text ? String(st.text).split("\n").map(l => l.trim()).filter(Boolean) : [];
-  const r0 = x.results[0], sum = bar[0] || (r0 ? r0.reason.replace(STOP, "").replace(/^[:\s]+/, "") : "");
+  const r0 = latestOf(x.results), sum = bar[0] || (r0 ? (r0.kind === "said" ? r0.reason : r0.reason.replace(STOP, "").replace(/^[:\s]+/, "")) : "");
   const at = bar[0] ? ((ns && ns.text ? ns.at : st.at) || 0) * 1e3 : r0 ? r0.t : 0;
   const chats = x.named ? x.all : x.all.slice(1);
   const open = TK.open.has(x.key), live = chats.filter(k => k.state === "needs" || k.state === "working");
@@ -319,7 +354,7 @@ function pblock(x, update) {
         x.nd > 1 ? `${x.nd} need you` : x.paused && !x.nd ? x.paused : TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),
     x.arc ? h("p", { class: "trk-sum" }, h("span", { class: "trk-sum-t" }, lineText(x.arc)), x.arcAt ? when(x.arcAt, "trk-time", "updated") : null) : null,
-    lastLine(x.results[0], null),
+    lastLine(latestOf(x.results), null),
     on.length ? h("p", { class: "trk-live" }, h("span", { class: "trk-lbl" }, "On it now"), on.slice(0, 4).map(chip), on.length > 4 ? h("span", { class: "trk-lbl" }, `and ${on.length - 4} more`) : null) : null,
     more ? h("button", { type: "button", class: "trk-more", "aria-expanded": String(open), "aria-controls": deep, "aria-label": open ? `Show less of ${x.name}` : `Show more of ${x.name}`, onclick: () => { open ? PB.open.delete(x.id) : PB.open.add(x.id); update(); } }, open ? "Show less" : "Show more") : null,
     open ? h("div", { class: "trk-deep", id: deep },

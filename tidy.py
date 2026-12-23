@@ -160,7 +160,7 @@ def fmt(items):
     if not items: return "nothing missed"
     rows = []
     for i in items:
-        ag = "; ".join(f"{a['name']} ({'asked at Stop' if a['asked'] else 'never asked' if a['asked'] is False else 'nudged at Stop'}"
+        ag = "; ".join(f"{a['name']} ({'asked at Stop' if a['asked'] else 'never asked' if a['asked'] is False else 'nudged at Stop' if (STATE / 'focus-asked' / a['name']).exists() else 'no summary nudge on record'}"
                        + "".join(f", {k} {v}" for k, v in a.items() if k in ("transcript", "session")) + ")" for a in i["agents"]) or "no agent"
         rows.append(f"- {i['kind']}: {i.get('focus') or ''}{' ' if i.get('focus') else ''}#{i['thread']}: {i['what']}\n    who: {ag}")
     return "\n".join(rows)

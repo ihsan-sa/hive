@@ -10,6 +10,8 @@ import { faded, archived } from "../ui/threadmeta.js";
 import { agentRef, threadRef } from "../ui/refs.js";
 import { waitingNow , laterOf, judgePutAway } from "./needs.js";
 import { plainName } from "./simple.js";
+import { hereTimes } from "./localtime.js";
+import { postHref } from "./router.js";
 
 export const FOCI_EVERY = 20e3, ACTIVE_FOR = 7 * DAY;
 export const MISC = { id: null, name: "Other", misc: true, summary: null, checks: [], threads: [], links: [] };
@@ -24,7 +26,7 @@ export function loadFoci(force) {
     L.p = null; L.failed = !v;
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
     if (L.want) { if (now() - L.want.at > 60e3 || sameOrder(v.foci, L.want.ids)) L.want = null; else v.foci = arrange(v.foci, L.want.ids); }   // a read that left before the move landed keeps the moved order
-    const sig = x => JSON.stringify(x && [x.tags, x.same, x.aside, (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
+    const sig = x => JSON.stringify(x && [x.tags, x.same, x.aside, x.front, x.front && (x.later || []).map(e => [e.key, e.what, e.t, e.from, e.at]), (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
     if (sig(v) !== sig(S.foci)) { S.foci = v; emit({ foci: true }); }
     judgePutAway(((S.foci && S.foci.foci) || []).flatMap(f => hiddenAsks(f)));
     return v;
@@ -237,15 +239,19 @@ export const noAskIds = text => String(text || "")
 const STEP = String.raw`(?:R-?\d+(?:[a-z]|-[a-z0-9]+)*|[A-Z]{2}-\d+[a-z]?)`;
 const STEP_LEAD = new RegExp(String.raw`^\s*(?:rung\s+)?${STEP}(?:\s*(?:,|and|\+|&|\/)\s*${STEP})*\s*[:.–-]\s+(\S)`, "i");
 const STEP_BRACKET = new RegExp(String.raw`\s*\(\s*(?:rung\s+)?${STEP}(?:\s*(?:,|;|and|\+|&|\/)\s*${STEP})*\s*\)`, "g");
-/** The text with post ids, ask ids and a leading or bracketed step id taken out, and the punctuation they leave tidied. */
-export function scrub(text) {
-  return noAskIds(String(text || "")
+/** The text with post ids, ask ids and a leading or bracketed step id taken out, and the punctuation they leave tidied; a UTC or Eastern time in it reads on
+ *  the reader's clock, as in a message (localtime.js). ref: when it was written, if known. */
+export function scrub(text, ref = null) {
+  return hereTimes(noAskIds(String(text || "")
     .replace(STEP_LEAD, (m, c) => c.toUpperCase()).replace(STEP_BRACKET, "")
     .replace(/\s*\((?:post\s+)?[0-9a-f]{12}\)/g, "")
     .replace(/(?:\b(?:in|from|see|at)\s+)?\bpost\s+[0-9a-f]{12}\b/gi, "")
     .replace(/(^|[\s(:,])(?:(?:on|in|from|at|see|by)\s+)?[0-9a-f]{12}\b/g, "$1"))
-    .replace(/\(\s*[,;]?\s*\)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s+([,.;:)])/g, "$1").replace(/([,;:])\s*([.,;:])/g, "$2").replace(/[:,;]\s*$/, "").replace(/\s{2,}/g, " ").trim();
+    .replace(/\(\s*[,;]?\s*\)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s+([,.;:)])/g, "$1").replace(/([,;:])\s*([.,;:])/g, "$2").replace(/[:,;]\s*$/, "").replace(/\s{2,}/g, " ").trim(), ref);
 }
+/** "#<post id>": the conversation that post is in, or null for anything else. */
+const postIn = w => { const p = /^[0-9a-f]{12}$/.test(w) && S.byId && S.byId[w]; return p ? p.th || p.thread : null; };
+const postRef = w => { const th = postIn(w), a = th && threadRef(th); if (a) a.setAttribute("href", postHref(th, w)); return a || null; };
 const WORD = /(^|[\s(\[,;:"'/])(?:([@#])([A-Za-z0-9_][A-Za-z0-9_.:-]*[A-Za-z0-9_])|`([a-z][0-9a-f]{4})`|([a-z][0-9a-f]{4})(?![\w-]))/g;
 /** Summary, status and needs text as nodes: @agent, a backticked or bare agent code and #thread as the chat's pills, ids scrubbed (above). */
 export function pills(text) {
@@ -253,7 +259,7 @@ export function pills(text) {
   const out = []; let last = 0, m; WORD.lastIndex = 0;
   while ((m = WORD.exec(text))) {
     const at = m.index + m[1].length, word = m[3] || m[4] || m[5];
-    const el = m[2] === "#" ? (S.threads.has(word) ? threadRef(word) : null)
+    const el = m[2] === "#" ? (S.threads.has(word) ? threadRef(word) : postRef(word))
       : m[2] === "@" ? (isAgent(word) || /^[a-f0-9]{5}$/.test(word) || word === "person" ? agentRef(word, { dot: false }) : null)
       : m[4] || isCode(word) ? agentRef(word, { dot: false, cap: /(?:^|[.!?:]\s|\n)\s*(?:[-*]\s*)?$/.test(text.slice(0, at)) }) : null;
     if (!el && m[2] === "@" && /^(new|free|claude|codex|opus|sonnet|haiku|fable|astra)$/.test(word)) { out.push(text.slice(last, at), word); last = at + m[0].length - m[1].length; continue; }   // "@new builder" read as a word, not a mention
@@ -278,7 +284,7 @@ export function railSay(text, max = 70) {
   out.push(t.slice(last)); return out.filter(x => x !== "");
 }
 /** The same text for the simple view: ids scrubbed and every agent named as the hive, as plain words. */
-export const plainPills = text => scrub(text).replace(WORD, (m, a, at, w1, w2, w3) => (at === "#" ? m : at === "@" || w2 || isCode(w3) ? a + plainName(w1 || w2 || w3) : m));
+export const plainPills = text => scrub(text).replace(WORD, (m, a, at, w1, w2, w3) => (at === "#" ? (postIn(w1) ? a + threadTitle(postIn(w1)) : m) : at === "@" || w2 || isCode(w3) ? a + plainName(w1 || w2 || w3) : m));
 /** A thread's one-line description: its status bar's first line, else nothing (the title says what it is). */
 export function threadLine(th) { const r = S.threadStatus && S.threadStatus[th]; const l = r && mdPlain(scrub(r.text.split("\n")[0]).replace(/\s*\(a[0-9a-f]{4,5}\)/g, "")); return l && l !== threadTitle(th) ? l : ""; }
 /** Where a needs row comes from, said for the person: the conversation it is in (friction pass: the focus's name made the Amazon cart ask

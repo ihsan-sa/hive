@@ -4,13 +4,13 @@
 import { h } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
-import { waitingOn, laterSays, waitingLater, waitingMoot, waitingAside, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds } from "../core/needs.js";
+import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
 import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, popup } from "../ui/quick.js";
-import { answerer, flat, chatPlace, lineText, liftIn } from "./comms.js";
+import { answerer, flat, chatPlace, lineText, rowLift } from "./comms.js";
 import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
-import { focusOf, focusName, focusById, railSay } from "../core/foci.js";
+import { focusOf, focusName, focusById, railSay, loadFoci } from "../core/foci.js";
 import { clock, plural, short, ago } from "../core/format.js";
 import { threadTitle } from "../core/model.js";
 import { threadHref, href, go } from "../core/router.js";
@@ -24,6 +24,7 @@ const Y = { q: "", limit: 40, by: "new", menu: false, at: 0, timer: 0, cap: {} }
 const STEP = 60;
 // The first read holds only about a day of the log, so an agent's closing word is missing until the older part arrives, and the stream re-orders under the reader (R67).
 // Grey rows until it is in, at most HOLD_MS: a slow link gets what is held rather than a page that keeps waiting.
+// The waits lists hold the same way for everything their rows are made of (needsKnown), so a row doesn't show old words and then change. A read that fails counts as in.
 const HOLD_MS = 4000, HELD_W = ["72%", "54%", "64%", "46%", "68%", "58%", "40%", "62%"];
 const heldStream = px => h("div", { class: "yr-stream yr-wait", "data-key": "stream-held", role: "status", style: px ? `min-height:${px}px` : null }, h("span", { class: "vh" }, "Reading\u2026"),
   HELD_W.map((w, i) => h("div", { class: "yr-wait-r", "data-key": "r" + i }, bar("14%", 10), bar(w, 12), bar("38%"))));
@@ -32,10 +33,13 @@ const who = p => (p.from === "person" ? "You" : simpleOn() ? hiveName() : flat(a
 
 /** #yours/waits: the one list itself (core/needs.js, what the badge counts), each entry with its reason in words, newest first;
  *  the R6 review found the stream of exchanges here didn't say why a thing waited. A search cuts it by the words. */
-const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind) && (!k || `${threadTitle(w.th)} ${w.text || ""}`.toLowerCase().includes(k))); };
+const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind) && (!k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k))); };
 // The new look splits the list in two (the person, 112814511023): Blocked on you (#yours/waits) and Your thoughts wanted (#yours/thoughts). Set per draw.
 const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work that can't go on until you act, newest first. Each one opens in its conversation, at that message."],
   thoughts: ["Your thoughts wanted", "No agent is asking for your thoughts.", "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message."] };
+// With the queue on (core/needs.js queueOn) the list is in the order of what waits on each, and says so.
+const LEAD = { blocked: "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.",
+  thoughts: "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message." };
 /** What waits now, then Stuff to address: the older ones (core/needs.js olderWhy: a day on work that moved on, two on quiet work),
  *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). */
 function waitParts(rows, ctx) {
@@ -46,36 +50,36 @@ function waitParts(rows, ctx) {
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)] : [];
   return h("div", { "data-key": "wparts" },
     now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, Y.kind ? KIND[Y.kind][1] : rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
-    ...part("older", "Stuff to address", "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
+    ...part("older", "Stuff to address", queueOn() ? "Not in the count: what comes next, in the same order. Answer one above and the next moves up." : "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
     ...part("aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside),
-    ...part("later", "Later", "You put these off. They stay out of the count until you bring one back.", later),
-    ...part("moot", "Not needed", "You said these aren't needed. They're kept here in case you want one back.", moot));
+    ...part("later", "Later", queueOn() ? "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn." : "You put these off. They stay out of the count until you bring one back.", later),
+    ...part("moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot));
 }
-const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(w.th)} ${w.text || ""}`.toLowerCase().includes(k); };
+const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k); };
 const putOff = (src, q) => src().filter(w => (!Y.kind || waitKind(w) === Y.kind) && match(q)(w));
 const focusFor = w => w.focus || focusOf(w.th) || "";
-/** By focus: one small heading per focus, in the order its newest item came, then that focus's items newest first. */
+/** By focus: one small heading per focus, in the order its newest item came, then that focus's items newest first (with the queue on, both in its order). */
 function grouped(rows, key, ctx) {
   if (Y.by !== "focus") return waitList(rows, key, ctx);
   const g = new Map();
-  for (const w of [...rows].sort((a, b) => (b.t || 0) - (a.t || 0))) { const f = focusFor(w); if (!g.has(f)) g.set(f, []); g.get(f).push(w); }
+  for (const w of queueOn() ? rows : [...rows].sort((a, b) => (b.t || 0) - (a.t || 0))) { const f = focusFor(w); if (!g.has(f)) g.set(f, []); g.get(f).push(w); }
   return h("div", { class: "yr-groups", "data-key": key + "-g" }, [...g].map(([f, ws]) => h("div", { class: "yr-group", "data-key": key + ":f:" + f },
     h("h3", { class: "yr-gt" }, f ? focusName(f) : "No focus", h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
 }
 const WHY = { moved: "its work moved on", quiet: "quiet work" };
+const whyOf = (w, key) => whatWaits(w) || (key === "older" ? WHY[olderWhy(w)] : null);
 const OFF = new Set(["later", "moot", "aside"]), BACK = k => (k === "aside" ? "Show again" : "Bring back");
 function waitList(rows, key = "waits", ctx) {
-  const open = w => e => { if (!w.post || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(w.post); };
   const post = can("post");
-  // R78: on a phone each list opens on its first rows; the rest is one tap away
-  const cap = innerWidth < 640 ? (Y.cap[key] || 6) : Infinity, left = rows.length - cap;
+  // R78: on a phone each list opens on its first rows; the rest is one tap away. Four, not six: with four lists full, six made a page of 5,900 px.
+  const cap = innerWidth < 640 ? (Y.cap[key] || 4) : Infinity, left = rows.length - cap;
   const shown = left > 0 ? rows.slice(0, cap) : rows;
   const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
-    const ans = post && !OFF.has(key) ? answerer(w) : null, why = key === "older" ? WHY[olderWhy(w)] : null;
+    const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key);
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) },
-      h("a", { class: "lr-in", href: threadHref(w.th), onclick: open(w), title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" },
+      h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
         h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t)].filter(Boolean).join(" \u00b7 "))),
-        h("div", { class: "lr-x clamp-2" }, w.text ? railSay(w.text, 400) : "Waits on you"),
+        h("div", { class: "lr-x clamp-2" }, rowWords(w) ? railSay(rowWords(w), 400) : "Waits on you"),
         laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
         OFF.has(key) ? button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
@@ -88,16 +92,15 @@ function waitList(rows, key = "waits", ctx) {
  *  its project on top (not under By focus, where the heading says it), the question, where and when, and Approve, Deny, Comment, Later and
  *  Not needed under it. The whole row is Comment; the meta line's conversation link opens it at that message. Put-off ones keep Bring back. */
 function rowA(w, key, ctx, post) {
-  const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = liftIn(w.text || ""), why = key === "older" ? WHY[olderWhy(w)] : null;
+  const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key);
   const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
-  const jumpTo = e => { if (!w.post || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(w.post); };
   return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th), "data-open": open ? "" : null, "data-dec": "",
     // a press that began on a link or button and was let go on the row is called off, as on the home (WCAG 2.5.2)
     onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
     onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
     ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
-    h("p", { class: "cm-need-q" }, w.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
-    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: threadHref(lf.th || w.th), onclick: jumpTo, title: w.post ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
+    h("p", { class: "cm-need-q" }, lf.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
+    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
       why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
     off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
     off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)
@@ -124,28 +127,31 @@ function stream(items, ctx) {
 
 function page(ctx) {
   const waits = ctx.arg === "waits" || ctx.arg === "thoughts";
+  if (waits && !simpleOn()) { loadFoci(); loadNeedsYou(); }   // what the rows and their sentences come from; each reads at most every few minutes
+  const held = !(waits ? needsKnown() : S.history) && !Y.q && !S.failed && performance.now() - Y.at < HOLD_MS;   // a failed read has nothing coming: say so now
   Y.kind = waits && lookA() ? (ctx.arg === "thoughts" ? "thoughts" : "blocked") : null;
   const all = yoursPosts(), base = waits ? waitRows("") : all, rows = waits ? waitRows(Y.q) : Y.q ? yoursSearch(Y.q, all) : all;
   const threads = new Set(rows.map(p => p.th)).size;
   const title = Y.kind ? KIND[Y.kind][0] : waits ? "Waits on you" : "Yours";
-  const lead = Y.kind ? KIND[Y.kind][2] : waits
-    ? "What waits on you, newest first: each one opens in its conversation, at that message."
+  const lead = Y.kind ? (queueOn() ? LEAD[Y.kind] : KIND[Y.kind][2]) : waits
+    ? queueOn() ? "What waits on you, what holds up the most first: each one opens in its conversation, at that message." : "What waits on you, newest first: each one opens in its conversation, at that message."
     : "Every exchange you had, newest first: what you said, what was said to you, and each agent's answer. An entry opens in its conversation, at that message.";
   const split = needsSplit();   // the switch below counts the recent ones only: say both halves, so 5 there and 47 here don't look like a mistake
-  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${rows.filter(w => !olderWhy(w)).length} recent, ${rows.filter(w => olderWhy(w)).length} older, in ${plural(threads, "conversation")}` : waits ? `${split.recent} recent, ${split.older} older, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
+  const halves = (a, b) => (queueOn() ? `${a} in front, ${b} next` : `${a} recent, ${b} older`);
+  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${halves(rows.filter(w => !olderWhy(w)).length, rows.filter(w => olderWhy(w)).length)}, in ${plural(threads, "conversation")}` : waits ? `${halves(split.recent, split.older)}, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
   // One switch between the two lists (the Nov 8 handoff §4.2); the full Needs you page stays reachable from the home's "All".
-  const n = needsN();
-  const kn = Y.kind ? needsKinds() : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "data-key": "k:" + (to || "all"), "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
+  const n = held ? 0 : needsN();
+  const kn = Y.kind ? (held ? { blocked: 0, thoughts: 0 } : needsKinds()) : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "data-key": "k:" + (to || "all"), "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
   const actions = Y.kind ? h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
     segB(Y.kind === "blocked", "waits", "Blocked", kn.blocked), segB(Y.kind === "thoughts", "thoughts", "Thoughts", kn.thoughts), segB(false, undefined, "Everything"))
     : h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
     h("button", { type: "button", class: "seg-b", "data-key": "s:all", "aria-pressed": String(!waits), onclick: () => go("yours") }, "Everything"),
     h("button", { type: "button", class: "seg-b", "data-key": "s:waits", "aria-pressed": String(waits), onclick: () => go("yours", "waits") }, "Waits on you", n ? h("i", { class: "n" }, String(n)) : null));
-  const ORDER = [["new", "Newest first"], ["focus", "By focus"]];
+  const ORDER = [["new", queueOn() ? "What waits on it" : "Newest first"], ["focus", "By focus"]];
   // aria-haspopup lets popup.js put keyboard focus in the menu and back on the button after Escape (drive_app_keys part 3).
   const menuButton = (b, open) => { b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", String(!!open)); return b; };
   const order = waits ? h("span", { class: "yr-order", style: "position:relative" },
-    menuButton(button("Order: newest first, or by focus", () => { Y.menu = !Y.menu; ctx.update(); }, { kind: "icon", size: "s", icon: "filter", cls: "yr-sort" }), Y.menu),
+    menuButton(button(queueOn() ? "Order: by what waits on it, or by focus" : "Order: newest first, or by focus", () => { Y.menu = !Y.menu; ctx.update(); }, { kind: "icon", size: "s", icon: "filter", cls: "yr-sort" }), Y.menu),
     Y.menu ? [scrim(() => { Y.menu = false; ctx.update(); }), h("div", { class: "menu", role: "menu", "data-side": "bottom-end", "data-key": "yr-menu" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "menu-i", role: "menuitemradio", "aria-checked": String(Y.by === k), onclick: () => { Y.by = k; Y.menu = false; ctx.update(); } }, l)))] : null) : null;
   const search = h("div", { class: "yr-tools", "data-key": "tools" }, h("div", { class: "yr-search", "data-key": "search" },
@@ -156,8 +162,8 @@ function page(ctx) {
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
     : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx) : stream(yoursItems(rows), ctx);
-  const held = !waits && !Y.q && !S.history && !S.failed && performance.now() - Y.at < HOLD_MS;   // a failed read has nothing coming: say so now
-  const px = heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !waits && !Y.q && Y.limit === 40 });
+  const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
+    : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });
   const pg = metrics({ header: pageHeader({ title, hint: lead, actions, after: search }), sections: [held ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
   pg.setAttribute("data-view", "yours");   // centred at the reading width (the Nov 8 handoff §4.1)
   return pg;
@@ -166,7 +172,7 @@ function page(ctx) {
 export default chatPlace("yours", {
   id: "yours", label: "Yours", about: "every exchange you had, newest first",
   tab: true,
-  enter(ctx) { Y.limit = 40; Y.menu = false; Y.at = performance.now(); clearTimeout(Y.timer); if (!S.history) Y.timer = setTimeout(ctx.update, HOLD_MS + 20); ctx.update(); },
+  enter(ctx) { Y.limit = 40; Y.menu = false; Y.at = performance.now(); clearTimeout(Y.timer); if (!S.history || !needsKnown()) Y.timer = setTimeout(ctx.update, HOLD_MS + 20); ctx.update(); },
   render(ctx) { return page(ctx); },
   escape: ctx => { if (closeQuick()) return; if (Y.menu) { Y.menu = false; ctx && ctx.update(); } },   // Escape closes the Order menu too (WCAG 2.1.2)
   leave() { clearTimeout(Y.timer); closeQuick(); },

@@ -182,11 +182,10 @@ def file_wall(thing, why, thread, asks):
             also = list(e.get("also") or []) + [{"at": asks.iso(), "by": asks.me(), "thread": thread, "for": why}]
             asks.append(asks.LEDGER, {"id": e["id"], "at": asks.iso(), "by": asks.me(), "also": also})
             return e["id"], False
-    i = asks.next_id(items)
-    asks.append(asks.LEDGER, {"id": i, "at": asks.iso(), "by": asks.me(), "post": thread, "when": asks.iso(), "thread": thread,
-                              "ask": f"Wall: {thing}. Needed for: {why}. Find the way through (a tool we build, or the one step only the person can do), then add it to {RULES.name}."[:400],
-                              "kind": "leftover", "status": "open", "said_by": asks.me(), "wall": tag})
-    return i, True
+    rec = {"id": asks.next_id(items), "at": asks.iso(), "by": asks.me(), "post": thread, "when": asks.iso(), "thread": thread,
+           "ask": f"Wall: {thing}. Needed for: {why}. Find the way through (a tool we build, or the one step only the person can do), then add it to {RULES.name}."[:400],
+           "kind": "leftover", "status": "open", "said_by": asks.me(), "wall": tag}
+    asks.append_new(rec); return rec["id"], True
 
 
 def selftest(rs=None):

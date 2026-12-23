@@ -3364,7 +3364,7 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .qa-o[data-state=failed] .qa-os{color:var(--bad-ink)}
 .qa-f{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--line)}
 .qa-in{width:100%;min-height:72px;max-height:40vh;resize:vertical;font:inherit;font-size:var(--fs-body)}
-.qa-fa{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qa-fa{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .qa-open{text-decoration:none}
 .when{white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums}
 @media (min-width:1000px){html[data-has-qa] body :is(#top,#main){margin-right:calc(min(var(--pane-w),100% - 16px) + 16px)}}
@@ -3571,6 +3571,9 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .page[data-view=yours] .ph-lead{display:none}     /* the 2-line explanation moves to the h1's title */
 .page[data-view=yours] .ph{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s4)}
 .page[data-view=yours] .ph-after{grid-column:1/-1}
+@container (max-width:640px){.page[data-view=yours] .ph{grid-template-columns:minmax(0,1fr)}.page[data-view=yours] .ph-a{margin-left:0}}   /* a phone: the title, then the tabs under it. Side by side, two-figure counts on the tabs left the title so little room that it broke inside a word ("Blocke / d on / you" at 390) */
+.yr-w .cm-need-m>span:not([aria-hidden]){flex:0 20 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* why it waits gives way first: it could not shrink, so on a phone it cut the conversation's name to a stub and ran past the card */
+.yr-w .cm-need-m>time{flex:none}
 .yr-tools{display:flex;gap:6px;align-items:center}  /* new wrapper: search + order button (HANDOFF §4.3) */
 .yr-search{margin:0;max-width:none;flex:1}
 .yr-stream{max-width:none}
@@ -3796,7 +3799,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .tier-more>summary{cursor:pointer;color:var(--ink-2);font-size:var(--fs-meta);width:max-content}
 .tier-more[open]>summary{margin-bottom:var(--s2)}
 .tier-log{margin:0;padding:0;list-style:none;display:grid;gap:var(--s1);font-size:var(--fs-meta)}
-.tier-chip a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;min-height:24px;margin-block:-4px}   /* a 24 px tap target (WCAG 2.5.8) in the same chip height */
+.tier-chip a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;margin-block:-4px}   /* a 24 px tap target (WCAG 2.5.8) in the same chip height */
 .tier-chip a:hover{text-decoration:underline}
 .tier-chip-s{font-weight:var(--w-reg,400)}
 /* Pause / Resume (friction-redesign): "Paused until …" and its Resume stay together and wrap as one; the dialog's line says what pausing does */
@@ -3919,6 +3922,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .dv-text{position:absolute;inset:0;line-height:1;font-family:sans-serif}
 .dv-text span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0;cursor:text;line-height:1}
 .dv-text span::selection{background:rgba(79,109,138,.32);color:transparent}
+.dv-text span::highlight(held){background:rgba(79,109,138,.32);color:transparent}
 .dv-marks{position:absolute;inset:0;pointer-events:none}
 .dv-hl{position:absolute;border-radius:2px;mix-blend-mode:multiply}
 .dv-box{position:absolute;border:2px solid #C2552C;border-radius:3px;box-sizing:border-box}

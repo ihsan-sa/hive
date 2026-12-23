@@ -11,7 +11,7 @@ import { h, morph, tr, morphInto } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
 import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
-import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder } from "../core/needs.js";
+import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
@@ -1269,8 +1269,8 @@ function laRail(c) {
       : d.last ? h("span", { class: "la-li-w la-li-ago" }, since(d.last)) : null;
     return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
       h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
-      nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: false, faded: false }); } }, icon("arrow-up"))
-        : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); setMeta(d.name, { archived: true }); } }, icon("close"))); };
+      nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: false, faded: false }, L.ctx); } }, icon("arrow-up"))
+        : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: true }, L.ctx); } }, icon("close"))); };
   // the open chat shows even when it is past Show more
   const cut = (xs, n) => { const t = xs.slice(0, n); if (c.thread && !t.some(d => d.name === c.thread)) { const d = xs.find(d => d.name === c.thread); if (d) t.push(d); } return t; };
   // Show less sits above Show more (the person, 1130163157cb)
@@ -1904,7 +1904,7 @@ function places() {
     can("post") ? h("a", { class: "cm-place cm-newbtn", href: href("comms", "~new"), title: "Start a new conversation", "aria-label": "New conversation", "data-key": "new", "aria-current": at === href("comms", "~new") ? "page" : null }, icon("new"), h("span", { class: "cm-place-l" }, "New conversation")) : null,
     h("nav", { class: "subnav", "aria-label": "Chat's pages", "data-keep": "data-l data-end" },   // the same sub-bar as Agents' and Usage's rows (R49)
     // Needs me merged into Yours (Nov 9 handoff §A.2): its count, and its list when something waits
-    can("post") && needsN() ? link("Yours", "yours", href("yours", "waits"), needsN(), "What waits on you, newest first; every exchange you had is under it", "waiting on you") : link("Yours", "yours", href("yours"), 0, "Every exchange you had, newest first"),
+    can("post") && needsN() ? link("Yours", "yours", href("yours", "waits"), needsN(), queueOn() ? "What waits on you, what holds up the most first; every exchange you had is under it" : "What waits on you, newest first; every exchange you had is under it", "waiting on you") : link("Yours", "yours", href("yours"), 0, "Every exchange you had, newest first"),
     can("read") ? link("Inbox", "inbox", href("inbox"), IB.unread || 0, "Every message agents sent you; the count is unread messages, not what waits on you", "unread") : null,
     can("files") ? link("Mail", "mail", href("mail"), MN.n, MN.n ? "Mail since you last opened it" : "Your mail") : null,
     link("Files", "file", href("made"), 0, "Files and links from your conversations"),
@@ -2088,6 +2088,8 @@ export function liftIn(text) {
   const m = /,?\s+in\s+#([\w.-]+?)\.?\s*$/.exec(String(text || ""));
   return m && S.threads.has(m[1]) ? { text: text.slice(0, m.index), th: m[1] } : { text, th: null };
 }
+/** A waiting row as it is drawn: its plain sentence when it has one (core/needs.js rowWords), and the conversation its own line names. */
+export const rowLift = w => { const lf = liftIn((w && w.text) || ""); return w && w.say ? { text: w.say, th: lf.th } : lf; };
 /** When a focus last changed: the newest of its summary and its conversations. */
 export function updatedAt(f, rows) {
   let t = ((f.summary && f.summary.at) || 0) * 1e3;
@@ -2432,7 +2434,7 @@ function homeNeeds(ws) {
   const row = w => {
     const d = S.threads.get(w.th), p = w.post && d ? d.posts.find(x => x.id === w.post) : null, who = (w.st && w.st.who) || (p && p.from) || null;
     const p0 = p || (w.post && S.byId[w.post]) || null;   // the question itself, for its one-tap choices (ui/pick.js)
-    const to = w.src === "summary" && w.focus ? href("focus", w.focus) : threadHref(w.th), open = answerer(w), lf = liftIn(w.text);
+    const to = w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w), open = answerer(w), lf = rowLift(w);
     // The whole row opens the panel (the question holds agent and thread links, so it can't be a button itself); Answer is the keyboard's way.
     // Look A: the project it belongs to leads the meta line, and Approve, Deny and Comment stay in view under the question (the person, 112915202c52:
     // "the needs me are tagged with the project on the main page"), as on the project page (views/focus.js).
@@ -2447,8 +2449,8 @@ function homeNeeds(ws) {
       h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
-        lf.th && lf.th !== w.th ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: threadHref(lf.th) }, threadTitle(lf.th))] : null,
-        who ? [h("span", { class: "cm-need-wsep" }, " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null, w.t ? [" \u00b7 ", when(w.t)] : null),
+        lf.th && lf.th !== w.th ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, threadTitle(lf.th))] : null,
+        who ? [h("span", { class: "cm-need-wsep" }, " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null, whatWaits(w) ? [" \u00b7 ", h("span", { class: "cm-need-what" }, whatWaits(w))] : null, w.t ? [" \u00b7 ", when(w.t)] : null),
       open && w.src === "live" && p0 ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
       // Its time rests at the right; on hover or focus the actions take its place (data-hover-acts, css §0). On a phone one … holds Later and Not needed and the row tap is Answer.
       la && open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) :
@@ -2466,11 +2468,11 @@ const OLDER_ASK = "Go through the older things in Stuff to address with me: clea
 function homeOlder(ws) {
   if (!ws.length) return null;
   const row = w => h("li", { class: "cm-old", "data-key": w.key || w.th + ":" + (w.post || w.src) },
-    h("a", { href: w.src === "summary" && w.focus ? href("focus", w.focus) : threadHref(w.th) }, needSource(w)),
-    h("span", { class: "cm-old-q" }, " \u2014 ", firstLine(w.text)), w.t ? h("span", { class: "meta" }, " \u00b7 ", when(w.t)) : null);
+    h("a", { href: w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w) }, needSource(w)),
+    h("span", { class: "cm-old-q" }, " \u2014 ", firstLine(rowWords(w))), whatWaits(w) ? h("span", { class: "meta" }, " \u00b7 ", whatWaits(w)) : null, w.t ? h("span", { class: "meta" }, " \u00b7 ", when(w.t)) : null);
   return h("section", { class: "cm-older", "data-key": "older", "aria-label": "Stuff to address" },
     h("details", { class: "cm-older-d", open: C.olderOpen ? "" : null, ontoggle: (e, d) => { if (e.target === d) C.olderOpen = d.open; } },   // kept in view state: a live re-render shut it (the person, 110903147963)
-      h("summary", null, h("b", null, "Stuff to address"), h("span", { class: "meta" }, ` \u00b7 ${plural(ws.length, "older thing")}, likely moved past or not urgent`)),
+      h("summary", null, h("b", null, "Stuff to address"), h("span", { class: "meta" }, queueOn() ? ` \u00b7 ${ws.length} more, in the same order` : ` \u00b7 ${plural(ws.length, "older thing")}, likely moved past or not urgent`)),
       h("ul", { class: "cm-old-l" }, ws.slice(0, 12).map(row),
         ws.length > 12 && needsHref() ? h("li", { class: "cm-need-all" }, h("a", { href: needsHref() }, `All ${ws.length}`)) : null)),
     can("post") ? button("Go through them with an agent", () => prefill(null, OLDER_ASK), { kind: "quiet", size: "s" }) : null);
@@ -2668,7 +2670,7 @@ function homePane(ctx) {
   const waitsPx = heldRoom("home-waits", waitsRoom, { settled, usual: !C.olderOpen });
   // The waits head (the Nov 8 handoff §1.2): the count as plain words, and All to the full list on the right when there is more than the rows show.
   const waits = n ? `${n} ${n === 1 ? "waits" : "wait"} on you` : "Nothing new waits on you";
-  const all = (n > HOME_WAITS || sp.older) && needsHref() ? h("a", { class: "cm-hline-all", href: needsHref(), title: sp.older ? `${plural(sp.older, "older one")} in Stuff to address` : "What waits on you, newest first, each in its conversation" }, "All") : null;
+  const all = (n > HOME_WAITS || sp.older) && needsHref() ? h("a", { class: "cm-hline-all", href: needsHref(), title: queueOn() ? "What waits on you, what holds up the most first, each in its conversation" : sp.older ? `${plural(sp.older, "older one")} in Stuff to address` : "What waits on you, newest first, each in its conversation" }, "All") : null;
   // One count on the line (friction-dash 5): "19 wait on you · 42 older ones below · Inbox: 29 unread" put three numbers where the person wanted one.
   // The older ones have their own count on Stuff to address just below, and the Inbox count is unread messages, said where it shows (the rail's "N unread").
   const line = n || sp.older ? [h("span", null, waits), all] : simpleOn() || S.live.signin?.length ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";

@@ -231,7 +231,40 @@ def span(s):
     if not m: sys.exit(f"bad span {s!r}: use 30m, 6h, 1d, 2w")
     return dt.timedelta(**{{"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}[m[2]]: int(m[1])})
 
+# While scoreboard() runs, the files several numbers read are parsed once and shared, and each core module is loaded once. Before, one
+# snapshot parsed the board about ten times (its two windows, asks, goals, the summary's lint): 81 s and 1.4 GB on 2026-12-22.
+# None outside scoreboard(), so every other caller reads fresh. The rows are shared: a reader that changes one must copy it first.
+_ONCE = None
+
+def shared(path): return _ONCE is not None and Path(path) in (LOG, BOARD, HOME / "asks.jsonl", HOME / "outcomes.jsonl")
+
 def jsonl(path):
+    if shared(path):
+        k = ("rows", str(path))
+        if k not in _ONCE: _ONCE[k] = _jsonl(path)
+        return _ONCE[k]
+    return _jsonl(path)
+
+def core_mod(name):
+    """core/NAME.py as a module; inside scoreboard() loaded once, with its own file reader handed the shared rows."""
+    if _ONCE is not None and ("mod", name) in _ONCE: return _ONCE[("mod", name)]
+    spec = importlib.util.spec_from_file_location(f"h2_{name}", CORE / f"{name}.py"); m = importlib.util.module_from_spec(spec); sys.modules[spec.name] = m; spec.loader.exec_module(m)
+    if _ONCE is not None:
+        _ONCE[("mod", name)] = m
+        if name in ("asks", "goals"):
+            own = m.jsonl; m.jsonl = lambda path: jsonl(path) if shared(path) else own(path)
+            if name == "goals": m.asks_module = lambda: core_mod("asks")
+        if name == "away":
+            each = m.lines; m.lines = lambda path: (r for r in jsonl(path) if isinstance(r, dict)) if shared(path) else each(path)
+    return m
+
+def once(key, fn):
+    """fn()'s value, worked out once per scoreboard() run."""
+    if _ONCE is None: return fn()
+    if key not in _ONCE: _ONCE[key] = fn()
+    return _ONCE[key]
+
+def _jsonl(path):
     out = []
     try:
         for line in path.open(errors="replace"):
@@ -244,6 +277,16 @@ def append(path, rec):
     with path.open("a") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 # ---------- ledger ----------
+
+def append_new(rec):
+    """Write a new entry under a number nobody else has. An entry is numbered from the ledger as it was before its check ran, and a check
+    can take minutes: on 2026-12-22 two agents logged i0647 three minutes apart, ledger() folded the two into one, and the first change
+    would have been judged by the second one's check. The lock covers this read and this write only, never a check."""
+    with LEDGER.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        items = ledger()
+        if rec["id"] in items: rec["id"] = next_id(items)
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 def ledger():
     """Improvements by id, last record wins; judge records fold into the entry they judge."""
@@ -280,12 +323,29 @@ def ledger():
         # the gate is the project's own spec tests, so a hive pause can't move it: fixed (5 such rows sat overdue 12-17..12-20 behind the pause gate)
         chk = {"check": f"python3 projects/{proj}/gate.py check | awk '/^live: /{{print $4-$2}}'", "want": "down", "before": 0.0,
                "due_at": f"{rev}T00:00:00+00:00", "fixed": True} if proj and rev and re.fullmatch(r"[\w.-]+", proj) else {}
+        if chk and own_check_on() and (own := own_check(proj, re.findall(r"'([^']*)'", wins[0]) if wins else [])): chk.update(check=own, split=True)
         items[i] = {"id": i, "at": at, "by": "rsi-loop", "what": f"{kind}: {r.get('arm')} won " + ("the replay gate" if r.get("gate") == "replay" else "the benchmark") + (f" ({proj})" if proj else ""),
                     "where": where, "measure": measure, "baseline": r.get("why", ""), "revisit": rev, "status": "landed",
                     "commit": r.get("landed") or r.get("commit", ""), "thread": "rsi-loop", **({"project": proj} if proj else {}), **chk}
         for r2 in jsonl(LEDGER):  # a judge record for an rsi id
             if r2.get("judge") == i and lands(items[i].get("status"), r2): items[i].update(status=r2["verdict"], judged_at=r2["at"], judged_by=r2.get("by"), judged_why=r2.get("why", ""))
     return items
+
+OWN_CHECK_FLAG = "rsi_own_check"  # core/config.json; off by default. hive-meta Reflection ladder, 12-22: since 12-10 every win of one
+# rsi project carried the identical check command, so same_check tied them all together and each read 0 -> 0 but closed
+# inconclusive ("shares its number"): 19 of the 48 inconclusive verdicts since 12-01, and no project win held after 12-14.
+
+def own_check_on():
+    try: return bool(json.loads((CORE / "config.json").read_text()).get(OWN_CHECK_FLAG))
+    except (OSError, ValueError, AttributeError): return False
+
+def own_check(proj, names):
+    """The check for one project win alone: how many of the spec checks it won fail on the live code now (0 = it still holds).
+    No number at all, so never a held, when the gate dies or a check it won is no longer in the bench. None without plain names."""
+    if not names or not all(re.fullmatch(r"\w+", n) for n in names): return None
+    there = " && ".join(f"grep -q '^def c_{n}(' projects/{proj}/bench/checks.py" for n in names)
+    return (f"set -o pipefail; {there} && python3 projects/{proj}/gate.py check | "
+            f"awk '/^live: /{{s=1}} /^FAILING: ({'|'.join(names)})$/{{f++}} END{{if (s) print f+0}}'")
 
 def due_groups(items, t=None):
     """Overdue landings, one list per item: landings linked by --also or a shared number (shares) are listed together,
@@ -789,7 +849,7 @@ def cmd_log(a):
                      " Count only this change's own cases (its rows, its runs, its path) and log again with --split 'HOW';"
                      " or, if the number really is shared, log again with --shared.")
     if a.shared: rec["shared_ok"] = True
-    append(LEDGER, rec)
+    append_new(rec)
     if a.check and not a.fixed and fixed_hint(a.check):
         print(f"note: this check only reads a file under projects/, so a hive pause doesn't move its number; if that file is a fixed result, mark it now so autojudge reads it through pauses: hive improve fixed {rec['id']} --why 'what it reads' (by someone else), or log with --fixed next time.")
     print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} held|reverted|inconclusive --why ...")
@@ -1223,7 +1283,7 @@ def reaped_repeat(log, t0, t1):
 def reaped_signalled(log, posts, t0, t1):
     """Reaps of an agent whose latest post before the reap ended with a Waiting: line (it said what it waited on), against bare parked shells."""
     n = 0
-    bar_rows = jsonl(HOME / ".hive" / "thread-status.jsonl")
+    bar_rows = once("bars", lambda: jsonl(HOME / ".hive" / "thread-status.jsonl"))
     # the reaped run's thread, from its start: an agent's newer bar or post in another thread ("Note for anyone editing the dash tests")
     # hid a0f4b's "Waiting: on a rerun of the 13 checks" in ui-redesign, and its 11-29 16:38 reap counted bare (improve-survey, 11-30)
     starts = sorted((r for r in log if r.get("event") == "start" and r.get("thread")), key=lambda r: r.get("at", ""))
@@ -1470,14 +1530,15 @@ def projects_unmeasured():
 def focus_quiet():
     """From core/goals.py: the person's focuses (priorities.md) with no agent post for 4 h and nobody running. The long-horizon work is what goes quiet first (2026-11-05: 6 of 8 focuses silent 11-20 h while 35 short runs an hour cleared asks)."""
     try:
-        spec = importlib.util.spec_from_file_location("goals", CORE / "goals.py"); gl = importlib.util.module_from_spec(spec); spec.loader.exec_module(gl)
+        gl = core_mod("goals")
         return gl.focus_quiet()
     except Exception: return None
 
-def focus_quiet_free():
+def focus_quiet_free(quiet=None):
     """focus_quiet less the focuses held on the person, a Waiting/Blocked line or a Next: date still ahead (goals.quiet_held): the ones the hive let drop."""
     try:
-        spec = importlib.util.spec_from_file_location("goals", CORE / "goals.py"); gl = importlib.util.module_from_spec(spec); spec.loader.exec_module(gl)
+        gl = core_mod("goals")
+        if quiet is not None: gl.focus_quiet = lambda *a, **k: quiet   # just counted by focus_quiet(): no second pass over the board
         return gl.focus_quiet_free()
     except Exception: return None
 
@@ -1521,6 +1582,7 @@ def summary_numbers():
     """From the dash module's lint: stale, duplicate and wrong-owner items in Where things stand, and threads open on the person that it lacks. None where there's no dash module."""
     try:
         spec = importlib.util.spec_from_file_location("needs_you", HOME / "modules" / "dash" / "needs_you.py"); n = importlib.util.module_from_spec(spec); spec.loader.exec_module(n)
+        if _ONCE is not None: n.core = core_mod   # its own core() runs the module file again at every call, once per status bar
         c = n.flagged_count()
         if c is not None and c > 5:   # a high count (22 at 2026-11-10 21:08Z; 2 at 22:55Z, nothing measured between): keep the findings so the cause can be read
             try:
@@ -1559,7 +1621,7 @@ def window(t0, t1, log, posts, items):
 def outcomes_in(t0, t1, posts=None):
     """From ~/outcomes.jsonl (core/outcomes.py): of the runs graded in the window, the share that delivered what their post asked, and how many were silent though named."""
     try:
-        spec = importlib.util.spec_from_file_location("outcomes", CORE / "outcomes.py"); oc = importlib.util.module_from_spec(spec); spec.loader.exec_module(oc)
+        oc = core_mod("outcomes")
         s = oc.stats([r for r in jsonl(HOME / "outcomes.jsonl") if t0 <= r.get("at", "") <= t1])
     except Exception: return {"outcomes_graded": 0, "outcome_delivered_pct": None, "outcomes_silent": None, "outcomes_nothing": None, "outcomes_intent_only": None}
     if not s["outcomes_graded"]: return {"outcomes_graded": 0, "outcome_delivered_pct": None, "outcomes_silent": None, "outcomes_nothing": None, "outcomes_intent_only": None}  # no grades, so no count: "0 -> 11, worse" on the grader's first day was a false verdict
@@ -1571,8 +1633,8 @@ def outcomes_in(t0, t1, posts=None):
 def kb_numbers(t0, t1):
     """From the kb query log (core/kbuse.py): searches, how many led to an observed read of what they showed, recall pointers, misses."""
     try:
-        spec = importlib.util.spec_from_file_location("kbuse", CORE / "kbuse.py"); ku = importlib.util.module_from_spec(spec); spec.loader.exec_module(ku)
-        x = ku.numbers(t0[:19], t1[:19])
+        ku = core_mod("kbuse")
+        x = ku.numbers(t0[:19], t1[:19], rs=once("kbuse", ku.records))
     except Exception: return {}
     # kb_finds counts every search, tests and bursts too (2026-11-15: 407, of which 342 were one tester's replay); kb_finds_counted is what kb_find_read_pct divides by (63).
     return {"kb_finds": x["finds"], "kb_finds_counted": x["finds_logged"], "kb_find_read_pct": x["find_read_pct"], "kb_dead_find_pct": x["find_dead_pct"], "kb_recall_injections": x["recalls"], "kb_recall_opened_pct": x["recall_opened_pct"], "kb_misses_explicit": x["misses"], "kb_miss_candidates": x["candidates"]}
@@ -1583,20 +1645,27 @@ HEADLINE = ["kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pc
             "improvements_overdue", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
 
 def scoreboard(since):
-    log, posts, items = jsonl(LOG), jsonl(BOARD), ledger()
+    global _ONCE
+    _ONCE = {}
+    try: return _scoreboard(since)
+    finally: _ONCE = None
+
+def _scoreboard(since):
     d = span(since); t1 = now(); t0 = t1 - d; tp = t0 - d
+    # the two memory-heavy steps that share nothing go first, so their peaks don't sit on top of the loaded board
+    stalled = stalled_now(); both, cur_cost = cost_split(iso(tp), iso(t0))
+    log, posts, items = jsonl(LOG), jsonl(BOARD), ledger()
     cur = window(iso(t0), iso(t1), log, posts, items)
     prev = window(iso(tp), iso(t0), log, posts, items)
     cur["paused_share"], prev["paused_share"] = paused_share(t0, t1), paused_share(tp, t0)  # a window the hive sat paused in reads the pause
-    both, cur_cost = cost_split(iso(tp), iso(t0))
     cur["spend_usd"] = None if cur_cost is None else round(cur_cost, 2)
     prev["spend_usd"] = None if both is None or cur_cost is None else round(both - cur_cost, 2)
     od = due_groups(items)
-    fq = focus_quiet(); fqf = focus_quiet_free()
+    fq = focus_quiet(); fqf = focus_quiet_free(fq); unmeasured = projects_unmeasured()
     cur["artifacts_stale"] = fresh_count()  # core/fresh.py: downstream artifacts older than their source
-    cur.update(stalled_threads=stalled_now(), improvements_overdue=len(od), overdue_ids=[e["id"] for g in od for e in g],
+    cur.update(stalled_threads=stalled, improvements_overdue=len(od), overdue_ids=[e["id"] for g in od for e in g],
                focus_quiet=None if fq is None else len(fq), focus_quiet_threads=fq or [], focus_quiet_free=None if fqf is None else len(fqf),
-               projects_unmeasured=len(projects_unmeasured()), projects_unmeasured_names=projects_unmeasured(), at=iso(t1), since=since, **summary_numbers(), **asks_numbers(iso(t1)))
+               projects_unmeasured=len(unmeasured), projects_unmeasured_names=unmeasured, at=iso(t1), since=since, **summary_numbers(), **asks_numbers(iso(t1)))
     snaps = jsonl(SNAPS)
     older = next((s for s in reversed(snaps) if s.get("since") == since and s.get("at", "") < iso(t0)), None)
     for k in ("stalled_threads", "improvements_overdue", "focus_quiet", "focus_quiet_free", "projects_unmeasured", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d"):
@@ -1612,7 +1681,7 @@ def fresh_count():
 def asks_numbers(t1):
     """From the asks register (core/asks.py): open and owned, orphaned (nobody moving them for 6 h), unowned (open with no owner for 6 h, busy thread or not), oldest open in days."""
     try:
-        spec = importlib.util.spec_from_file_location("asks", CORE / "asks.py"); asks = importlib.util.module_from_spec(spec); spec.loader.exec_module(asks)
+        asks = core_mod("asks")
         items = asks.ledger()
     except Exception: return {}
     o = [e for e in asks.open_items(items) if e.get("status") in ("open", "owned") and e.get("kind") != "direction"]
@@ -1629,7 +1698,7 @@ def asks_numbers(t1):
 def leftovers_flow(items, t0, t1):
     """Leftovers filed and closed (done or dropped) in the window, from the asks register, so leftovers_open can be read as a rate."""
     try:
-        spec = importlib.util.spec_from_file_location("asks", CORE / "asks.py"); asks = importlib.util.module_from_spec(spec); spec.loader.exec_module(asks)
+        asks = core_mod("asks")
         L = [e for e in asks.ledger().values() if e.get("kind") == "leftover"]
     except Exception: return {}
     return {"leftovers_filed": sum(1 for e in L if t0 <= e.get("at", "") <= t1), "leftovers_closed": sum(1 for e in L if e.get("status") in ("done", "dropped") and t0 <= (e.get("done_at") or "") <= t1)}

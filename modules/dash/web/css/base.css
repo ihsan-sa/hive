@@ -16,6 +16,7 @@ ul,ol{padding:0}
 :focus{outline:none}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-s)}
 ::selection{background:var(--sel)}
+::highlight(held){background:var(--sel)}   /* marked words while Send feedback is open (js/ui/held.js) */
 [hidden]{display:none!important}
 
 /* small utilities, the only ones */

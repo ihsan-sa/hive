@@ -140,6 +140,29 @@ def url_date(url):
     return ""
 
 
+def url_month(url):
+    """The month a story's address gives with no day, as "2025-02": /news/top-stories/2025/02/jcc-trustees-endorse-ai-statement/. Not an events listing's month, and not the month's own archive page."""
+    path = urllib.parse.urlsplit(url or "").path
+    if re.search(r"/(?:events?|calendar)/", path, re.I): return ""
+    m = re.search(r"/(20\d\d)/(0[1-9]|1[0-2])/(?!\d\d?(?:/|-|$)|page/)[^/]", path)
+    return f"{m.group(1)}-{m.group(2)}" if m else ""
+
+
+def month_date(url, text, date, today=None):
+    """(date, where it came from): a date read from a page's text, checked against its address's month. When they disagree the first date in the text from that month is the story's, else the month's first day: the Post-Journal prints today's date in its masthead, so a story of February 28, 2025 was dated 2026-12-20 (Ekanger, third held-out draw). A day either side of the month is left alone: a story filed on the 31st can run on the 1st."""
+    month = url_month(url)
+    today = (today or dt.date.today())
+    if not month or month > today.isoformat()[:7]: return date, "text"
+    first = dt.date(int(month[:4]), int(month[5:]), 1)
+    if date:
+        try: d = dt.date.fromisoformat(date[:10])
+        except ValueError: return date, "text"
+        if first - dt.timedelta(days=1) <= d <= first + dt.timedelta(days=31): return date, "text"
+    for m in _TEXT_DATE.finditer(text or ""):
+        if (d := _past(m, today))[:7] == month: return d, "text"
+    return first.isoformat(), "url"
+
+
 PEOPLE_PAGE = re.compile(r"/(?:profiles?|directory|staff(?:-directory)?|people|our-team|meet-the-team|meet-our-staff|leadership)(?:/|\.html?|$|[?#])", re.I)  # a page that lists people by name
 
 
@@ -167,8 +190,8 @@ def page_date(url, meta, ld_items, text, title=""):
             if d: return d, ("meta-modified" if k == "dateModified" else "meta")
     d = url_date(url)
     if d: return d, "url"
-    d = body_date(text, title)
-    if d: return d, "text"
+    d, how = month_date(url, text, body_date(text, title))
+    if d: return d, how
     d = parse_date(meta.get("og:updated_time", ""))   # the last edit, when nothing says when it was written: later than the truth, never a sidebar's date
     return (d, "modified") if d else ("", "")   # "modified": the fetcher asks the site's WordPress record for the published date
 
@@ -200,6 +223,9 @@ def _past(m, today):
     return d.isoformat() if d <= today else ""
 
 
+_SITE_NAME = re.compile(r"^(?:[A-Z][\w.'&-]*\s+|(?:of|the|and|at)\s+){1,6}(?:College|University|Institute|District)$")
+
+
 def _heads(title):
     """The headline inside a page title, longest guess first: "The Rise of the Lifelong Learner || St. Petersburg College", or a site name first and the headline cut short ("Mason Korea | News: Strengthening career connections:...", fnwords123 review)."""
     out = []
@@ -207,7 +233,8 @@ def _heads(title):
         part = re.sub(r"(?:\.\.\.|\u2026)\s*$", "", part.strip()).strip()
         for h in (part, re.sub(r"^[A-Z][\w&' ]{0,20}:\s+", "", part)):   # "News: ..." is a section label
             if len(h) >= 20 and h not in out: out.append(h)
-    return sorted(out, key=len, reverse=True)   # a site name is shorter than a story's headline
+    named = [h for h in out if not _SITE_NAME.search(h)]   # "Ekanger Named To JCC Post | Jamestown Community College": the site's name is the longer, and its place in the menu hid the date under the headline (third held-out draw)
+    return sorted(named, key=len, reverse=True) + [h for h in out if h not in named]   # a site name last: tried only when no headline is in the text
 
 
 NOTICE = re.compile(r"[^.\n]*\b(?:will (?:be )?(?:close|closed|closing)|(?:are|is|remain|be) closed|closures?|reopens?|delayed opening|cancell?ed|(?:weather|campus|emergency) alerts?)\b[^.\n]*", re.I)   # a site-wide notice: its date is the closure's, not the page's

@@ -941,8 +941,9 @@ def cmd_find(a):
         return
     # Release-train runs opened with kb find on the train's own name in 11 of their 14 unread finds (hive-meta K178): the top hit was
     # always the doc their brief already names, and the log was the right next step. Only a query of train words gets the pointer.
+    # For a failing test it names hive search, not kb find: on 12-22 that listed all 12 past posts on test_overnight and 22 on test_heavy, where kb find showed 2 and 1 (K181).
     if _woke_thread() == "release-train" and a.words and set(" ".join(a.words).lower().replace("-", " ").split()) <= TRAIN_WORDS:
-        print("Release-train run: the brief already names the doc (~/kb/release-train.md). The cause is in ~/.hive/release-train/last.log and hold. kb find a failing test or error text for past fixes.")
+        print("Release-train run: the brief already names the doc (~/kb/release-train.md). The cause is in ~/.hive/release-train/last.log and hold. Past holds on a failing test: hive search TEST_NAME --thread release-train --brief")
         return
     c = connect(); refresh(c)
     q = " ".join(a.words); t0 = time.time()

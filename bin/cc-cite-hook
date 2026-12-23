@@ -149,11 +149,33 @@ def self_wait(cmd):
 # E47: a counted answer built on web reads must quote a page that states the count, or finish the tally with code.
 HEDGE = re.compile(r"\b(on my count|by my count|my (own )?(count|tally)|my rough count|a tie on my)\b|\b(about|roughly|around|approximately|nearly)\s+\d[\d,]*\s+(\w+\s+)?(each|laureates?|prizes?|winners?|people|countries|times|medals?|wins?|titles?)\b", re.I)
 
-# E49: a tutor reply must not call a wrong attempt "close" when the number is far off.
-CLOSE = re.compile(r"\b(you['\u2019]?re|you are|that['\u2019]?s|it['\u2019]?s) (very |pretty |so |quite |really )?(close|almost there|nearly there|not far off)\b|\b(close|so close),? but\b|\bnot quite,? but\b", re.I)
+# E49: a tutor reply must not call a wrong attempt "close" when the number is far off. Only in a reply that judges an attempt:
+# "let it finish if it's close", "not yet, but you're close" (a setup) and "close-up" were refused for nothing.
+CLOSE = re.compile(r"(?<!\bif )\b(you['\u2019]?re|you are|that['\u2019]?s|it['\u2019]?s) (very |pretty |so |quite |really )?(close(?![-\w]| to (?:you|me|home)\b)|almost there|nearly there|not far off)\b|\b(close|so close),? but\b|\bnot quite,? but\b", re.I)
+ATTEMPT = re.compile(r"\bnot quite\b|\byour (answer|attempt|number|figure|result|working|total|guess|estimate)\b|\b(right|correct|exact) (answer|number|figure|value|total)\b|\bit should be\b|\b(a bit|a little|slightly) (off|high|low)\b|(?:^|[\"'*_])close,? but\b", re.I)
 
 # E50: a routine process note ("didn't watch it play", "from memory, didn't open pages") reads as the agent's note to itself.
-SELFAUDIT = re.compile(r"\b(did not|didn['\u2019]?t|have not|haven['\u2019]?t|never) (watch(ed)?|see|seen|click(ed)?|open(ed)?) (it|the (chart|animation|page|pages)) ?(play|run|drawn|being drawn|render(ed)?)?\b|\bfrom memory, (did not|didn['\u2019]?t) open\b|\bI did not watch it\b", re.I)
+# Only those notes: "I haven't seen it live", "I did not open it on the phone" are limits the reader needs (12 of 12 refusals
+# in the week to 2026-12-22 were wrong), and so is a note that goes on, there or in
+# the next sentence, to say what the reader should do.
+SELFAUDIT = re.compile(r"(?<!\byou )\b(?:did not|didn['\u2019]?t|have not|haven['\u2019]?t|never) (?:(?:watch(?:ed)?|see|seen) (?:it|the (?:chart|animation|page|plot|drawing)) (?:play|run|drawn|being drawn|render(?:ed)?)\b|open(?:ed)? (?:the|any) pages\b)"
+                       r"|\bI (?:did not|didn['\u2019]?t|have not|haven['\u2019]?t) watch(?:ed)? it\b(?! (?:live|on)\b)|\bfrom memory,? (?:and )?(?:did not|didn['\u2019]?t) open\b", re.I)
+TO_READER = re.compile(r"\b(tell me|let me know|please (try|check|look))\b", re.I)
+# Words a post quotes (a code span or block, a "quoted phrase", a > line) are not what it says itself.
+QUOTED = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|(?<!\w)\"[^\"\n]*\"|\u201c[^\u201c\u201d\n]*\u201d|^[ \t]*>[^\n]*", re.S | re.M)
+
+
+def says(rx, texts, cmd, unless=None):
+    """The first sentence in which one of these posts says rx in its own words, or "". One where it or the next on its line
+    says `unless` doesn't count. When the text is the whole command (a post given as an argument), its quotes hold the post, so they stay."""
+    for t in texts:
+        if t is not cmd: t = QUOTED.sub(" ", t)
+        for line in t.split("\n"):
+            if not rx.search(line): continue
+            parts = re.split(r"(?<=[.!?])\s+", line)
+            for i, x in enumerate(parts):
+                if rx.search(x) and not (unless and unless.search(" ".join(parts[i:i + 2]))): return x
+    return ""
 
 
 # A background wait that polls GitHub CI or a web page uses no CPU here, so 15 min after the turn ends the starter reaps it
@@ -300,12 +322,13 @@ def main():
                      "If you are sure it can't match itself, send the same command again and it goes through.", "self-wait")
             if r: return r
         if not POST.search(cmd) or "--done-quiet" in cmd: return 0
-        if SELFAUDIT.search(cmd):
+        posts = post_texts(cmd, d.get("cwd"))
+        if says(SELFAUDIT, posts, cmd, unless=TO_READER):
             r = once(cmd + "#audit", "This post ends with a note about how you checked (\"didn't watch it play\", \"didn't open the pages\"). The reader takes it as your note to yourself. "
                      "Drop it. If something specific could be broken and the person needs to know (a button you could not press, a number you could not look up), say that in one plain clause aimed at them, "
                      "e.g. \"I haven't tried the Pause button; tell me if it doesn't work.\" If it truly matters, send the same post again and it goes through.", "self-audit")
             if r: return r
-        if CLOSE.search(cmd):
+        if says(CLOSE, posts, cmd) and says(ATTEMPT, posts, cmd):
             r = once(cmd + "#close", "This post tells someone their answer is \"close\" or \"almost there\". Work out the gap first: only say close if their number is within about 1% of the right one. "
                      "If it is further off, say plainly that it is not right, name the mistake, and let them see the correct steps (the year-by-year numbers) before or instead of any praise. "
                      "If it really is close, send the same post again and it goes through.", "close")
@@ -317,12 +340,12 @@ def main():
                      "against what it says and against your earlier answers in this chat. Put in the post whatever of that the person needs. "
                      "If nothing there bears on it, send the same post again and it goes through.", "follow-up")
             if r: return r
-        if HEDGE.search(cmd) and web_reads(d["transcript_path"]):
+        if says(HEDGE, posts, cmd) and web_reads(d["transcript_path"]):
             return once(cmd + "#count", "This post gives a count as \"about N\" or \"on my count\". For a counting question, quote a page that states each number "
                         "(cite it with a footnote) or finish the tally with code, then give exact numbers, say what was counted and as of which year, and make the numbers agree with each other. "
                         "If the number truly is approximate at the source, send the same post again and it goes through.", "count")
         # a footnote; a bare or inline link alone draws no Sources list
-        bare = [t for t in post_texts(cmd, d.get("cwd")) if len(t) >= LONG and "[^" not in t]
+        bare = [t for t in posts if len(t) >= LONG and "[^" not in t]
         if not bare or not web_reads(d["transcript_path"]): return 0
     except Exception:
         return 0

@@ -10,6 +10,7 @@ import { S, can, post, setupDone, holdStill } from "../core/store.js";
 import { threadHref } from "../core/router.js";
 import { button } from "./kit.js";
 import { snapshot } from "./snapshot.js";
+import { holdPointer } from "./held.js";
 import { uploadFile } from "../core/upload.js";
 import { boxOrigin, rootBox } from "./rootbox.js";
 
@@ -253,11 +254,11 @@ export async function openFeedback() {
   }
   dlg.addEventListener("keydown", e => e.stopPropagation());   // what's open under the picture stays as it is: Escape closes this overlay only, and no shortcut acts on the page under it
   dlg.addEventListener("close", () => { if (FB.draftId && !away) { post("/api/feedback-draft-done", { id: FB.draftId }).catch(() => {}); FB.draftId = null; }
-    if (!away) { removeEventListener("resize", resized); dlg.remove(); FB.open = false; holdStill(false); back(); requestAnimationFrame(back); } });
+    if (!away) { removeEventListener("resize", resized); dlg.remove(); FB.open = false; letGo(); holdStill(false); back(); requestAnimationFrame(back); } });
   // The page is laid out anew at another size, so boxes drawn on the old one would sit on the wrong thing: from there on the copy shows.
   const resized = async () => { if (!live || away) return; await copying; if (live && pic && dlg.open && (size().w !== pic.width || size().h !== pic.height)) { live = false; show(); } };
   addEventListener("resize", resized);
-  const back = holdScroll(); holdStill(true);
+  const back = holdScroll(), letGo = holdPointer(dlg); holdStill(true);   // before it opens: opening takes the mouse, the cursor and the marked words from the page
   document.body.append(dlg); show(); dlg.showModal(); text.focus({ preventScroll: true }); back();
   copying = (async () => {
     await new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 100); });   // the grey first: copying a big page takes a moment (the timeout is for a tab with no frames)

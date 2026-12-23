@@ -139,7 +139,10 @@ export function backCloses() {
   new MutationObserver(ms => { if (!queued && ms.some(relevant)) { queued = true; requestAnimationFrame(check); } })
     .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "open", "class"] });
   addEventListener("popstate", e => {
+    const own = taking && Date.now() - taking.t <= 10e3;
     if (taking && landed()) return;
+    // Our own Back, for a thing closed a moment ago, landed under one opened since (feedback closed and opened again at once): it took that one's entry, and nobody pressed Back. The entry again, not a close.
+    if (own && !taking && pushed && !(e.state && e.state[MARK])) { pushed = false; if (isOpen() && !queued) { queued = true; requestAnimationFrame(check); } return; }
     if (pushed && !(e.state && e.state[MARK])) { pushed = false; if (isOpen()) shut(); return; }
     // Landed on an extra entry whose menu went away with a page change: nothing to close here, so this Back goes on to the page before.
     if (e.state && e.state[MARK] && !isOpen()) history.back();

@@ -5,6 +5,7 @@ import { S, can } from "../core/store.js";
 import { IB, pollInbox, markRead, onInbox } from "../core/inbox.js";
 import { agentLabel, displayText, threadTitle } from "../core/model.js";
 import { ago, firstSentence, plural } from "../core/format.js";
+import { hereTimes } from "../core/localtime.js";
 import { threadHref } from "../core/router.js";
 import { form } from "../templates.js";
 import { button, empty, list, pageHeader, section } from "../ui/kit.js";
@@ -48,7 +49,7 @@ export default chatPlace("inbox", {
         lead: unread.length ? h("span", { class: "inb-new", "data-tone": "info" }, "New") : null,
         title: threadTitle(p.thread), sub: agentLabel(p.from),
         meta: [ago(Date.parse(p.at)), all.length > 1 ? `${all.length} like this` : null, p.closed ? "no longer needs you" : p.answered ? "you've replied since" : null, p.files ? plural(p.files, "file") : null].filter(Boolean).join(" · "),
-        text: firstSentence(displayText({ text: body(p) })),
+        text: hereTimes(firstSentence(displayText({ text: body(p) })), Date.parse(p.at)),
       }; }), { limit: innerWidth < 640 ? IB.shown || 12 : undefined, onMore: () => { IB.shown = (IB.shown || 12) + 20; update && update(); }, empty: "Nothing yet. When an agent needs you or finishes something you asked for, it shows here." }))],
     });
   },

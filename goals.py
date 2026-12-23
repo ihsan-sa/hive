@@ -737,7 +737,7 @@ def brief(row):
                      "give each a check that can run, or strike it.")
         if row.get("blocked"):
             rung += (f"\n\n**Blocked rungs on this ladder ({len(row['blocked'])}):** " + "; ".join('"' + re.sub(r"\s+", " ", x.replace("`", ""))[:100] + '"' for x in row["blocked"][:3]) +
-                     ". Check whether each block still holds (a date passed, a job back on, a fix landed); reopen any that no longer does as `- [ ]` and take it before writing new rungs.")
+                     ". Check whether each block still holds (a date passed, a job back on, a fix landed); reopen any that no longer does (`--reopen WHY`) and take it before writing new rungs.")
     for txt_, why_ in (row.get("bad_gates") or [])[:2]:
         gtxt_ = re.sub(r"\s+", " ", txt_.replace("`", ""))[:90]
         rung += f"\n\n**A `when:` gate on this ladder never changes its answer:** \"{gtxt_}\": {why_}. Rewrite the gate in this run."
@@ -765,7 +765,7 @@ Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.
 - A rung is work that needs nobody's sign-off and moves the measure in goals.md, with a `check:` someone else could run. Hard limits hold (no money, no acting in the person's name, no credentials handed out). Drafting, building, simulating and testing are all open while an account or a go waits.
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
-- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. `hive goals --file PROJECT --outline` (with `--section "words"` for one section) prints the Measure lines and each section's counts, Weighed line and open rungs. They need no reading of the file to find the line, and no sed or python on it.
+- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--reopen WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. `hive goals --file PROJECT --outline` (with `--section "words"` for one section) prints the Measure lines and each section's counts, Weighed line and open rungs. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
 - A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed. A gate tests that the thing the rung reads exists (the first nightly's output after the patch, the result file itself, the day the tool takes the reading), not that what comes before it has happened: a gate that passes on the patch landing, on any new file in the folder, or on a date before the tool accepts it wakes a round with nothing to read. Run the gate once yourself and say what it printed.
@@ -921,7 +921,7 @@ def outline(txt, section=None, width=160):
 
 def edit_rung(txt, words, op, arg="", date=None):
     """One edit to the rung `words` picks, so a round needs no sed or python on goals.md (L199: hand edits and the reads that find the rung were
-    2.5% of all money in keeper rounds, 12-01..12-03). op: note (append ` — arg`), redate (set `after:DATE`, note why), block (`[!]`, why),
+    2.5% of all money in keeper rounds, 12-01..12-03). op: note (append ` — arg`), redate (set `after:DATE`, note why), block (`[!]`, why), reopen (`[!]` back to `[ ]`, why),
     strike (`[-]` with STRUCK and why), add (insert the rung text `arg` after it; any rung, ticked ones too). Returns (new text, changed line)."""
     lines = txt.split("\n"); day = (date or now().astimezone().date().isoformat())[5:10]
     arg = " ".join(str(arg).split())
@@ -948,6 +948,9 @@ def edit_rung(txt, words, op, arg="", date=None):
         else: m = LEAD.match(l); l = l[:m.end()] + f"after:{d} " + l[m.end():]
         if arg: l += f" — re-dated {now().astimezone().date().isoformat()[5:]}: {arg}"
     elif op == "block": l = re.sub(r"\[[ !]\]", "[!]", l, count=1) + f" — blocked {day}: {arg}"
+    elif op == "reopen":
+        if not re.match(r"\s*-\s+\[!\]", l): raise ValueError("--reopen is for a blocked [!] rung; this one is open")
+        l = re.sub(r"\[!\]", "[ ]", l, count=1) + f" — reopened {day}: {arg}"
     elif op == "strike": l = re.sub(r"\[[ !]\]", "[-]", l, count=1) + f" — STRUCK {day}: {arg}"
     else: raise ValueError(f"unknown edit {op!r}")
     lines[i] = l; return "\n".join(lines), l
@@ -1128,6 +1131,7 @@ def main():
     ed.add_argument("--note", metavar="TEXT", help="append ` — TEXT` to the rung (a reading, a re-weigh)")
     ed.add_argument("--redate", metavar="DATE", help="set the rung's after: tag (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ); --why says why")
     ed.add_argument("--block", metavar="WHY", help="mark the rung [!] with why")
+    ed.add_argument("--reopen", metavar="WHY", help="a blocked [!] rung whose block lifted: back to [ ], with why")
     ed.add_argument("--strike", metavar="WHY", help="mark the rung [-] STRUCK with why")
     ed.add_argument("--add-after", metavar="TEXT", help="insert a new open rung (with a check:) after the rung --rung names; - reads it from stdin")
     ed.add_argument("--weighed", metavar="TEXT", help="write the Weighed line of the --section; replaces its old one (--replace WORDS when there are several)")
@@ -1136,7 +1140,7 @@ def main():
     ed.add_argument("--replace", metavar="WORDS", help="with --weighed: words from the Weighed line to replace")
     ed.add_argument("--thread", metavar="THREAD", help="with an edit and no --file: the ladder's thread")
     a = ap.parse_args()
-    edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
+    edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("reopen", a.reopen), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
     if a.outline and not edits and not a.tick:
         if a.file:
             try: fs = [goals_file(a.file)]

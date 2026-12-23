@@ -29,6 +29,16 @@ def posts():
         try: yield json.loads(line)
         except ValueError: pass
 
+def new_id():
+    """A new post's id: the minute, then 4 hex, never one the board's last 1 MB already names. Two posts of one minute could draw the same 4
+    (it happened on the live board), and every reader by id (memory's chat check, a reply, a relay) then takes one post for the other."""
+    try:
+        with BOARD.open("rb") as f: f.seek(max(0, f.seek(0, 2) - 2**20)); tail = f.read()
+    except OSError: tail = b""
+    while True:
+        pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
+        if f'"{pid}"'.encode() not in tail: return pid
+
 def names(to):  # "to" may be a list or a string; normalise to bare lowercase names
     if isinstance(to, str): to = to.replace(",", " ").split()
     return [t.lstrip("@").lower() for t in (to or [])]
@@ -507,7 +517,7 @@ def relay_post(src, thread, to, me, why=None, model=None):
     if src.get("thread") == thread: return None
     for q in posts():
         if q.get("relay_of") == src.get("id") and q.get("thread") == thread: return q.get("id")
-    pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
+    pid = new_id()
     # The relayer's why stays out of the text, in relay_why: the text is from the original's author, so a why inside it could pass
     # for their words (R36c). The dash shows relay_why as the relayer's own line.
     head = f"Passed on from {src.get('from')} in thread {src.get('thread')} ({src.get('id')})"
@@ -850,7 +860,7 @@ def cmd_post(a):
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
     if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
         sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone, voice memos or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
-    pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
+    pid = new_id()
     files = attach([attachable(f, a.as_ == "person") for f in a.file or []], pid)
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
          "to": ["@" + n for n in dict.fromkeys(to)], "thread": a.thread or pid, "text": text}
@@ -860,13 +870,6 @@ def cmd_post(a):
     if mem: p["text"], p["memory"] = mem
     reason = chat_reason(p) if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ else None
     if reason: p["text"], p["reason"] = reason[0], reason[1]
-    # The second pass: a fresh reader with web tools checks an answer before the person sees it (core/secondpass.py). Behind config.json "second_pass".
-    second = None
-    if c.get("second_pass") and HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_:
-        try:
-            import secondpass
-            if secondpass.wanted(p, c, posts()): second = p["text"]; p["text"] = secondpass.run(p, c, posts(), STATE, files); p["at"] = now()
-        except Exception: pass   # a copied hive with no secondpass.py: posting still works
     if getattr(a, "end", False):  # the run's last act: the hook ends the run here, with no further model call, if nothing holds the stop
         import inbox
         if inbox.has_stop_line(text): p["end"] = True
@@ -900,8 +903,6 @@ def cmd_post(a):
         f.write(json.dumps(p) + "\n")
     print(pid, flush=True)
     me = (a.as_ or os.environ.get("HIVE_NAME", "")).lower()
-    if second is not None and second.strip() != p["text"].strip():
-        print("hive post: a second reader checked your answer and changed it before it was posted. This is what the person sees; go on from it, and don't post it again:\n\n" + p["text"], flush=True)
     # A conversation an agent opens by posting (a reviewer's ruling, an ask to rootwarden) is owed a title at once: the Stop ask comes too late in a run that stays up for hours (tidy 12-22: five untitled, the run still live).
     if p["thread"] == pid and not a.as_ and HASH_NAME.fullmatch(str(p["from"]).lower()):
         print(f'hive post: this opens a new conversation. Give it a short plain title now: hive rename {pid} "…"', file=sys.stderr)
@@ -1271,6 +1272,13 @@ def runway(c, path, used):
         return f"  [at this rate it stops {f(hit)}, resets {f(reset)}]"
     except (OSError, ValueError, KeyError, TypeError): return ""
 
+def began():
+    """When this process started. Under load hive takes seconds to load, and a post made meanwhile is after the caller asked. No /proc: now."""
+    try:
+        ticks = int(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19])
+        return time.time() - max(0, time.clock_gettime(time.CLOCK_BOOTTIME) - ticks / os.sysconf("SC_CLK_TCK"))
+    except (OSError, ValueError, IndexError, AttributeError): return time.time()
+
 def cmd_wait(a):
     """Block until a post made from now on is addressed to --to (default: you) or lands in --thread; print it.
     Run it in the background to be woken: exit 0 on a post, 1 on --timeout.
@@ -1278,18 +1286,32 @@ def cmd_wait(a):
     exit 0 once CMD succeeds, 1 on --timeout, 2 as soon as a post from someone else names you or lands in your thread. The inbox
     hook hands posts over only between tool calls, so a foreground `until ...; sleep` loop held the person's posts up to 9 min
     (813 s of the ten slowest replies of Nov 19-21, a1b7b 2026-11-21); this returns at once so the post reaches you.
-    Reads only what was added to the board since it started, not the whole file each tick."""
+    Reads only what was added to the board since it started, not the whole file each tick. "From now on" counts from the start of the
+    process: a post made while hive was still loading was missed for the whole wait (test_inbox_wait_note's flakes, 2026-12-22)."""
     me = os.environ.get("HIVE_NAME", "").lower()
     who, t0 = (a.to or me).lstrip("@").lower(), time.time()
     end, mine = t0 + a.timeout, a.thread or (woke_thread() if a.until else None)
     try: off = BOARD.stat().st_size
     except OSError: off = 0
+    def loading():
+        """The posts from between this process's start and `off`. `at` is in whole seconds: one from the very second it started counts
+        only for a named caller, whose own posts are skipped; for the rest it may be the post they made just before the wait."""
+        try:
+            with BOARD.open("rb") as fh: fh.seek(max(0, off - 262144)); b = fh.read(off - fh.tell())
+        except OSError: return []
+        first = int(began() - 0.02) + (0 if me else 1)
+        def late(p):
+            try: return dt.datetime.fromisoformat(str(p.get("at"))).timestamp() >= first
+            except ValueError: return False
+        return [p for p in mine_in(b) if late(p)]
     def new():
         nonlocal off
         try:
             with BOARD.open("rb") as fh: fh.seek(off); b = fh.read()
         except OSError: return []
         b = b[:b.rfind(b"\n") + 1]; off += len(b)
+        return mine_in(b)
+    def mine_in(b):
         out = []
         for line in b.decode(errors="replace").splitlines():
             try: p = json.loads(line)
@@ -1297,8 +1319,9 @@ def cmd_wait(a):
             if isinstance(p, dict) and str(p.get("from", "")).lower() != me and \
                ((mine and p.get("thread") == mine) or ((a.until or not a.thread) and who in names(p.get("to")))): out.append(p)
         return out
+    early = loading()
     while True:
-        if (got := new()):
+        if (got := early + new()):
             if not a.until:
                 for p in got: show(p)
                 return

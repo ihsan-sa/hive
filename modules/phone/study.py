@@ -7,7 +7,7 @@ line protocol (SAY / CARD / MARK / SHOW / NOTE / QUIET), and each line becomes a
 
 Frames live in memory only: the one being looked at, one queued (a newer frame replaces it), and the newest for a context rollover.
 """
-import difflib, base64, json, math, os, re, subprocess, threading, time
+import difflib, base64, json, math, os, queue, re, subprocess, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -1950,6 +1950,143 @@ def via_pointer(text):
     return None
 
 
+# The second look at a red mark (eval.md, "A second look at a red mark"): the tutor can't tell a value with a step still to come from a slip.
+SECOND = os.environ.get("STUDY_SECOND", "on")   # off: a red mark shows as the tutor wrote it
+SECOND_S = 5.0                   # no verdict by then: the mark shows, as it did before
+SECOND_WHYS = () if SECOND == "off" else ("look", "stuck")   # not on a settled look (it let too many slips wait), nor on their words (never tried)
+SECOND_PROMPT = """You check a tutor's red mark before the student sees it. A student works a problem by hand on a board and a tutor watches through a camera. The tutor has put a red box on the board. You get the picture with that box drawn on it. The student may still be in the middle of the work: the last line can be cut off anywhere, because the next part isn't written yet.
+
+Read the given and every line. Work the problem yourself, the way the student is doing it. Then decide about what is inside the red box, as it stands on the board.
+
+STEP: right so far. What is in the box turns up on the right way, and only something that comes after it is missing. It can be a number, but just as well one term of a sum, a formula not worked out yet, an expression with the numbers just put in, or a form that only says more work is needed. What is missing can be the rest of a line that is still being written, or a separate step such as a sign turn, a doubling, a constant to add, a scaling, a root, a unit change, a second term, a limit still to work out. The name in front of the equals sign does not count against it. People write the asked name first and work towards it, so "mean = 48" before the division by n, or "T = 25" before the 273 is added, is STEP and not WRONG. A student who stops there and one who forgot the step have written the same thing, and both are STEP.
+RIGHT: it is true and needs nothing more.
+WRONG: something you can point to that is false even if more is written after it: a wrong operation, sign, number, unit or formula; a formula or derivative written as finished with a part left out or swapped; a number the right way never passes through; or a line below the box that already goes on from it as if the missing step were done.
+
+Answer in exactly two lines, nothing before them:
+WAY: the values the right way passes through, in order, as short as you can
+VERDICT: STEP, RIGHT or WRONG"""
+_VERDICT = re.compile(r"VERDICT:\W*(STEP|RIGHT|WRONG)")
+SECOND_KINDS = ("underline", "circle", "box", "cross")   # an arrow or a label goes with the mark before it
+# What the next look hears: the tutor thinks they saw its mark, and would leave a slip at that.
+HELD_ALL, HELD_ONE = " Your red mark on the last look was not shown, and of the lines after it only a question that names no slip: ", " Your red {k} at {at} on the last look was not shown{lost}: "
+HELD_NEXT = {
+    "STEP": "what it marks looks right so far, with a step still to come. Leave it unmarked while it stands there alone; if they ask or are"
+            " stuck there, say in words what kind of step is left. If a line now goes on from it as if that step were done, or it was a real"
+            " slip after all, mark that and say so.",
+    "RIGHT": "a second look found nothing wrong there. Work that part again: if it is a slip after all, mark it again and say so.",
+    "CUT": "they had moved on before it could show. If what it marked is still wrong on the board, mark it again and say so."}
+ONE_MORE = ("One of your values isn't finished yet: it needs one more step before you use it.", "There's a value there that still needs one more step.")
+AS_IT_IS = ("I don't see a slip in that.", "That part holds up.")
+# What is left of the words after a held mark: the question, without the claim of a slip.
+_CUTS = re.compile(r"(?<=[:;.!?])\s+|,\s+(?=(?:so|but|and|then|yet)\b)|\s+(?=but\b)|\s+[-–—]\s+", re.I)
+_CLAIMS = re.compile(r"\b(?:slips?|slipped|wrong|mistakes?|mistaken|errors?|incorrect|not\s+(?:\w+\s+)?(?:right|correct|match\w*|hold)|not quite|(?:is|are|looks?|seems?) off|off by|missing|missed|forg[eo]t\w*|skipped|left out|(?:you(?:[’']ve| have)?|got|gets) (?:dropped|lost|swapped|flipped)|mix(?:ed)?[- ]up|too (?:big|small|large|low|high|many|few)|can[’']t be|an? (?:\w+ )?problem|(?:try|start|look|check) again|check (?:the|your)|instead of|(?:is|are|does|do)n[’']t (?:agree|fit|follow|finished|the)|should(?:n[’']t| not)? (?:be|have been))\b|n[’']t\s+(?:\w+\s+)?(?:right|correct|match\w*|hold|account|put|include|count)\b", re.I)
+_LEAD = re.compile(r"\A(?:so(?! far\b)|but|and|then|yet|now)\b,?\s+", re.I)
+_POINTS_BACK = re.compile(r"(?:\w+\s+){1,2}(?:it|they)\b|(?:is|are|was|does)\s+(?:that|this)\s+(?:the|a|an)\b", re.I)
+_STEP_WORDS = re.compile(r"\b(?:add(?:s|ed|ing)?|plus|minus|subtract\w*|tak(?:e|es|ing) away)\b", re.I)
+
+def question(text):
+    """Only the question of a line whose red mark was held back, with no word of a slip; None when there is none."""
+    if "?" not in text: return None
+    text, before = text[:text.rindex("?") + 1], ""
+    for at in [0] + [m.end() for m in _CUTS.finditer(text)]:
+        q = _LEAD.sub("", text[at:]).strip()
+        if len(q.split()) < 3 or _CLAIMS.search(q): continue
+        if re.search(r"[:;.!]\s|,\s+(?:so|but)\b", q): before = q; continue   # something is said before it asks
+        if before and (len(q.split()) < 7 or _POINTS_BACK.match(q)): q = before   # "where is it measured from?": what "it" is was just said
+        return q[0].upper() + q[1:]
+    return None
+
+
+def boxed(jpeg, mk):
+    """The frame with a red box round a mark, as a JPEG: what the second look gets."""
+    import av, numpy as np
+    a = av.CodecContext.create("mjpeg", "r").decode(av.Packet(jpeg))[0].to_ndarray(format="rgb24")
+    H, W = a.shape[:2]
+    x, y, w, h = mk["x"] * W, mk["y"] * H, mk["w"] * W, mk["h"] * H
+    x0, x1 = (int(min(max(v, 1), W - 2)) for v in (x - w / 2 - 10, x + w / 2 + 10))
+    y0, y1 = (int(min(max(v, 1), H - 2)) for v in (y - h / 2 - 8, y + h / 2 + 8))
+    box = np.zeros((H, W), bool); box[y0:y1 + 1, x0:x1 + 1] = True; box[y0 + 4:max(y1 - 3, y0 + 4), x0 + 4:max(x1 - 3, x0 + 4)] = False
+    a[box] = (230, 20, 20)
+    return av_jpeg(a)
+
+
+def av_jpeg(a):
+    """An RGB picture (rows, columns, 3) as a JPEG."""
+    import av
+    from fractions import Fraction
+    enc = av.CodecContext.create("mjpeg", "w")
+    enc.width, enc.height, enc.pix_fmt, enc.time_base, enc.options = a.shape[1], a.shape[0], "yuvj420p", Fraction(1, 1), {"qmin": "3", "qmax": "3"}
+    return b"".join(bytes(p) for f in (av.VideoFrame.from_ndarray(a, format="rgb24"), None) for p in enc.encode(f))
+
+
+class SecondLook:
+    """Asks a process of its own about one red mark: right so far (STEP), right (RIGHT) or WRONG. Every question gets a fresh process
+    (nothing carries over from the last one), so one always waits ready."""
+
+    def __init__(self, login, call):
+        self.call, self.gone, self.spare = call, False, None
+        self.argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", STUDY_MODEL,
+                     "--safe-mode", "--tools", "", "--system-prompt", SECOND_PROMPT, "--no-session-persistence", "--strict-mcp-config",
+                     "--disable-slash-commands"]
+        self.env = tutor_env(login, call)
+        self.lock = threading.Lock()
+        self._start()
+
+    def _start(self):
+        with self.lock:
+            if self.gone: return
+            try: self.spare = subprocess.Popen(self.argv, cwd=str(scratch()), env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                               stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            except OSError as e: self.call.note(f"study second look: no process: {e}")   # the tutor goes on without it; the next ask tries again
+
+    def ask(self, jpeg, mk, off=lambda: False):
+        """-> (verdict or None, dollars). None: no verdict in SECOND_S, no answer, a refusal, or off() turned true."""
+        t0, got = time.time(), queue.Queue()
+        with self.lock: p, self.spare = self.spare, None
+        if p is None: self._start(); return None, 0.0
+        try:
+            content = StudyBrain._image(boxed(jpeg, mk)) + [{"type": "text", "text": "The board now, with the tutor's red box."}]
+            threading.Thread(target=self._answer, args=(p, content, got), daemon=True).start()
+            while time.time() - t0 < SECOND_S and not self.gone and not off():
+                try: return got.get(timeout=0.05)
+                except queue.Empty: pass
+            return None, 0.0
+        finally:
+            threading.Thread(target=end_process, args=(p,), daemon=True).start()
+            self._start()
+
+    @staticmethod
+    def _answer(p, content, got):
+        try: p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"); p.stdin.flush()
+        except (OSError, ValueError): return got.put((None, 0.0))   # a frame is more than a pipe holds: the write waits for it to read
+        for raw in p.stdout:
+            try: m = json.loads(raw)
+            except ValueError: continue
+            if m.get("type") == "result":
+                v = None if m.get("is_error") else _VERDICT.search(str(m.get("result") or ""))
+                return got.put((v[1] if v else None, m.get("total_cost_usd") or 0.0))
+        got.put((None, 0.0))
+
+    def stop(self):
+        with self.lock: self.gone, p, self.spare = True, self.spare, None
+        if p: threading.Thread(target=end_process, args=(p,), daemon=True).start()
+
+
+def tutor_env(login, call):
+    env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")}
+    env.update({"CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp"))})
+    return env
+
+
+def end_process(p):
+    try: p.terminate(); p.wait(5)
+    except Exception:
+        try: p.kill(); p.wait(2)
+        except Exception: pass
+    try: p.stdin.close()   # last: it would wait for a write still going on
+    except (OSError, ValueError): pass
+
+
 class StudyBrain:
     """One claude -p process watching the board. The Call sees it as a brain: .dead, .send(text), .stop(). Frames come through look().
     One look is out at a time and one waits; a question or Look cancels an automatic look still running (DESIGN 3)."""
@@ -1974,12 +2111,11 @@ class StudyBrain:
                 "--include-partial-messages", "--model", STUDY_MODEL, "--safe-mode", "--tools", "", "--system-prompt", PROMPT,
                 "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"]
         if STUDY_EFFORT: argv += ["--effort", STUDY_EFFORT]
-        env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")}
-        env.update({"CLAUDE_CONFIG_DIR": self.login, "PHONE_CALL": call.id, "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp"))})
-        self.p = subprocess.Popen(argv, cwd=str(scratch()), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen(argv, cwd=str(scratch()), env=tutor_env(self.login, call), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._err, daemon=True).start()
+        self.second = SecondLook(self.login, call) if SECOND_WHYS else None
 
     # input -----------------------------------------------------------------
     @staticmethod
@@ -2052,13 +2188,15 @@ class StudyBrain:
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
         if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
+        told, self.held_red = getattr(self, "held_red", None) or [], None   # what became of each mark held back: (verdict, mark, its look)
+        for v, mk, at in told: text += (HELD_ALL if len(told) == 1 and not at.get("red") else HELD_ONE.format(**mk, lost="" if at.get("red") else ", and of the lines after it only a question that names no slip")) + HELD_NEXT[v]
         if self.primer: text, self.primer = self.primer + "\n\n" + text, None
         content = [{"type": "text", "text": text}] + (self._image(jpeg) if jpeg is not None else [])
         self.marks = 0
         self.new_look()
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard, "typed": q.get("typed"),
-                     "start": len(c.lines), "shown": 0, "held": None,
+                     "start": len(c.lines), "shown": 0, "held": None, "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
                      "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
         c.emit("look", n=n, why=q["why"])
@@ -2109,6 +2247,7 @@ class StudyBrain:
                 self._done(m)
         if (b := self.busy) and self.call.brain is self: self.release(b); self.show_bare(b)   # it stopped mid-look: the line it wrote is not lost
         self.dead = True
+        if getattr(self, "second", None): self.second.stop()
         self.call.brain_exit(self)
 
     def _line(self, ln):
@@ -2145,25 +2284,31 @@ class StudyBrain:
                     if names and not names & getattr(self, "old_names", set()) and has_formula(mm[1]): self.old = []
                     self.key_names, self.key_form = set(), False
                     self.keys = []
+                self.key_text = "" if getattr(self, "key_seq", None) == b["seq"] else mm[1]   # the look's only KEY (own_part)
                 self.keys, self.key_seq, self.key_look = self.keys + k, b["seq"], getattr(self, "looks", 0)
                 self.key_dims = getattr(self, "key_dims", set()) | _keep(k)[0]   # givens
                 self.key_names, self.key_form = getattr(self, "key_names", set()) | names, getattr(self, "key_form", False) or has_formula(mm[1])
             elif not mm[1].strip(" .*_`"): b["key_next"] = True   # "KEY:" alone: what it is comes on the next line
             return
-        if b["first"] is None and not re.match(r"NOTE\s*:", ln): b["first"] = time.time()   # the first thing they get; a NOTE is never shown
+        if b["first"] is None and not b.get("calm") and not b.get("cancelled") and not re.match(r"NOTE\s*:", ln): b["first"] = time.time()   # the first thing they get; a NOTE is never shown
         frame = b.get("n") or 0
         c = self.call
         if (mm := re.match(r"(SAY|CARD|NOTE)\s*:\s*(.*)", ln, re.S)):
             kind, text = mm[1], " ".join(mm[2].split())[:300]
             if not text: return
             if kind == "NOTE": self.notes.append(text); self.notes[:] = self.notes[-10:]; return
+            if b.get("calm"):   # it says what the mark said (hold): only its question is left
+                if kind == "SAY": text = question(text)
+                if not text or "?" not in text or _CLAIMS.search(text): return
+                # a short question is too few words for repeats(): the same one isn't asked twice in a look, nor again on a stuck look
+                if text[1:] in " ".join(t for s, t in c.lines[-SAID_BACK if b["why"] == "stuck" else b["start"]:] if s not in ("person", "system", "phone")): return
             if b.get("cancelled") and not b.get("releasing"): return   # a line held before the cancel goes as it would have
             if not (text := to_them(text)): return
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
             if NOW_RIGHT.search(text): self.old = []
             if not b.get("releasing") and self.opened(text): b.setdefault("opened", []).append(ln); return   # decided at the end of the look
-            if (g := self.gives(text)): return self.gave(text, kind, b, g)
+            if (g := self.gives(text)) and not (kind == "SAY" and self.own_part(text, b)): return self.gave(text, kind, b, g)
             raw = text   # for saw(): as written, before texify
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
@@ -2181,6 +2326,7 @@ class StudyBrain:
                 b.setdefault("dropped", text)   # a stuck look left with nothing is asked again (again)
                 print(f"phone: study {c.id} dropped a {kind} that said again what the tutor said", flush=True); return
             b["shown"] += 1
+            if b["first"] is None and not b.get("releasing"): b["first"] = time.time()   # a question left after a held mark (calm)
             self.saw(raw)
             c.study_line(text, self, spoken)
             return
@@ -2194,15 +2340,17 @@ class StudyBrain:
                         self.old = []   # a sign named stays named: the tick may be on another line (open_ok)
                         self.ops = []   # a given of that problem goes with it, even when the look's KEY came first (givens)
                         if getattr(self, "key_seq", None) != b["seq"]: self.keys = []
-                    if mk["c"] == "red": self.red_look = getattr(self, "looks", 0)   # a slip in play (via_givens)
-                    elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
                     if mk["k"] in ("underline", "circle", "box"):   # drawn to the writing on the frame looked at
                         j = b.get("jpeg") if mk["f"] == b.get("n") else None
                         mk = snap_underline(mk, j) if mk["k"] == "underline" else fit_ring(mk, j)
+                    if mk["c"] == "red" and getattr(self, "second", None) and self.hold(mk, b): return
+                    if mk["c"] == "red": self.red_look = getattr(self, "looks", 0); b["red"] = True   # a slip in play (via_givens)
+                    elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
                     self.marks += 1; c.emit("mark", **mk)
                     if b.get("marked") != "red": b["marked"] = "tick" if mk["k"] == "tick" and mk["c"] == "green" else "red"
             elif (sh := parse_show(mm[2], frame, self.sizes)): c.emit("show", **sh)
             return
+        if b.get("calm"): return
         if re.match(r"(?:MARK|SHOW)\b\s*(?:[{:]|$)", ln): print(f"phone: study {c.id} dropped a mark it couldn't read", flush=True); return   # cut-off JSON is no hint
         if (b["why"] in ("spoke", "look") and not b["shown"] and (b["held"] is None or b["held"][2:]) and not NARRATES.search(ln)
                 and sayable(" ".join(ln.split()), True) == "say"):   # the answer to an ask with its "SAY:" left off (eval.md, 12-18)
@@ -2219,6 +2367,46 @@ class StudyBrain:
         b["shown"] += 1
         self.saw(" ".join(ln.split())[:300])
         b["bare"] = text   # off-protocol prose: card only, shown at the next line or the end of the look (unbare)
+
+    def hold(self, mk, b):
+        """Is this red mark held back? A second look at the marked frame says whether what it marks is wrong. When it isn't, neither the
+        mark nor its words show, only the question in them (line; they come after their mark in all but 1 look of 1,000), and the next look is told. No
+        verdict shows the mark. A look cancelled or a call ended while it waits shows nothing, as after any cancel; the next look is told that too."""
+        jpeg = b.get("jpeg") if mk["f"] == b.get("n") else None
+        if b["why"] not in SECOND_WHYS: return False
+        if mk["k"] not in SECOND_KINDS or not jpeg or b.get("asked", 0) >= MAX_MARKS: return bool(b.get("calm"))
+        b["asked"], new, t0 = b.get("asked", 0) + 1, not b["shown"] and not b.get("marked"), time.time()
+        if new: b["first"] = None   # they have nothing yet
+        try: v, cost = self.second.ask(jpeg, mk, lambda: self.dead or b.get("cancelled"))
+        except Exception as e: v, cost = None, 0.0; self.call.note(f"study second look: {type(e).__name__}: {e}")
+        print(f"phone: study {self.call.id} second look at a red mark, frame {b.get('n')} {b['why']}: {v or 'no verdict'} in {time.time() - t0:.1f}s, ${cost:.4f}", flush=True)
+        if self.dead or b.get("cancelled"): v = "CUT"; b["cancelled"] = True   # its words go too
+        if v is None: b["asked"] = MAX_MARKS   # slow or gone: this look doesn't wait for it again
+        if v not in HELD_NEXT:
+            b.pop("calm", None)
+            if new: b["first"] = time.time()
+            return False
+        W, H = getattr(self, "sizes", {}).get(mk["f"]) or (0, 0)   # its place in pixels, as the tutor wrote it
+        mk = {**mk, "at": f"x {mk['x'] * W:.0f}, y {mk['y'] * H:.0f}" if W else f"x {mk['x']:.2f}, y {mk['y']:.2f} of the frame"}
+        if not b.get("red"): b["calm"], b["held"] = v, None   # a line kept from before the mark may speak of it; another red mark of this look shows: the words go with that one
+        self.held_red, b["cut"] = (getattr(self, "held_red", None) or []) + [(v, mk, b)], True
+        return True
+
+    def calm(self, b):
+        """The end of a look whose red mark was held back. With no question left to show it gets one line of our own that is true either
+        way (a stuck look only when neither was said lately)."""
+        if not b.get("calm") or b.get("cancelled") or self.call.brain is not self: return
+        text = None
+        if not b["shown"]:
+            said = [t for s, t in self.call.lines[-SAID_BACK:] if s not in ("person", "system", "phone")]
+            ago = {t: said[::-1].index(t) if t in said else SAID_BACK for t in (ONE_MORE if b["calm"] == "STEP" else AS_IT_IS)}
+            text = max(ago, key=ago.get)   # the one said longest ago
+            if ago[text] < SAID_BACK and b["why"] == "stuck": return
+            b["shown"] = 1
+        if b["first"] is None:   # it came at the end of the look, after _done printed its times
+            b["first"] = time.time()
+            print(f"phone: study {self.call.id} look {self.looks} {'said a line of our own' if text else 'kept a question'} in place of the mark: first line {b['first'] - b['t0']:.1f}s", flush=True)
+        if text: self.call.study_line(text, self, speaks("SAY", self.call.mode, b["why"], self.call.said_at))
 
     def show_bare(self, b):
         """Show the line held with no "SAY:" in front (it already counts in shown)."""
@@ -2273,6 +2461,23 @@ class StudyBrain:
             if (g := gives(text, keys, ok, given)) is not None: return g
         if self.in_play(): return via_givens(text) or via_own(text, self.in_force()) or via_pointer(text)
         return None
+
+    def own_part(self, text, b):
+        """May a question gives() stops be shown on a look whose red mark was held because the value is right with a step still to come?
+        Then the KEY is that step, and half of it is on their page: under "T = 25 + 60 = 85 °C" they wrote 60, and "Is sixty the chip's
+        temperature, or a rise?" is what to ask. Only with one KEY in the look that ends in number, sign, number = number, and only for
+        a line that would pass if ONE of the two numbers were no part of it: naming both, the result or what to do with one stays hidden."""
+        if b.get("calm") != "STEP" or getattr(self, "key_seq", None) != b["seq"]: return False
+        ends = [[float(x) for x in re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\d.])", e)] for e in getattr(self, "key_text", "").split("=")[-2:]]
+        if [len(e) for e in ends] != [2, 1] or len({*ends[0], *ends[1]}) != 3: return False
+        if _STEP_WORDS.search(text): return False   # "Do you still have to add the 25?" says the step
+        keys = self.keys
+        try:
+            for n in ends[0]:
+                self.keys = [k for k in keys if not (k[0] == "v" and k[1][0] == n)]
+                if self.gives(text) is None: return True
+        finally: self.keys = keys
+        return False
 
     def new_look(self):
         """What a look starts with: a sum word counts only for its own look; a sign the tutor named holds for the rest of the call (open_ok)."""
@@ -2343,6 +2548,7 @@ class StudyBrain:
         if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
             self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
             b["shown"] = 1
+        if b: self.calm(b)
         if b and self.again(b): return   # the same look goes on: no turn_done yet
         if b: self.no_more(b)
         self.call.thinking(False)
@@ -2364,6 +2570,7 @@ class StudyBrain:
         self.call.note(f"study: the login refused a look: {said.strip()[:200]}")
         with self.lock:
             if self.dead: return False
+            if b and b.get("told"): self.held_red = b["told"] + (getattr(self, "held_red", None) or [])   # nobody read it (hold)
             if b and not b.get("cancelled") and not b["shown"]:
                 q, asks = self.queued or {"n": None, "jpeg": None, "why": b["why"], "heard": [], "at": b["t0"]}, ("look", "spoke")
                 if q["jpeg"] is None and b.get("jpeg") is not None: q["n"], q["jpeg"] = b["n"], b["jpeg"]   # a newer board waiting goes instead
@@ -2415,7 +2622,7 @@ class StudyBrain:
         c = self.call
         gave = b.get("gave") if not b["shown"] else None
         n, ask = b.get("again") or 0, b["why"] in ("spoke", "look")
-        if b.get("cancelled") or b["shown"] or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
+        if b.get("cancelled") or b.get("calm") or b["shown"] or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
         if n and not ((gave or b.get("kept")) and (ask or b["why"] == "stuck")): return False   # a second time only after a give-away a person waits on
         empty = not gave and not b.get("dropped") and not b["held"]
         if c.mode == "quiet" and not ask: return False
@@ -2436,7 +2643,8 @@ class StudyBrain:
                         " themselves. Say it again without that: where the slip is, or the rule or first step, leaving the value and the"
                         " corrected term for them" + end)
             elif empty:
-                text = (head + " You wrote nothing for them this look (a NOTE is never shown)." + (" They asked: answer them." if ask else
+                text = (head + (" They got no words from you this look: one of your red marks was held back, it is on no slip, and any line after it went with it."
+                                if b.get("cut") else " You wrote nothing for them this look (a NOTE is never shown).") + (" They asked: answer them." if ask else
                         " They are still stuck at the same spot. Say the next piece, one step past your last hint (a rule or a first"
                         " step, never the value that goes in place of the wrong one), or QUIET if their work is finished and right."))
             else:
@@ -2469,7 +2677,7 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
-        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "sign_slip", "minus_lines"):   # what a hint may not say yet stays unsaid (in_force, gives)
+        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "held_red", "sign_slip", "minus_lines"):   # what a hint may not say yet stays unsaid (in_force, gives)
             if hasattr(self, k): setattr(new, k, getattr(self, k))
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()
@@ -2480,9 +2688,5 @@ class StudyBrain:
 
     def stop(self):
         self.dead = True
-        try: self.p.stdin.close()
-        except OSError: pass
-        try: self.p.terminate(); self.p.wait(5)
-        except Exception:
-            try: self.p.kill()
-            except Exception: pass
+        if getattr(self, "second", None): self.second.stop()
+        end_process(self.p)

@@ -78,6 +78,7 @@ class Case:
         if d.get("date_from") == "text" and d.get("date") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10 and (str(d["date"])[:10] > rd or extract.NOTICE.search((d.get("text") or "")[:1500])):   # or dated by a notice before body_date passed over one (GTCC's closure, fnwords149 review)
             try: d["date"] = extract.body_date(d.get("text") or "", d.get("title") or "", dt.date.fromisoformat(rd))   # a page stored before body_date dropped a date after its reading (GTCC's closure notice, fnwords134)
             except ValueError: pass
+        if d.get("status") == "ok" and d.get("date_from") in (None, "", "text") and (m := extract.month_date(d.get("url"), d.get("text"), d.get("date") or ""))[0]: d["date"], d["date_from"] = m   # a page stored before month_date took its masthead's date (Ekanger, third held-out draw)
         if d.get("status") == "ok" and d.get("date_from") != "event" and extract.EVENT_PATH.search(d.get("url") or "") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10:
             try: ev = extract.event_date(d.get("url"), [], d.get("text") or "", d.get("title") or "", dt.date.fromisoformat(rd))
             except ValueError: ev = ""

@@ -8,6 +8,7 @@ message that woke it, the memory index of its login, its `Decided:` lines on the
   told.py page               the starting page as it is now
   told.py chat THREAD        each agent of a chat: what it was told at its last start, what it decided by itself here, what stopped it here
   told.py weeks [-n N]       the page, the runs and the decisions of each of the last N weeks
+                             --stops adds what our own hooks refused or held at the end of a turn, by hook (minutes: it searches every session)
   told.py label [--most N]   names the kind of every sentence that has none yet, once per sentence, by a small model
   --list prints the sentences, --json everything
 
@@ -33,6 +34,7 @@ WOKEN = re.compile(r"\s*You are (?:still )?@[a-z]")
 FACT = re.compile(r"^- .+\[[^\]\n]*·[^\]\n]*\]\s*$\n?", re.M)      # one line of what the person has told, as memory.py lays it out
 NOTE = re.compile(r"^\[[^\]\n]+\]\([^)\s]+\.md\)[\s\u2014\u2013:-]*")      # the link that opens a line of a memory index: the words after it are the rule
 STOP = "Stop hook feedback:"
+NEWS = "New on the board for you"      # the end-of-turn hook handing over new posts: no stop
 RED = re.compile(r"<!-- red-list:begin -->(.*?)<!-- red-list:end -->", re.S)      # the page's own list of hard limits: what stands in it needs no judge
 
 def flat(t): return re.sub(r"\s+", " ", str(t or "")).strip()
@@ -127,6 +129,16 @@ def said(e):
     c = (e.get("message") or {}).get("content")
     return c if isinstance(c, str) else "\n".join(x.get("text") or "" for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
 
+def stops_in(e, at=""):
+    """{call id: what stopped it} in one user line of a session: a refused call, or the check at the end of a turn."""
+    out, t = {}, said(e)
+    if e.get("isMeta") and t.startswith(STOP): out[e.get("uuid") or at] = {"at": e.get("timestamp"), "by": "end", "text": first(t[len(STOP):])}
+    for x in (e.get("message") or {}).get("content") or []:
+        if not isinstance(x, dict) or x.get("type") != "tool_result": continue
+        r = x.get("content"); m = REFUSED.match(r if isinstance(r, str) else " ".join(y.get("text") or "" for y in r or [] if isinstance(y, dict)))
+        if m: out[x.get("tool_use_id")] = {"at": e.get("timestamp"), "by": os.path.basename((m[1].split() or [""])[0]), "text": first(m[2])}
+    return out
+
 def read_session(path, cache):
     """(the last message that woke it, [what stopped it]). Only what was added since the last look is read; a call copied into the file twice counts once."""
     if not path: return "", []
@@ -143,16 +155,9 @@ def read_session(path, cache):
             try: e = json.loads(l)
             except ValueError: continue
             if e.get("type") != "user" or e.get("isSidechain"): continue
-            if plain:
-                t = said(e)
-                if e.get("isMeta"):
-                    if t.startswith(STOP): c["stops"][e.get("uuid") or str(at)] = {"at": e.get("timestamp"), "by": "end", "text": first(t[len(STOP):])}
-                elif WOKEN.match(t): c["woke"] = at
-                continue
-            for x in (e.get("message") or {}).get("content") or []:
-                if not isinstance(x, dict) or x.get("type") != "tool_result": continue
-                r = x.get("content"); m = REFUSED.match(r if isinstance(r, str) else " ".join(y.get("text") or "" for y in r or [] if isinstance(y, dict)))
-                if m: c["stops"][x.get("tool_use_id")] = {"at": e.get("timestamp"), "by": os.path.basename((m[1].split() or [""])[0]), "text": first(m[2])}
+            if plain and not e.get("isMeta"):
+                if WOKEN.match(said(e)): c["woke"] = at
+            else: c["stops"].update(stops_in(e, str(at)))
         cache.pop(path, None); cache[path] = c
         if c["woke"] is None: return "", list(c["stops"].values())
         f.seek(c["woke"])
@@ -195,17 +200,31 @@ def page(text=None):
 
 def git(*a): return subprocess.run(["git", "-C", str(CORE), *a], capture_output=True, text=True, timeout=60).stdout
 
-def weeks(n=8, now=None):
-    """[{week that ends on this day, the page then, runs, decided lines}], oldest first."""
+def all_stops(since):
+    """{call id: (when, hook)} in every session written since then, once per call however often a session was copied. Only the lines that hold a stop are read."""
+    fs, out = [f for f in glob.glob(str(HOME / ".claude*" / "projects" / "*" / "*.jsonl")) if os.path.getmtime(f) >= since.timestamp()], {}
+    for i in range(0, len(fs), 200):
+        with subprocess.Popen(["grep", "-ahF", "-e", "hook error: [", "-e", STOP, "--", *fs[i:i + 200]], stdout=subprocess.PIPE) as p:
+            for l in p.stdout:
+                if b'"type":"user"' not in l or l.startswith(b'{"type":"api-request-blob"'): continue
+                try: e = json.loads(l)
+                except ValueError: continue
+                if e.get("type") == "user" and not e.get("isSidechain"): out.update({k: (moment(x["at"]), x["by"]) for k, x in stops_in(e, str(e.get("timestamp"))).items() if not x["text"].startswith(NEWS)})
+    return out
+
+def weeks(n=8, now=None, stops=False):
+    """[{week that ends on this day, the page then, runs, decided lines, with stops also {hook: how many}}], oldest first."""
     now, known = now or D.datetime.now(D.timezone.utc), labels()
     ran, own, out = collections.Counter(), collections.Counter(), []
     back = lambda at: (now - at).days // 7 if at and at <= now else -1
     for r in runs(): ran[back(moment(r["at"]))] += 1
     for p in lines_with(BOARD, any_of=("Decided:", "decided:")):
         if p.get("from") != "person": own[back(moment(p.get("at")))] += sum(bool(DECIDED.match(l)) for l in str(p.get("text") or "").split("\n"))
+    held = collections.defaultdict(collections.Counter)
+    for when, by in all_stops(now - D.timedelta(days=7 * int(n))).values() if stops else (): held[back(when)][by] += 1
     for w in range(int(n))[::-1]:
         till = now - D.timedelta(days=7 * w); h = git("log", "-n1", "--format=%h", f"--before={till.isoformat()}", "--", "orientation.md").strip()
-        out.append({"till": till.date().isoformat(), "page": count(rows(git("show", f"{h}:./orientation.md"), "page", known)) if h else None, "runs": ran[w], "decided": own[w]})
+        out.append({"till": till.date().isoformat(), "page": count(rows(git("show", f"{h}:./orientation.md"), "page", known)) if h else None, "runs": ran[w], "decided": own[w], **({"stops": dict(held[w].most_common())} if stops else {})})
     return out
 
 PROMPT = """Below are sentences from the text an AI agent is given before it starts work for a person. Say for each which kind it is.
@@ -255,17 +274,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("page", "chat", "weeks", "label")); ap.add_argument("thread", nargs="?")
     ap.add_argument("-n", type=int, default=8); ap.add_argument("--most", type=int, default=200)
-    ap.add_argument("--list", action="store_true"); ap.add_argument("--json", action="store_true")
+    ap.add_argument("--list", action="store_true"); ap.add_argument("--json", action="store_true"); ap.add_argument("--stops", action="store_true")
     a = ap.parse_args()
     if a.what == "chat" and not a.thread: ap.error("which chat?")
-    d = page() if a.what == "page" else chat(a.thread, a.n) if a.what == "chat" else weeks(a.n) if a.what == "weeks" else label(a.most)
+    d = page() if a.what == "page" else chat(a.thread, a.n) if a.what == "chat" else weeks(a.n, stops=a.stops) if a.what == "weeks" else label(a.most)
     if a.json: print(json.dumps(d, ensure_ascii=False)); return
     def show(rs):
         for r in rs if a.list else (): print(f"  {r['k'] or '?':6} {r['src']:6} {r['t'][:200]}")
     if a.what == "label": print(f"named {d['named']}, {d['left']} left")
     elif a.what == "page": print(f"{d['told']['words']} words: {say(d['told'])}"); show(d["rows"])
     elif a.what == "weeks":
-        for w in d: print(f"to {w['till']}: " + (f"page {w['page']['words']} words, {w['page']['rule']['n']} rules, {w['page']['limit']['n']} hard limits, {w['page']['']['n']} not sorted" if w["page"] else "no page") + f"; {w['runs']} runs, {w['decided']} decided by themselves")
+        for w in d: print(f"to {w['till']}: " + (f"page {w['page']['words']} words, {w['page']['rule']['n']} rules, {w['page']['limit']['n']} hard limits, {w['page']['']['n']} not sorted" if w["page"] else "no page") + f"; {w['runs']} runs, {w['decided']} decided by themselves" + ("; stopped " + (", ".join(f"{k} {v}" for k, v in w["stops"].items()) or "0") if a.stops else ""))
     else:
         for g in d["agents"]:
             print(f"{g['name']} ({g['model']}): {g['told']['words']} words{'' if g['exact'] else ', with the page as it is now'}: {say(g['told'])}; decided by itself {len(g['decided'])}; stopped {len(g['stopped'])}")

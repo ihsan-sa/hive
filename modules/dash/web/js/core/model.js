@@ -1031,14 +1031,14 @@ export function threadStand(th, read, waits) {
   const asked = !!b && b.key === "asks";
   // trouble: the list has it because its run broke, and the run is still broken (the list and the head read the same threadState, so they agree)
   const counted = !!waits && waits.where === "now", trouble = waits && waits.st && (waits.st.key === "failed" || waits.st.key === "stuck") && live.key === waits.st.key ? live.key : "";
-  const wtext = waits ? String(waits.text || "").trim() : "", foryou = !!(waits && waits.st && waits.st.key === "foryou");
+  const wtext = waits ? String(waits.text || "").trim() : "", wsay = String((waits && waits.say) || "").trim() || wtext, foryou = !!(waits && waits.st && waits.st.key === "foryou");
   const off = waits && !counted ? (waits.where === "older" && foryou ? OFF_FORYOU : OFF_COUNT[waits.where] || OFF_COUNT.older) : null;
   // an entry out of the count, as the second fact: its words, or (a run that broke says its own words already) why it isn't counted. A row the list
   // built from a message ("A0001 asks: ...") says who and what by itself, so it follows "Earlier: ", not a second "asked".
-  const offAlso = off ? (wtext && !trouble ? `${waits.where === "older" && waits.src === "live" ? "Earlier" : off[2]}: ${wtext}` : off[1]) : "";
+  const offAlso = off ? (wtext && !trouble ? `${waits.where === "older" && waits.src === "live" ? "Earlier" : off[2]}: ${wsay}` : off[1]) : "";
   // 1. the count has it as something to answer or read: the list's words lead, whatever the summary says
   if (counted && !trouble) {
-    const text = wtext || (asked && b.tail) || `${Name(live.who)} waits for your answer`, same = asked && sameWords(text, b.tail);
+    const text = wsay || (asked && b.tail) || `${Name(live.who)} waits for your answer`, same = asked && sameWords(wtext || text, b.tail);   // same: by the row's own words, since its plain sentence never repeats the bar's
     // the summary's own ask, when it words it differently, is the second fact; else its state line (a newer Done or Waiting), else what it is on.
     // HA-28m: under an ask the summary doesn't hold (a link to approve), a Waiting line gave way to nothing: the head read "Needs you · <link> ·
     // Waiting: ..." and the summary's Done line (built, reviewed) never showed (case 16 of reading 20261128-2040, 0 of 3 readers in run 1). So under
@@ -1095,8 +1095,8 @@ export function threadStand(th, read, waits) {
   // 5. on the list but out of the count: put off, said not needed, or old enough to sit in Stuff to address
   if (off) {
     if (b && !asked) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);
-    const text = wtext || (asked ? b.tail : "");
-    return out("quiet", off[0], text, off[1], asked && sameWords(text, b.tail) ? b.line : undefined, off[1]);
+    const text = wsay || (asked ? b.tail : "");
+    return out("quiet", off[0], text, off[1], asked && sameWords(wtext || text, b.tail) ? b.line : undefined, off[1]);
   }
   // 6. not on the list: the summary's state line is the newest word. One that asks is no longer open: the person answered, it was dropped as obsolete,
   //    it is over a week old, or (the simple look) the list doesn't read summaries.
@@ -1144,6 +1144,8 @@ export function threadStand(th, read, waits) {
   if (S.logStart === 0 && now() - lp.t > 3 * MIN && mine && !isStop(lp) && !going(last) && !named.some(going)
       && !(S.sessions || []).some(s => s.thread === th && going(s)))   // any run in it, not only the newest: an older one may still be at work (only rows that reach here pay this)
     return out("nobody", "Not picked up", said);
+  // it asks for a new agent and the starter still has its three minutes: the message says "Starting an agent…" (message.js delivery), so the head does not say Quiet
+  if (now() - lp.t <= 3 * MIN && lp.men.some(m => SPAWN_WORDS.has(m)) && !isStop(lp)) return out("nobody", "Starting", said);
   return out("done", "Quiet", said);
 }
 export { DAY, HOUR };
