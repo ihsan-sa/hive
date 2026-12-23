@@ -1,0 +1,2 @@
+dclick 785 230
+sleep 5
