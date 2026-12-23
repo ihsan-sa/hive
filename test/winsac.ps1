@@ -9,20 +9,32 @@ $w = Join-Path $env:RUNNER_TEMP 'sac'; New-Item -ItemType Directory -Force $w | 
 $env:HIVE_REPORT = '0'; $env:HIVE_STEP_URL = 'off'
 function Say($t) { Write-Host "sac: $t" }
 function Policies { & citool.exe -lp -json | Out-String | ConvertFrom-Json | ForEach-Object Policies | Where-Object { $_.IsEnforced } | ForEach-Object { $_.FriendlyName } }
-# A new process, its output, 90 s at most.
-function Try-It($Name, $Command) {
+# A new process, its output, a time limit. The line's own sign-in address stays out of the log.
+function Try-It($Name, $Command, $Ms = 90000) {
   $o = Join-Path $w "$Name.txt"
   [IO.File]::WriteAllText("$w\$Name.in", '')
   try { $p = Start-Process $ps -ArgumentList '-NoProfile', '-Command', "`"$Command`"" -RedirectStandardOutput $o -RedirectStandardError "$o.err" -RedirectStandardInput "$w\$Name.in" -PassThru -NoNewWindow }
   catch { Say "$Name : could not start: $_"; return }
   $null = $p.Handle
-  if (-not $p.WaitForExit(90000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; Say "$Name : still running after 90 s, stopped" } else { Say "$Name : exit $($p.ExitCode)" }
-  Get-Content $o, "$o.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -First 40 | ForEach-Object { Write-Host "    $_" }
+  if (-not $p.WaitForExit($Ms)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; Say "$Name : still running after $($Ms / 1000) s, stopped" } else { Say "$Name : exit $($p.ExitCode)" }
+  Get-Content $o, "$o.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -and $_ -notmatch '^[#=O\s-]*(\d+\.\d%)?\s*$' } | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_ -replace 'login#\S+', 'login#...')" }
 }
 function Round($Tag) {
   Say "== $Tag"
   Try-It "$Tag-language" '$ExecutionContext.SessionState.LanguageMode'
-  Try-It "$Tag-line" "irm $Site/install.ps1 | iex"
+  if ($Tag -eq 'on') {
+    # Twice: the first run may only put WSL in and ask for a restart.
+    Try-It 'on-line' "irm $Site/install.ps1 | iex" 200000
+    Try-It 'on-line-again' "irm $Site/install.ps1 | iex" 200000
+    # What the line leaves to be run later: the hive command and the script behind the Desktop icon. A machine where WSL 2 can't
+    # start never gets them, so a script and a command file made here the same way stand in.
+    $bin = "$env:LOCALAPPDATA\Hive\bin"
+    if (Test-Path "$bin\hive.cmd") { Try-It 'on-hive-cmd' "& '$bin\hive.cmd' version" } else { Say 'on: no hive.cmd here (the install did not finish)' }
+    if (Test-Path "$bin\hive-open.ps1") { Try-It 'on-icon-script' "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$bin\hive-open.ps1'; 'ended ' + `$LASTEXITCODE" }
+    [IO.File]::WriteAllText("$w\a.ps1", '[IO.Path]::GetTempPath() | Out-Null; "own .ps1 ran, " + $ExecutionContext.SessionState.LanguageMode')
+    [IO.File]::WriteAllText("$w\b.cmd", "@echo own .cmd ran`r`n")
+    Try-It 'on-own-files' "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$w\a.ps1'; & '$w\b.cmd'"
+  }
   Try-It "$Tag-shortcut" "try { New-Object -ComObject WScript.Shell | Out-Null; 'shortcut maker: allowed' } catch { 'shortcut maker: ' + `$_ }"
   Try-It "$Tag-wsl" 'wsl.exe --status; ''wsl.exe ended '' + $LASTEXITCODE'
   try { $p = Start-Process $setup -ArgumentList '/S' -PassThru; Start-Sleep 15; Say "$Tag-Hive-Setup.exe : started (running or ended by itself: $($p.HasExited))"; & taskkill.exe /T /F /PID $p.Id 2>$null | Out-Null }
@@ -67,4 +79,5 @@ Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Oper
     "$($_.Id) $($e['File Name']) <- $($e['Process Name']) [$($e['PolicyName'])]" } | Group-Object | ForEach-Object { Say "$($_.Count)x $($_.Name)" }
 Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-AppLocker/MSI and Script'; StartTime = $t0 } -ErrorAction SilentlyContinue |
   ForEach-Object { "$($_.Id) $(($_.Message -split "`n")[0])" } | Group-Object | Select-Object -First 25 | ForEach-Object { Say "$($_.Count)x $($_.Name)" }
+Say "on by: $how"
 Say 'end'
