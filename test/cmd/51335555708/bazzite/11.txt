@@ -1,0 +1,6 @@
+click 1051 110
+sleep 2
+click 34 769
+sleep 3
+type hive
+sleep 6
