@@ -29,7 +29,8 @@ w, base_f, own_f, tags = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 # The workflow steps that fetch release files, by step name, and what each fetches.
 CI_STEPS = {"the public download link, as a Windows person clicks it": ["Hive-Setup.exe", "SHA256SUMS"],
             "the public download link, as an Apple silicon Mac person clicks it": ["Hive-mac-arm64.zip", "SHA256SUMS"],
-            "the public download link, as an Intel Mac person clicks it": ["Hive-mac-x64.zip", "SHA256SUMS"]}
+            "the public download link, as an Intel Mac person clicks it": ["Hive-mac-x64.zip", "SHA256SUMS"],
+            "the install line and Hive-Setup.exe with Smart App Control on": ["Hive-Setup.exe"]}
 def rows(path):
     try: return [l.split() for l in open(path) if l.strip() and not l.startswith("#")]
     except FileNotFoundError: return []
