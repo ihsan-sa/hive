@@ -1,7 +1,7 @@
 #!/bin/sh
 # Downloads by people: sh test/downloads.sh
 # GitHub counts every fetch of an app-v* file, ours included (live.sh, app-release.sh's link check, notice checks, the
-# workflow's public-link steps), so the raw counts say nothing alone. Per release this prints the five app files'
+# workflow's public-link steps), so the raw counts say nothing alone. Per release this prints the app files'
 # downloads minus
 #   - the counts frozen when the ledger started (test/downloads-base.txt, 2026-11-26: those may all be ours),
 #   - our own fetches here since, one line each in test/own-downloads.log (`test/own-download TAG NAME WHY` adds one),

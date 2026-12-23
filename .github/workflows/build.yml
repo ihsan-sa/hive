@@ -30,6 +30,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y -qq rpm
       - run: npx electron-builder ${{ matrix.flags }} --publish never
+      # Hive-Setup.exe in a .zip too, which Edge lets through where it holds the .exe.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./build/zip-setup.ps1 dist
       - run: node test/size.js dist
       # On the ARM runner: the chip Windows reports to this (x64, translated) job and the one it keeps in the registry, which the app hands the installer.
       - if: matrix.os == 'windows-11-arm'
@@ -384,6 +388,27 @@ jobs:
         with:
           name: winbrowser-${{ matrix.os }}
           path: test/shots/winbrowser-*.png
+  # Only the Windows files, as the build job makes them (about 5 min): for a commit with [winzip only] in its message.
+  winzip:
+    if: ${{ contains(github.event.head_commit.message, '[winzip only]') }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-builder --win --publish never
+      - shell: pwsh
+        run: ./build/zip-setup.ps1 dist
+      - run: node test/size.js dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winzip
+          path: |
+            dist/*.exe
+            dist/*.zip
+          retention-days: 7
   # The same installer as .exe, .zip and .msi in Edge and Chrome, for a commit with [browser only] [kinds] in its message.
   winkinds:
     if: ${{ contains(github.event.head_commit.message, '[browser only]') && contains(github.event.head_commit.message, '[kinds]') }}

@@ -1,6 +1,7 @@
 #!/bin/sh
 # What a person gets from the live site, checked end to end: sh test/live.sh [SITE]
 # - the download page links exactly the five files (no 404 button, no file without a button)
+#   Hive-Setup.zip (releases after 0.3.5) may have a button too, and is checked like the rest when the release has it
 # - each /downloads/NAME redirects to the release that /app-version.json names (app-vVERSION), not another
 # - each file, downloaded through the site as a browser does, matches that release's SHA256SUMS
 # Prints `ok live NAME` per file and `ok live site VERSION` at the end; FAILED lines otherwise.
@@ -15,7 +16,7 @@ V=$(curl -fsS "$SITE/app-version.json" | sed -n 's/.*"version" *: *"\([0-9.]*\)"
 TAG=app-v$V
 
 curl -fsSL "$SITE/download" > "$W/page.html" || { echo "FAILED live: no $SITE/download"; exit 1; }
-linked=$(grep -oE 'href="/downloads/[^"]+"' "$W/page.html" | sed 's#href="/downloads/##; s#"$##' | sort -u | tr '\n' ' ')
+linked=$(grep -oE 'href="/downloads/[^"]+"' "$W/page.html" | sed 's#href="/downloads/##; s#"$##' | grep -vx Hive-Setup.zip | sort -u | tr '\n' ' ')
 want=$(echo $FILES | tr ' ' '\n' | sort | tr '\n' ' ')
 [ "$linked" = "$want" ] || fail "page links: '$linked', want '$want'"
 
@@ -24,6 +25,8 @@ case "$(loc SHA256SUMS)" in */releases/download/$TAG/SHA256SUMS) ;; *) fail "SHA
 curl -fsSL "$SITE/downloads/SHA256SUMS" > "$W/SHA256SUMS" || { echo "FAILED live: no SHA256SUMS"; exit 1; }
 OWN="$(dirname "$0")/own-download"   # each fetch below reaches GitHub: log it so test/downloads.sh does not count it
 "$OWN" "$TAG" SHA256SUMS live.sh
+if grep -q ' [ *]\{0,1\}Hive-Setup\.zip$' "$W/SHA256SUMS"; then FILES="$FILES Hive-Setup.zip"
+elif grep -q 'href="/downloads/Hive-Setup.zip"' "$W/page.html"; then fail "page links Hive-Setup.zip, which $TAG does not have"; fi
 
 for f in $FILES; do
   to=$(loc "$f")
@@ -36,5 +39,5 @@ for f in $FILES; do
   [ "$got" = "$want" ] && echo "ok live $f $(wc -c < "$W/$f") bytes, sum matches $TAG" || fail "$f: sum $got, SHA256SUMS says $want"
   rm -f "$W/$f"
 done
-[ $bad = 0 ] && echo "ok live site $V: page, redirects and all five files match release $TAG"
+[ $bad = 0 ] && echo "ok live site $V: page, redirects and all files match release $TAG"
 exit $bad
