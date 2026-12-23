@@ -72,9 +72,17 @@ if (-not ((Policies) -contains 'VerifiedAndReputableDesktop')) {
 }
 Say "on by: $how"
 Round 'on'
+# Windows writes its log late. Hive-Setup.exe was blocked last, so once that is in the log everything before it is too.
+$seen = $false
+foreach ($i in 1..45) {
+  $all = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; StartTime = $t0 } -ErrorAction SilentlyContinue)
+  if ($all | Where-Object { $_.ToXml() -match 'Hive-Setup\.exe' }) { $seen = $true; break }; Start-Sleep 2
+}
+Say "the log has the Hive-Setup.exe block: $seen"
+Say "log entries by number: $(($all | Group-Object Id | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')"
 Say '== what Windows logged as blocked or limited'
 Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; StartTime = $t0 } -ErrorAction SilentlyContinue |
-  Where-Object { $_.Id -in 3033, 3034, 3076, 3077 } | ForEach-Object {
+  Where-Object { $_.Id -in 3033, 3034, 3076, 3077 -or $_.ToXml() -match 'Hive' } | ForEach-Object {
     $e = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $e[$_.Name] = $_.'#text' }
     "$($_.Id) $($e['File Name']) <- $($e['Process Name']) [$($e['PolicyName'])]" } | Group-Object | ForEach-Object { Say "$($_.Count)x $($_.Name)" }
 Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-AppLocker/MSI and Script'; StartTime = $t0 } -ErrorAction SilentlyContinue |
