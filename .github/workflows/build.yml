@@ -362,3 +362,23 @@ jobs:
         with: { node-version: 22 }
       - run: node test/unhive.js
         env: { HIVE_APP_REAL: "1" }
+  # What Edge and Chrome on Windows do with the live download: held, warned about or finished, in the browser's own words
+  # (test/winbrowser.js). It fetches the public file, so it runs only for a commit with [browser only] in its message.
+  winbrowser:
+    if: ${{ contains(github.event.head_commit.message, '[browser only]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node test/winbrowser.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winbrowser-${{ matrix.os }}
+          path: test/shots/winbrowser-*.png
