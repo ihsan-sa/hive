@@ -1,11 +1,15 @@
 // What a Windows visitor's browser does with Hive-Setup.exe: Edge and Chrome, as installed on the runner, open the live
 // download page, once by a real click on the Windows button and once through the home page's ?get= link (which starts the
 // file with no click on that page). Each round prints the browser's own words for the download, whether the file was
-// finished or held, and saves screenshots. Then the finished file is opened the way a double-click does. Windows runner
-// only; it records what happened and fails only when no browser could be driven at all.
+// finished or held, and saves screenshots. Then the finished file is opened the way a double-click does.
+// With WINBROWSER_KINDS set to a folder, it opens each file in that folder instead (the same installer as .exe, .zip and
+// .msi), from a stand-in for the site on this machine: the browser is told that hivelab.ca is here, so it judges the files
+// under the site's own name. The .exe is the control: the comparison counts only if Edge holds it here as it does live.
+// Windows runner only; it records what happened and fails when no browser could be driven, or the control was not held.
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
-const SITE = process.env.HIVE_SITE || 'https://hivelab.ca', FILE = 'Hive-Setup.exe';
+const SITE = process.env.HIVE_SITE || 'https://hivelab.ca', LIVE = 'Hive-Setup.exe';
+const KINDS = process.env.WINBROWSER_KINDS || '';
 const ONLY = process.env.WINBROWSER_ONLY || '';     // 'edge:click' runs that one round
 const shots = path.join(__dirname, 'shots'); fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -38,13 +42,13 @@ function connect(url) {
 // All text a page shows, through its shadow roots (the browsers' own downloads pages are built of them).
 const DEEP = `(() => { const out = []; const go = n => { if (n.nodeType === 3) { const t = n.textContent.trim(); const p = n.parentElement; if (t && !(p && /^(STYLE|SCRIPT)$/.test(p.tagName)) && (!p || !p.checkVisibility || p.checkVisibility())) out.push(t); } if (n.shadowRoot) go(n.shadowRoot); for (const c of n.childNodes) go(c); }; go(document.body || document); return out.join(' | '); })()`;
 
-async function round(b, how, port) {
-  const tag = `winbrowser-${os.arch()}-${b.name}-${how}`;
+async function round(b, how, port, FILE = LIVE, extra = []) {
+  const tag = `winbrowser-${os.arch()}-${b.name}-${how}${extra.length ? path.extname(FILE) : ''}`;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-')), down = path.join(home, 'down');
   fs.mkdirSync(path.join(home, 'Default'), { recursive: true }); fs.mkdirSync(down);
   fs.writeFileSync(path.join(home, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: down, prompt_for_download: false } }));
   const start = how === 'get' ? `${SITE}/download/?get=${FILE}` : `${SITE}/download/`;
-  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', start], { stdio: 'ignore' });
+  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', ...extra, start], { stdio: 'ignore' });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await wait(1000); try { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && t.url.includes('/download/')); } catch { } }
@@ -63,12 +67,12 @@ async function round(b, how, port) {
       if (i === 4) screen(tag + '-early');
     }
     screen(tag);
-    if (b.name === 'edge' && how === 'click' && !fs.existsSync(path.join(down, FILE))) {     // held: walk its popup to Keep
+    if (!extra.length && b.name === 'edge' && how === 'click' && !fs.existsSync(path.join(down, FILE))) {     // held: walk its popup to Keep
       try { console.log(execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'winkeep.ps1'), shots, tag, down], { encoding: 'utf8', timeout: 180000 }).trim()); }
       catch (e) { console.log('keep: failed: ' + String(e.stdout || '') + String(e.message).slice(0, 400)); }
       files = fs.readdirSync(down).map(f => `${f} ${fs.statSync(path.join(down, f)).size}`);
     }
-    const help = (await c.send('Runtime.evaluate', { returnByValue: true, expression: `document.getElementById('help-win').open` })).result.value;
+    const help = (await c.send('Runtime.evaluate', { returnByValue: true, expression: `(document.getElementById('help-win') || {}).open` })).result.value;
     let words = '';
     try {
       const t = await (await fetch(`http://127.0.0.1:${port}/json/new?${b.page}`, { method: 'PUT' })).json();
@@ -78,28 +82,61 @@ async function round(b, how, port) {
     } catch (e) { words = 'could not read the downloads page: ' + e.message; }
     c.close();
     const done = fs.existsSync(path.join(down, FILE));
-    console.log(`browser ${b.name} ${how} (${os.arch()}): ${done ? 'finished' : files.length ? 'HELD' : 'NOTHING DOWNLOADED'}; folder: ${files.join(', ') || 'empty'}; steps open on the page: ${help}`);
+    console.log(`browser ${b.name} ${how} ${FILE} (${os.arch()}): ${done ? 'finished' : files.length ? 'HELD' : 'NOTHING DOWNLOADED'}; folder: ${files.join(', ') || 'empty'}; steps open on the page: ${help}`);
     console.log(`  its words: ${String(words).slice(0, 1500)}`);
     return { ok: true, file: done ? path.join(down, FILE) : null };
   } catch (e) { screen(tag + '-failed'); console.log(`browser ${b.name} ${how} (${os.arch()}): not driven: ${e.message}`); return { ok: false }; }
   finally { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { } await wait(2000); }
 }
 
+// The stand-in site: https on this machine with a throwaway certificate, one page with a button for each file.
+async function standIn() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-')), key = path.join(dir, 'k.pem'), crt = path.join(dir, 'c.pem');
+  const ssl = find('Git\\usr\\bin\\openssl.exe') || 'openssl';
+  execFileSync(ssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=hivelab.ca', '-keyout', key, '-out', crt], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+  const files = fs.readdirSync(KINDS).sort();
+  const srv = require('https').createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(crt) }, (q, a) => {
+    const f = files.find(f => q.url === '/downloads/' + f);
+    if (f) {
+      a.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename=${f}`, 'Content-Length': fs.statSync(path.join(KINDS, f)).size });
+      return fs.createReadStream(path.join(KINDS, f)).pipe(a);
+    }
+    if (!q.url.startsWith('/download/')) { a.writeHead(404); return a.end(); }
+    a.writeHead(200, { 'Content-Type': 'text/html' });
+    a.end(`<!doctype html><title>Download</title><div id="buttons">${files.map(f => `<p><a href="/downloads/${f}">${f}</a></p>`).join('')}</div>`);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  return { files, flags: [`--host-resolver-rules=MAP hivelab.ca:443 127.0.0.1:${srv.address().port}`, '--ignore-certificate-errors'] };
+}
+async function open(file, name) {
+  console.log(`${path.basename(file)} mark of the web: ` + ps(`(Get-Content -LiteralPath '${file}' -Stream Zone.Identifier) -join ' '`));
+  spawn('explorer.exe', [file], { stdio: 'ignore' }); await wait(15000);
+  screen(`winbrowser-${os.arch()}-open${name}`);
+  console.log('after a double-click: ' + ps(`(Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'smartscreen|Hive|msiexec' } | ForEach-Object { $_.Name + ' [' + $_.MainWindowTitle + ']' }) -join ', '`));
+}
+
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
   let port = 9330, driven = 0, file = null;
+  if (KINDS) {
+    const site = await standIn(), got = {};
+    for (const b of browsers.filter(b => b.exe)) {
+      console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
+      for (const f of site.files) { const r = await round(b, 'click', port++, f, site.flags); if (r.ok) driven++; got[`${b.name} ${f}`] = r.file ? 'finished' : r.ok ? 'held' : 'not driven'; if (r.file && b.name === 'edge') file = r.file; }
+    }
+    console.log('kinds: ' + Object.entries(got).map(([k, v]) => `${k} ${v}`).join('; '));
+    if (file) await open(file, path.extname(file));
+    const control = got[`edge ${LIVE}`];
+    if (control !== 'held') { console.log(`FAILED kinds: Edge did not hold the .exe here (${control}), so this stand-in is not like the live site`); process.exit(1); }
+    console.log(`ok kinds ${driven} rounds`); process.exit(0);
+  }
   for (const b of browsers) {
     if (!b.exe) { console.log(`browser ${b.name}: not on this runner`); continue; }
     console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
     for (const how of ['click', 'get']) { if (ONLY && ONLY !== `${b.name}:${how}`) continue; const r = await round(b, how, port++); if (r.ok) driven++; file = file || r.file; }
   }
-  if (file) {
-    console.log('mark of the web: ' + ps(`(Get-Content -LiteralPath '${file}' -Stream Zone.Identifier) -join ' '`));
-    spawn('explorer.exe', [file], { stdio: 'ignore' }); await wait(15000);
-    screen(`winbrowser-${os.arch()}-open`);
-    console.log('after a double-click: ' + ps(`(Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'smartscreen|Hive' } | ForEach-Object { $_.Name + ' [' + $_.MainWindowTitle + ']' }) -join ', '`));
-  }
+  if (file) await open(file, '');
   if (!driven) { console.log('FAILED winbrowser: no browser could be driven'); process.exit(1); }
   console.log(`ok winbrowser ${driven} rounds`);
   process.exit(0);

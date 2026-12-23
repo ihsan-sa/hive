@@ -365,7 +365,7 @@ jobs:
   # What Edge and Chrome on Windows do with the live download: held, warned about or finished, in the browser's own words
   # (test/winbrowser.js). It fetches the public file, so it runs only for a commit with [browser only] in its message.
   winbrowser:
-    if: ${{ contains(github.event.head_commit.message, '[browser only]') }}
+    if: ${{ contains(github.event.head_commit.message, '[browser only]') && !contains(github.event.head_commit.message, '[kinds]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -383,4 +383,30 @@ jobs:
         if: always()
         with:
           name: winbrowser-${{ matrix.os }}
+          path: test/shots/winbrowser-*.png
+  # The same installer as .exe, .zip and .msi in Edge and Chrome, for a commit with [browser only] [kinds] in its message.
+  winkinds:
+    if: ${{ contains(github.event.head_commit.message, '[browser only]') && contains(github.event.head_commit.message, '[kinds]') }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx electron-builder --win msi --x64 --publish never
+      - shell: pwsh
+        run: |
+          mkdir kinds | Out-Null
+          Invoke-WebRequest https://hivelab.ca/downloads/Hive-Setup.exe -OutFile kinds/Hive-Setup.exe
+          Compress-Archive kinds/Hive-Setup.exe kinds/Hive-Setup.zip
+          Copy-Item (Get-ChildItem dist/*.msi)[0] kinds/Hive-Setup.msi
+          Get-ChildItem kinds | Format-Table Name, Length
+      - run: node test/winbrowser.js
+        env:
+          WINBROWSER_KINDS: ${{ github.workspace }}/kinds
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winkinds
           path: test/shots/winbrowser-*.png
