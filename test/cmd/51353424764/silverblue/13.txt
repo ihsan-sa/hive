@@ -1,0 +1,1 @@
+vm U=$(id -u person); runuser -u person -- env XDG_RUNTIME_DIR=/run/user/$U systemctl --user list-units 'hive*' 'h2*' --no-pager --all; ls /var/home/person/hive; loginctl show-user person -p Linger; ausearch -m avc -ts recent 2>/dev/null | grep -c denied; journalctl -b _UID=$U --no-pager | grep -iE 'hive.*(error|fail)|bwrap|bubblewrap' | tail -20
