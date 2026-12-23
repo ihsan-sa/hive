@@ -22,13 +22,13 @@ if [ "$1" = boot ]; then
   # ESP, a /boot partition and the root, as the Fedora installer lays a disk out: `bootc install to-disk` makes no
   # separate /boot, and there ostree cannot remount it, so a staged `rpm-ostree install` is lost at the reboot
   t=$W/target; mkdir -p "$t"
-  printf 'label: gpt\nsize=600M, type=U\nsize=2G, type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\n' | sfdisk -q "$W/disk.raw" || exit 1
+  printf 'label: gpt\nsize=1M, type=21686148-6449-6E6F-744E-656564454649\nsize=600M, type=U\nsize=2G, type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\n' | sfdisk -q "$W/disk.raw" || exit 1
   d=$(losetup -fP --show "$W/disk.raw") || exit 1; udevadm settle
-  mkfs.vfat -F32 "${d}p1" >/dev/null && mkfs.ext4 -qF "${d}p2" && mkfs.ext4 -qF -O verity "${d}p3" || exit 1
-  mount "${d}p3" "$t" && mkdir "$t/boot" && mount "${d}p2" "$t/boot" && mkdir "$t/boot/efi" && mount "${d}p1" "$t/boot/efi" || exit 1
+  mkfs.vfat -F32 "${d}p2" >/dev/null && mkfs.ext4 -qF "${d}p3" && mkfs.ext4 -qF -O verity "${d}p4" || exit 1
+  mount "${d}p4" "$t" && mkdir "$t/boot" && mount "${d}p3" "$t/boot" && mkdir "$t/boot/efi" && mount "${d}p2" "$t/boot/efi" || exit 1
   podman run --rm --privileged --pid=host --security-opt label=disable -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v "$W:/out" -v "$t:/target:rshared" "$img" \
     bootc install to-filesystem --generic-image --karg console=ttyS0 --karg systemd.wants=sshd.service \
-    --root-mount-spec "UUID=$(blkid -s UUID -o value "${d}p3")" --boot-mount-spec "UUID=$(blkid -s UUID -o value "${d}p2")" \
+    --root-mount-spec "UUID=$(blkid -s UUID -o value "${d}p4")" --boot-mount-spec "UUID=$(blkid -s UUID -o value "${d}p3")" \
     --root-ssh-authorized-keys /out/key.pub /target > "$W/bootc.log" 2>&1 || { tail -30 "$W/bootc.log"; exit 1; }
   umount -R "$t" && losetup -d "$d" || exit 1
   podman rmi -f "$img" >/dev/null 2>&1
@@ -53,6 +53,7 @@ fi
 
 name=$2; n=$3; k=0; out=$W/out/$n; mkdir -p "$out"
 [ -e "$W/ended" ] && exit 0
+[ -S "$W/qmp" ] || { echo "no VM: the boot step failed"; exit 1; }
 [ -d "$W/cmds" ] || git clone -q --depth 1 -b test-desktop-app "https://github.com/$GITHUB_REPOSITORY" "$W/cmds"
 f=test/cmd/$GITHUB_RUN_ID/$name/$n.txt
 for _ in $(seq 180); do
