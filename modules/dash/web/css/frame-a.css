@@ -193,7 +193,7 @@ html[data-look=a] .yr-tools .yr-by{display:none}   /* the order is the sort icon
    or a link). --s2 (8) to what it heads; --s6 (32) between sections. Replaces: .sec-h/.sec-t (Outbox, Home), .pj-h h2 (Focus),
    .hv-proj-h (Hive projects), .sa-also-h, .la-hive h3 (Accounts, Totals: they were 12 px grey), .map-sec h3, .map-sh h2, .mr-boxes-h. */
 html[data-look=a] :is(.page .sec-h,.pj-h,.hv-proj-h,.sa-also-h,.cm-rc-h,.map-sh){display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);margin:0 0 var(--s2);padding:0;border:0}
-html[data-look=a] :is(.page .sec-t,.pj-h h2,.hv-proj-h,.sa-also-h,.la-hive .hv-sec>h3,.map-sec h3,.map-sh h2,.mr-boxes-h,.cm-rc-h>h2){margin:0;
+html[data-look=a] :is(.page .sec-t,.pj-h h2,.hv-proj-h,.sa-also-h,.la-hive .hv-sec>h3,.la-hive .hv-sechead>h3,.map-sec h3,.map-sh h2,.mr-boxes-h,.cm-rc-h>h2){margin:0;
   font-size:var(--fs-body);font-weight:var(--w-bold);line-height:var(--lh-tight);letter-spacing:0;text-transform:none;color:var(--ink)}
 html[data-look=a] :is(.page .sec-n,.hv-n,.sa-also-n,.map-sh small){font-size:var(--fs-meta);font-weight:400;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-look=a] :is(.page .sec-h,.pj-h,.hv-proj-h)>:is(.sec-a,.pj-more-b,.hv-ppause){margin-left:auto}
@@ -290,6 +290,15 @@ html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:flex;align-items:cent
 html[data-look=a] .cm-convo>.cm-head .cm-tools{display:flex;gap:var(--s1);flex:none}
 @container app (width < 701px){
   html[data-look=a] .cm .cm-convo>.cm-head{padding:6px 6px 6px 54px}
+}
+/* The search open on a phone: the field has a whole line under the title, from the ≡'s edge to the screen's (the .cm-tools rule above beat chat.css's
+   display:contents, so the field ran 100 px past the screen and the page slid sideways: IMG_2366, 122316140006). Test: drive_phone_open.mjs */
+@media (max-width:599px){
+  html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tools{display:contents}
+  html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tools>.cm-find{flex:1 0 calc(100% + 38px);width:auto;max-width:none;margin:2px 4px 4px -42px}
+  html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tt{flex:1 1 0;min-width:0}   /* a long title shortens; it doesn't push the buttons down a line */
+  /* More open as well: the field has the first line, the tools the next */
+  html[data-look=a] .cm-convo>.cm-head[data-find][data-more]>.cm-tools>.cm-find{order:-2;flex:1 0 100%;width:auto;max-width:none;margin:2px 0 4px}
 }
 
 /* ---- Focus page: wide. Main column and a --rail-w side column, --s7 apart; phone: one column, the side after the main.
@@ -390,11 +399,14 @@ html[data-look=a] .sa-frow>*{line-height:var(--ctl)}
   html[data-look=a] .la-hive .hv-main{grid-column:2;grid-row:1}
   html[data-look=a] .la-hive .hv-up{grid-column:3;grid-row:1;align-self:center}
   html[data-look=a] .la-hive .hv-agent>.hv-acts,html[data-look=a] .la-hive .hv-agent:has(>.hv-kids)>.hv-acts{grid-column:4;grid-row:1}   /* Stop stays on the title's row when helpers sit under it */
-  html[data-look=a] .la-hive .hv-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:none}
+  html[data-look=a] .la-hive .hv-title{display:block;min-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:none}
   html[data-look=a] .la-hive .hv-sub:not(:has(.hv-asks)){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* an ask's "waits on you" wraps, never cut */
   html[data-look=a] .la-hive .hv-proj-h a{min-height:0;display:block;line-height:var(--tap);margin-block:-4px}   /* a 44 px target that takes no more room than the row */
   html[data-look=a] .la-hive .hv-proj-h{min-height:var(--ask-pick-h)}
-  html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;padding-left:0}
+  html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;grid-auto-flow:row dense;padding-left:0}
+  html[data-look=a] .sa-frow>.sa-fon{grid-column:1/-1;line-height:16px;padding-bottom:10px}   /* where it runs goes under the row, so its time stays beside its task, and nearer to it than to the next */
+  html[data-look=a] .sa-frow:has(>.sa-fon:not(:empty))>:is(.sa-ftask,.sa-fage){line-height:24px}
+  html[data-look=a] .sa-frow>.sa-fon:empty{display:none}
   html[data-look=a] .sa-frow>:is(.sa-fst,.sa-fusd){display:none}
   html[data-look=a] .sa-ftask{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
@@ -587,6 +599,7 @@ html[data-look=a] .cm-fpane>.cm-back{display:none}
 html[data-look=a] .cm-home .cp-box{margin-top:0}
 html[data-look=a] .cm-home .cm-hline{min-height:var(--ctl);margin:0;font-size:var(--fs-title);font-weight:var(--w-bold)}
 html[data-look=a] .cm-home .cm-hline+.cm-needs{margin-top:calc(var(--s2) - var(--s6))}
+html[data-look=a] .cm-home .cm-hwait-l{height:var(--ctl)}   /* the held line is as tall as the line that lands, or the first row jumps 11 px (drive_skeleton_shapes) */
 
 /* ---- ask cards: one padding, whatever kind of ask ---- */
 html[data-look=a] .cm-need[data-dec],html[data-look=a] .yr-needs .yr-w{padding:var(--s3) var(--s4)}
@@ -687,7 +700,7 @@ html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub){display:grid
 html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub)>.cm-title{grid-area:1/1}
 html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub)>.ic{grid-area:1/2}
 html[data-look=a] .cm-convo>.cm-head .cm-title-b>.cm-title-sub{grid-column:1/-1;grid-row:2;min-width:0}
-@container app (width >= 701px){html[data-look=a] .cm-convo>.cm-head:has(>.cm-status) .cm-title-sub{display:none}}   /* the row under the head already says it */
+@container app (width >= 700px){html[data-look=a] .cm-convo>.cm-head:has(>.cm-status) .cm-title-sub{display:none}}   /* the row under the head already says it */
 html[data-look=a] .mr-list{padding-top:0}
 @container app (width < 701px){
   html[data-look=a] .pj .pj-yr-in{margin-top:calc(-1 * var(--s2))}
@@ -788,3 +801,5 @@ html[data-look=a] .cm-home .cm-need .cm-need-m .ref.pill,html[data-look=a] .page
   html[data-look=a] .page .set-s .switch::before{inset:-12px -5px}
   html[data-look=a] .page .set-s .switch::after{top:2px}
 }}
+/* Forced colors drops every fill, so a button or picker told apart only by its tint needs an edge. */
+@media (forced-colors:active){html[data-look=a] .btn,html[data-look=a] .pj-limit select.input{border:1px solid ButtonText!important}}

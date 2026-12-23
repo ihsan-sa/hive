@@ -6,12 +6,13 @@
 import { h } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
 import { threadTitle, agentCard, displayText, labelCodes, agentLabel, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, fileInfo } from "../core/model.js";
-import { helperFold, helperKey, alsoRunning } from "../ui/helpers.js";
+import { helperFold, helperKey, alsoRunning, runsOn } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
-import { button, waiting, figPending, icon, staleNote } from "../ui/kit.js";
+import { button, waiting, figPending, icon, staleNote, seg } from "../ui/kit.js";
+import { chart } from "../ui/chart.js";
 import { killButton, askStopLine } from "../actions.js";
 import { loginRow, leftAnswer, providerRow } from "./usage.js";
 import { hiveStopped } from "../ui/shell.js";
@@ -427,6 +428,48 @@ const OUTCOME = { reply: "Replied", no_reply: "No reply", empty_reply: "Empty re
   reply_withheld_credential_shape: "Reply withheld (looked like a credential)", did_not_start: "Did not start" };
 const OUT_TONE = { reply: "good", did_not_start: "bad" };
 const whenAt = ms => (dayKey(ms) === dayKey(now()) ? clock(ms) : dayName(ms));
+// Each computer's processor, memory, graphics card and disk over time (machine_usage.py writes a row a minute). One small chart a figure, all 0 to 100%,
+// so two computers compare by eye. A figure a computer doesn't report has no chart.
+const MU_SPANS = [["hour", "Hour"], ["day", "Day"], ["week", "Week"]], MU = { span: "day" };
+const pc = v => Math.round(v) + "%";
+function usageGraphs(ctx) {
+  const got = read("/api/machine-usage?span=" + MU.span, 30000, ctx), D = got.data, ms = ((D && D.machines) || []).filter(m => m.series && Object.values(m.series).some(Boolean));
+  if (!D && !got.failed) return h("section", { class: "hv-sec", "data-key": "m:usage" }, h("h3", null, "Usage over time"), waiting(false, "Reading…", "the graphs", "machine"));
+  const note = (m, k) => { const r = m.now || {}, of = (a, b, f = sizeMb) => (r[a] != null && r[b] ? `${f(r[a])} of ${f(r[b])}` : "");
+    return k === "cpu" ? (r.cpu == null ? "" : pc(r.cpu)) : k === "mem" ? of("mem", "mem_total") : k === "disk" ? of("disk", "disk_total", mb => size(mb / 1024))
+      : [r.gpu == null ? "" : pc(r.gpu), of("gmem", "gmem_total")].filter(Boolean).join(", "); };
+  const late = m => m.at && now() - m.at * 1e3 > 5 * MIN;
+  return h("section", { class: "hv-sec", "data-key": "m:usage" },
+    h("div", { class: "hv-sechead" }, h("h3", null, "Usage over time"), seg(MU_SPANS, MU.span, v => { MU.span = v; ctx.update(); }, { label: "How far back" })),
+    ms.length ? ms.map(m => h("div", { class: "hv-mu", "data-key": "mu:" + m.name },
+      ms.length > 1 || late(m) ? h("p", { class: "hv-mun" }, h("b", null, m.name), m.here ? h("span", null, "this computer") : null, late(m) ? h("span", { "data-tone": "warn" }, "last reading " + ago(m.at * 1e3)) : null) : null,
+      h("div", { class: "hv-mug" }, [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"]].filter(([k]) => m.series[k]).map(([k, label]) =>
+        h("div", { "data-key": k }, chart({ title: label, note: late(m) ? "" : note(m, k), series: [m.series[k]], kind: "step", start: m.start * 1e3, step: D.step * 1e3, max: 100, top: "100%", height: 72, fmt: pc }))))))
+      : h("p", { class: "hv-none" }, got.failed ? "Couldn't read the graphs. It keeps trying." : "No readings yet. The graphs start within a couple of minutes."));
+}
+// Which computers are up and what runs on them (machines.py). A page about one computer doesn't need the list.
+const MC = new Set(), MC_WORD = { up: "Online", down: "Offline", unknown: "Not known" }, MC_MARK = { up: "running", down: "failed", unknown: "idle" };   // MC: computers whose whole list of services is open
+function computers(ctx, J) {
+  const got = read("/api/machines", 30000, ctx), D = got.data, ms = (D && D.machines) || [];
+  if (D ? ms.length < 2 : got.failed) return null;
+  if (!D) return h("section", { class: "hv-sec", "data-key": "m:comps" }, h("h3", null, "Computers"), waiting(false, "Reading…", "the computers", "machine"));
+  const job = (r, m) => [h("span", { class: "hv-cmd" }, r.what || r.id), r.by ? byLink(r.by) : null, r.since ? h("span", { class: "hv-cq" }, `started ${ago(r.since * 1e3)}`) : null, runsOn({ ...r, agent: r.by, machine: m.label }, r.thread, { computer: false })];
+  const jobs = (m, q) => { const off = m.state !== "up", run = q.running || [], wait = q.queued || [], last = q.last;
+    return [run.length ? run.map(r => h("p", { "data-key": "r" + r.id }, h("span", { class: "hv-cq" }, off ? "Was running" : "Running"), job(r, m))) : off || q.late || !q.at ? null : h("p", { "data-key": "none" }, "Nothing is running on it."),
+      wait.length ? h("p", { "data-key": "wait" }, plural(wait.length, "job") + " waiting for it") : null,
+      q.stale ? h("p", { "data-key": "stale" }, "Couldn't check its jobs just now.") : q.late && !off ? h("p", { "data-key": "late", "data-tone": "warn" }, `Its job runner last answered ${ago(q.at * 1e3)}, so it may not take jobs.`) : null,
+      last && !run.length ? h("p", { "data-key": "last" }, h("span", { class: "hv-cq" }, `Last job, ${ago(last.ended * 1e3)}`), h("span", { class: "hv-cmd" }, last.what || last.id), last.status && last.status !== "done" ? h("span", { class: "hv-cq", "data-tone": "warn" }, last.status) : null) : null]; };
+  const services = m => { const all = m.services, open = MC.has(m.name), xs = open ? all : all.slice(0, 8), short = s => (s.startsWith(m.name + "-") ? s.slice(m.name.length + 1) : s);
+    return !all.length ? h("p", { "data-key": "none" }, "Nothing is running on it.") : h("p", { class: "hv-svcs", "data-key": "svc" }, h("span", { class: "hv-cq" }, "Running"),
+      xs.map(s => h("span", { "data-key": s.name, title: s.mem ? sizeMb(s.mem) : null }, short(s.name), s.cpu >= 0.05 ? h("i", null, `${fix(s.cpu, 1)} cores`) : null)),
+      all.length > 8 ? h("button", { type: "button", class: "hv-svcmore", "aria-expanded": String(open), onclick: () => { MC[open ? "delete" : "add"](m.name); ctx.update(); } }, open ? "Show fewer" : `${all.length - 8} more`) : null); };
+  const own = () => { const r = (J.running || []).length, q = (J.queued || []).length; return h("p", { "data-key": "own" }, (r ? plural(r, "big job") + " running" : "No big jobs running") + (q ? `, ${q} waiting` : "")); };
+  return h("section", { class: "hv-sec", "data-key": "m:comps" }, h("h3", null, "Computers"),
+    h("ul", { class: "hv-comps" }, ms.map(m => h("li", { "data-key": "c:" + m.name, "data-mark": m.state === "down" && !m.always ? "idle" : MC_MARK[m.state] || "idle" },
+      h("span", { class: "hv-umark", "aria-hidden": "true" }), h("b", null, m.label),
+      h("span", { class: "hv-cst" }, h("span", null, MC_WORD[m.state] || MC_WORD.unknown), m.here ? h("span", { class: "hv-cq" }, "this computer") : m.seen ? h("span", { class: "hv-cq" }, `${m.state === "up" ? "answered" : "last answered"} ${ago(m.seen * 1e3)}`) : null),
+      h("div", { class: "hv-cw" }, m.here ? own() : [m.jobs ? jobs(m, m.jobs) : null, m.services ? services(m) : null])))));
+}
 function machine(ctx) {
   if (!can("read")) return h("p", { class: "hv-none" }, "This sign-in can't see the machine.");
   const jobs = read("/api/jobs", 10000, ctx), root = read("/api/rootwarden", 15000, ctx);
@@ -440,11 +483,12 @@ function machine(ctx) {
   for (const d of disks) rows.push([diskName(d), `${size(d.used)} of ${size(d.total)} in use`]);
   for (const g of T.gpus || []) rows.push([(T.gpus.length > 1 ? "GPU " : "GPU"), `${g.util}% busy, ${sizeMb(g.mem)} of ${sizeMb(g.total)} memory` + (T.gpus.length > 1 && g.name ? ` (${g.name})` : "")]);
   const run = J.running || [], queued = J.queued || [];
-  // one line a job: a live dot (green, breathing = running; hollow = waiting its turn), who, what, how long
+  // a job: a live dot (green, breathing = running; hollow = waiting its turn), who, what, how long, and where it runs under what
   const jobLi = (r, wait) => h("li", { "data-key": "j:" + r.agent + r.since + (r.lane || ""), "data-mark": wait ? "waiting" : "running" },
     h("span", { class: "hv-umark", role: "img", "aria-label": wait ? "Waiting" : "Running" }),
     byLink(r.agent), h("span", { class: "hv-cmd", title: r.cmd || null }, shortCmd(r.cmd) || "a job"),
-    h("span", { class: "hv-up", title: (wait ? "waiting for " : "running for ") + dur((ts - r.since) * 1e3) }, ts - r.since < 60 ? "<1m" : dur((ts - r.since) * 1e3)));
+    h("span", { class: "hv-up", title: (wait ? "waiting for " : "running for ") + dur((ts - r.since) * 1e3) }, ts - r.since < 60 ? "<1m" : dur((ts - r.since) * 1e3)),
+    r.machine ? h("span", { class: "hv-on" }, runsOn(r)) : null);
   const jobGroup = (key, label, xs, wait) => xs.length ? [h("li", { class: "hv-jgh", "data-key": key, "aria-hidden": "true" }, h("span", null, label), h("span", { class: "hv-jn" }, String(xs.length))),
     xs.map(r => jobLi(r, wait))] : null;
   const R = (root.data && root.data.status) || {}, live = R.running || [], done = (R.jobs || []).slice().sort((a, b) => Date.parse(b.end || b.start || "") - Date.parse(a.end || a.start || ""));
@@ -458,6 +502,7 @@ function machine(ctx) {
   const outside = J.outside || [];
   return [stale("m:stale", jobs, root), say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.text) : null,
     rows.length ? h("dl", { class: "hv-facts", "data-key": "m:facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : jobs.failed ? h("p", { class: "hv-none" }, "Couldn't read the machine. It keeps trying.") : waiting(false, "Reading…", "the machine", "machine"),   // root's list can land first: the figures still wait in their shape (R53/R65)
+    computers(ctx, J), usageGraphs(ctx),
     jobs.data ? h("section", { class: "hv-sec", "data-key": "m:jobs" }, h("h3", null, "Big jobs"),
       run.length || queued.length ? h("ul", { class: "hv-jobs hv-bigjobs" }, jobGroup("jg:run", "Running", run, false), jobGroup("jg:wait", "Waiting", queued, true))
         : h("p", { class: "hv-none" }, "No big jobs are running or waiting.")) : null,
@@ -475,9 +520,10 @@ function machine(ctx) {
           h("span", { class: "hv-since" }, at ? "since " + whenAt(at) : ""));
       }))) : null,
       h("section", { class: "hv-sec", "data-key": "m:out" }, h("h3", null, "Other work on the computer"),
-        outside.length ? h("ul", { class: "hv-jobs" }, outside.map(o => h("li", { "data-key": "o:" + o.who + (o.agent || "") },
-          o.agent ? byLink(o.agent) : h("span", { class: "hv-by" }, who(o.who)), h("span", { class: "hv-cmd", title: o.cmd || null }, shortCmd(o.cmd) || plural(o.procs || 0, "process")),
-          h("span", { class: "hv-up" }, `${fix(o.cores || 0, 1)} cores · ${sizeMb(o.mem || 0)}`)))) : h("p", { class: "hv-none" }, "Nothing else is busy."))) : null];
+        outside.length ? h("ul", { class: "hv-jobs" }, outside.map(o => h("li", { "data-key": "o:" + o.who + (o.chip || "") },
+          o.agent ? byLink(o.who) : h("span", { class: "hv-by" }, who(o.who)), h("span", { class: "hv-cmd", title: o.cmd || null }, shortCmd(o.cmd) || plural(o.procs || 0, "process", "processes")),
+          h("span", { class: "hv-up" }, `${fix(o.cores || 0, 1)} cores · ${sizeMb(o.mem || 0)}`),
+          o.machine ? h("span", { class: "hv-on" }, runsOn({ ...o, agent: o.agent ? o.who : null })) : null))) : h("p", { class: "hv-none" }, "Nothing else is busy."))) : null];
 }
 
 const STALE = "Couldn't refresh, so this shows what it read last. It keeps trying.";

@@ -1,14 +1,14 @@
 // The part of the panel beside a chat that says how the work stands (the person, 12-21: it is hard to keep track of progress in a chat, and the project
 // page's bullets are the part that works). From the top: the conversation's bullets, one for each line of its status, each with the time
-// that line last changed and the ones new since your last look first; what waits on you; who is on it now. Its files and links follow
-// (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
+// that line last changed and the ones new since your last look first, with Reply; what waits on you; who is on it now (Interrupt, Stop); its jobs; its side
+// chats and what it is part of (1223110433d2: a second panel under the head's ⋯ had those). Its files and links follow (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
 import { h, mount, selecting } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, heldStill } from "../core/store.js";
 import { firstSentence, mdPlain } from "../core/format.js";
 import { displayText, inConversation, isAgent, isOver, sameAct } from "../core/model.js";
 import { lookA } from "../ui/looka.js";
-import { waitOf, opensAt, waitKind } from "../core/needs.js";
-import { openFor, doneFor } from "../ui/threadmeta.js";
+import { waitsIn, waitOf, opensAt, waitKind } from "../core/needs.js";
+import { openFor } from "../ui/threadmeta.js";
 import { flat, lineText, topicOf, liveAgo, sideParts } from "../views/comms.js";
 import { exact } from "../ui/when.js";
 import { jobNotice } from "../ui/message.js";
@@ -49,7 +49,7 @@ function gist(text) {
   return out;
 }
 const time = t => (t ? h("time", { class: "cs-at", datetime: new Date(t).toISOString(), title: exact(t) }, liveAgo(t)) : null);
-const sec = (key, title, ...body) => h("section", { class: "cs-sec", "data-key": key, "aria-label": title || null }, title ? h("h3", { class: "pf-h" }, title) : null, ...body);
+const sec = (key, title, ...body) => h("section", { class: "cs-sec", "data-key": key, "aria-label": title || null }, title ? h("h3", { class: "pf-h", "aria-level": "2" }, title) : null, ...body);
 const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text)), " ", l.more ? null : time(l.at));
 
 /** The newest messages: all there is without a status, and what the status can't know yet when they came after it. A chat of a few messages has them all in view, so they are not said twice. */
@@ -70,18 +70,23 @@ function parts(th) {
   if (intro) out.push(h("p", { class: "cs-intro", "data-key": "intro", "data-content": "" }, lineText(intro)));
   if (fresh.length) out.push(sec("new", "Since you last looked", list(fresh)));
   if (rest.length) out.push(sec("stands", fresh.length ? "Before that" : "Where it stands", list(rest)));
+  if (p.reply && (intro || items.length)) out.push(h("p", { class: "meta cs-reply", "data-key": "reply", title: p.by || null }, p.age, button("Reply", () => { leaveSheet(); p.reply(); }, { kind: "quiet", size: "s", title: "Reply about this summary" })));
 
-  // What waits on you here, as the Needs you list and the card over the messages count it. Show goes where the list's row goes (needs.js opensAt): a
-  // row from the asks register has your own older message as its post.
-  const w = waitOf(th), o = openFor(th), asks = [], put = (id, text, t) => { const k = text.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !isOver(id) && !asks.some(a => a.k === k || (id && a.id === id) || sameAct(a.text, text))) asks.push({ k, id, text, t }); };
-  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || opensAt(w.w) || null, clean(mdPlain(w.say || w.text)), w.t);
-  if (o && doneFor(th) !== o.last) for (const x of o.items.slice(0, 4)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
+  // What waits on you here: every row the Needs you list has for this conversation, then what the card over the messages holds. An ask you put away, or that the look found over, stays
+  // off here too. Show goes where the list's row goes (needs.js opensAt): a row from the asks register has your own older message as its post.
+  const w = waitOf(th), rows = waitsIn(th), o = openFor(th), asks = [], shown = x => x.where === "now" || x.where === "older", postsOf = r => [r.post, r.opens, ...(r.alt || []).flatMap(a => [a.post, a.opens])];
+  const away = new Set(rows.filter(x => !shown(x)).flatMap(x => postsOf(x.w))), put = (id, text, t, act = text) => { const k = act.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !isOver(id) && !asks.some(a => a.k === k || (id && a.id === id) || sameAct(a.act, act))) asks.push({ k, id, text, t, act }); };
+  for (const x of rows) if (shown(x)) { const s = clean(mdPlain(x.say || x.text)); put((x.st && x.st.post && x.st.post.id) || opensAt(x.w) || null, s, x.t, x.src === "live" && !x.say ? s.replace(/^[^:]{0,60}:\s*/, "") : s); }   // act: without the agent's name, which made any two asks of one agent read as one
+  if (o) for (const x of o.items.slice(0, 4)) if (!away.has(x.id)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
   // The list's own name for it, so the panel and the list say the same.
   const name = !lookA() ? "Waiting on you" : asks.length === 1 && w && w.where && waitKind(w.w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
   if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
-    h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && (S.byId[a.id] || {}).th === th ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), time(a.t))))));
+    h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && (S.byId[a.id] || {}).th === th ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), " ", time(a.t))))));
 
   if (p.on.length) out.push(sec("on", "On it now", h("div", { class: "cs-on" }, p.on)));
+  if (p.jobs) out.push(sec("jobs", "Jobs", p.jobs));
+  if (p.chats) out.push(sec("chats", "Side chats", ...p.chats));
+  if (p.parent) out.push(sec("parent", null, p.parent));
   const titled = !!(items.length || intro), latest = latestOf(th, r, titled, p);
   if (latest && !titled) out.push(latest);   // with no status they are the account of the work, so they lead
   // What its agents were told, decided and were stopped on: last, so nothing above it moves when the counts arrive.
@@ -96,6 +101,7 @@ export function chatSide(th) {
   const box = h("div", { class: "cs", "data-th": th }); drawSide(box, th); return box;
 }
 export function drawSide(box, th) {
+  if (heldStill(() => drawSide(box, th), box)) return;   // feedback is open: a shorter status drawn under it moved the panel to its top in the picture (12231311ede6)
   const body = box.parentElement, pv = box.closest(".pv"), end = body && body.querySelector(":scope>.cs-end"), at = selecting() && getSelection().anchorNode;
   if (at && (box.contains(at) || (end && end.contains(at)))) return;   // words you are selecting stay put
   const p = inConversation(th, () => parts(th));

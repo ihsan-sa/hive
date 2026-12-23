@@ -5,7 +5,7 @@
 import { h, morph, copyText, tr } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { S } from "../core/store.js";
-import { threadHref } from "../core/router.js";
+import { threadHref, postHref, chatAddress } from "../core/router.js";
 import { threadTitle, labelCodes, agentLabel, isAgent } from "../core/model.js";
 import { jump } from "./message.js";
 import { fenceBlock } from "../rich/blocks.js";
@@ -14,7 +14,7 @@ import { mathScan, opensDisplay, displayMath } from "../rich/mathscan.js";
 import { utcTimes, localLabel } from "../core/localtime.js";
 
 // What the preview panel can show from a project: text, and the images and PDFs the Knowledge API gives as bytes.
-const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|kicad_pcb|kicad_sch)";
+const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch)";
 // A KiCad file can carry what an agent points at: boards/x.kicad_pcb#mark=U3,R5&net=GND (preview/cad.js shows it, the person dismisses it).
 const MARKFR = "(?:#mark=[\\w.,=&%+/~-]+)?";
 // What a pair of marks may hold: a paragraph's lines arrive joined by a newline, and a file is written hard-wrapped, so bold, code
@@ -23,7 +23,7 @@ const ACROSS = "([\\s\\S]+?)", ACROSS1 = "(.+?(?:\\n.+?)?)";
 const INLINE = new RegExp([
   "\\\\([\\\\`*_~\\[\\]()#>|!$-])",                                        // 1 escaped character
   "(`+)(?!`)" + ACROSS + "(?<!`)\\2(?!`)",                                          // 2,3 code
-  "!?\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|#docs\\/[\\w.-]+)(?:\\s+\"[^\"]*\")?\\)",  // 4,5 link or image; [title](#docs/ID) is a library document
+  "!?\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|#[\\w@][^\\s)]*)(?:\\s+\"[^\"]*\")?\\)",  // 4,5 link or image; [title](#docs/ID) is a library document, [words](#comms/THREAD) a conversation
   "\\*\\*(?=\\S)" + ACROSS + "(?<=\\S)\\*\\*",                                      // 6 bold
   "(?<![A-Za-z0-9_])__(?=\\S)" + ACROSS + "(?<=\\S)__(?![A-Za-z0-9_])",             // 7 bold
   "(?<![^\\s(\\[\"'>])\\*(?=[^\\s*])" + ACROSS1 + "(?<=[^\\s*/])\\*(?![A-Za-z0-9*])", // 8 italic
@@ -50,6 +50,15 @@ function under(dir, to) {   // the home-relative path [text](to) names, from a n
   const parts = abs ? t.slice(abs[0].length).split("/") : [...dir.split("/"), ...t.split("/")], out = [];
   for (const x of parts) { if (x === "..") { if (!out.length) return null; out.pop(); } else if (x && x !== ".") out.push(x); }
   return out.length > 1 && /^(projects|kb|modules|core|tools|investigations)$/.test(out[0]) ? out.join("/") : null;
+}
+// ![block diagram](block.svg) in a project's note: the picture itself, as in any Markdown reader; a press opens it in the preview. Only ever an
+// <img> (an SVG's scripts and links can't run in one), from the server's sandboxed copy. One that won't load is the file chip it was before.
+const PIC = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+function picture(path, alt, chip) {
+  const a = kbRef(path, h("img", { src: "/api/kb/raw?path=" + encodeURIComponent(path) + (/\.svg$/i.test(path) ? "&view=1" : ""), alt }));
+  a.firstChild.addEventListener("error", () => a.replaceWith(chip()));   // not h()'s onerror: those are caught at the page's root, where an error never arrives
+  a.classList.add("md-pic");
+  return a;
 }
 function attach(path, folder, kids) {
   const name = path.split("/").pop(), zip = folder || /\.zip$/i.test(name), k = !folder && KBREF.exec(path);
@@ -133,6 +142,20 @@ function idRef(id, mark, written) {
     onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(id); } }, written);
 }
 
+// [words](#comms/THREAD), [words](#thread/THREAD) or [words](#THREAD): the conversation, under the words the post gave it. An id that
+// is a post's opens its conversation at that message. A conversation not loaded yet links too: opening it loads it.
+// In a document with headings of its own, #NAME is a heading, even when a conversation has the same name.
+function chatTo(to) {
+  const c = chatAddress(to) || (!anchors && S.threads && S.threads.has(to.slice(1)) ? { th: to.slice(1), post: null } : null);
+  if (!c || c.post || (S.threads && S.threads.has(c.th))) return c;
+  const p = HEXID.test(c.th) && S.byId && S.byId[c.th];
+  return p ? { th: p.th || p.thread, post: c.th } : c;
+}
+function chatLink(c, kids) {
+  const was = inLink; inLink = true;
+  try { return h("a", { class: "ref", "data-kind": "thread", href: postHref(c.th, c.post), title: "Open the conversation " + (threadTitle(c.th) || c.th) }, kids()); } finally { inLink = was; }
+}
+
 const link = (href, ...kids) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, ...kids);
 
 // While inline text runs, maths sits behind a placeholder (a private-use character and its index), so the emphasis and link
@@ -168,9 +191,11 @@ function run(s, ms) {
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
     else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || HEXID.test(c) && idRef(c, "", h("code", null, c)) || h("code", null, c); }
-    else if (m[5] != null && m[5].startsWith("#docs/")) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
+    else if (m[5] != null && /^#docs\/[\w.-]+$/.test(m[5])) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
+    else if (m[5] != null && m[5][0] === "#" && chatTo(m[5])) node = chatLink(chatTo(m[5]), () => run(m[4], ms));
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
-    else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }
+    else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p && m[0][0] === "!" && PIC.test(p) ? picture(p, m[4], () => attach(p, false, run(m[4], ms))) : p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }
+    else if (m[5] != null && m[5][0] === "#") node = run(m[4], ms);   // an address this app doesn't have: the words alone, never the raw marks
     else if (m[5] != null) { const was = inLink; inLink = true; node = link(raw(m[5], ms), run(m[4], ms)); inLink = was; }
     else if (m[6] != null || m[7] != null) node = h("strong", null, run(m[6] ?? m[7], ms));
     else if (m[8] != null || m[9] != null) node = h("em", null, run(m[8] ?? m[9], ms));

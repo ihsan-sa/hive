@@ -65,8 +65,8 @@ function gather() {
 let COST_DATA = true;
 // On a phone a row stacks (R10 1, like ui/table.js): avatar, name and status on the first line, what it is on under them, then one labelled line per other column.
 // R63: between the phone and the width the default columns need (1012 px, so a 1075 px window), rows stack too; a table there needed its own scrollbar beside the page's.
-// Look A's rail is 44 px wider, so its table stops fitting 44 px sooner.
-const STACK_BELOW = "(max-width: 1074px)", STACK_BELOW_A = "(max-width: 1178px)", stackQ = () => lookA() ? STACK_BELOW_A : STACK_BELOW;
+// Look A's sidebar and page padding take more, so there the default columns fit from a 1243 px window, its scrollbar counted (with the sidebar hidden, sooner: tableFits measures it).
+const STACK_BELOW = "(max-width: 1074px)", STACK_BELOW_A = "(max-width: 1242px)", stackQ = () => lookA() ? STACK_BELOW_A : STACK_BELOW;
 const phoneRank = c => c.k === "name" ? 0 : c.k === "status" ? 1 : c.k === "on" ? 2 : 3;
 const PHONE_BARE = new Set(["name", "status", "on"]);   // these stand on their own lines on a phone; the rest carry their column's name
 const phoneName = a => { const av = agentAvatar(a.name, { size: "s" }); av.tabIndex = -1; av.setAttribute("aria-hidden", "true"); return [av, agentRef(a.name, { dot: false })]; };   // the avatar carries the status shape
@@ -130,7 +130,9 @@ const W = { name: "minmax(120px,1fr)", status: "90px", spawned: "130px", thread:
 // Do the chosen columns fit #main? Then the page scrolls and the table needs no box (and no second scrollbar) of its own. Each column's least width, 12px gaps, 16px row padding; 48px is the page's own side padding.
 // The width the table can use: in look A the page sits in a padded pane beside the sidebar, so #main's width overstated it and a table
 // 80 px too wide was laid out flat at 1100 px, with a sideways scrollbar on the pane.
-const room = () => { const f = lookA() && document.querySelector(".cm-fpane"); if (f) { const cs = getComputedStyle(f); return f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); } const m = document.getElementById("main"); return m ? m.clientWidth - 48 : 0; };
+// Its side padding is on the pane or on the page inside it (frame-a.css), so both come off.
+const sidePad = e => { if (!e) return 0; const cs = getComputedStyle(e); return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight); };
+const room = () => { const f = lookA() && document.querySelector(".cm-fpane"); if (f) return f.clientWidth - sidePad(f) - sidePad(f.querySelector(":scope>.page")); const m = document.getElementById("main"); return m ? m.clientWidth - 48 : 0; };
 const tableFits = cols => room() >= cols.reduce((n, c) => n + parseInt(colW(c).match(/\d+/)[0], 10) + 12, 4);
 const colW = (c, phone) => (phone && c.k === "on" ? "min(22rem,calc(100vw - 13rem))" : W[c.k] || (c.num ? "72px" : "110px"));
 

@@ -161,7 +161,7 @@ SAME = {w: "signin" for w in "login logins log-in logged signing sign sign-in si
 TOPICS = [{"claude", "signin"}]
 
 def answers(p, post_id, author):
-    """The person's post p answers For you post_id from author: it replies to that post, or names the author (@author in the text, or in to)."""
+    """The person's post p may answer For you post_id from author: it replies to that post, or names the author (@author in the text, or in to). For a warning to an agent, so wider than away.for_yous, which takes a line off."""
     to = p.get("to") if isinstance(p.get("to"), list) else [p.get("to") or ""]
     return str(p.get("reply_to") or "") == post_id or bool(re.search(rf"@{re.escape(author)}\b", str(p.get("text") or "").lower())) or author in {str(x).lower().lstrip("@") for x in to}
 
@@ -172,7 +172,7 @@ def alike(a, b, topics=True):
     return len(common) >= 4 and len(common) >= 0.6 * min(len(a), len(b))
 
 def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
-    """For you lines in a new post that restate one from the last 14 days which is still open in another thread, or which the person has answered since (as away.for_yous: a reply to it, or a post in its thread naming its author; another person post there isn't an answer). [(kind, earlier post, its thread, the person's post or None)], one per earlier post. The same thread's open line is same_wait's."""
+    """For you lines in a new post that restate one from the last 14 days which is still open in another thread, or which the person may have answered since (a reply to it, or a post in its thread naming its author; another person post there isn't an answer). [(kind, earlier post, its thread, the person's post or None)], one per earlier post. The same thread's open line is same_wait's."""
     now = now or time.time()
     new = [words(l) for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
     new = [w for w in new if w]

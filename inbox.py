@@ -33,17 +33,35 @@ def names(p):
     if isinstance(to, str): to = to.replace(",", " ").split()
     return {t.lstrip("@").lower() for t in to} | {m.lower() for m in MENTION.findall(CODE.sub(" ", str(p.get("text", ""))))}
 
+BACK, FLOOR_S = 1_000_000, 7200   # read_from's step, and how far out of time order it allows for: the worst post on the board to 2026-12-23 was stamped 1,746 s before one above it
+
+def read_from(fh, size, rec):
+    """The byte where a new record's first read may start: whole blocks back from the end, until one opens with a post stamped FLOOR_S before anything
+    new_posts could hand over (rec["at"], or all_since for an @all). 0, the whole board, when the record has no time to go by."""
+    try: floor = (min(map(dt.datetime.fromisoformat, (rec["at"], rec.get("all_since", rec["at"])))) - dt.timedelta(seconds=FLOOR_S)).isoformat(timespec="seconds")
+    except (KeyError, TypeError, ValueError): return 0
+    pos = size
+    while pos > BACK:
+        pos -= BACK; fh.seek(pos); fh.readline(); start = fh.tell()   # past the line the block cuts into
+        if start >= size: continue
+        try: at = str(json.loads(fh.readline()).get("at") or "~")
+        except (ValueError, AttributeError): continue   # not a whole post: judge by the block before
+        if at < floor: return start
+    return 0
+
 def read_new(name, rec):
     """The board lines this agent hasn't been through yet. For one run record the filter below is fixed, so a line it passed over
     once never matches later: keep a byte cursor per agent and read only past it. A new record (a restart, a new session) or a
-    shorter board (rotation) reads it all again. The cursor stops at the last whole line, so a post half-written is read next time."""
+    shorter board (rotation) starts again, from read_from: the whole file was 90 MB by 2026-12-23, parsed at every run's first tool call. The cursor stops at the last whole line, so a post half-written is read next time."""
     cur = STATE / "cursor" / name
     key = json.dumps([rec.get("at"), rec.get("session"), rec.get("thread"), rec.get("all_since")])
     try: k, off = cur.read_text().split("\n")[:2]; off = int(off) if k == key else 0
     except (OSError, ValueError): off = 0
     try:
         with BOARD.open("rb") as fh:
-            if off > os.fstat(fh.fileno()).st_size: off = 0
+            size = os.fstat(fh.fileno()).st_size
+            if off > size: off = 0
+            if not off: off = read_from(fh, size, rec)
             fh.seek(off); data = fh.read()
     except OSError: return [], lambda: None
     end = data.rfind(b"\n") + 1
@@ -131,12 +149,18 @@ STOPWORDS = {"this", "that", "with", "from", "have", "what", "when", "where", "w
              "then", "them", "they", "their", "there", "these", "those", "will", "would", "could", "should", "your", "some", "more", "make",
              "thread", "focus", "agent", "agents", "hive", "post", "posts", "maybe", "think", "know", "need", "needs", "want", "good", "well"}
 
+def passon_on():
+    """config.json "passon": true: passon.py carries the person's posts to the chats they affect. Off unless set."""
+    try: return json.loads((Path(__file__).resolve().parent / "config.json").read_text()).get("passon") is True
+    except Exception: return False
+
 def focus_hint(ps, st=None):
     """For a person's post: the foci whose id, name or aim share a word with it, with their keepers, and the standing ask to pass on
     what belongs elsewhere (the person, 11071747b02b: a post should be tagged with the agents it concerns, or agents make the
-    connections). Word overlap only; an agentic search can slot in here later if words miss too much."""
+    connections). Word overlap only, and agents passed on 5 of the person's 438 posts in the 14 days to 2026-12-23: with
+    config.json "passon": true, passon.py reads each post against the running chats and tells them itself, so nothing is said here."""
     mine = [p for p in ps if str(p.get("from", "")).lower() == "person"]
-    if not mine: return ""
+    if not mine or passon_on(): return ""
     try:
         import focus
         if st is None: st = focus.state()
@@ -144,12 +168,13 @@ def focus_hint(ps, st=None):
     words = set()
     for p in mine: words |= {w for w in WORD.findall(str(p.get("text", "")).lower()) if w not in STOPWORDS}
     here = {str(p.get("thread")) for p in mine} | {str(x).lower() for p in mine for x in (p.get("foci") or [])}
-    hits = []
+    hits, board = [], None
     for f in st["foci"]:
         if f["id"] in here or (f.get("thread") or "") in here: continue
         own = {f["id"], *WORD.findall(str(f.get("name", "")).lower()), *WORD.findall(str(f.get("aim") or "").lower())} - STOPWORDS
         if (shared := own & words):
-            k = focus.keeper(f, focus.board_posts())
+            if board is None: board = focus.board_posts()   # once, however many foci match: a keeper is found in a thread's whole history, so not from the tail
+            k = focus.keeper(f, board)
             hits.append(f"- {f['id']} ({f['name']}; " + (f"kept by {k}" if k else "nobody keeping it") + f"): shares {', '.join(sorted(shared)[:3])}")
     if not hits: return ""
     return ("\n\nFoci its words also touch (matched on words, not checked):\n" + "\n".join(hits[:4]) +

@@ -139,7 +139,7 @@ export default chatPlace("outbox", {
         (d.auto || []).length ? section({ title: "Automatic", key: "ob-auto", note: "Kinds root may send without a card, under your standing word." }, blocks(...d.auto.filter(a => KIND[a.kind]).map(a => autoBlock(a, ctx, !!d.paused)))) : null,
         section({ title: waiting.length ? `Emails (${waiting.length} waiting for you)` : "Emails", key: "ob-items" },
           odd.length ? h("p", { class: "meta", "data-key": "ob-odd" }, `${odd.length} more this page can't show as written (${odd.join(", ")}); its thread has the card.`) : null,
-          open.length ? blocks(...open.map(r => itemBlock(r, ctx))) : odd.length ? null : done.length ? empty("Nothing waiting.") : empty("No emails yet. When an agent drafts one with h2-out, it shows here.")),
+          open.length ? blocks(...open.map(r => itemBlock(r, ctx))) : odd.length ? null : done.length ? empty("Nothing waiting.") : empty("No emails yet. Emails your agents draft show up here.")),
         done.length ? section({ title: "Finished", summary: String(done.length), fold: true, key: "ob-done" }, blocks(...done.map(r => itemBlock(r, ctx)))) : null,
       ));
   },

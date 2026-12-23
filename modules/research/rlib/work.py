@@ -660,6 +660,7 @@ def catalogue_row(r, case, must):
     return len(ed) == 2 and ed[1] == CATALOGUE_EDIT and bool(catalogue_class(case.page_at(url), must, ed[0]))
 
 
+CLASS_NUMBERS = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(20\d\d|\d\d)(?![\d/])")   # "Dates: 2/1/27 - 2/26/27" (Guilford Tech's own AI page), "Dates: 4/3/2027 - 4/3/2027" (Nassau's): month first
 CLASS_SHELF_EDIT = "unit-class"   # signal_edit's second word when a class still ahead in the unit's own schedule, or on its own course page, is the signal (6z13n): dated by the day it was read
 CLASS_SHELF_NOTE = "the signal is the organisation's, a class still ahead in their unit's own class schedule"
 CLASS_FAMILY = re.compile(r"\bcontinuing[\s_-]*(?:ed\b|education)|\bcontinuinged|workforce|non[\s_-]?credit|community[\s_-]education|personal[\s_-]enrichment|corporate[\s_-](?:training|education)|professional[\s_-]development|lifelong[\s_-]learning|extended[\s_-](?:learning|studies)", re.I)   # a two-year college's non-degree side, whatever it is called: the classes these heads run
@@ -692,10 +693,13 @@ def unit_class(page, must, day):
     lines, title = text.splitlines(), str((page or {}).get("title") or "")
     if says(title):
         for i, l in enumerate(lines):
-            for m in CLASS_DATE.finditer(l):
-                last = [x for x in CLASS_DATE.finditer(l)][-1]
-                mon, d = (last.group(3) or last.group(1), last.group(4)) if last.group(4) else (last.group(1), last.group(2))
-                try: end = dt.date(int(last.group(5)), extract.MONTHS.index(mon[:3].lower()) + 1, int(d)).isoformat()
+            words, numbers = list(CLASS_DATE.finditer(l)), list(CLASS_NUMBERS.finditer(l))
+            for last in (words or numbers)[-1:]:
+                try:
+                    if words:
+                        mon, d = (last.group(3) or last.group(1), last.group(4)) if last.group(4) else (last.group(1), last.group(2))
+                        end = dt.date(int(last.group(5)), extract.MONTHS.index(mon[:3].lower()) + 1, int(d)).isoformat()
+                    else: end = dt.date(int(last.group(3)[-2:]) + 2000, int(last.group(1)), int(last.group(2))).isoformat()
                 except ValueError: break
                 prev = next((x for x in reversed(lines[:i]) if x.strip()), "")
                 if end < day or not re.search(r"\b(?:class(?:es)?|sessions?|cohorts?|dates?:|course (?:dates?|begins|starts))", l + "\n" + prev, re.I): break
@@ -5257,7 +5261,7 @@ class Hunt:
         words = f"{text or ''} {slug}"
         if self.CLASS_SKIP.search(f"{text or ''} {href}") or class_term_over(f"{words} {href}", dt.date.today()): return None
         here = f"{pg.get('title') or ''} {urllib.parse.urlsplit(pg.get('final_url') or pg.get('url') or '').path}"
-        unit = bool(CLASS_FAMILY.search(words) or CLASS_FAMILY.search(here))
+        unit = bool(CLASS_FAMILY.search(words) or CLASS_FAMILY.search(here) or CLASS_FAMILY.search(host.split(".")[0]))   # workforcedevelopment.ncc.edu, continuinged.ncc.edu: the host names the unit
         pdf = p.path.lower().endswith(".pdf")
         if re.search(r"(?<!non)(?<!non[\s-])\bcredit\b", words, re.I): return None
         if unit and not pdf and any(people.term_regex(w).search(fold(f"{text or ''} {slug}")) for w in self.must): return 0, True
@@ -5279,6 +5283,12 @@ class Hunt:
                 if not l or not (got := self.class_link(pg, l[0], l[1] if len(l) > 1 else "", site)): continue
                 m = max((int(x.group(2) or x.group(3)) for x in CLASS_SEASON.finditer(f"{l[1] if len(l) > 1 else ''} {l[0]}".replace("_", " "))), default=0)
                 todo.append((got[0], not got[1], -m, depth, 0 if "://www." in l[0] else 1, len(todo), l[0], got[1]))
+        for pg in pages:   # a page the case already holds may be the unit's own course page: weak_signal_url refuses its address, and no other page need link to it (Guilford Tech, Nassau: fourth held-out drawing)
+            at = pg.get("final_url") or pg.get("url") or ""
+            if pg.get("status") == "ok" and self.class_link(pg, at, pg.get("title") or "", site) == (0, True) and (c := unit_class(pg, self.must, today)):
+                found = (at, c[0])
+                self.log(f"  unit class: {org} \u2014 {at}, until {c[1]}")
+                return found, 0, False
         for pg in pages: links(pg, 0)
         while todo and not found and opened < self.CLASS_FETCHES and time.monotonic() < self.deadline:
             todo.sort()
@@ -6735,6 +6745,24 @@ class Hunt:
         last = re.split(r"\s+[|\u2013\u2014\u00bb-]\s+", fold(page.get("title") or "").strip())[-1]
         return last in (fold(org), fold(people.org_core(org))) and bool(re.search(r"\.(?:edu|gov)$|\.(?:edu|ac|gov)\.[a-z]{2}$", registrable(people.domain_of(u)))) and not (self.domains.get(org) or self.domains.get(people.org_core(org)))
 
+    NO_SIGNAL_HELD = re.compile(r"not listed: (?:no page of the organisation's site says|the signal isn't near|the signal is the organisation's|the organisation's signal|the page is from )")  # held for want of a usable signal, not for who the person is
+
+    def why_short(self, untried):
+        """REPORT.md's account of a hunt that ended under its target: each organisation without a lead, under the one step it stopped at. A bare "SHORT: 1 of 364" left a reader to take an empty organisation for one with no lead."""
+        if len(self.leads) >= self.target: return []
+        have, skipped = {r.get("organisation") for r in self.leads.values()}, set(untried)
+        held = collections.defaultdict(list)
+        for r in self.near.values(): held[r.get("organisation")].append(str(r.get("note") or ""))
+        empty = [o for o in self.orgs if o not in have and o not in skipped]
+        no_sig = [o for o in empty if any(self.NO_SIGNAL_HELD.search(n) for n in held.get(o, []))]
+        other = [o for o in empty if held.get(o) and o not in no_sig]
+        nobody = [o for o in empty if not held.get(o)]
+        names = lambda os: ": " + "; ".join(self.full_names.get(o) or o for o in os[:12]) + (f" and {len(os) - 12} more" if len(os) > 12 else "")
+        out = ["## Why the list is short", f"{len(self.orgs) - len(skipped)} of {len(self.orgs)} organisations were searched; {len(empty)} of those gave no lead. Each is counted once, at the step it stopped at:"]
+        for os, what in ((nobody, "no person in the role was found"), (no_sig, "a person was found, but no signal that counts for them"), (other, "a person was found and held for another reason (the note in near_misses.csv)"), (untried, "not searched")):
+            if os: out.append(f"- {len(os)}: {what}{names(os)}")
+        return [*out, "", "An organisation with no lead here is one where this search found none, not one shown to have none: read its site by hand before ruling it out.", ""]
+
     def report(self):
         out_dir = Path(self.s.get("out") or self.case.root)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -6794,6 +6822,8 @@ class Hunt:
         lines = [f"# Hunt: {self.s.get('goal', '')}", "", f"**{status}: {len(rows)} of {self.target}** ({n_ver} with the person on the organisation's own site{': ' + kinds if kinds else ''}{own_sig}; {unver}). Stopped: {self.stop_reason}.{main_group_note(self.s.get('orgs') or [], rows, self.case)}", "", *([f"{len(aged)} of the {len(rows)} listed rows ({sum(r['check_status'] == 'verified' for r in aged)} of the {n_ver} verified) rest on a signal more than a year older than the day its page was read (an old signal is not a current priority): " + ", ".join(f"{r['name']} ({str(r['signal_date'])[:10]}, {age[id(r)] / 365.25:.1f} years{(', its page last modified ' + ed) if (ed := signal_page_edited(r, self.case)) else ''}{'' if r['check_status'] == 'verified' else ', ' + r['check_status']})" for r in aged[:20]) + ".", ""] if aged else []), *([f"{len(undated)} of the {len(rows)} listed rows ({sum(r['check_status'] == 'verified' for r in undated)} verified) have no signal date, so their age is unknown and they are not in any old-signal count: " + ", ".join(r['name'] + ('' if r['check_status'] == 'verified' else ', ' + r['check_status']) for r in undated[:20]) + ".", ""] if undated else []), "Every row is backed by a saved page: `check_quote` is the text next to the name on `source_url`, and `page_date` is that page's date (for a staff or directory page its last edit, which says the list is kept current; blank when the only date it gives is the day it was read); `signal_url` is the page the signal is from, dated `signal_date`. It says what the page says on the day it was read, not that the person still holds the post. No addresses were inferred.", "",
                  f"{sum(1 for l in self.log_rows if l['org'] != '(discover)')} org-and-angle searches on all runs of this case, {(lambda k: f'{k} of them' if k else 'none of them')(sum(1 for l in self.log_rows[getattr(self, 'run_rows0', 0):] if l['org'] != '(discover)'))} on the latest run{self.cache_note()}, over {len(orgs)} organisations with leads, of {len(self.orgs)} considered ({len(self.orgs) - n_disc} named in the spec, {n_disc} found by discovery searches{found_note}); {len(self.near)} near misses in `near_misses.csv`; {len(self.blocked)} pages unread.", "", *([search_count_note(self.log_rows, self.case), ""] if self.case else []),
                  "## Leads", "", "| Name | Organisation | Title | Kind | Signal date | Status |", "|---|---|---|---|---|---|", *["| " + " | ".join(md_cell(x) for x in (r.get('name'), full(r.get('organisation')), r.get('title'), r.get('signal_kind') or 'none', str(r.get('signal_date') or '')[:10], r.get('check_status'))) + " |" for r in rows], ""]  # the rows themselves, in the report a reader opens first (fnwords144 review); the considered count split by where each organisation came from ("of 126 considered" could not be reconciled from the run logs, fnwords144 review)  # the log holds every run on the case: fnwords143's 1062 could not be traced in one run's log (review); "0 of them on this run" read as wrong after six passes, the last with nothing left to search (fnwords144 review)
+        why = self.why_short(untried)
+        lines += why
         if self.misreads: lines += ["## Misread names dropped", f"- {len(self.misreads)} rows from an earlier run carried a name their page, read again, doesn't give (a degree taken for a first name, the tail of a post); each went, or took the name the page gives where it was the person's only row: {', '.join(self.misreads[:20])}.", ""]
         if self.moved: lines += ["## Moved out by this spec", f"- {len(self.moved)} rows from an earlier run on this case don't pass the spec as it now stands and are now near misses: {', '.join(self.moved[:20])}.", ""]
         if self.case_moved: lines += ["## Held by the rest of the case", f"- {len(self.case_moved)} rows found on this run are near misses after all: another page of the organisation's site gives them a permanent post beside an interim one, or its staff page lists its people without them: {', '.join(self.case_moved[:20])}.", ""]
@@ -6819,7 +6849,7 @@ class Hunt:
         if n_disc: lines += ["## Organisations found by discovery", f"The {n_disc} organisations the discovery searches added to the {len(self.orgs) - n_disc} the spec names:", *[f"- {full(o)}" + (f" ({o})" if o in self.full_names else "") for o in found[:60]], *([f"- and {n_disc - 60} more"] if n_disc > 60 else []), *([f"Left out as outside the goal's country, their own site not a .edu one: {', '.join(f'{o} ({u})' for o, u in self.left_out.items())}."] if self.left_out else []), ""]
         if untried: lines += ["## Organisations not tried", *[f"- {o}" for o in untried[:30]], ""]
         (out_dir / "REPORT.md").write_text("\n".join(lines) + "\n")
-        return {"status": status, "leads": len(rows), "verified": n_ver, "verified_signal_own_site": n_sig_own, "verified_kinds": kinds, "course_searches": self.course_searches, "fresher_signal_searches": self.fresher_signal_searches, "fresher_signal_found": self.fresher_signal_found, "verified_near_person": n_near, "verified_roster": n_roster, "target": self.target, "near": len(self.near), "out": str(out_dir.resolve()), "stopped": self.stop_reason, "departure_searches": self.departure_searches, "person_signal_searches": self.person_signal_searches, "person_signal_found": self.person_signal_found, "held_signal_searches": self.held_signal_searches, "held_signal_found": self.held_signal_found, "unread_reads": self.unread_reads, "menu_statement_searches": self.menu_statement_searches, "menu_statement_found": self.menu_statement_found, "domain_searches": self.domain_searches, "head_searches": self.head_searches, "official_upgrades": self.official_upgrades, "side_secs": {k: round(self.side_secs.get(k, 0.0), 1) for k in self.SIDE_KINDS}, "lead_list": [{k: r.get(k, "") for k in ("name", "title", "organisation", "check_status", "source_url", "signal")} for r in rows], "no_named_head": [{"org": o, "url": nh[o]} for o in sorted(nh)], "site_heads": [{"org": o, "name": sh[o][0], "title": sh[o][1], "url": sh[o][2]} for o in sorted(sh)]}
+        return {"status": status, "why_short": [x for x in why[1:] if x], "leads": len(rows), "verified": n_ver, "verified_signal_own_site": n_sig_own, "verified_kinds": kinds, "course_searches": self.course_searches, "fresher_signal_searches": self.fresher_signal_searches, "fresher_signal_found": self.fresher_signal_found, "verified_near_person": n_near, "verified_roster": n_roster, "target": self.target, "near": len(self.near), "out": str(out_dir.resolve()), "stopped": self.stop_reason, "departure_searches": self.departure_searches, "person_signal_searches": self.person_signal_searches, "person_signal_found": self.person_signal_found, "held_signal_searches": self.held_signal_searches, "held_signal_found": self.held_signal_found, "unread_reads": self.unread_reads, "menu_statement_searches": self.menu_statement_searches, "menu_statement_found": self.menu_statement_found, "domain_searches": self.domain_searches, "head_searches": self.head_searches, "official_upgrades": self.official_upgrades, "side_secs": {k: round(self.side_secs.get(k, 0.0), 1) for k in self.SIDE_KINDS}, "lead_list": [{k: r.get(k, "") for k in ("name", "title", "organisation", "check_status", "source_url", "signal")} for r in rows], "no_named_head": [{"org": o, "url": nh[o]} for o in sorted(nh)], "site_heads": [{"org": o, "name": sh[o][0], "title": sh[o][1], "url": sh[o][2]} for o in sorted(sh)]}
 
 
 def md_cell(x):

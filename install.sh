@@ -269,6 +269,7 @@ top=$(git -C "$HOME" rev-parse --show-toplevel 2>/dev/null || true)
 
 mkdir -p "$HOME/.local/bin" "$HOME/kb" "$HOME/projects" "$HOME/.config/systemd/user"
 ln -sf "$CORE/hive" "$HOME/.local/bin/hive"
+ln -sf "$CORE/kb.py" "$HOME/.local/bin/kb"   # an agent's opening message tells it to run `kb find`; without the link 57 of 60 fresh test boxes answered "kb: command not found" (2026-12-23)
 # Inside an account, its own command has to give the Hive its own home. Someone's other program called this stays.
 if [ -n "$ACCOUNT" ]; then
   W="$ACCOUNT/.local/bin/hive"; mkdir -p "$ACCOUNT/.local/bin"

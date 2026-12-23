@@ -1,10 +1,7 @@
-// ko: a conversation's folds (comms.js foldWords, foldRow) and the details button by its title; design pass 2026-12-04 #13 (ui-redesign R-1203-o).
+// ko: a conversation's folds (comms.js foldWords, foldRow); design pass 2026-12-04 #13 (ui-redesign R-1203-o).
 // "3 messages between Agent A and Agent B", "Hide 1 update from Agent C": the names as the message heads say them (Agent X), the rest kept.
 const W = {
   "to": "→",
-  "Show the details": "세부 정보 표시",
-  "Hide the details": "세부 정보 숨기기",
-  "Show the summary, who is on it, jobs and helpers": "요약, 담당자, 작업과 도우미 표시",
   "Fold them back into one line": "한 줄로 다시 접기",
   "Show them here": "여기에 표시",
   // Start, step 1: the plan line (js/views/start.js noPlanLine; nightly 2026-12-04).

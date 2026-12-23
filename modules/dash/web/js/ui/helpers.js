@@ -5,7 +5,8 @@ import { h, s } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { agentCost, agentLabel, modelName, sEnd } from "../core/model.js";
 import { ago, dur, int, money, now, plural, stamp, MIN } from "../core/format.js";
-import { agentHref, threadHref } from "../core/router.js";
+import { agentHref, href, threadHref } from "../core/router.js";
+import { focusById, focusName, focusOf, loadFoci } from "../core/foci.js";
 import { button } from "./kit.js";
 import { lookA } from "./looka.js";
 import { agentRef, copyButton, threadRef } from "./refs.js";
@@ -38,6 +39,30 @@ export function helperCount(n, { onClick, after, title } = {}) {
   return h("span", { class: "sa-count" }, onClick ? h("button", { type: "button", onclick: onClick, title: title || null }, fig) : fig, after || null);
 }
 
+// ---- Where a job or a helper runs (post 1223134789cf): its computer, the graphics card or the processor, and its project if it has one ----
+// dash.py says them on each row (job_lines, Jobs, Subagents.where). What a row doesn't say isn't drawn: a job still in the queue is on neither yet.
+const CHIP = { gpu: "graphics card", cpu: "processor", wait: "waiting for the graphics card" };   // a job on another computer (far_lines) can also wait there, or be on one that is off
+const threadOf = r => r.agent_thread || (((S.live && S.live.agents) || []).find(a => a.name === r.agent) || S.lastSess[r.agent] || {}).thread || null;
+/** Its project as {name, id}, or null: its folder's, else its conversation's, else the one its command names, which can be only where its script is kept. One that is no focus goes by its folder's name. */
+export function projectOf(r, th) {
+  if (!r.machine || r.project === undefined) return null;   // a server from before these rows, or a row whose project this sign-in may not see: null alone means it has none of its own
+  loadFoci();   // the projects' names; read at most every 20 s, and a store emit when they change
+  const at = r.project ? null : focusById(focusOf(th || threadOf(r)));
+  const own = r.project || (at || !S.foci ? null : r.named), f = at || focusById(own);   // until the projects are read, the command's isn't said: its conversation may have one
+  const dir = own && (S.app.app ? own.replace(/-a[0-9a-f]{4}$/, "") : own);   // a folder's name can end in an agent's code, which the app look doesn't say
+  return f ? { name: focusName(f), id: f.id } : dir ? { name: dir, id: null } : null;
+}
+/** "workshop · graphics card · Optics rig", whole on hover, or null. The computer and the project are names, so they stay out of the language table. computer: false leaves the computer out, for a list under its name. */
+export function runsOn(r, th, { project = true, computer = true } = {}) {
+  if (!r.machine) return null;
+  const p = project ? projectOf(r, th) : null, name = t => h("span", { "data-content": "" }, t);
+  const on = r.off ? "offline" : r.waits ? (r.chip === "gpu" ? CHIP.wait : "waiting its turn") : CHIP[r.chip];
+  const says = [computer && name(r.machine), on, p && name(p.name)].filter(Boolean); if (!says.length) return null;
+  const el = h("span", { class: "ron" }, says.map((x, i) => (i ? [" · ", x] : x)));
+  el.setAttribute("title", el.textContent);
+  return el;
+}
+
 // ---- Now: helper rows under the agent that owns them (or under "Still finishing for an agent that has ended") ----
 /** Is the Now page showing helper rows? Remembered per device; on unless turned off. */
 const SHOW_KEY = "now.helpers";
@@ -66,7 +91,8 @@ function kid(r, dev) {
   const line = [hModel(r), modeWord(r), r.calls ? plural(r.calls, "call") : null].filter(x => x && x !== "–").join(" · ");
   return h("li", { class: "sa-kid", "data-depth": (r.depth || 1) > 1 ? "2" : null, "data-key": helperKey(r) }, what(r),
     dev ? h("span", { class: "sa-k-model sa-meta", title: calls }, line) : [h("span", { class: "sa-k-mode sa-meta" }, lookA() && r.mode === "process" ? null : modeWord(r)), h("span", { class: "sa-k-model sa-meta" }, lookA() && hModel(r) === "–" ? null : hModel(r)), h("span", { class: "sa-k-st sa-meta" }, calls)],
-    h("span", { class: "sa-k-line" }, line), h("span", { class: "sa-time" }, tookText(r)), h("span", { class: "sa-k-end" }));
+    h("span", { class: "sa-k-line" }, line), h("span", { class: "sa-time" }, tookText(r)), h("span", { class: "sa-k-end" }),
+    r.machine ? h("span", { class: "sa-k-on" }, runsOn(r)) : null);
 }
 /** An owner's running helpers, three shown and the rest behind "N more helpers · 5 general-purpose, 1 web-fetch". */
 export function helperKids(owner, rows, { dev, update } = {}) {
@@ -104,7 +130,8 @@ export function helperList(owner, rows, { update } = {}) {
   const open = LIST_OPEN.has(owner) || rows.length <= 8, shown = open ? rows : rows.slice(0, 6), rest = rows.slice(6);
   const restUsd = rest.reduce((a, r) => a + (r.usd || 0), 0);
   return h("div", null, h("div", { class: "sa-list", role: "table", "aria-label": "Helpers" },
-    h("div", { class: "sa-li", "data-head": "", role: "row" }, LI_HEAD.map((l, i) => h("span", { role: "columnheader", class: i >= 5 ? "num" : null }, l))),
+    h("div", { class: "sa-li", "data-head": "", role: "row" }, LI_HEAD.map((l, i) => h("span", { role: "columnheader", class: i >= 5 ? "num" : null }, l)),
+      shown.some(r => r.machine) ? h("span", { class: "vh", role: "columnheader" }, "Runs on") : null),
     shown.map(r => h("div", { class: "sa-li", role: "row", "data-depth": (r.depth || 1) > 1 ? "2" : null, "data-key": helperKey(r) },
       h("span", { class: "sa-l-st", role: "cell" }, helperState(r)),
       h("span", { class: "sa-l-type", role: "cell" }, h("span", { class: "sa-who" }, hx(r), h("span", { class: "sa-type" }, r.type || "helper"))),
@@ -112,7 +139,8 @@ export function helperList(owner, rows, { update } = {}) {
       h("span", { class: "sa-l-line", role: "cell" }, [r.type, hModel(r), modeWord(r), tookText(r)].filter(Boolean).join(" · ")),
       h("span", { class: "sa-l-model sa-meta", role: "cell" }, hModel(r)), h("span", { class: "sa-l-mode sa-meta", role: "cell" }, modeWord(r)),
       h("span", { class: "sa-l-took num", role: "cell" }, tookText(r)), h("span", { class: "sa-l-calls num", role: "cell" }, r.calls != null ? int(r.calls) : "–"),
-      h("span", { class: "sa-l-cost num", role: "cell", title: costTitle(r) }, costText(r))))),
+      h("span", { class: "sa-l-cost num", role: "cell", title: costTitle(r) }, costText(r)),
+      r.machine ? h("span", { class: "sa-l-on", role: "cell" }, runsOn(r)) : null))),
     rows.length > 8 ? h("div", { class: "lr-more" }, button(open ? "Show fewer" : `Show ${rest.length} more` + (restUsd ? ` · ${money(restUsd)}` : ""), () => { open ? LIST_OPEN.delete(owner) : LIST_OPEN.add(owner); update && update(); }, { kind: "quiet", size: "s" })) : null);
 }
 
@@ -121,7 +149,7 @@ export function openHelper(r) {
   document.querySelector("dialog.sa-drawer")?.close();
   const ownUsd = agentCost(r.agent);
   const dl = rows => h("dl", { class: "sa-dl" }, rows.filter(Boolean).map(([k, v, small]) => [h("dt", null, k), h("dd", null, v, small ? h("small", null, small) : null)]));
-  const own = !!r.agent;   // a process no board agent started has no owner to open or write to
+  const own = !!r.agent, pj = projectOf(r);   // a process no board agent started has no owner to open or write to
   const dlg = h("dialog", { class: "sa-drawer", "aria-label": (own ? "Helper: " : "Process: ") + (r.desc || r.type || "") },
     h("div", { class: "sa-drawer-b" }, hx(r), helperTag(r), r.type || "helper", button("Close", () => dlg.close(), { kind: "quiet", size: "s" })),
     h("div", { class: "sa-drawer-in" },
@@ -136,6 +164,8 @@ export function openHelper(r) {
         own && r.kind === "process" && r.by ? ["Run through", agentLabel(r.by)] : null,
         r.cwd ? ["Folder", h("code", null, r.cwd)] : null,
         r.pid ? ["Process", "pid " + r.pid] : null,
+        r.machine ? ["Computer", runsOn(r, null, { project: false })] : null,
+        pj ? ["Project", h(pj.id ? "a" : "span", { href: pj.id ? href("focus", pj.id) : null, "data-content": "" }, pj.name)] : null,
         r.agent_thread ? [S.app.app ? "Conversation" : "Thread", threadRef(r.agent_thread)] : null])),
       h("div", null, h("h3", { class: "sa-h3" }, "The run"), dl([
         ["Harness", (HX[r.harness] || [0, r.harness])[1]],
@@ -173,6 +203,7 @@ export function helperFold(owner, rows, { update } = {}) {
     shown.length ? h("ul", { class: "sa-frows", "aria-label": `Helpers of ${agentLabel(owner) || owner}` }, shown.map(r => h("li", { class: "sa-frow", "data-key": helperKey(r), "data-s": STATE[r.state] || "done" },
       h("span", { class: "sa-fst" }, STATE[r.state] || r.state || "done"),
       h("span", { class: "sa-ftask" }, said(r) ? null : h("span", { class: "sa-type" }, r.type || "helper"), taskLink(r)),
+      h("span", { class: "sa-fon" }, r.state === "running" ? runsOn(r) : null),
       h("span", { class: "sa-fage" }, r.state === "running" ? tookText(r) : lastAt(r) ? ago(lastAt(r)) : "–"),
       h("span", { class: "sa-fusd", title: costTitle(r) }, r.usd != null ? money(r.usd) : null)))) : null,
     more > 0 ? h("p", { class: "sa-fmore" }, `and ${plural(more, "older helper")}`) : null);
@@ -185,6 +216,7 @@ export function alsoRunning(groups) {
     h("ul", { class: "sa-frows" }, rows.map(r => h("li", { class: "sa-frow", "data-key": helperKey(r), "data-s": "running" },
       h("span", { class: "sa-fst" }, agentLabel(r.by) || "outside the board"),
       h("span", { class: "sa-ftask" }, said(r) ? null : h("span", { class: "sa-type" }, r.type || "process"), taskLink(r)),
+      h("span", { class: "sa-fon" }, runsOn(r)),
       h("span", { class: "sa-fage" }, [r.model ? hModel(r) : null, tookText(r)].filter(Boolean).join(" · ")),
       h("span", { class: "sa-fusd" })))));
 }

@@ -216,20 +216,107 @@ def shell_cmd(pid):
     return " ".join(c)
 
 
+# ---------- where a job runs: which computer, its graphics card or its processor, and for which project (job_lines, Jobs, Subagents) ----------
+def this_computer():
+    """What this computer is called: its label in machines.json, else its own name, as on the Machine page."""
+    n = MACHINE_USAGE.here(); return next((str(x.get("label") or n)[:60] for x in MACHINES.listed() if x["name"] == n), n)
+
+
+def card_pids():
+    """The processes on this computer's graphics card, as its driver lists them; none where there is no card. None when that can't be read
+    (the driver doesn't answer, or the card is a make whose processes aren't read here): then a job isn't said to be on the processor either."""
+    if not shutil.which("nvidia-smi"): return None if os.path.exists("/dev/kfd") else set()
+    try: r = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError): return None
+    return None if r.returncode else {int(x) for x in r.stdout.split() if x.isdigit()}
+
+
+def parent_pid(p):
+    try: st = Path(f"/proc/{p}/stat").read_text(); return int(st[st.rindex(")") + 2:].split()[1])
+    except (OSError, ValueError, IndexError): return 0
+
+
+def upward(pids):
+    """These processes and every process above them."""
+    out = set()
+    for p in pids:
+        while p > 1 and p not in out: out.add(p); p = parent_pid(p)
+    return out
+
+
+def card_line():
+    """The heavy processes waiting for the graphics card (their tickets, gq.<ns>.<pid>), as pids."""
+    out = set()
+    for q in (STATE / "heavy").glob("gq.*"):
+        try: pid = int(q.name.rsplit(".", 1)[-1])
+        except ValueError: continue
+        if alive(pid) and any("heavy" in a for a in proc_cmd(pid)[:3]): out.add(pid)
+    return out
+
+
+class Chips:
+    """Which jobs are on the graphics card, read once for a whole list. of(pid): "gpu" when it or something it started is on the card,
+    "wait" when it waits in heavy's line for the card, else "cpu"; None when the card can't be read."""
+    def __init__(self):
+        self.on = card_c.get(); self.card, self.line = upward(self.on or ()), upward(card_line())
+
+    def of(self, pid): return "gpu" if pid in self.card else "wait" if pid in self.line else None if self.on is None else "cpu"
+
+
+PROJECT_SAID = re.compile(r"(?:^|[\s'\"`=:;,(<>&|])(?:(?:~|\$HOME|\$\{HOME\}|" + re.escape(str(HOME)) + r")/)?projects/(\w[\w.-]*)")
+
+def folder_project(d):
+    """The project a folder is in: projects/NAME. A git working copy, wherever it is and whatever it is called, is its project's: it says
+    in its .git file which one it was made from. None for any other folder."""
+    d = Path(d); rel = d.relative_to(PROJECTS).parts if d.is_relative_to(PROJECTS) else ()
+    for p in (d, *d.parents):
+        if p in (HOME, PROJECTS) or os.path.isdir(p / ".git"): break
+        m = re.match(r"gitdir: (.+)/\.git/worktrees/", plain_file(p / ".git"))
+        if m and Path(m[1]).parent == PROJECTS: rel = (Path(m[1]).name,); break
+    return rel[0] if rel and PROJ_NAME.fullmatch(rel[0]) and (PROJECTS / rel[0]).is_dir() else None
+
+
+def project_of(pid, cmd=""):
+    """Which project a job is for, as far as the job itself says. "project": the one its working folder is in. "named": else the one its command
+    names, which can be only where its script is kept (one project's tool, run for another), so the page puts the project of the job's conversation
+    before it (ui/helpers.js projectOf). None when it says none, or when the command names several: picking one would be a guess."""
+    try: at = pid and folder_project(os.readlink(f"/proc/{pid}/cwd"))
+    except OSError: at = None
+    said = set() if at else {folder_project(PROJECTS / n) for n in PROJECT_SAID.findall(cmd)} - {None}
+    return {"project": at or None, "named": said.pop() if len(said) == 1 else None}
+
+
+def far_read():
+    """The other computers and their jobs (machines.py view), for far_lines. [] when none of them takes jobs, so nothing is asked over the network."""
+    if not any(x.get("queue") for x in MACHINES.listed()): return []
+    try: return MACHINES.view(MACHINE_USAGE)["machines"]
+    except Exception as e: print(f"dash: the other computers' jobs: {type(e).__name__}: {str(e)[:160]}", file=sys.stderr, flush=True); return []
+
+
+def far_lines():
+    """job_lines' rows for the jobs other computers take from a queue (machines.json "queue"), running and waiting, that say whose they are (the
+    job file's "by"); one that doesn't is on the Machine page only. "waits": it hasn't started. "off": that computer is off, so nothing moves."""
+    return [{"agent": r["by"], "thread": r.get("thread"), "kind": m["name"], "cmd": r["id"], "what": r.get("what") or r["id"], "since": r.get("since"), "line": None, "at": None,
+             "machine": m["label"], "chip": r.get("chip"), "project": r.get("project"), "named": None, "waits": k == "queued", "off": m["state"] == "down"}
+            for m in far_c.get() for k in ("running", "queued") for r in (m.get("jobs") or {}).get(k) or [] if r.get("by")]
+
+
+HEAVY_WAITS = re.compile(r"heavy: (?:.*, )?waiting\b")  # what heavy writes in a job's output while the job stands in line
+
+
 def job_lines(runs=None):
     """HA-24: each job an agent started that is running now, with the newest line it wrote, for the head of its conversation.
-    Two kinds: a run's background shells (their stdout is the task file) and heavy's lanes (the lane's .pid file names the heavy process,
-    whose stdout the job inherits). One job seen both ways is one row, the lane's. A job writing to a pipe has no line: line None.
+    Two kinds: a run's background shells (their stdout is the task file) and heavy's lanes, the graphics card's too (the lane's .pid file
+    names the heavy process, whose stdout the job inherits). One job seen both ways is one row, the lane's. A job writing to a pipe has no line: line None.
     "what" is what the agent said the job is for when it started it (run_whats), None where it said nothing.
-    [{"agent", "thread", "kind": "shell"|lane name, "cmd", "what", "since", "line", "at": when its file last changed}]."""
+    machine, chip, project and named say where it runs (this_computer, Chips, project_of); the last three are None when nothing here can tell.
+    An agent's jobs on another computer come after them (far_lines).
+    [{"agent", "thread", "kind": "shell"|lane name, "cmd", "what", "since", "line", "at": when its file last changed, "machine", "chip", "project", "named"}]."""
     d, out, runs = STATE / "heavy", {}, runs if runs is not None else [jload(f, {}) or {} for f in sorted(RUN.glob("*.json"))]
-    thread_of, shell_key = {}, {}
+    thread_of, shell_key, here, chips = {}, {}, this_computer(), Chips()
     def lane_since(lane, pid):
         try: return (d / f"{lane}.who").stat().st_mtime
         except OSError: return proc_since(pid)
-    def ppid(p):
-        try: st = Path(f"/proc/{p}/stat").read_text(); return int(st[st.rindex(")") + 2:].split()[1])
-        except (OSError, ValueError, IndexError): return 0
     for r in runs:
         if not alive(r.get("pid")): continue
         name = r.get("name"); thread_of.setdefault(name, r.get("thread")); whats = None
@@ -237,24 +324,27 @@ def job_lines(runs=None):
             o = job_out(q); shell_key[int(q)] = k = o[0] if o else f"pid:{q}"
             cmd = shell_cmd(q); whats = run_whats(r.get("out")) if whats is None else whats
             out[k] = {"agent": name, "thread": r.get("thread"), "kind": "shell", "cmd": short(redact(cmd), 200), "what": whats.get(cmd.strip()), "since": proc_since(q),
-                       "line": tail_line(o[0]) if o else None, "at": o[1] if o else None}
+                       "line": tail_line(o[0]) if o else None, "at": o[1] if o else None, "machine": here, "chip": chips.of(int(q)), **project_of(q, cmd)}
     for pf in sorted(d.glob("*.pid")):
         lane = pf.stem
-        if not re.fullmatch(r"slot\d+|quick\d+|first", lane): continue
+        if not re.fullmatch(r"slot\d+|quick\d+|first|gpu", lane): continue
         try: pid = int(pf.read_text().split()[0]); who = (d / f"{lane}.who").read_text().split(None, 2)
         except (OSError, ValueError, IndexError): continue
         if not alive(pid) or not any("heavy" in a for a in proc_cmd(pid)[:3]): continue
         o, up = job_out(pid), pid
         for _ in range(12):  # a heavy job started inside a background shell is that shell's row, told by its lane
-            up = ppid(up)
+            up = parent_pid(up)
             if up <= 1 or up in shell_key: break
         k = shell_key.get(up) or (o[0] if o else f"pid:{pid}"); was = out.pop(k, None) or {}
         if not o and was.get("line"): o = (k, was.get("at"))
         name = who[0] if who and who[0] not in ("?", "") else (was.get("agent") or "?")
+        line, own = tail_line(o[0]) if o else None, project_of(pid, " ".join(proc_cmd(pid)))
+        if HEAVY_WAITS.match(line or ""): line = None  # it has its lane by now and has written nothing since: heavy's word from the queue no longer holds
         out[k] = {"agent": name, "thread": was.get("thread") or thread_of.get(name), "kind": lane, "cmd": short(redact(who[2] if len(who) > 2 else ""), 200), "what": was.get("what"),
                   "since": min([x for x in (was.get("since"), lane_since(lane, pid)) if x] or [None]),
-                  "line": tail_line(o[0]) if o else None, "at": o[1] if o else None}
-    return sorted(out.values(), key=lambda j: j["since"] or 0)
+                  "line": line, "at": o[1] if o else None,
+                  "machine": here, "chip": "gpu" if lane == "gpu" else chips.of(pid), **{k: own[k] or was.get(k) for k in own}}
+    return sorted(out.values(), key=lambda j: j["since"] or 0) + far_lines()
 
 
 def describe_tool(name, inp):
@@ -2694,7 +2784,7 @@ class Subagents:
             if self.mod is None:
                 spec = importlib.util.spec_from_file_location("h2_subagents", self.TOOL); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); self.mod = m
             keep = {"harness", "id", "parent", "type", "desc", "model", "mode", "depth", "start", "end", "state", "calls", "tools", "out_tokens", "usd", "file", "agent", "agent_thread", "moved",
-                    "kind", "pid", "by", "cwd"}   # kind process / workflow: a claude or codex process outside an agent's run, or a Workflow script; by: what started it when no agent did
+                    "kind", "pid", "by", "cwd", "machine"}   # kind process / workflow: a claude or codex process outside an agent's run, or a Workflow script; by: what started it when no agent did
             got = self.mod.collect(time.time() - self.days * 86400, self.memo)
             seen = {r.get("file") for r in got}
             for f in [f for f in self.memo if f not in seen]: del self.memo[f]   # a helper file gone or out of the window
@@ -2702,6 +2792,8 @@ class Subagents:
             for r in rows:
                 if r.get("file"): r["file"] = redact(r["file"].replace(str(HOME) + "/", "", 1))
                 r["desc"] = redact(str(r.get("desc") or ""))[:200]
+            self.where(rows)
+            for r in rows:
                 for k in ("by", "cwd"):
                     if r.get(k): r[k] = redact(str(r[k]))[:120]   # redact first: a cut can leave half a secret the patterns no longer match
         except Exception as e:
@@ -2709,6 +2801,22 @@ class Subagents:
         with self.lock:
             self.busy = False
             if rows is not None: self.at, self.rows = time.time(), rows
+
+    @staticmethod
+    def where(rows):
+        """machine, chip and project on each row, as on a job's (job_lines). A row that names its own machine keeps it, and one in the cloud never
+        gets this computer's. chip only while it runs: a process by its own pid; a helper inside a run can't be told from the rest of the run,
+        so it is on the processor when nothing of the run is on the card, and says nothing otherwise."""
+        here, chips, folders = this_computer(), Chips(), {None: None}
+        run_of = {r.get("name"): int(r["pid"]) for r in (jload(f, {}) or {} for f in RUN.glob("*.json")) if alive(r.get("pid"))}
+        for r in rows:
+            d, away, pid = r.get("cwd") or None, r.get("kind") == "cloud", r.get("pid") or run_of.get(r.get("agent"))
+            if d not in folders: folders[d] = folder_project(HOME / d[2:] if d.startswith("~/") else d)
+            r["project"] = folders[d]   # None says it has none of its own: the browser then gives its conversation's
+            if not r.get("machine") and not away: r["machine"] = here
+            on = chips.of(pid) if pid and not away and r.get("state") == "running" else None
+            if on and (r.get("pid") or on == "cpu"): r["chip"] = on
+            if not r.get("pid"): r.pop("cwd", None)   # a helper's folder says its project here and goes no further
 
     def view(self):
         with self.lock:
@@ -3171,7 +3279,15 @@ def agent_diff(name, path, full=True):
     if path not in ok: return {"error": "not a file this agent changed"}
     f = Path(HOME / path[2:] if path.startswith("~/") else path)
     if not f.is_absolute() or ".." in f.parts: return {"error": "not a plain path"}
-    run = lambda *a: subprocess.run(["git", "-C", str(f.parent), *a], capture_output=True, text=True, timeout=10, errors="replace")
+    def run(*a):
+        # git obeys the repo's own .git/config (core.fsmonitor, filters, diff drivers), and in a boxed Hive an agent writes that: there git runs in a
+        # read-only box of its own (sandbox.check_argv; proven 2026-12-23, goal-to-board G10g). No box, no diff.
+        argv, env = ["git", "-C", str(f.parent), *a], None
+        if SETTINGS.exists():
+            if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+            import sandbox
+            if sandbox.on(): argv, env = sandbox.check_argv(shlex.join(argv))
+        return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=10, errors="replace")
     try:
         if not f.parent.is_dir(): return {"error": "folder is gone"}
         if run("rev-parse", "--show-toplevel").returncode: return {"error": "not in a git folder, so no diff to show"}
@@ -3448,6 +3564,7 @@ class CachedStale(Cached):
             except Exception: self.t = 0
 
 PROGRESS = CachedStale(progress_state, 300)  # the Progress page's data (progress_state above)
+far_c = CachedStale(far_read, 60); far_c.v, far_c.t = [], 1   # /api/live asks every second and a fresh answer takes the network: it starts from an empty one, so even the first ask doesn't wait
 
 
 # Defaults of ~/.local/bin/heavy's start gates; test_jobs.py checks they still match the script.
@@ -3492,18 +3609,28 @@ def nvidia():
         r = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=3)
         rows = [[c.strip() for c in ln.split(",")] for ln in r.stdout.splitlines()]
-        return [{"name": a, "util": int(b), "mem": int(c), "total": int(d)} for a, b, c, d in rows]
+        gpus = [{"name": a, "util": int(b), "mem": int(c), "total": int(d)} for a, b, c, d in rows]
     except (OSError, ValueError, subprocess.SubprocessError): return []
+    # utilization.gpu is one instant, and a card at full work reads 0 for a moment between steps; held 15 s, that showed as "0% busy".
+    # The driver keeps its own average of about the last 14 s, so show that. A card or driver without it keeps the instant.
+    try:
+        q = subprocess.run(["nvidia-smi", "-q", "-d", "UTILIZATION"], capture_output=True, text=True, timeout=3).stdout
+        avg = [re.search(r"GPU Utilization Samples.*?Avg\s*:\s*(\d+) %", part, re.S) for part in re.split(r"(?m)^GPU [0-9A-Fa-f]+:", q)[1:]]
+        if len(avg) == len(gpus):
+            for g, m in zip(gpus, avg): g["util"] = int(m[1]) if m else g["util"]
+    except (OSError, subprocess.SubprocessError): pass
+    return gpus
 
 
 gpu_c = Cached(nvidia, 15)
+card_c = Cached(card_pids, 15)   # /api/live asks every second or so
 
 
 def jobs_for(view, full):
     """/api/jobs as a caller may see it: command lines only with full rights. A limited or expired sign-in from outside sees who runs what
-    and what it uses, not the commands, which can carry paths and arguments."""
+    and what it uses, not the commands, which can carry paths and arguments, nor which project it is for."""
     if full or not isinstance(view, dict): return view
-    return {k: [{f: v for f, v in r.items() if f != "cmd"} if isinstance(r, dict) else r for r in rows] if isinstance(rows, list) else rows
+    return {k: [{f: v for f, v in r.items() if f not in ("cmd", "project", "named")} if isinstance(r, dict) else r for r in rows] if isinstance(rows, list) else rows
             for k, rows in view.items()}
 
 
@@ -3511,7 +3638,7 @@ def agents_for(view, full):
     """/api/live and /json as a caller may see them: the same rule as jobs_for. What an agent is doing or said can quote a command, so a limited sign-in sees who runs, not that."""
     if full or not isinstance(view, dict): return view
     return {**view, "agents": [{f: v for f, v in a.items() if f not in ("doing", "said", "draft")} for a in view.get("agents") or []],
-            **({"joblines": [{f: v for f, v in j.items() if f not in ("cmd", "line", "what")} for j in view.get("joblines") or []]} if "joblines" in view else {})}
+            **({"joblines": [{f: v for f, v in j.items() if f not in ("cmd", "line", "what", "project", "named")} for j in view.get("joblines") or []]} if "joblines" in view else {})}
 
 
 def feed_for(rows, full):
@@ -3529,7 +3656,13 @@ class Jobs:
         if k not in self.names: self.names[k] = proc_agent(pid)
         return self.names[k]
 
+    @staticmethod
+    def cpu_now(): return [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:]]
+
     def view(self):
+        if self.prev_cpu is None:   # the first look since a restart has nothing to compare with, and said "0% CPU" on a full machine: take a short reading first
+            self.prev_ticks, self.prev_t, self.prev_cpu = {(pid, p["start"]): p["ticks"] for pid, p in read_proc().items()}, time.time(), self.cpu_now()
+            time.sleep(0.4)
         t, d, me = time.time(), STATE / "heavy", os.getuid()
         procs, dt = read_proc(), t - self.prev_t
         ticks = {(pid, p["start"]): p["ticks"] for pid, p in procs.items()}
@@ -3538,6 +3671,9 @@ class Jobs:
             p["cores"] = max(0, p["ticks"] - was) / TICK / dt if was is not None and dt > 0 else 0
         self.prev_ticks, self.prev_t = ticks, t
         self.names = {k: v for k, v in self.names.items() if k in ticks}
+        here, chips = this_computer(), Chips()
+        def where(pid, cmd, lane=None):   # which computer, graphics card or processor, and the project: as job_lines says them
+            return {"machine": here, "chip": "gpu" if lane == "gpu" else chips.of(pid) if pid else None, **project_of(pid, cmd)}
         kids = {}
         for pid, p in procs.items(): kids.setdefault(p["ppid"], []).append(pid)
         def tree(pid):
@@ -3553,7 +3689,7 @@ class Jobs:
         # Running: the heavy shell holding that lane's lock file open and with no ticket left in the queue. Any fd, because sh moves
         # fd 9 elsewhere while it runs the job with 9>&-. /proc/locks
         # can't say: the lock is taken by the flock binary, which exits at once, so it names a dead pid.
-        waiting = {q.name.rsplit(".", 1)[-1] for q in [*d.glob("w.*"), *d.glob("q.*"), *d.glob("f.*")]}
+        waiting = {q.name.rsplit(".", 1)[-1] for q in [*d.glob("w.*"), *d.glob("q.*"), *d.glob("f.*"), *d.glob("gq.*")]}
         holders = {}
         for pid, p in procs.items():
             if p["uid"] != me or str(pid) in waiting or not p["comm"].startswith(("sh", "dash", "bash", "heavy")): continue
@@ -3573,24 +3709,28 @@ class Jobs:
             pids = tree(holder); in_jobs.update(pids)
             try: since = datetime.fromisoformat(f[1]).timestamp()
             except (ValueError, IndexError): since = who.stat().st_mtime
-            running.append({"lane": who.stem, "agent": f[0] if f else "?", "since": since, "cmd": redact(f[2].strip() if len(f) > 2 else ""),
+            running.append({"lane": who.stem, "agent": f[0] if f else "?", "since": since, "cmd": redact(f[2].strip() if len(f) > 2 else ""), **where(holder, " ".join(proc_cmd(holder)), who.stem),
                             "cores": round(sum(procs[x]["cores"] for x in pids), 2), "mem": round(sum(procs[x]["mem"] for x in pids)), "procs": len(pids)})
         running.sort(key=lambda r: r["since"])
 
-        # Queued, in the order they will start: the first lane skips the line; then the oldest ticket.
-        queued = []
-        for q in sorted(d.glob("f.*")) + sorted([*d.glob("w.*"), *d.glob("q.*")]):
+        # Queued, in the order they will start: the first lane skips the line; then the oldest ticket. The graphics card has a line of its own,
+        # told last (its waiters keep an f. marker too: that one is passed over).
+        queued, card = [], sorted(d.glob("gq.*"))
+        for q in sorted(d.glob("f.*")) + sorted([*d.glob("w.*"), *d.glob("q.*")]) + card:
             try:
                 pid, at = int(q.name.rsplit(".", 1)[-1]), q.stat().st_mtime
             except (OSError, ValueError): continue
+            if q not in card and any(g.name.endswith(f".{pid}") for g in card): continue
             args = proc_cmd(pid)
             hv = next((i for i, a in enumerate(args[:3]) if a.endswith("/heavy") or a == "heavy"), None)
             if pid not in procs or hv is None: continue  # dead waiter, or its pid was reused
             cmd = args[hv + 1:]
-            if cmd[:1] == ["--first"]: cmd = cmd[1:]
-            queued.append({"agent": self.agent(pid, procs[pid]) or "?", "since": at, "cmd": redact(" ".join(cmd))[:200], "first": q.name.startswith("f.")})
+            while cmd[:1] and cmd[0] in ("--first", "--gpu", "--notify"): cmd = cmd[2 if cmd[0] == "--notify" else 1:]   # heavy's own words; --notify takes one
+            queued.append({"agent": self.agent(pid, procs[pid]) or "?", "since": at, "cmd": redact(" ".join(cmd))[:200], "first": q.name.startswith("f."),
+                           **where(pid, " ".join(cmd)), "chip": "wait" if q in card else None})   # not started: only the card's line says which it will be
 
-        # Everything else, by who owns it: an agent's own process, its work outside the queue, the rest.
+        # Everything else, by who owns it: an agent's own process, its work outside the queue, the rest. What is on the graphics card is a row of
+        # its own, however little else it uses, so a row's command is one that runs where the row says.
         own = set()
         for f in RUN.glob("*.json"):
             try: own.add(int(json.loads(f.read_text()).get("pid") or 0))
@@ -3608,23 +3748,23 @@ class Jobs:
                     try: name = "user " + pwd.getpwuid(p["uid"]).pw_name
                     except (KeyError, TypeError): name = "user ?"
             split[kind]["cores"] += p["cores"]; split[kind]["mem"] += p["mem"]
-            if name: groups.setdefault((kind, name), []).append(pid)
+            if name: groups.setdefault((kind, name, p["uid"] == me and pid in (chips.on or ())), []).append(pid)
         outside = []
-        for (kind, name), pids in groups.items():
+        for (kind, name, on), pids in groups.items():
             c, m = sum(procs[x]["cores"] for x in pids), sum(procs[x]["mem"] for x in pids)
-            if c >= JOB_ROW_CORES or m >= JOB_ROW_MB:
-                row = {"who": name, "agent": kind == "outside", "cores": round(c, 2), "mem": round(m), "procs": len(pids)}
-                if kind != "other" or procs[pids[0]]["uid"] == me: row["cmd"] = top_cmd(pids)  # another account's command lines are theirs, not this app's to show
+            if c >= JOB_ROW_CORES or m >= JOB_ROW_MB or on:
+                row = {"who": name, "agent": kind == "outside", "cores": round(c, 2), "mem": round(m), "procs": len(pids), "machine": here}
+                if kind != "other" or procs[pids[0]]["uid"] == me:  # another account's command lines are theirs, not this app's to show, and so is what they are for
+                    said = [project_of(x, " ".join(proc_cmd(x))) for x in pids]
+                    one = lambda k: next(iter(v)) if len(v := {s[k] for s in said} - {None}) == 1 else None   # they agree, or it isn't said
+                    row.update(cmd=top_cmd(pids), chip="gpu" if on else None if chips.on is None else "cpu", project=one("project"), named=one("named"))
                 outside.append(row)
         outside.sort(key=lambda r: (r["agent"], r["cores"] + r["mem"] / 1024), reverse=True)
 
         # The machine.
-        stat = {ln.split()[0]: ln.split()[1:] for ln in Path("/proc/stat").read_text().splitlines() if ln.startswith(("cpu ", "procs_"))}
-        cpu = [int(x) for x in stat["cpu"]]
-        busy = {"user": 0, "system": 0, "iowait": 0, "idle": 100}
-        if self.prev_cpu:
-            a = [x - y for x, y in zip(cpu, self.prev_cpu)]; tot = sum(a[:8]) or 1
-            busy = {"user": round((a[0] + a[1]) * 100 / tot), "system": round((a[2] + a[5] + a[6]) * 100 / tot), "iowait": round(a[4] * 100 / tot), "idle": round(a[3] * 100 / tot)}
+        stat = {ln.split()[0]: ln.split()[1:] for ln in Path("/proc/stat").read_text().splitlines() if ln.startswith("procs_")}
+        cpu = self.cpu_now(); a = [x - y for x, y in zip(cpu, self.prev_cpu)]; tot = sum(a[:8]) or 1
+        busy = {"user": round((a[0] + a[1]) * 100 / tot), "system": round((a[2] + a[5] + a[6]) * 100 / tot), "iowait": round(a[4] * 100 / tot), "idle": round(a[3] * 100 / tot)}
         self.prev_cpu = cpu
         mem = {ln.split(":")[0]: int(ln.split()[1]) // 1024 for ln in Path("/proc/meminfo").read_text().splitlines() if ln.startswith(("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"))}
         psi = {}
@@ -3661,7 +3801,8 @@ class Jobs:
                 f.seek(0, 2); f.seek(max(0, f.tell() - 8192))
                 for ln in f.read().decode(errors="replace").splitlines()[-10:][::-1]:
                     c = ln.split("\t")
-                    if len(c) >= 7: done.append({"end": datetime.fromisoformat(c[0]).timestamp(), "agent": c[1], "lane": c[2], "waited": int(c[3]), "ran": int(c[4]), "rc": int(c[5]), "cmd": redact(c[6])})
+                    if len(c) >= 7: done.append({"end": datetime.fromisoformat(c[0]).timestamp(), "agent": c[1], "lane": c[2], "waited": int(c[3]), "ran": int(c[4]), "rc": int(c[5]), "cmd": redact(c[6]),
+                                                 **where(None, c[6], c[2])})
         except (OSError, ValueError): pass
         return {"at": t, "running": running, "queued": queued, "outside": outside, "done": done, "gates": gates, "split": split,
                 "slots": cpus, "held": held,
@@ -3701,6 +3842,18 @@ def _share_links():
     spec = importlib.util.spec_from_file_location("share_links", Path(__file__).resolve().with_name("share_links.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     return m
 SHARE_LINKS = _share_links()
+
+
+def _machine_usage():
+    spec = importlib.util.spec_from_file_location("machine_usage", Path(__file__).resolve().with_name("machine_usage.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+MACHINE_USAGE = _machine_usage()   # each computer's usage over time: the Machine page's graphs (GET /api/machine-usage)
+
+
+def _machines():
+    spec = importlib.util.spec_from_file_location("machines", Path(__file__).resolve().with_name("machines.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+MACHINES = _machines()   # which computers are up and what runs on them (GET /api/machines)
 
 SHARE_PATH = re.compile(r"/si?/[A-Za-z0-9_-]{22}")   # /s/ID opens as the link says; /si/ID is the same link behind a door that always asks for sign-in (email-only links)
 
@@ -4118,11 +4271,11 @@ WEB = STATE / "web.json"
 INSTALLED = HOME / ".hive-installed"
 FORWARDED = ("cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ipcountry", "cf-visitor", "cdn-loop", "x-forwarded-for",
              "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "true-client-ip")
-GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
+GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/machine-usage": "read", "/api/machines": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
@@ -4162,6 +4315,30 @@ def cad_mod():
     if not _CAD:
         spec = importlib.util.spec_from_file_location("h2_cad", Path(__file__).resolve().with_name("cad.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _CAD.append(m)
     return _CAD[0]
+
+
+_DESIGNS = []
+def designs_mod():
+    """designs.py, loaded once: a KiCad design's newest state, its revisions from git, and any past one written out for cad.py to draw."""
+    if not _DESIGNS:
+        spec = importlib.util.spec_from_file_location("h2_designs", Path(__file__).resolve().with_name("designs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DESIGNS.append(m)
+    return _DESIGNS[0]
+
+
+def cad_notes(d):
+    """The comments on a design, for the viewer. A page's own word for who writes, for "fixed" and for the revision isn't taken:
+    it is the person here, and designs.py says which revision "rev" (or what is newest) is. A design git can't answer for still takes comments."""
+    d = {k: v for k, v in d.items() if k not in ("by", "fixed", "on")}; doc = str(d.get("doc") or ""); f = None
+    if doc.startswith("path:"):
+        f = kb_path(doc[5:]); f = f if f and f.is_file() and f.name.endswith((".kicad_pcb", ".kicad_sch")) else None
+    if f and d.get("do") in ("add", "reply"):
+        try: d["on"] = designs_mod().mark(f, str(d.get("rev") or ""))
+        except Exception: pass
+    r = cad_mod().notes_do(d)
+    if f:
+        try: r = {**r, "notes": designs_mod().named(f, r["notes"])}
+        except Exception: pass
+    return r
 
 
 _WRITING = []
@@ -8171,7 +8348,8 @@ class DesignRoom:
             self.CONF.write_text("set -g status off\nset -g history-limit 20000\n")
             subprocess.run(["systemctl", "--user", "reset-failed", self.UNIT + ".service"], capture_output=True, timeout=10)
             # env -i: not the dash's environment. An API key there would bill the key and turn artifacts off.
-            cmd = ["env", "-i", f"HOME={HOME}", f"PATH={os.environ.get('PATH', '')}", "TERM=xterm-256color", "LANG=C.UTF-8", f"TMPDIR={os.environ.get('TMPDIR') or HOME / '.cache' / 'hive-tmp'}", f"CLAUDE_CONFIG_DIR={hit[0]['path']}", "claude"]
+            # --strict-mcp-config: agents can write in the login folder, and a tool server left there would run here, outside any box. The design tools are built in and stay.
+            cmd = ["env", "-i", f"HOME={HOME}", f"PATH={os.environ.get('PATH', '')}", "TERM=xterm-256color", "LANG=C.UTF-8", f"TMPDIR={os.environ.get('TMPDIR') or HOME / '.cache' / 'hive-tmp'}", f"CLAUDE_CONFIG_DIR={hit[0]['path']}", "claude", "--strict-mcp-config"]
             r = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={self.UNIT}", "-p", "Type=forking", "-p", "MemoryMax=2G", "-p", "RuntimeMaxSec=21600", f"--working-directory={self.DIR}",
                                 "tmux", "-u", "-S", str(self.SOCK), "-f", str(self.CONF), "new-session", "-d", "-s", "design", "-x", "110", "-y", "40", *cmd], capture_output=True, text=True, timeout=30)
             if r.returncode: raise ValueError("couldn't start it: " + (r.stderr.strip()[:300] or "no reason given"))
@@ -9911,6 +10089,8 @@ def serve(port):
     threading.Thread(target=kb_index_warm, daemon=True).start()
     threading.Thread(target=sync_accounts, daemon=True).start()  # an account already signed in before the app first ran; does nothing without settings.json
     live_c, proj_c, usage_c, jobs_c = Cached(live, 1), CachedStale(projects, 60), Cached(usage.view, 2), Cached(Jobs().view, 2)
+    machine_c = {k: Cached(lambda k=k: MACHINE_USAGE.view(k), 20) for k in MACHINE_USAGE.RANGES}
+    machines_c = Cached(lambda: MACHINES.view(MACHINE_USAGE), 20)
     PROJ_FRESH[:] = [lambda: setattr(proj_c, "t", 0)]   # a project brought in (7e2): the next list reads the truth
     threading.Thread(target=proj_sweeper, daemon=True).start()
     threading.Thread(target=files_tmp_sweep, daemon=True).start()   # .upload-* a crash left in a Projects folder
@@ -10088,14 +10268,14 @@ def serve(port):
             self.wfile.write(b)
 
         def send_kb_page(self, f):
-            """A project's html page, for the preview to frame (?view=1): redacted like any text, then served under the same sandbox as a page from a post (R111)."""
+            """A project's html page, for the preview to frame (?view=1), or its .svg for an <img>: redacted like any text, then served under the same sandbox as one from a post (R111)."""
             if f.stat().st_size > KB_TEXT_MAX: return self.send_error(404)
-            body = redact(f.read_text(errors="replace")).encode()
+            body = redact(f.read_text(errors="replace")).encode(); svg = f.suffix.lower() == ".svg"
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8" if svg else "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Disposition", "inline")
-            self.send_header("Content-Security-Policy", PAGE_CSP)
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" if svg else PAGE_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cache-Control", "no-store")
@@ -10105,7 +10285,7 @@ def serve(port):
         def send_kb_raw(self, rel, view=False, pdfp=None):
             """An image or PDF for the Knowledge page. Text never comes this way, so it can't skip the redaction; nothing here runs in the page's origin."""
             f = kb_path(rel); ct = KB_IMAGE.get(f.suffix.lower()) if f else None
-            if view and f and f.is_file() and f.suffix.lower() in (".html", ".htm"): return self.send_kb_page(f)
+            if view and f and f.is_file() and f.suffix.lower() in (".html", ".htm", ".svg"): return self.send_kb_page(f)
             if not f or not f.is_file() or not (ct or f.suffix.lower() == ".pdf") or f.stat().st_size > KB_RAW_MAX: return self.send_error(404)
             if pdfp and not ct: return self.send_pdf_part(f, pdfp)
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", f.name)
@@ -10522,7 +10702,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -10624,6 +10804,7 @@ def serve(port):
                         else:
                             f = kb_path(arg("path").strip("/"))
                             if not f or not f.is_file(): return self.deny(404, "no such file")
+                            if arg("rev") and f.name.endswith(".kicad_pcb"): f = designs_mod().at(f, arg("rev"))
                         r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else cad_mod().model3d(f)
                         return self.send(json.dumps(r, separators=(",", ":")).encode(), J)
                     if u.path in ("/api/cad/svg", "/api/cad/glb"):
@@ -10643,9 +10824,16 @@ def serve(port):
                     rel = arg("path").strip("/"); f = kb_path(rel)
                     want = ".kicad_pcb" if u.path == "/api/cad/pcb" else ".kicad_sch" if u.path == "/api/cad/sch" else (".kicad_pcb", ".kicad_sch")
                     if not f or not f.is_file() or not f.name.endswith(want): return self.deny(404, "no such KiCad file")
-                    if u.path == "/api/cad/checks": r = cad_mod().pcb_drc(f) if f.name.endswith(".kicad_pcb") else cad_mod().sch_erc(f)
-                    else: r = cad_mod().pcb(f, rel) if u.path == "/api/cad/pcb" else cad_mod().sch(f, rel)
+                    if u.path == "/api/cad/state": r = {**designs_mod().state(f), "notes": cad_mod().notes_mtime(arg("doc"))}   # what is newest (designs.py), and when its comments last changed
+                    elif u.path == "/api/cad/history": r = designs_mod().history(f)   # every revision
+                    else:
+                        now = None if arg("rev") else designs_mod().state(f)   # taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
+                        g = designs_mod().at(f, arg("rev")) if arg("rev") else f
+                        if u.path == "/api/cad/checks": r = cad_mod().pcb_drc(g) if g.name.endswith(".kicad_pcb") else cad_mod().sch_erc(g)
+                        else: r = cad_mod().pcb(g, rel) if u.path == "/api/cad/pcb" else cad_mod().sch(g, rel)
+                        r = {**r, "design": now, "rev": arg("rev") or None}
                     self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
+                except KeyError as e: return self.deny(404, str(e.args[0]) if e.args else "no such revision")   # designs.Gone
                 except FileNotFoundError as e: return self.deny(503, str(e))
                 except ValueError as e: return self.deny(400, str(e))
                 except (OSError, RuntimeError, subprocess.SubprocessError) as e: return self.deny(502, str(e)[:300])
@@ -10779,6 +10967,10 @@ def serve(port):
                 self.send(json.dumps(drafts_in((q.get("thread") or [""])[0], (q.get("steps") or [""])[0] == "1") if self.route != "outside" or self.mode == "full" else []).encode(), J)
             elif u.path == "/api/jobs":
                 self.send(json.dumps(jobs_for(jobs_c.get(), self.route != "outside" or self.mode == "full"), default=str).encode(), J)
+            elif u.path == "/api/machine-usage":   # totals only: no names of people, agents or commands
+                self.send(json.dumps(machine_c.get((q.get("span") or [""])[0], machine_c["day"]).get()).encode(), J)
+            elif u.path == "/api/machines":
+                v = machines_c.get(); self.send(json.dumps(v if self.route != "outside" or self.mode == "full" else MACHINES.limited(v)).encode(), J)
             elif u.path in ("/api/board", "/api/log"):
                 num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else None
                 gz = "gzip" in self.headers.get("Accept-Encoding", "")
@@ -10804,6 +10996,7 @@ def serve(port):
                 self.send(json.dumps(agent_costs.view()).encode(), J)
             elif u.path == "/api/subagents":   # ?running=1: only the running ones, for the counts every page shows (the whole week is ~0.5 MB)
                 v = subagents_c.view()
+                if self.route == "outside" and self.mode != "full": v = {**v, "rows": [{k: x for k, x in r.items() if k != "project"} for r in v["rows"]]}   # as on a job's row (jobs_for)
                 if (q.get("running") or [""])[0] == "1": v = {**v, "rows": [r for r in v["rows"] if r.get("state") == "running"], "day": subagents_day(v["rows"])}
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/share-preview":
@@ -10981,7 +11174,7 @@ def serve(port):
                 except TypeError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
             if u.path == "/api/cad/notes":   # comments pinned to parts in the CAD viewer (cad.notes_do): ~/kb/cad-notes
-                try: return self.send(json.dumps(cad_mod().notes_do(d)).encode(), J)
+                try: return self.send(redact(json.dumps(cad_notes(d))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
                 except (ValueError, TypeError) as e: return self.deny(400, str(e))
             if u.path == "/api/docs/notes":
@@ -11123,6 +11316,7 @@ def serve(port):
 
     threading.Thread(target=live_usage, daemon=True).start()
     threading.Thread(target=record_usage, daemon=True).start()
+    threading.Thread(target=MACHINE_USAGE.record, args=(gpu_c.get,), daemon=True, name="machine-usage").start()
     threading.Thread(target=provider_status, daemon=True).start()
     steps.busy = True; threading.Thread(target=steps.refresh, daemon=True).start()  # read the session logs now, so the first History open after a restart isn't the cold one
     def warm_progress():  # warm the Progress page's cache (progress.py takes tens of seconds); after the Steps scan, so the two don't fight over the page cache under the service's memory cap

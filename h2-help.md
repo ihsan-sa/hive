@@ -112,7 +112,7 @@ hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with
 
 ## hive login
 
-hive login list | pick [--model M] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs) Flags: `--model`: with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped; `--paused`: with add: add it paused; `--weekly`: with limit: stop at N% weekly, or off; `--five-hour`: with limit: stop at N% of the 5-hour limit, or off; `--hard-weekly`: with limit: stop running agents at once at N% weekly, or off; `--hard-five-hour`: with limit: stop running agents at once at N% of the 5-hour limit, or off.
+hive login list | pick [--model M] | order [even | NAME NAME ...] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: even uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; a paused login is still read for usage but gets no runs) Flags: `--model`: with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped; `--paused`: with add: add it paused; `--weekly`: with limit: stop at N% weekly, or off; `--five-hour`: with limit: stop at N% of the 5-hour limit, or off; `--hard-weekly`: with limit: stop running agents at once at N% weekly, or off; `--hard-five-hour`: with limit: stop running agents at once at N% of the 5-hour limit, or off.
 
 ## hive feedback-draft
 
@@ -160,7 +160,7 @@ hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping 
 
 ## hive order
 
-hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID: a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)
+hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)
 
 ## hive continue
 

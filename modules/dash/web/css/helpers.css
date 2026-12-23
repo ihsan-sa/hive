@@ -61,6 +61,12 @@
 .sa-meta{color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-time{color:var(--ink-3);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sa-kid .sa-dot{display:none}
+/* where it runs (runsOn): a second line under what it does; the tree's ticks stay at the first */
+.sa-k-on{grid-column:1/-1;min-width:0;margin-top:-4px;padding:0 0 4px 22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta)}
+.sa-kid[data-depth="2"]>.sa-k-on{padding-left:42px}
+.sa-kid:has(>.sa-k-on)::before{top:15px}
+.sa-kid[data-depth="2"]:has(>.sa-k-on)::after{height:15px}
+.sa-kids:has(>.sa-kid:last-child>.sa-k-on)::before{bottom:27px}
 
 /* "6 more helpers": the collapse after three */
 .sa-more{position:relative;display:flex;align-items:center;gap:6px;min-height:30px;padding:0 0 0 22px;border:0;background:none;font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med);color:var(--ink-3);cursor:pointer;text-align:left;width:max-content}
@@ -139,6 +145,9 @@ tr.sa-tr[data-flat]>td:first-child::before,tr.sa-tr[data-flat]>td:first-child::a
 .sa-li a:hover{color:var(--ink);text-decoration:underline}
 .sa-li:not([data-head]):hover{background:var(--tint)}
 .sa-li .sa-lab{display:none}
+.sa-li:has(>.sa-l-on){padding:6px 0}
+.sa-l-on{grid-column:3/-1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta)}   /* where it runs: under the task */
+.sa-li[data-depth="2"]>.sa-l-on{padding-left:var(--s5)}
 
 /* Life chart: the helper part of a cost bar is the same blue, lighter */
 .sa-costbar{display:flex;flex-direction:column;justify-content:flex-end}
@@ -168,6 +177,7 @@ dialog.sa-drawer::backdrop{background:var(--scrim)}
 .sa-dl dt{color:var(--ink-3)}
 .sa-dl dd{margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .sa-dl dd small{display:block;font-size:var(--fs-meta);color:var(--ink-3)}
+.sa-dl .ron{color:inherit}   /* a value here, not a side note */
 .sa-dl a{color:var(--ink);font-weight:var(--w-med)}
 .sa-path{display:block;padding:var(--s2) 10px;border-radius:var(--r-s);background:var(--sunken);font:12px/1.45 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}
 .sa-h3{margin:0 0 var(--s2);font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink)}
@@ -186,6 +196,11 @@ dialog.sa-drawer::backdrop{background:var(--scrim)}
   .sa-kid[data-depth="2"]>.sa-k-line{padding-left:34px}
   .sa-kid>.sa-time{grid-column:2;grid-row:2;font-size:var(--fs-meta)}
   .sa-kid>.sa-k-end{display:none}
+  .sa-kid>.sa-k-on{margin:0;padding:0 0 0 18px}
+  .sa-kid[data-depth="2"]>.sa-k-on{padding-left:34px}
+  .sa-kid:has(>.sa-k-on)::before{top:16px}
+  .sa-kid[data-depth="2"]:has(>.sa-k-on)::after{height:16px}
+  .sa-kids:has(>.sa-kid:last-child>.sa-k-on)::before{bottom:60px}
   .sa-more{padding-left:18px}
   .sa-more::before{left:4px}
   .sa-li{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:var(--s2) 0}
@@ -195,6 +210,7 @@ dialog.sa-drawer::backdrop{background:var(--scrim)}
   .sa-li>.sa-l-type,.sa-li>.sa-l-model,.sa-li>.sa-l-mode,.sa-li>.sa-l-took,.sa-li>.sa-l-calls{display:none}
   .sa-li>.sa-l-cost{grid-column:2;grid-row:2;text-align:right;font-size:var(--fs-meta);color:var(--ink-3)}
   .sa-li>.sa-l-line{display:block;font-size:var(--fs-meta);color:var(--ink-3)}
+  .sa-li>.sa-l-on{grid-column:1/-1}
 }
 /* The Map's side pane is phone-narrow at any width: its helper list takes the phone's two-line rows */
 .map-side .sa-li{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:var(--s2) 0}
@@ -204,6 +220,7 @@ dialog.sa-drawer::backdrop{background:var(--scrim)}
 .map-side .sa-li>.sa-l-type,.map-side .sa-li>.sa-l-model,.map-side .sa-li>.sa-l-mode,.map-side .sa-li>.sa-l-took,.map-side .sa-li>.sa-l-calls{display:none}
 .map-side .sa-li>.sa-l-cost{grid-column:2;grid-row:2;text-align:right;font-size:var(--fs-meta);color:var(--ink-3)}
 .map-side .sa-li>.sa-l-line{display:block;font-size:var(--fs-meta);color:var(--ink-3)}
+.map-side .sa-li>.sa-l-on{grid-column:1/-1}
 @media (max-width:640px){
   dialog.sa-drawer{inset:40px 0 0 0;width:100%;height:auto;max-height:none;border-left:0;border-radius:var(--r-l) var(--r-l) 0 0}
   .sa-drawer-in{padding:var(--s4)}

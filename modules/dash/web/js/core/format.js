@@ -17,7 +17,7 @@ export function ago(t) {
   if (d < 5) return "just now";
   if (d < 60) return Math.round(d) + "s ago";
   if (d < 3600) return Math.round(d / 60) + "m ago";
-  if (d < 86400) { const h = d / 3600; return (h < 10 ? fix(h, 1) : Math.round(h)) + "h ago"; }
+  if (d < 86400) return Math.max(1, Math.round(d / 3600)) + "h ago";   // whole hours: nobody says "1.8h ago" (IMG_2366)
   return Math.round(d / 86400) + "d ago";
 }
 export function dur(ms) {
@@ -50,7 +50,7 @@ export function median(a) { if (!a.length) return null; a = [...a].sort((x, y) =
 /** A bare link in a one-line title reads as its site: "https://www.x.org/a/b?c" becomes "x.org". */
 export const bareLinks = s => String(s || "").replace(/https?:\/\/(?:www\.)?([^\s/?#)]+)\S*/g, "$1");
 // Markdown to plain text, for one-line previews. A footnote's mark and its note go: the preview has no foot to put them at.
-export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\(https?:[^\s)]+\)/g, "$1").replace(/^ {0,3}\[\^[\w-]+\]:.*$/gm, "").replace(/\[\^\d{1,3}\]/g, "").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
+export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\((?:https?:|#)[^\s)]+\)/g, "$1").replace(/^ {0,3}\[\^[\w-]+\]:.*$/gm, "").replace(/\[\^\d{1,3}\]/g, "").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
 // A fenced block in a one-line preview reads as what it draws ("a chart", "a table, \"Costs\""), not its raw CSV or code (History showed chart data)
 const FENCE_WORD = { chart: "a chart", plot: "a chart", csv: "a table", tsv: "a table", svg: "a drawing", mermaid: "a diagram", html: "a page", wavedrom: "a waveform",
   spice: "a circuit", cir: "a circuit", sp: "a circuit", touchstone: "an S-parameter plot", s1p: "an S-parameter plot", s2p: "an S-parameter plot", s3p: "an S-parameter plot",

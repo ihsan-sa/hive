@@ -7,7 +7,7 @@ nothing starts: there is no quiet fallback.
 Inside, ~ is its own folder (.sandbox/home), so whatever an agent writes to a dotfile is never read by anything outside.
 Only what's listed below is mounted. There's no network but a proxy socket to broker.py, which also takes posts and steps.
 """
-import errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -22,11 +22,14 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 # the box, would fetch URLs for an agent around the proxy.
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
-             ".hive/login_limits.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
+             ".hive/login_limits.json", ".hive/login_order.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
              ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl")  # the bars the dash reads: the stop gate checks them; they are set through the broker
 # .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach
-LOGIN_READ_ONLY = ("settings.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks")  # what a Claude run outside would load
+# What a Claude run outside would load from a login folder: read-only in every box. `local` is where an older installer keeps the program itself.
+LOGIN_READ_ONLY = ("settings.json", "settings.local.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks", "rules", "output-styles", "workflows", "local", "daemon.json")
+# What Claude Code writes there and runs without asking, in its own run or in one beside it: each box gets empty ones that end with it.
+LOGIN_PRIVATE = ("shell-snapshots", "session-env", "rm-guard", "jobs", "daemon")
 ENV_KEEP = {"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "COLORTERM", "HIVE_NAME", "HIVE_DOOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME",
             "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
 # The hardware modules' tool paths (a Hive's environment.d file: HIVE_TOOLS, HWDE_TOOLS_DIR, HWDE_KICAD_CLI, EDA_TOOLCHAIN, ...).
@@ -235,6 +238,11 @@ def _login(d, keep=()):
             if "." not in rel: p.mkdir(parents=True, exist_ok=True)
             else: p.write_text("{}\n" if rel.endswith(".json") else "")
         args += ["--ro-bind", str(p), str(p)]
+    for rel in LOGIN_PRIVATE:
+        p = d / rel
+        if p.is_symlink(): p.unlink()
+        p.mkdir(parents=True, exist_ok=True)
+        args += ["--tmpfs", str(p)]
     return args
 
 def ready(name, wait=3.0):
@@ -305,6 +313,28 @@ def wrap(argv, env, name, box_home=None, sockets=None):
              HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy, NO_PROXY="localhost,127.0.0.1", no_proxy="localhost,127.0.0.1")
     return a, e
 
+_CHECK_LOCK = threading.Lock()
+
+def check_argv(cmd):
+    """(argv, env) for a check an agent wrote (a `when:` gate) that something outside the sandbox has to run. An agent can write any goals.md, so run
+    plainly the check would be a way out of the box: it could read every key in the account. Here it sees what an agent sees, all of it read-only, with no
+    network, no login and no broker. Raises when there's no bwrap, and the caller counts that as a check that didn't pass."""
+    bw = bwrap()
+    if not bw: raise OSError("no bwrap")
+    with _CHECK_LOCK:   # gates run side by side: one look at bwrap and one filter file for all of them
+        if not FLAGS: FLAGS.update(_flags())
+        bpf = _filter()
+    a = [bw, "--unshare-user", "--unshare-all", "--new-session", "--die-with-parent", *(["--disable-userns"] if FLAGS["nouserns"] else []), *(["--seccomp", "9"] if bpf else [])]
+    for d in SYSTEM:
+        if os.path.islink(d): a += ["--symlink", os.readlink(d), d]
+        elif os.path.isdir(d): a += ["--ro-bind", d, d]
+    size = ["--size", str(64 << 20)] if FLAGS["size"] else []   # these live in memory: a check can't fill it
+    a += ["--dev", "/dev", *size, "--tmpfs", "/dev/shm", "--remount-ro", "/dev", "--proc", "/proc", *size, "--tmpfs", "/tmp", *size, "--tmpfs", "/var", "--dir", "/var/tmp", "--tmpfs", str(HOME)]
+    for r in READ_ONLY + WRITABLE: a += ["--ro-bind-try", str(HOME / r), str(HOME / r)]
+    a += ["--remount-ro", str(HOME), "--remount-ro", "/", "--chdir", str(HOME), "--", "bash", "-c", cmd]
+    if bpf: a = ["/bin/sh", "-c", 'exec "$@" 9<"$0"', str(bpf), *a]
+    return a, {"HOME": str(HOME), "PATH": f"{HOME}/.local/bin:{CORE}:/usr/local/bin:/usr/bin:/bin", "LANG": os.environ.get("LANG", "C.UTF-8"), "TMPDIR": "/tmp", "HIVE_BROKER": f"{INSIDE}/ctl.sock"}
+
 NOTE = """
 
 # You are in a sandbox
@@ -315,6 +345,7 @@ This install runs agents inside a sandbox. What differs from the above:
 - Network goes through a proxy (already set in your environment) that reaches the internet but not this machine or its local network. Tools that ignore the proxy settings, and git over ssh, won't connect.
 - You can read the sign-in of the login you run on, because Claude Code can't run without it. Never print it or send it anywhere.
 - To do something outside (`git push` with the person's keys, a service, an account setting), write a script and run `hive step ask --why "what and why, one line" --script PATH`. Depending on the install's power level, the person or the warden decides, except that money, credentials, opening the machine, anything sent off it with the person's accounts or keys (`git push`, `gh`, publishing, mail, posting), publishing private details, copying the person's files into anything you can write, and deleting repos or history always go to the person. To carry a project's commits out, the one form accepted is `git clone -q --bare --no-local <project> "$TMPDIR/c" && git -C "$TMPDIR/c" push <url> <full commit hash>:refs/heads/<branch>`, since running git in the project itself is refused. It runs once, outside, as the user, with up to 10 minutes. You get a post with the exit code, and its output stays with the person. Write the script to work on its own and to use nothing writable from in here, because it can't be judged otherwise. `hive step status` shows yours.
+- A `when:` check on a ladder rung or a `Next:` line is run for you in a sandbox of its own: it reads `~/projects`, `~/kb`, the board and the run records, writes nothing there, and has no network, no `gh` and none of your other files (`$TMPDIR`, dotfiles in `~`). Gate on a file in a project or on a board post, not on a web page.
 - Background shells end with your run: if you're restarted, they are gone, so check and start them again.
 """
 
@@ -335,7 +366,7 @@ def _userns_fix():
     return why + ": printf '" + _AA_PROFILE.replace("\n", "\\n") + "' | sudo tee /etc/apparmor.d/bwrap >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/bwrap"
 
 def check():
-    """Does it work here, by trying: {"works", "why", "fix"}. Under 15 s; what it makes is in a temp folder and goes when it ends."""
+    """Does it work here, by trying: {"works", "why", "fix"}, and "slow": True when it only ran out of time (a very busy machine). Under 25 s; what it makes is in a temp folder and goes when it ends."""
     def no(why, fix=""): return {"works": False, "why": why, "fix": fix}
     if not sys.platform.startswith("linux"): return no("The sandbox only runs on Linux so far.")
     if not bwrap(): return no("The sandbox needs a program called bubblewrap, and it isn't installed on this machine.",
@@ -374,14 +405,14 @@ def check():
             if r.returncode: return no("Claude Code doesn't start inside the sandbox: " + ((r.stderr or r.stdout).strip().splitlines() or ["no output"])[-1],
                                        "Install Claude Code with its own installer (curl -fsSL https://claude.ai/install.sh | bash), then check again.")
         return {"works": True, "why": "", "fix": ""}
-    except subprocess.TimeoutExpired: return no("The sandbox check took too long, so I can't say it works.")
+    except subprocess.TimeoutExpired: return {**no("The sandbox check took too long, so I can't say it works."), "slow": True}
     except OSError as x: return no(f"The sandbox check failed: {x}")
     finally: shutil.rmtree(d, ignore_errors=True)
 
 def call(req, blobs=()):
     """From inside: one request to the broker. A JSON line, then the blobs' bytes; a JSON line back."""
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout({"module": 320, "fetch": 420}.get(req.get("verb"), 120))  # a module's clone takes the broker up to 300 s; a fetch may add one first (400 s)
+    s.settimeout({"module": 320, "fetch": 420, "order": 320}.get(req.get("verb"), 120))  # a module's clone takes the broker up to 300 s; a fetch may add one first (400 s)
     try: s.connect(os.environ["HIVE_BROKER"])
     except OSError as x: sys.exit(f"can't reach the broker outside the sandbox: {x}")
     with s, s.makefile("rb") as r:

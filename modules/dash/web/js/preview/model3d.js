@@ -9,7 +9,8 @@
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
-import { noteBox, deleteButton, touch } from "./notebox.js";
+import { noteBox, touch } from "./notebox.js";
+import { noteList, stateOf, paintTool } from "./notelist.js";
 
 const API = "/api/cad/";
 const V = "../../vendor/three/";
@@ -29,7 +30,7 @@ export function mesh(q, signal) {
 /** Comments pinned to a design's parts. doc: "path:<project path>" or "file:<post id>/<name>". */
 export function notesApi(doc) {
   const call = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said).then(r => r.notes || []);
-  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text) => call({ do: what, id, text }), sent: ids => call({ do: "sent", ids }) };
+  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply) => call({ do: what, id, text, reply }), sent: (ids, to) => call({ do: "sent", ids, to }) };
 }
 
 /** The conversation a design was opened from: the item's own, else the chat the page shows. */
@@ -52,10 +53,12 @@ export function sendRow({ api, name, path, thread, onSent }) {
     try {
       const [{ agentOf }, { post }] = await Promise.all([import("./markup.js"), import("../core/store.js")]);
       const who = agentOf(th);
+      const again = n => { const rs = n.replies || [], i = rs.findLastIndex(r => r.by); return rs.slice(i + 1).map(r => `\n   ${i < 0 ? "And" : "Reply"}: ${r.text}`).join(""); };   // what the person added since the last answer
       const text = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
-        ns.map(n => `${n.id}. ${n.target ? n.target + ", " : ""}${place(n)}: ${n.text}`).join("\n\n");
+        ns.map(n => `${n.id}. ${n.target ? n.target + ", " : ""}${place(n)}: ${n.text}${again(n)}`).join("\n\n") +
+        (/\.kicad_(pcb|sch)$/.test(path) ? `\n\nAnswer each one under its pin, the words on standard input: \`python3 ~/modules/dash/designs.py answer ${/\s/.test(path) ? `"${path}"` : path} NUMBER\`, with \`--fixed\` once the fix is saved.` : "");
       await post("/api/post", { text, thread: th });
-      let x; try { x = await api.sent(ns.map(n => n.id)); }
+      let x; try { x = await api.sent(ns.map(n => n.id), who || ""); }
       catch (e) { for (const n of ns) held.add(n.id); said = tr("Sent to the chat; couldn't mark them sent") + ": " + tr(e.message || String(e)); bad = true; busy = false; paint(); return; }
       said = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : "");
       busy = false; onSent(x); return;
@@ -86,8 +89,10 @@ const instName = s => !s || /^=>|^\[?\d+(:\d+)+\]?$/.test(s);   // KiCad's "=>[0
 /** A viewer for one GLB: { node, tools, reset, key, select }. opts: name, info (a line under it), big (no extras for ~1 M triangles),
  *  doc (notes id; no comments without it), onPick(name) when a part is clicked,
  *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here),
- *  onAim(on) when commenting is turned on or off (+ Comment or C). */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null } = {}) {
+ *  rev() the design's older revision shown, onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
+ *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
+ *  ready resolves when the model is drawn, or can't be. */
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -134,9 +139,9 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   if (addB) tools.push(addB);
   tools.push(moreW);
 
-  let dead = false;
+  let dead = false, drawn; const ready = new Promise(r => { drawn = r; });
   const watch = setInterval(() => { if (api.ready && !node.isConnected) { dead = true; clearInterval(watch); document.removeEventListener("pointerdown", away, true); api.dispose(); } }, 3000);
-  loadLib().then(L => build(L)).catch(e => { status.textContent = tr("The 3D viewer didn't load:") + " " + (e.message || e); clearInterval(watch); });
+  loadLib().then(L => build(L)).catch(e => { status.textContent = tr("The 3D viewer didn't load:") + " " + (e.message || e); clearInterval(watch); drawn(); });
 
   function build({ T, GLTFLoader, OrbitControls, TransformControls, RoomEnvironment }) {
     if (dead) return;
@@ -387,11 +392,14 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
 
     // ---- comments ----
     const nApi = doc ? notesApi(doc) : null;
-    const nList = h("ol", { class: "m3d-nl" });
+    const took = n => { notes = n; drawPins(); fillNotes(); showCard(); };   // a new list, from here or from the server
+    const nl = noteList({ here: "3d", api: () => nApi, notes: () => notes, set: took, sel: id => id === undefined ? noteSel : (noteSel = id), open: n => openNote(n.id), send: () => sendAll(),
+      fail: e => { status.textContent = tr("That didn't save:") + " " + (e.message || e); }, gone: n => (n.view || "3d") === "3d" && !!n.target && !findPart(n.target), rev: onRev, compare: onCompare,
+      empty: finger => finger ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part." });
     const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), B("×", "Close", () => side("notes")));
-    const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: x => { notes = x; drawPins(); fillNotes(); showCard(); } }) : null;
-    notesEl.append(nHead, h("p", { class: "meta m3d-nhelp" }, "Pins sit on parts and move with them. Everyone opening this design sees them."), nList, ...(nSend ? [nSend.node] : []));
-    const loadNotes = () => nApi && nApi.list().then(n => { notes = n; drawPins(); fillNotes(); showCard(); }).catch(e => { status.textContent = tr("Comments couldn't be read:") + " " + (e.message || e); });
+    const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: took }) : null;
+    notesEl.append(nHead, h("p", { class: "meta m3d-nhelp" }, "Pins sit on parts and move with them. Everyone opening this design sees them."), nl.node, ...(nSend ? [nSend.node] : []));
+    const loadNotes = () => nApi && nApi.list().then(took).catch(e => { status.textContent = tr("Comments couldn't be read:") + " " + (e.message || e); });
     function startNote(o) {
       if (o) {   // a pin at the part's middle, on its surface facing the camera
         box.setFromObject(o); const c = box.getCenter(new T.Vector3());
@@ -412,8 +420,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const local = o.worldToLocal(x.point.clone());
       const f = noteBox({ title: tgt || "Comment", place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); canvas.focus({ preventScroll: true }); }, send: sendAll,
         save: async text => {
-          notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text });
-          f.remove(); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); showCard();
+          notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text, rev: rev() || "" });
+          f.remove(); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); nl.show(); showCard();
         } });
       stage.querySelector(".m3d-ask")?.remove(); stage.append(f); f.focus();
     }
@@ -428,9 +436,10 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
     function drawPins() {
       pins.replaceChildren(...notes.filter(n => (n.view || "3d") === "3d" && n.at).map((n, i) => {
-        const b = h("button", { type: "button", class: "m3d-pin" + (n.status === "done" ? " done" : ""), title: (n.target ? n.target + ": " : "") + n.text }, String(n.id));
+        const b = h("button", { type: "button", class: "m3d-pin" + (n.status === "done" ? " done" : stateOf(n) === "fixed" ? " fixed" : ""), title: (n.target ? n.target + ": " : "") + n.text }, String(n.id));
         b._n = n; b.addEventListener("click", () => openNote(n.id)); return b;
       }));
+      if (notesB) { paintTool(notesB, notes, "Comments pinned to parts"); moreB.toggleAttribute("data-back", notesB.hasAttribute("data-back")); }
       render();
     }
     function placePins() {
@@ -449,30 +458,11 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (onNote && (n.view === "board" || n.view === "sch")) { fillNotes(); onNote(n); return; }   // made in the board or schematic tab: open it there
       if (notesEl.hidden) side("notes"); else fillNotes();
       const p = n.target && findPart(n.target); if (p) { if (!p.o.visible) p.o.visible = true; choose(p.o); }
-      render();
+      nl.show(); render();
     }
     function fillNotes() {
       if (notesEl.hidden) return;
-      nList.replaceChildren(...notes.map(n => {
-        const act = (what, text) => nApi.act(n.id, what, text).then(x => { notes = x; drawPins(); fillNotes(); showCard(); }).catch(e => { status.textContent = tr("That didn't save:") + " " + (e.message || e); });
-        const t = h("p", { class: "m3d-nt" }, n.text);
-        const li = h("li", { class: "m3d-n" + (n.id === noteSel ? " on" : "") + (n.status === "done" ? " done" : "") },
-          h("div", { class: "m3d-nh" }, h("span", { class: "m3d-pin m3d-pin-s" + (n.status === "done" ? " done" : "") }, String(n.id)), h("b", {}, n.target || (n.view === "board" ? "Board" : n.view === "sch" ? "Schematic" : "Model")),
-            h("span", { class: "meta" }, (n.view && n.view !== "3d" ? (n.view === "sch" ? "schematic · " : "board · ") : "") + String(n.time || "").replace("T", " ").slice(5, 16) + (n.sent ? " · " + tr("sent") : ""))),
-          t,
-          h("span", { class: "m3d-card-b" },
-            B(n.status === "done" ? "Reopen" : "Done", "", () => act(n.status === "done" ? "reopen" : "done")),
-            B("Edit", "", () => {
-              const f = noteBox({ text: n.text, yes: "Save", edit: true, cancel: () => fillNotes(), send: sendAll, save: words => nApi.act(n.id, "edit", words).then(x => { notes = x; drawPins(); fillNotes(); showCard(); }) });
-              t.replaceWith(f); f.focus();
-            }),
-            deleteButton(n.id, () => act("delete"))));
-        li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) openNote(n.id); });
-        return li;
-      }));
-      if (!notes.length) nList.append(h("li", { class: "meta m3d-n0" }, touch() ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part."));
-      if (nSend) nSend.paint(notes);
-      nList.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+      nl.paint(); if (nSend) nSend.paint(notes);
     }
 
     // ---- the loop: draws only when something changed ----
@@ -506,6 +496,13 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, fitOut, section, comment,
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
+      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: camera.near, far: camera.far, sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value] }),
+      put: v => {
+        if (+v.ex) { ex.value = v.ex; api.explode(+v.ex / 100); }
+        if (v.sec[0]) { secAxis.value = v.sec[0]; sec.value = v.sec[1]; sec.disabled = secFlip.disabled = false; api.section(v.sec[0], +v.sec[1] / 1000); }
+        const p = v.sel && findPart(v.sel); if (p) choose(p.o);
+        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); camera.near = v.near; camera.far = v.far; camera.updateProjectionMatrix(); controls.update(); render();
+      },
       dispose: () => { cancelAnimationFrame(raf); ro.disconnect(); tc.dispose(); controls.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); },
     });
 
@@ -522,14 +519,15 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
+      if (from) api.put(from);
       for (const [f, a] of later.splice(0)) api[f](...a);
-      loadNotes(); loop();
+      loadNotes(); loop(); drawn();
     }, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; },
-    e => { status.textContent = tr("The 3D model couldn't be drawn:") + " " + (e.message || e); bar.hidden = true; });
+    e => { status.textContent = tr("The 3D model couldn't be drawn:") + " " + (e.message || e); bar.hidden = true; drawn(); });
   }
 
   const key = e => api.ready && api.key(e);
-  return { node, tools, key, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), comment: on => call("comment", on), mv: canvas };
+  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), comment: on => call("comment", on), mv: canvas };
 }
 
 /** The panel's view of a 3D file (preview/render.js). */

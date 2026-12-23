@@ -11,7 +11,7 @@ import { button, icon, copyPress, scrim } from "./kit.js";
 import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
-import { S, can } from "../core/store.js";
+import { S, can, heldStill } from "../core/store.js";
 import { linksNamed } from "./markdown.js";
 import { sideOn, onBack } from "./chatlook.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
@@ -52,7 +52,7 @@ export function badgeOf(name) {
 const VIEW = new Set(["svg", "video", "audio", "pdf", "html"]);
 // A project's file (it.kb, a home-relative path) comes through the Knowledge API instead, with its rules: text redacted,
 // only images and PDFs as raw bytes. Such an item is { kb, name, size, t }.
-const kbRaw = it => KB_API + "raw?path=" + encodeURIComponent(it.kb) + (/\.html?$/i.test(it.name) ? "&view=1" : "");   // a page runs in the preview, redacted by the server (R111)
+const kbRaw = it => KB_API + "raw?path=" + encodeURIComponent(it.kb) + (/\.(?:html?|svg)$/i.test(it.name) ? "&view=1" : "");   // a page or a drawing shows in the preview, redacted by the server (R111)
 export const kbRawOk = it => /\.(png|jpe?g|gif|webp|pdf)$/i.test(it.name);
 export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`);   // id groups/<focus>: a group's file
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
@@ -206,18 +206,19 @@ export function openPreview(items, i = 0) {
 // auto: true, it opened by itself; "float", the head's Files button: the same small floating card, opened by hand (the person, 121600444273:
 // "clicking files should just bring up floating menu not the full side panel"); none, the side panel (the card's "All files and links").
 // all: on a phone, the whole list (the library and the project folders too) instead of the chat's own panel, which is that sheet there.
-export function openFiles(auto, all) {
+export function openFiles(auto, all, stay) {   // stay: drawn again for the conversation now on screen, by no press of yours
   if (!leaveOk()) return;
   if (auto !== true) { try { localStorage.removeItem(offKey()); } catch (e) {} }   // opened by hand: it opens by itself again
+  if (auto !== true) P.asked = shelfThread();   // you asked for it here: it stays in this conversation, however little it has to say (autoFiles)
   document.documentElement.toggleAttribute("data-has-pvauto", !!auto);   // before the page is laid out again: the page's own watcher says it a moment later, and a column narrowed in between lost its place in the messages
-  shell();
-  P.list = true; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
+  shell(stay);
+  P.list = true; P.all = all ? shelfThread() || "" : null; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
   const beside = auto === "float" && besideRoom();   // the chat's own panel with room beside the messages stays open, however it was opened
   P.root.setAttribute("aria-label", tr(sideOn() && (auto || (SHEET.matches && !all)) ? "This chat" : "Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
   P.hand = auto === "float" && !beside; P.auto = !!auto; P.root.toggleAttribute("data-auto", P.auto); placeFiles(); watchCol(); sideMark();   // the small card (components.css): by itself or from the head's button; else the side panel
   mark();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview, side: P.auto || (SHEET.matches && !all) }); });
-  if (auto !== true) P.root.focus({ preventScroll: true });
+  if (auto !== true && !stay) P.root.focus({ preventScroll: true });
 }
 /** The head's Files button: the floating list, or shut it when it is already the floating list. */
 export function toggleFiles() {
@@ -235,13 +236,13 @@ addEventListener("pointerdown", e => {
 // more than a few messages (chatside.js LATEST), and a setting of its own, so a Files list closed long ago doesn't keep it from being seen once.
 const AUTO = "pv.autoFiles.off", SIDE = "pv.side.off";
 const offKey = () => (sideOn() ? SIDE : AUTO);
-let autoFor = null, autoSig = "", sideT = 0;
+let autoFor = null, autoSig = "", sideT = 0, sideAt = 0;
 const shelfAny = () => {
   const s = threadShelf(), n = s.files.length + s.links.length, th = shelfThread(); if (n || !sideOn() || !th) return n;
   return ((S.threadStatus[th] || {}).text || ((S.threads.get(th) || {}).posts || []).filter(p => !p.ev).length > 3) ? 1 : 0;
 };
-// The bullets follow every render of the conversation (a status set, a message, a run's step), a few times a second at most.
-const drawSideSoon = () => { if (!sideT) sideT = setTimeout(() => { sideT = 0; if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawSide(P.body); }); }, 400); };
+// The bullets follow every render of the conversation (a status set, a message, a run's step), a few times a second at most: the first after a quiet spell at once, so a job's new line is here as soon as it was in the head.
+const drawSideSoon = () => { if (!sideT) sideT = setTimeout(() => { sideT = 0; sideAt = performance.now(); if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawSide(P.body); }); }, Math.max(0, 400 - (performance.now() - sideAt))); };
 onBack(drawSideSoon);
 const sideMark = () => document.body.toggleAttribute("data-chatside", !!(P.root && P.list && P.auto && !P.hand && sideOn()));   // the head's own line gives way to it (chat.css)
 export function autoFiles(key) {
@@ -250,14 +251,14 @@ export function autoFiles(key) {
   const same = key === autoFor; if (same && sig === autoSig) return; autoFor = key; autoSig = sig;
   let tries = 0;
   const settled = f => { const go = () => {   // what is on screen changes until the one-line rule has folded the messages (comms.js)
-    if (key !== autoFor) return;
+    if (key !== autoFor || heldStill(go)) return;   // nor does the panel open, or its files change, under feedback
     if (document.querySelector("#main .cm-msgs .cm-held") && ++tries < 12) return void setTimeout(go, 300);
     f();
   }; setTimeout(go, 0); };   // after this render's messages are drawn
   if (same && P.root && P.list) return settled(() => { if (P.root && P.list) import("../preview/files.js").then(m => { if (P.root && P.list) m.redrawHere(P.body, openPreview); }); });   // something new was posted
   if (P.root && P.list) {   // another conversation: its files, still the hand's if the hand opened it; one that opened by itself shuts where there are none
     const by = P.auto, hand = P.hand;
-    return settled(() => { if (!P.root || !P.list) return; if (by && !hand && !shelfAny()) return closePreview(); openFiles(hand ? "float" : by ? true : undefined); });
+    return settled(() => { if (!P.root || !P.list) return; if (by && !hand && !shelfAny() && P.asked !== shelfThread()) return closePreview(); openFiles(hand ? "float" : by ? true : undefined, P.all != null && P.all === (shelfThread() || ""), true); });   // a narrow window looks again at each render (autoFor below): the whole list asked for stays the whole list
   }
   let off = false; try { off = !!localStorage.getItem(offKey()); } catch (e) {}
   if (innerWidth < 1100) autoFor = null;   // seen while narrow doesn't count: the same conversation on a wider window gets its list
@@ -311,8 +312,8 @@ const colRo = new ResizeObserver(() => { if (P.root && P.list && P.auto) refit()
 function watchCol() { colRo.disconnect(); for (const c of document.querySelectorAll("#main .cm-convo,#main .cm-convo .cp-box")) colRo.observe(c); }   // the box too: it grows as you type
 export function filesClosedByHand() { try { localStorage.setItem(offKey(), "1"); } catch (e) {} }
 
-function shell() {
-  import("./panel.js").then(m => { if (m.panelOpen()) m.closePanel(); }, () => {});   // one side panel at a time
+function shell(stay) {
+  if (!stay) import("./panel.js").then(m => { if (m.panelOpen()) m.closePanel(); }, () => {});   // one side panel at a time; one following the conversation leaves an agent's page you just opened
   if (!P.root) {
     P.head = h("div", { class: "pv-h" }); P.body = h("div", { class: "pv-s" }); P.foot = h("div", { class: "pv-f", hidden: true });
     P.root = h("aside", { class: "pv", tabindex: -1, role: "complementary" }, h("div", { class: "pv-grab", "aria-hidden": "true" }), P.head, P.body, P.foot);
@@ -462,7 +463,7 @@ function saveAs(it, r) {
 const LIVE_MS = 3000;
 function live(it, my, known) {
   clearTimeout(P.live);
-  if (!it.kb) return;
+  if (!it.kb || /\.kicad_(pcb|sch)$/i.test(it.name)) return;   // the KiCad viewer follows its design itself, and keeps your place (preview/cad.js)
   const tick = async () => {
     if (my !== P.seq || !P.root || P.list) return;
     const w = P.head && P.head.querySelector(".pv-live");
@@ -676,7 +677,7 @@ addEventListener("keydown", e => {
   if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
   if (P.list && P.auto && !P.hand && sideOn() && !P.root.querySelector(".pv-menu:not([hidden])")) return;   // the chat's own panel is part of the page: its × or the head's button closes it
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
-  if (P.root.querySelector(".cad[data-sel]")) return;   // the KiCad viewer has something selected or marked: its Escape clears that first (cad.js)
+  if (P.root.querySelector(".cad[data-sel], .cad[data-cmp], .cad .rv-main[aria-expanded=true]")) return;   // the KiCad viewer has something selected or marked, two revisions compared, or its list of revisions open: its Escape clears that first (cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
   const nb = [...P.root.querySelectorAll(".m3d-hint:not([hidden]),.m3d-ask,.m3d-edit")].find(x => x._shut && x.getClientRects().length);
   if (nb) { e.preventDefault(); e.stopPropagation(); nb._shut(); return; }   // a comment on a board or 3D model being written, or its spot being picked: Escape drops that first (preview/notebox.js)
@@ -684,7 +685,7 @@ addEventListener("keydown", e => {
   const cv = P.items && P.items[P.i] && P.items[P.i].conv, cpt = e.target.closest?.("aside.pv .cp-t");
   const bare = cv && cpt && !cpt.value && !P.root.querySelector(".cp .pop > .menu, .cp-ac, .cp-files > *");   // a row's conversation opened by Comment or Answer, nothing typed: one Escape closes it (the quote it was opened with goes with it)
   if (!bare && e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
-  if (!e.target.closest?.("aside.pv") && e.target.closest?.(".cp")?.querySelector(".cp-quote, .cp-reply, .cp-ac, .pop > .menu")) return;   // in the page's own box with a quote, a reply, the @ list or the menu up: its Escape drops that first, then the next one closes this (look A nightly 12-01)
+  if (!e.target.closest?.("aside.pv") && e.target.closest?.(".cp")?.querySelector(".cp-int, .cp-quote, .cp-reply, .cp-ac, .pop > .menu")) return;   // in the page's own box with Interrupt armed (its button is in This chat), a quote, a reply, the @ list or the menu up: its Escape drops that first, then the next one closes this (look A nightly 12-01)
   if (P.root.querySelector(".cp .pop > .menu, .cp-ac")) return;   // the chat box's menu or @ list is open: it closes first (composer.js)
   if (P.root.querySelector(".dv-card,.dv[data-boxing],.dv[data-side] .dv-count[aria-expanded=true]")) return;   // a note being written or a box being drawn: the viewer's Escape cancels that first
   const mc = P.root.querySelector(".pv-mk-card:not([hidden])"), mg = P.root.querySelector(".pv-mk-go:not([hidden])");

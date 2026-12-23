@@ -1,9 +1,9 @@
 // What the person keeps about a thread, and what's open for them in one (the person, 2026-11-04, posts 110401090fd2 and 11040112fc7b).
 // Pin, rename, archive, important, likely not needed: stored by the dash in ~/.hive/thread-meta.json via /api/thread-meta, not on the board. S.threadMeta mirrors it.
-// The "Open for you" card: at the end of a thread, what agents asked or told the person since they last wrote, so they needn't read back.
+// The "Open for you" card: at the end of a thread, what agents asked of the person that they haven't answered or had on screen, so they needn't read back.
 import { h } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
-import { isAgent, threadTitle, FOR_YOU, agentLabel, inConversation, isOver, sameAct } from "../core/model.js";
+import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, inConversation, isOver, sameAct, stepLine, stepAnswered, gaveWay } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
 import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
@@ -83,6 +83,7 @@ export function renameDialog(th) {
 // Only what an agent marks for the person: a line starting "For you:" (110401502e1a). The card shows that line, not the message's first words.
 const FOR = FOR_YOU;   // one regex for the card and for postKind (core/model.js)
 export const forYouLine = p => { const m = FOR.exec((p && p.text) || ""); return m ? short(mdPlain(m[1]).replace(/\s+/g, " ").trim(), 220) : ""; };
+const sentence = s => /^[a-z]+[\s,]/.test(s) ? s[0].toUpperCase() + s.slice(1) : s;   // "send the email above" is a line of its own on the card
 const asks = p => /\?["')]*\s*$/.test(forYouLine(p));
 const DONE_KEY = "hive.comms.cardDone", SAW_KEY = "hive.comms.cardSeen";
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (e) { return {}; } };
@@ -97,18 +98,20 @@ export function markSeen(ids) {
   saw = null; return true;
 }
 
-/** What's open for the person in a thread: each agent's latest "For you:" line since the person last wrote, that isn't over and they haven't had on screen.
- *  Two that ask for one act show once, as the one that says more. Over ones are dropped after the latest is taken, so an agent's older line doesn't come back. */
+/** What's open for the person in a thread: every step an agent's "For you:" line asked for in the last week that isn't over, that no message of theirs has answered (model.js answersAsk) and its
+ *  agent hasn't since put another way (gaveWay), and that they haven't had on screen. Two that ask for one act show once, as the one that says more. "Got it" puts away what was there then. */
 export function openFor(th, { seen = true } = {}) {
   const d = S.threads.get(th); if (!d) return null;
-  let i0 = 0; for (let i = d.posts.length - 1; i >= 0; i--) if (OUTSIDE.has(d.posts[i].from)) { i0 = i + 1; break; }
-  const after = d.posts.slice(i0), by = new Map();
-  for (const p of after) if (isAgent(p.from) && forYouLine(p)) by.set(p.from, p);   // the latest per agent: an updated line replaces the old one
+  const put = S.byId[doneFor(th)], cut = Math.max(Date.now() - ASK_FOR, put && put.th === th ? put.t : 0), newer = new Map(), open = []; let last = null;
+  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > cut; i--) {
+    const p = d.posts[i]; if (!isAgent(p.from) || !(stepLine(p) || FOR_YOU.test(p.text || ""))) continue;
+    const later = newer.get(p.from) || []; newer.set(p.from, [...later, p]); last = last || p;
+    if (stepLine(p) && !isOver(p.id) && !later.some(q => gaveWay(p, q)) && !stepAnswered(p)) open.push(p);
+  }
   const one = [];
-  for (const p of [...by.values()].filter(p => !isOver(p.id)).sort((a, b) => forYouLine(b).length - forYouLine(a).length)) if (!one.some(q => sameAct(forYouLine(p), forYouLine(q)))) one.push(p);
+  for (const p of open.sort((a, b) => forYouLine(b).length - forYouLine(a).length)) if (!one.some(q => sameAct(forYouLine(p), forYouLine(q)))) one.push(p);
   const items = one.filter(p => !seen || !sawIt(p.id)).sort((a, b) => asks(b) - asks(a) || b.t - a.t);
-  // `last` counts the closed and folded lines too: a line closing mustn't bring back a card they put away with "Got it"
-  return items.length ? { items, last: [...by.values()].reduce((a, p) => (p.t > a.t ? p : a)).id } : null;
+  return items.length ? { items, last: last.id } : null;   // last: the newest line, open or not, which "Got it" keeps
 }
 
 /** jump(id) shows a message in the list; answer(p) starts a reply to it. atEnd: the list sits at its end, so the newest post is on screen. */
@@ -122,7 +125,7 @@ export function openCard(th, { jump, answer, update, atEnd }) {
     h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, q ? (q > 1 ? `${q} questions for you` : "A question for you") : "For you, further up"),
       button("Got it", () => { setDone(th, o.last); update(); }, { kind: "quiet", size: "s", cls: "tm-done", title: "Hide this until something new is for you" })),
     h("ul", { class: "tm-items" }, o.items.slice(0, 4).map(p => h("li", { "data-key": p.id, "data-ask": asks(p) ? "" : null },
-      h("span", { class: "tm-who", title: p.from }, inConversation(th, () => agentLabel(p.from))), h("span", { class: "tm-say" }, forYouLine(p)), h("span", { class: "meta" }, ago(p.t)),   // the name the chat calls it ("Agent A"), not its code (design pass 12-13 #17); the code stays as the hover
+      h("span", { class: "tm-who", title: p.from }, inConversation(th, () => agentLabel(p.from))), h("span", { class: "tm-say" }, sentence(forYouLine(p))), h("span", { class: "meta" }, ago(p.t)),   // the name the chat calls it ("Agent A"), not its code (design pass 12-13 #17); the code stays as the hover
       h("span", { class: "tm-act" },
         button("Show", () => jump(p.id), { kind: "quiet", size: "s", title: "Show this message in the conversation" }),
         can("post") ? button(asks(p) ? "Answer" : "Reply", () => answer(p), { kind: "quiet", size: "s", title: "Reply to this message" }) : null)))),
@@ -195,7 +198,7 @@ export function titleExtras(th, { files, close, approvals }) {
   return [
     sideOn() ? row("This chat", "sidebar", () => { close(); files(); }, "This chat: where it stands, what is new and its files", "cm-m-files")
       : row("Files here", "folder", () => { close(); files(); }, "This conversation's files, beside it", "cm-m-files"),
-    approvals ? row(approvals.n ? ["Approvals here", h("small", { class: "cm-m-n" }, String(approvals.n))] : "Approvals here", "shield", () => { close(); approvals.open(); },
+    approvals ? row(approvals.n ? ["Approvals here", " ", h("small", { class: "cm-m-n" }, String(approvals.n))] : "Approvals here", "shield", () => { close(); approvals.open(); },
       approvals.n ? `${approvals.n} card${approvals.n === 1 ? "" : "s"} in this conversation waiting for your approval, beside it` : "Cards in this conversation waiting for your approval, beside it", "cm-m-appr") : null,
     row("Your messages in Yours", "chat", () => { close(); location.hash = "#yours"; }, "Every exchange you had, newest first", "cm-m-yours"),
     row("Copy link", "link", (e, b) => { copyPress(b, link); }, "A link that opens this conversation", "cm-m-link")];

@@ -28,6 +28,10 @@
 .cad-stage{position:absolute;will-change:transform}
 .cad-l{position:absolute;inset:0;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;background-repeat:no-repeat;pointer-events:none}
 .cad-paper{background-color:#F5F4EF}
+.cad-next{visibility:hidden}   /* a newer version's layers, loading behind the ones on the screen */
+.cad-pane{position:relative}
+.cad-pane[data-wait]>*{opacity:.45;transition:opacity .2s .25s}
+.cad-over{position:absolute;inset:0;margin:0;display:grid;place-items:center;background:var(--bg);z-index:3}
 .cad-ov{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .cad-l{transition:filter .15s,opacity .15s}
 .cad[data-net] .cad-l{filter:brightness(.3) saturate(.5)}
@@ -125,6 +129,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 /* Comments on the board and schematic (cad.js notes2d): pins in the overlay at a fixed screen size, the list on the left. */
 .cad-pin path,.cad-pin circle{fill:#e8590c;stroke:#fff;stroke-width:2}
 .cad-pin.done path,.cad-pin.done circle{fill:#7a8088}
+.cad-pin.fixed path,.cad-pin.fixed circle{fill:#247a3a}
 .cad-pin.on path,.cad-pin.on circle{fill:var(--accent)}
 .cad-pin text{fill:#fff;font:600 11px system-ui,sans-serif;text-anchor:middle;pointer-events:none}
 .cad-notes{left:8px;cursor:auto;user-select:text;-webkit-user-select:text}
@@ -133,3 +138,124 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cad-view.cad-aim,.cad-view.cad-shift{cursor:crosshair!important}   /* over the pointer that onHover sets on the element */
 .cad-view.cad-aim .cad-notes,.cad-view.cad-aim .cad-card{display:none}
 .cad-ncount{display:inline-block;margin-left:4px;min-width:16px;padding:0 4px;border-radius:8px;background:#e8590c;color:#fff;font-size:10px;line-height:16px;text-align:center}
+
+/* Which revision is on the screen (js/preview/revisions.js): one slim line under the tabs, tinted while an older one is shown */
+.rv{position:relative;display:flex;align-items:center;gap:2px;min-height:34px;padding:2px var(--s2);border-bottom:1px solid var(--line);flex:none;font-size:var(--fs-meta,12px);color:var(--ink-2)}
+.rv[data-old]{background:color-mix(in srgb,#FFB000 14%,var(--surface));color:var(--ink)}
+.rv-b{appearance:none;display:grid;place-items:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:var(--r-s);background:none;color:inherit;cursor:pointer}
+.rv-b svg{width:16px;height:16px}
+.rv-b:hover:not(:disabled),.rv-main:hover:not(:disabled){background:var(--sunken);color:var(--ink)}
+.rv-b:disabled{opacity:.3;cursor:default}
+.rv-main{appearance:none;display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;height:28px;padding:0 6px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rv-main:disabled{cursor:default}
+.rv-main:disabled>svg{display:none}
+.rv-main>svg{flex:none;width:14px;height:14px;opacity:.7}
+.rv-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#2E9E5B}
+.rv[data-old] .rv-dot{background:#FFB000}
+.rv[data-kind=busy] .rv-dot{animation:rv-beat 1s ease-in-out infinite alternate}
+.rv[data-kind=bad] .rv-dot{background:#d63030}
+@keyframes rv-beat{to{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rv[data-kind=busy] .rv-dot{animation:none}}
+.rv-name{flex:none;color:var(--ink);font-weight:600}
+.rv-meta{display:flex;gap:0;min-width:0;overflow:hidden;white-space:nowrap}
+.rv-meta>*{flex:none}
+.rv-meta>*+*::before{content:"·";margin:0 5px;opacity:.6}
+.rv-meta>.rv-about{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rv-say{flex:1 1 0;min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);text-align:right}
+.rv[data-kind=bad] .rv-say{color:#c02020;flex-basis:50%}
+.rv-back{flex:none}
+.rv-b:focus-visible,.rv-main:focus-visible,.rv-row:focus-visible,.rv-cmp:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.rv-pop{position:absolute;top:calc(100% + 2px);left:var(--s2);z-index:20;width:min(420px,calc(100% - 16px));max-height:min(420px,60vh);overflow:auto;padding:var(--s1);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--e2,0 8px 24px #0003)}
+.rv-pop>p{margin:var(--s2)}
+.rv-list{list-style:none;margin:0;padding:0}
+.rv-list li{display:flex;align-items:center;gap:var(--s1)}
+.rv-row{appearance:none;display:grid;gap:1px;flex:1 1 0;min-width:0;padding:6px 8px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rv-row:hover{background:var(--sunken)}
+.rv-row[aria-current=true]{background:var(--sunken);box-shadow:inset 2px 0 0 var(--accent)}
+.rv-l1{display:flex;align-items:baseline;gap:6px}
+.rv-l1 time{margin-left:auto;color:var(--ink-3)}
+.rv-l2,.rv-l3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-l3{color:var(--ink-3)}
+.rv-tag{padding:0 6px;border-radius:8px;background:#2E9E5B22;color:#1f7a44;font-size:11px;line-height:16px}
+.rv-cmp{appearance:none;flex:none;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;cursor:pointer}
+@media (max-width:700px){.rv{min-height:46px}.rv-b{width:40px;height:44px}.rv-main{height:44px}.rv-who{display:none}.rv-row{min-height:44px}}
+
+/* Two revisions as one drawing (js/preview/compare.js), in place of the tabs while it is open. Red: only in the older one, blue: only in
+   the newer one, grey: both. The two colours hold for people who can't tell red from green, and the list says it all in words. */
+.cad[data-cmp]>.rv,.cad[data-cmp]>.cad-body{display:none}
+.rv-diff{appearance:none;flex:none;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;cursor:pointer}
+.rv-diff:hover:not(:disabled){background:var(--sunken);color:var(--ink)}
+.rv-diff:disabled{opacity:.4;cursor:default}
+.rv-diff:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.cmp{--del:light-dark(#D3261B,#FF6A61);--add:light-dark(#0072C9,#4CC4F5);display:flex;flex-direction:column;flex:1;min-height:0}
+.cmp-head{display:flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s2);border-bottom:1px solid var(--line);flex:none}
+.cmp-side{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}
+.cmp-defs{position:absolute}
+.cad[data-net] .cmp .cad-l{filter:none;opacity:1}
+.cmp-short{display:none}
+.cmp-side i{flex:none;width:12px;height:12px;border-radius:3px;background:var(--del)}
+.cmp-side[data-t=add] i{background:var(--add)}
+.cmp-rev{flex:1 1 0;min-width:0;width:100%;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);color:var(--ink);font:inherit;text-overflow:ellipsis;cursor:pointer}
+.cmp-to{flex:none;display:grid;color:var(--ink-3)}
+.cmp-to svg{width:16px;height:16px}
+.cmp-done{flex:none}
+.cmp-main{flex:1;min-height:0;display:flex}
+.cmp-sidebar{flex:none;display:flex;flex-direction:column;width:min(268px,38%);min-height:0;border-right:1px solid var(--line);background:var(--surface)}
+.cmp-bar{display:flex;align-items:center;gap:2px;padding:var(--s1) var(--s2) var(--s1) var(--s3);border-bottom:1px solid var(--line);flex:none}
+.cmp-n{flex:1;min-width:0;font-weight:600;font-variant-numeric:tabular-nums}
+.cmp-bar .cad-ib:disabled{opacity:.3;cursor:default}
+.cmp-list{flex:1;min-height:0;overflow:auto;padding:0 var(--s1) var(--s3)}
+.cmp-list h4{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;margin:0 calc(-1*var(--s1));padding:var(--s2) var(--s3) var(--s1);background:var(--surface);color:var(--ink-3);font-size:var(--fs-meta,12px);font-weight:600}
+.cmp-c{color:var(--ink-3);font-weight:500;font-variant-numeric:tabular-nums}
+.cmp-row{appearance:none;display:grid;gap:1px;width:100%;padding:5px var(--s2) 5px 9px;border:0;border-left:3px solid var(--line);border-radius:0 var(--r-s) var(--r-s) 0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.cmp-row+.cmp-row{margin-top:2px}
+.cmp-row[data-t=add]{border-left-color:var(--add)}
+.cmp-row[data-t=del]{border-left-color:var(--del)}
+.cmp-row[data-t=chg]{border-left-color:#FFB000}
+.cmp-row:hover{background:var(--sunken)}
+.cmp-row[aria-current=true]{background:var(--sunken);box-shadow:inset 0 0 0 1px var(--accent)}
+.cmp-row:focus-visible,.cmp-p:focus-visible,.cmp-rev:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.cmp-row b{font-weight:600;overflow-wrap:anywhere}
+.cmp-w{color:var(--ink-2);font-size:var(--fs-meta,12px);line-height:1.45;overflow-wrap:anywhere}
+.cmp-w del{color:var(--ink-3)}
+.cmp-w ins{color:var(--ink);text-decoration:none;font-weight:500}
+.cmp-none{margin:var(--s3) var(--s2)}
+.cmp-stage{position:relative;flex:1;min-width:0;display:flex}
+.cmp-tools{position:absolute;top:var(--s2);left:50%;transform:translateX(-50%);z-index:2;pointer-events:none}
+.cmp-tools>*{pointer-events:auto}
+.cmp-seg{box-shadow:var(--e1),0 0 0 1px var(--line)}
+.cmp-strip{position:absolute;left:50%;bottom:var(--s2);transform:translateX(-50%);z-index:2;display:flex;gap:2px;max-width:calc(100% - 16px);padding:3px;overflow-x:auto;scrollbar-width:none;border-radius:var(--r-m);background:var(--sunken);box-shadow:var(--e1),0 0 0 1px var(--line)}
+.cmp-p{appearance:none;display:flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 10px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta,12px);white-space:nowrap;cursor:pointer}
+.cmp-p i{width:10px;height:10px;border-radius:3px}
+.cmp-p[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.cmp[data-wait] .cmp-stage>.cad-view,.cmp[data-wait] .cmp-list{opacity:.5;transition:opacity .2s .25s}
+.cmp-note{position:absolute;inset:0;z-index:1;display:grid;place-items:center;margin:0;background:var(--bg)}
+.cmp-note[data-small]{inset:auto var(--s2) 52px;padding:var(--s1) var(--s3);border-radius:var(--r-s);background:var(--surface);color:var(--bad-ink);box-shadow:var(--e1)}
+.cmp-m{fill:none;stroke:#FFB000;stroke-width:1.5}
+.cmp-add{stroke:#29C7F5}
+.cmp-del{stroke:#FF5147}
+.cmp-mov{stroke:#C9A8FF}
+.cmp-was{stroke-dasharray:4 3;opacity:.8}
+.cmp-path{stroke:#C9A8FF;stroke-dasharray:2 3;opacity:.8}
+.cmp-on{stroke-width:3;fill:#ffffff1f}
+/* on paper the lines need more ink */
+.cmp[data-on=paper] .cmp-m{stroke:#A86E00}
+.cmp[data-on=paper] .cmp-add{stroke:#0072C9}
+.cmp[data-on=paper] .cmp-del{stroke:#D3261B}
+.cmp[data-on=paper] :is(.cmp-mov,.cmp-path){stroke:#7A4FD0}
+.cmp[data-on=paper] .cmp-on{fill:#0000000d}
+@media (max-width:700px){
+  .rv-diff{height:44px}
+  .cmp-head{flex-wrap:wrap}
+  .cmp-rev,.cmp-done,.cmp-p,.cmp-seg button{height:44px}
+  .cmp-row{min-height:44px;align-content:center}
+}
+@media (max-width:640px){
+  .cmp-main{flex-direction:column-reverse}
+  .cmp-sidebar{width:auto;flex:0 1 42%;border-right:0;border-top:1px solid var(--line)}
+  .cmp-stage{flex:1 1 58%;min-height:0}
+  .cmp-side{position:relative;height:44px;padding:0 var(--s2);border:1px solid var(--line);border-radius:var(--r-s)}
+  .cmp-side:focus-within{border-color:var(--accent)}
+  .cmp-short{display:block;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--fs-meta,12px)}
+  .cmp-rev{position:absolute;inset:0;opacity:0}
+}

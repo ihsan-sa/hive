@@ -11,7 +11,7 @@ go to the person at every level, and so does every step when no Claude login can
 The person's word is a line in a post from them naming the step and its script's hash. It's no secret: an agent can't post as the person, the hash pins the bytes and the step's state makes it single-use.
 A step runs once. A broker restart marks a running one failed and never runs it again. A script that was refused can't be asked again.
 """
-import errno, fcntl, hashlib, ipaddress, json, os, re, secrets, selectors, shutil, signal, socket, subprocess, sys, threading, time, resource
+import errno, fcntl, hashlib, ipaddress, json, os, re, secrets, selectors, shutil, signal, socket, subprocess, sys, tempfile, threading, time, resource
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -354,6 +354,65 @@ def focus(name, req):
     r = subprocess.run([sys.executable, "-I", str(CORE / "focus.py"), *args], input=text[:200_000], text=True, capture_output=True, timeout=120, cwd=str(HOME), env=post_env(name))
     return {"out": r.stdout.strip()[-8000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+ORDER_VERBS = ("new", "move", "list", "show", "fit", "shop", "pack")
+PACK_BLOB = 20 * 2 ** 20   # cartpack.MAX_FILES, refused here before the files are read
+ORDER_FILES = ("projects", "kb", "reports/drafts", "files")
+
+def order(name, req, blobs=()):
+    """`hive order ...` from inside the sandbox (goal-to-board, k3761): the cards are in ~/.hive/orders.jsonl out here, where the dash's Orders page reads them; the
+    box's own ~/.hive reached no one, so the person was told of cards the page never showed. The buy module's order.py runs here as that name. It pays nothing. No
+    path from the box is opened out here: a --parts list comes as its bytes, and a --receipt, kept as a path only, must be in a folder the box shares."""
+    args, prog = req.get("args"), HOME / "modules" / "buy" / "order.py"
+    if not isinstance(args, list) or not args or len(args) > 60 or not all(isinstance(x, str) and len(x) <= 4000 for x in args): return {"err": "order: bad arguments"}
+    if args[0] not in ORDER_VERBS: return {"err": f"order: {', '.join(ORDER_VERBS)}"}
+    if name == "person": return {"err": "the door can't change the order cards: the person does it on the Orders page"}
+    if not prog.is_file(): return {"err": "order comes with the buy module: hive module add buy"}
+    if args[0] == "pack": return order_pack(name, req, blobs)
+    if args[0] == "move":   # a move can end a card, and its package goes with it
+        import cartpack
+        refs = [x for was, x in zip(args, args[1:]) if "--" in args or not was.startswith("--") or "=" in was]   # each option of move takes a value: not a card's id
+        if any(cartpack.packed_by(x) not in (None, name) for x in refs): return {"err": "that card has a package its maker handed over: ask them to move it"}
+    out = [args[0]]; rest = list(args[1:]); tmp = None
+    try:
+        while rest:
+            x = rest.pop(0); k, eq, v = x.partition("=")
+            # argparse takes a short form of an option too ("--par F"), so every beginning of these three counts, and only the whole word passes
+            hit = next((o for o in ("--parts", "--receipt", "--thread") if len(k) > 2 and o.startswith(k)), None)
+            if not hit: out.append(x); continue
+            if k != hit: return {"err": f"order: write {hit} in full"}
+            if not eq:
+                if not rest: return {"err": f"order: {hit} needs a value"}
+                v = rest.pop(0)
+            if hit == "--thread" and v.startswith("step-"): return {"err": "a step-... thread is its judge's alone"}
+            if hit == "--parts":
+                if tmp or len(blobs) != 1: return {"err": "order: one --parts list, sent with the command"}
+                fd, tmp = tempfile.mkstemp(prefix="order-parts-", suffix=".csv")
+                with os.fdopen(fd, "wb") as f: f.write(blobs[0])
+                v = tmp
+            if hit == "--receipt":
+                r = (HOME / v).resolve()
+                if not any(r.is_relative_to((HOME / d).resolve()) for d in ORDER_FILES): return {"err": f"order: --receipt must be a file under {', '.join(ORDER_FILES)}"}
+                v = str(r)
+            out += [hit + "=" + v]
+        thread = str(run_of(name).get("thread") or run_of(name).get("post") or "")
+        r = subprocess.run([sys.executable, "-I", str(prog), *out], text=True, capture_output=True, timeout=300, cwd=str(HOME), stdin=subprocess.DEVNULL,
+                           env={**post_env(name), **({"HIVE_THREAD": thread} if thread else {})})
+    finally:
+        if tmp: Path(tmp).unlink(missing_ok=True)
+    return {"out": r.stdout.strip()[-8000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
+packing, packing_lock = set(), threading.Lock()
+
+def order_pack(name, req, blobs):
+    """`hive order pack ID`: the files and choices for a factory cart, kept out here for the owner's press (cartpack.py; config.json "cart-fill", off as shipped)."""
+    import cartpack
+    args = req["args"]
+    if len(args) != 2 or len(blobs) != len(cartpack.FILES): return {"err": "order: pack takes the order's id, --gerber, --bom, --cpl and --options"}
+    try: p = cartpack.pack(name, args[1], req.get("options"), dict(zip(cartpack.FILES, blobs)))
+    except cartpack.Bad as x: return {"err": f"not packed: {x}"}
+    f = p["facts"]; size = f"{f['size'][0]:g} x {f['size'][1]:g} mm" if f["size"] else "size not readable"
+    return {"out": f"packed {p['id']}: {f['layers']} copper layers, {size}, {f['bom']} BOM lines, {f['parts']} placed parts, {p['options']['qty']} boards. It waits for the owner; pack again to change it.", "rc": 0}
+
 module_lock = threading.Lock()
 
 def module(name, req):
@@ -381,19 +440,30 @@ def fetch(name, req):
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
 def serve_ctl(c, name):
+    mine = False
     with c, c.makefile("rb") as r:
         try:
             c.settimeout(300)
             head = r.readline(MAX_HEAD)
             req = json.loads(head)
+            if not isinstance(req, dict): raise ValueError("a request is one JSON object")
             sizes = [int(n) for n in req.get("sizes", [])]
             if sum(sizes) > MAX_BLOB or min(sizes, default=0) < 0: raise ValueError("too large")
+            if req.get("verb") == "order" and isinstance(req.get("args"), list) and req["args"][:1] == ["pack"]:
+                if sum(sizes) > PACK_BLOB: raise ValueError(f"not packed: the files are over {PACK_BLOB >> 20} MB together")
+                with packing_lock:   # each holds its files in memory until it is checked: one at a time from an agent
+                    if name in packing: raise ValueError("not packed: your last package is still being checked")
+                    packing.add(name); mine = True
             blobs = [r.read(n) for n in sizes]
+            if [len(b) for b in blobs] != sizes: raise ValueError("the files were cut off on their way here: send them again")
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else {"err": f"no verb {verb}"})
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as x:
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else order(name, req, blobs) if verb == "order" else {"err": f"no verb {verb}"})
+        except (OSError, ValueError, TypeError, ArithmeticError, RecursionError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
+        finally:
+            if mine:
+                with packing_lock: packing.discard(name)
         try: c.sendall((json.dumps(out) + "\n").encode())
         except OSError: pass
 

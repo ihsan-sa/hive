@@ -1,6 +1,9 @@
-// es: Approve, Deny, Done and Comment on a Needs you row (ui/quick.js decideBar, the person 112915202c52), and a conversation's jobs folded
-// behind the status line's ⋯ (views/comms.js jobsToggle, the person 11291537a781). Exact English keys, then the built lines.
+// es: Approve, Deny, Done and Comment on a Needs you row (ui/quick.js decideBar, the person 112915202c52), and a conversation's jobs listed
+// in This chat (preview/chatside.js, the person 1223110433d2). Exact English keys, then the built lines.
 const SELF = {
+  "This chat, the panel this button opens, lists your side chats.": "Esta conversación, el panel que abre este botón, muestra tus chats aparte.",
+  "Its side conversations, under its row in the list of chats": "Sus conversaciones secundarias, bajo su fila en la lista de conversaciones",
+  "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "La línea bajo el título de una conversación dice cómo va: en marcha, en espera, terminada o esperándote. Esta conversación, el panel de al lado, tiene el resumen completo.",
   "Approve: sends “Approved.” to the conversation": "Aprobar: envía “Aprobado.” a la conversación",
   "Deny: sends “Denied.” to the conversation": "Rechazar: envía “Rechazado.” a la conversación",
   "Comment: write an answer": "Comentar: escribe una respuesta",

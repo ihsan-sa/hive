@@ -34,6 +34,10 @@ html[data-look=a] .sa .set-s .sec{margin:0}
 html[data-look=a] .sa .set-s details.fold-row{border:0}
 html[data-look=a] .sa .set-s textarea.input{width:100%;min-height:72px;border-radius:var(--r-m,8px);background:var(--surface)}
 html[data-look=a] .sa .set-s select.input{min-width:min(220px,100%)}
+html[data-look=a] .sa .set-s .blk-a>input.input[type=number]{width:116px!important;min-width:0;flex:none}   /* !important: components.css has 100%!important on a phone. With no max set, Chrome sizes a number box for 20 digits: on a phone it left the title and help a 45px strip */
+/* phone: a wide control goes under its words, as in the other look, not beside a strip of them; under 360px every control but a switch or a number does */
+@media (max-width:640px){html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>.input:not([type=number],select)){grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "s" "w" "a"}html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>.input:not([type=number],select))>.blk-a{justify-self:stretch;margin-top:var(--s1)}}
+@media (max-width:360px){html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>:is(.btn,.seg,select,.input:not([type=number]))):not(:has(.switch)){grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "s" "w" "a"}html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>:is(.btn,.seg,select,.input:not([type=number]))):not(:has(.switch))>.blk-a{justify-self:start;margin-top:var(--s1)}}
 html[data-look=a] .sa .set-s .chip{height:auto;padding:0;background:none;box-shadow:none;border:0}
 html[data-look=a] .sa .set-s>[data-key=install]{margin-top:var(--s5);color:var(--ink-3)}
 

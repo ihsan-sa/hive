@@ -61,6 +61,11 @@ def flag():
     except ValueError: return None
     return t
 
+def boxed():
+    """The sandbox is on: agents run in boxes and this runs outside, so it can't resume a session an agent wrote."""
+    import sandbox
+    return sandbox.on()
+
 def arm(trial, sid, share):
     return int(hashlib.sha1(f"{trial}:{sid}".encode()).hexdigest()[:8], 16) / 2**32 < share
 
@@ -354,6 +359,7 @@ def prune():
 def tick():
     t = flag()
     if not t: return
+    if boxed(): return
     prune()
     if gate(t): return
     for row in candidates():

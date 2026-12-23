@@ -2,14 +2,15 @@
 // lead and list, Work's header, Flow's "waits on you") reads the one list here, so the numbers agree wherever they are read.
 // The list joins three sources, one entry per thread, newest first:
 //   live: a thread whose last agent post asks the person something they haven't answered, or that stopped in trouble (threadState);
-//   file: the 30-minute summary's waiting rows (~/needs-you.json, /api/needs-you), when nothing the person said since is newer;
+//   file: the 30-minute summary's waiting rows (~/needs-you.json, /api/needs-you), until something the person said since answers them (answeredSince);
+//   and a "For you:" line written after that file was made (sinceFile), read or not, so an ask doesn't come off the list between their reading it and the next summary;
 //   bar: a status bar whose last line is "Needs the person:", within a week, on the same terms;
 //   summary: the Needs you bullets of a focus summary (what its home card shows), one entry each, on the focus's own thread.
-// A thread an agent is working in now is not waiting on them (the home lists it under Working now); nor is one archived by hand,
-// faded, a system thread, or one the summary dropped as obsolete until the thread said something newer.
+// A thread an agent is working in now is not waiting on them by its live state or its bar (the home lists it under Working now); an ask of the file's, or one written since, stands
+// all the same. Never on it: a thread archived by hand, a faded or system one, and one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
 import { S, jget, emit, post, can } from "./store.js";
-import { threadState, isSystemThread, btwParent, displayText, agentLabel, stRead, ASK_FOR, FOR_YOU, isOver, sameAct } from "./model.js";
+import { threadState, isSystemThread, btwParent, displayText, agentLabel, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
@@ -43,8 +44,8 @@ export function loadNeedsYou(force) {
 /** A status bar's last line, split into its state word and the words after it, without the agent's name tag. Read by model.js stRead, the one reader
  *  of a state line, so the list and the conversation's head can't disagree about whether a summary asks. */
 export function standLine(text) { const r = stRead(text), b = r.state; return { word: b ? b.kind : "", line: b ? b.tail : r.last, full: r.last }; }
-/** Whether the person has said something in the thread since t. */
-export function answeredSince(th, t) { const d = S.threads.get(th); if (!d) return false; for (let i = d.posts.length - 1; i >= 0; i--) { const p = d.posts[i]; if (p.t <= t) return false; if (p.from === "person") return true; } return false; }
+/** Whether the person has answered this ask in the thread since t: one of their messages settles it (model.js answersAsk). Any other message of theirs leaves it on show. */
+export function answeredSince(th, t, ask) { const mine = yoursIn(S.threads.get(th)); for (let i = mine.length - 1; i >= 0 && mine[i].t > t; i--) if (answersAsk(mine[i], { ...ask, t })) return true; return false; }
 const theirs = d => !simpleOn() || d.posts.some(p => p.from === "person");
 // A thread that went quiet is archived by age, but what it waits on still counts; one archived by hand doesn't.
 export const shownHere = th => { const d = S.threads.get(th); return !(btwParent(th) || faded(th) || (tmeta(th).archived && archived(th)) || (d && isSystemThread(d))); };
@@ -168,16 +169,18 @@ function ownLater(w) {
   return e && (!w.t || !et || et >= w.t || (e.text && e.text === w.text)) ? e : null;
 }
 /** What the judge is asked about: everything that waits and no entry's own key holds (with the queue on, also what an agent put in Later: `held`).
- *  `off` keeps one from the look: put away, and not one the queue can bring back, which the look must see to find its copy on the list. Sent when the list changes, and every few minutes for what the
- *  person said or put away since; the answer comes back with the next read of the foci (`same`). Until then an item shows. */
+ *  `off` keeps one from the look: put away, and not one the queue can bring back, which the look must see to find its copy on the list. Sent when the list changes or the
+ *  person writes in one of these chats, and every few minutes for what they put away since; the answer comes back with the next read of the foci (`same`). Until then an item shows. */
 const JUDGE = { sig: "", at: 0, asks: null };
 /** The rows the page last sent to the judges, as it sent them (test/ask_rows.mjs reads them, so the half-hour job can have them read while no page is open). */
 export const judgedRows = () => JUDGE.asks;
 export function judgePutAway(more = []) {
   if (!S.foci || !(S.foci.same || S.foci.aside || S.foci.front) || !can("config")) return;
   const held = w => { const e = queueOn() && exactLater(w); return !!e && agentPut(e); }, off = w => { const e = exactLater(w) || sameOf(w); return !!e && !(queueOn() && agentPut(e)); };
-  const rows = all().concat(more).filter(w => !exactLater(w) || held(w)).slice(0, 200), sig = rows.map(askId).join("\n") + "\n" + (S.foci.later || []).length, gone = Date.now() - JUDGE.at;
-  if (!rows.length || gone < 25e3 || (sig === JUDGE.sig && gone < 5 * MIN)) return;
+  const gone = Date.now() - JUDGE.at; if (gone < 25e3) return;
+  const rows = all().concat(more).filter(w => !exactLater(w) || held(w)).slice(0, 200), said = Math.max(0, ...rows.map(w => (yoursIn(S.threads.get(w.th)).at(-1) || {}).t || 0));
+  const sig = rows.map(askId).join("\n") + "\n" + (S.foci.later || []).length + "\n" + said;   // said: something they wrote in one of these chats may have settled it in words only the look can read
+  if (!rows.length || (sig === JUDGE.sig && gone < 5 * MIN)) return;
   JUDGE.at = Date.now();
   JUDGE.asks = rows.map(w => ({ id: askId(w), text: w.text || "", th: w.th || "", focus: w.focus || (S.foci.tags || {})[w.th] || "", src: w.src, post: w.post || "", t: w.t || 0, ...(held(w) ? { held: 1 } : {}), ...(off(w) ? { off: 1 } : {}) }));
   post("/api/focus", { asks: JUDGE.asks }).then(r => { if (r && r.judging) JUDGE.sig = sig; }, () => {});
@@ -203,6 +206,19 @@ export const opensAt = w => (w && (w.opens != null ? w.opens : w.post)) || "";
  *  finds it. A link, not a jump: it also finds a post that isn't read in yet. With `th`, the link of a named conversation: at the post only when the post is there. */
 export const waitHref = (w, th) => { const o = opensAt(w), p = S.byId[o], at = (p && p.th) || w.opensTh || w.th || w.thread; return th && th !== at ? threadHref(th) : postHref(o ? at : w.th || w.thread, o); };
 export const rowWords = w => (w && (w.say || w.text)) || "";
+/** The "For you:" lines written since the summary file was made, which it can't hold yet: `rows`, those still open, as live rows, and `overtaken(post)`, whether its agent has since asked
+ *  for the same step again. Without them an ask was on no list from the moment they read it (threadState), or while an agent worked in its chat, for up to half an hour (12231311ede6). */
+function sinceFile(at, drop, has) {
+  const rows = [], newer = new Map(), of = p => newer.get(p.th + " " + p.from) || [], overtaken = p => !!p && of(p).some(q => q.t > p.t && gaveWay(p, q));
+  for (let i = S.posts.length - 1; i >= 0 && S.posts[i].t > at; i--) {
+    const p = S.posts[i]; if (!isAgent(p.from) || !FOR_YOU.test(p.text || "")) continue;
+    if (stepLine(p) && !has(p.id) && !isOver(p.id) && shownHere(p.th) && !(drop[p.th] && drop[p.th] * 1e3 >= p.t) && !overtaken(p) && !stepAnswered(p)) {
+      const st = { key: "foryou", label: "new reply for you", who: p.from, post: p }; rows.push({ th: p.th, text: liveText({ st }), t: p.t, src: "live", st, post: p.id, say: "" });
+    }
+    newer.set(p.th + " " + p.from, [...of(p), p]);
+  }
+  return { rows, overtaken };
+}
 function waitingOnNow() {
   const live = liveStates(), out = [], has = new Set();
   const take = w => { const k = w.key || w.th; if (has.has(k)) return; has.add(k); out.push(w); };
@@ -232,13 +248,15 @@ function waitingOnNow() {
   if (!simpleOn()) {
     // Each ask in the file stands on the page once, whatever mark its chat carries: agents are told to ask and carry on, and filing an ask is no post, so
     // neither a busy run nor a fade takes it off. It goes when they answer, an agent drops it after it was asked, or it is closed.
+    const since = sinceFile(v && v.at ? Date.parse(v.at) : Infinity, drop, id => out.some(x => x.post === id)); out.push(...since.rows);
     const asks = [], had = new Set();
     for (const w of (v && v.waiting) || []) {
       const t = w && w.at ? Date.parse(w.at) : 0;
-      if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && isOver(w.post))) continue;
+      if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && (isOver(w.post) || since.overtaken(S.byId[w.post])))) continue;
       const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
       const same = `${w.post || w.thread}\n${row.text}`;
-      if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0)) || (w.opens_th && answeredSince(w.opens_th, Math.max(Date.parse(w.opens_t) || Infinity, row.seenAt || 0)))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read. One asked in another chat (opens_th) is answered there too
+      const ask = { ids: [w.post, w.opens], text: row.text };
+      if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0), ask) || (w.opens_th && answeredSince(w.opens_th, Math.max(Date.parse(w.opens_t) || Infinity, row.seenAt || 0), ask))) continue;   // once they've answered it, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read. One asked in another chat (opens_th) is answered there too
       had.add(same); asks.push(row);
     }
     asks.sort((a, b) => b.t - a.t);
@@ -260,7 +278,7 @@ function waitingOnNow() {
     const bars = [];
     for (const th of Object.keys(st)) { const s = standLine(st[th].text), t = st[th].at * 1e3; if (s.word === "needs the person" && now() - t < NEEDS_FOR && open(th)) bars.push({ th, text: s.line ? s.line[0].toUpperCase() + s.line.slice(1) : s.line, t, src: "bar" }); }   // a bar's tail is mid-sentence ("Needs the person: ribbon check…"); the row starts a sentence
     for (const w of bars.sort((a, b) => b.t - a.t)) {
-      if (answeredSince(w.th, w.t) || out.some(x => (x.src !== "summary" && x.th === w.th) || (x.alt || []).some(a => a.src !== "summary" && a.th === w.th))) continue;   // a card's line that folded in stands in its project's main chat, whose own bar is another ask
+      if (answeredSince(w.th, w.t, { text: w.text }) || out.some(x => (x.src !== "summary" && x.th === w.th) || (x.alt || []).some(a => a.src !== "summary" && a.th === w.th))) continue;   // a card's line that folded in stands in its project's main chat, whose own bar is another ask
       const s = saidBySummary(w, out);
       if (s) absorb(s, w); else take(w);
     }
@@ -408,17 +426,27 @@ export const waitsOn = th => {
   if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) { for (const r of w.alt || []) onSet.add(r.th); if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } } }
   return onSet.has(th);
 };
-/** This conversation's own place on the list, for its head (model.js threadStand): {where: "now" | "older" | "later" | "moot" | "aside", text, src, st, t}, or null when it isn't on it.
- *  where is "now" exactly when waitsOn(th) is true, so the head and the count can't disagree. A conversation folded into another's row (one act settles both) is where
- *  that row is and answers with its own words. A focus summary's asks belong to the focus, not here. */
-export function waitOf(th) {
-  const mine = x => x.src !== "summary" && (x.th === th || (x.also || []).includes(th));
-  const w = all().find(mine) || all().find(x => (x.alt || []).some(a => a.th === th));
-  if (!w) return null;
-  const e = laterOf(w), own = (w.src !== "summary" && w.th === th ? w : (w.folded || []).find(x => x.th === th) || (w.alt || []).find(a => a.th === th)) || w;
-  // w: the list's item, so the chat's top puts off or brings back the same thing its row on the list does (HA-12)
-  return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", say: (own.text ? own.say : w.say) || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
+/** Every row of this conversation on the list, in the list's order, its own first and then the ones that stand for it in another's (one act settles both):
+ *  {where: "now" | "older" | "later" | "moot" | "aside", text, say, src, st, t, w}, each in its own words. A focus summary's asks belong to the focus, not here. */
+export function waitsIn(th) {
+  const mine = x => x.src !== "summary" && (x.th === th || (x.also || []).includes(th)), rows = all();
+  return [...rows.filter(mine), ...rows.filter(x => !mine(x) && (x.alt || []).some(a => a.th === th))].map(w => {
+    const e = laterOf(w), own = (w.src !== "summary" && w.th === th ? w : (w.folded || []).find(x => x.th === th) || (w.alt || []).find(a => a.th === th)) || w;
+    // w: the list's item, so the chat's top puts off or brings back the same thing its row on the list does (HA-12)
+    return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", say: (own.text ? own.say : w.say) || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
+  });
 }
+/** This conversation's place on the list, for its row there (model.js threadStand): of its rows the first in the count, else the first past it, else the first put away; null when it has none.
+ *  where is "now" exactly when waitsOn(th) is true, so the row and the count can't disagree. */
+export function waitOf(th) { const r = waitsIn(th); return r.find(x => x.where === "now") || r.find(x => x.where === "older") || r[0] || null; }
+/** The same for the top of the open conversation (its bar, the panel's name beside it, a phone's title). With the queue on, an ask past the first FRONT is only next in line: it is still
+ *  open, and the panel lists it under "Blocked on you". So the top has it as "now" and says Needs you, where "Working" read as nothing to do (the person, 12231311ede6). The rows of the
+ *  list, the rail's groups and the badge stay with waitOf and the count. */
+export function headWait(th) {
+  const w = waitOf(th), open = queueOn() && w && w.where === "older" && waitsIn(th).find(x => x.where === "older" && asksThem(x.st));
+  return open ? { ...open, where: "now" } : w;
+}
+const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
 /** A stop that asked the person (its line "Needs the person: …", post `id` of `th` at `t` ms) and whose ask they, or an agent, put away: nothing of this conversation shows on the
  *  list, and this very post's ask is put away there. The home's Latest line then doesn't draw it as an ask (ui/tracks.js; the person's wants, 12212035995a). Another ask's words are never
  *  compared here: one word ("don't", "v2.1") turns an ask, and an open one must not hide. Only where the put-away match is on (S.foci.same). */

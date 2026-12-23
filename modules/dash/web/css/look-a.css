@@ -157,7 +157,7 @@ html[data-look=a] .cm-head{border:0;background:none;position:relative;z-index:3}
 /* k3342: the messages reach the top of the window and scroll under the head, as in the Claude app; the head fades them out (comms.js sets --cm-head-h) */
 html[data-look=a] .cm-convo>.cm-head{position:absolute;top:0;left:0;right:12px;background:linear-gradient(var(--bg) 70%,color-mix(in oklch,var(--bg) 0%,transparent))}
 html[data-look=a] .cm-convo>.cm-head:has(>.cm-status){background:var(--bg)}   /* the status row says where it stands (comms.js foldedHead): solid to its foot, so a scrolled message never shows half-cut letters against its words; the fade sits under it instead (.cm-mw::before below) */
-html[data-look=a] .cm-convo>.cm-head:has(>.cm-menu){z-index:46}   /* the open title menu and its dim above the floating ≡ (z 45, below), under the drawer (59/60); design pass 12-13 #1 */
+html[data-look=a] .cm .cm-convo>.cm-head:has(>.cm-menu){z-index:46}   /* the open title menu and its dim above the floating ≡ (z 45, below), under the drawer (59/60); design pass 12-13 #1 */
 html[data-look=a] .cm-convo>.cm-mw>.cm-msgs{padding-top:calc(var(--cm-head-h,64px) + 4px);scroll-padding-top:var(--cm-head-h,64px)}
 html[data-look=a] .cm-convo>.cm-mw::before{display:none}
 html[data-look=a] .cm-mw::before,html[data-look=a] .cm-mw::after{content:"";position:absolute;left:0;right:12px;height:20px;z-index:2;pointer-events:none}
@@ -602,6 +602,8 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
   html[data-look=a] :is(.kb-ask-send,nav[aria-label=Hive] a,.mod-name>a){min-width:44px!important;justify-content:center}
   html[data-look=a] :is(.ref,.kb-time,.conn-readme,.ob-th,.cm-need-pj,.kb-topic-h>a,nav[aria-label=Hive] a,.mod-name>a){display:inline-flex;align-items:center}
   html[data-look=a] :is(.cm-need-q,.pj-wait-t) :is(.ref,.th){display:inline;min-height:0!important}   /* a name inside a waiting row's sentence reads on: 44 px tall, it broke the sentence into pieces */
+  html[data-look=a] :is(.pg-c,.pv-md>.md) :is(p,li,td,th,blockquote) .ref{min-height:0!important}
+  html[data-look=a] :is(.pg-c,.pv-md>.md) :is(p,li,td,th,blockquote) .ref:not(.md-att>.ref){display:inline}   /* so does a name or file inside a document's text: as a 44 px box it opened a gap above and below its line (12-23) */
   html[data-look=a] summary{display:flex;align-items:center}
   html[data-look=a] .top-in .brand{min-width:44px;justify-content:center}   /* the logo link: 36 px wide on a phone (12-05 nightly, every page) */
   html[data-look=a] .sa-desc{min-height:44px;line-height:44px}   /* a helper's task link, 24 px on the Now page's helper list (12-05 nightly, #now); the ellipsis stays */

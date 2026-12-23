@@ -5,6 +5,7 @@ import { ago, clock, gb, now, plural, secs, fix } from "../core/format.js";
 import { metrics } from "../templates.js";
 import { empty, pageHeader, section, share, skeleton, stats, statusLabel, pageNav } from "../ui/kit.js";
 import { agentRef } from "../ui/refs.js";
+import { runsOn } from "../ui/helpers.js";
 import { table } from "../ui/table.js";
 
 const J = { v: null, failed: false };
@@ -17,13 +18,15 @@ const num = (label, render) => ({ label, num: true, render });
 const col = (label, render, lead) => ({ label, render, lead });
 const agentCol = (label, render) => col(label, render, true);   // a phone row leads with the agent (R10 6)
 const cmd = { label: "Command", mono: true, clip: true, render: r => (r.cmd == null ? "not shown" : h("span", { title: r.cmd }, r.cmd)) };
+// Where it runs: its computer, the graphics card or the processor, and its project. No column when the server says none of it.
+const onCol = (rows, label = "Runs on", row = r => r) => (rows.some(r => r.machine) ? [col(label, r => runsOn(row(r)))] : []);
 
 function headline(V) {
-  const held = V.gates.filter(g => !g.ok);
-  const why = !V.queued.length ? "" : !V.running.length ? " The next one can start."
+  const held = V.gates.filter(g => !g.ok), card = V.queued.filter(q => q.chip === "wait").length, rest = V.queued.length - card;   // the graphics card has a line of its own, which the gates don't hold
+  const why = !V.queued.length ? "" : !rest ? " All of them wait for the graphics card." : !V.running.length ? " The next one can start."
     : held.length ? ` Held back by ${held.map(g => `${g.what} (${g.now}${g.unit}, needs ${g.need})`).join("; ")}.`
     : " Nothing is holding the next start back; jobs start at most every 30 seconds.";
-  return { text: `${plural(V.running.length, "job")} running, ${V.queued.length} queued.${why}`, tone: V.queued.length && held.length ? "warn" : null };
+  return { text: `${plural(V.running.length, "job")} running, ${V.queued.length} queued.${why}`, tone: rest && held.length ? "warn" : null };
 }
 
 function tiles(T) {
@@ -76,7 +79,7 @@ export default {
     const V = J.v;
     if (!V) return h("div", { class: "page" }, pageNav(), J.failed ? empty("Couldn't read the job data. It keeps trying.", { kind: "error" }) : skeleton("machine"));
     const t = now() / 1e3, app = S.app.app, q = hasQueue(V), head = app ? machineAnswer(V.machine) : headline(V);
-    let pos = 0;
+    let pos = 0, card = 0;
     return metrics({
       header: pageHeader({ subnav: pageNav(), title: app ? "This machine" : "Jobs", lead: head.text, tone: head.tone,
         after: app && !q ? h("p", { class: "ph-meta" }, "The queue for big jobs isn't installed here, so agents run their work directly. Its sections show once it is.") : null,
@@ -86,20 +89,20 @@ export default {
         section({ fold: innerWidth < 640, title: "Who's using it", note: app ? "Memory counts what's in use, including swap." : "Memory is what's in use, RAM plus swap. The unfilled part of its bar is the kernel, shared memory and tmpfs." }, split(V)),
         ...(app && !q ? [] : [section({ fold: innerWidth < 640, title: "Running", note: `${V.running.length} of ${V.slots} slots, longest first` }, table({
           rows: V.running, key: r => r.lane + r.since, fold: { n: 10, id: "jobs-running" }, empty: "Nothing running in the queue.",
-          columns: [agentCol("Agent", r => who(r.agent)), col("Lane", r => r.lane), col("Running", r => secs(t - r.since)), num(app ? "Cores" : "Threads", r => fix(r.cores, 1)), num("Memory", r => gb(r.mem)), cmd],
+          columns: [agentCol("Agent", r => who(r.agent)), col("Lane", r => r.lane), col("Running", r => secs(t - r.since)), num(app ? "Cores" : "Threads", r => fix(r.cores, 1)), num("Memory", r => gb(r.mem)), ...onCol(V.running), cmd],
         })),
         section({ fold: innerWidth < 640, title: "Queued", note: "in the order they'll start" }, table({
           rows: V.queued, key: q => q.agent + q.since + q.cmd, fold: { n: 10, id: "jobs-queued" }, empty: "The queue is empty.",
-          columns: [col("Place", q => (q.first ? "first lane" : String(++pos))), agentCol("Agent", q => who(q.agent)), col("Waiting", q => secs(t - q.since)), cmd],
+          columns: [col("Place", q => (q.first ? "first lane" : q.chip === "wait" ? "card " + ++card : String(++pos))), agentCol("Agent", q => who(q.agent)), col("Waiting", q => secs(t - q.since)), ...onCol(V.queued), cmd],
         }))]),
         section({ fold: innerWidth < 640, title: app ? "Big work the agents are running" : "Outside the queue", note: app ? null : "the queue's limits don't apply to these" }, table({
-          rows: V.outside, key: o => o.who, empty: "Nothing big outside the queue.",
-          columns: [agentCol("Who", o => (o.agent ? who(o.who) : o.who)), num(app ? "Cores" : "Threads", o => fix(o.cores, 1)), num("Memory", o => gb(o.mem)), num("Processes", o => o.procs), { ...cmd, label: "Biggest command" }],
+          rows: V.outside, key: o => o.who + (o.chip || ""), empty: "Nothing big outside the queue.",
+          columns: [agentCol("Who", o => (o.agent ? who(o.who) : o.who)), num(app ? "Cores" : "Threads", o => fix(o.cores, 1)), num("Memory", o => gb(o.mem)), num("Processes", o => o.procs), ...onCol(V.outside, "Runs on", o => ({ ...o, agent: o.agent ? o.who : null })), { ...cmd, label: "Biggest command" }],
         })),
         ...(app && !q ? [] : [section({ fold: innerWidth < 640, title: "Just finished", note: "last 10 queue jobs" }, table({
           rows: V.done, key: d => d.end + d.cmd, empty: "None yet.",
           columns: [col("Finished", d => ago(d.end * 1e3)), agentCol("Agent", d => who(d.agent)), col("Waited", d => secs(d.waited)), col("Ran", d => secs(d.ran)),
-            col("Result", d => (d.rc ? statusLabel("error", `failed (${d.rc})`) : statusLabel("ok"))), cmd],
+            col("Result", d => (d.rc ? statusLabel("error", `failed (${d.rc})`) : statusLabel("ok"))), ...onCol(V.done, "Ran on"), cmd],
         }))]),
       ].filter(Boolean),
     });

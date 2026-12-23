@@ -729,6 +729,9 @@ export const SHOW = { you: 1, updates: 2, comms: 4, ALL: 7 };   // bits: any of 
 const OPS = new Set(["watchdog", "memguard"]), HOUSE = new Set(["keeper", "improve", "watchdog"]);   // the hive looking after itself
 /** A line starting "For you:" marks what an agent wants the person to know, do or answer (110401502e1a). */
 export const FOR_YOU = /^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/im;
+/** The step a "For you:" line asks for, or "": one that says nothing is needed ("For you: nothing needed.") asks for none. As core/foryou.py NOTHING. */
+const NO_STEP = /^\W*(?:nothing (?:is )?needed\b|no action\b|nothing to do\b|nothing\s*(?:[;:,.]|$))/i;
+export const stepLine = p => { if (!p) return ""; if (p.step === undefined) { const m = FOR_YOU.exec(p.text || ""); p.step = m && !NO_STEP.test(m[1]) ? m[1].trim() : ""; } return p.step; };
 const ANSWER_FOR = 24 * 3600 * 1000;
 /** The person's latest post in the thread before p (set once per post as the thread grows). */
 function askBefore(p) {
@@ -895,7 +898,58 @@ const actNames = t => (String(t || "").match(/\b(?:[A-Z]{2,}[a-z0-9]*|\d+)\b|(?<
 export function sameAct(a, b) {
   const A = actWords(a), B = actWords(b); let n = 0; for (const w of A) if (B.has(w)) n++;
   if (n < 3 || n < 0.3 * Math.min(A.size, B.size)) return false;
-  return !(actNames(a).some(w => !B.has(w)) && actNames(b).some(w => !A.has(w)));
+  return !otherNames(a, b, A, B);
+}
+/** Each names something the other doesn't (a part, a person, a number): two steps, however alike they read. */
+const otherNames = (a, b, A, B) => actNames(a).some(w => !B.has(w)) && actNames(b).some(w => !A.has(w));
+/** The `yes:` lines of a text: what an Approve card offers, and what a press on it sends. */
+const yesLines = t => [...String(t || "").matchAll(/^[ \t`>]*((?:yes, standing|withdraw standing|yes):[ \t]*.+)$/gim)].map(m => m[1].replace(/[`\s]+/g, " ").trim().toLowerCase());
+const yesLine = p => yesLines(p && p.text)[0] || "";
+/** An agent's newer For you line b puts its older one a another way, so one stands for both: the same act, or two words and half of the shorter's (they are one agent's, one after the
+ *  other). Never two approvals of different lines. */
+function restates(a, b) {
+  const x = stepLine(a), y = stepLine(b), p = yesLine(a), q = yesLine(b); if (p && q && p !== q) return false;
+  if (sameAct(x, y)) return true;
+  const A = actWords(x), B = actWords(y); let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n >= 2 && n >= 0.5 * Math.min(A.size, B.size) && !otherNames(x, y, A, B);
+}
+/** The person's own messages in a thread, oldest first. Kept until a post arrives in it: this is read for every open ask on each redraw. */
+const MINE = new WeakMap();
+export function yoursIn(d) {
+  if (!d) return []; const n = d.posts.length, end = d.posts[n - 1], c = MINE.get(d); if (c && c.n === n && c.end === end) return c.mine;
+  const mine = d.posts.filter(p => p.from === "person"); MINE.set(d, { n, end, mine }); return mine;
+}
+/** An agent's older For you line p gave way to its newer one q: q says nothing is needed, or asks for the same step again. Otherwise both stand: an agent asked for an Approve and two
+ *  minutes later for some numbers, and the Approve was gone from every list (12231311ede6). As core/away.py. */
+export const gaveWay = (p, q) => !stepLine(q) || restates(p, q);
+// Whether a message of the person's answers an ask. Any message after it used to count, so one about something else in the same chat took a live ask off every list (12231311ede6). Read
+// narrowly: an ask left standing is folded by the look within minutes once it is settled (core/asklook.py), and nobody sees one that is hidden by mistake.
+const QUESTION = /\?["')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b/i;
+const SAYS = /^(?:y|n|yes|yep|yeah|yup|no(?! (?:idea|clue|longer|worries))|nope|sure|sent|(?:all |already )?done|(?:i )?approved?|den(?:y|ied)|i did (?:it|that|them)|did (?:it|that|them)(?=\W*$|[.,;!])|do it|go(?=\W*$|\s+(?:ahead|for|with)\b)|(?:ok(?:ay)?|k)\W+(?:go|do|done|sent|yes|sure))\b/i, SAYS_SHORT = /^(?:ok(?:ay)?|k)\W*$|^(?:hold|stop|cancel|skip|wait|finished)\b/i;
+const plainWords = t => String(t || "").toLowerCase().match(/[a-z0-9]+(?:['\u2019.][a-z0-9]+)*/g) || [];
+/** What an agent's post asks of the person, or "": its For you step, or its question to them. */
+const asksOf = p => { if (p.wants === undefined) p.wants = stepLine(p) || (p.men && p.men.includes("person") && asksQuestion(p) ? String(p.text || "") : ""); return isAgent(p.from) ? p.wants : ""; };
+/** Whether this message of the person's answers the ask {ids: the posts it stands on, text: its words, t: since when}. It does when it replies to one of them, repeats its `yes:` line, uses
+ *  only the ask's own words ("leave them paused"), or opens with a yes, a no or a done. The last two go to the newest ask before it, and a question back is no answer. */
+export function answersAsk(p, { ids = [], text = "", t = 0 } = {}) {
+  const its = ids.filter(Boolean), raw = displayText(p).replace(/^reply to message [0-9a-f]+:\s*/i, "").replace(/^\s*(?:@[\w-]+[\s,:]*)+/, ""), said = raw.replace(/\s+/g, " ").trim(); if (!said) return false;
+  const words = plainWords(said), few = words.length <= 4, back = QUESTION.test(said) && (few || !SAYS.test(said));   // "done?" asks; "yes, and when is it ready?" answers
+  if (p.reply_to && its.includes(p.reply_to) && !back) return true;
+  // a press on Approve sends that card's line: the answer to its own ask and to no other ("yes: do it" and "yes: yes he should" are a plain yes)
+  const gave = yesLines(raw);
+  if (gave.length) { const whole = (its.map(id => (S.byId[id] || {}).text || "").join("\n") + "\n" + text).toLowerCase().replace(/[`\s]+/g, " "); if (gave.some(y => whole.includes(y.slice(0, 80)))) return true; if (!few && !SAYS.test(gave[0].replace(/^[^:]*:\s*/, ""))) return false; }
+  const own = few && words.length > 0 && (h => words.every(w => h.has(w)))(new Set(plainWords(text)));
+  if (back || !own && !SAYS.test(said) && !(few && SAYS_SHORT.test(said))) return false;
+  // whose yes it is: the newest ask before it
+  const posts = (S.threads.get(p.th) || { posts: [] }).posts; let i = posts.length - 1; while (i >= 0 && posts[i] !== p) i--;
+  for (i--; i >= 0 && posts[i].t > t; i--) { const q = posts[i]; if (its.includes(q.id)) return true; const w = asksOf(q); if (w && !sameAct(w, text)) return false; }
+  return true;
+}
+/** Whether a message of theirs since this post answers its For you step. Kept on the post: a long chat's messages are read once each, not on every draw. */
+export function stepAnswered(p) {
+  const mine = yoursIn(S.threads.get(p.th)), k = p.met || (p.met = { n: 0, yes: false });
+  for (; !k.yes && k.n < mine.length; k.n++) k.yes = mine[k.n].t > p.t && answersAsk(mine[k.n], { ids: [p.id], text: stepLine(p), t: p.t });
+  return k.yes;
 }
 /** A thread's state for the person, most urgent first: {key (a STATUS key), label, who, post}. */
 export function threadState(th, read) {
@@ -1007,9 +1061,10 @@ const isStop = p => {
  * more is every summary line that text doesn't already say in full; since counts the messages after the summary; bare means there is no summary, only
  * the list's entry or what its run is doing.
  *
- * waits is the conversation's own entry on the needs list (needs.js waitOf: {where: "now"|"older"|"later"|"moot", text, src, st}) or null. The head says
- * "Needs you" exactly when the count has the conversation, in the list's words (for a run that broke: "Failed" or "Stuck", which says what to do about
- * it), so the head, the rail's group and the badge can't disagree. Read alone, a summary got it wrong both ways (the board on 2026-11-16: of 8 summaries
+ * waits is the conversation's own entry on the needs list (needs.js: {where: "now"|"older"|"later"|"moot", text, src, st}) or null: waitOf for a row in a
+ * list, headWait for the top of the open conversation, which has an ask the count keeps next in line as "now" too. It says "Needs you" exactly when that
+ * entry is "now", in the list's words (for a run that broke: "Failed" or "Stuck", which says what to do about it), so a row, the rail's group and the
+ * badge can't disagree, and the top never reads Working over an open ask. Read alone, a summary got it wrong both ways (the board on 2026-11-16: of 8 summaries
  * ending "Needs the person:", 2 were answered, put off or dropped and not in the count, and 2 counted conversations had a newer summary saying Done or
  * Waiting).
  * After that, what is true now leads: a summary is a note from when it was written, and an agent that started or failed since then is newer than it.

@@ -1,0 +1,769 @@
+"""KiCad boards and schematics for the side panel's viewer (web/js/preview/cad.js).
+
+KiCad draws them: kicad-cli exports one SVG per board layer and one per schematic sheet, cached by the files' hash in
+~/.cache/hive-cad/<sha>/. This module adds the index the viewer needs to make them clickable (parts, pads, nets, tracks,
+vias, wires, labels, pins), read from the files' s-expressions, all in the SVGs' own coordinates (board and sheet mm).
+Nothing here edits a file. dash.py loads it on first use (cad_mod()) and serves /api/cad/*.
+"""
+import hashlib, json, math, os, re, shutil, subprocess, sys, threading, time
+from pathlib import Path
+
+CACHE = Path(os.environ.get("HIVE_CAD_CACHE") or Path.home() / ".cache" / "hive-cad")
+VERSION = 5   # bump when the index's shape changes, so old caches are rebuilt
+_LOCKS, _LOCKS_LOCK = {}, threading.Lock()
+MAX_FILE = 64 * 1048576
+
+
+def kicad_cli():
+    """The newest kicad-cli: on PATH, else the tools tree (~/tools/versions/kicad/<v>/bin)."""
+    w = shutil.which("kicad-cli")
+    if w: return w
+    vs = sorted((Path.home() / "tools" / "versions" / "kicad").glob("*/bin/kicad-cli"), key=lambda p: [int(x) if x.isdigit() else 0 for x in p.parts[-3].split(".")])
+    if vs: return str(vs[-1])
+    raise FileNotFoundError("KiCad isn't installed here (no kicad-cli)")
+
+
+# ---------- s-expressions ----------
+_TOK = re.compile(r'\(|\)|"(?:[^"\\]|\\.)*"|[^\s()"]+')
+
+
+def sexpr(text):
+    """KiCad's s-expression text as nested lists; quoted strings lose their quotes."""
+    stack, cur = [], []
+    for m in _TOK.finditer(text):
+        t = m.group()
+        if t == "(": stack.append(cur); cur = []
+        elif t == ")":
+            if not stack: break
+            done, cur = cur, stack.pop(); cur.append(done)
+        elif t[0] == '"': cur.append(t[1:-1].replace('\\"', '"').replace("\\\\", "\\"))
+        else: cur.append(t)
+    return cur[0] if cur else []
+
+
+def kids(n, key):
+    return [c for c in n if isinstance(c, list) and c and c[0] == key]
+
+
+def kid(n, key):
+    for c in n:
+        if isinstance(c, list) and c and c[0] == key: return c
+    return None
+
+
+def num(v, d=0.0):
+    try: return float(v)
+    except (TypeError, ValueError): return d
+
+
+def xy(n, key="at"):
+    a = kid(n, key)
+    return (num(a[1]), num(a[2]), num(a[3]) if a and len(a) > 3 and not isinstance(a[3], list) else 0.0) if a else (0.0, 0.0, 0.0)
+
+
+def prop(n, name):
+    for p in kids(n, "property"):
+        if len(p) > 2 and p[1] == name: return p[2]
+    return ""
+
+
+_OWN = {"Reference", "Value", "Footprint", "Sheetname", "Sheetfile", "KiLib_Generator"}   # shown in their own places, or KiCad's own bookkeeping
+
+
+def fields(n):
+    """A part's own fields (part number, supplier, tolerance, …) whatever the design calls them: {name: text}, empty ones left out."""
+    out = {}
+    for p in kids(n, "property"):
+        if len(p) > 2 and isinstance(p[1], str) and isinstance(p[2], str) and p[1] not in _OWN and not p[1].startswith("ki_") and p[2].strip() not in ("", "~") and len(out) < 40: out[p[1][:80]] = p[2][:400]
+    return out
+
+
+def rot(x, y, deg):
+    """Rotate (x, y) by deg counter-clockwise as seen on screen (y down), as KiCad turns parts."""
+    if not deg: return x, y
+    r = math.radians(deg); c, s = math.cos(r), math.sin(r)
+    return x * c + y * s, -x * s + y * c
+
+
+def r4(v): return round(v, 4)
+
+
+# ---------- cache ----------
+def _sha(files):
+    h = hashlib.sha256(str(VERSION).encode())
+    for f in files:
+        h.update(f.name.encode()); h.update(b"\0")
+        with f.open("rb") as s:
+            for b in iter(lambda: s.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()[:24]
+
+
+def _lock(key):
+    with _LOCKS_LOCK: return _LOCKS.setdefault(key, threading.Lock())
+
+
+JOB_MEM = os.environ.get("HIVE_CAD_MEM", "6G")   # a big board can need GBs to export: each job runs in a memory scope of its own, so an overrun ends that job, not the dash
+TOO_BIG = "too big to draw here: it needed more than %s of memory" % JOB_MEM
+
+_scope_ok = None
+
+
+class TooBig(RuntimeError): pass
+class Changed(RuntimeError): pass   # the files were saved again while KiCad drew them: that drawing is thrown away
+
+
+def _steady(make, tries=3):
+    """make() again when the design was saved under it, so what is kept under a hash is always the drawing of those bytes."""
+    for i in range(tries):
+        try: return make()
+        except Changed:
+            if i == tries - 1: raise RuntimeError("the design is being saved again and again; it is drawn when it rests")
+            time.sleep(1.5)
+
+
+def _beside(rel, name):
+    """The path from home of a file next to rel. Kept out of the cache: two folders can hold the same bytes."""
+    return (rel.rsplit("/", 1)[0] + "/" if rel and "/" in rel else "") + name
+
+
+def _scoped(cmd):
+    """cmd in its own systemd --user scope (MemoryMax=JOB_MEM, no swap) when this machine has one, else as it is."""
+    global _scope_ok
+    if _scope_ok is None:
+        w = shutil.which("systemd-run")
+        try: _scope_ok = bool(w) and subprocess.run([w, "--user", "--scope", "--quiet", "-p", "MemoryMax=" + JOB_MEM, "true"], capture_output=True, timeout=20).returncode == 0
+        except (OSError, subprocess.SubprocessError): _scope_ok = False
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=" + JOB_MEM, "-p", "MemorySwapMax=0", *cmd] if _scope_ok else cmd
+
+
+def _job(cmd, timeout):
+    p = subprocess.run(_scoped(cmd), capture_output=True, text=True, timeout=timeout, env={**os.environ, "KICAD_CLI_NO_SPLASH": "1"})
+    if p.returncode == -9: raise TooBig(TOO_BIG)   # SIGKILL: the scope's memory limit (or the kernel's) ended it
+    return p
+
+
+def _run(args, timeout=180):
+    return _job([kicad_cli(), *args], timeout)
+
+
+def cache_file(sha, name):
+    """A cached SVG (or a 3D model.glb), or None: sha is the hash an index gave, name one of the files it lists."""
+    if not re.fullmatch(r"[0-9a-f]{24}", sha or "") or not re.fullmatch(r"[A-Za-z0-9_.-]+\.(svg|glb)", name or ""): return None
+    f = CACHE / sha / name
+    if not f.is_file() and name.endswith(".ink.svg"): _ink(f.with_name(name[:-8] + ".svg"), f)
+    return f if f.is_file() else None
+
+
+def _ink(src, dst):
+    """A sheet's drawing without its paper and other pale fills, so two versions can be laid over each other as masks (compare.js)."""
+    if not src.is_file(): return
+    pale = lambda m: m[1] + "none" if sum(k * int(m[2][i:i + 2], 16) for k, i in ((.299, 0), (.587, 2), (.114, 4))) > 215 else m[0]
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.{threading.get_ident()}")
+    tmp.write_text(re.sub(r"\b((?:fill|stroke):)#([0-9A-Fa-f]{6})", pale, src.read_text(errors="replace"))); os.replace(tmp, dst)
+
+
+def _boxed_svg(src, dst, box):
+    """KiCad's SVG with its view cut to box (x, y, w, h in the drawing's own mm), kept as KiCad drew it otherwise."""
+    t = src.read_text(errors="replace")
+    x, y, w, h = box
+    t = re.sub(r'width="[^"]*mm" height="[^"]*mm" viewBox="[^"]*"', f'width="{w:.4f}mm" height="{h:.4f}mm" viewBox="{x:.4f} {y:.4f} {w:.4f} {h:.4f}"', t, count=1)
+    t = re.sub(r"<title>.*?</title>", "", t, count=1, flags=re.S)
+    dst.write_text(t)
+
+
+# ---------- boards ----------
+LAYER_ORDER = ["Edge.Cuts", "F.Fab", "F.CrtYd", "F.SilkS", "F.Mask", "F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "In5.Cu", "In6.Cu", "B.Cu", "B.Mask", "B.SilkS", "B.CrtYd", "B.Fab", "Dwgs.User", "Cmts.User"]
+SHOW = {"Edge.Cuts", "F.SilkS", "B.SilkS", "F.Cu", "B.Cu"} | {f"In{i}.Cu" for i in range(1, 31)}
+
+
+def _pcb_layers(root):
+    """The board's layers as (canonical, display name, kind), copper first in stack order, then the useful user layers."""
+    out = {}
+    for L in (kid(root, "layers") or [])[1:]:
+        if isinstance(L, list) and len(L) >= 3:
+            canon = L[1]; out[canon] = (canon, L[3] if len(L) > 3 and isinstance(L[3], str) else canon, L[2])
+    cu = [v for k, v in out.items() if k.endswith(".Cu")]
+    cu.sort(key=lambda v: (0 if v[0] == "F.Cu" else 2 if v[0] == "B.Cu" else 1, int(re.sub(r"\D", "", v[0]) or 0)))
+    rest = [out[k] for k in LAYER_ORDER if k in out and not k.endswith(".Cu")]
+    return cu + rest
+
+
+def _bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return [min(xs), min(ys), max(xs), max(ys)] if pts else None
+
+
+def _shape_pts(g):
+    """The points of a graphic item (line, rect, arc, circle, poly), enough for a bounding box."""
+    pts = []
+    for k in ("start", "mid", "end", "center"):
+        a = kid(g, k)
+        if a: pts.append((num(a[1]), num(a[2])))
+    if g[0].endswith("circle") and kid(g, "center") and kid(g, "end"):
+        (cx, cy), (ex, ey) = (num(kid(g, "center")[1]), num(kid(g, "center")[2])), (num(kid(g, "end")[1]), num(kid(g, "end")[2]))
+        r = math.hypot(ex - cx, ey - cy); pts += [(cx - r, cy - r), (cx + r, cy + r)]
+    if g[0].endswith("rect") and kid(g, "start") and kid(g, "end"):
+        (x0, y0), (x1, y1) = pts[0], pts[1]; pts += [(x0, y1), (x1, y0)]
+    pl = kid(g, "pts")
+    if pl: pts += [(num(p[1]), num(p[2])) for p in kids(pl, "xy")]
+    return pts
+
+
+def _arc_pts(s, m, e, n=8):
+    """An arc through start, mid, end as n short segments' points."""
+    (ax, ay), (bx, by), (cx, cy) = s, m, e
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-9: return [s, e]
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    a0, a1, am = (math.atan2(p[1] - uy, p[0] - ux) for p in (s, e, m))
+    def between(a, lo, hi):   # is a on the way from lo to hi going counter-clockwise (in atan2's sense)?
+        return (a - lo) % (2 * math.pi) <= (hi - lo) % (2 * math.pi)
+    sweep = (a1 - a0) % (2 * math.pi)
+    if not between(am, a0, a1): sweep -= 2 * math.pi
+    return [(ux + r * math.cos(a0 + sweep * i / n), uy + r * math.sin(a0 + sweep * i / n)) for i in range(n + 1)]
+
+
+def pcb_index(root):
+    """Parts, pads, nets, tracks, vias and zones of a parsed board, in board mm."""
+    nets, net_id = [""], {"": 0}
+    for n in kids(root, "net"):   # KiCad 9 and older: a table of (net N "name")
+        if len(n) >= 3: net_id.setdefault(n[2], len(nets)) == len(nets) and nets.append(n[2])
+    def net(n):
+        a = kid(n, "net")
+        if not a or len(a) < 2: return 0
+        name = a[2] if len(a) > 2 else a[1]
+        if len(a) == 2 and re.fullmatch(r"\d+", a[1]) and len(nets) > 1:   # (net N) with the table above
+            i = int(a[1]); return i if i < len(nets) else 0
+        if name not in net_id: net_id[name] = len(nets); nets.append(name)
+        return net_id[name]
+    layers = _pcb_layers(root); lname = {c: d for c, d, _ in layers}; lidx = {c: i for i, (c, _, _) in enumerate(layers)}
+    tracks, vias, fps, zones, edge = [], [], [], [], []
+    for s in kids(root, "segment"):
+        (x0, y0, _), (x1, y1, _) = xy(s, "start"), xy(s, "end")
+        tracks.append([r4(x0), r4(y0), r4(x1), r4(y1), num((kid(s, "width") or [0, 0.2])[1]), lidx.get((kid(s, "layer") or [0, ""])[1], -1), net(s)])
+    for a in kids(root, "arc"):
+        pts = _arc_pts(xy(a, "start")[:2], xy(a, "mid")[:2], xy(a, "end")[:2])
+        w, L, n = num((kid(a, "width") or [0, 0.2])[1]), lidx.get((kid(a, "layer") or [0, ""])[1], -1), net(a)
+        for p, q in zip(pts, pts[1:]): tracks.append([r4(p[0]), r4(p[1]), r4(q[0]), r4(q[1]), w, L, n])
+    for v in kids(root, "via"):
+        x, y, _ = xy(v); ls = (kid(v, "layers") or [0])[1:]
+        vias.append([r4(x), r4(y), num((kid(v, "size") or [0, 0.6])[1]), num((kid(v, "drill") or [0, 0.3])[1]), net(v), [lidx.get(l, -1) for l in ls]])
+    for z in kids(root, "zone"):
+        ls = (kid(z, "layers") or kid(z, "layer") or [0])[1:]
+        poly = kid(kid(z, "polygon") or [], "pts")
+        pts = [(r4(num(p[1])), r4(num(p[2]))) for p in kids(poly or [], "xy")]
+        fill = [[lidx.get((kid(f, "layer") or [0, ""])[1], -1), [(r4(num(p[1])), r4(num(p[2]))) for p in kids(kid(f, "pts") or [], "xy")]] for f in kids(z, "filled_polygon")]   # the copper as poured: [layer, points]
+        if pts: zones.append({"net": net(z), "layers": [lidx.get(l, -1) for l in ls if isinstance(l, str)], "name": (kid(z, "name") or [0, ""])[1], "pts": pts, "fill": fill})
+    for g in root:
+        if isinstance(g, list) and g and g[0] in ("gr_line", "gr_arc", "gr_rect", "gr_circle", "gr_poly") and (kid(g, "layer") or [0, ""])[1] == "Edge.Cuts": edge += _shape_pts(g)
+    for f in kids(root, "footprint"):
+        fx, fy, fr = xy(f); side = "B" if (kid(f, "layer") or [0, "F.Cu"])[1].startswith("B.") else "F"
+        place = lambda px, py: (fx + rot(px, py, fr)[0], fy + rot(px, py, fr)[1])
+        ref, val = prop(f, "Reference"), prop(f, "Value")
+        if not ref:   # KiCad 6/7 kept these as fp_text
+            for t in kids(f, "fp_text"):
+                if len(t) > 2 and t[1] == "reference": ref = t[2]
+                elif len(t) > 2 and t[1] == "value": val = t[2]
+        pads, crt, allp = [], [], []
+        for p in kids(f, "pad"):
+            px, py, pr = xy(p); ax, ay = place(px, py); sz = kid(p, "size") or [0, 0, 0]
+            dr = kid(p, "drill"); drill = num(dr[1]) if dr and len(dr) > 1 and dr[1] != "oval" else (num(dr[2]) if dr and len(dr) > 2 else 0)
+            pls = [l for l in (kid(p, "layers") or [0])[1:] if isinstance(l, str)]
+            cu = [i for c, i in lidx.items() if c.endswith(".Cu") and any(l == c or (l == "*.Cu") or (l == "F&B.Cu" and c in ("F.Cu", "B.Cu")) for l in pls)]
+            pads.append([p[1] if len(p) > 1 else "", r4(ax), r4(ay), num(sz[1]), num(sz[2]) if len(sz) > 2 else num(sz[1]), pr, p[3] if len(p) > 3 and isinstance(p[3], str) else "rect", net(p), r4(drill), cu])
+            hw, hh = num(sz[1]) / 2, (num(sz[2]) if len(sz) > 2 else num(sz[1])) / 2
+            allp += [place(px + dx, py + dy) for dx in (-hw, hw) for dy in (-hh, hh)]
+        for g in f:
+            if isinstance(g, list) and g and g[0] in ("fp_line", "fp_rect", "fp_circle", "fp_arc", "fp_poly") and (kid(g, "layer") or [0, ""])[1].endswith("CrtYd"):
+                crt += [place(*p) for p in _shape_pts(g)]
+        box = _bbox(crt) or _bbox(allp) or [fx - .5, fy - .5, fx + .5, fy + .5]
+        fpname = f[1] if len(f) > 1 and isinstance(f[1], str) else ""
+        dnp = bool(kid(f, "attr") and "dnp" in kid(f, "attr")) or bool(kid(f, "dnp"))
+        fps.append({"ref": ref, "val": val, "fp": fpname, "side": side, "at": [r4(fx), r4(fy), fr], "box": [r4(v) for v in box], "pads": pads, "props": fields(f), "dnp": dnp})
+    eb = _bbox(edge) or _bbox([(t[0], t[1]) for t in tracks] + [(b[0], b[1]) for f in fps for b in (f["box"][:2], f["box"][2:])]) or [0, 0, 100, 100]
+    return {"layers": [{"id": c, "name": d, "kind": k} for c, d, k in layers], "nets": nets, "tracks": tracks, "vias": vias, "zones": zones, "fps": fps, "edge": [r4(v) for v in eb]}
+
+
+def _siblings(f, ext):
+    s = f.with_suffix(ext)
+    return s if s.is_file() else None
+
+
+def pcb(f, rel=None):
+    """A board for the viewer: its index, and its layers drawn by KiCad (cached)."""
+    f = Path(f); idx = _steady(lambda: _pcb(f))
+    return {**idx, "sch": _beside(rel, f.with_suffix(".kicad_sch").name) if _siblings(f, ".kicad_sch") else None}
+
+
+def _pcb(f):
+    if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
+    pro = _siblings(f, ".kicad_pro")
+    sha = _sha([f] + ([pro] if pro else []))
+    d = CACHE / sha; ix = d / "pcb.json"
+    with _lock(sha):
+        if ix.is_file():
+            os.utime(d); return json.loads(ix.read_text())
+        root = sexpr(f.read_text(errors="replace"))
+        if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
+        idx = pcb_index(root)
+        x0, y0, x1, y1 = idx["edge"]; m = max(1.0, 0.04 * max(x1 - x0, y1 - y0))
+        box = (r4(x0 - m), r4(y0 - m), r4(x1 - x0 + 2 * m), r4(y1 - y0 + 2 * m))
+        tmp = d.with_name(sha + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+        names = [n for _, n, _ in _pcb_layers(root)]
+        p = _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(tmp), str(f)])
+        made = {}
+        for line in p.stdout.splitlines():
+            m2 = re.match(r"Plotted to '(.*)'", line.strip())
+            if m2:
+                out = Path(m2[1]); made[out.stem.rsplit("-", 1)[-1]] = out
+        layers = []
+        for L in idx["layers"]:
+            src = made.get(L["name"].replace(".", "_")) or made.get(L["id"].replace(".", "_"))
+            if not src or not src.is_file(): continue
+            t = src.read_text(errors="replace")
+            if "<path" not in t and "<circle" not in t and "<polyline" not in t and "<text" not in t: continue
+            key = re.sub(r"[^A-Za-z0-9_]", "_", L["id"]) + ".svg"
+            _boxed_svg(src, tmp / key, box); src.unlink()
+            layers.append({**L, "file": key, "on": L["id"] in SHOW})
+        for x in tmp.glob("*"):
+            if x.suffix == ".svg" and x.name not in {l["file"] for l in layers}: x.unlink()
+        if _sha([f] + ([pro] if pro else [])) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
+        if not layers: raise RuntimeError("KiCad drew nothing: " + (p.stderr or p.stdout)[-300:])
+        idx.update({"v": VERSION, "kind": "pcb", "sha": sha, "name": f.name, "box": list(box), "layers_drawn": layers})
+        (tmp / "pcb.json").write_text(json.dumps(idx, separators=(",", ":")))
+        shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
+        return idx
+
+
+def pcb_drc(f):
+    """KiCad's design rule check as a list of {sev, type, text, at:[x,y], refs}, cached with the board."""
+    f = Path(f); pro = _siblings(f, ".kicad_pro"); sha = _sha([f] + ([pro] if pro else []))
+    d = CACHE / sha; out = d / "drc.json"
+    with _lock(sha + "drc"):
+        if out.is_file(): return json.loads(out.read_text())
+        d.mkdir(parents=True, exist_ok=True); raw = d / "drc-raw.json"
+        _run(["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], timeout=300)
+        r = _checks(raw, ("violations", "unconnected_items", "schematic_parity"))
+        out.write_text(json.dumps(r)); raw.unlink(missing_ok=True)
+        return r
+
+
+def _checks(raw, sections):
+    try: j = json.loads(raw.read_text())
+    except (OSError, ValueError): raise RuntimeError("KiCad's check gave no report")
+    items = []
+    for sec in sections:
+        for v in j.get(sec) or []:
+            its = v.get("items") or []
+            pos = next(((num(i["pos"].get("x")), num(i["pos"].get("y"))) for i in its if i.get("pos")), None)
+            items.append({"sev": v.get("severity", "error"), "type": v.get("type", sec), "text": v.get("description", ""), "at": [r4(pos[0]), r4(pos[1])] if pos else None,
+                          "items": [i.get("description", "") for i in its][:4], "sheet": v.get("sheet") or ""})
+    for s in j.get("sheets") or []:   # ERC: per sheet
+        for v in s.get("violations") or []:
+            its = v.get("items") or []
+            pos = next(((num(i["pos"].get("x")) * (100 if num(i["pos"].get("x")) < 10 else 1), num(i["pos"].get("y")) * (100 if num(i["pos"].get("y")) < 10 else 1)) for i in its if i.get("pos")), None)
+            items.append({"sev": v.get("severity", "error"), "type": v.get("type", ""), "text": v.get("description", ""), "at": [r4(pos[0]), r4(pos[1])] if pos else None,
+                          "items": [i.get("description", "") for i in its][:4], "sheet": s.get("path", "")})
+    order = {"error": 0, "warning": 1, "exclusion": 3}
+    items.sort(key=lambda i: order.get(i["sev"], 2))
+    return {"items": items, "errors": sum(i["sev"] == "error" for i in items), "warnings": sum(i["sev"] == "warning" for i in items)}
+
+
+# ---------- schematics ----------
+def _sym_xf(at, mirror):
+    """Placement of a library point (lib y up) on the sheet: flip y, mirror, then turn."""
+    x0, y0, r = at
+    def f(px, py):
+        x, y = px, -py
+        if mirror == "x": y = -y
+        elif mirror == "y": x = -x
+        x, y = rot(x, y, r)
+        return x0 + x, y0 + y
+    return f
+
+
+def _lib_pins(sym_def):
+    """A library symbol's pins as {unit: [(number, name, x, y)]}, unit 0 for the ones every unit has."""
+    out = {}
+    for sub in kids(sym_def, "symbol"):
+        m = re.search(r"_(\d+)_(\d+)$", sub[1] if len(sub) > 1 else "")
+        unit, style = (int(m[1]), int(m[2])) if m else (0, 1)
+        if style > 1: continue
+        for p in kids(sub, "pin"):
+            x, y, a = xy(p); ln = num((kid(p, "length") or [0, 0])[1])
+            ex, ey = x + ln * math.cos(math.radians(a)), y + ln * math.sin(math.radians(a))   # lib y up: the far end, the body side
+            out.setdefault(unit, []).append(((kid(p, "number") or [0, ""])[1], (kid(p, "name") or [0, ""])[1], x, y, ex, ey))
+    for p in kids(sym_def, "pin"):
+        x, y, a = xy(p); out.setdefault(0, []).append(((kid(p, "number") or [0, ""])[1], (kid(p, "name") or [0, ""])[1], x, y, x, y))
+    return out
+
+
+def _lib_box(sym_def, unit):
+    pts = []
+    for sub in kids(sym_def, "symbol"):
+        m = re.search(r"_(\d+)_(\d+)$", sub[1] if len(sub) > 1 else "")
+        u, style = (int(m[1]), int(m[2])) if m else (0, 1)
+        if style > 1 or u not in (0, unit): continue
+        for g in sub:
+            if isinstance(g, list) and g and g[0] in ("rectangle", "polyline", "circle", "arc"):
+                if g[0] == "circle" and kid(g, "center"):
+                    c, r = kid(g, "center"), num((kid(g, "radius") or [0, 0])[1]); pts += [(num(c[1]) - r, num(c[2]) - r), (num(c[1]) + r, num(c[2]) + r)]
+                else: pts += _shape_pts(g)
+            if isinstance(g, list) and g and g[0] == "pin":
+                x, y, a = xy(g); ln = num((kid(g, "length") or [0, 0])[1]); pts += [(x, y), (x + ln * math.cos(math.radians(a)), y + ln * math.sin(math.radians(a)))]
+    return pts
+
+
+class _UF:
+    def __init__(self): self.p = {}
+    def find(self, a):
+        p = self.p.setdefault(a, a)
+        while p != self.p.setdefault(p, p): self.p[p] = self.p[self.p[p]]; p = self.p[p]
+        self.p[a] = p; return p
+    def union(self, a, b): self.p[self.find(a)] = self.find(b)
+
+
+def _k(x, y): return (round(x * 100), round(y * 100))
+
+
+def _on_seg(p, a, b):
+    """Is grid point p on the wire a-b (between its ends, on its line)?"""
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    if (px - ax) * (by - ay) != (py - ay) * (bx - ax): return False
+    return min(ax, bx) <= px <= max(ax, bx) and min(ay, by) <= py <= max(ay, by)
+
+
+def sch_sheet_index(root, path_uuid, libs_cache):
+    """One sheet's parts, pins, wires and labels in sheet mm; wires grouped by what touches them (KiCad's connectivity on one sheet)."""
+    libs = {s[1]: s for s in kids(kid(root, "lib_symbols") or [], "symbol") if len(s) > 1}
+    syms, pins, wires, labels, sheets, juncs = [], [], [], [], [], []
+    for s in kids(root, "symbol"):
+        lib_id = (kid(s, "lib_id") or [0, ""])[1]; at = xy(s); mir = (kid(s, "mirror") or [0, ""])[1]; unit = int(num((kid(s, "unit") or [0, 1])[1], 1))
+        ref = prop(s, "Reference")
+        for inst in kids(kid(s, "instances") or [], "project"):
+            for pth in kids(inst, "path"):
+                if pth[1] == path_uuid:
+                    ref = (kid(pth, "reference") or [0, ref])[1]; unit = int(num((kid(pth, "unit") or [0, unit])[1], unit))
+        d = libs.get(lib_id) or libs.get(lib_id.split(":")[-1])
+        xf = _sym_xf(at, mir); power = ref.startswith("#")
+        my = []
+        if d is not None:
+            lp = _lib_pins(d)
+            for num_, name, x, y, ex, ey in lp.get(0, []) + lp.get(unit, []):
+                sx, sy = xf(x, y); bx, by = xf(ex, ey)
+                my.append([num_, name, r4(sx), r4(sy), r4(bx), r4(by)])
+            bpts = [xf(x, y) for x, y in _lib_box(d, unit)]
+        else: bpts = []
+        box = _bbox(bpts) or [at[0] - 1, at[1] - 1, at[0] + 1, at[1] + 1]
+        syms.append({"ref": ref, "val": prop(s, "Value"), "lib": lib_id, "fp": prop(s, "Footprint"), "unit": unit, "power": power, "at": [r4(at[0]), r4(at[1]), at[2]], "box": [r4(v) for v in box],
+                     "pins": my, "dnp": (kid(s, "dnp") or [0, "no"])[1] == "yes", "props": fields(s)})
+    for w in kids(root, "wire") + kids(root, "bus"):
+        pts = [(num(p[1]), num(p[2])) for p in kids(kid(w, "pts") or [], "xy")]
+        for a, b in zip(pts, pts[1:]): wires.append([r4(a[0]), r4(a[1]), r4(b[0]), r4(b[1]), 1 if w[0] == "bus" else 0])
+    for j in kids(root, "junction"): x, y, _ = xy(j); juncs.append((x, y))
+    for kind in ("label", "global_label", "hierarchical_label"):
+        for L in kids(root, kind):
+            x, y, r = xy(L); labels.append({"name": L[1] if len(L) > 1 else "", "kind": kind.split("_")[0], "at": [r4(x), r4(y), r]})
+    for sh in kids(root, "sheet"):
+        x, y, _ = xy(sh); sz = kid(sh, "size") or [0, 0, 0]
+        uuid = (kid(sh, "uuid") or [0, ""])[1]
+        sheets.append({"name": prop(sh, "Sheetname") or prop(sh, "Sheet name"), "file": prop(sh, "Sheetfile") or prop(sh, "Sheet file"), "path": path_uuid + "/" + uuid,
+                       "box": [r4(x), r4(y), r4(x + num(sz[1])), r4(y + num(sz[2]))], "pins": [[p[1], r4(xy(p)[0]), r4(xy(p)[1])] for p in kids(sh, "pin")]})
+    # connectivity: wire ends meet ends, junctions and pins; an end on another wire's middle joins it, as in KiCad
+    uf = _UF(); ends = []
+    for i, (x0, y0, x1, y1, _) in enumerate(wires):
+        a, b = _k(x0, y0), _k(x1, y1); uf.union(("w", i), a); uf.union(("w", i), b); ends += [a, b]
+    seg = [(_k(w[0], w[1]), _k(w[2], w[3])) for w in wires]
+    points = set(ends) | {_k(*j) for j in juncs} | {_k(*p[2:4]) for s in syms for p in s["pins"]} | {_k(*L["at"][:2]) for L in labels} | {_k(p[1], p[2]) for sh in sheets for p in sh["pins"]}
+    for p in points:
+        for i, (a, b) in enumerate(seg):
+            if p != a and p != b and _on_seg(p, a, b): uf.union(("w", i), p)
+    group = lambda x, y: uf.find(_k(x, y))
+    gid, out_w = {}, []
+    for i, w in enumerate(wires): out_w.append(w + [gid.setdefault(uf.find(("w", i)), len(gid))])
+    for s in syms:
+        for p in s["pins"]:
+            g = uf.find(_k(p[2], p[3])); p.append(gid.setdefault(g, len(gid)))
+    for L in labels: L["g"] = gid.setdefault(group(*L["at"][:2]), len(gid))
+    for sh in sheets:
+        for p in sh["pins"]: p.append(gid.setdefault(group(p[1], p[2]), len(gid)))
+    return {"syms": syms, "wires": out_w, "labels": labels, "sheets": sheets, "juncs": [[r4(x), r4(y)] for x, y in juncs], "groups": len(gid)}
+
+
+def _netlist(f, d):
+    raw = d / "net.net"
+    p = _run(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(raw), str(f)])
+    if not raw.is_file(): return {}, []
+    n = sexpr(raw.read_text(errors="replace")); raw.unlink()
+    def v(node, key, dflt=""):   # a field's value; an empty field such as (title) has none
+        k = kid(node or [], key)
+        return k[1] if k and len(k) > 1 else dflt
+    nets = {}
+    for net in kids(kid(n, "nets") or [], "net"):
+        name = v(net, "name")
+        for node in kids(net, "node"): nets[(v(node, "ref"), v(node, "pin"))] = name
+    sheets = [{"num": v(s, "number"), "name": v(s, "name", "/"), "tstamps": v(s, "tstamps", "/"),
+               "title": v(kid(s, "title_block"), "title"), "source": v(kid(s, "title_block"), "source")} for s in kids(kid(n, "design") or [], "sheet")]
+    return nets, sheets
+
+
+def sch(f, rel=None):
+    """A schematic for the viewer: every sheet drawn by KiCad (cached), with each sheet's parts, pins, wires, labels and nets."""
+    f = Path(f); idx = _steady(lambda: _sch(f))
+    return {**idx, "pcb": _beside(rel, f.with_suffix(".kicad_pcb").name) if _siblings(f, ".kicad_pcb") else None}
+
+
+def _sch_files(f):
+    """The files a schematic's drawing depends on: its own, then every sheet and project beside it."""
+    files = sorted(f.parent.glob("*.kicad_sch")) + sorted(f.parent.glob("*.kicad_pro"))
+    return [f] + [x for x in files if x != f and x.stat().st_size <= MAX_FILE][:200]
+
+
+def _sch(f):
+    if f.stat().st_size > MAX_FILE: raise ValueError("the schematic file is too big to show")
+    sha = _sha(_sch_files(f))
+    d = CACHE / sha; ix = d / "sch.json"
+    with _lock(sha):
+        if ix.is_file(): os.utime(d); return json.loads(ix.read_text())
+        root = sexpr(f.read_text(errors="replace"))
+        if not root or root[0] != "kicad_sch": raise ValueError("this isn't a KiCad schematic")
+        tmp = d.with_name(sha + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+        p = _run(["sch", "export", "svg", "-o", str(tmp), str(f)])
+        plotted = [Path(m[1]) for m in (re.match(r"Plotted to '(.*)'", l.strip()) for l in p.stdout.splitlines()) if m]
+        nets, nsheets = _netlist(f, tmp)
+        root_uuid = (kid(root, "uuid") or [0, ""])[1]
+        parsed = {f.name: root}
+        def tree(file_root, file_path, path, name, out):   # sheets in page order: the root, then each sheet's children depth first, as KiCad numbers them
+            out.append({"name": name, "path": path, "file": file_path})
+            for sh in kids(file_root, "sheet"):
+                fn = prop(sh, "Sheetfile") or prop(sh, "Sheet file"); sub = f.parent / fn
+                if fn not in parsed:
+                    try: parsed[fn] = sexpr(sub.read_text(errors="replace")) if sub.is_file() and sub.resolve().is_relative_to(f.parent.resolve()) else None
+                    except OSError: parsed[fn] = None
+                if parsed[fn] is not None and len(out) < 200: tree(parsed[fn], fn, path + "/" + (kid(sh, "uuid") or [0, ""])[1], prop(sh, "Sheetname") or fn, out)
+        order = []; tree(root, f.name, "/" + root_uuid, "Root", order)
+        # KiCad's page numbers can reorder sheets: follow the netlist's order (its tstamps) when it lists them all
+        if nsheets and len(nsheets) == len(order):
+            by = {o["path"][len("/" + root_uuid):] + "/" if o["path"] != "/" + root_uuid else "/": o for o in order}
+            if all(s["tstamps"] in by for s in nsheets): order = [dict(by[s["tstamps"]], title=s["title"], hier=s["name"]) for s in nsheets]
+        sheets, libs = [], {}
+        for i, o in enumerate(order):
+            src = plotted[i] if i < len(plotted) else None
+            if not src or not src.is_file(): continue
+            t = src.read_text(errors="replace"); m = re.search(r'viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"', t)
+            box = [float(v) for v in m.groups()] if m else [0, 0, 297, 210]
+            key = f"sheet{i + 1}.svg"; _boxed_svg(src, tmp / key, box); src.unlink()
+            si = sch_sheet_index(parsed[o["file"]], o["path"], libs)
+            for s in si["syms"]:
+                for pn in s["pins"]: pn.append(nets.get((s["ref"], pn[0]), ""))
+            gname = {}
+            for s in si["syms"]:
+                for pn in s["pins"]:
+                    if pn[7]: gname.setdefault(pn[6], pn[7])
+            si["gnet"] = [gname.get(g, "") for g in range(si["groups"])]
+            for L in si["labels"]:
+                if not si["gnet"][L["g"]]: si["gnet"][L["g"]] = L["name"]
+            sheets.append({"name": o["name"], "title": o.get("title", ""), "hier": o.get("hier", ""), "file": key, "src": o["file"], "path": o["path"], "box": box, **si})
+        for x in tmp.glob("*.svg"):
+            if x.name not in {s["file"] for s in sheets}: x.unlink()
+        if _sha(_sch_files(f)) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
+        if not sheets: raise RuntimeError("KiCad drew nothing: " + (p.stderr or p.stdout)[-300:])
+        idx = {"v": VERSION, "kind": "sch", "sha": sha, "name": f.name, "sheets": sheets}
+        (tmp / "sch.json").write_text(json.dumps(idx, separators=(",", ":")))
+        shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
+        return idx
+
+
+def sch_erc(f):
+    f = Path(f); sha = _sha(_sch_files(f))
+    d = CACHE / sha; out = d / "erc.json"
+    with _lock(sha + "erc"):
+        if out.is_file(): return json.loads(out.read_text())
+        d.mkdir(parents=True, exist_ok=True); raw = d / "erc-raw.json"
+        _run(["sch", "erc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], timeout=300)
+        r = _checks(raw, ()); out.write_text(json.dumps(r)); raw.unlink(missing_ok=True)
+        return r
+
+
+# ---------- 3D ----------
+MODEL3D = (".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".wrl", ".vrml", ".glb")
+STEP2GLB = Path(__file__).with_name("step2glb.mjs")
+GLBMERGE = Path(__file__).with_name("glbmerge.py")
+
+
+def _merge_prims(tmp):
+    """kicad-cli writes one glTF primitive per track, pad and via (96k on the radar board: 96k draw calls a frame, a slow
+    viewer). glbmerge.py joins them per mesh and material, same triangles; on any failure the unmerged GLB stays."""
+    m = tmp.with_name("model.merge.glb")
+    try:
+        p = _job([sys.executable, "-I", str(GLBMERGE), str(tmp), str(m)], 300)
+        if p.returncode == 0 and m.is_file() and m.stat().st_size > 20: m.replace(tmp); return json.loads(p.stdout.strip().splitlines()[-1])
+    except (TooBig, subprocess.SubprocessError, ValueError, IndexError, OSError): pass
+    m.unlink(missing_ok=True); return {}
+
+
+def _glb_out(f, sha, make):
+    """Runs make(tmp_glb) once per hash; returns {key, f, size, ...} for /api/cad/svg?key=..&f=model.glb."""
+    d = CACHE / sha; out = d / "model.glb"; meta = d / "model.json"
+    with _lock(sha):
+        if out.is_file() and meta.is_file():
+            os.utime(d); return json.loads(meta.read_text())
+        if (d / "toobig").is_file(): raise RuntimeError(TOO_BIG)
+        d.mkdir(parents=True, exist_ok=True); tmp = d / "model.tmp.glb"; tmp.unlink(missing_ok=True)
+        try: info = make(tmp) or {}
+        except TooBig: tmp.unlink(missing_ok=True); (d / "toobig").write_text(JOB_MEM); raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
+        if not tmp.is_file() or tmp.stat().st_size < 20: raise RuntimeError("no 3D model came out" + (": " + info.get("err", "") if info.get("err") else ""))
+        tmp.rename(out)
+        r = {"v": VERSION, "kind": "model3d", "key": sha, "f": out.name, "name": f.name, "size": out.stat().st_size, **{k: v for k, v in info.items() if k != "err"}}
+        meta.write_text(json.dumps(r)); return r
+
+
+def model3d(f):
+    """A 3D file (STEP, IGES, BREP, STL, VRML or GLB) as one cached GLB for the viewer: step2glb.mjs (node + occt-import-js) meshes it."""
+    f = Path(f)
+    if f.suffix.lower() not in MODEL3D: raise ValueError("not a 3D file this viewer reads")
+    if f.stat().st_size > MAX_FILE: raise ValueError("the 3D file is too big to show")
+    sha = hashlib.sha256((_sha([f]) + ":3d3").encode()).hexdigest()[:24]
+    def make(tmp):
+        if f.suffix.lower() == ".glb": shutil.copyfile(f, tmp); return {}
+        node = shutil.which("node") or "/usr/bin/node"
+        p = _job([node, str(STEP2GLB), str(f), str(tmp)], 300)
+        if p.returncode: return {"err": (p.stderr or p.stdout).strip()[-300:]}
+        try: return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError): return {}
+    return _glb_out(f, sha, make)
+
+
+def _missing_models(out):
+    """kicad-cli's export log -> (model file names not found, parts drawn without a model). KiCad 10 writes
+    "Could not add 3D model for C413." then "File not found: ${KIPRJMOD}/../lib/x.3dshapes/C0402.wrl"; older ones
+    "Could not find/load 3D model ... x.step". Counted in parts, so a board with 396 bare parts says 396, not 0."""
+    files = set(re.findall(r"[Ff]ile not found: [^\n]*?([^/\\\s']+\.(?:step|stp|wrl|wrz|iges|igs))\s*$", out, re.M))
+    files |= set(re.findall(r"[Cc]ould not (?:find|load) (?:3D )?model[^\n]*?([^/\\\s']+\.(?:step|stp|wrl))", out))
+    refs = set(re.findall(r"[Cc]ould not add 3D model for (\S+?)\.?\s*$", out, re.M))
+    return sorted(files), len(refs) or len(files)
+
+
+def pcb_glb(f):
+    """A board in 3D: kicad-cli pcb export glb with its parts' 3D models (STEP preferred), tracks, pads, silkscreen and mask, cached by hash."""
+    f = Path(f)
+    if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
+    pro = _siblings(f, ".kicad_pro")
+    sha = hashlib.sha256((_sha([f] + ([pro] if pro else [])) + ":glb3").encode()).hexdigest()[:24]
+    def make(tmp):
+        p = _run(["pcb", "export", "glb", "--subst-models", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
+                  "--force", "-o", str(tmp), str(f)], timeout=420)
+        missing, n = _missing_models(p.stdout + p.stderr)
+        return {"missing": missing[:40], "missing_n": n, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
+    return _glb_out(f, sha, make)
+
+
+NOTES = Path(os.environ.get("HIVE_CAD_NOTES") or Path.home() / "kb" / "cad-notes")
+DOC_RX = re.compile(r"(path:[^\x00]{1,400}|file:[0-9a-f]{12}/[A-Za-z0-9_][A-Za-z0-9_.-]*|file:groups/[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*)")
+VIEWS = ("3d", "board", "sch")
+
+
+def _notes_path(doc):
+    if not DOC_RX.fullmatch(doc or "") or ".." in doc: raise ValueError("bad design id")
+    return NOTES / (hashlib.sha256(doc.encode()).hexdigest()[:24] + ".json")
+
+
+def _nums(v, *sizes):
+    """v as rounded numbers when it is a list of one of these lengths, else None."""
+    ok = isinstance(v, list) and len(v) in sizes and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
+    return [round(x, 4) for x in v] if ok else None
+
+
+def notes_mtime(doc):
+    """When a design's comments last changed, so an open viewer can tell that someone answered; 0 without any."""
+    try: return _notes_path(doc).stat().st_mtime_ns // 1000
+    except (OSError, ValueError): return 0
+
+
+def notes_do(d):
+    """Comments pinned to parts of a design (the 3D, board and schematic views): list, add, edit, delete, done, reopen, sent (ids), reply.
+    d = {doc: "path:<kb path>" or "file:<post id>/<name>", do, ...}. Stored in ~/kb/cad-notes/<hash>.json, never beside the design.
+    A comment keeps where its part stood (place: x, y, turn, side), so its pin goes with the part, and "on", the revision it was made on.
+    The caller says who replies (by: "" is the person, else an agent's name), "on" and whether it is fixed: dash.py never takes them from a page."""
+    import fcntl, time
+    doc = str(d.get("doc") or ""); f = _notes_path(doc); do = d.get("do") or "list"
+    NOTES.mkdir(parents=True, exist_ok=True)
+    with open(NOTES / ".lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try: nd = json.loads(f.read_text()) if f.is_file() else {}
+        except ValueError: nd = {}
+        if not isinstance(nd, dict): nd = {}
+        nd.setdefault("doc", doc); nd.setdefault("next", 1); nd.setdefault("notes", [])
+        ns = nd["notes"]; by = {n.get("id"): n for n in ns}
+        for n in ns:   # kept before comments had a t: its age comes from the local time written then
+            if "t" not in n:
+                try: n["t"] = int(time.mktime(time.strptime(str(n.get("time")), "%Y-%m-%dT%H:%M:%S")))
+                except (ValueError, OverflowError): pass
+        if do == "list": return {"doc": doc, "notes": ns}
+        now = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "t": int(time.time()), **({"on": d["on"]} if isinstance(d.get("on"), dict) else {})}
+        words = str(d.get("text") or "").strip()[:4000]
+        if do == "add":
+            if not words: raise ValueError("empty note")
+            v = d.get("view") if d.get("view") in VIEWS else "3d"
+            at, area, was = _nums(d.get("at"), 2, 3), _nums(d.get("area"), 4), d.get("place")
+            n = {"id": nd["next"], "view": v, "target": str(d.get("target") or "")[:200], "at": at,
+                 "sheet": str(d.get("sheet") or "")[:200], "text": words, "status": "open", **now}
+            if area: n["area"] = area
+            if isinstance(was, list) and len(was) == 4 and _nums(was[:3], 3): n["place"] = _nums(was[:3], 3) + [str(was[3])[:1]]
+            nd["next"] += 1; ns.append(n)
+        elif do == "sent":   # the comments Send passed to the chat (notelist.js sendRow): the next Send skips them until edited, answered back or reopened
+            ids = d.get("ids") if isinstance(d.get("ids"), list) else []
+            if not ids or not all(i in by for i in ids): raise KeyError("no such note")
+            to = str(d.get("to") or "")
+            for i in ids:
+                by[i]["sent"] = now["time"]; by[i]["sentT"] = now["t"]; by[i].pop("to", None)
+                if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", to): by[i]["to"] = to
+        elif do in ("edit", "delete", "done", "reopen", "reply"):
+            n = by.get(d.get("id"))
+            if not n: raise KeyError("no such note")
+            rs = n.get("replies") or []; r = None
+            if d.get("reply") is not None:   # one of its replies, and only the person's own
+                r = next((x for x in rs if x.get("id") == d["reply"]), None)
+                if not r or do not in ("edit", "delete"): raise KeyError("no such reply")
+                if r.get("by"): raise ValueError("that answer isn't yours to change")
+            if do in ("edit", "reply") and not words: raise ValueError("empty note")
+            if do == "reply":
+                if len(rs) >= 200: raise ValueError("that comment has too many replies: start a new one")
+                who = str(d.get("by") or "")[:40]
+                rs.append({"id": max([x.get("id") or 0 for x in rs], default=0) + 1, "by": who, "text": words, **now, **({"fixed": True} if who and d.get("fixed") else {})})
+                n["replies"] = rs
+                if not who: n.pop("sent", None); n["status"] = "open"   # the person answered back: due to be sent, and open again
+            elif do == "edit": (r or n)["text"] = words; n.pop("sent", None)
+            elif do == "delete" and r:
+                rs.remove(r)
+                if not rs: n.pop("replies", None)
+            elif do == "delete": ns.remove(n)
+            else:
+                n["status"] = "done" if do == "done" else "open"
+                if do == "reopen": n.pop("sent", None)
+        else: raise ValueError("unknown action")
+        tmp = f.with_suffix(".tmp"); tmp.write_text(json.dumps(nd, indent=1, ensure_ascii=False) + "\n"); os.replace(tmp, f)
+        return {"doc": doc, "notes": ns}
+
+
+def prune(keep_days=30, max_mb=2000):
+    """Drop cached drawings nobody opened for keep_days, and the oldest beyond max_mb."""
+    import time
+    if not CACHE.is_dir(): return
+    ds = sorted((p for p in CACHE.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    now, total = time.time(), 0
+    sizes = {p: sum(x.stat().st_size for x in p.glob("*")) for p in ds}
+    total = sum(sizes.values())
+    for p in ds:
+        if now - p.stat().st_mtime > keep_days * 86400 or total > max_mb * 1048576:
+            total -= sizes[p]; shutil.rmtree(p, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    import sys, time
+    t = time.time()
+    a = sys.argv[1]
+    r = pcb(a) if a.endswith(".kicad_pcb") else sch(a)
+    print(json.dumps({k: (v if not isinstance(v, (list, dict)) else len(v)) for k, v in r.items()}), f"{time.time() - t:.2f}s")

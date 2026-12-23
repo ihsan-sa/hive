@@ -65,7 +65,7 @@ const SELF = {
   "Agents can draft here, but nothing can be sent until root installs its part.": "Los agentes pueden redactar aquí, pero no se puede enviar nada hasta que root instale su parte.",
   "The outward module isn't installed on this machine.": "El módulo outward no está instalado en esta máquina.",
   "Nothing waiting.": "Nada en espera.",
-  "No emails yet. When an agent drafts one with h2-out, it shows here.": "Todavía no hay correos. Cuando un agente redacte uno con h2-out, aparece aquí.",
+  "No emails yet. Emails your agents draft show up here.": "Todavía no hay correos. Los correos que redacten tus agentes aparecerán aquí.",
   "It isn't an outward item.": "No es un elemento de outward.",
   "It has no id, channel, addresses, subject or body.": "Le falta el id, el canal, las direcciones, el asunto o el texto.",
   "It has too many files.": "Tiene demasiados archivos.",

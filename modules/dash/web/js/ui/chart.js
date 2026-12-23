@@ -23,9 +23,11 @@ export function chart(o) {
     let d = "", pen = false;
     vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i)} ${y(v)}L${x(i + 1)} ${y(v)}`; pen = true; });
     if (!d) return;
-    const i0 = vals.findIndex(v => v != null);
     if (o.colors) { svg.append(s("path", { class: "p-line", style: `--c:${o.colors[k]}`, d })); return; }
-    if (k === 0 && o.area !== false) svg.append(s("path", { class: "p-area", d: d + `L${x(vals.length - 1 - [...vals].reverse().findIndex(v => v != null)) + W / N} ${H}L${x(i0)} ${H}Z` }));
+    // each stretch between gaps closes down to the baseline by itself; one path over all of them shades a wedge across the gap
+    if (k === 0 && o.area !== false) { let area = "", i0 = -1;
+      vals.forEach((v, i) => { if (v == null) return; if (i0 < 0) { i0 = i; area += `M${x(i)} ${H}`; } area += `L${x(i)} ${y(v)}L${x(i + 1)} ${y(v)}`; if (vals[i + 1] == null) { area += `L${x(i + 1)} ${H}Z`; i0 = -1; } });
+      svg.append(s("path", { class: "p-area", d: area })); }
     svg.append(s("path", { class: "p-line", "data-k": k, d }));
   });
   if (o.mark != null) svg.append(s("line", { class: "p-mark", x1: 0, x2: W, y1: y(o.mark), y2: y(o.mark) }));
