@@ -669,5 +669,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - shell: powershell
+      - name: the install line and Hive-Setup.exe with Smart App Control on
+        shell: powershell
         run: ./test/winsac.ps1

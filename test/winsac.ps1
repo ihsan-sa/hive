@@ -29,7 +29,7 @@ function Round($Tag) {
     # What the line leaves to be run later: the hive command and the script behind the Desktop icon. A machine where WSL 2 can't
     # start never gets them, so a script and a command file made here the same way stand in.
     $bin = "$env:LOCALAPPDATA\Hive\bin"
-    if (Test-Path "$bin\hive.cmd") { Try-It 'on-hive-cmd' "& '$bin\hive.cmd' version" } else { Say 'on: no hive.cmd here (the install did not finish)' }
+    if (Test-Path "$bin\hive.cmd") { Try-It 'on-hive-cmd' "& '$bin\hive.cmd' -h" } else { Say 'on: no hive.cmd here (the install did not finish)' }
     if (Test-Path "$bin\hive-open.ps1") { Try-It 'on-icon-script' "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$bin\hive-open.ps1'; 'ended ' + `$LASTEXITCODE" }
     [IO.File]::WriteAllText("$w\a.ps1", '[IO.Path]::GetTempPath() | Out-Null; "own .ps1 ran, " + $ExecutionContext.SessionState.LanguageMode')
     [IO.File]::WriteAllText("$w\b.cmd", "@echo own .cmd ran`r`n")

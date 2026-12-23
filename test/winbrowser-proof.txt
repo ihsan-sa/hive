@@ -1,0 +1,29 @@
+What Edge and Chrome on Windows do with the live Hive-Setup.exe (app-v0.3.5), 2026-12-23.
+Rerun: push a commit with [browser only] in its message ([edge keep] too for the walk past Edge's hold).
+
+Run 51297513355, windows-latest (x64) and windows-11-arm, Edge 159.0.4402.55, Chrome 159.0.8154.59, 4 rounds each:
+  Edge    held in 4 of 4: "Hive-Setup.exe isn't commonly downloaded. Make sure you trust Hive-Setup.exe before you open it."
+          the file stays an Unconfirmed *.crdownload; no Keep button shows until the row is pointed at
+  Chrome  finished in 4 of 4, no warning; opening the file then shows "Windows protected your PC", More info
+
+Run 51299020016, Edge, x64, the real mouse on Edge's own buttons:
+  the way: More actions > Keep > Open menu (the arrow on Delete) > Keep anyway
+  finished: True; Open file then starts Hive Setup with no "Windows protected your PC"
+  windows-11-arm: same hold and wording; the walk stops there because Windows' first-sign-in page covers the desktop
+
+Smart App Control on: see winsac-proof.txt.
+
+Run 51300199815, windows-latest (x64), the installer as .exe, .zip and .msi, one round each per browser.
+Rerun: push a commit with [browser only] [kinds] in its message.
+The files came from a stand-in server under the site's name with a test certificate, not from the live site.
+  Edge    .exe held, .msi held ("isn't commonly downloaded", both), .zip finished with no warning
+  Chrome  .exe, .msi and .zip all finished
+  The .zip keeps its mark of the web (ZoneId=3); a double-click opens it in File Explorer, showing Hive-Setup.
+Not tested: Edge on ARM, the .zip on the live site.
+
+Run 51301886650, windows-latest (x64), same test, then Setup run from inside the .zip with the real mouse (winzip.ps1).
+  .exe, .msi, .zip: same results as run 51300199815 in both browsers
+  .zip from Edge and .zip from Chrome, 2 of 2: double-click Hive-Setup > "Windows protected your PC" > More info > Run anyway > Hive Setup installs
+Presses in Edge, counted from the end of the download to Hive Setup:
+  .exe  5: More actions, Keep, Open menu, Keep anyway, Open file
+  .zip  4: Open file, double-click Hive-Setup, More info, Run anyway

@@ -1,0 +1,18 @@
+The PowerShell install line and Hive-Setup.exe (app-v0.3.5) with Smart App Control on, 2026-12-23.
+Rerun: push a commit with [sac only] in its message (test/winsac.ps1, about 3 min).
+
+Run 51333135538 (and 51332331924 before it, same results), a fresh install under the block on each machine:
+  windows-11-arm, Windows 11 build 26200, Smart App Control itself on (policy VerifiedAndReputableDesktop in force)
+    install line    not blocked: installs WSL, asks for a restart; run again without one it fetches and unpacks Ubuntu,
+                    then stops because this machine has no virtualization (it stops there with the block off too)
+    PowerShell      full language, so the line's own code is not limited; a script and a .cmd made on the machine run
+    Hive-Setup.exe  "An Application Control policy has blocked this file" (it starts with the block off)
+  windows-latest (x64 Server 2025), which has no Smart App Control: Windows' own SmartAppControl.xml example in force
+    install line    installs to the end, Hive running; run again: up to date
+    left behind     hive.cmd starts the hive command (the test gave it a wrong word, so it printed its usage);
+                    the Desktop icon's script runs, exit 0
+    Hive-Setup.exe  blocked, same words
+  Windows' log: the only file named as blocked on either machine is Hive-Setup.exe (event 3077). One 3033 on each has no file
+  name; in run 51332331924, read before the Hive-Setup.exe block was logged, neither was there, so it goes with that block.
+
+Not tested: one Windows 11 PC with Smart App Control on going all the way through a restart to a running Hive.
