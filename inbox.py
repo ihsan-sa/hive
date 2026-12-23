@@ -1097,6 +1097,61 @@ def clock_note(name, rec, t=None):
         return line
     except Exception: return ""
 
+TIME_NOTE_MAX = 6      # a run: past that the notes are noise, and once it stops the watchdog's wake has the rest
+TIME_NOTE_LEAD_S = 300  # how long before the named time, at most; a short promise gets a fifth of its span
+
+def time_note(name, rec, lines, quiet=False, t=None):
+    """A time this agent named in a thread is about to pass, or just has, and it is still at work: say so once, so that the result or a new
+    time is there before the reader has to ask. The watchdog wakes only an agent that has stopped (wake_waits), so one still at work heard
+    nothing: 68 of the 239 late or missed answers in the 14 days to 2026-12-23, and 25 of the 51 where the person was waiting
+    (projects/hive-meta/promised_times.py). Its open waits are kept in ~/.hive/time-note/NAME.json and stepped through its own posts (`lines`,
+    new board lines) by the rules the wake uses (promises.step), so a result closes one and a new time moves it. Only a wait with a named
+    time, and not one the watchdog had already called lapsed when this run began. `quiet` reads the lines and says nothing: the hook hands each
+    line over once. Each note is logged to ~/.hive/time-note.jsonl."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("at") or WARDEN.fullmatch(name): return None
+    f = STATE / "time-note" / f"{name}.json"; tag = f'"from": "{name}"'
+    mine = [l for l in lines if tag in l]; t = time.time() if t is None else t
+    if not mine:   # most tool calls: nothing new from this agent and nothing due yet, so don't load promises.py for it
+        try: n = json.loads(f.read_text())["next"]
+        except OSError: return None
+        except (ValueError, KeyError, TypeError): n = 0
+        if n is None or t < n: return None
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import fcntl, promises as P
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a+") as fh:   # two tool calls that end together must not both say it
+        fcntl.flock(fh, fcntl.LOCK_EX); fh.seek(0); was = fh.read()
+        try: s = json.loads(was); s["open"], s["upto"], s["ids"]
+        except (ValueError, KeyError, TypeError): s = {"open": {}, "upto": t - P.LOOKBACK_S, "ids": []}
+        for l in mine:
+            try: p = json.loads(l); at = P.ts(p.get("at"))
+            except (ValueError, TypeError): continue
+            if p.get("from") != name or not p.get("thread") or not at or at < s["upto"] or p.get("id") in s["ids"]: continue
+            s["ids"] = (s["ids"] if at == s["upto"] else []) + [p.get("id")]; s["upto"] = at
+            old = s["open"].pop(p["thread"], None); new = P.step(old, at, None, p)
+            if new: s["open"][p["thread"]] = dict(new, told=bool(old and old.get("told") and abs(old["due"] - new["due"]) < 60))
+        s["open"] = {th: w for th, w in s["open"].items() if t - w["due"] < P.LOOKBACK_S}
+        if s.get("run") != rec["at"]: s["run"], s["n"] = rec["at"], 0
+        start = P.ts(rec["at"]) or t
+        def lead(w): return w["due"] - min(TIME_NOTE_LEAD_S, (w["due"] - w["at"]) / 5)
+        def owed(th, w): return (w["named"] and not w["told"] and th not in P.ROLE_THREADS and w["due"] + P.grace(w["at"], w["due"]) >= start
+                                 and not P.ON_KEEPER.search(w["why"]) and not (P.ON_PERSON if w["kind"] == "stop" else P.ON_PERSON_TEXT).search(w["why"]))
+        can = sorted((x for x in s["open"].items() if owed(*x)), key=lambda x: x[1]["due"]) if s["n"] < TIME_NOTE_MAX else []
+        say = [] if quiet else [x for x in can if t >= lead(x[1])][:TIME_NOTE_MAX - s["n"]]
+        for _, w in say: w["told"] = True
+        s["n"] += len(say); s["next"] = min((lead(w) for _, w in can if not w["told"]), default=None)
+        now = json.dumps(s)
+        if now != was: fh.seek(0); fh.truncate(); fh.write(now)
+    if not say: return None
+    with (STATE / "time-note.jsonl").open("a") as fh:
+        for th, w in say: fh.write(json.dumps({"at": int(t), "name": name, "thread": th, "post": w.get("post"), "due": int(w["due"]), "said": int(w["at"]), "run_at": rec["at"]}) + "\n")
+    import zone
+    def when(x):
+        d = round((x - t) / 60); at = dt.datetime.fromtimestamp(x, zone.tz()).strftime("%-I:%M %p").lower()
+        return f"{at} {zone.label()}, " + (f"in {d} min" if d > 0 else "now" if not d else f"{-d} min ago")
+    row = lambda th, w: f'- `{th}`' + (f" (post {w['post']})" if w.get("post") else "") + f', due {when(w["due"])}: "' + " ".join(w["why"].replace("@", "").replace("`", "'").split())[:200] + '"'
+    return ("A time you named has come or is minutes away, and no result from you is in that thread yet:\n" + "\n".join(row(*x) for x in say) + "\nPost the result there if "
+            "you have it. If not, post one line there now with the new time, before anyone has to ask. (Said once for each promise.)")
+
 def model_check(name, rec):
     """Once per run, at the MODEL_CHECK_AT-th tool call: is this still the right model? Context only, no reply forced, and it
     asks both ways. Self-judged switches were 0 of 12 to 2026-11-05 (kb/model-cost.md): nothing asked at the moment work shifts."""
@@ -1604,6 +1659,10 @@ def main():
         try: pn = pause_note(name, rec)
         except Exception: pn = None  # a note never holds up a tool call
         if pn: check = "\n\n".join(x for x in (pn, check) if x)
+    try:  # a time it named is up while it still works: say so once. Quiet beside a pause, at a stop, and on its closing post, which a note would keep from ending the run
+        tn = time_note(name, rec, lines, quiet=bool(event not in ("PostToolUse", "PostToolUseFailure") or pn or end_post(name, rec, payload)))
+        if tn: check = "\n\n".join(x for x in (check, tn) if x)
+    except Exception: pass
     try:
         an = again_note(name, rec, {x for x in seen if x[:1] != "@"} | {p["id"] for p in ps}) if event in ("PostToolUse", "PostToolUseFailure", "Stop") else None
         if an and event == "PostToolUse" and end_post(name, rec, payload): an = "Not ended on that post, because of this:\n\n" + an

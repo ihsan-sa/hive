@@ -318,6 +318,7 @@ HIGHER_HEAD = re.compile(r"(?:^[ \t]*|\bis (?:the |an? |our )?|,[ \t]*)((?:execu
 
 
 POST_RANK_WORD = re.compile(r"\b(?:director|dean|vice|president|provost|chancellor|chief|head)\b", re.I)
+PUBLIC_SAFETY = re.compile(r"\b(?:police|law enforcement|peace officers?|criminal justice|public safety|fire(?:fight\w*)?|ems|emt|emergency (?:medical|services?|management)|paramedics?)\b", re.I)  # "Director of Law Enforcement Training", "Director of Fire Training Programs" (McDowell Technical, heldout4time review): one trade's school, not the workforce unit
 def post_tier(title):
     """0 for a post above a plain director (executive director, vice president, an assistant vice president, dean ...), 2 for one under a director (assistant or associate director), else 1."""
     if SENIOR_DIRECTOR.search(BELOW_DIRECTOR.sub(" ", title)): return 0
@@ -2006,6 +2007,35 @@ def label_names(org, reg):
         return False
     return go(0, 0, 0)
 
+
+_TITLE_WORDS = {"home", "homepage", "page", "welcome", "about"}
+CATALOG_HOST = re.compile(r"(?:www\.)?(?:online)?catalog(?:ue)?s?\.")
+COLLEGE_SYSTEM = re.compile(r"\b(?:colleges|universities|system)\b", re.I)
+
+def name_words(text):
+    """The words of a name or title without its punctuation, "&" as "and": "St. Clair" and "St Clair" are one name."""
+    return re.findall(r"[a-z0-9]+", re.sub(r"['’]", "", fold(text)).lower().replace("&", " and "))
+
+def title_names(org, title):
+    """people.names_org, or the whole name word for word whatever its punctuation: sc4.edu's title says "St. Clair County Community College", the college list "St Clair County"."""
+    name, said = " ".join(name_words(org)), " ".join(name_words(title))
+    rest = re.sub(r"\b(?:north|south|east|west|central)(?:ern|east|west)? " + re.escape(name) + r"\b", " ", said)
+    if rest != said and name not in rest: return False  # "North Orange County Community College District" is not Orange County's
+    return people.names_org(org, title) or f" {name} " in f" {said} "
+
+def listing_page(url, title):
+    """A page about a college on a site that lists many: below the front page, with the site's own name as the title's last part ("Orange County Community College - SUNY" at suny.edu/campuses/orange, "... - Start.edu")."""
+    parts = urllib.parse.urlsplit(url)
+    if not (parts.path.strip("/") or parts.query): return False
+    reg = registrable(domain_of(url))
+    end = re.split(r"\s[-–—|]\s", title)
+    return len(end) > 1 and re.sub(r"[^a-z0-9]", "", fold(end[-1]).lower()) in (re.sub(r"[^a-z0-9]", "", reg.split(".")[0]), re.sub(r"[^a-z0-9]", "", reg))
+
+def short_label(label, own):
+    """Whether a label is one or more of the name's distinctive words, in order, with only school words around them: "sunyulster", "alfredstate", "baycollege", "calhoun"."""
+    if not any(len(w) > 2 and w in label for w in own): return False
+    return bool(re.fullmatch(r"(?:suny|cuny)?" + "".join(f"(?:{re.escape(w)})?" for w in own) + r"(?:state|college|cc|tech|edu)?", label))
+
 def site_spells(org, reg):
     """Whether a domain's first label is the organisation's name: label_names, or its one distinctive word or all of them run together ("triton" for Triton College)."""
     label = re.sub(r"[^a-z0-9]", "", reg.split(".")[0].lower())
@@ -3223,9 +3253,17 @@ class Hunt:
         if any(people.term_regex(w).search(rest) for w in words): return ""
         return f"{self.ADULT_ED_NOTE} ({what})"
 
+    def safety_school(self, title):
+        """The post runs police, fire or EMS training and "training" is the only word that ties it to the spec's functions. "Dean of Workforce Development and Public Safety" names workforce and stays; so does any such post when the spec itself asks for public safety."""
+        if not PUBLIC_SAFETY.search(title) or not self.role or PUBLIC_SAFETY.search(self.role.pattern): return False
+        words = [w for w in dict.fromkeys([*self.role_focus, *self.function_words]) if fold(w) != "training"]
+        if not words or any(PUBLIC_SAFETY.search(w) for w in words): return False
+        return not any(people.term_regex(w).search(fold(title)) for w in words)
+
     def good_role(self, t):
         t = re.sub(r"\b(vice)[-\u2010-\u2013](?=[a-z])", r"\1 ", t, flags=re.I)   # "Vice-President for Academic Affairs & Workforce Development" is the vice president a spec asks for (Western Piedmont, 6z13o)
         if self.exclude and self.exclude.search(t): return False
+        if self.safety_school(t): return False
         return bool(self.role.search(FUNDRAISING.sub(" ", t))) if self.role else True
 
     def kind_refused(self, kind):
@@ -5609,6 +5647,44 @@ class Hunt:
         named = [fold(m.group(0)).lower() for m in self.pattern.finditer(title)]
         return bool(named) and all(re.sub(r"^the\s+", "", n) == short for n in named)
 
+    def schools_named(self, title):
+        """The distinctive words of each college or university a title names, "Home Page - Copper Mountain College" -> [{copper, mountain}]; one with none ("Community College in Michigan") is left out."""
+        named = [{w for w in name_words(m.group(0)) if w not in people.ORG_NOISE and w not in _TITLE_WORDS} for m in self.pattern.finditer(title)]
+        return [n for n in named if n]
+
+    def other_school_title(self, org, title):
+        """Whether a title names schools, none of them shares a distinctive word with this one, and the title doesn't say this one's words either ("Rio Salado - Online Community College")."""
+        said = set(name_words(title))
+        if "state university" in " ".join(name_words(org)) and "university" in said and "state" not in said: return True  # sandiego.edu, "University of San Diego", is not San Diego State's
+        named, own = self.schools_named(title), {w for w in name_words(org) if w not in people.ORG_NOISE}
+        return bool(named) and not any(n & own for n in named) and not own <= said
+
+    def site_by_hits(self, org, hits):
+        """A college's own site when no hit's address or title gives its whole name (11 of 273 held-out colleges had it in the answer and got none, or another's):
+        the domain whose catalogue names the college whole (catalog.sheridan.edu, "Sheridan - Northern Wyoming Community College District"), if the domain's front page is in the answer too and is no system of colleges;
+        else the answer's first .edu front page, if its address is the college's short name (sunyulster, baycollege, cmccd) and its title says that name and no other school's;
+        else a .org that spells the college and whose title names it (pickenstech.org)."""
+        words = name_words(org)
+        own = [w for w in words if w not in people.ORG_NOISE]
+        rows = [(h["url"], domain_of(h["url"]), registrable(domain_of(h["url"])), h.get("title") or "") for h in hits]
+        front = [(reg, title) for _, host, reg, title in rows if re.fullmatch(r"(?:www\d*\.)?" + re.escape(reg), host)]
+        for url, host, reg, title in rows:
+            if not reg.endswith(".edu") or not CATALOG_HOST.match(host) or not title_names(org, title) or reg not in {r for r, _ in front}: continue
+            if any(COLLEGE_SYSTEM.search(t) for _, _, r, t in rows if r == reg) or any(w in urllib.parse.urlsplit(url).path.lower() for w in own if len(w) > 3): continue
+            return reg
+        inside = "university" in words and any(w in own for w in words[:words.index("university")]) and any(w in own for w in words[words.index("university") + 1:])  # "Kxyz University Glenn College": a school inside a university never goes by its own word
+        for reg, title in [] if inside else [(r, t) for u, _, r, t in rows if (r, t) in front and r.endswith(".edu") and urllib.parse.urlsplit(u).path.strip("/").lower() in ("", "home", "index.html")][:1]:
+            label = re.sub(r"[^a-z0-9]", "", reg.split(".")[0])
+            initials = "".join(w[0] for w in words if w not in _LABEL_SKIP)
+            said = set(name_words(title))
+            if not (short_label(label, own) or len(initials) >= 4 and label.startswith(initials)) or not said & {w for w in own if len(w) > 2}: continue
+            if any(n - set(words) for n in self.schools_named(title)) or "university" in said - set(words): continue
+            if self.other_school_title(org, title): continue
+            return reg
+        for url, host, reg, title in rows:
+            if reg.endswith(".org") and label_names(org, reg) and title_names(org, title) and (reg, title) in front: return reg
+        return ""
+
     def org_domain(self, org):
         """The organisation's own site: the spec's, one the hunt has read, or else one search for its name, taking the first institutional or same-named site whose title names it (fnwords29: ufl.edu, tri-c.edu were never known, so a quoted head could not be confirmed)."""
         d = self.domains.get(org) or self.domains.get(people.org_core(org)) or self.learned.get(org)
@@ -5624,18 +5700,23 @@ class Hunt:
             tries += 1
             try: hits, _ = engines.search(q, web, n=8, case=self.case)
             except Exception: hits = []
+            asked = hits  # in the engines' own order
             if school: hits = sorted(hits, key=lambda h: not (registrable(domain_of(h["url"])).endswith(".edu") and (label_names(org, registrable(domain_of(h["url"]))) or people.names_org(org, h.get("title") or "") or self.short_name_site(org, registrable(domain_of(h["url"])), h.get("title") or ""))))   # a .edu site that names the school goes first: ddg put springfieldcollege.ca (a Canadian college) above springfield.edu, bing the other way, and the tie in the merge gave Springfield College the .ca, so people_first dropped it as no US college and Dranka, verified in two runs, was lost in the third (fnwords158 zza)
             for h in hits:
                 reg = registrable(domain_of(h["url"]))
                 tld = reg.rsplit(".", 1)[-1]
                 inst = tld in ("edu", "gov") or bool(re.search(r"\.(?:edu|ac|gov)\.[a-z]{2}$", reg))
                 if school and tld == "gov": continue  # a college is not its county's site: miamidade.gov spells "Miami Dade College" but is Miami-Dade County's; the college is mdc.edu (fnwords139 review)
-                if inst and (label_names(org, reg) or self.short_name_site(org, reg, h.get("title") or "")): got = own_site(org, domain_of(h["url"])); break  # "Lead the Way | Wake Tech" names no org, but waketech.edu, dmacc.edu, fscj.edu spell it (fnwords103)
-                if not people.names_org(org, h.get("title") or ""): continue
+                if inst and (label_names(org, reg) or self.short_name_site(org, reg, h.get("title") or "")):  # "Lead the Way | Wake Tech" names no org, but waketech.edu, dmacc.edu, fscj.edu spell it (fnwords103)
+                    if school and self.other_school_title(org, h.get("title") or ""): continue  # nwc.edu, "Northwest College", has Northern Wyoming's initials
+                    got = own_site(org, domain_of(h["url"])); break
+                if not (title_names(org, h.get("title") or "") if school else people.names_org(org, h.get("title") or "")): continue
+                if school and listing_page(h["url"], h.get("title") or ""): continue
                 if people.official(org, h["url"], None, h.get("title") or "") or (inst and school):  # tri-c.edu spells nothing of Cuyahoga Community College, but its title names it
                     host = domain_of(h["url"])
                     if not people.official(org, h["url"]) and own_site(org, host) == registrable(host) and not re.fullmatch(r"(?:www\d*\.)?" + re.escape(registrable(host)), host): continue  # a shared portal: apply.vccs.edu's title names Reynolds, but vccs.edu is Virginia's whole system, so Eastern Shore's cabinet was filed as Reynolds' (fnwords130)
                     got = own_site(org, host); break
+            if not got and school: got = self.site_by_hits(org, asked)
             if got: break
         with self.save_lock:
             self.domain_searches += tries
@@ -6072,7 +6153,10 @@ class Hunt:
         found, t_read, routes = 0, 0.0, {}
         hits = [h for h in hits if not skipped_host(h["url"], self.skip_hosts)]
         hits.sort(key=lambda h: not _PEOPLE_URL.search(h["url"]))  # a profile or staff list first: ASU's site search held search.asu.edu/profile/1716332 (the head) past the four it read (fnwords106)
-        if course: hits = [h for h in hits if people.official(org, h["url"], self.domains) and not weak_signal_url(h["url"]) and not SIGNAL_COURSE_URL.search(h["url"])]   # not a vendor's storefront or the credit catalogue
+        if course:
+            own = self.own_site(org)   # the site this search asked for; a learned one isn't in self.domains, and 189 of 284 course searches in two held-out draws dropped all their hits for it (6z13q6)
+            doms = {**self.domains, org: own} if own else self.domains
+            hits = [h for h in hits if people.official(org, h["url"], doms) and not weak_signal_url(h["url"]) and not SIGNAL_COURSE_URL.search(h["url"])]   # not a vendor's storefront or the credit catalogue
         limit = self.COURSE_READS if course else self.read
         for h in hits[:limit]:
             if h["relevance"] < 0.2: continue

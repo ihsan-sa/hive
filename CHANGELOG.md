@@ -14,7 +14,13 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - On a phone, the dates under the chart on an agent's page no longer print over each other.
 - A step for you that ends in "and tell me", such as "Plug in the board and tell me", now shows a Done button beside the box to write in.
 - Your Inbox leaves out reminders agents set for themselves.
+- Plugging in a board: if you press Run self-test again right after a failed one, it now runs. The press used to be lost sometimes.
+- In a file's preview, All files now opens the full list.
+- A paused chat with an agent still working now says so at its top, as its row in the list does.
 - When Claude Code can't start an agent, your Hive tries again after a minute and tells you only if that fails too. Before, a short hiccup sent you two messages.
+- An agent whose memory of a long chat keeps filling up right after it is shortened now carries on with more room. It used to stop the same way again.
+- A step that waits on you keeps its wording unless something about it changed. It used to be reworded after any new message in its chat, so it could look like a new step.
+- Buying: the recording of a checkout is less likely to be deleted by mistake. The grey example number in an empty card field could be misread as a real card number, which deletes the recording.
 
 ## Comments on boards and 3D models on a phone, 2026-12-23
 
