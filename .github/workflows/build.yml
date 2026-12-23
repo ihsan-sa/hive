@@ -372,201 +372,241 @@ jobs:
       - name: boot the desktop
         run: sudo HIVE_APP_REAL=1 bash test/desktop.sh boot "${{ matrix.image }}" dist/Hive-linux-x86_64.rpm
       - name: step 1
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 1
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-1', path: /var/tmp/desk/out/1, retention-days: 2, if-no-files-found: ignore }
       - name: step 2
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 2
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-2', path: /var/tmp/desk/out/2, retention-days: 2, if-no-files-found: ignore }
       - name: step 3
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 3
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-3', path: /var/tmp/desk/out/3, retention-days: 2, if-no-files-found: ignore }
       - name: step 4
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 4
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-4', path: /var/tmp/desk/out/4, retention-days: 2, if-no-files-found: ignore }
       - name: step 5
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 5
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-5', path: /var/tmp/desk/out/5, retention-days: 2, if-no-files-found: ignore }
       - name: step 6
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 6
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-6', path: /var/tmp/desk/out/6, retention-days: 2, if-no-files-found: ignore }
       - name: step 7
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 7
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-7', path: /var/tmp/desk/out/7, retention-days: 2, if-no-files-found: ignore }
       - name: step 8
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 8
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-8', path: /var/tmp/desk/out/8, retention-days: 2, if-no-files-found: ignore }
       - name: step 9
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 9
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-9', path: /var/tmp/desk/out/9, retention-days: 2, if-no-files-found: ignore }
       - name: step 10
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 10
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-10', path: /var/tmp/desk/out/10, retention-days: 2, if-no-files-found: ignore }
       - name: step 11
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 11
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-11', path: /var/tmp/desk/out/11, retention-days: 2, if-no-files-found: ignore }
       - name: step 12
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 12
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-12', path: /var/tmp/desk/out/12, retention-days: 2, if-no-files-found: ignore }
       - name: step 13
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 13
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-13', path: /var/tmp/desk/out/13, retention-days: 2, if-no-files-found: ignore }
       - name: step 14
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 14
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-14', path: /var/tmp/desk/out/14, retention-days: 2, if-no-files-found: ignore }
       - name: step 15
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 15
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-15', path: /var/tmp/desk/out/15, retention-days: 2, if-no-files-found: ignore }
       - name: step 16
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 16
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-16', path: /var/tmp/desk/out/16, retention-days: 2, if-no-files-found: ignore }
       - name: step 17
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 17
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-17', path: /var/tmp/desk/out/17, retention-days: 2, if-no-files-found: ignore }
       - name: step 18
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 18
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-18', path: /var/tmp/desk/out/18, retention-days: 2, if-no-files-found: ignore }
       - name: step 19
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 19
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-19', path: /var/tmp/desk/out/19, retention-days: 2, if-no-files-found: ignore }
       - name: step 20
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 20
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-20', path: /var/tmp/desk/out/20, retention-days: 2, if-no-files-found: ignore }
       - name: step 21
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 21
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-21', path: /var/tmp/desk/out/21, retention-days: 2, if-no-files-found: ignore }
       - name: step 22
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 22
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-22', path: /var/tmp/desk/out/22, retention-days: 2, if-no-files-found: ignore }
       - name: step 23
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 23
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-23', path: /var/tmp/desk/out/23, retention-days: 2, if-no-files-found: ignore }
       - name: step 24
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 24
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-24', path: /var/tmp/desk/out/24, retention-days: 2, if-no-files-found: ignore }
       - name: step 25
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 25
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-25', path: /var/tmp/desk/out/25, retention-days: 2, if-no-files-found: ignore }
       - name: step 26
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 26
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-26', path: /var/tmp/desk/out/26, retention-days: 2, if-no-files-found: ignore }
       - name: step 27
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 27
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-27', path: /var/tmp/desk/out/27, retention-days: 2, if-no-files-found: ignore }
       - name: step 28
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 28
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-28', path: /var/tmp/desk/out/28, retention-days: 2, if-no-files-found: ignore }
       - name: step 29
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 29
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-29', path: /var/tmp/desk/out/29, retention-days: 2, if-no-files-found: ignore }
       - name: step 30
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 30
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-30', path: /var/tmp/desk/out/30, retention-days: 2, if-no-files-found: ignore }
       - name: step 31
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 31
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-31', path: /var/tmp/desk/out/31, retention-days: 2, if-no-files-found: ignore }
       - name: step 32
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 32
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-32', path: /var/tmp/desk/out/32, retention-days: 2, if-no-files-found: ignore }
       - name: step 33
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 33
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-33', path: /var/tmp/desk/out/33, retention-days: 2, if-no-files-found: ignore }
       - name: step 34
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 34
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-34', path: /var/tmp/desk/out/34, retention-days: 2, if-no-files-found: ignore }
       - name: step 35
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 35
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-35', path: /var/tmp/desk/out/35, retention-days: 2, if-no-files-found: ignore }
       - name: step 36
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 36
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-36', path: /var/tmp/desk/out/36, retention-days: 2, if-no-files-found: ignore }
       - name: step 37
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 37
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-37', path: /var/tmp/desk/out/37, retention-days: 2, if-no-files-found: ignore }
       - name: step 38
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 38
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-38', path: /var/tmp/desk/out/38, retention-days: 2, if-no-files-found: ignore }
       - name: step 39
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 39
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'desk-${{ matrix.name }}-39', path: /var/tmp/desk/out/39, retention-days: 2, if-no-files-found: ignore }
       - name: step 40
+        if: ${{ !cancelled() }}
         run: sudo HIVE_APP_REAL=1 GITHUB_RUN_ID=$GITHUB_RUN_ID GITHUB_REPOSITORY=$GITHUB_REPOSITORY bash test/desktop.sh step ${{ matrix.name }} 40
       - uses: actions/upload-artifact@v4
         if: always()

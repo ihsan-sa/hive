@@ -64,4 +64,4 @@ while IFS= read -r line; do
     end) touch "$W/ended" ;;
   esac
 done < "$W/cmd"
-sleep 3; qmp shot "$out/last.png"
+sleep 3; qmp shot "$out/last.png"; chmod -R a+rX "$W/out"
