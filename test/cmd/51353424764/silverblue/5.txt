@@ -1,0 +1,4 @@
+type test
+key ret
+sleep 300
+vm rpm-ostree status | head -8; journalctl -b --no-pager -u rpm-ostreed | grep -v rpm-md | tail -15
