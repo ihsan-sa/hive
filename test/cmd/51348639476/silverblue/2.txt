@@ -1,0 +1,4 @@
+sleep 20
+vm uptime -s; date; systemctl is-active sshd; findmnt -n /boot; rpm-ostree status | head -8
+click 600 737
+sleep 6
