@@ -11,12 +11,12 @@ import { h, morph, tr, morphInto } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
 import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
-import { loadNeedsYou, needsKnown, needsN, needsSplit, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref } from "../core/needs.js";
+import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
-import { SIDE_THREAD, SPAWN_WORDS, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -26,7 +26,7 @@ import { seen, unreadIn, markRead, onInbox, IB } from "../core/inbox.js";
 import { MN, onMail } from "../core/mailnew.js";
 import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
-import { bar as skBar, button, empty, icon, input, list, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
+import { bar as skBar, button, empty, icon, input, list, openFold, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
 import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct } from "../ui/message.js";
 import { chatView } from "../rich/artifact.js";
@@ -59,6 +59,8 @@ const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // th
 const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN;
 const NONE = [];
 const app = () => S.app.app;
+// What a list row says of a conversation's last message.
+const rowSays = p => { const ink = inkSaid(p); return ink != null ? mdPlain(ink) : yoursText(p); };
 
 // What the person chose. C.next: the message search a thread opened from the search box starts with.
 // The conversation list's width: drag its edge, or use the arrow keys on it. Kept on this device.
@@ -252,10 +254,11 @@ function refresh(c) {
   const src = c.thread ? (S.threads.get(c.thread) || { posts: NONE }).posts : c.home || c.focus != null || c.place ? NONE : S.posts;
   // With For you on, a run ending can promote a post already in the list, so the list is redone then. That must not move someone who has scrolled up.
   L.th = c.thread || null; if (c.thread && L.ctx) loadShown(c.thread, L.ctx);
-  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, base = [c.arg, C.q, mask].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
+  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), base = [c.arg, C.q, mask, every].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
   const evs = c.thread && !C.q ? threadEvents(c.thread) : [];
   // In one conversation, what the Show setting hides is kept in its place, to draw as one line per run (foldRow), not left out
-  const fold = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null;
+  // (a machine's line to an agent is left out until Show every message: machineLine)
+  const inAll = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null, fold = inAll && (p => inAll(p) && (every || !machineLine(p)));
   // One "New" rule above the first For-you message not yet on screen, taken once as the conversation opens (the Nov 8 handoff §8.2)
   // Taken again on every visit (leave() forgets it), and not before the conversation's posts are read; "Got it" on the card clears it too.
   if (c.thread !== L.newTh && (!c.thread || S.threads.has(c.thread))) { L.newTh = c.thread; const o = c.thread ? openFor(c.thread) : null; L.newId = o && doneFor(c.thread) !== o.last ? o.items.reduce((a, p) => (p.t < a.t ? p : a)).id : null; }
@@ -1027,7 +1030,7 @@ function threadRows(c, ctx) {
     // Waiting on others, Asked earlier, Needs you, Stopped or Blocked). A conversation nothing was written about stands on who wrote last (HA-21: Replied, Quiet, or
     // Not picked up when the person wrote last and no agent read it), so only one with no message at all has a plain mark and no word.
     const s = stand(d.name), par = flat && threadParent(d.name), sLine = standLine(s);
-    const say = inConversation(d.name, () => railSay(mdPlain(inkSaid(lp) ?? chatText(lp)))), fd = inConversation(d.name, () => fadeTag(d.name));
+    const say = inConversation(d.name, () => railSay(rowSays(lp))), fd = inConversation(d.name, () => fadeTag(d.name));
     const tag = standWord(s, sLine);
     const from = par ? [h("span", { class: "tm-from", title: "A side conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
     return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: railAge(d),
@@ -1970,8 +1973,8 @@ function planHead(th) {
 // "Waiting its turn · 98 steps · 7 he…" was cut on a 390 px screen). They rode here first for the ideas list item 6 (post 120201188aec).
 const pausedHere = th => { const p = th && can("tier") ? pauseOf("thread", th, focusOf(th)) : null; return p && p.held ? p : null; };
 const titleSub = th => { const s = th && stand(th), p = s && pausedHere(th);
-  // paused while its run ends: "Working" alone would say the press did nothing. With no run it says where the chat stands, as every other place does.
-  if (p && s.running) return h("span", { class: "cm-title-sub", "data-state": "paused", "data-tone": status("paused").tone }, statusDot("paused"), h("b", null, pausedWords(p)), h("span", { class: "cm-st-t" }, " · ", tr("finishing up")));
+  // Paused while its run ends: the row under this (pausedRow) says Paused and until when, so the line keeps the state its row in the list says, and that the run finishes first.
+  if (p && s.running && s.key === "working") return h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: true }), h("b", null, s.word), h("span", { class: "cm-st-t" }, " · ", tr("finishing up")));
   return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), standTail(s)) : null; };
 /** Resume on a phone, where the strip that carries it is hidden (chat.css shows this row under 700 px only). */
 function pausedRow(th) {
@@ -2491,7 +2494,7 @@ function homeOlder(ws) {
     h("details", { class: "cm-older-d", open: C.olderOpen ? "" : null, ontoggle: (e, d) => { if (e.target === d) C.olderOpen = d.open; } },   // kept in view state: a live re-render shut it (the person, 110903147963)
       h("summary", null, h("b", null, "Stuff to address"), h("span", { class: "meta" }, queueOn() ? ` \u00b7 ${ws.length} more, in the same order` : ` \u00b7 ${plural(ws.length, "older thing")}, likely moved past or not urgent`)),
       h("ul", { class: "cm-old-l" }, ws.slice(0, 12).map(row),
-        ws.length > 12 && needsHref() ? h("li", { class: "cm-need-all" }, h("a", { href: needsHref() }, `All ${ws.length}`)) : null)),
+        ws.length > 12 && needsHref() ? h("li", { class: "cm-need-all" }, h("a", { href: needsHref(), onclick: () => openFold("yr-older") }, `All ${ws.length}`)) : null)),
     can("post") ? button("Go through them with an agent", () => prefill(null, OLDER_ASK), { kind: "quiet", size: "s" }) : null);
 }
 const firstLine = t => { const s = mdPlain(fenceWords(t)).replace(/\s+/g, " ").trim(); return s.length > 140 ? s.slice(0, 139) + "\u2026" : s; };
@@ -2654,7 +2657,7 @@ function archivedPane(c, ctx) {
   const mask = showMask(), back = th => tryMeta(th, { archived: false }, ctx);
   const ds = [...S.threads.values()].filter(d => archived(d.name) && (threadKinds(d) & mask) && theirs(d)).sort((a, b) => b.last - a.last);
   // a row here says where its conversation stands as the top of its chat does, like every other list of conversations (HA-11)
-  const rows = ds.map(d => { const lp = d.posts.at(-1), s = stand(d.name), tag = standWord(s, standLine(s)), say = inConversation(d.name, () => railSay(mdPlain(inkSaid(lp) ?? chatText(lp))));
+  const rows = ds.map(d => { const lp = d.posts.at(-1), s = stand(d.name), tag = standWord(s, standLine(s)), say = inConversation(d.name, () => railSay(rowSays(lp)));
     return { key: d.name, href: threadHref(d.name), title: railTitle(d.name), meta: railAge(d), lead: standMark(s), text: [tag, tag ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say],
       acts: can("post") ? button("Bring back", () => back(d.name), { size: "s", kind: "quiet", icon: "archive", title: "Back in the list", cls: "cm-arch-back" }) : null }; });
   return h("div", { class: "cm-home cm-arch", "data-key": "archived" },
@@ -2690,7 +2693,11 @@ function homePane(ctx) {
   const all = (n > HOME_WAITS || sp.older) && needsHref() ? h("a", { class: "cm-hline-all", href: needsHref(), title: queueOn() ? "What waits on you, what holds up the most first, each in its conversation" : sp.older ? `${plural(sp.older, "older one")} in Stuff to address` : "What waits on you, newest first, each in its conversation" }, "All") : null;
   // One count on the line (friction-dash 5): "19 wait on you · 42 older ones below · Inbox: 29 unread" put three numbers where the person wanted one.
   // The older ones have their own count on Stuff to address just below, and the Inbox count is unread messages, said where it shows (the rail's "N unread").
-  const line = n || sp.older ? [h("span", null, waits), all] : simpleOn() || S.live.signin?.length ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";
+  // Look A gives the line the two lists' own names, each a link to its list, so the same asks have one name everywhere (the menu's rows, the lists, a project's page).
+  const kn = lookA() ? needsKinds() : null;
+  const heads = kn && (n ? [kn.blocked ? h("a", { href: "#yours/waits" }, `${kn.blocked} blocked on you`) : null, kn.blocked && kn.thoughts ? h("span", { "aria-hidden": "true" }, "\u00b7") : null,
+    kn.thoughts ? h("a", { href: "#yours/thoughts" }, kn.thoughts === 1 ? "1 wants your thoughts" : `${kn.thoughts} want your thoughts`) : null] : h("span", null, "Nothing new is blocked on you"));
+  const line = n || sp.older ? [heads || h("span", null, waits), all] : simpleOn() || S.live.signin?.length ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";
   return h("div", { class: "cm-home", "data-key": "home" },
     w ? h("div", { class: "cm-new", "data-key": "new" },
       h("h1", { class: "cm-home-t" }, "What do you want done?"),

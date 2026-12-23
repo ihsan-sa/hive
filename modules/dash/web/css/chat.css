@@ -86,7 +86,14 @@
 .rc-ln:hover{background:none;color:var(--ink)}
 /* a block with no language and no title has nothing to caption: its tools float in the corner */
 .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl)){position:absolute;top:4px;right:4px;z-index:2;min-height:0;padding:0}
-.rc-block:not(.rc-fig):has(>.rc-bar:not(:has(.rc-lang,.rc-ttl)))>rc-lazy .rc-code{padding-top:12px}
+.rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy .rc-code{padding-top:12px}
+/* ...beside the code, never on it: a command somebody has to paste keeps every character in view. On a phone they get a row of their own. */
+.rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy{margin-right:112px}
+@container (max-width:640px){
+  .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl)){position:static;padding:2px 4px 0}
+  .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy{margin-right:0}
+  .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy .rc-code{padding-top:0}
+}
 
 /* figures: no frame at all. A title becomes a caption over the drawing; the kind (mermaid, csv, plot) is kept for screen readers only. */
 .rc-fig .rc-lang{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

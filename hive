@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -1367,6 +1367,28 @@ def setup_note():
     return ("Setup isn't finished: three short steps (the account agents run on, whether anything is shared, how much agents may do without asking). "
             "Until then it sends nothing, not even failure reports. Here in the terminal: hive setup (Ctrl-C this first). In a browser: the address from hive web.")
 
+def signin_note():
+    """What a person in a terminal is told while Claude rejects a login agents run on, or None. The starter's notice needs a screen and
+    its post needs the app or a connector, so on a Linux server neither reached an owner who works in a terminal (2026-12-23).
+    Same rule as the dash's login_rejected: rejected while the credentials file is the one the starter saw refused."""
+    try:
+        told = json.loads((STATE / "starter.json").read_text()).get("auth_told") or {}
+        if not told: return None
+        logins = [str(Path(l).expanduser()) for l in json.loads((CORE / "config.json").read_text())["logins"]]
+        off = paused_logins()
+        for l in logins:
+            a = told.get(l)
+            if not isinstance(a, dict) or not a.get("told") or l in off: continue
+            try: now = (Path(l) / ".credentials.json").stat().st_mtime
+            except OSError: now = None
+            if now != a.get("creds"): continue
+            days = int((time.time() - a.get("since", time.time())) / 86400)
+            own = l == str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude")
+            return (f"Sign in again to Claude: it has rejected this login{f' for {days} day' + ('s' if days != 1 else '') if days else ''}, so agents can't run on it. "
+                    f"Here in the terminal: {'' if own else 'CLAUDE_CONFIG_DIR=' + shlex.quote(l) + ' '}claude auth login. In a browser: Settings > Accounts, at the address from hive web.")
+    except Exception: return None  # a note never stops the command
+    return None
+
 def release_setup_holds():
     """Setup pauses a Claude login nobody signed in to while a Codex login or key exists (dash sync_accounts, setup_paused.json), so
     the starter doesn't pick it. Signing in from this terminal happens inside claude, which hive execs, so the next hive releases it here;
@@ -1385,6 +1407,7 @@ def door(extra):
     if (not st.exists() or time.time() - st.stat().st_mtime > 60) and not starter_proc():
         print("Note: the starter isn't running, so posts won't start agents. Try: systemctl --user start hive-starter", file=sys.stderr)
     if (n := setup_note()): print(n, file=sys.stderr)
+    if (n := signin_note()): print(n, file=sys.stderr)
     release_setup_holds()
     try: login =str(Path(json.loads((CORE / "config.json").read_text())["logins"][0]).expanduser())
     except (OSError, ValueError, KeyError, IndexError): login = str(HOME / ".claude")
@@ -2308,6 +2331,8 @@ def cmd_login(a):
         d = Path(l).expanduser(); st = login_status(d)
         print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or 'NOT SIGNED IN'}{'  PAUSED' if str(d) in paused_logins() else ''}  ({lines_text(c, str(d))})")
 
+if len(sys.argv) > 1 and not os.environ.get("HIVE_NAME") and not os.environ.get("HIVE_BROKER") and sys.stderr.isatty():  # a person's own terminal, any command; the door says it itself
+    if not sys.argv[1].startswith("-") and (n := signin_note()): print(n, file=sys.stderr)
 if len(sys.argv) == 1 or (sys.argv[1].startswith("-") and sys.argv[1] not in ("-h", "--help")):
     door(sys.argv[1:])  # flags pass through to claude; a mistyped command must not open a session in an agent's shell
 
@@ -2411,6 +2436,7 @@ def cmd_status(a):
         except OSError: pass
         print(best["text"] if best else "(no status yet)"); return
     lines = [l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()]
+    lines, twice = one_state(lines)
     kept = lines if len(lines) <= STATUS_LINES else lines[:STATUS_LINES - 1] + lines[-1:]   # the last line says where it stands: it is never the one that goes
     full = "\n".join(kept)
     text = status_cut(full)
@@ -2429,6 +2455,8 @@ def cmd_status(a):
     with open(f_, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(rec) + "\n")
     print(f"status set on {th}")
+    if twice:
+        print("hive status: the bar keeps one closing line, its last. Left out:\n" + "\n".join(f"  {l[:200]}" for l in twice) + "\nIf one of these still holds, set the bar again with it said inside the last line.", file=sys.stderr)
     if text != "\n".join(lines):
         shown = set(text.splitlines()); lost = [l for l in lines if l not in shown]
         why = " and ".join([f"has {len(lines)} lines and keeps {STATUS_LINES}"] * (len(lines) > STATUS_LINES) + [f"is {len(full)} characters and keeps {STATUS_MAX}"] * (text != full))
@@ -2450,6 +2478,18 @@ def cmd_status(a):
 
 STATUS_MAX, STATUS_LINES = 900, 10   # inbox.BAR_MAX, BAR_LINES keep the same
 STATUS_DONE_RE = re.compile(r"^(?:[-*\u2022]\s*)?done\b[^:\n]{0,24}:", re.I)
+
+def one_state(lines):
+    """(lines to keep, lines left out): a bar that ends in a closing line (away.REASON: Done:, Waiting:, ...) holds no second one further up. 12 of 391 bars
+    did on 2026-12-23, nearly all the same word twice, the second a rewording (hive post --status can add one: it appends the post's own stop line). A Done: above
+    another closing line stays: the page reads it as the result (dash model.js stResult, HA-28k). Line 1 is never left out."""
+    try: from away import REASON
+    except Exception: return lines, []   # never costs the bar
+    word = lambda l: (m := REASON.match(re.sub(r"^[-*_\u2022\s]+", "", l))) and m.group(1)
+    last = word(lines[-1]) if len(lines) > 2 else None
+    if not last: return lines, []
+    out = [l for l in lines[1:-1] if (w := word(l)) and (w != "Done" or last == "Done")]
+    return [lines[0], *[l for l in lines[1:-1] if l not in out], lines[-1]], out
 
 def status_cut(text, n=STATUS_MAX):
     """A bar cut to n characters keeps its last line whole (up to n/2): the page reads the state there (dash model.js stRead), and a plain
@@ -2769,7 +2809,7 @@ if sys.argv[1:2] == ["asks"]: cmd_asks(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("remember", help="hive remember \"fact\" [--asked] | --replace ID \"fact\" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given or told to read (`kb open memory.md`) (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)")
 sp.add_parser("forget", help="hive forget ID: remove a line from the person's memory when they ask (`hive remember --list` shows ids)")
 if sys.argv[1:2] in (["remember"], ["forget"]): cmd_memory(sys.argv[1], sys.argv[2:])
-sp.add_parser("remind", help="hive remind at +1h|09:00|\"2026-11-20 09:00\" TEXT | every \"0 8 * * *\" TEXT [--to NAME] [--thread T] | list [--thread T] | rm ID: a reminder or recurring post into the chat that asked (default the thread that woke you), as `remind`, to person by default; the hive-remind timer posts what is due each minute. Use it for any reminder or scheduled job: never write a systemd timer or cron line. Waiting on something outside (a job's finished file, a printer back on line, a key the person pins)? Add --if \"CMD\" [--wait 24h]: it posts only once that shell check exits 0 (make CMD test that the thing you will read exists, not that what comes before it happened; rechecked every 15 min, posted anyway when the wait runs out), so nobody is woken to say not yet; on a schedule a failing check skips that firing. Not from the sandbox (core/remind.py)")
+sp.add_parser("remind", help="hive remind at +1h|09:00|\"2026-11-20 09:00\" TEXT | every \"0 8 * * *\" TEXT [--to NAME] [--thread T] | list [--thread T] | rm ID: a reminder or recurring post into the chat that asked (default the thread that woke you), as `remind`; an agent must say who it is for (--to its own name, or --to person); the hive-remind timer posts what is due each minute. Use it for any reminder or scheduled job: never write a systemd timer or cron line. Waiting on something outside (a job's finished file, a printer back on line, a key the person pins)? Add --if \"CMD\" [--wait 24h]: it posts only once that shell check exits 0 (make CMD test that the thing you will read exists, not that what comes before it happened; rechecked every 15 min, posted anyway when the wait runs out), so nobody is woken to say not yet; on a schedule a failing check skips that firing. Not from the sandbox (core/remind.py)")
 if sys.argv[1:2] == ["remind"]: cmd_remind(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("focus", help="hive focus list | tag THREAD FOCUS [--off] | new ID \"name\" | link A B | set FOCUS <<'X' | lead FOCUS \"On track: ...\" | show FOCUS | keeper FOCUS | aim FOCUS \"text\" | check add|list|done|untick | lint | order ID ID...: foci, the person's view of the work. A thread carries a focus label; each focus has a hand-written summary (## Now, ## Lately bullets, plain words, no ids or paths) that the home shows as a card, under its In short (lead: one or two sentences that open with the state, On track, At risk, Blocked, Needs you, Waiting, Paused or Done, and say the one thing that matters now; the person reads it first and often alone). The agent posting a result in a focus's thread updates its summary in the same run, and the In short when the result changes it. The card and the page mark what was written since the person last looked, so change a line only when it says something new (core/focus.py)")
 if sys.argv[1:2] == ["focus"]: cmd_focus(argparse.Namespace(rest=sys.argv[2:]))

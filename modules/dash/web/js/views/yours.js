@@ -1,10 +1,10 @@
 // Yours (#yours, and #yours/waits from the home's one line): one serial stream of every exchange the person had, newest day first, a thin
 // rule with the conversation's name at each change of thread. An entry opens that post in its conversation, highlighted. The search box
-// above it looks only over these exchanges. Built from the board (core/yours.js): the same in every build, with or without the Needs you page.
+// above it looks only over these exchanges. Built from the board (core/yours.js): the same in every build. The waiting list (#yours/waits) is the one list: the home's All, the menu and the old #needs address all open it.
 import { h } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
-import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, needsPage, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
+import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
 import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, popup } from "../ui/quick.js";
 import { answerer, flat, chatPlace, lineText, rowLift } from "./comms.js";
@@ -16,7 +16,8 @@ import { threadTitle } from "../core/model.js";
 import { threadHref, href, go } from "../core/router.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { metrics } from "../templates.js";
-import { bar, button, empty, input, pageHeader, scrim, waiting } from "../ui/kit.js";
+import { bar, button, empty, input, pageHeader, scrim, section, waiting } from "../ui/kit.js";
+import { waitsMore, waitsStale } from "./waitsmore.js";
 import { heldRoom } from "../core/room.js";
 import { jump } from "../ui/message.js";
 
@@ -33,7 +34,7 @@ const who = p => (p.from === "person" ? "You" : simpleOn() ? hiveName() : flat(a
 
 /** #yours/waits: the one list itself (core/needs.js, what the badge counts), each entry with its reason in words, newest first;
  *  the R6 review found the stream of exchanges here didn't say why a thing waited. A search cuts it by the words. */
-const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind) && (!k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k))); };
+const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind || (Y.kind === "blocked" && olderWhy(w))) && (!k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k))); };
 // The new look splits the list in two (the person, 112814511023): Blocked on you (#yours/waits) and Your thoughts wanted (#yours/thoughts). Set per draw.
 const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work that can't go on until you act, newest first. Each one opens in its conversation, at that message."],
   thoughts: ["Your thoughts wanted", "No agent is asking for your thoughts.", "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message."] };
@@ -41,19 +42,23 @@ const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work t
 const LEAD = { blocked: "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.",
   thoughts: "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message." };
 /** What waits now, then Stuff to address: the older ones (core/needs.js olderWhy: a day on work that moved on, two on quiet work),
- *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). */
-function waitParts(rows, ctx) {
+ *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). Each part under the first is a shut fold with its count, so
+ *  the page is what waits now; a search shows them open, as its matches may be in any. Blocked on you holds the older ones of both kinds,
+ *  the number the home's Stuff to address gives, and the summary's own folds (views/waitsmore.js). */
+function waitParts(rows, ctx, more) {
   const now = rows.filter(w => !olderWhy(w)), old = rows.filter(w => olderWhy(w));
   const later = putOff(waitingLater, Y.q), moot = putOff(waitingMoot, Y.q), aside = putOff(waitingAside, Y.q);
-  const part = (k, title, lead, list, kind) => list.length ? [
+  const part = (k, title, lead, list, kind) => !list.length ? [] : !Y.q ? [section({ title, key: "yr-" + k, fold: true, summary: String(list.length) },
+    lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx))] : [
     h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, `${title} \u00b7 ${list.length}`),
-    lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)] : [];
+    lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)];
   return h("div", { "data-key": "wparts" },
     now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, Y.kind ? KIND[Y.kind][1] : rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
     ...part("older", "Stuff to address", queueOn() ? "Not in the count: what comes next, in the same order. Answer one above and the next moves up." : "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
     ...part("aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside),
     ...part("later", "Later", queueOn() ? "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn." : "You put these off. They stay out of the count until you bring one back.", later),
-    ...part("moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot));
+    ...part("moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot),
+    more);
 }
 const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k); };
 const putOff = (src, q) => src().filter(w => (!Y.kind || waitKind(w) === Y.kind) && match(q)(w));
@@ -75,11 +80,12 @@ function waitList(rows, key = "waits", ctx) {
   const cap = innerWidth < 640 ? (Y.cap[key] || 4) : Infinity, left = rows.length - cap;
   const shown = left > 0 ? rows.slice(0, cap) : rows;
   const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
-    const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key);
+    const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key), lf = rowLift(w);
+    const there = lf.th && threadTitle(lf.th) !== threadTitle(w.th) ? `in ${threadTitle(lf.th)}` : null;   // a trailing ", in #thread" goes to the meta, as on the card; the row is one link, so plain words here
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || "") },
       h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
-        h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t)].filter(Boolean).join(" \u00b7 "))),
-        h("div", { class: "lr-x clamp-2" }, rowWords(w) ? railSay(rowWords(w), 400) : "Waits on you"),
+        h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t), there].filter(Boolean).join(" \u00b7 "))),
+        h("div", { class: "lr-x clamp-2" }, lf.text ? railSay(lf.text, 400) : "Waits on you"),
         laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
         OFF.has(key) ? button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
@@ -139,7 +145,7 @@ function page(ctx) {
   const split = needsSplit();   // the switch below counts the recent ones only: say both halves, so 5 there and 47 here don't look like a mistake
   const halves = (a, b) => (queueOn() ? `${a} in front, ${b} next` : `${a} recent, ${b} older`);
   const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${halves(rows.filter(w => !olderWhy(w)).length, rows.filter(w => olderWhy(w)).length)}, in ${plural(threads, "conversation")}` : waits ? `${halves(split.recent, split.older)}, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
-  // One switch between the two lists (the Nov 8 handoff §4.2); the full Needs you page stays reachable from the home's "All".
+  // One switch between the two lists (the Nov 8 handoff §4.2).
   const n = held ? 0 : needsN();
   const kn = Y.kind ? (held ? { blocked: 0, thoughts: 0 } : needsKinds()) : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "data-key": "k:" + (to || "all"), "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
   const actions = Y.kind ? h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
@@ -159,12 +165,13 @@ function page(ctx) {
       oninput: e => { Y.q = e.target.value; Y.limit = 40; ctx.update(); } }),
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), order);
+  const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? waitsMore(ctx) : null;   // the summary's folds, under Blocked on you
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
-    : waits ? waitParts(rows, ctx) : stream(yoursItems(rows), ctx);
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || more)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : waits ? waitParts(rows, ctx, more) : stream(yoursItems(rows), ctx);
   const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
     : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });
-  const pg = metrics({ header: pageHeader({ title, hint: lead, actions, after: search }), sections: [held ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
+  const pg = metrics({ header: pageHeader({ title, hint: lead, actions, after: search }), sections: [waits && !held ? waitsStale() : null, held ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
   pg.setAttribute("data-view", "yours");   // centred at the reading width (the Nov 8 handoff §4.1)
   return pg;
 }
@@ -174,6 +181,8 @@ export default chatPlace("yours", {
   tab: true,
   enter(ctx) { Y.limit = 40; Y.menu = false; Y.at = performance.now(); clearTimeout(Y.timer); if (!S.history || !needsKnown()) Y.timer = setTimeout(ctx.update, HOLD_MS + 20); ctx.update(); },
   render(ctx) { return page(ctx); },
+  // The waiting list left open reads the summary and the foci again; page() itself reads them only when something redraws it.
+  poll: { every: 5 * 60e3, run(ctx) { if ((ctx.arg === "waits" || ctx.arg === "thoughts") && !simpleOn() && needsKnown()) Promise.all([loadNeedsYou(true), loadFoci()]).then(() => ctx.update()); } },
   escape: ctx => { if (closeQuick()) return; if (Y.menu) { Y.menu = false; ctx && ctx.update(); } },   // Escape closes the Order menu too (WCAG 2.1.2)
   leave() { clearTimeout(Y.timer); closeQuick(); },
 });

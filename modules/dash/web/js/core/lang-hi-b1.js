@@ -1,6 +1,7 @@
 // hi: the app words that had Spanish but no hi (the agents page, Projects move and merge, boards, outbox confirms);
 // product-test ask k3709, 2026-11-30. Exact English keys. Root stays Root, as in the other tables.
 export default {
+  "No (answer)": "नहीं",
   "A board was plugged in": "एक बोर्ड लगाया गया",
   "A new project": "एक नया प्रोजेक्ट",
   "A project that exists": "पहले से मौजूद प्रोजेक्ट",

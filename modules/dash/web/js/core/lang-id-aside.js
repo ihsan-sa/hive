@@ -19,8 +19,9 @@ const SELF = {
   "What waits on you, what holds up the most first, each in its conversation": "Yang menunggu Anda, yang paling menghambat dahulu, masing-masing di percakapannya",
   "What waits on it": "Yang menunggunya",
   "Order: by what waits on it, or by focus": "Urutan: menurut yang menunggunya, atau menurut fokus",
-  "Stuff to address: what comes next, in the same order": "Hal yang perlu ditangani: yang berikutnya, dalam urutan yang sama",
   __patterns: [
+    [/^(\d+) blocked on you$/, (_, n) => `${n} terhambat oleh Anda`],
+    [/^(\d+) want your thoughts$/, (_, n) => `${n} ingin pendapat Anda`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} di depan, ${b} berikutnya, dalam ${c} percakapan`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} lagi, dalam urutan yang sama`}`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `${n} hal menunggu Anda, yang paling menghambat dahulu.`],

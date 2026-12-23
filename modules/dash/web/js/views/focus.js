@@ -16,7 +16,7 @@ import { agentRef } from "../ui/refs.js";
 import { openPreview, fileHref } from "../ui/preview.js";
 import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
-import { waitingLater, waitingAside, laterSays, rowWords } from "../core/needs.js";
+import { waitingLater, waitingAside, laterSays, rowWords, waitKind } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { draft, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
@@ -323,6 +323,11 @@ const pjHead = (title, more) => h("div", { class: "pj-h" }, h("h2", null, title)
 const pjSec = (key, title, more, ...kids) => h("section", { class: "pj-sec", "data-key": "pj-" + key, "aria-label": title }, pjHead(title, more), ...kids);
 const pjMore = (label, open, run) => h("button", { type: "button", class: "pj-more-b", "aria-expanded": String(!!open), onclick: run }, label);
 
+/** What waits on the person here, under the two lists' own names (views/yours.js); the first shown is "needs", where the links above go. */
+function waitSecs(ws, row) {
+  const blocked = ws.filter(w => waitKind(w) === "blocked"), thoughts = ws.filter(w => waitKind(w) !== "blocked"), ul = xs => h("ul", { class: "pj-waits" }, xs.map(row));
+  return [blocked.length ? pjSec("needs", "Blocked on you", null, ul(blocked)) : null, thoughts.length ? pjSec(blocked.length ? "thoughts" : "needs", "Your thoughts wanted", null, ul(thoughts)) : null];
+}
 function projectPage(ctx, f, x) {
   const { rows, sum, checks, name, since, waits, tierOn, pz } = x, id = f.id;
   pjReset(id);
@@ -367,12 +372,12 @@ function projectPage(ctx, f, x) {
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
-        waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
+        ...waitSecs(waits, w => {
           const at = w.t && w.src === "summary" ? happenedAt(w.text, w.t, liftIn(w.text).th) : w.t, open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(rowLift(w).text))), at ? when(at, "pj-time") : null];
           const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "");
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
-        }))) : null,
+        }),
         // what waits on the person first, then where it stands (design round 12-22, change 3)
         arc ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
         laterSec(id, ctx),

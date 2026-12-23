@@ -19,8 +19,9 @@ const SELF = {
   "What waits on you, what holds up the most first, each in its conversation": "확인을 기다리는 항목, 영향이 큰 순, 각각 해당 대화 안에 있습니다",
   "What waits on it": "기다리는 작업순",
   "Order: by what waits on it, or by focus": "정렬: 기다리는 작업순 또는 포커스별",
-  "Stuff to address: what comes next, in the same order": "처리할 항목: 다음 차례, 같은 순서",
   __patterns: [
+    [/^(\d+) blocked on you$/, (_, n) => `나 때문에 멈춘 항목 ${n}건`],
+    [/^(\d+) want your thoughts$/, (_, n) => `의견을 구하는 항목 ${n}건`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `대화 ${c}개에서 앞쪽 ${a}건, 다음 ${b}건`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n}건 더, 같은 순서`}`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `확인을 기다리는 항목 ${n}건, 영향이 큰 순.`],

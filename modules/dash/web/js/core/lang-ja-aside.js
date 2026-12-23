@@ -19,8 +19,9 @@ const SELF = {
   "What waits on you, what holds up the most first, each in its conversation": "対応待ち(影響の大きい順、各スレッドごと)",
   "What waits on it": "待っている作業の順",
   "Order: by what waits on it, or by focus": "並び順: 待っている作業の順、またはフォーカス別",
-  "Stuff to address: what comes next, in the same order": "対応が必要なもの: 次に来る項目(同じ順)",
   __patterns: [
+    [/^(\d+) blocked on you$/, (_, n) => `${n}件があなた待ちで停止中`],
+    [/^(\d+) want your thoughts$/, (_, n) => `${n}件が意見を求めています`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${c}件のスレッドに先頭${a}件、次に${b}件`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`ほか${n}件(同じ順)`}`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `${n}件が対応待ちです(影響の大きい順)。`],

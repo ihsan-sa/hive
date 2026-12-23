@@ -33,6 +33,7 @@ html[data-look=a] body{font-variant-numeric:proportional-nums}   /* proportional
    The page's own actions sit at the right end of the same line. A lead line, tabs and the toolbar follow at --s3 (12). */
 html[data-look=a] .page .ph{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);row-gap:var(--s3);align-items:start;padding:0;border:0}
 html[data-look=a] .page .ph-t{display:grid;gap:var(--s1);min-width:0}
+html[data-look=a] .page .ph-title>.ref-wrap{white-space:nowrap}   /* a name is one word, never "ac3" over "9e" */
 html[data-look=a] .page .ph-a{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);margin-top:var(--s3)}
 html[data-look=a] .page .ph-after{grid-column:1/-1}
 html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){display:flex;align-items:center;min-height:var(--tap);margin:var(--s3) 0 0;
@@ -45,6 +46,7 @@ html[data-look=a] .pj-hd{display:grid;gap:var(--s2)}
   html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){margin-top:6px;padding-left:42px;font-size:var(--fs-lead);
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-block:calc((var(--tap) - var(--fs-lead) * 1.25) / 2) 0}   /* no padding under it: a cut third line would show there */
   html[data-look=a] .page .ph-a{margin-top:6px}
+  html[data-look=a] .agh-n{min-height:var(--tap);margin-top:6px;padding-left:42px}   /* an agent's name: on the menu button's line, clear of it */
   html[data-look=a] .page[data-has-newb] .ph{padding-right:50px}   /* the home's New chat floats at the top right */
 }
 
@@ -349,11 +351,12 @@ html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height
   html[data-look=a] .pj-side{margin:0}
   html[data-look=a] .pj-side .pj-story-side{display:none}
   html[data-look=a] .pj-story-at.pj-story-main{display:block}
-  html[data-look=a] .pj-limit{flex:1 1 0;min-width:0}
+  html[data-look=a] .pj-limit{flex:1 1 auto;min-width:0;max-width:100%}   /* as wide as its words, "All limits" goes below: "no limit" was cut to "no li…" (design round 12-23) */
+  html[data-look=a] .cm-fpane>.page.stp{padding-top:calc(env(safe-area-inset-top,0px) + 60px)}   /* clear of the menu button: this page has no title row */
   html[data-look=a] .pj-limit-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   html[data-look=a] .pj-limit select.input{flex:1 1 auto;width:100%;min-width:0;height:var(--tap);min-height:var(--tap);
     margin-block:calc(-1 * var(--s1));border-block:var(--s1) solid transparent;background-clip:padding-box;border-radius:var(--r-m)/calc(var(--r-m) + var(--s1))}   /* drawn --ask-pick-h, hit --tap */
-  html[data-look=a] .pj-ctl{flex-wrap:nowrap}
+  html[data-look=a] .pj-ctl{flex-wrap:wrap}
   html[data-look=a] .pj-ctl-more{min-height:var(--tap);margin-block:calc(-1 * var(--s1));flex:none}
   html[data-look=a] .pj-arc{font-size:var(--fs-body)}
   html[data-look=a] .pj-wait-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -468,8 +471,9 @@ html[data-look=a] .cvp-bar{margin:0;padding:0;border:0;background:none}
 html[data-look=a] .page #inbox-list .lr-in{grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .page .lr-t{display:flex;align-items:baseline;gap:var(--s2);min-width:0}
 html[data-look=a] .page .lr-t>.muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3)}
-html[data-look=a] .page .lr-t>.meta{margin-left:auto;flex:none}
-html[data-look=a] .page .lr-in>.lr-x{font-size:var(--fs-small);color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+html[data-look=a] .page .lr-t>.meta{margin-left:auto;flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .page .lr-in>.lr-x{font-size:var(--fs-small);color:var(--ink-2)}
+html[data-look=a] .page .lr-in>.lr-x.clamp-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 html[data-look=a] .page .inb-new{position:relative;flex:none;align-self:center;width:8px;height:8px;margin-right:2px;overflow:hidden;font-size:0;color:transparent}
 html[data-look=a] .page .inb-new::before{content:"";position:absolute;left:1px;top:1px;width:6px;height:6px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
 html[data-look=a] .page .lr:not(:has(.inb-new)) .lr-t>b{font-weight:400}
@@ -546,7 +550,7 @@ html[data-look=a] .page .rc-buy-act{display:flex;align-items:center;gap:var(--s2
 html[data-look=a] .page .rc-buy-note:empty{display:none}
 html[data-look=a] .page .fold-row{margin-top:var(--s5);border:0}
 html[data-look=a] .page .stack>.fold-row{margin-top:0}
-html[data-look=a] .page .fold-row>summary{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);width:max-content;padding:0 var(--s2);margin-left:calc(-1 * var(--s2));border-radius:var(--r-m);
+html[data-look=a] .page .fold-row>summary{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);width:max-content;max-width:100%;padding:0 var(--s2);margin-left:calc(-1 * var(--s2));border-radius:var(--r-m);
   font-size:var(--fs-small);font-weight:var(--w-med);color:var(--ink-2);cursor:pointer;list-style:none}
 html[data-look=a] .page .fold-row>summary::-webkit-details-marker{display:none}
 html[data-look=a] .page .fold-row>summary:hover{background:var(--tint);color:var(--ink)}
@@ -750,6 +754,10 @@ html[data-look=a] .cm-home .cm-need .cm-need-m .ref.pill,html[data-look=a] .page
   html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-t{display:contents}
   html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-t>:not(.ph-title){grid-column:1/-1;order:2;margin-top:0}
   html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-after{order:3}
+  /* an agent's page in the side panel: its name, then its buttons under it. Side by side, four buttons left the name no room at all */
+  html[data-look=a] .page .ph:has(>.ph-t>.ph-title>.ref-wrap){grid-template-columns:minmax(0,1fr);row-gap:var(--s2)}
+  html[data-look=a] .page .ph:has(>.ph-t>.ph-title>.ref-wrap)>.ph-a{margin:0}
+  html[data-look=a] .agp[data-host=panel] .ph-title{padding-left:0}   /* the panel's bar is above it, so the menu button is too */
   /* a picker beside other tools shows whole: 6 px beside each word, no scroll fade for a 4 px overhang */
   html[data-look=a] .page :is(.map-tb,.cvp-ctl) .seg>button{padding:0 6px}
   html[data-look=a] .page .map-tb>.seg{flex:none}

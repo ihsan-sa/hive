@@ -14,7 +14,6 @@ import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
 import { faded, archived, meta as tmeta } from "../ui/threadmeta.js";
-import { APP_NAV } from "./nav.js";
 import { postHref, threadHref } from "./router.js";
 
 export const NEEDS_FOR = ASK_FOR, NEEDS_EVERY = 5 * MIN;
@@ -133,10 +132,11 @@ const heldBy = w => exactLater(w) || sameOf(w) || asideOf(w);
  *  It stays there too when the look folds it, or finds it the same ask as one already on the list: one of the two shows (the phone order stood twice, 122209368f50). */
 export const FRONT = 7;
 export const queueOn = () => !!(S.foci && S.foci.front);
-const PLAIN = [3, 1], agentPut = e => e.what === "later" && !!e.from && e.from !== "person";
-/** What was found for each ask, by id. An ask and its copy (the look's `copy`) are one ask: both take the better of the two, so the one that shows keeps the place. */
+const PLAIN = [3, 1], agentPut = e => e.what === "later" && byAgent(e);
+/** What was found for each ask, by id. An ask and its copy (the look's `copy`) are one ask: both take the better of the two, so the one that shows keeps the place. A row with no look of its own (its question stands in a chat the look may not read) takes the best of the rows folded into it. */
 function standings() {
   const m = new Map(Object.entries(S.foci.front));
+  for (const w of all()) { const b = m.has(askId(w)) ? null : (w.alt || []).map(x => m.get(askId(x))).filter(Boolean).sort(rank)[0]; if (b) m.set(askId(w), b); }
   for (const w of all()) { const a = lookOf(w); if (!a || a.fold !== "copy" || !a.of) continue; const i = askId(w), x = m.get(i), y = m.get(a.of), b = !x || !y ? x || y : rank(x, y) <= 0 ? x : y; if (b) { m.set(i, b); m.set(a.of, b); } }
   return m;
 }
@@ -154,8 +154,11 @@ function queue() {
 }
 /** What waits on this ask, in a few words, or "" (queue off, not looked at yet, or nothing waits). */
 export const whatWaits = w => (queueOn() && (queue().by.get(askId(w)) || {}).what) || "";
-/** The entry that holds a row: its own, or one for a row it stands for (`alt`), so putting either of a pair away holds the pair. */
-const exactLater = w => ownLater(w) || (w.alt || []).map(ownLater).find(Boolean) || null;
+/** The entry that holds a row: its own, or one for a row it stands for (`alt`), so putting either of a pair away holds the pair. What the person put away always
+ *  does. An agent's entry holds only what it was about: on a row filed from another chat it takes away that row, never the question (abad5 cleared a double that way,
+ *  12230323624a, and the question would have gone with it), and one from before the chat's question was posted doesn't hold that newer question. */
+const exactLater = w => ownLater(w) || (w.alt || []).map(a => { const e = ownLater(a); return e && byAgent(e) && ((a.opensTh && a.opensTh !== a.th && w.th !== a.th) || (e.at && w.src === "live" && e.at * 1e3 < w.t)) ? null : e; }).find(Boolean) || null;
+const byAgent = e => !!e.from && e.from !== "person";
 function ownLater(w) {
   const e = laterMap().get(laterKey(w));
   // a card line's key is its first 120 characters: with the judge on, one whose words differ is a new line, for the judge to settle. An entry keeps 300
@@ -167,14 +170,17 @@ function ownLater(w) {
 /** What the judge is asked about: everything that waits and no entry's own key holds (with the queue on, also what an agent put in Later: `held`).
  *  `off` keeps one from the look: put away, and not one the queue can bring back, which the look must see to find its copy on the list. Sent when the list changes, and every few minutes for what the
  *  person said or put away since; the answer comes back with the next read of the foci (`same`). Until then an item shows. */
-const JUDGE = { sig: "", at: 0 };
+const JUDGE = { sig: "", at: 0, asks: null };
+/** The rows the page last sent to the judges, as it sent them (test/ask_rows.mjs reads them, so the half-hour job can have them read while no page is open). */
+export const judgedRows = () => JUDGE.asks;
 export function judgePutAway(more = []) {
   if (!S.foci || !(S.foci.same || S.foci.aside || S.foci.front) || !can("config")) return;
   const held = w => { const e = queueOn() && exactLater(w); return !!e && agentPut(e); }, off = w => { const e = exactLater(w) || sameOf(w); return !!e && !(queueOn() && agentPut(e)); };
   const rows = all().concat(more).filter(w => !exactLater(w) || held(w)).slice(0, 200), sig = rows.map(askId).join("\n") + "\n" + (S.foci.later || []).length, gone = Date.now() - JUDGE.at;
   if (!rows.length || gone < 25e3 || (sig === JUDGE.sig && gone < 5 * MIN)) return;
   JUDGE.at = Date.now();
-  post("/api/focus", { asks: rows.map(w => ({ id: askId(w), text: w.text || "", th: w.th || "", focus: w.focus || (S.foci.tags || {})[w.th] || "", src: w.src, post: w.post || "", t: w.t || 0, ...(held(w) ? { held: 1 } : {}), ...(off(w) ? { off: 1 } : {}) })) }).then(r => { if (r && r.judging) JUDGE.sig = sig; }, () => {});
+  JUDGE.asks = rows.map(w => ({ id: askId(w), text: w.text || "", th: w.th || "", focus: w.focus || (S.foci.tags || {})[w.th] || "", src: w.src, post: w.post || "", t: w.t || 0, ...(held(w) ? { held: 1 } : {}), ...(off(w) ? { off: 1 } : {}) }));
+  post("/api/focus", { asks: JUDGE.asks }).then(r => { if (r && r.judging) JUDGE.sig = sig; }, () => {});
 }
 /** Under an item held off as one they put away in other words: which one and when, so a wrong match shows and Bring back undoes it. */
 export const laterSays = w => (w.later && w.later.aside ? asideSays(w.later) : w.later && w.later.same ? `Taken as the same one ${!w.later.from || w.later.from === "person" ? "you" : w.later.from} put away${w.later.at ? " " + new Date(w.later.at * 1e3).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}: \u201c${short(mdPlain(w.later.text || ""), 140)}\u201d` : "");
@@ -189,7 +195,7 @@ export const waitingMoot = () => waitingPutOff("moot");
 /** What the look folded: shown under its own heading with the reason, and Show again. */
 export const waitingAside = () => waitingPutOff("aside");
 /** What a row says where it is drawn: the one plain sentence the half-hour pass writes from the post that asks (needs_you.py `say`), else the row's own
- *  words. A project card's bullet with no such row says the sentence written from the bullet itself (`cards`, found by its exact words). Only for showing: keys, matching, choices and what is stored about a row stay on `text`. */
+ *  words. A project card's bullet with no such row says the sentence written from the bullet itself (`cards`, found by its exact words). The card's buttons are read from it too (ui/quick.js needKind, choicesOf); keys, matching and what is stored about a row stay on `text`. */
 /** The post a waiting row opens at: the agent's post that asks (needs_you.py `opens`). A row made from the asks register has the person's own message as its `post`, often weeks above the
  *  post with the button. "" opens the conversation at its end. `post` stays what keys, answers and what was put away hang on. */
 export const opensAt = w => (w && (w.opens != null ? w.opens : w.post)) || "";
@@ -219,7 +225,7 @@ function waitingOnNow() {
   const toBullet = (s, w) => {
     // the bullet takes the row's question post, so its Approve answers that post (root's signed box shows Yes only on a reply to an agent's post;
     // without it the bullet had Comment alone, the person, 1201005353aa: "approval buttons dont work sometimes")
-    if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.th; }
+    if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.opensTh || w.th; }
     s.say = w.say || ""; s.took = true; absorb(s, w);
   };
   const drops = r => { out.splice(out.indexOf(r), 1); };
@@ -230,9 +236,9 @@ function waitingOnNow() {
     for (const w of (v && v.waiting) || []) {
       const t = w && w.at ? Date.parse(w.at) : 0;
       if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && isOver(w.post))) continue;
-      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
+      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
       const same = `${w.post || w.thread}\n${row.text}`;
-      if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read
+      if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0)) || (w.opens_th && answeredSince(w.opens_th, Math.max(Date.parse(w.opens_t) || Infinity, row.seenAt || 0)))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read. One asked in another chat (opens_th) is answered there too
       had.add(same); asks.push(row);
     }
     asks.sort((a, b) => b.t - a.t);
@@ -247,12 +253,14 @@ function waitingOnNow() {
     }
   }
   for (const l of out.filter(x => x.src === "live" && x.post && !x.took)) { const s = bulletAt([l.post]); if (s) { drops(l); toBullet(s, l); s.say = ""; } }
+  // A card's line that sends them to a chat for its question folds into that question's own row, never the other way: its words and its Approve then always belong together.
+  for (const l of out.filter(x => x.src === "live" && x.post)) { const s = namesChat(l, out); if (s) { drops(s); absorb(l, s); } }
   if (!simpleOn()) {
     // A later Done or Told to stop on the thread doesn't settle a row: a For you line waits until they answer it (answeredSince) or an agent drops it (brief.dropped).
     const bars = [];
     for (const th of Object.keys(st)) { const s = standLine(st[th].text), t = st[th].at * 1e3; if (s.word === "needs the person" && now() - t < NEEDS_FOR && open(th)) bars.push({ th, text: s.line ? s.line[0].toUpperCase() + s.line.slice(1) : s.line, t, src: "bar" }); }   // a bar's tail is mid-sentence ("Needs the person: ribbon check…"); the row starts a sentence
     for (const w of bars.sort((a, b) => b.t - a.t)) {
-      if (answeredSince(w.th, w.t) || out.some(x => (x.src !== "summary" && x.th === w.th) || (x.alt || []).some(a => a.th === w.th))) continue;
+      if (answeredSince(w.th, w.t) || out.some(x => (x.src !== "summary" && x.th === w.th) || (x.alt || []).some(a => a.src !== "summary" && a.th === w.th))) continue;   // a card's line that folded in stands in its project's main chat, whose own bar is another ask
       const s = saidBySummary(w, out);
       if (s) absorb(s, w); else take(w);
     }
@@ -260,9 +268,16 @@ function waitingOnNow() {
   // A card's bullet that no row lent a sentence: the one written for the bullet, only while its words are still exactly those it was written from.
   for (const s of out) if (s.src === "summary" && (!s.say || !s.post)) { const c = ((v && v.cards) || []).find(c => c && c.focus === s.focus && c.text === s.text); if (c && c.say && !s.say) s.say = c.say; if (c && c.post && !s.post) { s.opens = c.post; s.opensTh = c.thread; } }
   // A row that opens at another row's post is the same ask put a second way, so it folds into that one. Worked out each time: it is back the moment that row goes.
+  // One asked in another chat (opens_th) also folds into that chat's row, or a card's line, that opens at the same post: the question's own live row goes once they have read it.
   for (const w of [...out]) {
-    const to = w.post && w.opens && w.opens !== w.post && out.find(x => x !== w && [x, ...(x.alt || [])].some(a => a.post === w.opens));
+    const to = w.post && w.opens && w.opens !== w.post && out.find(x => x !== w && [x, ...(x.alt || [])].some(a => a.post === w.opens || (w.opensTh && w.opensTh !== w.th && a.opens === w.opens && (x.src === "summary" || x.th === w.opensTh))));
     if (to) { drops(w); absorb(to, w); }
+  }
+  // A chat's own question is shown in its For you line, which can be half a thought out there ("Run both in a terminal", abad5, 12230323624a): the register's sentence for the same ask says
+  // the whole. The chat's own ask lends it when there is one; where the chat filed several, each names a part, so one asked from another chat does; else the line stands as written.
+  for (const x of out) if (x.src === "live" && !x.say && x.st && (x.st.key === "foryou" || x.st.key === "asks")) {
+    const at = (x.alt || []).filter(a => a.src === "file" && a.opens === x.post), own = at.filter(a => a.th === x.th), far = at.filter(a => a.th !== x.th), one = own.length === 1 ? own[0] : far.length === 1 ? far[0] : null;
+    if (one) x.say = one.say || "";
   }
   const rows = {};   // a chat's second row and on need keys of their own where rows are drawn; what is put away still hangs on laterKey
   for (const w of out) if (w.src !== "summary") { rows[w.th] = (rows[w.th] || 0) + 1; if (rows[w.th] > 1) w.nth = `~${rows[w.th]}`; }
@@ -282,6 +297,17 @@ function saidBySummary(w, rows) {
     const b = keyWords(s.text);
     return own.some(a => { let n = 0; for (const x of a) if (b.has(x)) n++; return n >= 3 && n / Math.min(a.size, b.size) >= 0.5; });
   });
+}
+/** The card's line that sends them to this chat ("Press Approve in #chat ...") for the question it holds, or undefined. The line's own post is often the report in another chat, so the two share
+ *  no post and stood as two asks. Two approvals in one chat can read alike, so the words alone don't settle it: the line is newer than the question (an older one is about the question before
+ *  it), it is the only line that names the chat, the chat holds one question, and the act is the same with the words every approval has left out. */
+const YES_WORDS = /\b(?:press|approve|approval|say|yes|no|post|leave)\b/gi;
+function namesChat(l, rows) {
+  if (!l.st || !["asks", "foryou"].includes(l.st.key)) return undefined;
+  const names = s => (String(s.text || "").match(/#[\w-]+/g) || []).some(x => x.slice(1) === l.th), own = t => String(t || "").replace(/#[\w-]+/g, " ").replace(YES_WORDS, " ");
+  const at = rows.filter(s => s.src === "summary" && s.th !== l.th && names(s)), s = at[0];
+  if (at.length !== 1 || s.took || !(s.t > l.t) || rows.some(x => x !== l && x.src !== "summary" && x.th === l.th)) return undefined;
+  return sameAct(own(l.text.replace(/^[^:]{0,60}:\s*/, "")), own(s.text)) ? s : undefined;
 }
 /** A waiting row's action with the steps the file merged into its `also` ({ask, post, action}): the file's own `shown` (needs_you.py's row_text) when it has one, so the dash and the file
  *  say one thing (a0ad9, 11250326d281); a file built before `shown` gets the simple join. A merged step shows where the row shows (a0ad9, 112503027c3b). */
@@ -404,9 +430,5 @@ export function stopPutAway({ id, th, t }) {
   if (id && mine.some(w => w.post === id && w.src === "live")) return true;
   return !!id && (S.foci.later || []).some(e => e && e.key === "p:" + id && e.at * 1e3 >= t);
 }
-// Where the full list is read: the Needs you page, when this build has one (an installed Hive hasn't; the simple look lists the live ones on the home).
-// The literal "#needs", not href("needs"): the export removes every line with that call.
-const hasNeeds = () => Object.values(APP_NAV.groups || {}).some(g => g.includes("needs")) || !!(APP_NAV.belongs && APP_NAV.belongs.needs) || (APP_NAV.more || []).includes("needs");
-export const needsPage = () => (!simpleOn() && hasNeeds() ? "#needs" : null);   // null in simple mode and in builds without the page
 /** Where the one line and the badge send the person: Yours, cut to what waits (views/yours.js), in every build and mode. */
 export const needsHref = () => "#yours/waits";

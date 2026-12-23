@@ -1,6 +1,7 @@
 // ko: the app words that had Spanish but no ko (the agents page, Projects move and merge, boards, outbox confirms);
 // product-test ask k3709, 2026-11-30. Exact English keys. Root stays Root, as in the other tables.
 export default {
+  "No (answer)": "아니요",
   "A board was plugged in": "보드가 연결되었습니다",
   "A new project": "새 프로젝트",
   "A project that exists": "기존 프로젝트",

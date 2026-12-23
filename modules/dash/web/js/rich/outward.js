@@ -3,7 +3,7 @@
 // composer uses) with words rebuilt here from what the card shows. Nothing on this page sends or approves: the person's press of
 // Confirm on root's page signs the words, and root's job sends only an item whose words match (thread hive-mail-outbound, warden
 // ruling 112620260b17). Everything goes in as text.
-import { h, tr } from "../core/dom.js";
+import { h, tr, answerNo } from "../core/dom.js";
 import { S, can, post } from "../core/store.js";
 import { confirm } from "../ui/dialog.js";
 import { codeBlock } from "./code.js";
@@ -20,7 +20,7 @@ const threadOf = el => { const m = el.closest("article.msg"); const p = m ? S.by
 // Yes and No side by side (person, 113015458637: "approvals to send should be yes no buttons"). Yes opens root's card as before;
 // No cancels the item at once through the Outbox route (h2-out reject), owner only, and the asking agent is told in its thread.
 function noButton(d, note, yes) {
-  const b = h("button", { type: "button", class: "rc-buy-no" }, "No");
+  const b = h("button", { type: "button", class: "rc-buy-no" }, answerNo());
   b.addEventListener("click", () => {
     const why = h("textarea", { class: "input", rows: "2", maxlength: "300", "aria-label": "Why (optional)" });
     confirm({

@@ -214,7 +214,50 @@ export function markup(it, thread, { root, body, key, where }) {
         style: n.box.pt ? `left:${pct(x)};top:${pct(y)}` : `left:${pct(x)};top:${pct(y)};width:${pct(w)};height:${pct(hh)}`,
         onclick: () => { if (boxing) return; open = true; paint(); } }, h("b", null, String(i + 1))));
     });
+    numbers();
   }
+  // Each box's number goes on blank paper by its box, never on printed words: above it, else beside it, below it, in the page's margin
+  // at its height or inside it, the first of these with nothing printed there, else the one covering least.
+  function numbers() {
+    if (!body.isConnected) return;
+    for (const on of sheets()) {
+      const bs = [...on.querySelectorAll(".pg-box:not([data-draft])")]; if (!bs.length) continue;
+      const S = on.getBoundingClientRect(), k = S.width / on.offsetWidth || 1, W = on.clientWidth, H = on.clientHeight, ink = printed(on, S, k, W, H), put = [];
+      if (!ink) continue;   // the page's picture isn't here yet: its load calls this again
+      for (const b of bs) {
+        const n = b.firstElementChild, w = n.offsetWidth, t = n.offsetHeight, x = b.offsetLeft, y = b.offsetTop, r = x + b.offsetWidth, e = y + b.offsetHeight, g = 2;
+        let best = null;
+        for (const [px, py] of [[x, y - t - g], [x - w - g, y], [r + g, y], [r - w, y - t - g], [x, e + g], [r - w, e + g], [g, y], [W - w - g, y], [2 * g + w, y], [W - 2 * (w + g), y], [r - w - 2 * g, y + 2 * g], [x + 2 * g, y + 2 * g]]) {
+          if (px < 0 || py < 0 || px + w > W || py + t > H) continue;
+          const c = ink(px, py, w, t) + put.reduce((m, q) => m + Math.max(0, Math.min(px + w, q[0] + q[2]) - Math.max(px, q[0])) * Math.max(0, Math.min(py + t, q[1] + q[3]) - Math.max(py, q[1])), 0);
+          if (!best || c < best[0]) best = [c, px, py];
+          if (!c) break;
+        }
+        if (!best) continue;
+        put.push([best[1], best[2], w, t]);
+        n.style.left = best[1] - x - b.clientLeft + "px"; n.style.top = best[2] - y - b.clientTop + "px";
+      }
+    }
+  }
+  // How much is printed in a rectangle of a page: from the page's picture (a PDF), else from where its words and pictures are.
+  function printed(on, S, k, W, H) {
+    const im = on.querySelector(":scope>img");
+    if (im) {
+      if (!im.complete || !im.naturalWidth) { im.addEventListener("load", numbers, { once: true, signal: ac.signal }); return null; }
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, W, H);
+      return (x, y, w, t) => {   // the pixels that differ from the ground, whatever its colour
+        const d = g.getImageData(x, y, w, t).data, l = []; for (let i = 0; i < d.length; i += 4) l.push((d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10);
+        const m = l.slice().sort((a, b) => a - b)[l.length >> 1]; return l.filter(v => Math.abs(v - m) > 12).length;
+      };
+    }
+    const rs = [], tw = document.createTreeWalker(on, NodeFilter.SHOW_TEXT), R = document.createRange();
+    while (tw.nextNode()) if (tw.currentNode.data.trim() && !tw.currentNode.parentElement.closest(".pg-box,.pg-pin,.ink-pg,script,style")) { R.selectNodeContents(tw.currentNode); rs.push(...R.getClientRects()); }
+    on.querySelectorAll("img,svg,canvas,video").forEach(x => { if (!x.closest(".ink-pg")) rs.push(x.getBoundingClientRect()); });
+    const q = rs.map(a => [(a.left - S.left) / k, (a.top - S.top) / k, (a.right - S.left) / k, (a.bottom - S.top) / k]);
+    return (x, y, w, t) => q.reduce((m, a) => m + Math.max(0, Math.min(x + w, a[2]) - Math.max(x, a[0])) * Math.max(0, Math.min(y + t, a[3]) - Math.max(y, a[1])), 0);
+  }
+  let nt = 0; const nro = new ResizeObserver(() => { clearTimeout(nt); nt = setTimeout(numbers, 120); }); nro.observe(body);   // the page's size follows the panel's, a number's doesn't
   body.addEventListener("pg-laid", () => { boxes(); paint(); }, sig);
   document.addEventListener("keydown", e => {
     const typing = e.target.closest && e.target.closest("textarea, input, select, [contenteditable]");
@@ -304,5 +347,5 @@ export function markup(it, thread, { root, body, key, where }) {
   }
   paint();
   return { bar, refresh: () => { if (boxing && !canBox()) setBox(false); else if (ov && !ov.isConnected) { dropOv(); if (boxing) setBox(true); } boxes(); paint(); },
-    stop: () => { ac.abort(); note.remove(); card.remove(); bar.remove(); dropOv(); clearTimeout(tm); body.removeAttribute("data-boxing"); body.querySelectorAll(".pg-box").forEach(x => x.remove()); } };
+    stop: () => { ac.abort(); nro.disconnect(); clearTimeout(nt); note.remove(); card.remove(); bar.remove(); dropOv(); clearTimeout(tm); body.removeAttribute("data-boxing"); body.querySelectorAll(".pg-box").forEach(x => x.remove()); } };
 }

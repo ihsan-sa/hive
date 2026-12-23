@@ -295,6 +295,7 @@ export default {
     "현재 단계를 중단하고 즉시 이를 읽습니다. 해당 단계의 작업이 다시 수행될 수 있습니다. Esc를 누르면 일반 메시지로 돌아갑니다.",
   "Cancel the interrupt": "인터럽트 취소",
   "Replying to": "답장 대상:",
+  "yourself": "나",
   "Cancel the reply": "답장 취소",
   "Quoting": "인용 중:",
   "a message": "메시지",

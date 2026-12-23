@@ -296,6 +296,7 @@ export default {
     "Ia menghentikan langkahnya saat ini dan langsung membaca ini. Pekerjaan di langkah itu mungkin diulang. Esc kembali ke pesan biasa.",
   "Cancel the interrupt": "Batalkan interupsi",
   "Replying to": "Membalas",
+  "yourself": "diri sendiri",
   "Cancel the reply": "Batalkan balasan",
   "Quoting": "Mengutip",
   "a message": "sebuah pesan",

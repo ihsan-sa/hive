@@ -4661,6 +4661,14 @@ def cfg():
     return v if isinstance(v, dict) else {}
 
 
+def agents_reminder(p):
+    """A reminder an agent set for its own work that went out to the person because it named nobody else: it names an agent or a flag, or never
+    says "you". It stays in its chat, and is no message for the person. "Reminder you asked for: ..." is one."""
+    if p.get("from") != "remind": return False
+    t = re.sub(r"^\s*@" + re.escape(PERSON) + r"\s*", "", str(p.get("text", "")))
+    return bool(re.search(r"^--|(?<!\w)@?a[0-9a-f]{4}\b", t)) or not re.search(r"\byou(?:rs?)?\b", t, re.I)
+
+
 class BoardIndex:
     """What chat needs from the board, read only as far as it has grown: the last agent on each thread, each post's author, posts
     for the person. inbox.py decides what's addressed to whom, so this page and the door agree."""
@@ -4702,7 +4710,7 @@ class BoardIndex:
                 if who == PERSON:
                     self.answered[th] = p.get("at", "")
                     if p.get("files"): self.pfiles[p.get("id")] = (th, str(p.get("edit_of") or p.get("id")), [str(f.get("path", "")) for f in p["files"] if isinstance(f, dict)])
-                elif PERSON in self.targets(p):
+                elif PERSON in self.targets(p) and not agents_reminder(p):
                     self.mine.append({"id": p.get("id"), "at": p.get("at"), "from": who, "thread": th,
                                       "text": str(p.get("text", ""))[:600], "files": len(p.get("files") or [])})
 

@@ -11,13 +11,30 @@ const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map(m => m * MIN);
 /** The step that puts at most `most` bars across a span. */
 export const stepFor = (span, most = 48) => STEPS.find(x => span / x <= most) || Math.ceil(span / most / HOUR) * HOUR;
 
-/** The x axis: about five labels at round times. A span over a day shows the day too. */
+/** The x axis: about five labels at round times. A span over a day shows the day too, one over two days the days alone. */
 function axis(t0, t1) {
   const span = t1 - t0, every = STEPS.find(x => span / x <= 5) || Math.ceil(span / 5 / HOUR) * HOUR, out = [];
+  const at = (t, words) => h("span", { style: `left:${(100 * (t - t0)) / span}%`, "data-edge": (t - t0) / span > 0.9 ? "end" : (t - t0) / span < 0.06 ? "start" : null }, words);
+  if (span > 48 * HOUR) {   // some days: each label is a day, at its midnight, which a clock change moves and a fixed step would miss
+    const n = Math.ceil(span / 5 / (24 * HOUR)), d = new Date(t0); d.setHours(24, 0, 0, 0);
+    for (; +d <= t1; d.setDate(d.getDate() + n)) out.push(at(+d, dayName(+d)));
+    return out;
+  }
   const off = new Date(t0).getTimezoneOffset() * MIN;   // round in local time
   for (let t = Math.ceil((t0 - off) / every) * every + off; t <= t1; t += every)
-    out.push(h("span", { style: `left:${(100 * (t - t0)) / span}%`, "data-edge": (t - t0) / span > 0.9 ? "end" : (t - t0) / span < 0.06 ? "start" : null }, span > 20 * HOUR && every >= HOUR ? (new Date(t).getHours() === 0 || out.length === 0 ? dayName(t) + " " : "") + clock(t) : clock(t)));
+    out.push(at(t, span > 20 * HOUR && every >= HOUR ? (new Date(t).getHours() === 0 || out.length === 0 ? dayName(t) + " " : "") + clock(t) : clock(t)));
   return out;
+}
+
+/** Leaves out a label that would run into the one before it: five dates fit a desktop's chart, not a phone's. */
+function roomy(box) {
+  const b = box.getBoundingClientRect(); let end = -Infinity;
+  for (const l of box.children) {
+    l.style.marginLeft = "";
+    let r = l.getBoundingClientRect(); const over = r.left < b.left ? b.left - r.left : r.right > b.right ? b.right - r.right : 0;   // one near an edge is set about its time, so it can stick out
+    if (over) { l.style.marginLeft = `${over}px`; r = l.getBoundingClientRect(); }
+    const hit = r.left < end + 8; l.style.visibility = hit ? "hidden" : ""; if (!hit) end = r.right;
+  }
 }
 
 /**
@@ -35,8 +52,9 @@ export function lifeChart(o) {
   const plot = h("div", { class: "lc-plot" }, svg, cross, h("span", { class: "lc-y" }, o.top ? o.top(max) : String(max)));
   const lane = h("div", { class: "lc-lane", "aria-hidden": "true" }, o.lanes.map(l => h("i", { "data-tone": l.tone, style: `left:${X(l.a)}%;width:max(3px,${X(l.b) - X(l.a)}%)` })));
   const ticks = h("div", { class: "lc-ticks", "aria-hidden": "true" }, o.ticks.map(k => h("i", { "data-kind": k.kind, style: `left:${X(k.t)}%` })));
+  const days = h("div", { class: "lc-x", "aria-hidden": "true" }, axis(o.t0, o.t1)); new ResizeObserver(() => roomy(days)).observe(days);
   const fig = h("figure", { class: "lc", "data-own": "", "data-sig": sig, role: "img", "aria-label": o.label || null },
-    plot, lane, ticks, h("div", { class: "lc-x", "aria-hidden": "true" }, axis(o.t0, o.t1)),
+    plot, lane, ticks, days,
     o.legend ? h("figcaption", { class: "lc-key" }, o.legend) : null);
   fig.addEventListener("pointermove", e => {
     const r = plot.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;

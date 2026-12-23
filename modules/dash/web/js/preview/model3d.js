@@ -515,7 +515,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
       collect(); size2(); frame(null, HOME); bar.hidden = true;
       const n = parts.length;
-      status.textContent = tr(`${n} part${n === 1 ? "" : "s"} · ` + (touch() ? "tap a part to select it · drag to turn, two fingers to move or zoom" : "click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan")) + (info ? " · " + info : "");
+      status.textContent = tr(touch() ? `${n} part${n === 1 ? "" : "s"} · tap a part to select it · drag to turn, two fingers to move or zoom` : `${n} part${n === 1 ? "" : "s"} · click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan`) + (info ? " · " + info : "");
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
       node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length,
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap

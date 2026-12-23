@@ -427,6 +427,7 @@ def scope_held(limits, login, model):
 
 AUTH_TEXT = re.compile(r"not logged in|login expired|please run /login|failed to authenticate|authentication_failed|invalid api key|oauth token (has|is|was)|authentication required . sign in again|sign-in was (refused|not accepted)|disabled api key authentication", re.I)
 LAUNCH_HOLD_S = 600  # claude wouldn't start at all: tried again after this
+LAUNCH_RETRY_S = 60  # the first try after a failure comes sooner: a machine short of threads for a moment is over by then
 AUTH_HOLD_S = 3600  # a rejected login is tried again after this, in case someone signed it back in
 AUTH_RETELL_S = 86400  # a login still rejected is said again this often (config auth_retell_s; 0 turns it off)
 AUTH_HOLD_MAX_S = 86400  # the longest hold auth_hold_s gives a login left signed out
@@ -1750,8 +1751,8 @@ def running(st=None, by_hand=False):
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
             if not hit and not authed and not ended and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
             if st is not None and st.get("launch_hold") and r.get("harness", "claude-code") == "claude-code" and wrote_json(r.get("out")):
-                st.pop("launch_hold"); log(event="launch_ok", name=r["name"])
-                post("Claude Code starts agents again; the posts that waited are being handled.", ["person"])
+                told = st.pop("launch_hold").get("told", True); log(event="launch_ok", name=r["name"])
+                if told: post("Agents start again, and the posts that waited are being handled.", ["person"])
             if c and c.returncode and not hit and r.get("from") == "person" and r.get("fallback") and not posted_since(r["name"], r.get("at", "")):
                 # a0f70 died on an API 503 at 15:52 on 2026-11-02 and the person's request just vanished
                 post(f"`{r['name']}` on the fallback model died (exit {c.returncode}) without posting, so post {r.get('post')} wasn't done. Post again, or wait for a Claude login.", ["person"], r.get("thread"))
@@ -1796,13 +1797,12 @@ def running(st=None, by_hand=False):
                 # its session and its posts, and nothing starts until it's tried again (tested 2026-11-04: a rejected flag made every woken agent dead)
                 ps = r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
                 st["pending"][r["name"]] = ps + [p for p in st["pending"].get(r["name"], []) if p["id"] not in {q["id"] for q in ps}]
-                fresh = not st.get("launch_hold")
-                st["launch_hold"] = {"until": time.time() + LAUNCH_HOLD_S, "why": why}
+                tell = hold_launches(st, why)
                 log(event="launch_failed", name=r["name"], session=r["session"], why=why)
-                if fresh:
-                    post(f"Claude Code won't start agents: `{why}` (exit {c.returncode if c else '?'}, `{r['name']}`). Most likely a Claude Code "
-                         f"update changed what it accepts. No agent loses anything: their posts wait, and starting is tried again every "
-                         f"{LAUNCH_HOLD_S // 60} min. Running `claude --version` and `hive update` may fix it.", ["person"])
+                if tell:
+                    post(f"New agents can't start right now, and a second try failed too. Nothing is lost: posts wait, and starting is tried "
+                         f"again every {LAUNCH_HOLD_S // 60} min. If it goes on, a Claude Code update may have changed what it accepts; "
+                         f"running `claude --version` and `hive update` may fix it.\n\nWhat Claude Code said: `{why}` (exit {c.returncode if c else '?'}, `{r['name']}`).", ["person"])
             elif st is not None and r.get("slept") and resume_failed(r.get("out"), c.returncode if c else None):
                 mark_done(r["name"], "its session could not be resumed")
                 st["pending"][r["name"]] = [{**p, "no_revive": True} for p in r["slept"]] + st["pending"].get(r["name"], [])
@@ -1924,7 +1924,7 @@ def desktop_notice(text, c=None):
         try:
             env = session_env(os.environ)
             argv = desktop_argv(text, env=env)
-            if not argv: return
+            if not argv: log(event="desktop_notice", why="no screen"); return  # the terminal says it instead (hive signin_note)
             if argv[0].endswith("notify-send") and not env.get("DBUS_SESSION_BUS_ADDRESS"): env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
             r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20); log(event="desktop_notice", rc=r.returncode)
         except Exception as e: log(event="desktop_notice", why=type(e).__name__)
@@ -2765,8 +2765,17 @@ def wrote_json(out):
         with open(out, errors="replace") as f: return any(l.lstrip().startswith("{") for l in f)
     except (OSError, TypeError): return False
 
+def hold_launches(st, why, now=None):
+    """Hold new starts after a launch failure, and say whether the person should hear of it: once, when a try at least LAUNCH_RETRY_S
+    after the first failure failed too. A failure that is over by the next try is only in the log."""
+    now, old = now or time.time(), st.get("launch_hold") or {}
+    since = old.get("since", now); again = now - since >= LAUNCH_RETRY_S
+    tell = again and not old.get("told")
+    st["launch_hold"] = {"until": now + (LAUNCH_HOLD_S if again else LAUNCH_RETRY_S), "why": why, "since": since, "told": again or bool(old.get("told"))}
+    return tell
+
 def launch_held(st):
-    """Holding new starts after a launch failure; the hold lapses after LAUNCH_HOLD_S and the next start tries again."""
+    """Holding new starts after a launch failure; the hold lapses at `until` and the next start tries again."""
     h = st.get("launch_hold")
     return bool(h) and time.time() < h.get("until", 0)
 
@@ -2986,6 +2995,22 @@ def bash_cap_trial(name, sid="", model=None, path=None, quiet=False):
         on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
         if not quiet:
             with p.with_name("bash_cap.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
+        return n if on else 0
+    except Exception: return None
+
+def window_trial(name, sid="", model=None, path=None, quiet=False):
+    """A trial of a later auto-compaction (hive-meta L212): ~/.hive/compact_window.json holds {"name", "until", "share", "window", "models"}, and that
+    share of agents by a stable hash of their name run with `window` in place of config's auto_compact_window (compaction starts about 33k
+    under it), on a model in `models` (default ["opus"]; null there is the login's default model). Returns the window for the trial arm, 0 for
+    the other, None with no trial or a model outside it; every run start under a live trial adds a line to compact_window.log with its arm and
+    model. A window outside 100000..230000 is a typo and is ignored. Never fails a start."""
+    try:
+        p = Path(path or STATE / "compact_window.json"); t = json.loads(p.read_text())
+        if t.get("until") and now() > t["until"]: return None
+        if model not in t.get("models", ["opus"]) or not 100000 <= (n := int(t["window"])) <= 230000: return None
+        on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
+        if not quiet:
+            with p.with_name("compact_window.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
         return n if on else 0
     except Exception: return None
 
@@ -3472,7 +3497,7 @@ def warm_key(c, login, model):
         try: return (str(f.resolve()), f.stat().st_mtime_ns)
         except OSError: return 0
     files = [CORE / "orientation.md", CORE / "warden-step.md", HOME / "user-instructions.md", HOME / "answer-style.md", CORE / "config.json", HOME / "mcp.json", HOME / "settings.json",
-             *(STATE / f for f in ("tool_drop.json", "cache_split.json", "cut.json", "holdout.json", "trial.json", "effort_trial.json", "bash_cap.json")), Path(login or "/").expanduser() / "settings.json"]
+             *(STATE / f for f in ("tool_drop.json", "cache_split.json", "cut.json", "holdout.json", "trial.json", "effort_trial.json", "bash_cap.json", "compact_window.json")), Path(login or "/").expanduser() / "settings.json"]
     return (login, model, *map(mt, files), mt(Path(shutil.which("claude") or "/")), modules_seen[1], json.dumps(c.get("model_ids") or {}, sort_keys=True),
             json.dumps(c.get("claude_args")), c.get("auto_compact_window"), c.get("max_budget_usd"))
 
@@ -3584,6 +3609,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     if kind != "warden" and not prov and cache_trial(name, sid, quiet=quiet): env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
     arm = effort_trial(name, sid, model, quiet=quiet) if kind != "warden" and not prov and not effort else None  # not in CLAUDE_EFFORT: it isn't a chosen effort
     if kind != "warden" and not prov and (cap := bash_cap_trial(name, sid, model, quiet=quiet)): env["BASH_MAX_OUTPUT_LENGTH"] = str(cap)
+    if kind != "warden" and not prov and (win := window_trial(name, sid, model, quiet=quiet)): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(win)
     cmd = argv or ["claude", "-p", *([prompt] if prompt is not None else ["--input-format", "stream-json"]), "--append-system-prompt", system,
                    *(["--disallowedTools", ",".join(drop)] if drop else []),
                    *(["--effort", effort or arm] if (effort or arm) and not prov else []),
@@ -3752,7 +3778,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         rec = record()
         try:
             w["proc"].stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"); w["proc"].stdin.close()
-            tool_trial(name, sid); cache_trial(name, sid); effort_trial(name, sid, w["model"]); bash_cap_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
+            tool_trial(name, sid); cache_trial(name, sid); effort_trial(name, sid, w["model"]); bash_cap_trial(name, sid, w["model"]); window_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
             WARM["fails"] = 0
             log(event="warm_used", name=name, age=round(time.time() - w["at"], 1))
         except (OSError, ValueError) as e:  # it died since warm_take looked: start cold, on a session id it never held

@@ -73,5 +73,9 @@ const SELF = {
   "Latest messages": "Últimas mensagens",
   "This chat": "Esta conversa",
   "This chat: where it stands, what is new and its files": "Esta conversa: em que pé está, o que há de novo e seus arquivos",
+  "Laying out the pages…": "A montar as páginas…",
+  "Your requests on hold": "Seus pedidos em espera",
+  "Nothing new is blocked on you": "Nada novo está bloqueado por você",
+  "1 wants your thoughts": "1 quer a sua opinião",
 };
 export default SELF;

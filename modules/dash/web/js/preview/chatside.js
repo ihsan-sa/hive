@@ -6,12 +6,14 @@ import { h, mount, selecting } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { firstSentence, mdPlain } from "../core/format.js";
 import { displayText, inConversation, isAgent, isOver, sameAct } from "../core/model.js";
-import { waitOf } from "../core/needs.js";
+import { lookA } from "../ui/looka.js";
+import { waitOf, opensAt, waitKind } from "../core/needs.js";
 import { openFor, doneFor } from "../ui/threadmeta.js";
 import { flat, lineText, topicOf, liveAgo, sideParts } from "../views/comms.js";
 import { exact } from "../ui/when.js";
 import { jobNotice } from "../ui/message.js";
 import { button } from "../ui/kit.js";
+import { leaveSheet } from "../ui/preview.js";
 import { lookedAt, sideOn } from "../ui/chatlook.js";
 import { toldList } from "./told.js";
 
@@ -60,6 +62,8 @@ function latestOf(th, r, titled, p) {
 /** The parts of the panel: {top, end}, over the files and under them. */
 function parts(th) {
   const r = (S.threadStatus || {})[th], base = lookedAt(th), p = sideParts(th), out = [];
+  // on a phone this panel is a sheet over the chat: it goes, so the message it shows is there to read
+  const jump = p.jump; p.jump = id => { leaveSheet(); jump(id); };
   const { intro, items } = r && r.text ? bulletsOf(r) : { intro: "", items: [] };
   const isNew = l => base > 0 && l.at > base, fresh = items.filter(isNew), rest = items.filter(l => !isNew(l));
   const list = ls => h("ul", { class: "cs-list" }, ls.map(l => bullet(l, "l:" + l.text.slice(0, 80))));
@@ -67,12 +71,15 @@ function parts(th) {
   if (fresh.length) out.push(sec("new", "Since you last looked", list(fresh)));
   if (rest.length) out.push(sec("stands", fresh.length ? "Before that" : "Where it stands", list(rest)));
 
-  // What waits on you here, as the Needs you list and the card over the messages count it.
+  // What waits on you here, as the Needs you list and the card over the messages count it. Show goes where the list's row goes (needs.js opensAt): a
+  // row from the asks register has your own older message as its post.
   const w = waitOf(th), o = openFor(th), asks = [], put = (id, text, t) => { const k = text.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !isOver(id) && !asks.some(a => a.k === k || (id && a.id === id) || sameAct(a.text, text))) asks.push({ k, id, text, t }); };
-  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || (w.w && w.w.post) || null, clean(mdPlain(w.say || w.text)), w.t);
+  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || opensAt(w.w) || null, clean(mdPlain(w.say || w.text)), w.t);
   if (o && doneFor(th) !== o.last) for (const x of o.items.slice(0, 4)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
-  if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", "Waiting on you", h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
-    h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && S.byId[a.id] ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), time(a.t))))));
+  // The list's own name for it, so the panel and the list say the same.
+  const name = !lookA() ? "Waiting on you" : asks.length === 1 && w && w.where && waitKind(w.w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
+  if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
+    h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && (S.byId[a.id] || {}).th === th ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), time(a.t))))));
 
   if (p.on.length) out.push(sec("on", "On it now", h("div", { class: "cs-on" }, p.on)));
   const titled = !!(items.length || intro), latest = latestOf(th, r, titled, p);

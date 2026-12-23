@@ -11,6 +11,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
                                           owner not running). The keeper starts someone on each; the watchdog trips after 3 h.
   hive asks add --post ID --ask "..." [--kind ask|direction] [--thread T]
   hive asks own ID [--owner NAME] [--after DATE]   you (or NAME) are on it; --after: it can't start before DATE, so nothing chases it until then
+                                          --thread T: the work is in thread T, not where it was asked, so the hourly read and the idle check look there
   hive asks done ID --evidence POSTID [--why ...] [--left STEP]   finished, and the thread says so; --left gives a step still owed by the person its own row
   hive asks hold ID --why ... [--ends FORM]  FORM is what ends it (holdends.py); when that happens it comes back by itself: hive asks due
   hive asks hold|person|drop ID --why ...   held by kb/priorities.md | waits on the person | withdrawn or merged
@@ -19,7 +20,8 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
   hive asks directions [--write]            standing guidance; --write refreshes ~/kb/direction.md
   hive asks reconcile [IDS] [--all]         a model reads the thread of each open ask that agents have posted in since the last run and
                                           marks what they delivered (done, with the post as evidence), who owns it, or that it waits on
-                                          the person. Runs hourly after extract; --all re-reads every open ask.
+                                          the person. Runs hourly after extract; --all re-reads every open ask. What an agent set itself
+                                          stands until somebody posts in that thread again; name the ID to have it read anyway.
   hive asks extract [--all] [--model sonnet] [--dry]   a model reads the person's posts since the last run (or all of them)
                                           against the register and adds new asks and directions, and marks what the
                                           person's own words closed. Runs hourly from hive-asks.timer.
@@ -70,7 +72,7 @@ def ledger():
         if not i: continue
         if i not in items:
             items[i] = dict(r)
-            if r.get("status"): items[i]["status_at"] = items[i]["set_at"] = r.get("at")
+            if r.get("status"): items[i]["status_at"] = items[i]["set_at"] = r.get("at"); items[i]["set_by"] = r.get("by")
         else:
             e = items[i]
             # status_at: when the ask moved into the state it is in now. A person ask waits from then, not from when the person
@@ -78,7 +80,7 @@ def ledger():
             if r.get("status") and r["status"] != e.get("status"): e["status_at"] = r.get("at")
             e.update({k: v for k, v in r.items() if k not in ("id", "at", "by", "post", "when", "ask", "kind")})
             e["updated"] = r.get("at")
-            if r.get("status"): e["set_at"] = r.get("at")   # when anyone last said where it stands; a machine's note on it is not that
+            if r.get("status"): e["set_at"], e["set_by"] = r.get("at"), r.get("by")   # when anyone last said where it stands; a machine's note on it is not that
             if AGENT_RE.match(str(r.get("by") or "")): e["noted"], e["noted_by"] = r.get("at"), r.get("by")   # an agent's own row, not reconcile/extract
             if r.get("status") in ("done", "dropped"): e["done_at"] = r.get("at")
     return items
@@ -350,15 +352,22 @@ def noting_bar(f):
         if before and (note := remind("bar_note", before)): print(note)
     return run
 
-NOT_DONE = re.compile(r"\bnot counted\b|\bso (this|it) is not (done|counted)\b|\bpartial(ly)?\b|\bnot the implementation\b|\b(is|are) not shown\b|\bdoes not (clearly )?show\b|\bnot shown as delivered\b", re.I)
+# A close whose own why says it isn't one, or says nothing. Of the reader's 2184 closes up to 2026-12-23, 50 did: 10 in the words this knew before, the rest as "no post shows", "not reported", "placeholder"...
+NOT_DONE = re.compile(r"\bnot counted\b|\bso (?:this |it )?(?:is )?not (?:yet )?(?:done|counted)\b|\bpartial(?:ly)?\b|\bonly (?:partly settled|part of (?:the|this) ask)\b|\bnot the implementation\b"
+                      r"|\b(?:is|are|was|were) not (?:yet )?(?:shown|visible)\b|\bdoes not (?:clearly )?(?:show|deliver)\b|\bposts? do(?:es)? not (?:say|report)\b|\bnot (?:yet |clearly )?(?:shown as )?(?:delivered|reported)\b"
+                      r"|\bnot yet live\b|\bstill to come\b|^\W*not (?:yet )?(?:done|finished|built|started|settled)\b|\b(?:no posts?|nothing) (?:yet )?(?:shows?|reports?|says?|confirms?)\b"
+                      r"|^\W*(?:placeholder|none|n/?a|tbd)?\W*$", re.I)
 NAMES_PERSON = re.compile(r"\bthe person\b|\bfor you\b", re.I)
 @noting_bar
 def cmd_own(a):
     after = getattr(a, "after", None)
     if after and not after_date(after): sys.exit(f"--after takes YYYY-MM-DD or YYYY-MM-DDTHH:MMZ, not {after}")
+    # The ask moves to where its work is: reconcile and the idle check read only its own thread. k1798, asked in one thread and worked in another,
+    # was handed on three times in a day and each time went back to the agent posting in the old thread (12-22..23, thread 11100224b64b).
+    if (th := getattr(a, "thread", None)) and not any(th in (p.get("thread"), p.get("id")) for p in board()): sys.exit(f"no thread {th} on the board: nothing changed")
     if not after and ledger().get(a.id, {}).get("after"): after = "none"   # owned again with no date: the old date no longer holds
-    r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why, after=after)
-    print(f"{a.id}: owned by {r['owner']}" + (f", not before {after}" if after and after != "none" else ""))
+    r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why, after=after, thread=th)
+    print(f"{a.id}: owned by {r['owner']}" + (f", now in thread {th}" if th else "") + (f", not before {after}" if after and after != "none" else ""))
 def by_post(items, pid):
     """The open asks a board post made, for `done` given the post's id instead of the ask's (bench k1-close-ask)."""
     return [k for k, e in items.items() if e.get("post") == pid and e.get("status") not in CLOSED]
@@ -534,16 +543,11 @@ def owner_finished(e, by):
     return None
 
 def close_leftovers(a):
-    """Open leftovers whose thread has had an agent post since they were filed: reconcile reads those threads and closes what they show done."""
+    """Drop the leftovers whose owner has finished. What later posts say about the others is read by `reconcile`, which the timer runs next."""
     by = thread_posts(board())
     for e in open_items(ledger()):
         if e.get("kind") == "leftover" and e.get("status") in ("open", "owned") and (pid := owner_finished(e, by)):
             set_status(e["id"], "dropped", why=f"its owner {e['owner']} ended post {pid} with Done: after filing it; the remainder was optional"); print(f"= {e['id']} dropped: owner finished in {pid}")
-    ids = [e["id"] for e in open_items(ledger()) if e.get("kind") == "leftover" and e.get("status") in ("open", "owned")
-           and any(p.get("at", "") > (e.get("when") or "") and p.get("id") != e.get("post") and str(p.get("from", "")).lower() not in NOT_AGENTS for p in by.get(e.get("thread") or e.get("post"), []))]
-    if not ids: return
-    print(f"reconciling {len(ids)} open leftovers against later posts")
-    cmd_reconcile(argparse.Namespace(ids=ids, all=False, model=a.model, dry=False, chars=9000))
 
 def login_dir(skip=(), room_only=False):
     """The Claude login with the most weekly room, judged the way the starter does (pick_login): ~/.hive/usage.json and usage_5h.json
@@ -837,16 +841,22 @@ def last_word(p):
         if m := SAID.match(l): return m.group(1)
     return None
 
-def too_early(e, evidence, by):
+def too_early(e, evidence, by, wait=None):
     """Why ask `e` may not be closed on this post yet and who is on it, as (why, agent), or None when it may. The reader closes on the first
     post that delivers something, so an ask with more to it was ticked off with the rest undone and nobody brought it back: from 2026-12-01 to
     12-21 it closed 531 of the person's asks, 140 of them before whoever was on it had said Done (replayed, thread 12211722ad01). So the evidence is a post made after the ask in its own thread, and unless the ask only wants an answer, the
-    agent on it, or whoever wrote the evidence, has said Done in that thread since. Their own `hive asks done` closes it any time."""
+    agent on it, or whoever wrote the evidence, has said Done in that thread since. Their own `hive asks done` closes it any time.
+    Nor may it close before the day its work can start, or on a post older than what an agent or the person has said of it since: 2 and 7 of the
+    383 it closed from 2026-12-07 to 12-23, and only one of those was right. With `wait`, what is left is the person's step, so nobody has to say Done."""
     posts = by.get(e.get("thread") or e.get("post"), []); eid = re.sub(r"[\s#]", "", str(evidence or ""))
     ev = next((p for p in posts if p.get("id") == eid), None)
     if not ev: return f"its evidence {eid[:20]} is not a post in its thread", None
     if ev.get("at", "") <= (e.get("when") or ""): return f"its evidence {eid} is older than the ask", None
     if ev.get("at", "") <= (e.get("put_back") or ""): return f"its evidence {eid} is older than the second look that put it back", None   # closelook.py
+    if (day := after_date(e.get("after"))) and day > now(): return f"its work can't start before {e['after']}", None
+    if ev.get("at", "") <= (e.get("set_at") or "") and ((said_by := str(e.get("set_by") or "").lower()) == "person" or AGENT_RE.match(said_by)):
+        return f"its evidence {eid} is older than what {said_by} said of it since", None
+    if wait and not e.get("put_back"): return None
     who = str(ev.get("from", "")).lower()
     if who in NOT_AGENTS: return None if e.get("status") == "person" or who == "person" else (f"its evidence {eid} is not an agent's post", None)
     if e.get("status") == "person" or wants_answer(e.get("ask")): return None
@@ -867,6 +877,15 @@ def page_stale_asks(path=None):
     try: return {w.get("ask") for w in json.loads((path or NEEDS).read_text()).get("stale") or [] if w.get("ask")}
     except (OSError, ValueError, AttributeError): return set()
 
+def word_stands(e, by):
+    """An agent (or the person) has said where ask `e` stands and nobody has posted in its thread since, so that word stands: the reader would
+    only judge the same posts again. From 2026-12-09 to 12-23 it changed what an agent had set 31 times, 20 of them with nothing new to read,
+    and put an ask back on the person's list that was no longer theirs (k4339, thread meta-person)."""
+    who = str(e.get("set_by") or "").lower()
+    if who != "person" and not AGENT_RE.match(who): return False
+    return not any(p.get("at", "") > (e.get("set_at") or "") and ((f := str(p.get("from", "")).lower()) == "person" or f not in NOT_AGENTS)
+                   for p in by.get(e.get("thread") or e.get("post"), []))
+
 def recheck_person(e, by, stale):
     """A person ask nothing re-reads once it waits on them (SU-2b, 2026-11-16): the page hid it as stale, the person posted after it went to
     them, or an agent told them in its thread that nothing waits on them now, while the register kept it open. Read it again then: once per such post after it, and a page-stale one at most daily."""
@@ -885,10 +904,10 @@ def cmd_reconcile(a):
     except (OSError, ValueError): cur = {}
     since = "" if (a.all or a.ids) else cur.get("reconciled", "")
     started = iso()
-    todo = [e for e in open_items(items) if e.get("kind") != "direction" and e.get("status") in ("open", "owned") and (not a.ids or e["id"] in a.ids)
+    todo = [e for e in open_items(items) if e.get("kind") != "direction" and e.get("status") in ("open", "owned") and (not a.ids or e["id"] in a.ids) and (a.ids or not word_stands(e, by))
             and (any(p.get("at", "") > since and str(p.get("from", "")).lower() not in NOT_AGENTS for p in by.get(e.get("thread") or e.get("post"), []))
                  # an ask filed after its thread's agent work (k1120-k1130, 2026-11-06): read it once, since the cursor has passed that work
-                 or (e.get("by") == "extract" and any(p.get("at", "") > (e.get("when") or "") and str(p.get("from", "")).lower() not in NOT_AGENTS for p in by.get(e.get("thread") or e.get("post"), []))))]
+                 or (e.get("by") in ("extract", "leftovers") and (e.get("at") or "") > since and any(p.get("at", "") > (e.get("when") or "") and str(p.get("from", "")).lower() not in NOT_AGENTS for p in by.get(e.get("thread") or e.get("post"), []))))]
     todo += [e for e in open_items(items) if (not a.ids or e["id"] in a.ids) and recheck_person(e, by, stale)]
     todo.sort(key=lambda e: e.get("when", ""))
     if not todo: print("nothing open to reconcile" + ("" if since == "" else f" (no agent posts since {since[:16]} in a thread with an open ask; --all looks at every open ask)")); return
@@ -903,17 +922,17 @@ def cmd_reconcile(a):
             head = "\n".join(f"- {e['id']} ({e.get('when','')[:16]}){' [put to the person ' + (e.get('status_at') or '')[:16] + ': ' + str(e.get('why') or '')[:200] + ']' if e.get('status') == 'person' else ''}: {e['ask']}" for e in ch)
             blocks.append((ch, f"## thread {th}, asks:\n{head}\nposts after them:\n{txt}"))
     print(f"{len(todo)} open in {len(groups)} threads, {len(blocks)} blocks with posts after them")
-    changed = 0; cost = 0.0
+    changed = skipped = 0; cost = 0.0
     batch, n = [], 0
     def flush():
-        nonlocal changed, cost, batch, n
+        nonlocal changed, cost, batch, n, skipped
         if not batch: return
         prompt = RECONCILE.format(body="\n\n".join(b for _, b in batch))
         if a.dry: print(prompt[:1500], f"\n... {len(batch)} asks, {len(prompt)} chars"); batch, n = [], 0; return
         out, c = ask_model(prompt, a.model); cost += c or 0
         try: j = parse_json(out)
         except ValueError: j = None
-        if not j: print(f"unparsable reply, skipped batch of {len(batch)}: {out[:200]}", file=sys.stderr); batch, n = [], 0; return
+        if not isinstance(j, dict) or not j: skipped += 1; print(f"unparsable reply, skipped batch of {len(batch)}: {out[:200]}", file=sys.stderr); batch, n = [], 0; return
         ids = {e["id"] for es, _ in batch for e in es}
         said = {d.get("id") for key in ("done", "owned", "person", "held") for d in j.get(key, []) if isinstance(d, dict)}
         for es, _ in batch:   # a person ask read again and not settled still waits on them: record the read, so the page shows it and it isn't read again for nothing
@@ -928,7 +947,7 @@ def cmd_reconcile(a):
                 # A done whose own why says the delivery isn't shown ("Not counted", "partial", "filing, not the implementation") is the model
                 # contradicting itself: leave the ask as it was, for a later read. 10 such rows since 11-04; k2129 and k2579 were still undone at the audit (2026-11-26, thread meta-person).
                 if key == "done" and NOT_DONE.search(d.get("why") or ""): print(f"~ {e['id']} not marked done: its why says it isn't: {(d.get('why') or '')[:120]}"); continue
-                if key == "done" and (not d.get("wait") or e.get("put_back")) and (early := too_early(e, d["evidence"], by)):
+                if key == "done" and (early := too_early(e, d["evidence"], by, d.get("wait"))):
                     print(f"~ {e['id']} not marked done: {early[0]}")
                     if (ledger().get(e["id"]) or {}).get("status") == "open" and re.fullmatch(r"a[0-9a-f]{4}", early[1] or ""):   # nobody was on it: the agent that delivered this much is, until it says Done
                         rec = {"id": e["id"], "at": iso(), "by": "reconcile", "status": "owned", "owner": early[1], "evidence": d["evidence"], "why": early[0]}
@@ -951,7 +970,9 @@ def cmd_reconcile(a):
         batch.append((es, b)); n += len(b)
     flush()
     if not a.dry:
-        if not a.ids: CURSOR.write_text(json.dumps({**cur, "reconciled": started, "reconcile_run": iso()}))
+        # a batch that got no usable reply is read again next hour, for a day at most
+        kept = cur.get("reconciled", ""); day = iso(now() - dt.timedelta(days=1))
+        if not a.ids: CURSOR.write_text(json.dumps({**cur, "reconciled": kept if skipped and kept > day else started, "reconcile_run": iso()}))
         print(f"{changed} entries updated, ${cost:.2f}")
 
 def main(argv=None):
@@ -964,7 +985,7 @@ def main(argv=None):
     p.add_argument("--stale", type=float, default=STALE_S / 86400, help="days open after which an ask is listed even in a busy thread"); p.add_argument("--unowned", type=float, default=UNOWNED_S / 3600, help="hours open with no owner after which an ask is listed even in a busy thread"); p.add_argument("--limit", type=int, default=15); p.set_defaults(f=cmd_check)
     p = sp.add_parser("show"); p.add_argument("id"); p.set_defaults(f=cmd_show)
     p = sp.add_parser("add"); p.add_argument("--post", required=True); p.add_argument("--ask", required=True); p.add_argument("--kind", default="ask", choices=("ask", "direction")); p.add_argument("--thread"); p.set_defaults(f=cmd_add)
-    p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.set_defaults(f=cmd_own)
+    p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.add_argument("--thread", help="the thread the work is in, when it isn't the one the ask was made in"); p.set_defaults(f=cmd_own)
     p = sp.add_parser("done"); p.add_argument("id"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_done)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)

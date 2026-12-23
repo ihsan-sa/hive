@@ -12,6 +12,10 @@ let pushed = false, queued = false, closing = false;
 // taking: the Back that takes the extra entry off is on its way (history.back() lands later). A page change before it lands (a link, or a test's
 // next address, under load) would be undone by it: over keeps that address, and the Back's landing goes there again (drive_subagents, 2026-11-22).
 let taking = null;
+// The Back that takes the side panel's entry off is on its way (panelBack below). A thing opened from the panel as it closes (an agent's page from a
+// phone's sheet) gets its entry only once that Back has landed: added sooner, the Back took it, and the page just opened was shut as if by the person.
+let sheetBack = 0;
+const sheetLanded = () => { sheetBack = 0; if (!queued) { queued = true; requestAnimationFrame(check); } };
 // Called on each popstate and hashchange while the Back is on its way. Another address is the page moving on (it comes as a popstate or a
 // hashchange, in either order); the address the Back left from is the Back landing, which then goes on to where the page moved, if it did.
 function landed() {
@@ -55,6 +59,7 @@ export function afterClose(f) {
 function check() {
   queued = false;
   const open = isOpen();
+  if (open && !pushed && !closing && Date.now() < sheetBack) return;   // sheetLanded checks again
   if (open && !pushed && !closing) { history.pushState({ [MARK]: 1 }, "", location.href); pushed = true; }
   else if (!open && pushed) { pushed = false; if (history.state && history.state[MARK]) { taking = { from: location.href, over: null, t: Date.now() }; history.back(); } }
 }
@@ -78,7 +83,7 @@ function panelBack() {
     if (Date.now() - undo.t > 10e3) { undo = null; return false; }
     const here = location.href;
     if (here !== undo.top && here !== undo.under) { undo.over = here; return false; }
-    const over = undo.over; undo = null;
+    const over = undo.over; undo = null; sheetLanded();
     if (over && over !== here) location.replace(over);
     return true;
   };
@@ -104,6 +109,7 @@ function panelBack() {
       if (history.state && history.state[PV]) {   // closed by hand: lands on the page without ?panel=, which closes nothing
         const u = new URL(location.href); u.searchParams.delete("panel");
         undo = { top: location.href, under: u.href, over: null, t: Date.now() };
+        sheetBack = Date.now() + 1500; setTimeout(() => { if (sheetBack && Date.now() >= sheetBack) sheetLanded(); }, 1550);   // a Back the browser dropped holds it no longer
         history.back();
       }
     }

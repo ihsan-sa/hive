@@ -138,6 +138,7 @@ function schedule(force) {
 }
 
 function route() {
+  if (parse().id === "needs") { location.replace("#yours/waits"); return; }   // the old Needs you page: one waiting list now (views/yours.js)
   if (parse().id === "plans") { location.replace("#knowledge/projects"); return; }   // the old Plans page lives in Knowledge now
   const r = parse();
   if (lookA() && S.app.app && RETIRED_A[r.id]) { location.replace(href("now", RETIRED_A[r.id])); return; }   // the new look shows these on the Hive page's tabs

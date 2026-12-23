@@ -12,6 +12,8 @@ export default {
   "‹ Back to the chat": "‹ Kembali ke chat",
   "Open the whiteboard": "Buka papan tulis",
   "Not sent: the document isn't saved yet": "Tidak terkirim: dokumen belum disimpan",
+  "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here.": "Membuka chat tempat Anda memulai dokumen ini, dengan kotak pesan Anda yang ditandatangani. Dokumen ikut bersama pesan Anda. Jika agen mengubahnya, setiap versi disimpan di sini.",
+  "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.": "Membuka percakapan file ini dengan kotak pesan Anda yang ditandatangani. File yang dimaksud dicantumkan di bawah pesan Anda. Agen mengubah file di tempat; setiap perubahan disimpan di Versi.",
   "Ask in its own conversation instead": "Tanyakan di percakapannya sendiri saja",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Tidak ada koneksi. Yang Anda tulis tetap tersimpan dan terkirim sendiri saat Anda kembali online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Tidak terkirim. Yang Anda tulis tetap tersimpan; Coba lagi akan mengirimnya.",

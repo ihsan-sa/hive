@@ -14,7 +14,7 @@ import { S, can, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, 
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go } from "../core/router.js";
-import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
+import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, chatText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
 import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
 import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
@@ -1457,6 +1457,16 @@ async function newDoc(th, d) {
     }
   }
 }
+/** What can be started from a box: [key, icon, name, what it does, start]. The + menu lists them; over the signed box they are buttons (startRow). */
+const starts = (th, d) => [
+  ["wb-new", "whiteboard", "Whiteboard", th ? "Opens this chat's whiteboard; Send puts your work here" : "Draw and write; Send starts a conversation with it", () => newBoard(th)],
+  can("files") ? ["doc-new", "doc", "Document", th ? "A page to write in; the Hive answers here" : "A page to write in, kept in Documents", () => newDoc(th, d)] : null].filter(Boolean);
+/** Whiteboard and Document over the signed box: its own + has only what goes in a message, so on that page nothing else starts a document, or a whiteboard from home.
+ *  Plain buttons, not a menu: a menu here would open against the framed box, and a press in the frame could not close it. */
+function startRow(th, d) {
+  return h("div", { class: "cp-start", role: "group", "aria-label": "Start", "data-key": "start" },
+    starts(th, d).map(([key, ic, name, what, go1]) => { const b = button(name, go1, { kind: "quiet", size: "s", icon: ic, title: what }); b.dataset.key = key; return b; }));
+}
 /** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; Start a whiteboard or document; on a phone, Text size (Aa is hidden there). */
 function addPop(th, d, update) {
   const open = CP.menu === "add", then = f => (e, b) => { const cp = b.closest(".cp"); CP.menu = false; refresh(); f(cp); };
@@ -1478,8 +1488,7 @@ function addPop(th, d, update) {
       !callShown ? null : menuItem("Study call", callWhy ? sub(callWhy) : "Point a camera at your board and the Hive watches it with you", then(() => startStudy(th ? { thread: th } : {})), { ic: "eye", key: "study", cls: "cp-study", off: !call }),
       once ? h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-off" }, tr(once)) : null,
       menuSep("sep-start"), menuHead("Start", "h-start"),
-      menuItem("Whiteboard", th ? "Opens this chat's whiteboard; Send puts your work here" : "Draw and write; Send starts a conversation with it", then(() => newBoard(th)), { ic: "whiteboard", key: "wb-new" }),
-      can("files") ? menuItem("Document", th ? "A page to write in; the Hive answers here" : "A page to write in, kept in Documents", then(() => newDoc(th, d)), { ic: "doc", key: "doc-new" }) : null,
+      starts(th, d).map(([key, ic, name, what, go1]) => menuItem(name, what, then(go1), { ic, key })),
       open ? toolItems(then) : null,
       !th && !simpleOn() ? [menuSep("sep-n"), menuItem("Name it…", "Otherwise it is called by its first words", then(() => { d.naming = true; refresh(); queueMicrotask(() => document.querySelector(".cp-name")?.focus()); }), { ic: "edit", key: "name" })] : null,
       h("div", { class: "only-phone", "data-key": "ph", role: "presentation" }, menuSep("sep-t"),
@@ -1549,7 +1558,7 @@ function intNote(th, who) {
 function replyChip(d) {
   const p = d.reply;
   return h("div", { class: "cp-reply", "data-key": "reply" }, icon("reply"),
-    h("span", null, h("b", null, "Replying to " + (p.from === "person" ? "yourself" : simpleOn() ? hiveName() : p.from)), " · ", h("q", null, excerpt(mdPlain(displayText(p))))),
+    h("span", null, h("b", null, "Replying to ", p.from === "person" ? "yourself" : simpleOn() ? hiveName() : said(d.th || p.th, p.from)), " · ", h("q", null, excerpt(mdPlain(chatText(p))))),
     h("button", { type: "button", class: "cp-x", title: "Cancel the reply (Esc)", "aria-label": "Cancel the reply", onclick: () => { d.reply = null; d.replyId = null; keep(d); refresh(); } }, "×"));
 }
 function quoteChip(d) {
@@ -1606,7 +1615,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // once the person's signed message posts, the dash attaches the words to it as a reply (rootbox.js posted, dash.py focus_do attach).
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
-    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th) === reply), hints: shellHints(th), top: loose || d.err ? [top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null] : top, place,
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th) === reply), hints: shellHints(th), top: [side ? null : startRow(th, d), top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null], place,
       cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });

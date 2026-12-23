@@ -58,7 +58,7 @@ export function happenedAt(text, at, th = null) {
 export function storyEvents(id, rows, now = Date.now(), more = {}) {
   const from = now - WINDOW, out = [], mine = new Set(rows.map(r => r.th));
   for (const w of more.waits || []) {
-    // a card's ask counts from the post it links to: asked before this week, it is not something that moved (Waiting on you above still holds it)
+    // a card's ask counts from the post it links to: asked before this week, it is not something that moved (Blocked on you above still holds it)
     const t = w.t && w.card ? happenedAt(w.text, w.t, w.th) : w.t;
     if (!t || t < from) continue;
     if (w.th && mine.has(w.th)) out.push({ at: t, th: w.th, kind: "asks", text: short(w.text) });
@@ -130,7 +130,7 @@ const stop = t => (/[.!?…]$/.test(t) ? t : t + ".");
 function sentence(g) {
   if (g.kind === "move") return [stop(g.texts.join(". "))];
   // the waits and the lead's lines keep their own words (a #thread or an agent in them drawn as on the rest of the page)
-  if (g.kind === "wait") return g.texts.flatMap(t => [h("span", { class: "pj-story-w" }, "Waiting on you"), ": ", ...lineText(stop(t), { topic: false })]);
+  if (g.kind === "wait") return g.texts.flatMap(t => [h("span", { class: "pj-story-w" }, "Blocked on you"), ": ", ...lineText(stop(t), { topic: false })]);
   if (g.kind === "note") return g.texts.flatMap(t => lineText(stop(t), { topic: false }));
   const links = g.ths.map(th => { const t = threadTitle(th), tip = g.tail.get(th); return h("a", { href: threadHref(th), class: "pj-story-th", title: tip ? t + ": " + tip : t }, t); });
   const both = g.fresh && g.kind !== "started" ? "started and " : "";

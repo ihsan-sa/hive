@@ -28,6 +28,8 @@ let enLeft = null;
 const NOSPAN = new Set(["OPTION", "TEXTAREA", "TITLE", "STYLE", "SCRIPT"]);   // text only inside: the mark goes on the element
 /** The same lookup for words set outside h() (setAttribute, textContent, title =). */
 export const tr = t => lang && typeof t === "string" ? lang(t) : t;
+/** "No" as an answer to a question. The tables read a bare "No" as a count ("No agents", so "Kein" in German). */
+export const answerNo = () => { const t = tr("No (answer)"); return t === "No (answer)" ? "No" : t; };
 let textMap = null;
 /** Optional display rewrite for every text node (the names easter egg). */
 export const setTextMap = f => { textMap = f; };

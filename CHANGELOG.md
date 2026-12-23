@@ -4,6 +4,18 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-23
+
+- Agents start sooner: checks on waiting work no longer hold up the starter.
+- In a chat's side panel, Show goes to the message that asks you something, not to an older one of yours.
+- On a phone, tapping an agent's name in that panel opens the agent's page. It used to open underneath the panel.
+- With an agent's page open over a panel, Escape or Back closes the agent's page and leaves the panel. Some panels used to close with it.
+- Files: the number on a box you draw on a page now sits on blank paper beside it, not over the line above.
+- On a phone, the dates under the chart on an agent's page no longer print over each other.
+- A step for you that ends in "and tell me", such as "Plug in the board and tell me", now shows a Done button beside the box to write in.
+- Your Inbox leaves out reminders agents set for themselves.
+- When Claude Code can't start an agent, your Hive tries again after a minute and tells you only if that fails too. Before, a short hiccup sent you two messages.
+
 ## Comments on boards and 3D models on a phone, 2026-12-23
 
 - On a phone, the box for a comment on a board or schematic no longer covers the area you just drew. It opens above or below it, and the drawing moves when there isn't room for both.

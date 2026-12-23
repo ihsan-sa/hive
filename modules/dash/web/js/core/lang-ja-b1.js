@@ -1,6 +1,7 @@
 // ja: the app words that had Spanish but no ja (the agents page, Projects move and merge, boards, outbox confirms);
 // product-test ask k3709, 2026-11-30. Exact English keys. Root stays Root, as in the other tables.
 export default {
+  "No (answer)": "いいえ",
   "A board was plugged in": "ボードが接続されました",
   "A new project": "新しいプロジェクト",
   "A project that exists": "既存のプロジェクト",

@@ -12,6 +12,8 @@ export default {
   "‹ Back to the chat": "‹ Torna alla chat",
   "Open the whiteboard": "Apri la lavagna",
   "Not sent: the document isn't saved yet": "Non inviato: il documento non è ancora salvato",
+  "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here.": "Apre la chat in cui hai iniziato questo documento, con la tua casella di messaggio firmata. Il documento va insieme al messaggio. Se un agente lo modifica, ogni versione resta qui.",
+  "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.": "Apre la conversazione di questo file con la tua casella di messaggio firmata. Sotto il messaggio è indicato di quale file si tratta. Un agente modifica il file sul posto; ogni modifica resta in Versioni.",
   "Ask in its own conversation instead": "Chiedi invece nella sua conversazione",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Nessuna connessione. Quello che hai scritto resta salvato e parte da solo quando torni online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Non inviato. Quello che hai scritto resta salvato; Riprova lo invia.",

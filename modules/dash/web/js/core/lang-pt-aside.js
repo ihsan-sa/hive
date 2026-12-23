@@ -19,8 +19,9 @@ const SELF = {
   "What waits on you, what holds up the most first, each in its conversation": "O que espera por você, primeiro o que mais trava, cada um na sua conversa",
   "What waits on it": "O que depende disso",
   "Order: by what waits on it, or by focus": "Ordem: pelo que depende disso, ou por foco",
-  "Stuff to address: what comes next, in the same order": "Coisas a resolver: o que vem depois, na mesma ordem",
   __patterns: [
+    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "bloqueado por você" : "bloqueados por você"}`],
+    [/^(\d+) want your thoughts$/, (_, n) => `${n} querem a sua opinião`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} na frente, ${b} depois, em ${c} ${c === "1" ? "conversa" : "conversas"}`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`Mais ${n}, na mesma ordem`}`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `${n} ${n === "1" ? "coisa espera" : "coisas esperam"} por você, primeiro o que mais trava.`],

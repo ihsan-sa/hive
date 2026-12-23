@@ -19,38 +19,50 @@ function sheet() {
 const over = c => { const l = c.lastElementChild; return !!l && l.offsetTop + l.offsetHeight > CH + 0.5; };
 
 // A list or table that runs off the foot is split between items: as many as fit stay, the rest go on as a copy of the block.
+// Every look at a height lays the page out again, so the cut is read off once with the items in and then only nudged, and what goes on
+// carries no more items than a page can hold (the others wait in _more). Items put back one at a time, all of them on every page, held a
+// 90 kB file up for ten seconds, and the browser for good with a long chat behind it.
+const MORE = 80;
+const itemsOf = b => (b.tagName === "UL" || b.tagName === "OL" ? b : b.classList && b.classList.contains("md-tw") ? b.querySelector("tbody") : null);
+const feed = b => { const m = b._more; itemsOf(b).append(...m.slice(0, MORE)); b._more = m.length > MORE ? m.slice(MORE) : null; };
 function split(b, c, alone) {
-  let box = b, kids, rest;
-  if (b.tagName === "UL" || b.tagName === "OL") {
-    kids = [...b.children]; rest = b.cloneNode(false);
-  } else if (b.classList && b.classList.contains("md-tw") && b.querySelector("tbody")) {
-    box = b.querySelector("tbody"); kids = [...box.children];
-    rest = b.cloneNode(true); rest.querySelector("tbody").replaceChildren();
-  } else return null;
+  const box = itemsOf(b), kids = box ? [...box.children] : [], later = b._more || [];
   if (kids.length < 2) return null;
-  kids.forEach(k => k.remove());
-  let n = 0;
-  for (; n < kids.length; n++) { box.append(kids[n]); if (over(c)) { kids[n].remove(); break; } }
-  if (n === kids.length) return null;   // it fits after all
+  const foot = c.getBoundingClientRect().top + CH + 0.5;
+  let n = kids.findIndex(k => k.getBoundingClientRect().bottom > foot);
+  if (n < 0) n = kids.length - 1;   // only the block's own foot is over
+  kids.slice(n).forEach(k => k.remove());
+  const rest = b.cloneNode(b !== box);   // while the rows are out: a copy of the table's heads, or of the empty list
+  if (b !== box) rest.querySelector("tbody").replaceChildren();
+  while (n && over(c)) kids[--n].remove();
+  for (; n < kids.length; n++) { box.append(kids[n]); if (over(c)) { kids[n].remove(); break; } }   // a table's rows can come out shorter once the long ones are gone
+  if (n === kids.length && !later.length) return null;   // it fits after all
   if (!n && !alone) { kids.forEach(k => box.append(k)); return null; }
   if (!n) { box.append(kids[0]); n = 1; }
-  const into = rest.tagName === "UL" || rest.tagName === "OL" ? rest : rest.querySelector("tbody");
-  kids.slice(n).forEach(k => into.append(k));
+  b._more = null; rest._more = [...kids.slice(n), ...later];
+  feed(rest);
   if (rest.tagName === "OL") rest.start = (b.start || 1) + n;
   rest.dataset.cont = "";
   return rest;
 }
 
-/** Lay the rendered Markdown's blocks out on sheets inside host (which must be in the document). Returns the sheets. */
-export function paginate(md, host) {
+/** Lay the rendered Markdown's blocks out on sheets inside host (which must be in the document). Resolves to the sheets, or to null when
+ *  wanted() says nobody is waiting any more. A long file is laid out a slice at a time, so the app still answers while it is; done(sheets)
+ *  gets the finished ones after each slice, to show them while the rest is laid out. */
+const SLICE = 40;   // ms
+export async function paginate(md, host, wanted = async () => true, done = () => {}) {
   const queue = [...md.children], sheets = [];
+  let t = performance.now();
   let pg = null;
-  const fresh = () => { pg = sheet(); host.append(pg.sheet); sheets.push(pg.sheet); };
+  const fresh = () => { pg = sheet(); host.append(pg.sheet); sheets.push(pg.sheet); pg.sheet.dataset.p = String(sheets.length); };
   while (queue.length) {
+    if (performance.now() - t > SLICE) { done(pg ? sheets.slice(0, -1) : sheets); await new Promise(go => setTimeout(go)); if (!await wanted()) return null; t = performance.now(); }
     const b = queue.shift();
     if (!pg) fresh();
     pg.c.append(b);
-    if (!over(pg.c)) continue;
+    let full = over(pg.c);
+    while (!full && b._more) { feed(b); full = over(pg.c); }
+    if (!full) continue;
     const alone = pg.c.children.length === 1;
     const rest = split(b, pg.c, alone);
     if (rest) { queue.unshift(rest); pg = null; continue; }
@@ -63,7 +75,7 @@ export function paginate(md, host) {
     pg = null;
   }
   if (!sheets.length) fresh();
-  sheets.forEach((s, i) => { s.dataset.p = String(i + 1); s.querySelector(".pg-n").textContent = sheets.length > 1 ? tr(`${i + 1} of ${sheets.length}`) : ""; });
+  sheets.forEach((s, i) => { s.querySelector(".pg-n").textContent = sheets.length > 1 ? tr(`${i + 1} of ${sheets.length}`) : ""; });
   return sheets;
 }
 
@@ -131,20 +143,28 @@ function fit(root, wrap, u0) {
 }
 
 // md: the document already rendered (Knowledge passes its own, whose note links open within the page); else markdown(text).
-export function paged(text, { cut, md: given, zoom, base } = {}) {   // zoom: the reader's zoom to start at (edit.js keeps it across redraws)
+export function paged(text, { cut, md: given, zoom, base, whole } = {}) {   // zoom: the reader's zoom to start at (edit.js keeps it across redraws); whole: show nothing until every page is ready
   const wrap = h("div", { class: "pg-sheets" });
   const root = h("div", { class: "pv-pg", "data-paging": "" }, wrap,
+    h("p", { class: "pg-wait meta", role: "status" }, "Laying out the pages…"),
     cut ? h("p", { class: "pv-cut meta" }, "Cut here: the file is longer. Download it for the rest.") : null);
   const md = given || markdown(text, null, null, { dated: true, base });
   let ro = null, tries = 0;
-  const lay = () => {
+  const there = async () => { for (let i = 0; !root.isConnected; i++) { if (i > 100) return false; await new Promise(go => setTimeout(go, 100)); } return true; };   // taken off the screen midway: held for as long, in case it comes back
+  const lay = async () => {
     if (!root.isConnected) { if (++tries < 600) requestAnimationFrame(lay); return; }   // measured only once it is on screen (given up after ~10 s off it)
     // Measured off to the side at full size, so the panel's zoom and width don't change where pages break.
     const host = h("div", { class: "pg-sheets pg-measure", "aria-hidden": "true" });
     document.body.append(host);
-    try { const ss = paginate(md, host); wrap.replaceChildren(...host.children); grow(ss); } finally { host.remove(); }
+    try {
+      // Each page goes to the panel as it is finished: a long file laid out whole first left the panel grey for as long as that took.
+      const show = done => { const add = done.filter(s => s.parentNode === host); if (!add.length) return; if (!ro) ro = fit(root, wrap, zoom); wrap.append(...add); };
+      const ss = await paginate(md, host, there, whole ? undefined : show);
+      if (!ss) return;
+      show(ss); grow(ss);
+    } finally { host.remove(); }
     delete root.dataset.paging;
-    if (!ro) ro = fit(root, wrap, zoom);
+    root.querySelector(".pg-wait").remove();
     root.dispatchEvent(new CustomEvent("pg-laid", { bubbles: true }));
   };
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(lay));

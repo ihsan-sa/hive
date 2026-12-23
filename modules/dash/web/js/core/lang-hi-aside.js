@@ -19,8 +19,9 @@ const SELF = {
   "What waits on you, what holds up the most first, each in its conversation": "जो आपकी प्रतीक्षा में है, जिससे सबसे ज़्यादा काम रुका है वह पहले, हर एक अपनी बातचीत में",
   "What waits on it": "इस पर क्या रुका है",
   "Order: by what waits on it, or by focus": "क्रम: इस पर क्या रुका है, या फ़ोकस के अनुसार",
-  "Stuff to address: what comes next, in the same order": "ध्यान देने योग्य बातें: जो इसके बाद आता है, उसी क्रम में",
   __patterns: [
+    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "आप पर रुका है" : "आप पर रुके हैं"}`],
+    [/^(\d+) want your thoughts$/, (_, n) => `${n} को आपकी राय चाहिए`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${c} ${c === "1" ? "बातचीत" : "बातचीतों"} में ${a} आगे, ${b} इसके बाद`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} और, उसी क्रम में`}`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `${n} ${n === "1" ? "चीज़ आपकी प्रतीक्षा में है" : "चीज़ें आपकी प्रतीक्षा में हैं"}, जिससे सबसे ज़्यादा काम रुका है वह पहले।`],

@@ -73,5 +73,9 @@ const SELF = {
   "Latest messages": "最新のメッセージ",
   "This chat": "このチャット",
   "This chat: where it stands, what is new and its files": "このチャット：現在の状況、新着、ファイル",
+  "Laying out the pages…": "ページを組んでいます…",
+  "Your requests on hold": "保留中のあなたの依頼",
+  "Nothing new is blocked on you": "新たにあなた待ちで止まっているものはありません",
+  "1 wants your thoughts": "1件が意見を求めています",
 };
 export default SELF;
