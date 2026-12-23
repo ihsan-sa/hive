@@ -22,9 +22,9 @@ Point $row.R; Shot 'keep-0'
 $pressed = @()
 for ($n = 1; $n -le 6; $n++) {
   $seen = @(All | Where-Object { $_.Kind -match 'Button|MenuItem|Hyperlink' })
-  "keep: step $n offers: " + (($seen | ForEach-Object { "$($_.Name) [$($_.Kind)]" } | Select-Object -Unique) -join ' | ')
+  "keep: step $n offers: " + (($seen | Select-Object -Skip ([Math]::Max(0, [array]::LastIndexOf(@($seen.Name), 'New Tab') + 1)) | ForEach-Object { "$($_.Name) [$($_.Kind)]" } | Select-Object -Unique) -join ' | ')
   $next = $null
-  foreach ($want in '^Keep anyway','^Keep','^Show more','^More (actions|options)') { $next = $seen | Where-Object { $_.Name -match $want -and $pressed -notcontains $_.Name } | Select-Object -Last 1; if ($next) { break } }
+  foreach ($want in '^Keep anyway','^Keep','^Show more','^Open menu$','^More (actions|options)') { $next = $seen | Where-Object { $_.Name -match $want -and $pressed -notcontains $_.Name } | Select-Object -Last 1; if ($next) { break } }
   if (-not $next) { break }
   $pressed += $next.Name; Press $next.R; Shot "keep-$n"
   "keep: pressed '$($next.Name)'; folder: " + ((Get-ChildItem $Down | ForEach-Object Name) -join ', ')

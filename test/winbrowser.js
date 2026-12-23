@@ -88,8 +88,6 @@ async function round(b, how, port) {
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
-  // The hosted Windows 11 desktop sits under its first-sign-in privacy page; close it so the browser can be seen.
-  console.log('closed first-sign-in: ' + ps(`Get-Process WWAHost,UserOOBEBroker,SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { $_.Name; Stop-Process -Id $_.Id -Force }`));
   let port = 9330, driven = 0, file = null;
   for (const b of browsers) {
     if (!b.exe) { console.log(`browser ${b.name}: not on this runner`); continue; }
