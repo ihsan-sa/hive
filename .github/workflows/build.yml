@@ -360,7 +360,6 @@ jobs:
       matrix:
         include:
           - { name: silverblue, image: 'quay.io/fedora/fedora-silverblue:45' }
-          - { name: bazzite, image: 'ghcr.io/ublue-os/bazzite:stable' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

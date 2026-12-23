@@ -8,7 +8,7 @@ set -u
 [ "${HIVE_APP_REAL:-}" = 1 ] && [ "$(id -u)" = 0 ] || { echo "a throwaway machine only"; exit 2; }
 W=/var/tmp/desk; mkdir -p "$W/out"
 O="-i $W/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=20"
-vm() { ssh $O -p 2222 "root@127.0.0.1" "$1" </dev/null; }
+vm() { timeout 600 ssh $O -p 2222 "root@127.0.0.1" "$1" </dev/null; }
 up() { local id=
   for _ in $(seq 200); do id=$(vm 'read -r t _ < /proc/uptime; [ "${t%.*}" -ge 90 ] && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0; sleep 4; done
   echo "FAILED the VM never stayed up"; tail -c 4000 "$W/serial.log"; exit 1; }
