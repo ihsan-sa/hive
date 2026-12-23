@@ -1367,25 +1367,37 @@ def setup_note():
     return ("Setup isn't finished: three short steps (the account agents run on, whether anything is shared, how much agents may do without asking). "
             "Until then it sends nothing, not even failure reports. Here in the terminal: hive setup (Ctrl-C this first). In a browser: the address from hive web.")
 
+def signin_rejected(l, told=None):
+    """The starter's record {since, creds, told} while Claude rejects login dir l, else None. `claude auth status` reads local files only,
+    so it still says signed in. Same rule as the dash's login_rejected: rejected while the credentials file is the one the starter saw refused."""
+    try:
+        if told is None: told = json.loads((STATE / "starter.json").read_text()).get("auth_told") or {}
+        a = told.get(str(l))
+        if not isinstance(a, dict): return None
+        try: now = (Path(l) / ".credentials.json").stat().st_mtime
+        except OSError: now = None
+        return a if now == a.get("creds") else None
+    except Exception: return None  # an unreadable state file says nothing
+
+def signin_cmd(l):
+    """What to type to sign login dir l in again."""
+    own = str(l) == str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude")
+    return ("" if own else f"CLAUDE_CONFIG_DIR={shlex.quote(str(l))} ") + "claude auth login"
+
 def signin_note():
     """What a person in a terminal is told while Claude rejects a login agents run on, or None. The starter's notice needs a screen and
-    its post needs the app or a connector, so on a Linux server neither reached an owner who works in a terminal (2026-12-23).
-    Same rule as the dash's login_rejected: rejected while the credentials file is the one the starter saw refused."""
+    its post needs the app or a connector, so on a Linux server neither reached an owner who works in a terminal (2026-12-23)."""
     try:
         told = json.loads((STATE / "starter.json").read_text()).get("auth_told") or {}
         if not told: return None
         logins = [str(Path(l).expanduser()) for l in json.loads((CORE / "config.json").read_text())["logins"]]
         off = paused_logins()
         for l in logins:
-            a = told.get(l)
-            if not isinstance(a, dict) or not a.get("told") or l in off: continue
-            try: now = (Path(l) / ".credentials.json").stat().st_mtime
-            except OSError: now = None
-            if now != a.get("creds"): continue
+            a = signin_rejected(l, told)
+            if not a or not a.get("told") or l in off: continue
             days = int((time.time() - a.get("since", time.time())) / 86400)
-            own = l == str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude")
             return (f"Sign in again to Claude: it has rejected this login{f' for {days} day' + ('s' if days != 1 else '') if days else ''}, so agents can't run on it. "
-                    f"Here in the terminal: {'' if own else 'CLAUDE_CONFIG_DIR=' + shlex.quote(l) + ' '}claude auth login. In a browser: Settings > Accounts, at the address from hive web.")
+                    f"Here in the terminal: {signin_cmd(l)}. In a browser: Settings > Accounts, at the address from hive web.")
     except Exception: return None  # a note never stops the command
     return None
 
@@ -2234,7 +2246,8 @@ def cmd_setup(a):
     try: login = Path(read_cfg()["logins"][0]).expanduser()
     except Exception: login = HOME / ".claude"
     print("Step 1 of 3: the account agents run on")
-    print("  Signed in to Claude." if login_status(login) else "  Not signed in yet. When you next run hive, Claude Code asks you to sign in (a paid Claude plan or an API key). A Codex login made with codex login counts too; API keys are added in the web app's Settings.")
+    print(f"  Claude has rejected this sign-in, so agents can't run on it. Sign in again: {signin_cmd(login)}" if (ok := login_status(login)) and signin_rejected(login) else
+          "  Signed in to Claude." if ok else "  Not signed in yet. When you next run hive, Claude Code asks you to sign in (a paid Claude plan or an API key). A Codex login made with codex login counts too; API keys are added in the web app's Settings.")
     # 2 what to share: the report module's own words, as the screen shows them
     print("\nStep 2 of 3: what to share")
     rp = MODULES / "report" / "report.py"
@@ -2329,7 +2342,7 @@ def cmd_login(a):
         return
     for l in c["logins"]:
         d = Path(l).expanduser(); st = login_status(d)
-        print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or 'NOT SIGNED IN'}{'  PAUSED' if str(d) in paused_logins() else ''}  ({lines_text(c, str(d))})")
+        print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or 'NOT SIGNED IN'}{'  REJECTED, sign in again: ' + signin_cmd(d) if st and signin_rejected(d) else ''}{'  PAUSED' if str(d) in paused_logins() else ''}  ({lines_text(c, str(d))})")
 
 if len(sys.argv) > 1 and not os.environ.get("HIVE_NAME") and not os.environ.get("HIVE_BROKER") and sys.stderr.isatty():  # a person's own terminal, any command; the door says it itself
     if not sys.argv[1].startswith("-") and (n := signin_note()): print(n, file=sys.stderr)

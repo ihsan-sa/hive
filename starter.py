@@ -1377,6 +1377,7 @@ def died_unfinished(out):
     if result is not None and not result.get("is_error"): return None
     if last in ("turn.completed", "session.resume_hint"): return None
     if result is not None and str(result.get("subtype", "")).startswith("error_max"): return "budget"
+    if result is not None and (result.get("terminal_reason") == "rapid_refill_breaker" or str(result.get("result", "")).startswith("Autocompact is thrashing")): return "refill"
     if result is not None: said.append(str(result.get("result", "")))
     return "connection" if any(TRANSIENT.search(t) for t in said[-6:]) else "other"
 
@@ -1423,6 +1424,10 @@ def carry_on(st, r, why, told):
     n = 1 if why == "connection" and lasted >= 600 else tries.get(key, 0) + 1
     tries[key] = n
     log(event="died", name=r["name"], session=r["session"], why=why, tries=n)
+    if why == "refill":
+        f = wide_mark(session_in(r.get("out")) or r["session"])
+        try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
+        except OSError as e: log(event="wide_mark_failed", name=r["name"], why=str(e)[:200])
     if n >= {"connection": 12, "budget": 1}.get(why, 3):
         tries.pop(key)
         log(event="given_up", name=r["name"], session=r["session"], why=why, tries=n)
@@ -1453,6 +1458,15 @@ WHY_WORDS["killed"] = "killed by a signal the starter didn't send, from another 
 WHY_WORDS["pause"] = "a pause on this work"
 WHY_WORDS["stop_line"] = "its account passed its stop line"
 WHY_WORDS["unseen"] = "ended mid-turn, most likely killed; it began before the starter's last restart, so the starter couldn't see how it ended"
+# Claude Code gives up when the context is full again within 3 turns of a compaction, 3 times running. Resumed as it was, a session whose own
+# summary had grown to 110,000 letters hit that again at once (a0e39, 12-22: two dead runs, 49 min). So from then on it gets WIDE_WINDOW.
+WHY_WORDS["refill"] = "its context filled up again right after each compaction"
+WIDE_WINDOW = 163000  # compaction starts about 33k under it
+
+def wide_mark(session):
+    """The file that says this session broke on a refill, so claude_launch gives it WIDE_WINDOW from its next start on."""
+    return STATE / "wide" / str(session)
+
 OOM_IDLE_PASSES = 3  # passes with an OOM kill counted and no run dead: it hit something else
 OOM_WINDOW_S = 300  # a run killed by signal 9 this soon after an OOM kill was counted is taken as that kill
 oom_seen = {"n": None, "at": 0.0, "left": 0}  # left: OOM kills counted and not yet laid on a run that ended
@@ -1962,7 +1976,7 @@ def auth_watch(c, st):
 # Same failure for hours: a Hive whose every run fails the same way goes quiet unseen (an outside Mac failed every run for 8 days and
 # no one was told, hive-gtm funnel_gaps 2026-12-15). Off until config fail_streak_notice is true (core's tree runs live).
 FAIL_STREAK_S, FAIL_RETELL_S, FAIL_STREAK_MIN = 6 * 3600, 86400, 4
-FAIL_ENDS = {"error", "stalled", "oom", "unseen", "connection", "other", "killed"}   # its own failure; a limit, a rejected login (auth_watch tells), the person's kill or the starter's own act counts as neither
+FAIL_ENDS = {"error", "stalled", "oom", "unseen", "connection", "other", "killed", "refill"}   # its own failure; a limit, a rejected login (auth_watch tells), the person's kill or the starter's own act counts as neither
 OK_ENDS = {"finished", "woken", "reaped", "moved"}   # the run was alive and doing its work: the streak ends (review 12160329f936, 1)
 _report = []
 def report_mod():
@@ -1979,7 +1993,7 @@ def report_mod():
 
 FAIL_WORDS = {"other": "it stopped without a result", "unseen": "it stopped without a result", "error": "it ended with an error",
               "stalled": "it stopped making progress", "oom": "it ran out of memory", "killed": "it was stopped from outside",
-              "connection": "it lost its connection"}
+              "connection": "it lost its connection", "refill": "its context kept filling up"}
 def fail_cause(r, rc, by):
     """A failed run's cause in the report's words ("error result (model unavailable)"), else plain words for the end's own `by`."""
     m = report_mod()
@@ -2874,6 +2888,8 @@ RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or
               "killed": "Your run was killed by a signal the starter didn't send (another agent, a test, or the system), and the starter resumed it. A job you had running may have been killed too.",
               "unseen": "Your run ended mid-turn, most likely killed by a signal. It began before the starter's last restart, so the starter couldn't see how it ended. The starter resumed it. A job you had running may have been killed too.",
               "other": "Your run ended before it finished, and the starter resumed it.",
+              "refill": "Claude Code ended your run because your context filled up again within 3 turns of a compaction, three times running. You have more room now. "
+                        "Most of what filled it is your own carried-over summary: keep the next one short (drop finished work and anything a file or the board holds), and read files and output in small pieces.",
               "pause": "Your run was stopped by a pause on this work, and the pause has now lifted.",
               "stop_line": "Your run was stopped because its account passed its stop line (the person's usage line), and an account has room again. "
                            "It may have been stopped in the middle of a step: check what your last step left before you go on."}
@@ -3610,6 +3626,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     arm = effort_trial(name, sid, model, quiet=quiet) if kind != "warden" and not prov and not effort else None  # not in CLAUDE_EFFORT: it isn't a chosen effort
     if kind != "warden" and not prov and (cap := bash_cap_trial(name, sid, model, quiet=quiet)): env["BASH_MAX_OUTPUT_LENGTH"] = str(cap)
     if kind != "warden" and not prov and (win := window_trial(name, sid, model, quiet=quiet)): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(win)
+    if kind != "warden" and not prov and wide_mark(sid).exists() and int(env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") or WIDE_WINDOW) < WIDE_WINDOW: env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(WIDE_WINDOW)
     cmd = argv or ["claude", "-p", *([prompt] if prompt is not None else ["--input-format", "stream-json"]), "--append-system-prompt", system,
                    *(["--disallowedTools", ",".join(drop)] if drop else []),
                    *(["--effort", effort or arm] if (effort or arm) and not prov else []),

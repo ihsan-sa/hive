@@ -694,7 +694,7 @@ def rung_gate(thread, line, t=None):
     for f in sorted(PROJECTS.glob("*/goals.md")):
         try: txt = f.read_text(errors="replace")
         except OSError: continue
-        for lad in [G.ladder(txt)] + G.ladders(txt):
+        for lad in [G.ladder(txt, live=False)] + G.ladders(txt, live=False):   # dates only: running every project's when: gates here held the starter 28 s (2026-12-23)
             if not lad or (lad.get("thread") or f.parent.name) != str(thread).lower(): continue
             for r in lad["rungs"]:
                 if r["state"] != " " or not r["after"] or r["after"][:10] not in days: continue

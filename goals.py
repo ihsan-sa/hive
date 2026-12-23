@@ -62,23 +62,24 @@ ASK_EVERY_H = 24   # one ask a day for a ladder: a round that weighed it and fou
 
 def now(): return dt.datetime.now(dt.timezone.utc)
 
-def ladder(txt, t=None):
+def ladder(txt, t=None, live=True):
     """The `## Ladder` section of a goals.md, or None. Rungs are `- [ ] what. check: how to tell`; `[x]` done, `[!]` blocked, `after:YYYY-MM-DD` not before that day on the machine's clock, Toronto (`after:YYYY-MM-DDTHH:MMZ`, not before that UTC minute); `on-post:THREAD` not before the person posts in THREAD after the last brief that handed it (watch_fresh); `` when:`CHECK` `` not before CHECK exits 0 (when_ok)."""
     m = LADDER.search(txt)
-    return section(txt, m, m.group(1), t) if m else None
+    return section(txt, m, m.group(1), t, live) if m else None
 
-def ladders(txt, t=None):
+def ladders(txt, t=None, live=True):
     """Every other `## <Topic> ladder ...` section that names a thread (in backticks, after the word thread, or the first hyphenated name in the heading):
     a topic ladder of a project with several, like hive-meta's. Each is a goal of its own, at a focus's pace in its thread (2026-11-07: meta-reflect sat
     2.4 h with open rungs because only `## Ladder` was read). The plain `## Ladder` is `ladder()`, not here."""
     out = []
     for m in LADDER_ANY.finditer(txt):
         if LADDER.match(m.group(0)): continue
-        lad = section(txt, m, m.group(1), t)
+        lad = section(txt, m, m.group(1), t, live)
         if lad["thread"]: lad["section"] = re.split(r"[(:]", m.group(1), maxsplit=1)[0].strip(); out.append(lad)
     return out
 
-def section(txt, m, heading, t=None):
+def section(txt, m, heading, t=None, live=True):
+    """One ladder's rungs. live=False reads only the text (state, words, after:) and runs no gate or watch, so no rung is marked waiting."""
     t = t or now()
     body = txt[m.end():]; end = re.search(r"^#{1,2}\s", body, re.M); body = body[:end.start()] if end else body
     th = re.search(r"`([^`]+)`", heading) or THREAD.search(heading) or re.search(r"(?<![\w-])([a-z][a-z0-9]*-[a-z0-9-]+)(?![\w-])", heading)
@@ -88,7 +89,7 @@ def section(txt, m, heading, t=None):
         a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
         rungs.append({"state": state, "text": text.strip(), "after": a.group(1) if a else None, "checked": "check:" in text})
     pw_th = th.group(1).lower() if th else ""   # the thread a person-wait rung watches (PERSON_WAIT_FLAG): only one the heading names, since a thread from prose may not be the keeper's (a87af); the hold is for answers the person posts
-    for r in rungs:
+    for r in rungs if live else ():
         w = ON_POST.search(r["text"])
         if w and r["state"] == " ": r["watch"] = w.group(1); r["waiting"] = not watch_fresh(w.group(1), r["text"])
         if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
@@ -710,17 +711,34 @@ def _focus_id(thread):
         return focus.focus_of(_FSTATE["st"], thread)
     except Exception: return None
 
-_LINT = {"at": 0.0, "items": None}
+_LINT = {"at": 0.0, "items": None}   # at: when lint was last tried, whether or not it answered
 LINT_TTL_S = 300
+_LINT_BUSY = threading.Lock()   # one background lint at a time
+
+def _lint_run():
+    """Run lint once. A failed or timed-out run counts as tried: the last answer stands (or none) until the TTL ends, so it is not paid again per ladder."""
+    try: items = json.loads(subprocess.run(["hive", "focus", "lint", "--json"], capture_output=True, text=True, timeout=30).stdout)
+    except Exception: items = _LINT["items"]
+    _LINT.update(at=time.time(), items=items)
+
+def _lint_later():
+    if not _LINT_BUSY.acquire(blocking=False): return
+    def go():
+        try: _lint_run()
+        finally: _LINT_BUSY.release()
+    try: threading.Thread(target=go, daemon=True).start()
+    except Exception: _LINT_BUSY.release()
 
 def _lint_items():
-    """`hive focus lint --json`, run at most once per LINT_TTL_S. The starter's floor calls card_mine for every gated ladder on each 3 s pass;
+    """`hive focus lint --json`, tried at most once per LINT_TTL_S. The starter's floor calls card_mine for every gated ladder on each 3 s pass;
     uncached, ~30 lint runs of 1.5 s each made a pass take ~50 s, and a person's post to a sleeping agent waited for it (the person, 112210364131).
-    Card flags change on a scale of hours (a round every PILE_EVERY_H), so five minutes old is fresh enough."""
-    if _LINT["items"] is None or time.time() - _LINT["at"] > LINT_TTL_S:
-        items = json.loads(subprocess.run(["hive", "focus", "lint", "--json"], capture_output=True, text=True, timeout=30).stdout)
-        _LINT.update(at=time.time(), items=items)
-    return _LINT["items"]
+    Card flags change on a scale of hours (a round every PILE_EVERY_H), so five minutes old is fresh enough.
+    Under WHEN_BG (the starter) lint runs in a thread and the last answer is used meanwhile, none before the first: on a loaded machine one run
+    passed its 30 s limit, the failure was not kept, and the next ladder paid it again (67 s pass, 54 s of it here, a084d 2026-12-23)."""
+    if time.time() - _LINT["at"] > LINT_TTL_S:
+        if WHEN_BG: _lint_later()
+        else: _lint_run()
+    return _LINT["items"] or []
 
 def card_mine(thread, run=None):
     """(focus id, the card's own clearable lint findings) for a thread; (None, []) when lint cannot run."""

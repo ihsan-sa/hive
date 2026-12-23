@@ -20,6 +20,8 @@ HOME = Path.home(); STATE = HOME / ".hive"
 DEFAULT_S = 3 * 3600   # a wait with no time in it: hand-offs close in a median 0.1 h, 75% within 6 h (followups.py, 7 days to 2026-11-25)
 GRACE_S = 60 * 60      # past the named time: a job, a builder or a timer that is a little late is not yet a dropped promise
 LOOKBACK_S = 3 * 86400 # waits older than this (by due time) are history: the keeper's stalled list has them
+SOON_S, SOON_LEAST_S = 600, 360   # a wake ahead of a named time (overdue's `soon`): 10 min before at most; 6 at least, as the watchdog looks every 5
+ASKED_S = 24 * 3600   # ... and only where the person wrote in the thread this long before the time was named, or since: waking for every named time is 16 a day, not 1
 ROLE_THREADS = {"keeper", "watchdog", "improve", "tidy"}   # a round there hands to the next round, which reads its own thread
 AGENT = re.compile(r"[a-z][0-9a-f]{4,}")   # hive's HASH_NAME: only an agent's post opens a wait (boxwatch, nightly, rootwarden notices are no promises)
 NOT_AGENT = ("person", "hives", "starter", "remind", "watchdog", "box", "progress", "asks", "keeper-timer", "postland", "leftover-router")
@@ -302,14 +304,19 @@ def delivers(p):
     return bool(DELIVERS.search(text)) and not goes_on(opening(text))   # "Rendering now from projects/reel/cut3.mp4 – next post is the film" (a0ad9 third pass)
 
 
-def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S):
+def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S, soon=False):
     """Waits due by `now` (unix) that nothing has answered: [{name, thread, at, why, due, post}], oldest first.
     stops: ~/.hive/stop-gate.jsonl rows; posts: board posts; reminders: ~/.hive/remind/reminders.json items.
     A wait opens on a `Waiting:` stop (or line in a post), or on a promise with a time in an agent's post text. It closes only on a result from
     that agent in that thread: a Done:/Blocked:/Needs the person:/Told to stop: line, a post that delivers (delivers()), or a hand-off. A later
     promise or Waiting: with a time replaces it; a post that only says it is still on it, or a Waiting: with no time, keeps the time already
     promised (review a0ad9, 11-25: "any later post closes it" let interim notes end the wait). It is not due while: no other agent ended a run
-    there since (unless that stop names it); if a stop line waits on the person, they haven't spoken; it has a reminder pending in that thread."""
+    there since (unless that stop names it); if a stop line waits on the person, they haven't spoken; it has a reminder pending in that thread.
+    `soon` adds the waits about to come due, marked "soon": a time the agent named itself, from soon_from() until it passes, in a thread the
+    person wrote in within ASKED_S before it was named, or since. The wake above comes 10 min to 1 h after the time, so an agent that had stopped was always late:
+    58 of the 239 late or missed answers in the 14 days to 2026-12-23, 10 of the 51 where the person was waiting
+    (projects/hive-meta/promised_times.py). A reminder there covers one of these only if it fires by the time; one its `if` check has held back
+    (`first_due`) may not."""
     stops = list(jsonl(STATE / "stop-gate.jsonl")) if stops is None else stops
     posts = list(jsonl(HOME / "board.jsonl")) if posts is None else posts
     if reminders is None:
@@ -334,17 +341,17 @@ def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S):
         pt.setdefault(p["thread"], []).append((at, who, p))
         if AGENT.fullmatch(who): ev.setdefault((who, p["thread"]), []).append((at, 1, None, p))
     remind = {(str(x.get("to", "")).lower(), x.get("thread")) for x in reminders or () if isinstance(x, dict)}
-
-    def opened(at, why, kind, pid, cur):
-        d = named_due(why, at)
-        if d is None and cur and cur["named"] and at <= cur["due"]: return cur   # "Waiting: the render" after "about 23:30": still 23:30
-        # ...but written after 23:30 it says what holds it now ("Waiting: printer offline"): a fresh 3 h (review a0ad9, 11-25: 5 of 13 stop-line false wakes)
-        return {"at": at, "why": why, "due": at + DEFAULT_S if d is None else d, "named": d is not None, "kind": kind, "post": pid}
+    fires = {} if soon else None   # (agent, thread) -> when its first reminder there goes off
+    for x in (reminders or ()) if soon else ():
+        if not isinstance(x, dict) or x.get("first_due"): continue
+        try: k, at = (str(x.get("to", "")).lower(), x.get("thread")), dt.datetime.fromisoformat(x["due"]).timestamp()   # `due` has no zone: this machine's
+        except (KeyError, TypeError, ValueError): continue
+        fires[k] = min(at, fires.get(k, at))
 
     out = []
     for (name, thread), es in ev.items():
         if thread in ROLE_THREADS: continue
-        try: w = _pair(name, thread, es, opened, now, lookback, pt, by_thread, remind)
+        try: w = _pair(name, thread, es, now, lookback, pt, by_thread, remind, fires)
         except (ValueError, OverflowError, OSError, TypeError): continue   # one bad row must not stop every wake (watchdog swallows the raise)
         if w: out.append(w)
     return sorted(out, key=lambda w: w["at"])
@@ -353,35 +360,59 @@ def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S):
 def _waiting(l): return bool(re.match(r"\s*\**waiting:", l, re.I))
 
 
-def _pair(name, thread, es, opened, now, lookback, pt, by_thread, remind):
-    """The lapsed wait of one agent in one thread, or None (overdue's loop body)."""
-    cur = None
-    for at, _, why, p in sorted(es, key=lambda e: (e[0], e[1])):
-        if p is None:   # a stop
-            cur = opened(at, why, "stop", None, cur) if _waiting(why) else None
-            continue
-        lines = [str(p.get("reason", ""))] + [l.strip().lstrip("*") for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]
-        wait = next((l for l in lines if _waiting(l)), None)
-        if wait: cur = opened(at, wait, "stop", p.get("id"), None if finished(p) else cur)   # "C345 is in ... Waiting: item 1": the held time is answered; the new wait is its
-        # own. "Render started on the GPU. Waiting: the render" answers nothing: the promised time stands (a0ad9 fourth pass)
-        elif any(STOP_LINE.match(l) for l in lines if l): cur = None
-        elif delivers(p): cur = None   # before promise_in: "here it is; I'm around until 18:00Z" delivers, it doesn't promise
-        elif (pr := promise_in(p.get("text"), at, revising=cur is not None)):
-            cur = {"at": at, "why": pr[0], "due": pr[1], "named": True, "kind": "text", "post": p.get("id")}
-        elif cur and (not cur["named"] or not interim(p)): cur = None   # a wait with no time: any later word closes it; a named one, any word but "still on it"
+def _opened(at, why, kind, pid, cur):
+    d = named_due(why, at)
+    if d is None and cur and cur["named"] and at <= cur["due"]: return cur   # "Waiting: the render" after "about 23:30": still 23:30
+    # ...but written after 23:30 it says what holds it now ("Waiting: printer offline"): a fresh 3 h (review a0ad9, 11-25: 5 of 13 stop-line false wakes)
+    return {"at": at, "why": why, "due": at + DEFAULT_S if d is None else d, "named": d is not None, "kind": kind, "post": pid}
+
+
+TOOL_POST = re.compile(r"\A\s*(?:heavy: `|(?:Switching to|Next wake on) \S+ \()")   # what a tool posts in the agent's own name: a job's finish line, a model switch
+
+
+def step(cur, at, why, p):
+    """One agent's open wait in one thread after its next stop (`why`, with p None) or its next post there (`p`): the same wait, a new one, or
+    None once a result closed it. Shared by overdue() and inbox.time_note, so the wake and the note agree on what is still owed."""
+    if p is None: return _opened(at, why, "stop", None, cur) if _waiting(why) else None
+    if TOOL_POST.match(str(p.get("text", ""))): return cur   # it answers nobody: a finished job closed the wait on its result, and nothing woke the agent that never read it
+    lines = [str(p.get("reason", ""))] + [l.strip().lstrip("*") for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]
+    wait = next((l for l in lines if _waiting(l)), None)
+    if wait: return _opened(at, wait, "stop", p.get("id"), None if finished(p) else cur)   # "C345 is in ... Waiting: item 1": the held time is answered; the new wait is its
+    # own. "Render started on the GPU. Waiting: the render" answers nothing: the promised time stands (a0ad9 fourth pass)
+    if any(STOP_LINE.match(l) for l in lines if l): return None
+    if delivers(p): return None   # before promise_in: "here it is; I'm around until 18:00Z" delivers, it doesn't promise
+    if (pr := promise_in(p.get("text"), at, revising=cur is not None)): return {"at": at, "why": pr[0], "due": pr[1], "named": True, "kind": "text", "post": p.get("id")}
+    return None if cur and (not cur["named"] or not interim(p)) else cur   # a wait with no time: any later word closes it; a named one, any word but "still on it"
+
+
+def soon_from(said, d):
+    """When a wake ahead of the named time `d` may go, for an agent whose last word there was at `said`: 6 to 10 min before it, never more than
+    half the time between them, so one that has just said where it stands is left alone."""
+    return d - min(SOON_S, max(SOON_LEAST_S, (d - said) / 4), (d - said) / 2)
+
+
+def _pair(name, thread, es, now, lookback, pt, by_thread, remind, fires=None):
+    """The lapsed wait of one agent in one thread, or None (overdue's loop body). With `fires` (overdue's `soon`), also one about to come due."""
+    cur = None; es = sorted(es, key=lambda e: (e[0], e[1]))
+    for at, _, why, p in es: cur = step(cur, at, why, p)
     if not cur: return None
     why, at, d = cur["why"], cur["at"], cur["due"]
     if ON_KEEPER.search(why): return None
-    if now < d + grace(at, d) or now - d > lookback: return None
+    soon = now < d
+    if soon:
+        if fires is None or not cur["named"] or now < soon_from(es[-1][0], d): return None
+        if not any(who == "person" and a >= at - ASKED_S for a, who, _ in pt.get(thread, ())): return None
+        if fires.get((name, thread), d + 61) <= d + 60: return None
+    elif now < d + grace(at, d) or now - d > lookback: return None
     after = [x for x in pt.get(thread, ()) if x[0] > at]
     spoke = max((a for a, who, _ in after if who in ("person", "hives")), default=0)
     if (ON_PERSON if cur["kind"] == "stop" else ON_PERSON_TEXT).search(why) and not spoke: return None
     said = [(a, who, "\n".join([str(p.get("reason", ""))] + [l for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]))
             for a, who, p in after if p.get("reason") or STOP_LINE.search(str(p.get("text", "")))]
     if any(a > max(at, spoke) and who != name and who not in NOT_AGENT and name not in w for a, who, w in by_thread.get(thread, []) + said): return None
-    if (name, thread) in remind: return None
+    if not soon and (name, thread) in remind: return None
     pid = cur["post"] or next((p.get("id") for a, who, p in reversed(pt.get(thread, ())) if who == name and a <= at + 5), None)
-    return {"name": name, "thread": thread, "at": at, "why": why, "due": d, "post": pid, "kind": cur["kind"]}
+    return {"name": name, "thread": thread, "at": at, "why": why, "due": d, "post": pid, "kind": cur["kind"], **({"soon": True} if soon else {})}
 
 
 def hm(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%m-%d %H:%MZ")
@@ -391,6 +422,12 @@ def wake_text(w, now):
     named = "the time in that line" if w.get("kind") == "text" or named_due(w["why"], w["at"]) is not None else f"{DEFAULT_S // 3600} h with no time named"
     clean = " ".join(w["why"].replace("@", "").replace("`", "'").split())[:300]
     said = "you said here at" if w.get("kind") == "text" else "your run here stopped at"
+    if w.get("soon"):
+        return (f"@{w['name']} {said} {hm(w['at'])}" + (f" (post {w['post']})" if w.get("post") else "") + f":\n> {clean}\n"
+                f"That time, {hm(w['due'])}, is {max(1, round((w['due'] - now) / 60))} min away, and the person has been writing in this thread. "
+                "Check what you waited on now. If the result is there, post it here. If it won't be by then, say so here in one line before the time passes: "
+                "what holds it and the new time. If it is on time, set yourself a reminder for it (`hive remind`) and stop.\n"
+                "(The watchdog says this once for each time you name; wake_waits in core/watchdog.py, core/promises.py.)")
     return (f"@{w['name']} {said} {hm(w['at'])}" + (f" (post {w['post']})" if w.get("post") else "") + f":\n> {clean}\n"
             f"That came due at {hm(w['due'])} ({named}) and no result has come back here from you in {(now - w['at']) / 3600:.1f} h. "
             "Check what you waited on (the builder's thread, the job, the timer) and post the result here; if it still isn't ready, "
