@@ -1,0 +1,1 @@
+vm rpm-ostree status -v | head -40; journalctl --no-pager -b -1 -u ostree-finalize-staged -u ostree-finalize-staged-hold | tail -30; journalctl --no-pager -b -u ostree-boot-complete | tail; df -h /boot; ls /boot/loader/entries
