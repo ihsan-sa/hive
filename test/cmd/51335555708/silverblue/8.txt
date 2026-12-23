@@ -1,0 +1,1 @@
+vm cat /proc/net/dev; rpm-ostree status | head -5; ps -eo pid,stat,wchan:30,time,args | grep -E "ostree|skopeo|proxy" | grep -v grep; ls /proc/981/fd | wc -l; ss -tnp | head -20
