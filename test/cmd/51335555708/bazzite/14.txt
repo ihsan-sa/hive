@@ -1,0 +1,13 @@
+vm mount --bind /boot /boot; findmnt /boot; rpm-ostree cleanup -p; echo done
+click 1045 100
+sleep 1
+click 1229 552
+sleep 1
+click 192 769
+sleep 10
+type cd ~/Downloads && sudo rpm-ostree install ./Hive-linux-x86_64.rpm
+key ret
+sleep 8
+type test
+key ret
+sleep 210
