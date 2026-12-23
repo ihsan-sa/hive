@@ -1,0 +1,7 @@
+click 1085 726
+sleep 2
+click 192 769
+sleep 8
+type cd ~/Downloads && sudo rpm-ostree install ./Hive-linux-x86_64.rpm
+key ret
+sleep 8
