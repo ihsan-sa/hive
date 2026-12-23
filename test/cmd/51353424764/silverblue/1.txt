@@ -1,0 +1,7 @@
+vm findmnt -n /boot; systemctl is-active sshd; loginctl list-sessions --no-legend
+key meta_l
+sleep 3
+type files
+sleep 3
+key ret
+sleep 10
