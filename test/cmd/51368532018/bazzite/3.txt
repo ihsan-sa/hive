@@ -1,0 +1,9 @@
+type systemctl reboot
+key ret
+sleep 200
+shot
+vm rpm -q hive-app; findmnt -n /boot
+key meta_l
+sleep 6
+type hive
+sleep 8
