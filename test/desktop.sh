@@ -42,7 +42,7 @@ if [ "$1" = boot ]; then
   exit 0
 fi
 
-name=$2; n=$3; out=$W/out/$n; mkdir -p "$out"
+name=$2; n=$3; k=0; out=$W/out/$n; mkdir -p "$out"
 [ -e "$W/ended" ] && exit 0
 [ -d "$W/cmds" ] || git clone -q --depth 1 -b test-desktop-app "https://github.com/$GITHUB_REPOSITORY" "$W/cmds"
 f=test/cmd/$GITHUB_RUN_ID/$name/$n.txt
