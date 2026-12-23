@@ -1,0 +1,11 @@
+key alt-f4
+sleep 2
+key meta_l
+sleep 3
+type terminal
+sleep 3
+key ret
+sleep 8
+type clear; uptime -s; date; systemctl status sshd --no-pager | head; ss -ltn | grep :22
+key ret
+sleep 5
