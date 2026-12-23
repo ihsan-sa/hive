@@ -1,0 +1,3 @@
+vm mount --bind /boot /boot; findmnt /boot
+vm systemctl reboot; sleep 100; true
+vm rpm -q hive-app; journalctl -b -1 -u ostree-finalize-staged --no-pager | tail -8
