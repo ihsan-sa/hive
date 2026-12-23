@@ -1,7 +1,1 @@
-vm findmnt -n /boot; rpm-ostree status | head -6
-key meta_l
-sleep 3
-type files
-sleep 3
-key ret
-sleep 8
+end
