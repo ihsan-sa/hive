@@ -19,9 +19,18 @@ if [ "$1" = boot ]; then
   ssh-keygen -q -t ed25519 -N '' -f "$W/key" <<<y >/dev/null
   podman pull -q "$img" || exit 1
   truncate -s 40G "$W/disk.raw"
-  podman run --rm --privileged --pid=host --security-opt label=disable -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v "$W:/out" "$img" \
-    bootc install to-disk --generic-image --via-loopback --filesystem ext4 --karg console=ttyS0 --karg systemd.wants=sshd.service \
-    --root-ssh-authorized-keys /out/key.pub /out/disk.raw > "$W/bootc.log" 2>&1 || { tail -30 "$W/bootc.log"; exit 1; }
+  # ESP, a /boot partition and the root, as the Fedora installer lays a disk out: `bootc install to-disk` makes no
+  # separate /boot, and there ostree cannot remount it, so a staged `rpm-ostree install` is lost at the reboot
+  t=$W/target; mkdir -p "$t"
+  printf 'label: gpt\nsize=600M, type=U\nsize=2G, type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\n' | sfdisk -q "$W/disk.raw" || exit 1
+  d=$(losetup -fP --show "$W/disk.raw") || exit 1; udevadm settle
+  mkfs.vfat -F32 "${d}p1" >/dev/null && mkfs.ext4 -qF "${d}p2" && mkfs.ext4 -qF -O verity "${d}p3" || exit 1
+  mount "${d}p3" "$t" && mkdir "$t/boot" && mount "${d}p2" "$t/boot" && mkdir "$t/boot/efi" && mount "${d}p1" "$t/boot/efi" || exit 1
+  podman run --rm --privileged --pid=host --security-opt label=disable -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v "$W:/out" -v "$t:/target:rshared" "$img" \
+    bootc install to-filesystem --generic-image --karg console=ttyS0 --karg systemd.wants=sshd.service \
+    --root-mount-spec "UUID=$(blkid -s UUID -o value "${d}p3")" --boot-mount-spec "UUID=$(blkid -s UUID -o value "${d}p2")" \
+    --root-ssh-authorized-keys /out/key.pub /target > "$W/bootc.log" 2>&1 || { tail -30 "$W/bootc.log"; exit 1; }
+  umount -R "$t" && losetup -d "$d" || exit 1
   podman rmi -f "$img" >/dev/null 2>&1
   qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 8G -bios /usr/share/ovmf/OVMF.fd -drive "file=$W/disk.raw,if=virtio,format=raw" \
     -nic user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-rng-pci -device virtio-vga,xres=1280,yres=800 \
