@@ -1,0 +1,2 @@
+shot
+vm rpm-ostree status | head -4; ps -o pid,etime,time,stat -p 981,1705
