@@ -1,0 +1,17 @@
+vm systemctl reboot
+sleep 150
+vm uptime -s; rpm-ostree status | head -8; rpm -q hive-app
+key meta_l
+sleep 3
+key meta_l
+sleep 3
+type terminal
+sleep 3
+key ret
+sleep 10
+type cd Downloads && sudo rpm-ostree install ./Hive-linux-x86_64.rpm
+key ret
+sleep 6
+type test
+key ret
+sleep 200
