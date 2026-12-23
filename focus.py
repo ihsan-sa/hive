@@ -82,7 +82,7 @@ The duty (time-invariant, no cleanup pulses): the agent that posts a result in a
 summary in the same run. The inbox hook says so once when it sees the result post and an older summary.
 Records go to ~/.hive/focus.jsonl, append-only: {kind: focus|tag|link|relation|summary|lead|arc|aim|check|check_done|check_untick|file|order|brief|seen, ..., from, at}.
 """
-import argparse, datetime as dt, json, os, re, sys, time
+import argparse, datetime as dt, functools, json, os, re, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -139,6 +139,7 @@ ASK = re.compile(r"\b(?:only you(?:rs?)?\b|(?<!what )wait(?:s|ing)? (?:only )?(?
 # are read whatever stands before them. (2026-11-16: a home where every ask was answered showed "1 may be yours" on all 18 focuses, from
 # the line that said nothing waits; 11 of the 200 card lines ever marked were of this kind.)
 NOT_ASK = re.compile(r"\b(?:nothing|no one|nobody|none|never|not|no|no longer|isn't|aren't|doesn't|don't|won't)\b[^.;:,()]{0,40}$", re.I)
+@functools.lru_cache(maxsize=32768)   # state() reads every line of every saved summary each time it is built: 96,000 calls (aba95, 2026-12-22)
 def reads_as_ask(t):
     """The words of line `t` that say something is the person's to do, or None."""
     for m in ASK.finditer(t or ""):
@@ -1230,10 +1231,12 @@ def lint(st, posts=None, only=None, waits=None, at=None):
                         "in": c["text"][:80], "check": c["id"],
                         "fix": f"if it is still theirs, put it under ## Needs you with its #thread (hive focus show {f['id']}, then hive focus set {f['id']}), \"if you want ...\" for an offer; if it is settled, tick it (hive focus check done {c['id']})"})
         # A date that has gone by, and a day word in an old line (2026-11-16): both were right on the day they were written.
-        dated = ([("lead", lead["text"], lead.get("since") or lead.get("at"), None)] if lead else []) + [(part, b, a, None) for part in ("now", "needs", "lately") for b, a in zip((s or {}).get(part) or [], (s or {}).get(part + "_at") or [])] + [("to-do", c["text"], c.get("at"), c["id"]) for c in f["checks"] if not c["done"]]
+        # The arc too (12222036facf): "Next read 1 Dec" stood as the current state on the page until 22 Dec.
+        arc = f.get("arc")
+        dated = ([("lead", lead["text"], lead.get("since") or lead.get("at"), None)] if lead else []) + ([("arc", arc["text"], arc.get("at"), None)] if arc else []) + [(part, b, a, None) for part in ("now", "needs", "lately") for b, a in zip((s or {}).get(part) or [], (s or {}).get(part + "_at") or [])] + [("to-do", c["text"], c.get("at"), c["id"]) for c in f["checks"] if not c["done"]]
         for part, b, wrote, cid in dated:
             if not wrote: continue
-            redo = f"if it happened, tick it (hive focus check done {cid}); if it is still to do, tick it and add it again with the day it is now due" if cid else "say what happened that day, or give the new date"
+            redo = f"if it happened, tick it (hive focus check done {cid}); if it is still to do, tick it and add it again with the day it is now due" if cid else f"\"Where it stands\" on the page still says it: write it again from the newest posts (hive focus arc {f['id']} \"...\")" if part == "arc" else "say what happened that day, or give the new date"
             for said, d in (late_dates(b, wrote, at) if part != "lately" else []):
                 out.append({"focus": f["id"], "kind": "past date", "part": part, "what": f"{said} has passed", "in": b[:80], "fix": f"it was still ahead when this was written {days(wrote, at)} ago: {redo}"})
             m = DAY_WORD.search(b)

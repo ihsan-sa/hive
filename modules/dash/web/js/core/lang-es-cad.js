@@ -5,6 +5,8 @@ const SELF = {
   "Comments pinned to the design": "Comentarios fijados en el diseño",
   "Comments couldn't be read:": "No se pudieron leer los comentarios:",
   "Click a part or drag a box · Esc stops": "Haz clic en una pieza o arrastra un recuadro · Esc termina",
+  "Tap a part or drag a box · + Comment stops": "Toca una pieza o arrastra un recuadro · + Comment termina",
+  "Tap a part to comment · + Comment stops": "Toca una pieza para comentar · + Comment termina",
   "Click a part to comment · Esc stops": "Haz clic en una pieza para comentar · Esc termina",
   "That didn't save:": "No se guardó:",
   "Enter adds · Ctrl+Enter sends · Esc cancels": "Enter añade · Ctrl+Enter envía · Esc cancela",
@@ -19,6 +21,8 @@ const SELF = {
     [/^(\d+) of (\d+)$/, "$1 de $2"],   // preview/model3d.js parts tree count while a search filters it
     [/^(\d+) parts? · click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan$/,
       (_, n) => `${n} ${n === "1" ? "pieza" : "piezas"} · haz clic en una pieza para seleccionarla, doble clic para acercarte · arrastra para girar, arrastra con el botón derecho para desplazar`],
+    [/^(\d+) parts? · tap a part to select it · drag to turn, two fingers to move or zoom$/,
+      (_, n) => `${n} ${n === "1" ? "pieza" : "piezas"} · toca una pieza para seleccionarla · arrastra para girar, dos dedos para mover o acercar`],
   ],
 };
 export default SELF;

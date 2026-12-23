@@ -605,6 +605,14 @@ html[data-read="1.3"]{--read-scale:1.3}
 /* HA-24: under the bar, each job running for the conversation with its newest line (comms.js jobRows): one line a row at every width, the command and
    the line cut, the age kept */
 .cm-head:has(>.cm-jobs){flex-wrap:wrap}
+/* Paused, on a phone: the strip with the Paused chip and Resume is hidden there, so the row is its own, under the title */
+.cm-paused{display:none}
+@media (max-width:699px){
+  .cm-head:has(>.cm-paused){flex-wrap:wrap}
+  .cm-head>.cm-paused{flex:0 0 100%;display:flex;min-width:0;padding:0 0 6px}
+  .cm-paused .pause-strip{flex:1 1 auto;justify-content:space-between}
+  .cm-paused .pause-resume{min-height:44px}
+}
 .cm-head>.cm-jobs{flex:0 0 100%;display:flex;flex-direction:column;min-width:0;padding:0 0 6px;font-size:var(--fs-small);line-height:20px;color:var(--ink-2)}
 /* the jobs fold behind a ⋯ with their count at the end of the status line (the person, 11291537a781) */
 .cm-jobs-b{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;min-height:24px;padding:0 6px;margin-left:6px;border-radius:999px;color:var(--ink-2);font-size:var(--fs-small)}

@@ -52,6 +52,10 @@ GOOD = ("delivered",)
 LIMIT_S = 60               # a limited run that ended this soon after its start, posting nothing, is not_run
 GRADED = ("delivered", "partial", "nothing", "silent")   # the denominator of outcome_delivered_pct; quiet and not_asked are neither
 SHORT = ("partial", "nothing")   # graded runs that fell short of what was asked
+# The grader's own model, by full name: "sonnet" means what the caller's environment pins, so the hourly timer (no pin) graded on 5.5 while an
+# agent's shell graded on 5.6, and one run could get two grades (hive-meta, 2026-12-22). It moves only by hand, after the same 30 runs or more
+# are graded on both (projects/hive-meta/grade_trial.py --model), so a before and an after are read by one grader.
+MODEL_ID = {"sonnet": "claude-sonnet-5-5"}
 CHEAP = (None, "", "sonnet", "haiku")   # models the step-up moves off
 STEP_UP_AFTER = 2          # this many short runs in a row by one agent in one thread, on a cheap model, and its next wake is on opus
 STEP_UP_TO = "opus"
@@ -800,7 +804,7 @@ def cmd_grade(a):
                 g = settled(got)
                 # "cost" is this grade's share of the grader's model call, not the run's spend (a4f6b 11-28: summing it read $14 for 3 days
                 # against $2568 of run spend; per-run spend is in projects/improve-survey/grade_spend.py)
-                append(to, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "cost": round(c / len(batch), 4),
+                append(to, {**r, **tag, "at": iso(), "grade": g["grade"], "why": clip(g.get("why"), 200), "posts": len(mine), "by": a.model, "grader": MODEL_ID.get(a.model, a.model), "cost": round(c / len(batch), 4),
                                 "draws": [x["grade"] for x in got], **cause_of(g)}); graded += 1
                 try: drafts += bool(GRADER_DRAFTS and write_draft(g, r, mine))
                 except OSError as e: print(f"outcomes: draft not written: {e}", file=sys.stderr)
@@ -836,7 +840,7 @@ def draw(batch, model, asks, rng=random):
     """One model call grading `batch` with its runs in a fresh order (a run's place in the batch is one more thing a single call
     leans on). Returns ({run key: grade dict}, cost); a reply that grades a run twice keeps the first (seen 2026-11-11..19, 12 rows)."""
     order = rng.sample(batch, len(batch))
-    out, c = asks.ask_model(PROMPT.replace("{blocks}", "\n\n".join(block(*b) for b in order)), model)
+    out, c = asks.ask_model(PROMPT.replace("{blocks}", "\n\n".join(block(*b) for b in order)), MODEL_ID.get(model, model))
     keys, got = {b[0]["key"] for b in batch}, {}
     for g in parse_grades(out):
         if g.get("run") in keys and g.get("grade") in MODEL_GRADES: got.setdefault(g["run"], g)
@@ -943,7 +947,7 @@ def handoff_stats(rows, t=None):
     person = sum(1 for r in read if (r.get("reread") or {}).get("why") == "handed to the person"); judged = len(read) - person
     den = sum(1 for r in rows if r.get("grade") in GRADED); d = sum(1 for r in rows if r.get("grade") == "delivered")
     return {"handoffs_read": len(read), "handoffs_to_person": person, "handoffs_landed": landed, "handoff_landed_pct": round(100.0 * landed / judged, 1) if judged else None,
-            "waiting_partials": sum(1 for r in rows_all if r.get("grade") == "partial" and r.get("by") != "rule" and _handoff_why(str(r.get("why") or ""))),
+            "waiting_partials": sum(1 for r in rows_all if r.get("grade") == "partial" and r.get("by") != "rule" and _handed(r)),
             "delivered_pct_settled": round(100.0 * d / den, 1) if den else None, "delivered_pct_with_landed": round(100.0 * (d + landed) / den, 1) if den else None,
             "settled_n": den}   # the settled runs both shares divide by: 14 on 12-14 00:52, when the window sat on 12-12 (no run ended) and read 78.6 (ad774)
 
@@ -1076,9 +1080,17 @@ TO_PERSON = re.compile(r"\b(hand\w*|pass\w*|left|wait\w*|await\w*|gave|give\w*|a
                        r"|\bperson'?s (go|ok|okay|call|decision|input|details|hands|hands-on|sign-?off|approval|answer)\b|\b(the )?person (must|needs to|has to|to decide)\b", re.I)   # stays partial, no model call
 NOT_HANDOFF = re.compile(r"\b(wak(e|ing|en)|woken)\b[^.;]{0,30}\bhand-?over", re.I)   # "the waking post's handover wasn't delivered": the run's own miss, not a hand-off
 RECEIVER = re.compile(r"(?<![\w`])@([a-z][0-9a-f]{4}|rootwarden)\b")
+# the grader's own cause for work passed on or still running: read again even when the why-line has none of HANDOFF's words (a4f6b, 12-23: 13 such
+# rows in 8 days were never read, 4 had landed). The rest stay out: "promised" and "plan-only" are the run's own undone work, "failed-check" and
+# "part-left" a miss, "not-due" handed nothing on, "to-person" and "to-rootwarden" wait on somebody's word (reviewer's call, not the author's).
+READ_CAUSES = ("handed-on", "long-job", "merge-pending")
 
 def handoff_partial(r):
-    return r.get("grade") == "partial" and r.get("by") != "rule" and not r.get("reread") and not r.get("closer") and _handoff_why(str(r.get("why") or ""))
+    return r.get("grade") == "partial" and r.get("by") != "rule" and not r.get("reread") and not r.get("closer") and _handed(r)
+
+def _handed(r):
+    w = str(r.get("why") or "")
+    return _handoff_why(w) or (r.get("cause") in READ_CAUSES and not PAUSED.search(w) and not NOT_HANDOFF.search(w))
 
 def _handoff_why(w):
     return bool(HANDOFF.search(w) or (ONGOING.search(w) and not PAUSED.search(w))) and not NOT_HANDOFF.search(w)
@@ -1140,7 +1152,7 @@ def second_read(r, posts, by_id, asks, model="sonnet", draws=REREAD_DRAWS, first
     ids, got, cost = {p.get("id") for p in fol}, [], 0.0
     for _ in range(draws):
         for _try in range(2):   # an empty or unparseable reply is asked again once; twice is no read at all (None: not written, read next hour)
-            out, c = asks.ask_model(reread_prompt(r, mine, fol), model); cost += c or 0.0
+            out, c = asks.ask_model(reread_prompt(r, mine, fol), MODEL_ID.get(model, model)); cost += c or 0.0
             g = last_json(out, asks)
             if isinstance(g, dict) and isinstance(g.get("landed"), bool): break
         else: return None, cost

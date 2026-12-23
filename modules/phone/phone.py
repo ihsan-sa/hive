@@ -193,7 +193,9 @@ def models():
             from faster_whisper import WhisperModel
             try: ort.preload_dlls()
             except Exception: pass
-            s = ort.InferenceSession(str(MOD / "models/kokoro-v1.0.onnx"), providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            o = ort.SessionOptions()
+            o.add_session_config_entry("session.intra_op.allow_spinning", "0")   # on a busy CPU its threads used up each other's turns while they waited: at load 70 on 20 cores 6 s of speech took 8.7 s to make, without it 3.9, both at the normal CPUWeight
+            s = ort.InferenceSession(str(MOD / "models/kokoro-v1.0.onnx"), o, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
             _tts = Kokoro.from_session(s, str(MOD / "models/voices-v1.0.bin"))
             gpu = cuda(); _beam = 5 if gpu else 1
             d = stt_dir(gpu); _hint = None if "distil" in d.name else STT_HINT
@@ -726,7 +728,7 @@ class Call:
     # events --------------------------------------------------------------
     def emit(self, kind, **kw):
         with self.cv:
-            self.events.append({"n": len(self.events), "kind": kind, "at": time.time(), **kw})
+            self.events.append({"kind": kind, **kw, "n": len(self.events), "at": time.time()})   # n is the page's place in the stream: no field of kw may replace it
             if len(self.events) > KEEP_AUDIO: self.events[-KEEP_AUDIO - 1].pop("audio", None)   # an hour-long call's old TTS would pile up in memory
             self.cv.notify_all()
 

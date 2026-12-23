@@ -1521,9 +1521,13 @@ def end_cause(r, rc, by, hit, authed, died, oom=False):
 STOP_NOTE_S = float(os.environ.get("HIVE_STOP_NOTE_S") or 45)
 QUIET_THREADS = {"starter", "keeper", "improve", "kb-dream"}
 
-def _clock(t):
-    d = dt.datetime.fromtimestamp(t).astimezone()
-    return d.strftime("%H:%M %Z" if d.date() == dt.datetime.now().astimezone().date() else "%a %H:%M %Z")
+def _clock(t, day=None):
+    """A time in a note, on the clock of whoever reads it (zone.py), with the day when it isn't today there; day=True or False settles it."""
+    try: import zone; z, label = zone.tz(), zone.label()
+    except Exception: z = label = None   # no zone.py beside this file: the machine's clock, and its own name
+    d = dt.datetime.fromtimestamp(t, z) if z else dt.datetime.fromtimestamp(t).astimezone()
+    if day is None: day = d.date() != dt.datetime.now(d.tzinfo).date()
+    return d.strftime("%a %H:%M " if day else "%H:%M ") + (label or d.strftime("%Z"))
 
 def stop_words(r, held):
     """(why it stopped, when it carries on) for a parked run's note. held: what keeps a run due now from starting, or None."""
@@ -1766,7 +1770,7 @@ def running(st=None, by_hand=False):
                     st.setdefault("limit_said", {})[scope or ""] = time.time()
                     more = len(cfg().get("logins", [])) > 1
                     post(f"Usage limit reached (`{r['name']}` first{f', the {scope.title()} limit' if scope else ''}). {f'{scope.title()} agents' if scope else 'Agents'}{f' on account {account_name(login)}' if more else ''} wait and carry on by themselves at "
-                         f"{dt.datetime.fromtimestamp(limits[key]).astimezone():%H:%M %Z}.{' Other models on it keep working.' if scope else ''}{' Other accounts with room keep working.' if more else ''}", [])  # the person doesn't want these in the inbox (2026-11-08)
+                         f"{_clock(limits[key])}.{' Other models on it keep working.' if scope else ''}{' Other accounts with room keep working.' if more else ''}", [])  # the person doesn't want these in the inbox (2026-11-08)
             elif st is not None and r.get("login") in {str(Path(l).expanduser()) for l in cfg().get("logins", [])} \
                     and (sid := auth_hit(r.get("out"))) is not None:  # same treatment as a limit, or the run just vanishes
                 login, limits = r["login"], st.setdefault("limits", {})
@@ -2346,12 +2350,35 @@ def person_landed(offset):
         if isinstance(q, dict) and q.get("from") == "person": return True
     return False
 
+PASS_SAMPLE_S = 2
+PASS_DIR = os.path.dirname(os.path.abspath(__file__))
+pass_where = {}   # where this pass's loop was, seen every PASS_SAMPLE_S: {"continuations>enqueue>ci_pending:870": times}
+
+def where_now(frame):
+    """The core functions a frame is inside, outermost first, with the innermost one's line; the loop itself (main) is left out."""
+    at = []
+    while frame:
+        code = frame.f_code
+        if os.path.dirname(os.path.abspath(code.co_filename)) == PASS_DIR and code.co_name not in ("main", "<module>"): at.append((code.co_name, frame.f_lineno))
+        frame = frame.f_back
+    return ">".join(n for n, _ in reversed(at)) + f":{at[0][1]}" if at else "main"
+
+def watch_passes(tid):
+    """Beside the loop: note where it is, so a slow_pass says which call held it. A step's seconds alone left `ready` and `rest` to guesswork
+    (improve 2026-12-23: 180 slow passes in a day were in those two, each a dozen calls long)."""
+    while True:
+        time.sleep(PASS_SAMPLE_S)
+        try:
+            w = where_now(sys._current_frames().get(tid)); pass_where[w] = pass_where.get(w, 0) + 1
+        except Exception: pass   # a missed look costs nothing; the loop goes on
+
 def slow_pass(c, marks, launched):
     """Log a pass that took over slow_pass_s (default 30): its steps' seconds, so a silent minute like 12-05 19:09:30-19:10:22 shows where it went."""
     took = time.time() - marks[0][1]
     if took < (c.get("slow_pass_s") or 30): return
     marks = marks + [("rest", time.time())]
-    log(event="slow_pass", s=round(took, 1), launched=launched, steps={b[0]: round(b[1] - a[1], 1) for a, b in zip(marks, marks[1:])})
+    log(event="slow_pass", s=round(took, 1), launched=launched, steps={b[0]: round(b[1] - a[1], 1) for a, b in zip(marks, marks[1:])},
+        **({"where": top} if (top := {w[-160:]: n * PASS_SAMPLE_S for w, n in sorted(list(pass_where.items()), key=lambda x: -x[1])[:4]}) else {}))   # seconds, about
 
 def said_as(p):
     """The starter's reading of a post: an `hive relay` copy of the person's post is written by its relayer since 11-29 (the person,
@@ -3231,7 +3258,19 @@ def job_wake_note(posts):
         import goals as G
         if not G.JOB_SPLIT: return ""
     except Exception: return ""
-    if not any(str(p.get("text", "")).startswith("heavy: `") or str(p.get("from", "")).lower() == "remind" for p in posts): return ""
+    woke = any(str(p.get("text", "")).startswith("heavy: `") or str(p.get("from", "")).lower() == "remind" for p in posts)
+    ids = {p.get("id") for p in posts if p.get("id") and not p.get("text")}
+    if ids and not woke:  # the starter's posts carry ids, not text, so no heavy notice got the note 12-20..12-22: read them from the board's tail
+        try:
+            with open(BOARD, "rb") as f:
+                f.seek(max(0, f.seek(0, 2) - 1048576)); lines = f.read().decode("utf-8", "replace").splitlines()
+        except OSError: lines = []
+        for l in lines:
+            if "heavy: `" not in l: continue
+            try: q = json.loads(l)
+            except ValueError: continue
+            if q.get("id") in ids and str(q.get("text", "")).startswith("heavy: `"): woke = True; break
+    if not woke: return ""
     return (" This wake is a job's end or a reminder. If the step you take now starts another job longer than about 15 min, post what "
             "you built or fixed as the result and, on a ladder, tick it as its own `- [x]` rung with your post id and turn the open rung "
             "into the reading of the job with a `` when:`CHECK` `` gate on its result file or post, so your post delivers that part.")
@@ -4624,8 +4663,8 @@ def pause_notice(c, signed_in, st=None):
                     "Once they resume it, everything waiting carries on by itself.")
         if a.get("spent"):  # the shared Claude account is out for every demo Hive, not this Hive's own allowance
             when = ""
-            try: when = " It has room again at " + dt.datetime.strptime(a["resets"], "%Y-%m-%dT%H:%M:%SZ").replace(
-                tzinfo=dt.timezone.utc).astimezone().strftime("%a %H:%M %Z") + "."
+            try: when = " It has room again at " + _clock(dt.datetime.strptime(a["resets"], "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=dt.timezone.utc).timestamp(), day=True) + "."
             except (KeyError, TypeError, ValueError): pass
             return ("The Claude account every demo Hive shares has reached its usage limit for now, so new work and stopped agents wait."
                     + when + " This Hive's own allowance is not used up: everything waiting carries on by itself once the account has room.")
@@ -4637,7 +4676,7 @@ def pause_notice(c, signed_in, st=None):
     person = names(fb.get("chain", [])) if "person" in fb.get("for", ["person"]) or "*" in fb.get("for", []) else []
     head = "Every login is paused, past its stop line or at a usage limit, so new work and stopped agents wait. "
     at = back_at(c, st) if st is not None else None
-    when = f"The first account has room again at {at:%a %H:%M %Z}; everything waiting carries on by itself then. " if at else \
+    when = f"The first account has room again at {_clock(at.timestamp(), day=True)}; everything waiting carries on by itself then. " if at else \
         "" if st is None else "No account gives a time it has room again yet; everything waiting carries on by itself once one does. "
     def fb_held(names):  # the fallback is set up, but is it taking work now? (Codex at its own limit, 2026-11-21 08:00-14:00, while this said it carried on)
         return {n: why for n in names if (pc := (c.get("providers") or {}).get(n)) and (why := provider_room(c, n, pc, {}))}
@@ -4911,8 +4950,11 @@ def main():
     efforts[0] = st.setdefault("efforts", {})
     effort_picks[0] = st.setdefault("effort_picks", {})
     u, paused, pcache = {}, False, {}
+    threading.Thread(target=watch_passes, args=(threading.get_ident(),), daemon=True).start()
     while True:
         c = cfg()
+        if cont: cont.G.WHEN_BG = bool(c.get("when_bg"))   # goals.py: old gate answers are refreshed beside this loop, not in it
+        pass_where.clear()
         marks = [("read", time.time())]   # D46: where a pass's time goes (slow_pass, flag person_first)
         size = BOARD.stat().st_size if BOARD.exists() else 0
         if size < st["offset"]:  # board was rewritten (a git stash under ~ did it twice on 2026-11-04): don't replay it, but say so in the log

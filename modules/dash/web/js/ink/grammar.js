@@ -147,6 +147,10 @@ export function markLine(raw) {
     let t = part.trim(), m;
     while (t && (m = PT.exec(t))) {
       pts.push([+m[1], +m[2]]); t = t.slice(m[0].length).trim();
+      // r=60x24 (or rx=60 ry=24) is half the width by half the height, as r is half of both. Read as r=60 alone, a ring meant for one
+      // line came out twice as tall and took in the line above
+      const rr = /^r(?:x\s*=?\s*(\d+(?:\.\d+)?)[\s,]*ry\s*=?\s*|\s*=?\s*(\d+(?:\.\d+)?)\s*[x×]\s*)(\d+(?:\.\d+)?)/i.exec(t);
+      if (rr) { opt.w = 2 * (rr[1] || rr[2]); opt.h = 2 * rr[3]; t = t.slice(rr[0].length).trim(); }
       const r = /^r\s*=?\s*(\d+(?:\.\d+)?)/i.exec(t); if (r) { opt.r = +r[1]; t = t.slice(r[0].length).trim(); }
       const wh = /^(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i.exec(t); if (wh) { opt.w = +wh[1]; opt.h = +wh[2]; t = t.slice(wh[0].length).trim(); }
       const ww = /^w\s*=?\s*(\d+(?:\.\d+)?)/i.exec(t); if (ww) { opt.w = +ww[1]; t = t.slice(ww[0].length).trim(); }

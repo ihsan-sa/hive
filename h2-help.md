@@ -196,7 +196,7 @@ hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID 
 
 ## hive remember
 
-hive remember "fact" [--asked] | --replace ID "fact" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)
+hive remember "fact" [--asked] | --replace ID "fact" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given or told to read (`kb open memory.md`) (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)
 
 ## hive forget
 

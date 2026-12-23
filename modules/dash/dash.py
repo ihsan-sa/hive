@@ -2159,7 +2159,8 @@ def drafts_in(thread, steps=False):
 
 def person_stopped(r, stem):
     """A run record whose process is gone because the person stopped it (kill_run's record names the same pid)."""
-    if alive(r.get("pid")): return False
+    i = proc_info(r.get("pid"))
+    if i and i[0] not in "ZX": return False   # ended but not collected by the starter yet (Z) is gone too: its chat said "Working" for up to 28 s after a Stop
     k = jload(STATE / "killed" / f"{r.get('name', stem)}.json", {}) or {}
     return bool(k) and k.get("pid") == r.get("pid")
 
@@ -5523,8 +5524,19 @@ def set_secret(name, value, signer, delete=False):
     SECRETS.chmod(0o700)
     had = f.exists()
     write_text_private(f, value.strip() + "\n"); _CONN_CACHE.clear()
-    dash_note(f"Secret `{name}` {'replaced' if had else 'set'} by {who}, in the web app. It's in `~/.config/hive/secrets/{name}`, mode 600. Don't print it.", "secrets")
+    old = "" if had else stale_missing(name)
+    dash_note(f"Secret `{name}` {'replaced' if had else 'set'} by {who}, in the web app. It's in `~/.config/hive/secrets/{name}`, mode 600. Don't print it." + old, "secrets")
     return {"ok": True}
+
+
+def stale_missing(name):
+    """Notes that still say what this key is for isn't set up, for the post about the key. From its name only, never its value."""
+    try:
+        if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+        import missing
+        lines = missing.say(missing.hits(missing.secret_names(name), str(HOME)))
+    except Exception: return ""  # an older core has no missing.py
+    return "\n\n" + "\n".join(lines) if lines else ""
 
 
 def write_text_private(path, text):
@@ -6742,15 +6754,23 @@ def ladder_now(ttl=20):
         return json.dumps(d).encode() if live else raw
     except (ValueError, AttributeError): return raw
 
+AWAY = {}   # core/away.py, loaded once
+
 def closed_asks():
-    """Ids of the posts whose ask is over (`hive foryou close`): withdrawn, answered elsewhere, or done by an agent."""
-    out = set()
-    try: lines = (STATE / "for-you-closed.jsonl").read_text(errors="replace").splitlines()
-    except OSError: return out
-    for ln in lines:
-        try: out.add(str(json.loads(ln).get("post") or ""))
-        except (ValueError, AttributeError): pass
-    return out - {""}
+    """Ids of the posts whose ask is over (`hive foryou close`, or aged out), as core/away.py closed_for_yous reads them, so a new rule there counts here too."""
+    try:
+        if "m" not in AWAY:
+            spec = importlib.util.spec_from_file_location("h2_away", HOME / "core" / "away.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); AWAY["m"] = m
+        m = AWAY["m"]; m.CLOSED = STATE / "for-you-closed.jsonl"
+        return set(m.closed_for_yous()) - {""}
+    except (OSError, ImportError, SyntaxError, AttributeError): return set()   # no core, or one caught mid-edit: nothing is hidden
+
+
+def over_asks():
+    """Ids of the For you lines that are over: closed by hand, or taken off the person's list by the core's judge (needs_you.py writes those every half hour)."""
+    try: judged = json.loads((STATE / "for-you-over.json").read_text()).get("over") or []
+    except (OSError, ValueError, AttributeError): judged = []
+    return sorted(closed_asks() | {str(i) for i in judged})
 
 
 def inbox_view(limit=200, brief=False):
@@ -10791,7 +10811,7 @@ def serve(port):
             elif u.path == "/api/thread-names":
                 self.send(json.dumps(thread_names()).encode(), J)
             elif u.path == "/api/thread-meta":
-                self.send(json.dumps(thread_meta()).encode(), J)
+                self.send(json.dumps({**thread_meta(), "~over": over_asks()}).encode(), J)   # "~over" is no thread's name: the page takes it off (store.js loadThreadMeta)
             elif u.path == "/api/shown":
                 self.send(json.dumps(shown_now()).encode(), J)
             elif u.path == "/api/thread-find":

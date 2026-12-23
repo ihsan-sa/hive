@@ -448,12 +448,13 @@ def person_text(p):
     return re.sub(r"^\((?:from [^,()]+, )?web app[^()]*\)", "", text.strip()).strip()
 
 def usage_until(text, at):
-    """The end a usage pause names ("tomorrow noon", "tomorrow 1pm"), as an epoch on this machine's clock, else None (until the person resumes)."""
+    """The end a usage pause names ("tomorrow noon", "tomorrow 1pm"), read on the person's clock, as an epoch, else None (until the person resumes)."""
+    import zone
     m = TOMORROW_AT.search(text)
     if not m: return None
-    day = dt.datetime.fromtimestamp(at).astimezone().date() + dt.timedelta(days=1)
+    day = dt.datetime.fromtimestamp(at, zone.tz()).date() + dt.timedelta(days=1)
     hour, minute = (12, 0) if m.group(1) else (int(m.group(2)) % 12 + (12 if m.group(4).lower() == "p" else 0), int(m.group(3) or 0))
-    return dt.datetime.combine(day, dt.time(hour, minute)).astimezone().timestamp()
+    return dt.datetime.combine(day, dt.time(hour, minute), zone.tz()).timestamp()
 
 def hive_pause(p, T=None):
     """Every board post, in order. A person's pause that gives usage as its reason, or asks for all of it, pauses every tier (tiers.pause_all) until the time it
@@ -480,7 +481,8 @@ def hive_pause(p, T=None):
     if not done: return None
     T.save(d, "person", f"pause all for usage until {until}: {done}", p.get("id"))
     record("hive_pause", post=p.get("id"), thread=p.get("thread"), until=until, tiers=done)
-    end = f"until {dt.datetime.fromtimestamp(until).astimezone():%a %-I:%M %p}, when it starts again by itself" if until else "until you say resume"
+    import zone
+    end = f"until {dt.datetime.fromtimestamp(until, zone.tz()):%a %-I:%M %p} {zone.label()}, when it starts again by itself" if until else "until you say resume"
     why = "your post gives usage as the reason, and usage is the whole account's" if usage_pause(text) else "your post asks to pause all of it"
     return (f"Paused all work, not just this thread, {end}: {why}. "
             "Agents at work finish the step they are on; nothing new starts, except for your own posts. "
@@ -642,6 +644,7 @@ def check(intent, st, c, alive):
     return None
 
 NEXT_AFTER = re.compile(r"\b(?:after:?|on or after|not before|on)\s*(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?", re.I)
+THEN = re.compile(r"(?:[,;.]\s*|\band\s+)then\b.*?(?=\.\s|$)", re.I | re.S)   # to the end of its sentence
 DEFER_MAX_D = 14   # a Next dated further out than this is held only this long: superseded() drops it sooner if anyone moves the thread
 def not_before(line, t=None):
     """When a Next line says its step can run, as seconds, if that is later than t (default now); else None. Read the way the keeper reads a rung's
@@ -649,7 +652,7 @@ def not_before(line, t=None):
     launched on a Next that named a later after-date; graded, 5 of 8 delivered (93% for the rest), with 15 more graded not asked and 3 quiet (aceaa, R58).
     "on DATE" counts too: "Next: on 2026-11-24 run ..." launched meta-person 3 times a day on 11-19..22 to find it not due (ac89a)."""
     t = t or now().timestamp()
-    step = re.split(r"check:", line, maxsplit=1, flags=re.I)[0]
+    step = THEN.sub("", re.split(r"check:", line, maxsplit=1, flags=re.I)[0])   # "A, then B on DATE": A is free now (a74d5 12220402db1d and 2 more of 4006 intents were held for B's date, a8302)
     m = NEXT_AFTER.search(step) or G.CHECK_ON.search(line)
     if not m: return short_date(step, t) or time_only(step, t)
     timed = m.re is NEXT_AFTER and m.group(2)   # a day alone is midnight on this machine's clock (Toronto), as goals.section reads a rung's after: (affe1)
@@ -827,7 +830,7 @@ def ci_run(line):
     repos = list(dict.fromkeys(named + [r for r, _ in seen.most_common(4)]))
     return {"id": m.group(1), "repos": repos[:5]} if repos else None
 
-CI_WAIT = re.compile(r"\b(?:once|when|after|until)\s+(?:the\s+)?(?:PR\s*#?(\d+)(?:['’]s)?\s+)?(?:CI\b|checks?\b|merges?\b|is merged\b|(?:goes|is) green\b)", re.I)
+CI_WAIT = re.compile(r"\b(?:once|when|after|until)\s+(?:the\s+|its\s+)?(?:PR\s*#?(\d+)(?:['’]s)?\s+)?(?:CI\b|checks?\b|merges?\b|is merged\b|(?:goes|is) green\b)", re.I)
 PULL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 def pr_ci(line, text=""):
     """The pull request a Next waits on, as {"id": "pr<N>", "pr", "repos"}, or None, when the step itself waits on CI or a merge ("once CI is green",
@@ -838,8 +841,10 @@ def pr_ci(line, text=""):
     if not (m := CI_WAIT.search(step)): return None
     both = f"{line}\n{text or ''}"
     pulls = list(dict.fromkeys(PULL.findall(both)))
-    if m.group(1):
-        n = m.group(1); repos = [r for r, k in pulls if k == n] or list(dict.fromkeys(CI_REPO.findall(both)))
+    n = m.group(1)
+    if not n and re.search(r"\bits\s", m.group(0), re.I): n = (re.findall(r"\bPR\s*#?(\d+)", step[:m.start()], re.I) or [None])[-1]   # "merge PR 2055 once its CI finishes" (a74d5 122208246150)
+    if n:
+        repos = [r for r, k in pulls if k == n] or list(dict.fromkeys(CI_REPO.findall(both)))
     else:
         if len({k for _, k in pulls}) != 1: return None
         n = pulls[0][1]; repos = [r for r, _ in pulls]
@@ -878,11 +883,14 @@ def ci_pending(ci, t=None):
     return bool(c["repo"]) and c["status"] != "completed"
 
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
-SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
+WEEKDAY = r"(?:the\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?,?\s+)?(?:the\s+)?"   # "on Thursday 24 December", "on the Dec 22 nightly"
+SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*" + WEEKDAY + r"(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
+CLOCK_ON = re.compile(r"\b(?:vancouver|toronto|pacific|eastern)(?:\s+time)?\)?,?\s*$", re.I)   # the clock stands right before the day it is for
 def short_date(step, t):
     """not_before's second reading, for the step's words only: "until 2026-11-23", "on 11-24", "after Nov 28", "after 24 Nov" (a yearless date counts only if it falls
     within 30 days back to 60 days ahead of t, so "after 3-5 rungs" is no date). 5 launches on 11-14..11-21 named a later day in these forms and woke early: a4698 "on 11-16",
-    a12a7 "on 11-24", a51fe "after 11-21" and "after 11-27", a5fef "after Nov 28" (ad388, time-invariance.md 2026-11-22 table)."""
+    a12a7 "on 11-24", a51fe "after 11-21" and "after 11-27", a5fef "after Nov 28" (ad388, time-invariance.md 2026-11-22 table). A weekday or "the" may stand before the day, and a zoned clock right before it sets the time:
+    ae868 12221339aec3 "due after 5:10 pm Vancouver time on Thursday 24 December" woke two days early, aabe2 122107290adf "on the Dec 22 nightly" 17 h (a8302)."""
     for m in SHORT_DATE.finditer(step):
         try:
             if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + "T00:00").astimezone()
@@ -894,17 +902,31 @@ def short_date(step, t):
                 if not near: continue   # "after 3-5 rungs" is not a March date: a yearless date counts only within 30 days back to 60 ahead
                 when = near[0]
         except ValueError: continue
-        when = when.timestamp()
+        when = (clock(step[:m.start()], when.date(), t) if CLOCK_ON.search(step[:m.start()]) else None) or when.timestamp()
         return min(when, t + DEFER_MAX_D * 86400) if when > t else None
     return None
+
+CLOCK = re.compile(r"\b(?:after:?|on or after|not before|from)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?\s*\(?(vancouver|toronto|pacific|eastern)(?:\s+time)?\b", re.I)
+def clock(step, day, t):
+    """The time of a step's zoned local clock ("after 5:10 pm Vancouver time") on `day` (a date; None is today in that zone), or None."""
+    if not (m := CLOCK.search(step)): return None
+    h, mi, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if not half and not m.group(2) or half and not 1 <= h <= 12: return None   # "after 3 Vancouver ..." is a count, not a time
+    if half: h = h % 12 + (12 if half == "p" else 0)
+    if h > 23 or mi > 59: return None
+    import zone
+    tz = zone.of(m.group(4))
+    return dt.datetime.combine(day or dt.datetime.fromtimestamp(t, tz).date(), dt.time(h, mi), tzinfo=tz).timestamp()
 
 TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
 def time_only(step, t):
     """not_before's last reading: a step dated by a UTC time and no day ("after 18:00Z", "after 09:50 UTC today") waits for that time today; one
-    already past today launches now (it may mean tomorrow, but holding it a day on a guess costs more than one early hop). Only Z or UTC times count:
-    a bare "after 18:00" could be local. 4 of 6 launches on 11-08..11-29 whose Next named only a time woke before it: ad59f 11-08 08:18 and 11-18
+    already past today launches now (it may mean tomorrow, but holding it a day on a guess costs more than one early hop). Only a time with Z, UTC or a
+    zone's name (clock) counts: a bare "after 18:00" could be anyone's. 4 of 6 launches on 11-08..11-29 whose Next named only a time woke before it: ad59f 11-08 08:18 and 11-18
     08:10, nightly 11-10 09:20, a3536 11-29 05:21 on "after 18:00Z" (hive-meta keeper round 2026-11-29)."""
-    if step_days(step, t) or not (m := TIME_ONLY.search(step)): return None
+    if step_days(step, t): return None
+    if not (m := TIME_ONLY.search(step)):
+        when = clock(step, None, t); return when if when and when > t else None
     h, mi = int(m.group(1)), int(m.group(2))
     if h > 23 or mi > 59: return None
     when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()

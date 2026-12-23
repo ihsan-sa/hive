@@ -1079,6 +1079,24 @@ def first_line(name, rec, t=None):
             f"{rec.get('thread') or 'you were started in'}: one or two lines, the answer if you have it, else what you are doing "
             "and when to expect the result. Then carry on.")
 
+CLOCK_S = 3600
+
+def clock_note(name, rec, t=None):
+    """The person's clock (zone.clock_line), at a run's first tool call and again each CLOCK_S. Agents see machine time and UTC, and did the
+    sum in their heads: five corrected posts on 2026-12-22 were each an hour early (Toronto minus 3, the old winter gap), one by an
+    agent that had just read the rule. Marked only when it is about to be printed. Empty when the clocks agree, and on any error."""
+    if os.environ.get("HIVE_DOOR") or not rec.get("at"): return ""
+    t = time.time() if t is None else t
+    try:
+        mark = STATE / "clock-told" / name
+        try: run, told = mark.read_text().split(); told = float(told) if run == rec["at"] else 0
+        except (OSError, ValueError): told = 0
+        if t - told < CLOCK_S: return ""
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import zone
+        if (line := zone.clock_line(t)): mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(f"{rec['at']} {t:.0f}")
+        return line
+    except Exception: return ""
+
 def model_check(name, rec):
     """Once per run, at the MODEL_CHECK_AT-th tool call: is this still the right model? Context only, no reply forced, and it
     asks both ways. Self-judged switches were 0 of 12 to 2026-11-05 (kb/model-cost.md): nothing asked at the moment work shifts."""
@@ -1486,6 +1504,28 @@ def overlap_note(name, rec, payload):
         return overlap.note(name, rec, payload, STATE / "overlap-told" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}")
     except Exception: return ""  # a note never holds up a tool call
 
+AGAIN_S = 86400
+def again_note(name, rec, held):
+    """The person's post this agent has may be about something already called finished: the line againlook.py found for it, once an agent.
+    held: ids handed over mid-run. Reads only the end of ~/.hive/again-note.jsonl, which holds a line only with "again_note": "on"."""
+    if os.environ.get("HIVE_DOOR") or WARDEN.fullmatch(name) or rec.get("by") == "phone": return None
+    try:
+        with (STATE / "again-note.jsonl").open("rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 65536)); tail = fh.read().decode(errors="replace").splitlines()
+    except OSError: return None
+    mine = set(held) | {rec.get("post")} | {x.get("id") if isinstance(x, dict) else x for k in ("joined", "woke", "slept") for x in rec.get(k) or []}
+    out = []
+    for ln in tail:
+        if '"line"' not in ln: continue
+        try: r = json.loads(ln); due = r["post"] in mine and time.time() - dt.datetime.fromisoformat(r["at"]).timestamp() < AGAIN_S
+        except (ValueError, KeyError, TypeError): continue   # the first line may be cut
+        if not due or r.get("only") and r["only"] != rec.get("thread"): continue   # "only": an ask of a group with its own instructions
+        (STATE / "again-told").mkdir(parents=True, exist_ok=True)
+        try: (STATE / "again-told" / f"{r['post']}-{name}").open("x").close()
+        except FileExistsError: continue
+        out.append(r["line"])
+    return "\n\n".join(out) or None
+
 def main():
     name = os.environ.get("HIVE_NAME", "").lower()
     if not name: return
@@ -1564,6 +1604,11 @@ def main():
         try: pn = pause_note(name, rec)
         except Exception: pn = None  # a note never holds up a tool call
         if pn: check = "\n\n".join(x for x in (pn, check) if x)
+    try:
+        an = again_note(name, rec, {x for x in seen if x[:1] != "@"} | {p["id"] for p in ps}) if event in ("PostToolUse", "PostToolUseFailure", "Stop") else None
+        if an and event == "PostToolUse" and end_post(name, rec, payload): an = "Not ended on that post, because of this:\n\n" + an
+    except Exception: an = None  # never holds up a tool call or a stop
+    if an and event != "Stop": check = "\n\n".join(x for x in (check, an) if x)
     sk = ""
     if event == "PostToolUse":  # a learned skill whose trigger this command matched: point at it once a run (core/skills.py; off unless config.json "skill_pointer")
         try:
@@ -1577,7 +1622,7 @@ def main():
             why = end_decision(name, rec, end)
             print(json.dumps({"continue": False, "stopReason": "ended on its post (hive post --end)"} if why is None else {"hookSpecificOutput": {"hookEventName": event, "additionalContext": why}}))
             return
-        if event == "Stop" and (why := "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or open_at_stop(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec)) if x)):
+        if event == "Stop" and (why := "\n\n".join(x for x in (an, unanswered(name, rec) or intent_only(name, rec) or open_at_stop(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec)) if x)):
             print(json.dumps({"decision": "block", "reason": "\n\n".join(x for x in (why, focus_nudge(name, rec)) if x)}))
         elif event == "Stop" and (fn := focus_nudge(name, rec)):
             print(json.dumps({"decision": "block", "reason": fn}))
@@ -1589,6 +1634,7 @@ def main():
             if event == "PostToolUse":
                 try: wn = wait_note(name, rec, payload, []).strip()
                 except Exception: pass  # a note never holds up a tool call
+                wn = "\n\n".join(x for x in (wn, clock_note(name, rec)) if x)
             if first or check or sk or wn:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": "\n\n".join(x for x in (first, check, sk, wn) if x)}}))
         return
@@ -1596,6 +1642,7 @@ def main():
     msg = ("New on the board for you while you work (you'll get these automatically; answer with "
            "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + gotcha_note(ps, name) + focus_hint(ps) + note + model_note(name, rec, ps))
     if event == "Stop":
+        if an: msg += "\n\n" + an
         print(json.dumps({"decision": "block", "reason": msg}))
     else:
         if first and not note: msg += "\n\n" + first   # the person note already asks for a post
@@ -1608,6 +1655,7 @@ def main():
             except Exception: pass
         try: msg += stopped_note(payload, ps)
         except Exception: pass
+        if event == "PostToolUse" and (cn := clock_note(name, rec)): msg += "\n\n" + cn
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": msg}}))
 
 if __name__ == "__main__":

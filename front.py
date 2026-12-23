@@ -16,7 +16,7 @@ person acts, in a few words, and by when. Code does the ordering, and the page p
 An ask is {id, text, th, focus, src, post, t}, as in asklook.py, which decides what folds. Nothing is hidden, folded or closed here: an ask with no
 look yet, or one the model was unsure of, stands in the middle, and one that looks over stands last. Off unless core/config.json has "front_queue": true.
 """
-import concurrent.futures as cf, datetime, fcntl, hashlib, json, os, re, subprocess, sys, time
+import collections, concurrent.futures as cf, datetime, fcntl, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
@@ -146,8 +146,6 @@ def returns(i, e):
     v = load().get(i)
     return v is not None and place(v, {}, time.time())[0] < 5
 
-MARKS = P.STATE / "thread-meta.json", P.STATE / "important.jsonl", P.STATE / "faded.jsonl", P.STATE / "faded-rules.jsonl"   # as dash.py thread_meta() reads them
-OUTSIDE, FOR_THEM = ("person", "box", "hives", "h0", "h1", "autobox"), re.compile(r"(?<![\w`])@person\b|^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:", re.I | re.M)
 KEY_WORD, GLUE = re.compile(r"[a-z][a-z0-9-]{2,}"), frozenset("the and for you your with from that this then than are was were not but has have had will can its our any all into onto out off who what when where which there their them they".split())
 
 def rows_of(v, k): return [r for r in v.get(k) or [] if isinstance(r, dict)] if isinstance(v, dict) and isinstance(v.get(k), list) else []
@@ -160,74 +158,39 @@ def one_step(line, row):
     b = key_words(line["text"])
     return any(len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= 0.5 for a in (key_words(row["text"]), key_words(row.get("say"))))
 
-def marks():
-    """{thread: {"pin", "important", "faded", "archived": when}}: the person's marks, and an agent's unless they took it off after it."""
-    try: v = json.loads(MARKS[0].read_text())
-    except (OSError, ValueError): v = {}
-    out = {t: {k: P.secs(x) for k, x in m.items() if isinstance(x, (int, float))} for t, m in (v.items() if isinstance(v, dict) else ()) if isinstance(m, dict)}
-    for path, key, off, keep_ in ((MARKS[1], "important", "impOff", 1000), (MARKS[2], "faded", "fadeOff", 1000), (MARKS[3], "faded", "fadeOff", 50000)):
-        best = {}
-        try: lines = path.read_text(errors="replace").splitlines()[-keep_:]
-        except OSError: continue
-        for line in lines:
-            try: r = json.loads(line); th, t = str(r["thread"]), float(r["at"])
-            except (ValueError, KeyError, TypeError): continue
-            if r.get("off"): best.pop(th, None)
-            else: best[th] = t
-        for th, t in best.items():
-            m = out.setdefault(th, {})
-            if t > m.get(off, 0) and not m.get(key): m[key] = t
-    return out
-
-def hidden(ths, kept):
-    """Which of these chats the page keeps off the list: a side question, one faded, one archived by hand. A later post for the person brings the last two back (threadmeta.js)."""
-    out = {t for t in ths if re.fullmatch(r"btw-.+-[0-9a-f]{4}", t)}; since = {}
-    for t in ths - out:
-        m = kept.get(t) or {}
-        if m.get("pin"): continue
-        if m.get("faded") and not m.get("important"): since[t, "faded"] = int(m["faded"])
-        if m.get("archived"): since[t, "archived"] = m["archived"]
-    left = set(since); names = {t for t, _ in since}
-    try: f = open(P.BOARD, errors="replace") if names else []
-    except OSError: f = []
-    for line in f:   # one line at a time: the board is larger than the memory of the services that ask
-        if not any(t in line for t in names): continue
-        try: p = json.loads(line)
-        except ValueError: continue
-        th = str(p.get("thread")); t = P.stamp(p.get("at"))
-        if th not in names: continue
-        theirs = p.get("from") in OUTSIDE; told = not theirs and (p.get("to") == "person" or "person" in (p.get("to") if isinstance(p.get("to"), list) else ()) or FOR_THEM.search(str(p.get("text") or "")))
-        if (th, "faded") in left and t >= since[th, "faded"] and (theirs or told): left.discard((th, "faded"))
-        if (th, "archived") in left and t > since[th, "archived"] and told: left.discard((th, "archived"))
-    if hasattr(f, "close"): f.close()
-    return out | {t for t, _ in left}
-
 def waiting(foci, needs, now):
-    """The asks as the page makes its rows (needs.js waitingOnNow), newest first. Not here: the asks of runs that are open now, and status bars."""
+    """The asks as the page makes its rows (needs.js waitingOnNow), newest first. Not here: the asks of runs that are open now, and status bars.
+    Each ask of the file stands once, whatever mark its chat carries (filing one is no post, so a mark set before it says nothing about it)."""
     out = []; brief = needs.get("brief") if isinstance(needs.get("brief"), dict) else {}
     for f in rows_of(foci, "foci"):
         s = f.get("summary") if isinstance(f.get("summary"), dict) else {}; at = s.get("needs_at") or []
         for n, text in enumerate(s.get("needs") or []):
-            if text: out.append({"src": "summary", "focus": f["id"], "th": f.get("thread") or f["id"], "text": str(text), "t": P.secs((at[n] if n < len(at) else None) or s.get("at")) or now, "post": "", "say": "", "said": False})
-    rows = [{"src": "file", "th": str(r["thread"]), "post": r.get("post") or "", "text": str(r.get("shown") or "").strip() or str(r.get("action") or "").strip(), "say": r.get("say") or "",
+            if text: out.append({"src": "summary", "focus": f["id"], "th": f.get("thread") or f["id"], "text": str(text), "t": P.secs((at[n] if n < len(at) else None) or s.get("at")) or now, "post": "", "say": ""})
+    lines, cards = list(out), {(c.get("focus"), c.get("text")): c for c in rows_of(needs, "cards")}   # cards: the sentence written from the line itself, for a line no row lent one
+    rows = [{"src": "file", "th": str(r["thread"]), "post": r.get("post") or "", "opens": r.get("opens") or "", "text": str(r.get("shown") or "").strip() or str(r.get("action") or "").strip(), "say": r.get("say") or "",
              "t": P.stamp(r.get("at")), "seen": P.stamp(r.get("confirmed"))} for r in rows_of(needs, "waiting") if not r.get("stale") and r.get("thread")]
-    ths = {r["th"] for r in rows}; bar, drop = L.bars(ths), brief.get("dropped") if isinstance(brief.get("dropped"), dict) else {}
-    off = {t for t in ths if P.secs(drop.get(t)) and P.secs(drop[t]) >= P.secs((bar.get(t) or {}).get("t"))} | hidden(ths, marks())
-    wrote = {t: max(x[0] for x in xs) for t, xs in P.person_words().items() if t in ths}; tag = foci.get("tags") or {}; by = {}
+    ths = {r["th"] for r in rows}; drop = brief.get("dropped") if isinstance(brief.get("dropped"), dict) else {}
+    wrote = {t: max(x[0] for x in xs) for t, xs in P.person_words().items() if t in ths}; tag = foci.get("tags") or {}; had, took = set(), set()
     for r in sorted(rows, key=lambda r: -r["t"]):
-        if r["th"] in off or not r["text"] or wrote.get(r["th"], 0) > max(r["t"], r["seen"]): continue
-        line = next((x for x in out if x["src"] == "summary" and one_step(x, r)), None)
-        if line: line.update(post=line["post"] or r["post"], say="" if line["said"] else r["say"], said=True)   # one line for several rows says none of theirs
-        elif r["th"] not in by: by[r["th"]] = r; out.append({**r, "focus": tag.get(r["th"]) or ""})
-    cards = {(c.get("focus"), c.get("text")): c for c in rows_of(needs, "cards")}   # the sentence written from the line itself, for a line no row lent one
-    for x in out:
-        c = cards.get((x["focus"], x["text"])) if x["src"] == "summary" else None
+        same = (r["post"] or r["th"], r["text"]); gone = P.secs(drop.get(r["th"]))   # gone: when an agent took the chat's ask back; a later ask stands
+        if not r["text"] or same in had or gone and gone >= r["t"] or wrote.get(r["th"], 0) > max(r["t"], r["seen"]): continue
+        had.add(same); posts = [x for x in (r["post"], r["opens"]) if x]
+        # a card's line and a row that open at one post, or say one step, are one; a line stands for one row, so a second one keeps a place of its own
+        line = next((x for x in lines if id(x) not in took and (cards.get((x["focus"], x["text"])) or {}).get("post") in posts), None) or next((x for x in lines if id(x) not in took and one_step(x, r)), None)
+        if line: took.add(id(line)); line.update(post=r["post"], opens=r["opens"], say=r["say"], alt=[r])
+        else: out.append({**r, "focus": tag.get(r["th"]) or ""})
+    for x in lines:
+        c = cards.get((x["focus"], x["text"]))
         if c: x["say"], x["post"] = x["say"] or c.get("say") or "", x["post"] or c.get("post") or ""
-    into = {}   # one act that settles several chats is one row (foldSameAct)
+    for x in list(out):   # a row that opens at another row's post is the same ask: it folds into that one, and is back when that one goes
+        o = x.get("opens"); to = o and x["post"] and o != x["post"] and next((y for y in out if y is not x and o in (a["post"] for a in (y, *y.get("alt", ())))), None)
+        if to: out.remove(x); to["alt"] = [*to.get("alt", ()), x, *x.get("alt", ())]
+    mine = [x for x in out if x["src"] == "file"]; count = collections.Counter(x["th"] for x in mine); by = {x["th"] for x in mine}
+    into = {}   # one act that settles several chats is one row (foldSameAct); a chat with two asks keeps both
     for n in rows_of(brief, "needs"):
         for it in rows_of(n, "items"):
             head = it.get("thread")
-            if head in by and head not in into: into.update({t: head for t in it.get("also") or [] if t in by and t != head and t not in into and t not in into.values()})
+            if head in by and head not in into: into.update({t: head for t in it.get("also") or [] if count[t] == 1 and t != head and t not in into and t not in into.values()})
     return sorted((x for x in out if x["src"] == "summary" or x["th"] not in into), key=lambda x: -x["t"])
 
 def put_away(a, later, same):
@@ -244,7 +207,7 @@ def first(n, foci, needs, now=None):
     if not on(): return []
     now = now or time.time(); asks_ = waiting(foci, needs, now); kept = load(); same, look_ = P.same(), L.aside() or {}
     later = {e["key"]: e for e in (rows_of(foci, "later") or P.entries()) if e.get("key") and e.get("what") != "back"}
-    ids = {P.ask_id(a): a for a in asks_}; held = {i: put_away(a, later, same) for i, a in ids.items()}
+    ids = {P.ask_id(a): a for a in asks_}; held = {i: next(filter(None, (put_away(x, later, same) for x in (a, *a.get("alt", ())))), None) for i, a in ids.items()}   # either of a pair put away holds the pair
     fold = lambda i: (look_.get(i) or {}).get("fold"); copy = lambda i: look_[i].get("of") if fold(i) == "copy" else None
     folded = {i for i in ids if fold(i) and (fold(i) != "copy" or copy(i) in ids and not held[copy(i)] and not fold(copy(i)))}   # a copy folds only while the ask it copies shows
     for i in ids:   # an ask and its copy are one: both stand where the better of the two does

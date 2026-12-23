@@ -6,7 +6,7 @@
 import { h, tr } from "../core/dom.js";
 import { S, emit } from "../core/store.js";
 import { mdPlain } from "../core/format.js";
-import { answer, actions } from "./composer.js";
+import { OUT, answer, actions, notSent } from "./composer.js";
 import { button } from "./kit.js";
 import { boxOrigin } from "./rootbox.js";
 
@@ -79,6 +79,13 @@ export function picked(p) {
   if (x.it && x.it.state === "sent" && x.it.id && S.byId[x.it.id]) return "posted";
   return true;
 }
+/** The items on their way that a question's own line already shows in box ("You: Go with 1. · Couldn't send", Retry, Undo): drawn there and nowhere
+ *  else, so a failed answer doesn't show twice with two sets of buttons. A question not drawn in box leaves its answer to the outbox's bubble. */
+export function shownByAsk(box) {
+  const s = new Set();
+  for (const [id, x] of HOLD) if (x.it && box && box.querySelector(`.msg [data-pick="${CSS.escape(id)}"]`)) s.add(x.it);
+  return s;
+}
 // Send the held answer once: only the tab that still finds it kept sends it (another tab, or an Undo there, may have taken it).
 // Two tabs whose timers fire together could both read it kept before either's delete reaches the other (review a0ad9 #4), so the read and
 // delete run under a cross-tab Web Lock: a tab that finds the lock taken stands down, and the sender holds it a few seconds so its delete
@@ -89,7 +96,7 @@ function send(id, x, r) {
   const drop = () => { if (HOLD.get(id) === x) HOLD.delete(id); redraw(); };
   const go = () => {
     if (!kept()[id] || boxOrigin()) { keep(id, null); return drop(); }
-    keep(id, null); x.it = answer(x.th, words(x.n), { reply: r }); redraw();
+    keep(id, null); x.it = answer(x.th, words(x.n), { reply: r }); follow(x.it); redraw();
   };
   if (!(navigator.locks && navigator.locks.request)) return go();
   let ran = false;
@@ -97,6 +104,13 @@ function send(id, x, r) {
     ran = true; if (!lock) return drop();
     go(); await new Promise(res => setTimeout(res, LOCK_HOLD_MS));
   }).catch(() => { if (!ran) go(); });   // the lock itself refused (not a secure page): the storage check alone
+}
+// The outbox redraws only its own bubble: the question hears of Sent or Couldn't send from here (without it the line stood on "Sending…").
+function follow(it) {
+  let was = notSent(it); const tick = setInterval(() => {
+    const end = it.state === "sent" || !OUT.includes(it), now = notSent(it);
+    if (end || now !== was) { was = now; redraw(); }
+    if (end) clearInterval(tick); }, 300);
 }
 // The time left, never more than the 10 seconds: a clock set back since the hold was made (or the preview's own clock) can't stretch it.
 const leftOf = x => { if (x.at > Date.now()) x.at = Date.now(); return Math.max(0, PICK_MS - (Date.now() - x.at)); };
@@ -111,6 +125,13 @@ function start(p, n) {
 function undo(p) {
   const x = HOLD.get(p.id); if (!x || !x.timer) return;
   clearTimeout(x.timer); HOLD.delete(p.id); keep(p.id, null); redraw();
+  requestAnimationFrame(() => { const b = document.querySelector(`[data-pick="${CSS.escape(p.id)}"] .pk-b`); if (b) b.focus(); });
+}
+
+/** An answer that couldn't be sent is taken back, and the choices show again. */
+async function takeBack(p, it) {
+  if (!await actions.takeBack(it)) return redraw();   // it went after all
+  HOLD.delete(p.id); redraw();
   requestAnimationFrame(() => { const b = document.querySelector(`[data-pick="${CSS.escape(p.id)}"] .pk-b`); if (b) b.focus(); });
 }
 
@@ -137,11 +158,12 @@ export function pickBar(p, { cls = "" } = {}) {
       h("span", { class: "pk-bar", "aria-hidden": "true", style: `animation-duration:${PICK_MS}ms;animation-delay:-${PICK_MS - left}ms` }),
       h("span", { class: "pk-t", role: "status" }, tr("Sending"), ` “${words(x.n)}”`),
       button("Undo", () => undo(p), { size: "s", kind: "quiet", cls: "pk-undo" }));
-    const failed = it.state === "failed";
+    const failed = notSent(it);
     return h("div", { class: ["pk", "pk-done", cls], "data-pick": p.id, "data-key": "pk:" + p.id, "data-state": it.state, onclick: e => e.stopPropagation() },
       h("span", { class: "pk-t", role: "status" }, h("b", null, tr("You")), ": ", words(x.n),
         h("span", { class: "meta" }, failed ? ` · ${tr("Couldn't send")}${it.err ? ": " + it.err : ""}` : it.state === "sent" ? "" : ` · ${tr("Sending…")}`)),
-      failed ? button("Retry", () => { actions.retry(it); redraw(); }, { size: "s", cls: "pk-retry" }) : null);
+      failed ? button("Retry", () => { actions.retry(it); redraw(); }, { size: "s", cls: "pk-retry" }) : null,
+      failed ? button("Undo", () => takeBack(p, it), { size: "s", kind: "quiet", cls: "pk-back", title: tr("Take it back and choose again") }) : null);
   }
   const cs = choicesIn(p.disp || p.text);
   if (!cs.length) return null;

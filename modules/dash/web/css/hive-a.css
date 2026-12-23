@@ -312,7 +312,7 @@ html[data-look=a] .pj-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px
 html[data-look=a] .pj-limit{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
 html[data-look=a] .pj-limit select.input{width:auto;min-height:32px;padding-block:4px;font-size:13px}
 /* Keep the limit identifiable as a control before hover, including on touch screens. */
-html[data-look=a] .pj-limit select.input{border-color:transparent;border-bottom-color:var(--edge);background-color:transparent;box-shadow:none;color:var(--ink);padding-inline:6px 4px;border-radius:var(--r-m,8px);cursor:pointer}
+html[data-look=a] .pj-limit select.input{border-color:transparent;border-bottom-color:var(--edge);background-color:transparent;box-shadow:none;color:var(--ink);padding-inline:6px 24px;border-radius:var(--r-m,8px);cursor:pointer}
 html[data-look=a] .pj-limit select.input:hover{background-color:var(--sunken);border-color:var(--edge)}
 html[data-look=a] .pj-limit select.input:focus-visible{border-color:var(--edge)}
 html[data-look=a] .pj-ctl-more{font-size:13px;color:var(--ink-2)}

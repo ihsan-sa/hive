@@ -8,7 +8,7 @@
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
 import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
-import { noteBox, deleteButton } from "./notebox.js";
+import { noteBox, deleteButton, touch } from "./notebox.js";
 
 const API = "/api/cad/";
 const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
@@ -148,6 +148,11 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw }) {
   let pending = null;   // a box asked for before the view had a size: shown instead of the first fit
   c.flyBox = b => { if (!c.W) { pending = b; return; } const cd = view.querySelector(".cad-card:not([hidden])"), r = cd && c.W > 640 ? cd.offsetWidth + 16 : 0, W = c.W - r;
     const z = clampZ(Math.min(W / (b[2] - b[0] || 1), c.H / (b[3] - b[1] || 1)) * .7); c.z = z; c.tx = W / 2 - ((b[0] + b[2]) / 2 - bx) * z; c.ty = c.H / 2 - ((b[1] + b[3]) / 2 - by) * z; commit(); };
+  // Bring a box into the strip from view y a to b, zooming out only when it is taller than the strip.
+  c.showIn = (m, a, b) => {
+    const z = clampZ(Math.min(c.z, (b - a) / (m[3] - m[1] || 1e-6))); c.tx += (c.W / 2 - c.tx) * (1 - z / c.z); c.z = z;
+    c.ty = (a + b) / 2 - ((m[1] + m[3]) / 2 - by) * z; commit();
+  };
   let fitted = false;
   new ResizeObserver(() => {
     const r = view.getBoundingClientRect(); if (!r.width || !r.height) return;
@@ -749,7 +754,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
   // Commenting (aim) stays on from one comment to the next, until C, the button or Escape. The list and the card step aside (cad.css
   // .cad-aim), so any spot can be clicked. st.aim carries it from tab to tab.
   const aimOn = () => { st.aim = aim; add.setAttribute("aria-pressed", String(aim)); hint.hidden = !aim; if (c) { c.el.classList.toggle("cad-aim", aim); c.aim = aim; } };
-  function start() { aim = true; hint.textContent = tr("Click a part or drag a box · Esc stops"); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
+  function start() { aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box · + Comment stops" : "Click a part or drag a box · Esc stops"); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
   function stop() { aim = false; aimOn(); }
   const back = () => asking ? asking.shut() : stop();   // Escape: the open box first, then commenting itself
   hint._shut = back;   // the panel's Escape (ui/preview.js) comes here, wherever the focus is
@@ -763,7 +768,19 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
         sel = notes.length ? notes[notes.length - 1].id : 0; shut(); if (side.hidden) toggle(true); else fill();
       } });
     keep(f); if (asking) asking.f.remove();
-    asking = { f, at, sheet: on, area, shut }; draw(); c.el.append(f); f.focus();
+    asking = { f, at, sheet: on, area, shut }; draw(); c.el.append(f); clear(); f.focus();
+  }
+  // The open box stays clear of what it is about: at its usual place, else above it, else below it. With room for neither (a phone, a
+  // tall region) the drawing moves down under it instead. Again when the view changes size, as a phone's keyboard makes it do.
+  function clear() {
+    if (!asking || !c.W) return;
+    const { f, at, area } = asking, gap = 10, H = c.H, fh = f.offsetHeight, x0 = f.offsetLeft - f.offsetWidth / 2, m = area || [at[0], at[1], at[0], at[1]];
+    f.style.top = ""; const usual = f.offsetTop, [l, t] = c.toPx(m[0], m[1]), [r, b] = c.toPx(m[2], m[3]), top = t - (area ? 0 : 30);   // 30: the pin stands on its point
+    if (r < x0 || l > x0 + f.offsetWidth || top >= usual + fh + gap || b <= usual - gap) return;
+    if (top - gap - fh >= gap) { f.style.top = top - gap - fh + "px"; return; }
+    if (b + gap + fh <= H - gap) { f.style.top = b + gap + "px"; return; }
+    const from = gap + fh + gap + (area ? 0 : 30); if (H - gap - from < 40) return;   // no strip worth looking at
+    f.style.top = gap + "px"; c.showIn(m, from, H - gap);
   }
   async function sendAll() { if (side.hidden) toggle(true); if (!api) await load(); fill(); sender.send(); }
   async function open(id) {
@@ -798,7 +815,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
       li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) open(n.id); });
       return li;
     }));
-    if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Press + Comment (or C), then click a part or drag a box. Holding Shift does the same."));
+    if (!notes.length) list.append(h("li", { class: "meta m3d-n0" }, touch() ? "No comments yet. Press + Comment, then tap a part or drag a box." : "No comments yet. Press + Comment (or C), then click a part or drag a box. Holding Shift does the same."));
     if (sender) sender.paint(notes);
     list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   }
@@ -806,7 +823,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", onOpen =
     add, tool, open, load, ask,
     shown() { if (!!st.aim !== aim) st.aim ? start() : stop(); return load(); },
     notes: () => notes, pins: () => g.childNodes.length, aiming: () => aim,
-    attach(cv) { c = cv; c.aim = aim; c.ov.append(g); c.el.append(side, hint); aim ? start() : aimOn(); draw(); },
+    attach(cv) { c = cv; c.aim = aim; c.ov.append(g); c.el.append(side, hint); aim ? start() : aimOn(); draw(); new ResizeObserver(clear).observe(c.el); },
     redraw: draw,
     // A click: with note (Shift, or commenting is on) it places a comment, else one on a pin opens it. True when it took the click.
     click(pt, note) {

@@ -1050,6 +1050,20 @@ def news_units(title):
 UNIT_NOUN = re.compile(r"^(?:cent(?:er|re)s?|offices?|services|departments?|divisions?|institutes?|hubs?|studios?|lab)$")
 
 
+VOCATIONAL_COURSE = re.compile(r"(?i)\bVOC(?:ATIONAL|\W*ED)\b")   # "VOC ED 369CE EVERYDAY AI: PRACTICAL SKILLS FOR WORK": a vocational course is its workforce unit's own (Uliana, LA Mission, held by the first cut of the catalogue rule)
+CATALOGUE_FILE = re.compile(r"\bcatalog(?:ue)?s?\b")
+NEWS_INDEX_PATH = re.compile(r"/(?:news|newsroom|news-?(?:and-?)?events|news-?releases|press-?releases|press|stories|headlines|announcements)(?:/index\.\w+)?/?$", re.I)
+STORY_DATE = re.compile(r"(?i)^\W*(?:(?:posted|published|story posted)(?: on)?\W*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W+)?(?:\d{1,2}/\d{1,2}/\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? \d{4}|\d{4}-\d\d-\d\d)\b.{0,12}$")
+FOR_FACULTY = re.compile(r"\b(?:series|sessions?|workshops?|conversations?|training|webinars?|discussions?|development)\b[^.!?]{0,60}\bfor\b[^.!?]{0,40}\b(?:faculty|instructors|professors|teachers)\b|\b(?:ai|artificial intelligence) in(?:to)? (?:the |their |our )?(?:teaching|classrooms?)\b")
+AI_ADJECTIVE = re.compile(r"(?i)\b(?:ai|artificial intelligence)[-\u2010\u2011 ](?:enhanced|driven|powered|enabled|assisted|based|supported|augmented)\b")
+def index_headline(url, text, terms):
+    """The headline that carries the signal word on a college's news index (an address that ends in /news or the like, with three or more dated items), or '': the index prints other stories' headlines beside it, so a name or a unit elsewhere on the page says nothing about this one."""
+    if not NEWS_INDEX_PATH.search(urllib.parse.urlsplit(url or "").path): return ""
+    lines = [x.strip() for x in (text or "").split("\n") if x.strip()]
+    if sum(1 for x in lines if STORY_DATE.search(x)) < 3: return ""
+    return next((x for x in lines if len(x.split()) <= 25 and any(t.search(fold(x)) for t in terms)), "")
+
+
 def unit_named(title, text, url="", units=None):
     """Whether a page's prose names one of the careers or workforce units in a person's title as a proper name: its words in order, each capitalised as the page prints it (a page about "career readiness" doesn't name a "Career Education" office), or is that unit's own page (its words in the address). A menu link to the unit is not prose (Wedge: GRCC's AI degree page lists the Center for Career and Professional Readiness only in its menu), nor is a common phrase in lower case ("technology, education and workforce development", Bowman, SPC's AI grant story; fnwords99), unless it is an office's name after "the" or "its" ("the career center at Triton College")."""
     def sentence(ln):  # a line whose every longer word is capitalised is a name or a heading (a menu item of six words, "Center for Career and Professional Readiness"), not a sentence
@@ -2851,6 +2865,7 @@ class Hunt:
         if catalogue_row(row, self.case, self.must): return ""   # a class in their unit's own catalogue: the catalogue names the unit, the class page need not
         if (k := institution_doc(url, sp.get("title", ""))) and not self.doc_passage_names(row, sp.get("text", ""), excerpt):
             return f"{self.WIDE_DOC} ('{k}'; {url})"
+        if (pw := self.passing_signal(row, url, sp, excerpt)): return pw
         src = src or self.case.page_at(row.get("source_url", "")) or {}
         schools = person_schools(src.get("title", ""), src.get("text", ""), row["name"], row.get("organisation", ""))
         for unit in schools:
@@ -2883,6 +2898,34 @@ class Hunt:
         if not shaped and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and (w := self.not_own_line(sp.get("text", ""), excerpt, dict(row, _unit_page=own_unit))) and not self.unit_carry(row, url, sp):  # a carried story is the unit's own news, whatever line it opens with: Saenz was held on SPC's lifelong-learner story's first line while Bowman, on the same page and line, was verified (deans3-1r4, -1r5; 6z12zzzzzzb)
             return f"{self.NOT_OWN} ({w}; {url})"
         return ""
+
+    CATALOGUE_LINE = "the organisation's signal is a line of its course catalogue that names neither this person nor their unit"
+    INDEX_LINE = "the organisation's signal is a headline on its news index that names neither this person nor their unit"
+    FACULTY_LINE = "the organisation's signal is an offer to its own faculty that names neither this person nor their unit"
+    ADJECTIVE_LINE = "the organisation's signal is AI said in passing (only 'AI-something')"
+    def passing_signal(self, row, url, sp, excerpt):
+        """Why the AI words of an organisation's page say nothing of this person's unit though the page names them somewhere else, or '' (the fourth held-out draw, rung 6z13q): a catalogue's course description (Kermeen: her name is in its staff list), a headline on a news index beside a headline of theirs (Racite), sessions for faculty on a teaching centre's page that lists them in its team (St. Columbia), and AI only as an adjective of something else ("AI-enhanced public health", Pope)."""
+        text, terms = sp.get("text", ""), [people.term_regex(w) for w in self.must]
+        named = lambda t: bool(people.name_regex(row["name"]).search(fold(t))) or unit_named(row.get("title", ""), t, "", news_units(row.get("title", "")))
+        if CATALOGUE_FILE.search(" ".join(re.findall(r"[a-z]+", fold(urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]))))) and url.lower().split("?")[0].endswith(".pdf") and not (VOCATIONAL_COURSE.search(excerpt) and re.search(r"(?i)workforce|career|vocational", row.get("title", ""))) and not self.doc_passage_names(row, text, excerpt):
+            return f"{self.CATALOGUE_LINE} ({url})"
+        e = fold(excerpt)
+        if (hl := index_headline(url, text, terms)) and " ".join(fold(hl).split())[:40] in " ".join(e.split()) and not named(hl):
+            return f"{self.INDEX_LINE} ('{hl[:90]}'; {url})"
+        if FOR_FACULTY.search(e + " " + self.signal_line(text, excerpt)) and not CAREER_UNIT.search(e) and not self.doc_passage_names(row, text, excerpt):
+            return f"{self.FACULTY_LINE} ({url})"
+        rest = AI_ADJECTIVE.sub(" ", unicodedata.normalize("NFKC", text))
+        if AI_ADJECTIVE.search(excerpt) and not any(t.search(fold(rest)) for t in terms) and not named(excerpt):
+            return f"{self.ADJECTIVE_LINE} ({url})"
+        return ""
+
+    def signal_line(self, text, excerpt):
+        """The page's line that holds the excerpt's first signal word, folded, or ''."""
+        e = " ".join(fold(excerpt).split())
+        hits = [m.start() for t in self.must for m in [people.term_regex(t).search(e)] if m]
+        if not hits: return ""
+        key = e[min(hits):min(hits) + 30]
+        return next((x for x in (" ".join(fold(ln).split()) for ln in (text or "").split("\n")) if key in x), "")
 
     DOC_LINES = 8
     def doc_passage_names(self, row, text, excerpt):
@@ -5527,16 +5570,19 @@ class Hunt:
 
     def stored_held_follows(self):
         """follow_held on the stored pages of an organisation with no lead: a reload sends no search, so no page was read and the staff pages a directory's form or a leadership link holds back were never reached. fnwords157's reload after 6z12x read none of Madison's, Houston's or Broward's (6z12y). A stored page that is a directory (no query: not one person's profile) or links a senior-management team, up to HELD_FOLLOW_PAGES an organisation, each once a case."""
-        t0, n, read = time.monotonic(), 0, 0
-        for org in self.orgs:
-            if time.monotonic() >= self.deadline: break
-            if self.org_count(org) or not self.wants_more(org): continue
-            pages = self.held_follow_pages(org)
-            for u, pg in pages[:self.HELD_FOLLOW_PAGES]:
+        t0, counts = time.monotonic(), []
+        def one_org(org):   # an organisation's pages one after another, organisations side by side: one at a time, a resumed case's 256 pages took 495 s of a 1370 s pass with 7 of 8 workers idle (6z13q1)
+            n = read = 0
+            if time.monotonic() >= self.deadline or self.org_count(org) or not self.wants_more(org): return
+            for u, pg in self.held_follow_pages(org)[:self.HELD_FOLLOW_PAGES]:
                 if self.org_count(org) or time.monotonic() >= self.deadline: break
-                with self.save_lock: self.tried.add(("(held follow)", u))
                 read += 1
                 n += self.follow_held(org, pg)
+                if time.monotonic() < self.deadline:   # a page the deadline cut is followed again on the next pass
+                    with self.save_lock: self.tried.add(("(held follow)", u))
+            counts.append((n, read))
+        with cf.ThreadPoolExecutor(max_workers=max(1, self.workers)) as ex: list(ex.map(one_org, list(self.orgs)))
+        n, read = sum(c[0] for c in counts), sum(c[1] for c in counts)
         if read: self.log(f"held follow: read the directory forms and leadership links of {read} stored pages of organisations with no lead, {n} rows listed ({time.monotonic() - t0:.0f}s)")
         if read: self._save()
         return n
@@ -6374,6 +6420,15 @@ class Hunt:
         try: return self._run()
         finally: self._hard_stop.set()
 
+    START_SHARE = 0.1   # of max_seconds, for each step on_start_share runs
+
+    def on_start_share(self, step):
+        """Run one step over the saved case, before the round loop, on a share of the pass of its own while the list has room. With only the pass's deadline, a resumed case spent 1000 of 1370 s in two such steps (256 stored pages followed, and the unit search waiting on an engine that refused) and asked no new search at all (6z13q1). A full list searches for nothing more, so there the step keeps the whole pass."""
+        end = self.deadline
+        if self.room_for_verified(): self.deadline = min(end, time.monotonic() + self.START_SHARE * float(self.s.get("max_seconds", 1800)))
+        try: return step()
+        finally: self.deadline = end
+
     def _run(self):
         discover = self.discover_queries()
         workers = self.workers
@@ -6385,8 +6440,8 @@ class Hunt:
         if self.stored_event_dates(): self._save()
         self.stored_official_rechecks()
         self.stored_menu_statements()
-        self.stored_held_follows()
-        self.stored_unit_signals()
+        self.on_start_share(self.stored_held_follows)
+        self.on_start_share(self.stored_unit_signals)   # what it leaves waits for the end of the run (finish_menu_rows) or the next pass
         self.stored_unit_events()
         self.stored_own_signals()
         self.stored_unit_catalogues()   # after every better signal: a class is what a unit has when nothing else is held

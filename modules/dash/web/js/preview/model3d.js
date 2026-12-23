@@ -9,7 +9,7 @@
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
-import { noteBox, deleteButton } from "./notebox.js";
+import { noteBox, deleteButton, touch } from "./notebox.js";
 
 const API = "/api/cad/";
 const V = "../../vendor/three/";
@@ -404,7 +404,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
     function comment(on = !commenting) {
       if (!doc || on === commenting) return;
-      commenting = on; hint.textContent = tr("Click a part to comment · Esc stops"); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
+      commenting = on; hint.textContent = tr(touch() ? "Tap a part to comment · + Comment stops" : "Click a part to comment · Esc stops"); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
       addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);
     }
     function askNote(x) {
@@ -470,7 +470,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         li.addEventListener("click", e => { if (!e.target.closest("button,textarea")) openNote(n.id); });
         return li;
       }));
-      if (!notes.length) nList.append(h("li", { class: "meta m3d-n0" }, "No comments yet. Select a part and press Comment, or + Comment and click a part."));
+      if (!notes.length) nList.append(h("li", { class: "meta m3d-n0" }, touch() ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part."));
       if (nSend) nSend.paint(notes);
       nList.querySelector(".on")?.scrollIntoView({ block: "nearest" });
     }
@@ -515,7 +515,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
       collect(); size2(); frame(null, HOME); bar.hidden = true;
       const n = parts.length;
-      status.textContent = tr(`${n} part${n === 1 ? "" : "s"} · click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan`) + (info ? " · " + info : "");
+      status.textContent = tr(`${n} part${n === 1 ? "" : "s"} · ` + (touch() ? "tap a part to select it · drag to turn, two fingers to move or zoom" : "click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan")) + (info ? " · " + info : "");
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
       node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length,
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap

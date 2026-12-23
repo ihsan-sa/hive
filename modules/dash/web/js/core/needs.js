@@ -9,7 +9,7 @@
 // faded, a system thread, or one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
 import { S, jget, emit, post, can } from "./store.js";
-import { threadState, isSystemThread, btwParent, displayText, agentLabel, stRead, ASK_FOR, FOR_YOU } from "./model.js";
+import { threadState, isSystemThread, btwParent, displayText, agentLabel, stRead, ASK_FOR, FOR_YOU, isOver, sameAct } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
@@ -154,7 +154,9 @@ function queue() {
 }
 /** What waits on this ask, in a few words, or "" (queue off, not looked at yet, or nothing waits). */
 export const whatWaits = w => (queueOn() && (queue().by.get(askId(w)) || {}).what) || "";
-function exactLater(w) {
+/** The entry that holds a row: its own, or one for a row it stands for (`alt`), so putting either of a pair away holds the pair. */
+const exactLater = w => ownLater(w) || (w.alt || []).map(ownLater).find(Boolean) || null;
+function ownLater(w) {
   const e = laterMap().get(laterKey(w));
   // a card line's key is its first 120 characters: with the judge on, one whose words differ is a new line, for the judge to settle. An entry keeps 300
   // characters: one cut there holds a longer line only when both have a time, which the check below compares.
@@ -203,30 +205,67 @@ function waitingOnNow() {
   const says = new Map();   // the sentence for a post: none when two rows share the post, since each then names half of it
   for (const w of (v && v.waiting) || []) if (w && !w.stale && w.post) says.set(w.post, says.has(w.post) ? "" : w.say || "");
   const sayOf = st => (st.post && (st.key === "foryou" || st.key === "asks") && says.get(st.post.id)) || "";   // never for a run that broke: its row says what broke
-  // `asked`: a row for an ask an agent posted. It stays while an agent works in the chat, until it's answered there or taken back: agents are told to ask and carry
-  // on with the rest, and such an ask was off the page for the whole run (up to 11 hours, 2026-12-22). A bar's own line still waits for the run to end.
-  const open = (th, asked) => { const l = live.get(th); return (asked || !(l && l.busy)) && shownHere(th) && !(drop[th] && drop[th] >= ((st[th] && st[th].at) || 0)); };
+  // A live row or a bar's line goes with its chat's marks, and a bar's own line waits for the run to end.
+  const open = th => { const l = live.get(th); return !(l && l.busy) && shownHere(th) && !(drop[th] && drop[th] >= ((st[th] && st[th].at) || 0)); };
   // An agent can withdraw its own live question with a summary drop: a drop newer than the question settles it (a fade doesn't: the Haiku pass fades often and a person's mark only greys).
   const withdrawn = (th, l) => !!(drop[th] && l.st.post && drop[th] * 1e3 >= l.st.post.t);
   for (const [th, l] of live) if (!l.busy && !withdrawn(th, l)) take({ th, text: liveText(l), t: l.st.post ? l.st.post.t : l.d.last, src: "live", st: l.st, post: l.st.post ? l.st.post.id : null, say: sayOf(l.st) });
   // The summary's bullets are the agents' own words for what they put to the person (the person, 11071606f4d4: the card shows these), so they count as long as the summary keeps them.
   for (const f of (S.foci && S.foci.foci) || []) for (const [i, b] of ((f.summary && f.summary.needs) || []).entries()) if (b) take({ th: f.thread || f.id, text: b, t: ((((f.summary.needs_at || [])[i] || f.summary.at) || 0) * 1e3) || now(), src: "summary", focus: f.id, key: `sum:${f.id}:${i}` });
+  const cardOf = s => ((v && v.cards) || []).find(c => c && c.focus === s.focus && c.text === s.text);
+  // the card's line that opens where this row does: the two are one. A line stands for one ask (`took`), so a second one at it keeps a row of its own.
+  const bulletAt = posts => out.find(s => { const c = s.src === "summary" && !s.took && cardOf(s); return !!c && posts.includes(c.post); });
+  const absorb = (into, r) => { (into.alt = into.alt || []).push(r, ...(r.alt || [])); };
+  const toBullet = (s, w) => {
+    // the bullet takes the row's question post, so its Approve answers that post (root's signed box shows Yes only on a reply to an agent's post;
+    // without it the bullet had Comment alone, the person, 1201005353aa: "approval buttons dont work sometimes")
+    if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.th; }
+    s.say = w.say || ""; s.took = true; absorb(s, w);
+  };
+  const drops = r => { out.splice(out.indexOf(r), 1); };
   if (!simpleOn()) {
-    const rest = [];
+    // Each ask in the file stands on the page once, whatever mark its chat carries: agents are told to ask and carry on, and filing an ask is no post, so
+    // neither a busy run nor a fade takes it off. It goes when they answer, an agent drops it after it was asked, or it is closed.
+    const asks = [], had = new Set();
+    for (const w of (v && v.waiting) || []) {
+      const t = w && w.at ? Date.parse(w.at) : 0;
+      if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && isOver(w.post))) continue;
+      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
+      const same = `${w.post || w.thread}\n${row.text}`;
+      if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read
+      had.add(same); asks.push(row);
+    }
+    asks.sort((a, b) => b.t - a.t);
+    const postsOf = w => [w.post, w.opens].filter(Boolean);
+    for (const w of asks) {
+      const posts = postsOf(w), s = bulletAt(posts) || saidBySummary(w, out.filter(x => !x.took));
+      // the chat's own live row for the same ask: at the same post, or saying the same act from another one
+      const l = out.find(x => x.src === "live" && !x.took && (posts.includes(x.post) || (x.th === w.th && ["asks", "foryou"].includes(x.st.key) && sameAct(x.text.replace(/^[^:]{0,60}:\s*/, ""), w.text))));
+      if (s) { toBullet(s, w); if (l) { drops(l); absorb(s, l); } }
+      else if (l && posts.includes(l.post)) { l.took = true; absorb(l, w); }
+      else { if (l) { drops(l); absorb(w, l); } out.push(w); }
+    }
+  }
+  for (const l of out.filter(x => x.src === "live" && x.post && !x.took)) { const s = bulletAt([l.post]); if (s) { drops(l); toBullet(s, l); s.say = ""; } }
+  if (!simpleOn()) {
     // A later Done or Told to stop on the thread doesn't settle a row: a For you line waits until they answer it (answeredSince) or an agent drops it (brief.dropped).
-    for (const w of (v && v.waiting) || []) { const t = w && w.at ? Date.parse(w.at) : 0; if (w && !w.stale && w.thread && open(w.thread, !!w.post)) rest.push({ th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) }); }
-    for (const th of Object.keys(st)) { const s = standLine(st[th].text), t = st[th].at * 1e3; if (s.word === "needs the person" && now() - t < NEEDS_FOR && open(th)) rest.push({ th, text: s.line ? s.line[0].toUpperCase() + s.line.slice(1) : s.line, t, src: "bar" }); }   // a bar's tail is mid-sentence ("Needs the person: ribbon check…"); the row starts a sentence
-    rest.sort((a, b) => b.t - a.t);
-    for (const w of rest) {
-      if (answeredSince(w.th, Math.max(w.t, w.seenAt || 0))) continue;   // once they've answered since, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read
+    const bars = [];
+    for (const th of Object.keys(st)) { const s = standLine(st[th].text), t = st[th].at * 1e3; if (s.word === "needs the person" && now() - t < NEEDS_FOR && open(th)) bars.push({ th, text: s.line ? s.line[0].toUpperCase() + s.line.slice(1) : s.line, t, src: "bar" }); }   // a bar's tail is mid-sentence ("Needs the person: ribbon check…"); the row starts a sentence
+    for (const w of bars.sort((a, b) => b.t - a.t)) {
+      if (answeredSince(w.th, w.t) || out.some(x => (x.src !== "summary" && x.th === w.th) || (x.alt || []).some(a => a.th === w.th))) continue;
       const s = saidBySummary(w, out);
-      // the bullet says this row's step: it stands for the row, and takes the row's question post, so its Approve answers that post (root's signed
-      // box shows Yes only on a reply to an agent's post; without it the bullet had Comment alone, the person, 1201005353aa: "approval buttons dont work sometimes")
-      if (s) { if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.th; } if (s.src === "summary") { s.say = s.said ? "" : w.say || ""; s.said = true; } } else take(w);   // a card's line that stands for one row says that row's sentence; one that stands for several says none of theirs
+      if (s) absorb(s, w); else take(w);
     }
   }
   // A card's bullet that no row lent a sentence: the one written for the bullet, only while its words are still exactly those it was written from.
   for (const s of out) if (s.src === "summary" && (!s.say || !s.post)) { const c = ((v && v.cards) || []).find(c => c && c.focus === s.focus && c.text === s.text); if (c && c.say && !s.say) s.say = c.say; if (c && c.post && !s.post) { s.opens = c.post; s.opensTh = c.thread; } }
+  // A row that opens at another row's post is the same ask put a second way, so it folds into that one. Worked out each time: it is back the moment that row goes.
+  for (const w of [...out]) {
+    const to = w.post && w.opens && w.opens !== w.post && out.find(x => x !== w && [x, ...(x.alt || [])].some(a => a.post === w.opens));
+    if (to) { drops(w); absorb(to, w); }
+  }
+  const rows = {};   // a chat's second row and on need keys of their own where rows are drawn; what is put away still hangs on laterKey
+  for (const w of out) if (w.src !== "summary") { rows[w.th] = (rows[w.th] || 0) + 1; if (rows[w.th] > 1) w.nth = `~${rows[w.th]}`; }
   foldSameAct(out, v && v.brief && v.brief.needs);
   return out.filter(w => !w.foldedIn).sort((a, b) => b.t - a.t);
 }
@@ -261,7 +300,7 @@ function foldSameAct(rows, briefNeeds) {
     if (!head || head.foldedIn) continue;
     for (const th of it.also || []) {
       const w = by.get(th);
-      if (!w || w === head || w.foldedIn || w.folded) continue;
+      if (!w || w === head || w.foldedIn || w.folded || w.nth || rows.some(x => x !== w && x.th === th && x.src !== "summary")) continue;
       w.foldedIn = head.th; (head.folded = head.folded || []).push(w); (head.also = head.also || []).push(th);
     }
   }
@@ -340,16 +379,17 @@ export const needsSplit = () => { const w = waitingOn(), recent = w.filter(x => 
 let onSet = null, onAt = null;
 export const waitsOn = th => {
   const at = readsNow();
-  if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } }
+  if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) { for (const r of w.alt || []) onSet.add(r.th); if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } } }
   return onSet.has(th);
 };
 /** This conversation's own place on the list, for its head (model.js threadStand): {where: "now" | "older" | "later" | "moot" | "aside", text, src, st, t}, or null when it isn't on it.
  *  where is "now" exactly when waitsOn(th) is true, so the head and the count can't disagree. A conversation folded into another's row (one act settles both) is where
  *  that row is and answers with its own words. A focus summary's asks belong to the focus, not here. */
 export function waitOf(th) {
-  const w = all().find(x => x.src !== "summary" && (x.th === th || (x.also || []).includes(th)));
+  const mine = x => x.src !== "summary" && (x.th === th || (x.also || []).includes(th));
+  const w = all().find(mine) || all().find(x => (x.alt || []).some(a => a.th === th));
   if (!w) return null;
-  const e = laterOf(w), own = w.th === th ? w : (w.folded || []).find(x => x.th === th) || w;
+  const e = laterOf(w), own = (w.src !== "summary" && w.th === th ? w : (w.folded || []).find(x => x.th === th) || (w.alt || []).find(a => a.th === th)) || w;
   // w: the list's item, so the chat's top puts off or brings back the same thing its row on the list does (HA-12)
   return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", say: (own.text ? own.say : w.say) || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
 }

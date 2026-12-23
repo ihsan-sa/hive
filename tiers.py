@@ -11,7 +11,9 @@ The settings are the person's: ~/.hive/tiers.json, every change also in ~/.hive/
 store; the starter and core/tier-gate ask it whether a tier is held. Nothing here prints a usage figure: agents never see one.
 """
 import argparse, fnmatch, json, os, re, subprocess, sys, time
+from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # hive runs this with -I; when() and when_arg() import zone from here
 
 STATE = Path(os.environ.get("HIVE_STATE", Path.home() / ".hive"))
 CORE = Path(__file__).resolve().parent
@@ -246,7 +248,9 @@ def stop_of(d, tid):
 
 
 def when(u):
-    return time.strftime("%a %d %b %H:%M", time.localtime(u))
+    """A time on the person's clock (zone.py), named: tiers are their settings, and the agent that sets one tells them this line."""
+    import zone   # not at the top: a home that holds this file without zone.py must still get its list
+    return f"{datetime.fromtimestamp(u, zone.tz()):%a %d %b %H:%M} {zone.label()}"
 
 
 # ---- hive tier: the command (hive dispatches here) ----
@@ -292,15 +296,17 @@ def timers():
 
 
 def when_arg(s, now=None):
-    """--until: 3h, 2d, 45m, an epoch, or anything `date -d` reads ("mon 09:00", "2026-11-16 09:00"). A bare weekday is its next one, 09:00."""
+    """--until: 3h, 2d, 45m, an epoch, or anything `date -d` reads ("mon 09:00", "2026-11-16 09:00"), on the person's clock as
+    `hive pause --until` reads it. A bare weekday is its next one, 09:00."""
     now = time.time() if now is None else now
     s = s.strip().lower()
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([mhdw])", s)
     if m: return now + float(m[1]) * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[m[2]]
     if re.fullmatch(r"\d{9,11}", s): return float(s)
     if re.fullmatch(r"(mon|tue|wed|thu|fri|sat|sun)[a-z]*", s): s = f"next {s} 09:00"
-    r = subprocess.run(["date", "-d", s, "+%s"], capture_output=True, text=True)
-    if r.returncode: sys.exit(f"hive tier: can't read the time {s!r} (try 3h, 2d, mon, or '2026-11-16 09:00')")
+    import zone
+    r = subprocess.run(["date", "-d", s, "+%s"], capture_output=True, text=True, env={**os.environ, "TZ": zone.name()})
+    if r.returncode: sys.exit(f"hive tier: can't read the time {s!r} (try 3h, 2d, mon, or '2026-11-16 09:00', {zone.label()} time)")
     return float(r.stdout)
 
 

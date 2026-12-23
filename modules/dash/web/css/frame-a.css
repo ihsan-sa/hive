@@ -1,0 +1,782 @@
+/* Dash layout v4: one frame and one set of parts for every page in look A.
+   Load it after look-a.css, look-a-sub.css and hive-a.css: it sets layout and which existing colour a part takes; it adds none.
+   Every selector hangs on html[data-look=a]; every value is a variable from tokens.css, plus look A's own --la-float (the one soft shadow,
+   for what floats) and a few 1-2 px hairline/mark sizes.
+   Phone rules ask the app container (look-a.css already queries "@container app"): under 701 px wide. Touch-size floors that look-a.css
+   sets under (pointer:coarse) with !important are matched here with !important at a higher specificity, so a phone button is DRAWN at
+   --ask-pick-h (36 px) and HIT at --tap (44 px) through a transparent ::after, instead of drawn 44 px heavy.
+   Sections:  1 frame · 2 title row · 3 tabs · 4 buttons · 5 segmented control and fields · 6 toolbar · 7 section heading
+              8 row · 9 ask card · 10 status shapes · then the pages: Home, Blocked, Chat header, Focus, Hive Working, Usage,
+              Lineage/Timeline, Inbox, Mail, Outbox, Outputs. */
+
+/* ============ 1. FRAME ============
+   Desktop: a page sits in one of two columns, centred in the pane: reading (--read-w, 760) or wide (--page-max, 1360). The pane keeps
+   --s8 (64) each side, so the floating ≡ (12 px in, 44 px) never touches a title. Phone: --s4 (16) each side. */
+html[data-look=a] .cm-fpane{padding:0!important;scroll-padding-top:var(--s9)}   /* !important: look-a.css pads it from #main on a phone */
+html[data-look=a] .cm-fpane:has(.la-hive){scrollbar-gutter:stable}   /* a tab that scrolls and one that fits start at the same x */
+html[data-look=a] .cm-fpane>.page{--frame-w:var(--read-w);box-sizing:border-box;width:100%;max-width:calc(var(--frame-w) + 2 * var(--s8));
+  margin:0 auto;padding:0 var(--s8) var(--s8)}
+/* the wide pages: Hive's Agents tab (Lineage, Timeline, All agents), a focus page (main + side column), Mail (three panes) */
+html[data-look=a] .cm-fpane>.page:is(.la-hive[data-tab=agents],.fp,.mr,[data-width=wide]){--frame-w:var(--page-max)}
+/* hive-a.css gave the Hive page its own 880 px column and 32/40 px padding: it takes the frame instead */
+html[data-look=a] .cm-fpane>.page.la-hive,html[data-look=a] .cm-fpane>.page.la-hive[data-card]{padding:0 var(--s8) var(--s8)}
+html[data-look=a] .la-hive .hv-col,html[data-look=a] .la-hive[data-tab=agents] .hv-col{max-width:none;gap:var(--s5)}
+/* header to body: --s5 (24) on every page; the inline margin-top on .after (Blocked, Inbox) gives way */
+html[data-look=a] .page>.ph+:is(.after,.stack,.list,section){margin-top:var(--s5)!important}
+html[data-look=a] .page>.ph{margin:0}
+
+html[data-look=a] body{font-variant-numeric:proportional-nums}   /* proportional-nums: the vendored Inter draws every digit and hyphen at one wide width unless asked, so "9d ago" and "20-day" fell apart; columns ask for tabular-nums themselves */
+
+/* ============ 2. TITLE ROW ============
+   The title shares its line with the ≡: desktop 12 px from the top (the ≡'s top), 44 px tall, h1 at --fs-head 22/600.
+   Phone: 6 px from the top, 44 px tall, starting 58 px in (6 + 44 + 8, clear of the ≡), h1 at --fs-lead 17/600, two lines at most.
+   The page's own actions sit at the right end of the same line. A lead line, tabs and the toolbar follow at --s3 (12). */
+html[data-look=a] .page .ph{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);row-gap:var(--s3);align-items:start;padding:0;border:0}
+html[data-look=a] .page .ph-t{display:grid;gap:var(--s1);min-width:0}
+html[data-look=a] .page .ph-a{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);margin-top:var(--s3)}
+html[data-look=a] .page .ph-after{grid-column:1/-1}
+html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){display:flex;align-items:center;min-height:var(--tap);margin:var(--s3) 0 0;
+  font-size:var(--fs-head);font-weight:var(--w-bold);line-height:var(--lh-tight);letter-spacing:var(--track-tight);color:var(--ink)}
+html[data-look=a] :is(.page .ph-lead,.pj-hd .pj-aim){max-width:var(--measure);margin:0;font-size:var(--fs-body);line-height:var(--lh);color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-head{display:grid;gap:var(--s2)}
+html[data-look=a] .pj-hd{display:grid;gap:var(--s2)}
+@container app (width < 701px){
+  html[data-look=a] .cm-fpane>.page,html[data-look=a] .cm-fpane>.page.la-hive,html[data-look=a] .cm-fpane>.page.la-hive[data-card]{padding:0 var(--s4) var(--s7)}
+  html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){margin-top:6px;padding-left:42px;font-size:var(--fs-lead);
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-block:calc((var(--tap) - var(--fs-lead) * 1.25) / 2) 0}   /* no padding under it: a cut third line would show there */
+  html[data-look=a] .page .ph-a{margin-top:6px}
+  html[data-look=a] .page[data-has-newb] .ph{padding-right:50px}   /* the home's New chat floats at the top right */
+}
+
+/* ============ 3. TABS ============
+   Page tabs (Hive): text, --fs-body, ink-3; the current one ink 600 with a 2 px ink bar under it. One row; on a phone it scrolls
+   sideways, never wraps. Sub-tabs (Agents: Lineage, Timeline, All agents): --fs-small, no bar, the current one ink 600. */
+html[data-look=a] .la-hive .hv-head nav{display:flex;gap:var(--s5);margin:0;overflow-x:auto;scrollbar-width:none}
+html[data-look=a] .la-hive .hv-head nav a{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0;font-size:var(--fs-body);color:var(--ink-3);text-decoration:none}
+html[data-look=a] .la-hive .hv-head nav a[aria-current=page]{color:var(--ink);font-weight:var(--w-bold);box-shadow:inset 0 -2px 0 var(--ink)}
+html[data-look=a] .la-hive .hv-subs{display:flex;gap:var(--s4);margin:calc(-1 * var(--s3)) 0 0}   /* tucked under the tabs: one block of navigation */
+html[data-look=a] .la-hive[data-tab=agents] .hv-body{gap:var(--s3)}
+html[data-look=a] .la-hive .hv-subs a{display:inline-flex;align-items:center;min-height:var(--ctl);font-size:var(--fs-small);color:var(--ink-3);text-decoration:none}
+html[data-look=a] .la-hive .hv-subs a[aria-current=page]{color:var(--ink);font-weight:var(--w-bold);text-decoration:none}
+html[data-look=a] .la-hive :is(.hv-head nav,.hv-subs) a:hover{color:var(--ink)}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .hv-head nav{gap:var(--s3);margin-inline:calc(-1 * var(--s4));padding-inline:var(--s4)}
+  html[data-look=a] .la-hive .hv-head nav a,html[data-look=a] .la-hive .hv-subs a{min-height:var(--tap)}
+}
+@container app (width < 381px){html[data-look=a] .la-hive .hv-head nav{gap:var(--s2)}}   /* the five names fit at 360 */
+
+/* ============ 4. BUTTONS ============
+   One set, one height: desktop --ctl (32), phone --ask-pick-h (36) drawn with a --tap (44) hit area. Text --fs-small 500, radius --r-m,
+   12 px each side, a 16 px icon 6 px from its word.
+     primary  ink fill, on-ink text          .dec-yes, .ob-approve, [data-kind=primary], .hv-primary
+     plain    --tint fill, ink text           .btn (default): Deny, Comment, Stop line, Mark all read, Auto on…, Options
+     quiet    no fill, ink-2 text             [data-kind=quiet], Stop, Pause…, Resume, the project Pause…, Show all
+     icon     quiet, square                   [data-kind=icon], .nd-later, .nd-moot, .yr-sort, .pj-menu-b, zoom ± */
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+  gap:calc(var(--s1) + 2px);width:auto;height:var(--ctl);min-height:var(--ctl);min-width:0;padding:0 var(--s3);
+  border:0;border-radius:var(--r-m);background:var(--tint);color:var(--ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-med);
+  line-height:1;white-space:nowrap;text-decoration:none;cursor:pointer;box-shadow:none}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:where(:not(:disabled)):hover{background:color-mix(in oklch,var(--ink) 9%,transparent)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:focus-visible{outline:none;box-shadow:var(--ring)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn .ic{flex:none;width:16px;height:16px}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=primary],.dec-yes,.ob-approve,.hv-primary){background:var(--ink);color:var(--on-ink)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=primary],.dec-yes,.ob-approve,.hv-primary):where(:not(:disabled)):hover{background:color-mix(in oklch,var(--ink) 86%,var(--bg))}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=quiet],[data-kind=icon],[data-kind=word],.hv-ppause,.pj-pause,.nd-later,.nd-moot,.yr-sort,.pj-more-b){background:none;color:var(--ink-2)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=quiet],[data-kind=icon],[data-kind=word],.hv-ppause,.pj-pause,.nd-later,.nd-moot,.yr-sort,.pj-more-b):where(:not(:disabled)):hover{background:var(--tint);color:var(--ink)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort,.map-zoom>.btn){width:var(--ctl);padding:0}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* where a button's state wins over the set above: off, dangerous, open or pressed, busy, a label that may wrap */
+:where(html[data-look=a]) .btn{position:relative}   /* holds the hit area; at one class it leaves a button placed by its own rule (the chat's floating chips) alone */
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:disabled{cursor:not-allowed}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:disabled:not([aria-busy=true]){opacity:.4}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=danger]{color:var(--bad-ink)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=danger]:where(:not(:disabled)):hover{background:color-mix(in oklab,var(--bad) 10%,transparent)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=danger-solid]{background:var(--bad);color:#fff}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=danger-solid]:where(:not(:disabled)):hover{background:color-mix(in oklab,var(--bad) 88%,#000)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=accent]{background:var(--accent);color:var(--on-accent)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=accent]:where(:not(:disabled)):hover{background:color-mix(in oklab,var(--accent) 88%,#000)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:not([data-kind=primary],[data-kind=danger-solid]):is([aria-expanded=true],[data-kind=icon][aria-pressed=true]){background:var(--hover);color:var(--ink)}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .blk-b .fields>.btn{height:auto;padding-block:6px;white-space:normal;line-height:1.3}
+/* Stop on a running agent keeps its word (hive-a.js stopWord), drawn quiet so it is never louder than the work; --bad-ink on hover */
+html[data-look=a] .la-hive .btn.hv-btn.hv-stop:hover{color:var(--bad-ink)}
+/* hive-a.css's own 14 px / 600 button (.hv-btn) joins the set: plain, or quiet where it is a project's Pause…/Resume or Show more */
+html[data-look=a] .la-hive .btn.hv-btn{height:var(--ctl);min-height:var(--ctl);padding:0 var(--s3);border-radius:var(--r-m);background:var(--tint);color:var(--ink);font-size:var(--fs-small);font-weight:var(--w-med)}
+html[data-look=a] .la-hive .btn.hv-btn:is(.hv-ppause,.hv-morebtn,.hv-stop){background:none;color:var(--ink-2)}
+html[data-look=a] .la-hive .btn.hv-btn:is(.hv-ppause,.hv-morebtn):hover{background:var(--tint);color:var(--ink)}
+html[data-look=a] .la-hive .btn.hv-btn.hv-stop:where(:not(:hover)){color:var(--ink-3)}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .btn.hv-btn{height:var(--ask-pick-h);min-height:var(--ask-pick-h)}
+}
+@container app (width < 701px){
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn{height:var(--ask-pick-h);min-height:var(--ask-pick-h)}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort,.map-zoom>.btn){width:var(--ask-pick-h)}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) :is(.btn:where(:not([aria-busy=true])),.seg button)::after{content:"";position:absolute;left:50%;top:50%;
+    width:max(100%,var(--tap));height:max(100%,var(--tap));transform:translate(-50%,-50%)}
+  /* a picker's buttons touch, so their hit area grows only in height; wider, the last one made the track scroll and fade */
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .page .seg>button::after{width:100%}
+  /* text buttons sit --s2 apart on a phone, so two 44 px hit areas never overlap */
+  /* who is here, in a conversation's open More row: as tall as the buttons beside it, with their hit area */
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w{min-height:var(--ask-pick-h)}
+  html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w::after{content:"";position:absolute;inset:-4px 0}
+}
+@media (pointer:coarse){
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) :is(.btn,.pj-pause,.yr-sort){min-height:var(--ask-pick-h)!important;min-width:0!important}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .page .seg>button,html[data-look=a] .page .seg>button{min-height:0!important;min-width:0!important}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort){min-width:var(--ask-pick-h)!important}
+}
+
+/* ============ 5. SEGMENTED CONTROL AND FIELDS ============
+   One pick of several (a window, Blocked / Thoughts, Newest / By focus): a --sunken track, 2 px in; the picked one on --surface, ink 500.
+   Track = the button height (32 desktop, 36 phone). Text fields: the same height, --edge 1 px (a control's own edge, tokens.css), --r-m. */
+html[data-look=a] .page .seg{display:inline-flex;flex:none;gap:2px;height:var(--ctl);padding:2px;box-sizing:border-box;border:0;border-radius:var(--r-m);background:var(--sunken)}
+html[data-look=a] .page .seg>button{position:relative;display:inline-flex;align-items:center;gap:var(--s1);height:100%;min-height:0;margin:0;padding:0 var(--s3);
+  border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-small);cursor:pointer;white-space:nowrap}
+html[data-look=a] .page .seg>button:hover{color:var(--ink)}
+html[data-look=a] .page .seg>button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:var(--w-med)}
+html[data-look=a] .page .seg>button>.n{font-style:normal;font-variant-numeric:tabular-nums;color:var(--accent-ink);font-weight:var(--w-bold)}
+html[data-look=a] .page .input:not(select,textarea){box-sizing:border-box;height:var(--ctl);min-height:var(--ctl);padding:0 var(--s3);border:1px solid var(--edge);border-radius:var(--r-m);
+  background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-body)}
+html[data-look=a] .page .input:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+html[data-look=a] .page .switch{accent-color:var(--ink)}
+@container app (width < 701px){
+  /* the box is --tap tall and the track is drawn --ask-pick-h inside it (4 px less above and below): the track can scroll sideways, which cuts
+     anything outside its box, so the whole 44 px a finger may hit has to be inside */
+  html[data-look=a] .page .seg{height:var(--tap);margin-block:calc(-1 * var(--s1));padding:var(--s1) 0;background-clip:content-box;border-radius:var(--r-m)/calc(var(--r-m) + var(--s1))}
+  html[data-look=a] .page .seg>button{height:var(--ctl);flex:none;padding:0 var(--s2)}
+  html[data-look=a] .page .seg>button:first-child{margin-left:2px}
+  html[data-look=a] .page .seg>button:last-child{margin-right:2px}
+  html[data-look=a] .page .input:not(select,textarea){height:var(--tap);min-height:var(--tap)}   /* a field has no ::after to widen its hit area */
+}
+
+/* ============ 6. TOOLBAR ============
+   One row: [range] [search, grows] [switches and the rest] … [summary, right]. On a phone the row is [range] [search] [Options icon];
+   everything else (switches, zoom, the info mark, the date range) is behind Options and opens as a list of 44 px rows under the bar.
+   Used by Lineage (.map-tb), Timeline (.cvp-ctl), Blocked on you (.yr-tools), All agents (.toolbar). */
+html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools,.page .toolbar){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);min-height:var(--ctl);margin:0;padding:0;border:0;background:none}
+html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search){position:relative;display:flex;align-items:center;flex:0 1 calc(var(--s9) * 2.5);min-width:0}
+html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search) .input{width:100%}
+html[data-look=a] .map-search>.ic{position:absolute;left:var(--s3);width:16px;height:16px;color:var(--ink-3);pointer-events:none}
+html[data-look=a] .page .map-search>.input{padding-left:calc(var(--s3) + 16px + var(--s2))}
+html[data-look=a] :is(.map-tb,.cvp-ctl) .map-sw{display:inline-flex;align-items:center;gap:var(--s2);min-height:var(--ctl);font-size:var(--fs-small);color:var(--ink-2);cursor:pointer}
+html[data-look=a] :is(.map-tb,.cvp-ctl) .row-a-in{display:inline-flex;gap:2px}
+html[data-look=a] :is(.map-sum,.cvp-count){font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-look=a] .map-sum,html[data-look=a] .cvp-count:last-child{margin-left:auto}
+html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-btn{display:none}   /* desktop: every control shows, so Options has nothing to hold */
+html[data-look=a] .yr-tools{flex-wrap:nowrap}
+html[data-look=a] .yr-tools .yr-search{flex:1 1 auto}
+html[data-look=a] .yr-tools .yr-by{display:none}   /* the order is the sort icon's menu (Newest first / By focus): the seg was a second copy of it */
+@container app (width < 701px){
+  html[data-look=a] :is(.map-tb,.cvp-ctl){flex-wrap:nowrap;column-gap:var(--s2)}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-btn{display:inline-flex;order:3;flex:none;width:var(--ask-pick-h);padding:0;margin-left:auto}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-btn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  html[data-look=a] :is(.map-tb,.cvp-ctl) :is(.map-search){order:2;flex:1 1 0;min-width:calc(var(--s9) - var(--s4))}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-more{display:none}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.map-sum{order:9;flex-basis:100%;margin:0}
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.map-sum){flex-wrap:wrap;row-gap:var(--s2)}
+  html[data-look=a] :is(.map-tb,.cvp-ctl) .seg{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+  /* Options open: the rest as rows under the bar, each 44 px, label left, control right */
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.tools-btn[aria-expanded=true]){flex-wrap:wrap}
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.tools-btn[aria-expanded=true])>.tools-more{display:flex;order:5;flex:1 0 100%;align-items:center;justify-content:space-between;min-height:var(--tap);margin:0}
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.tools-btn[aria-expanded=true])>.tools-more.map-search{order:2;flex:1 1 auto}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-btn[aria-expanded=true]{background:var(--sunken);color:var(--ink)}
+  html[data-look=a] :is(.map-tb,.cvp-ctl) .map-sw{flex-direction:row-reverse;justify-content:space-between;font-size:var(--fs-body);color:var(--ink)}
+  html[data-look=a] :is(.map-tb,.cvp-ctl)>.cvp-count.tools-more{font-size:var(--fs-meta);min-height:var(--ctl)}
+  /* zoom and the info mark share one row; the two counts are notes under it, not rows to tap */
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.tools-btn[aria-expanded=true])>.tools-more:is(.row-a-in,.sec-info){flex:0 0 auto;order:6}
+  html[data-look=a] :is(.map-tb,.cvp-ctl):has(>.tools-btn[aria-expanded=true])>.cvp-count.tools-more{order:7;min-height:0;justify-content:flex-start}
+}
+
+/* ============ 7. SECTION HEADING ============
+   One kind: --fs-body 600 ink on a --ctl (32) line, a count or note after it in --fs-meta ink-3, an action at the right end (a quiet button
+   or a link). --s2 (8) to what it heads; --s6 (32) between sections. Replaces: .sec-h/.sec-t (Outbox, Home), .pj-h h2 (Focus),
+   .hv-proj-h (Hive projects), .sa-also-h, .la-hive h3 (Accounts, Totals: they were 12 px grey), .map-sec h3, .map-sh h2, .mr-boxes-h. */
+html[data-look=a] :is(.page .sec-h,.pj-h,.hv-proj-h,.sa-also-h,.cm-rc-h,.map-sh){display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);margin:0 0 var(--s2);padding:0;border:0}
+html[data-look=a] :is(.page .sec-t,.pj-h h2,.hv-proj-h,.sa-also-h,.la-hive .hv-sec>h3,.map-sec h3,.map-sh h2,.mr-boxes-h,.cm-rc-h>h2){margin:0;
+  font-size:var(--fs-body);font-weight:var(--w-bold);line-height:var(--lh-tight);letter-spacing:0;text-transform:none;color:var(--ink)}
+html[data-look=a] :is(.page .sec-n,.hv-n,.sa-also-n,.map-sh small){font-size:var(--fs-meta);font-weight:400;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] :is(.page .sec-h,.pj-h,.hv-proj-h)>:is(.sec-a,.pj-more-b,.hv-ppause){margin-left:auto}
+html[data-look=a] .page .stack{display:grid;gap:var(--s6)}
+html[data-look=a] .page .sec+.sec{margin-top:var(--s6)}
+html[data-look=a] .page .stack>.sec+.sec{margin-top:0}
+@container app (width < 701px){html[data-look=a] .page .stack{gap:var(--s5)}}
+
+/* ============ 8. ROW ============
+   One row for every list: inbox, mail, outbox, outputs, a running agent, a project, a message on a focus page.
+   [mark 16] [title --fs-body ink, sub --fs-meta ink-3] [time --fs-meta ink-3, right, tabular] [actions]
+   8 px above and below, 12 px each side, pulled out by 12 px so its words line up with the column; --r-m; 2 px between rows.
+   Hover --tint; open or current --sunken. No rules between rows, no boxes round lists. */
+html[data-look=a] .page :is(.list,.mr-rows,.blks,.hv-agents,.pj-yr,.cm-cu-l){display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0;padding:0;list-style:none;border:0;border-radius:0;background:none;overflow:visible}
+html[data-look=a] .page :is(.lr:not(.mf-row),.blk),html[data-look=a] .page .mr-rows>li{margin:0;padding:0;border:0;background:none}   /* the wrapper; an Outputs row is .lr and the row itself */
+html[data-look=a] .page :is(.lr-in,.mr-row,.mf-row,.blk-h,.pj-wait,.cm-cu-g){box-sizing:border-box;display:grid;column-gap:var(--s3);row-gap:2px;align-items:baseline;
+  width:calc(100% + 2 * var(--s3));min-height:var(--row);margin:0 calc(-1 * var(--s3));padding:var(--s2) var(--s3);border:0;border-radius:var(--r-m);background:none;
+  color:var(--ink);font:inherit;font-size:var(--fs-body);line-height:var(--lh);text-align:left;text-decoration:none;cursor:pointer;list-style:none}
+html[data-look=a] .page :is(.lr-in,.mr-row,.mf-row,.blk-h,.pj-wait,.cm-cu-g):hover{background:var(--tint)}
+html[data-look=a] .page :is(.mr-row[aria-current],.mf-row[aria-pressed=true],.blk[open]){background:var(--sunken)}
+html[data-look=a] .page :is(.lr-in,.mr-row,.mf-row,.blk-h,.pj-wait):focus-visible{outline:none;box-shadow:var(--ring)}
+html[data-look=a] .page .blk-h::-webkit-details-marker{display:none}
+/* the parts, same everywhere */
+html[data-look=a] .page :is(.lr-t>b,.mr-who,.mf-row .lr-t,.blk-t,.cm-cu-n){min-width:0;font-weight:var(--w-med);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .page :is(.lr-t>.meta,.mr-when,.mf-row>.lr-x,.pj-wait>.pj-time,.cm-cu-t,.hv-up){font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+html[data-look=a] .page :is(.lr-in>.lr-x,.mr-snip,.mf-row>.lr-s,.blk-s,.cm-cu-say){min-width:0;font-size:var(--fs-meta);line-height:var(--lh);color:var(--ink-3)}
+
+/* ============ 9. ASK CARD ============
+   What waits on you, on Home and Blocked on you. --sunken, --r-l, 12/16 padding, --s2 between cards.
+   Lines: the project (--fs-meta ink-2) · the question (--fs-title 15, 500) · where and when (--fs-meta ink-3) · one row of answers.
+   Answers: Approve (primary), Deny (plain), Comment (plain), all one height. Later (clock) and Not needed (✕) are icon buttons pinned
+   to the card's top right, so they never float loose or drop to a row of their own; the first line keeps clear of them. */
+html[data-look=a] .page .cm-needs,html[data-look=a] .cm-home .cm-needs{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none;border:0;background:none}
+html[data-look=a] .cm-need{position:relative;display:grid;gap:var(--s1);margin:0;padding:var(--s3) var(--s4);border:0;border-radius:var(--r-l);background:var(--sunken)}
+html[data-look=a] .cm-need>:first-child{padding-right:calc(2 * var(--ctl) + var(--s1))}
+html[data-look=a] .cm-need p{margin:0}
+html[data-look=a] .cm-need-pjl{font-size:var(--fs-meta);line-height:var(--lh)}
+html[data-look=a] .cm-need-pj{color:var(--ink-2);text-decoration:none}
+html[data-look=a] .cm-need-pj:hover{color:var(--ink);text-decoration:underline}
+html[data-look=a] .cm-need-q{font-size:var(--fs-title);font-weight:var(--w-med);line-height:var(--lh-tight);color:var(--ink)}
+html[data-look=a] .cm-need-m{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .cm-need-m a{color:var(--ink-2);text-decoration:none}
+html[data-look=a] .cm-need-m .ref.pill{padding:0;border:0;background:none;color:var(--ink-2);font:inherit}
+html[data-look=a] .cm-need-b{margin-top:var(--s2)}
+html[data-look=a] .cm-need .dec{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+html[data-look=a] .cm-need .btn.cm-need-a{background:var(--tint)}   /* look-a.css made Comment a bigger grey block: it is plain, like Deny */
+html[data-look=a] .cm-need .dec-later{position:absolute;top:var(--s2);right:var(--s2);display:flex;gap:0}
+@container app (width < 701px){
+  html[data-look=a] .cm-need{padding:var(--s3)}
+  html[data-look=a] .cm-need>:first-child{padding-right:calc(2 * var(--ask-pick-h) + var(--s2))}
+  html[data-look=a] .cm-need .dec-later{top:var(--s1);right:var(--s1);gap:var(--s2)}
+}
+
+/* ============ 10. STATUS SHAPES (tokens.css: a shape as well as a colour) ============
+   working ● filled · queued ◐ half · quiet ○ ring · stuck ▲ triangle · needs you ◆ diamond · ended — dash. 8 px. */
+html[data-look=a] .page .st,html[data-look=a] .page .mk{display:inline-block;flex:none;box-sizing:border-box;width:8px;height:8px;border-radius:50%;background:var(--c,var(--quiet));vertical-align:middle}
+html[data-look=a] .page :is(.st,.mk)[data-tone=warn]{background:none;border:1.5px solid var(--c);box-shadow:inset 3px 0 0 var(--c)}
+html[data-look=a] .page :is(.st,.mk):is([data-tone=quiet],[data-tone=data]){background:none;border:1.5px solid var(--c)}
+html[data-look=a] .page :is(.st,.mk)[data-tone=bad]{width:0;height:0;border-radius:0;background:none;border-left:4.5px solid transparent;border-right:4.5px solid transparent;border-bottom:8px solid var(--c)}
+html[data-look=a] .page :is(.st,.mk)[data-tone=info]{width:7px;height:7px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
+html[data-look=a] .page :is(.st,.mk)[data-tone=ended]{width:9px;height:2px;border-radius:1px}
+html[data-look=a] .page .sw{display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--fs-meta);color:var(--ci,var(--ink-2));white-space:nowrap}
+
+/* ======================================================================================================== PAGES */
+
+/* ---- Home (the chat's home): title row "What do you want done?", the composer, Waiting on you, Projects. Reading width. ---- */
+html[data-look=a] .cm-home .cp-box{margin-top:var(--s3)}
+html[data-look=a] .cm-home>:is(.sec,.cm-rc){margin-top:0}   /* the column's own gap is the space between sections */
+html[data-look=a] .page .sec-h>.sec-t>.st{margin-right:var(--s2)}
+html[data-look=a] .cm-cu-g{position:relative;grid-template-columns:16px minmax(0,1fr) auto;grid-template-areas:"dot name t" ". say say";align-items:center}
+html[data-look=a] .cm-cu-dot{grid-area:dot;display:flex;justify-content:center}
+html[data-look=a] .cm-cu-n{grid-area:name;margin:0;font-size:var(--fs-body)}
+html[data-look=a] .cm-cu-n>a{color:inherit;text-decoration:none}
+html[data-look=a] .cm-cu-t{grid-area:t}
+html[data-look=a] .cm-cu-say{grid-area:say;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-small)}
+html[data-look=a] .cm-cu-g[data-state=asks] .cm-cu-say{color:var(--accent-ink)}
+html[data-look=a] .cm-cu-bar{display:none}
+
+/* ---- Blocked on you: title row with Blocked / Thoughts at its right; one toolbar (search + order icon); a meta line; the cards ---- */
+html[data-look=a] .page[data-view=yours] .ph-after{margin-top:0}
+html[data-look=a] .page[data-view=yours] .yr-meta{margin:0 0 calc(var(--s3) - var(--s6));font-size:var(--fs-meta);color:var(--ink-3)}
+@container app (width < 701px){
+  html[data-look=a] .page[data-view=yours] .ph{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .page[data-view=yours] .ph-a{grid-row:2;margin:0}
+}
+
+/* ---- Chat header: solid --bg from the window's top to its foot, so a message never shows through; 44 px row on the ≡'s line;
+   title --fs-title 600, its one-line state under it in --fs-meta ink-3; search and More as icon buttons. Messages start under it. ---- */
+html[data-look=a] .cm .cm-convo>.cm-head{position:absolute;z-index:3;top:0;left:0;right:0;display:flex;align-items:center;gap:var(--s2);
+  min-height:var(--tap);padding:var(--s3) var(--s4) var(--s2) calc(var(--s8));box-sizing:content-box;background:var(--bg)!important}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b{display:grid;gap:0;min-width:0;max-width:var(--read-w);margin:0 auto 0 0;padding:0 var(--s2);border:0;border-radius:var(--r-m);background:none;font:inherit;text-align:left;color:var(--ink);cursor:pointer}
+html[data-look=a] .cm-convo>.cm-head .cm-title{font-size:var(--fs-title);font-weight:var(--w-bold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:flex;align-items:center;gap:var(--s1);font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-convo>.cm-head .cm-tools{display:flex;gap:var(--s1);flex:none}
+@container app (width < 701px){
+  html[data-look=a] .cm .cm-convo>.cm-head{padding:6px 6px 6px 54px}
+}
+
+/* ---- Focus page: wide. Main column and a --rail-w side column, --s7 apart; phone: one column, the side after the main.
+   The controls under the aim are one row: Pause… (quiet), the weekly limit (a real control, see below), All limits (link).
+   Sections --s6 apart (they were up to 56). The project menu ⋯ sits at the title row's right end. ---- */
+html[data-look=a] .pj{position:relative}
+html[data-look=a] .pj-top{position:absolute;top:var(--s3);right:var(--s8);display:flex;align-items:center;min-height:var(--tap);margin:0;padding:0;background:none}
+html[data-look=a] .pj-top .pj-bar-name{display:none}   /* a copy of the h1, aria-hidden: the title row holds the name */
+html[data-look=a] .pj-menu-b{display:inline-grid;place-items:center;width:var(--ctl);height:var(--ctl);border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
+html[data-look=a] .pj-menu-b:hover{background:var(--tint);color:var(--ink)}
+html[data-look=a] .pj-menu-b .ic{width:18px;height:18px}
+html[data-look=a] .pj-hd .pj-name{padding-right:calc(var(--ctl) + var(--s2))}
+html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--rail-w);column-gap:var(--s7);align-items:start;margin-top:0}
+html[data-look=a] .pj-main,html[data-look=a] .pj-side{display:grid;gap:var(--s6);min-width:0}
+html[data-look=a] .pj-side{margin-top:calc(var(--s3) + var(--tap) + var(--s3))}   /* starts under the title row, so the ⋯ above it has the corner to itself */
+html[data-look=a] .pj-sec{margin:0;padding:0}
+html[data-look=a] .pj-arc{max-width:var(--measure);margin:0;font-size:var(--fs-read);line-height:var(--lh-read);color:var(--ink)}
+html[data-look=a] .pj-time{margin-left:var(--s2);font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
+html[data-look=a] .pj-yr{gap:0}
+html[data-look=a] .pj-yr>li{display:grid}
+html[data-look=a] .pj-wait{grid-template-columns:16px minmax(0,1fr) auto}
+html[data-look=a] .pj-wait>.pj-mark{align-self:center;justify-self:center}
+html[data-look=a] .pj-wait>.pj-mark::before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:var(--ink-3)}
+html[data-look=a] .pj-wait-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+html[data-look=a] .pj-wait-t .ref.pill{padding:0;border:0;box-shadow:none;background:none;font:inherit;color:var(--ink-2)}
+html[data-look=a] .pj-yr-in{padding:0 0 var(--s1) calc(16px + var(--s3));font-size:var(--fs-meta);color:var(--ink-3);margin-top:calc(-1 * var(--s2))}
+html[data-look=a] .pj-yr-in a{color:var(--ink-3);text-decoration:none}
+html[data-look=a] .pj-yr-in a:hover{color:var(--ink);text-decoration:underline}
+html[data-look=a] .pj-story,html[data-look=a] .pj-story-ul,html[data-look=a] .pj-made{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none}
+html[data-look=a] .pj-story-d{display:block;margin:0 0 var(--s1);font-size:var(--fs-meta);font-weight:var(--w-bold);color:var(--ink-2)}
+html[data-look=a] .pj-story-ul>li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);font-size:var(--fs-small);line-height:var(--lh);color:var(--ink)}
+html[data-look=a] .pj-story-th{color:var(--ink);text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+html[data-look=a] .pj-made{gap:0}
+html[data-look=a] .pj-made a{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:var(--s2);align-items:center;min-height:var(--ctl);margin:0 calc(-1 * var(--s2));padding:0 var(--s2);border-radius:var(--r-m);font-size:var(--fs-small);color:var(--ink);text-decoration:none}
+html[data-look=a] .pj-made a:hover{background:var(--tint)}
+html[data-look=a] .pj-made .ic{width:16px;height:16px;color:var(--ink-3)}
+html[data-look=a] .pj-todo-b{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:var(--ctl);margin:0;padding:0;border:0;background:none;font:inherit;font-size:var(--fs-body);font-weight:var(--w-bold);color:var(--ink);cursor:pointer}
+html[data-look=a] .pj-todo-b .ic{width:16px;height:16px;color:var(--ink-3)}
+html[data-look=a] .pj-todo-n{margin-left:auto;font-size:var(--fs-meta);font-weight:400;color:var(--ink-3)}
+html[data-look=a] .pj-story-at.pj-story-main{display:none}   /* desktop: the story lives in the side column */
+/* the run controls: one row, one height */
+html[data-look=a] .pj-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s1) 0 0}
+/* The weekly limit: a real control, the same height and type as its neighbours. A --tint fill (as a plain button) on all four sides,
+   no half border; its chevron drawn by the label at the right, 28 px kept for it so the words never run into it. */
+html[data-look=a] .pj-limit{position:relative;display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--fs-small);color:var(--ink-2)}
+html[data-look=a] .pj-limit::before{content:"";position:absolute;right:var(--s3);top:50%;width:6px;height:6px;border-right:1.5px solid var(--ink-2);border-bottom:1.5px solid var(--ink-2);
+  transform:translateY(-70%) rotate(45deg);pointer-events:none}
+html[data-look=a] .pj-limit select.input{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:auto;height:var(--ctl);min-height:var(--ctl);margin:0;
+  padding:0 calc(var(--s3) + 6px + var(--s3)) 0 var(--s3);border:0;border-radius:var(--r-m);background:var(--tint);box-shadow:none;
+  color:var(--ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-med);line-height:1;cursor:pointer;text-overflow:ellipsis}
+html[data-look=a] .pj-limit select.input:hover{background:color-mix(in oklch,var(--ink) 9%,transparent);border:0}
+html[data-look=a] .pj-limit select.input:focus-visible{outline:none;box-shadow:var(--ring);border:0}
+html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--s1);font-size:var(--fs-small);color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+@container app (width < 701px){
+  html[data-look=a] .pj-top{top:6px;right:var(--s4)}
+  html[data-look=a] .pj-menu-b{width:var(--tap);height:var(--tap)}
+  html[data-look=a] .pj-hd .pj-name{padding-right:calc(var(--tap) + var(--s1))}
+  html[data-look=a] .pj-grid{grid-template-columns:minmax(0,1fr);row-gap:var(--s6)}
+  html[data-look=a] .pj-side{margin:0}
+  html[data-look=a] .pj-side .pj-story-side{display:none}
+  html[data-look=a] .pj-story-at.pj-story-main{display:block}
+  html[data-look=a] .pj-limit{flex:1 1 0;min-width:0}
+  html[data-look=a] .pj-limit-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  html[data-look=a] .pj-limit select.input{flex:1 1 auto;width:100%;min-width:0;height:var(--tap);min-height:var(--tap);
+    margin-block:calc(-1 * var(--s1));border-block:var(--s1) solid transparent;background-clip:padding-box;border-radius:var(--r-m)/calc(var(--r-m) + var(--s1))}   /* drawn --ask-pick-h, hit --tap */
+  html[data-look=a] .pj-ctl{flex-wrap:nowrap}
+  html[data-look=a] .pj-ctl-more{min-height:var(--tap);margin-block:calc(-1 * var(--s1));flex:none}
+  html[data-look=a] .pj-arc{font-size:var(--fs-body)}
+  html[data-look=a] .pj-wait-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+}
+
+/* ---- Hive: Working. Reading width. The state line ("26 running · 13 helpers") with Pause (plain) at its right; a project is a section
+   heading: name (one line, ellipsis), "3 agents", and its Pause… / Resume as a quiet word at the right. An agent is one row on desktop
+   and on a phone: mark · title and its sub line (each one line) · time · the Stop glyph. ---- */
+html[data-look=a] .la-hive[data-tab=working] .hv-body{gap:var(--s6)}
+html[data-look=a] .la-hive .hv-pause{display:flex;align-items:center;gap:var(--s3);min-height:var(--ctl)}
+html[data-look=a] .la-hive .hv-run{font-size:var(--fs-body);color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-run b{font-size:var(--fs-title);font-weight:var(--w-bold);color:var(--ink)}
+html[data-look=a] .la-hive .hv-groups{grid-template-columns:minmax(0,1fr);gap:var(--s6);margin:0}   /* an auto track grew to its longest one-line title */
+html[data-look=a] .la-hive .hv-proj-h{align-items:center}
+html[data-look=a] .la-hive .hv-proj-h a{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}
+html[data-look=a] .la-hive .hv-proj-h a:hover{text-decoration:underline}
+html[data-look=a] .la-hive .hv-proj-h .hv-n{flex:none}
+html[data-look=a] .la-hive .hv-agents{gap:2px}
+html[data-look=a] .la-hive .hv-agent{grid-template-columns:16px minmax(0,1fr) auto auto;column-gap:var(--s3);min-height:0;margin:0 0 0 calc(-1 * var(--s3));padding:var(--s2) 0 var(--s2) var(--s3);border-radius:var(--r-m)}   /* flush right: Stop lines up with the heading's Pause… and the page's Pause */
+html[data-look=a] .la-hive .hv-mark{width:8px;height:8px}
+html[data-look=a] .la-hive .hv-title{min-height:0;font-size:var(--fs-body);line-height:var(--lh)}
+html[data-look=a] .la-hive .hv-sub{font-size:var(--fs-meta);line-height:var(--lh)}
+html[data-look=a] .la-hive .hv-up{align-self:center}
+html[data-look=a] .la-hive .hv-acts{gap:0}
+html[data-look=a] .sa-also{margin:0}
+html[data-look=a] .sa-also .sa-frows{column-gap:var(--s4);font-size:var(--fs-meta)}
+html[data-look=a] .sa-frow>*{line-height:var(--ctl)}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .hv-agent{grid-template-columns:16px minmax(0,1fr) auto auto;column-gap:var(--s2);row-gap:0;padding:var(--s2) 0 var(--s2) var(--s3)}
+  html[data-look=a] .la-hive .hv-mark{grid-column:1;align-self:center;margin:0}
+  html[data-look=a] .la-hive .hv-main{grid-column:2;grid-row:1}
+  html[data-look=a] .la-hive .hv-up{grid-column:3;grid-row:1;align-self:center}
+  html[data-look=a] .la-hive .hv-agent>.hv-acts,html[data-look=a] .la-hive .hv-agent:has(>.hv-kids)>.hv-acts{grid-column:4;grid-row:1}   /* Stop stays on the title's row when helpers sit under it */
+  html[data-look=a] .la-hive .hv-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:none}
+  html[data-look=a] .la-hive .hv-sub:not(:has(.hv-asks)){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* an ask's "waits on you" wraps, never cut */
+  html[data-look=a] .la-hive .hv-proj-h a{min-height:0;display:block;line-height:var(--tap);margin-block:-4px}   /* a 44 px target that takes no more room than the row */
+  html[data-look=a] .la-hive .hv-proj-h{min-height:var(--ask-pick-h)}
+  html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;padding-left:0}
+  html[data-look=a] .sa-frow>:is(.sa-fst,.sa-fusd){display:none}
+  html[data-look=a] .sa-ftask{min-width:0;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* ---- Hive: Usage. The lead sentence at --fs-lead, 500 (it was bold throughout), its warning a ◆ shape before it; figures in a row;
+   an account is: name, plan, its state (shape + word) … week figures; the meter; then the note and its two buttons on ONE line on
+   desktop and phone (a grid: the note takes what is left and wraps inside it; Stop line and Pause never part). --s5 between accounts. ---- */
+html[data-look=a] .la-hive[data-tab=usage] .hv-body{gap:var(--s6)}
+html[data-look=a] .la-hive .hv-answer{max-width:var(--measure);margin:0;font-size:var(--fs-lead);font-weight:var(--w-med);line-height:var(--lh)}
+html[data-look=a] .la-hive .hv-answer:is([data-tone=warn],[data-tone=bad]){font-weight:var(--w-med)}
+html[data-look=a] .la-hive .hv-answer[data-tone=warn]{position:relative;padding-left:var(--s5)}
+html[data-look=a] .la-hive .hv-answer[data-tone=warn]::before{content:"";position:absolute;left:2px;top:calc(var(--lh) * .5em - 3.5px);width:7px;height:7px;border-radius:1px;transform:rotate(45deg);background:var(--warn)}
+html[data-look=a] .la-hive .hv-figs{gap:var(--s4) var(--s5)}
+html[data-look=a] .la-hive .hv-fig b{font-size:var(--fs-head);line-height:var(--lh-tight)}
+html[data-look=a] .la-hive .hv-figl,html[data-look=a] .la-hive .hv-fign{font-size:var(--fs-meta)}
+html[data-look=a] .la-hive .hv-sec{gap:var(--s3)}
+html[data-look=a] .la-hive :is(.hv-fig,.map-side .fig){align-content:start}   /* a two-line note in one tile no longer pushes the next tile's figure down */
+html[data-look=a] .la-hive .hv-sec>.hv-span{margin-top:calc(-1 * var(--s1))}
+html[data-look=a] .la-hive .hv-bigjobs li,html[data-look=a] .la-hive .hv-bigjobs li.hv-jgh{border-bottom:0}
+html[data-look=a] .la-hive .hv-bigjobs li.hv-jgh{font-size:var(--fs-meta);letter-spacing:0;text-transform:none;color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-row>.hv-morebtn:first-child{margin-left:calc(-1 * var(--s3))}   /* its word starts on the text edge */
+html[data-look=a] .la-hive .hv-logins{gap:var(--s5)}
+html[data-look=a] .la-hive .hv-logins li{gap:var(--s2)}
+html[data-look=a] .la-hive .hv-loginrow{align-items:center;gap:var(--s1) var(--s3)}
+html[data-look=a] .la-hive .hv-login{font-size:var(--fs-body);font-weight:var(--w-med)}
+html[data-look=a] .la-hive .hv-plan,html[data-look=a] .la-hive .hv-reset{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-uword{display:inline-flex;align-items:center;gap:var(--s1);font-size:var(--fs-meta);font-weight:var(--w-med)}
+html[data-look=a] .la-hive .hv-uword[data-tone]{color:var(--ci)}
+html[data-look=a] .la-hive .hv-uword[data-tone]::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
+html[data-look=a] .la-hive .hv-uword[data-tone=bad]::before{width:0;height:0;border-radius:0;background:none;border-left:4.5px solid transparent;border-right:4.5px solid transparent;border-bottom:8px solid var(--c)}
+html[data-look=a] .la-hive .hv-uword[data-tone=warn]::before{box-sizing:border-box;background:none;border:1.5px solid var(--c);box-shadow:inset 3px 0 0 var(--c)}
+html[data-look=a] .la-hive .hv-urow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:var(--s2);align-items:center}
+html[data-look=a] .la-hive .hv-urow>.hv-grow{display:none}
+html[data-look=a] .la-hive .hv-urow .btn{min-height:var(--ctl)}
+html[data-look=a] .la-hive .hv-note{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .la-hive .hv-note b{font-weight:var(--w-bold);color:var(--ink-2)}
+html[data-look=a] .la-hive .hv-sec.hv-stats{display:flex;align-items:center;gap:var(--s3)}
+html[data-look=a] .la-hive .hv-sec.hv-stats .hv-note{font-size:var(--fs-small);color:var(--ink-2)}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .hv-answer{font-size:var(--fs-title)}
+  html[data-look=a] .la-hive .hv-figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-look=a] .la-hive .hv-urow .btn{min-height:var(--ask-pick-h)}
+  html[data-look=a] .la-hive .hv-sec.hv-stats{flex-direction:row;align-items:center}
+}
+
+/* ---- Hive: Agents › Lineage and Timeline. Tabs, then the sub-tabs tucked under them, then ONE toolbar (above), then the chart on a
+   --sunken plane with --r-l corners: no outline box, no second toolbar inside it. The zoom buttons sit in the plane's top right. ---- */
+html[data-look=a] .la-hive .hv-embed{margin:0;min-width:0}
+html[data-look=a] .la-hive .hv-embed>:is(.cvp,.map){display:grid;gap:var(--s3);border:0;border-radius:0;overflow:visible;background:none}
+html[data-look=a] .la-hive .hv-embed>.cvp{height:auto}
+html[data-look=a] .la-hive .map-bd{display:grid;grid-template-columns:minmax(0,1fr) var(--rail-w);column-gap:var(--s5);align-items:start}
+html[data-look=a] .la-hive :is(.map-chart,.cvp-body){position:relative;min-width:0;border-radius:var(--r-l);background:var(--sunken);overflow:hidden}
+html[data-look=a] .la-hive .map-cap{min-height:var(--tap);box-sizing:border-box;border:0;line-height:calc(var(--tap) - 2 * var(--s2))}   /* the chart's own first row, the zoom buttons at its right end (map.css) */
+html[data-look=a] .la-hive .map-cap small{font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
+html[data-look=a] .la-hive .map-legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);padding:var(--s2) var(--s4) var(--s3);font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .la-hive .map-legend>span{display:inline-flex;align-items:center;gap:var(--s1)}
+html[data-look=a] .la-hive .map-side{display:grid;gap:var(--s4)}
+html[data-look=a] .la-hive .map-side .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
+html[data-look=a] .la-hive .map-side .fig{display:grid;gap:2px}
+html[data-look=a] .la-hive .map-side .fig>span,html[data-look=a] .la-hive .map-side .fig>small{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .la-hive .map-side .fig>b{font-size:var(--fs-head);font-weight:var(--w-bold);font-variant-numeric:tabular-nums;color:var(--ink)}
+html[data-look=a] .la-hive .map-side .map-more-btn{justify-self:start}
+html[data-look=a] .cvp-note .legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .cvp-note .legend>span{display:inline-flex;align-items:center;gap:var(--s1)}
+html[data-look=a] .cvp-bar{margin:0;padding:0;border:0;background:none}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .map-bd{grid-template-columns:minmax(0,1fr);row-gap:var(--s5)}
+  html[data-look=a] .la-hive .hv-embed>.map{margin:0;border:0}
+  html[data-look=a] .la-hive :is(.map-chart,.cvp-body){margin:0 calc(-1 * var(--s4));border-radius:0}
+}
+
+/* ---- Inbox: reading width. Mark all read is the title row's action. A message is a row: the unread mark (◆ accent: "yours", with the word
+   "New" kept for screen readers), the conversation (500), the agent (ink-3), time at the right; two lines of the message under them. ---- */
+html[data-look=a] .page #inbox-list .lr-in{grid-template-columns:minmax(0,1fr)}
+html[data-look=a] .page .lr-t{display:flex;align-items:baseline;gap:var(--s2);min-width:0}
+html[data-look=a] .page .lr-t>.muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .page .lr-t>.meta{margin-left:auto;flex:none}
+html[data-look=a] .page .lr-in>.lr-x{font-size:var(--fs-small);color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+html[data-look=a] .page .inb-new{position:relative;flex:none;align-self:center;width:8px;height:8px;margin-right:2px;overflow:hidden;font-size:0;color:transparent}
+html[data-look=a] .page .inb-new::before{content:"";position:absolute;left:1px;top:1px;width:6px;height:6px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
+html[data-look=a] .page .lr:not(:has(.inb-new)) .lr-t>b{font-weight:400}
+
+/* ---- Mail: wide. Desktop: mailboxes (--rail-w) · the list (--pane-w) · the open email, --s5 apart. The mailbox column's heading sits on
+   the title row's line. Phone: the list alone, Mailboxes as the back link above the title (as today). ---- */
+html[data-look=a] .page.mr{display:grid;align-items:start}
+html[data-look=a] .mr-boxes{display:grid;gap:0;padding-top:var(--s3)}
+html[data-look=a] .mr-boxes>.mr-boxes-h{display:flex;align-items:center;min-height:var(--tap);margin:0}
+html[data-look=a] .mr-boxes>h3.mr-boxes-h{min-height:var(--ctl);margin-top:var(--s4);font-size:var(--fs-meta);font-weight:var(--w-bold);color:var(--ink-3)}
+html[data-look=a] .mr-boxes ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+html[data-look=a] .mr-bx{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);margin:0 calc(-1 * var(--s3));padding:0 var(--s3);border-radius:var(--r-m);font-size:var(--fs-small);color:var(--ink);text-decoration:none}
+html[data-look=a] .mr-bx:hover{background:var(--tint)}
+html[data-look=a] .mr-bx[aria-current]{background:var(--sunken);font-weight:var(--w-med)}
+html[data-look=a] .mr-bx-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-bx-n{margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums}
+html[data-look=a] .mr-up{display:none}
+html[data-look=a] .mr-howto{margin:0 0 var(--s3);font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .mr-howto a{color:var(--ink-2)}
+html[data-look=a] .mr-list .ph{margin-bottom:var(--s1)}
+html[data-look=a] .mr-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who when" "sub sub" "snip snip"}
+html[data-look=a] .mr-who{grid-area:who}
+html[data-look=a] .mr-when{grid-area:when}
+html[data-look=a] .mr-sub{grid-area:sub;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-small);color:var(--ink)}
+html[data-look=a] .mr-snip{grid-area:snip;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-look=a] .mr-row[data-wait] .mr-snip{display:flex;align-items:center;gap:var(--s2);color:var(--accent-ink)}
+html[data-look=a] .mr-row[data-wait] .mr-snip::before{content:"";flex:none;width:6px;height:6px;margin:0 1px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
+html[data-look=a] .mr-read{display:grid;gap:var(--s3);padding-top:var(--s3)}
+html[data-look=a] .mr-back{display:none}
+html[data-look=a] .mr-subj{display:flex;align-items:center;min-height:var(--tap);margin:0;font-size:var(--fs-lead);font-weight:var(--w-bold);letter-spacing:var(--track-tight);color:var(--ink)}
+html[data-look=a] .mr-box{margin:calc(-1 * var(--s3)) 0 0;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .mr-msg{display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r-l);background:var(--sunken)}
+html[data-look=a] .mr-hd{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px var(--s3);margin:0;font-size:var(--fs-meta)}
+html[data-look=a] .mr-hd dt{color:var(--ink-3)}
+html[data-look=a] .mr-hd dd{margin:0;color:var(--ink-2)}
+html[data-look=a] .mr-body{margin:0;font-family:var(--font);font-size:var(--fs-body);line-height:var(--lh-read);white-space:pre-wrap;color:var(--ink)}
+html[data-look=a] .mr-att{display:flex;gap:var(--s2);margin:0;padding:0;list-style:none;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .mr-att li{display:inline-flex;align-items:center;gap:var(--s1)}
+html[data-look=a] .mr-att .ic{width:14px;height:14px}
+html[data-look=a] .mr-kb{color:var(--ink-3)}
+@container app (width < 701px){
+  html[data-look=a] .page.mr{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .mr-boxes,html[data-look=a] .page.mr:not([data-open])>.mr-read{display:none}
+  /* Mailboxes (the way to the other boxes) takes the title row's right end, so the page still starts on the ≡'s line */
+  html[data-look=a] .mr-list{position:relative}
+  html[data-look=a] .mr-up{position:absolute;top:6px;right:0;display:inline-flex;align-items:center;gap:var(--s1);min-height:var(--tap);font-size:var(--fs-small);color:var(--ink-2);text-decoration:none}
+  html[data-look=a] .mr-up .ic{width:16px;height:16px}
+}
+
+/* ---- Outbox: reading width. Two sections with one heading kind. Automatic: rows of title, its state under it, the button at the right.
+   Emails: rows of title and to-whom, the state at the right as shape + word (◐ Waiting for you, ▲ Refused, ○ Cancelled, ● Sent).
+   An open email sits on --sunken with its details and its two buttons; Finished is a quiet fold row. ---- */
+html[data-look=a] .page[data-key=outbox] .sec-h{flex-wrap:wrap;row-gap:0}
+html[data-look=a] .page[data-key=outbox] .sec-n{flex-basis:100%;white-space:normal;line-height:var(--lh)}
+html[data-look=a] .page[data-key=outbox] .sec-h{margin-bottom:var(--s3)}
+html[data-look=a] .page .blk-h{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t a" "s a";align-items:center}
+html[data-look=a] .page .blk-t{grid-area:t}
+html[data-look=a] .page .blk-s{grid-area:s;white-space:normal}
+html[data-look=a] .page .blk-h>:is(.blk-a,.sw){grid-area:a;justify-self:end}
+/* a status word and buttons both: the word stands left of the buttons; on a phone it goes under the text */
+html[data-look=a] .page .blk-h:has(>.blk-a):has(>:not(.blk-t,.blk-s,.blk-a)){grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"t w a" "s w a"}
+html[data-look=a] .page .blk-h:has(>.blk-a)>:not(.blk-t,.blk-s,.blk-a){grid-area:w;justify-self:start}
+@container app (width < 701px){
+  html[data-look=a] .page .blk-h:has(>.blk-a):has(>:not(.blk-t,.blk-s,.blk-a)){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t a" "s a" "w w"}
+}
+html[data-look=a] .page .blk[open]{border-radius:var(--r-m)}
+html[data-look=a] .page .blk[open]>.blk-h:hover,html[data-look=a] .page div.blk-h:hover{background:none}
+html[data-look=a] .page div.blk-h{cursor:default}
+html[data-look=a] .page .blk-b{display:grid;gap:var(--s1);padding:0 var(--s3) var(--s3);margin:0 calc(-1 * var(--s3))}
+html[data-look=a] .page .rc-buy-row{display:grid;align-items:baseline;grid-template-columns:calc(var(--s9) - var(--s5)) minmax(0,1fr);font-size:var(--fs-small)}
+html[data-look=a] .page .rc-buy-k{color:var(--ink-3)}
+html[data-look=a] .page .rc-buy-v{color:var(--ink)}
+html[data-look=a] .page .rc-buy-act{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s2)}
+html[data-look=a] .page .rc-buy-note:empty{display:none}
+html[data-look=a] .page .fold-row{margin-top:var(--s5);border:0}
+html[data-look=a] .page .stack>.fold-row{margin-top:0}
+html[data-look=a] .page .fold-row>summary{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl);width:max-content;padding:0 var(--s2);margin-left:calc(-1 * var(--s2));border-radius:var(--r-m);
+  font-size:var(--fs-small);font-weight:var(--w-med);color:var(--ink-2);cursor:pointer;list-style:none}
+html[data-look=a] .page .fold-row>summary::-webkit-details-marker{display:none}
+html[data-look=a] .page .fold-row>summary:hover{background:var(--tint);color:var(--ink)}
+html[data-look=a] .page .fold-row>summary .ic{width:16px;height:16px;transition:transform var(--dur) var(--ease)}
+html[data-look=a] .page .fold-row[open]>summary .ic{transform:rotate(90deg)}
+html[data-look=a] .page .fold-row>summary small{font-size:var(--fs-meta);font-weight:400;color:var(--ink-3)}
+html[data-look=a] .page .fold-in{margin-top:var(--s2)}
+
+/* ---- Outputs: reading width. A file is a row: a 32 px --tint square with its kind (FILE, LINK…, --fs-micro 600 ink-2), its name (500),
+   time at the right, what and where from under the name. ---- */
+html[data-look=a] .page .mf-row{grid-template-columns:var(--ctl) minmax(0,1fr) auto;grid-template-areas:"i t x" "i s x";align-items:center;row-gap:0}
+html[data-look=a] .page .mf-i{grid-area:i;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);border-radius:var(--r-s);background:var(--tint);
+  font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.04em;color:var(--ink-2)}
+html[data-look=a] .page .mf-row .lr-t{grid-area:t}
+html[data-look=a] .page .mf-row>.lr-x{grid-area:x;align-self:start;padding-top:2px}
+html[data-look=a] .page .mf-row>.lr-s{grid-area:s}
+
+/* ---- what floats: the ≡, New chat, menus, Options' open list on a phone, the composer: the one soft shadow (look A's --la-float);
+   in dark it is the faint --e2 ring. On a subtree marked dark too, not only on <html>. ---- */
+html[data-look=a] [data-theme=dark]{--la-float:var(--e2)}
+
+
+/* ======================================================================================================== FITTED TO THE APP
+   The parts above were drawn on their own; these fit them to the markup the pages really have. Last, so each wins over the older sheet it names. */
+
+/* the sidebar is always one press away on a desktop, so a page needs no Back above its title (it pushed the title down a row) */
+html[data-look=a] .cm-fpane>.cm-back{display:none}
+
+/* ---- Home: the title row at the top like any page, then the composer; a heading sits close to what it heads, sections stand apart ---- */
+@container app (width >= 701px){
+  html[data-look=a] .cm-home{display:grid;grid-template-columns:minmax(0,var(--chat-col));justify-content:center;gap:var(--s6);align-content:start;padding:0 var(--s5) var(--s8);scrollbar-gutter:stable both-edges}   /* the chat's column: the box does not move between New and a conversation */
+  html[data-look=a] .cm-home .cm-home-t{display:flex;align-items:center;min-height:var(--tap);margin:var(--s3) 0;font-size:var(--fs-head);font-weight:var(--w-bold);line-height:var(--lh-tight);letter-spacing:0;text-align:left}
+}
+html[data-look=a] .cm-home .cp-box{margin-top:0}
+html[data-look=a] .cm-home .cm-hline{min-height:var(--ctl);margin:0;font-size:var(--fs-title);font-weight:var(--w-bold)}
+html[data-look=a] .cm-home .cm-hline+.cm-needs{margin-top:calc(var(--s2) - var(--s6))}
+
+/* ---- ask cards: one padding, whatever kind of ask ---- */
+html[data-look=a] .cm-need[data-dec],html[data-look=a] .yr-needs .yr-w{padding:var(--s3) var(--s4)}
+html[data-look=a] .cm-need .cm-need-dec{margin:var(--s2) 0 0}
+html[data-look=a] .cm-need .cm-need-pjl{white-space:normal;overflow-wrap:anywhere}
+html[data-look=a] .cm-need .cm-need-pj{font-weight:var(--w-med)}
+html[data-look=a] .cm-need .cm-need-m .ref.pill,html[data-look=a] .cm-need .cm-need-m .ref.pill:hover{min-height:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+@container app (width < 701px){
+  html[data-look=a] .cm-need[data-dec],html[data-look=a] .yr-needs .yr-w{padding:var(--s3)}
+  html[data-look=a] .cm-need .cm-need-m .ref.pill{position:relative}
+  html[data-look=a] .cm-need .cm-need-m .ref.pill::after{content:"";position:absolute;inset:-12px 0}
+}
+
+/* ---- Tracks (Home's Projects, a focus's Tracks): plain rows set apart by space; the shape and the word carry the state, not a border ---- */
+html[data-look=a] :is(.trk-list,.trk-ul){gap:var(--s2)}
+html[data-look=a] :is(.trk,.trk[data-state=done],.trk[data-state=needs]){margin:0 calc(-1 * var(--s3));padding:var(--s3);border:0;border-radius:var(--r-l);background:none}
+html[data-look=a] .trk[data-new]{box-shadow:none}
+html[data-look=a] .trk:hover{background:var(--sunken)}
+html[data-look=a] .trk-t{font-size:var(--fs-title)}
+html[data-look=a] .trk[data-new] .trk-t{font-weight:var(--w-bold)}
+html[data-look=a] .trk:not([data-new]) .trk-t{font-weight:var(--w-med)}
+html[data-look=a] .trk-chat{border:0;border-radius:var(--r-s);background:var(--tint)}
+html[data-look=a] .trk-chat:hover{background:var(--line)}
+html[data-look=a] .trk-new{border:0;border-radius:var(--r-m)}
+html[data-look=a] .trk-deep{padding-top:0;border-top:0}
+@container app (width < 701px){
+  html[data-look=a] :is(.trk,.trk[data-state=done],.trk[data-state=needs]){margin:0;padding:var(--s3) 0}
+  html[data-look=a] .trk:hover{background:none}
+}
+
+/* ---- Chat header: one ≡, not the floating one and the header's own side by side; the state line ends in an ellipsis ---- */
+html[data-look=a] .cm:has(.la-peekb) .cm-convo>.cm-head .cm-sidebtn:not(.la-peekb){display:none}
+html[data-look=a] .cm-convo>.cm-head .cm-tt{flex:1 1 auto;min-width:0;padding-left:0}
+html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:block}
+
+/* ---- Focus: the page frame's width and title, the ⋯ in the title row, not pinned to the window ---- */
+html[data-look=a] .cm-fpane>.page.fp.pj{max-width:calc(var(--page-max) + 2 * var(--s8))}
+html[data-look=a] .cm-fpane>.page.fp.pj:has(>.pj-grid[data-solo]){max-width:calc(var(--read-w) + 2 * var(--s8))}
+html[data-look=a] .cm-fpane .pj-top .pj-menu-b,html[data-look=a][data-has-band] body .cm-fpane .pj-top .pj-menu-b{position:static}
+@container app (width < 701px){
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane .pj-bar-name{display:none}
+  html[data-look=a] #main .cm .cm-fpane .pj-hd .pj-name{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;white-space:normal}
+  html[data-look=a] .pj .pj-wait,html[data-look=a] .pj .pj-yr .pj-wait{min-height:var(--tap);align-content:center;padding-bottom:var(--s1)}
+  html[data-look=a] .pj-todo-b{min-height:var(--tap)}
+  html[data-look=a] .pj .pj-yr-in a{position:relative;min-height:0;padding-top:0}
+  html[data-look=a] .pj .pj-yr-in a::after{content:"";position:absolute;inset:-3px 0 -24px}   /* down into the gap below, not up over the row it belongs to */
+  html[data-look=a] .page .pj-yr{gap:var(--s4)}
+}
+
+/* ---- Hive: Timeline keeps a real height (its canvas fills what it is given)  ---- */
+html[data-look=a] .la-hive .hv-embed>.cvp{display:flex;flex-direction:column;height:max(480px,calc(100dvh - 230px))}
+html[data-look=a] .la-hive .hv-embed :is(.cvp-body,.cvp-stage){border:0}
+html[data-look=a] .la-hive .map-side .figs{background:none;border:0}
+html[data-look=a] .la-hive .map-side .fig{border:0;background:none;padding:0}
+@container app (width < 701px){
+  html[data-look=a] .la-hive .hv-embed>.cvp{margin:0;border:0}
+}
+
+/* ---- Mail: its own container decides the columns (mail-a.css): three over 960, two to 640, one below; an open email or the mailbox list takes the
+   place of the list there. Repeated here because the drawn columns above come later at the same weight. ---- */
+html[data-look=a] .page.mr{grid-template-columns:auto minmax(0,340px) minmax(0,1fr);column-gap:0}
+html[data-look=a] .page.mr>.mr-boxes{box-sizing:border-box;width:calc(var(--rail-w) * .75);margin-right:var(--s6)}
+html[data-look=a] .page.mr>.mr-list{margin-right:var(--s6)}
+html[data-look=a] .page.mr .mr-boxes .mr-bx,html[data-look=a] .page.mr .mr-list .mr-row{width:100%;margin-inline:0;box-sizing:border-box}
+@container (max-width:960px){
+  html[data-look=a] .page.mr>.mr-boxes{display:none}
+  html[data-look=a] .page.mr[data-boxes]>.mr-boxes{display:grid;grid-column:2;width:auto}
+  html[data-look=a] .page.mr[data-boxes]>.mr-list{display:none}
+  html[data-look=a] .page.mr .mr-up{display:inline-flex}
+  html[data-look=a] .page.mr .mr-bx{min-height:var(--tap)}
+}
+@container (max-width:640px){
+  html[data-look=a] .page.mr>*{grid-column:1/-1;margin-right:0}
+  html[data-look=a] .page.mr[data-boxes]>.mr-boxes{grid-column:1/-1;margin-right:0}
+  html[data-look=a] .page.mr>.mr-list{margin-right:0}
+  html[data-look=a] .page.mr:is(:not([data-open]),[data-boxes])>.mr-read{display:none}
+  html[data-look=a] .page.mr[data-open]:not([data-boxes])>.mr-read{display:grid}
+  html[data-look=a] .page.mr[data-open]>.mr-list{display:none}
+  html[data-look=a] .page.mr .mr-back{display:inline-flex}
+}
+
+/* ---- Settings and Knowledge: the same frame and title row ---- */
+html[data-look=a] .cm-fpane>.page.set[data-width=narrow]{--frame-w:var(--read-w)}
+html[data-look=a] .kb-note .kb-h{padding-top:0}
+html[data-look=a] .kb-note{padding-top:var(--s3)}
+html[data-look=a] .kb-h .kb-t,html[data-look=a] .kb-home-h .kb-t{min-height:var(--tap);display:flex;align-items:center;font-size:var(--fs-head);font-weight:var(--w-bold);line-height:var(--lh-tight)}
+@container app (width < 701px){
+  html[data-look=a] .kb-note{padding-top:6px}
+  html[data-look=a] .kb-h .kb-t,html[data-look=a] .kb-home-h .kb-t{padding-left:42px;font-size:var(--fs-lead)}
+}
+
+/* ---- small alignments found on the first pass of pictures ---- */
+html[data-look=a] .cm-home>.cm-new{max-width:none}
+html[data-look=a] .cm-home .cm-hline{align-items:center}
+html[data-look=a] .cm-need .cm-need-m,html[data-look=a] .cm-need .cm-need-m .ref{min-height:0}
+html[data-look=a] .cm-need .cm-need-m .ref{line-height:inherit;vertical-align:baseline}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub){display:grid;grid-template-columns:minmax(0,max-content) auto minmax(0,1fr);align-items:center;column-gap:var(--s1);height:auto}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub)>.cm-title{grid-area:1/1}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b:has(.cm-title-sub)>.ic{grid-area:1/2}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b>.cm-title-sub{grid-column:1/-1;grid-row:2;min-width:0}
+@container app (width >= 701px){html[data-look=a] .cm-convo>.cm-head:has(>.cm-status) .cm-title-sub{display:none}}   /* the row under the head already says it */
+html[data-look=a] .mr-list{padding-top:0}
+@container app (width < 701px){
+  html[data-look=a] .pj .pj-yr-in{margin-top:calc(-1 * var(--s2))}
+  html[data-look=a] .pj .pj-yr-in a{line-height:var(--lh)}
+}
+html[data-look=a] .cm-home .cp-box{max-width:none}
+html[data-look=a] .page .inb-new{overflow:visible}
+@container app (width >= 701px){html[data-look=a] .pj .pj-pause{margin-left:calc(-1 * var(--s3))}}
+
+/* ---- Home: a waiting ask's meta line stays on one line inside its card; the reason gives way first, the time never ---- */
+html[data-look=a] .cm-home>*,html[data-look=a] .cm-need,html[data-look=a] .cm-need>*{min-width:0}
+html[data-look=a] .cm-need .cm-need-m>span:not([aria-hidden],.th,.ref){flex:0 20 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .cm-need .cm-need-m>time{flex:none}
+html[data-look=a] .cm-need .cm-need-q{overflow-wrap:anywhere}
+
+/* ---- Settings: the shared title row; groups set apart by space, not lines; every row on the section's own column ---- */
+html[data-look=a] .cm-fpane>.page.set.sa{padding:0 var(--s8) var(--s8)}
+html[data-look=a] .page.sa .set-b{margin-top:var(--s3)}
+html[data-look=a] .page.sa .sa-sec>.sec-h{padding:0 0 var(--s2);border:0}
+html[data-look=a] .page.sa .sa-g{padding:0 0 var(--s5);border:0}
+html[data-look=a] .page.sa .sa-g .sa-g{padding:0}
+html[data-look=a] .page.sa .set-s :is(.blk-h,.blk-b,.lr-in){width:100%;margin-inline:0;padding-inline:0}
+html[data-look=a] .page.sa .set-s :is(.blk-h,.lr-in):hover{background:none}
+html[data-look=a] .page.sa .sa-fold{border:0}
+html[data-look=a] .page.sa .sa-fold>summary{min-height:var(--tap)}
+html[data-look=a] .page.sa [data-key=memory] .lr-in{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+html[data-look=a] .page.sa [data-key=memory] .lr-in>*{grid-row:1;margin:0}
+html[data-look=a] .page.sa [data-key=memory] .lr-in>.frow-end{grid-column:2}
+@container app (width < 701px){
+  html[data-look=a] .cm-fpane>.page.set.sa{padding:0 var(--s4) var(--s7)}
+  html[data-look=a] .page.sa .set-n a.sa-navl{min-height:var(--tap);border:0}
+  html[data-look=a] .page.sa[data-picked=yes] .sa-back{margin:-6px 0 var(--s3);padding-left:42px;border:0}
+}
+
+/* ---- Knowledge on a phone: the search is the title row, clear of the ≡ ---- */
+@container app (width < 701px){
+  html[data-look=a] .kb .kb-phone.kb-find{top:0;margin:0;padding:6px var(--s4) var(--s3) 58px}
+  html[data-look=a] .kb .kb-phone.kb-home{gap:var(--s5);padding-top:var(--s2)}
+  html[data-look=a] .kb .kb-phone.kb-find .kb-q input{height:var(--tap)}
+}
+
+/* ---- Hive on a phone: All agents' tools in three rows (search; status; filters, columns and sort); Timeline's in one ---- */
+@container app (width < 701px){
+  html[data-look=a] .page .toolbar:has(>.ag-cnt){row-gap:var(--s3)}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>*{order:3}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.input[type=search]{order:1;flex:1 0 100%}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.seg{order:2;flex:1 0 100%}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.seg>*{flex:1;justify-content:center}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>select,html[data-look=a] .page .toolbar:has(>.ag-cnt)>:has(>select){margin-left:auto}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-fp{order:4}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-cnt{order:5;flex:1 0 100%}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-sum{order:6;flex:1 0 100%;margin:0}
+  html[data-look=a] .cvp .cvp-ctl:not(:has(>.tools-btn[aria-expanded=true])){display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto}
+  html[data-look=a] .cvp .cvp-ctl>.seg~.seg{flex:none}
+}
+/* a name inside a line of text is not a button: drawn at the line's height, hit at --tap through its ::after (look-a.css floors every pill at 44) */
+html[data-look=a] .cm-home .cm-need .cm-need-m .ref.pill,html[data-look=a] .page .cm-need .cm-need-m .ref.pill{min-height:0!important;height:auto}
+
+/* ---- Phone: small fits ---- */
+@container app (width < 701px){
+  /* the title's text sits at its box's foot (no padding there, see 2), so the line under it takes its own gap */
+  html[data-look=a] .page .ph-title~.ph-lead,html[data-look=a] .page :has(>.ph-title)~.ph-lead{margin-top:var(--s2)}
+  /* only the title shares its line with the buttons: everything under it runs the page's full width */
+  html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-t{display:contents}
+  html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-t>:not(.ph-title){grid-column:1/-1;order:2;margin-top:0}
+  html[data-look=a] .page .ph:has(>.ph-a):has(>.ph-t>.ph-title)>.ph-after{order:3}
+  /* a picker beside other tools shows whole: 6 px beside each word, no scroll fade for a 4 px overhang */
+  html[data-look=a] .page :is(.map-tb,.cvp-ctl) .seg>button{padding:0 6px}
+  html[data-look=a] .page .map-tb>.seg{flex:none}
+  /* Knowledge's first page has no crumbs: the empty bar above the search goes */
+  html[data-look=a] .kb .kb-top:not(:has(.kb-crumbs *)){display:none}
+  /* the row's head already says when */
+  html[data-look=a] .cm-home .trk-last>.trk-time{display:none}
+  /* phone.css drops the waiting agent's name here; look A's pill rule brought it back without its dot */
+  html[data-look=a] :is(.cm-home,.page) .cm-need .cm-need-m>.cm-need-wsep+*{display:none!important}
+}
+
+/* ---- Between a phone and a wide window the side column goes under the main one: beside it, the main column was under 350 px ---- */
+@container app (width >= 701px) and (width < 1101px){
+  html[data-look=a] .cm-fpane .pj-grid,html[data-look=a] .la-hive .map-bd{grid-template-columns:minmax(0,1fr);row-gap:var(--s6)}
+  html[data-look=a] .cm-fpane .pj-side{margin:0}
+}
+/* Options holding settings that change what shows: a dot, as the count is hidden on a phone */
+@container app (width < 701px){
+  html[data-look=a] :is(.map-tb,.cvp-ctl,.toolbar)>.tools-btn[data-on]::before{content:"";position:absolute;top:var(--s1);right:var(--s1);width:6px;height:6px;border-radius:50%;background:var(--accent)}
+  /* the question's first line keeps clear of the two icons when a project line sits above it */
+  html[data-look=a] .cm-need>.cm-need-pjl+.cm-need-q{padding-right:calc(2 * var(--ask-pick-h) + var(--s2))}
+}
+
+/* A touch screen as wide as a tablet draws the desktop's 34x20 switch: look-a.css's 44 px height there is for phone.css's 44 px wide one, and
+   stretched this one into a tall pill. The hit area (::before) is what grows to 44x44. */
+@media (pointer:coarse){@container app (width >= 700px){
+  html[data-look=a] .page .set-s .switch{height:20px}
+  html[data-look=a] .page .set-s .switch::before{inset:-12px -5px}
+  html[data-look=a] .page .set-s .switch::after{top:2px}
+}}

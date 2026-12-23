@@ -2,6 +2,8 @@
 // other file's comment box (markup.js): Enter adds, Ctrl+Enter (⌘Enter) adds and sends, Shift+Enter starts a new line, Esc cancels.
 import { h, tr } from "../core/dom.js";
 
+/** A finger, not a mouse: the hints then name what to tap, since a phone has no Esc, Ctrl or C. */
+export const touch = () => matchMedia("(pointer:coarse)").matches;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const button = (label, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: label, ...extra }, label); if (fn) b.addEventListener("click", fn); return b; };
 
@@ -12,6 +14,7 @@ export function noteBox({ title = "", place = "Comment", text = "", yes = "Add",
   const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: place }); ta.value = text;
   const go = h("button", { type: "submit", class: "m3d-b m3d-go" }, yes);
   const line = h("p", { class: "meta m3d-keys" }, tr(`Enter ${edit ? "saves" : "adds"} · ${isMac ? "⌘Enter" : "Ctrl+Enter"} sends · Esc cancels`));
+  line.hidden = touch();   // Add and Cancel below say it all there; the line still shows a save that failed
   const f = h("form", { class: edit ? "m3d-edit" : "m3d-ask" }, title ? h("b", {}, title) : null, ta, line, h("span", { class: "m3d-card-b" }, go, button("Cancel", () => cancel())));
   let busy = false;
   async function done(andSend) {
@@ -21,7 +24,7 @@ export function noteBox({ title = "", place = "Comment", text = "", yes = "Add",
     try { await save(t); }
     catch (e) {
       busy = false; go.disabled = false; ta.readOnly = false;
-      line.className = "meta m3d-sent bad"; line.setAttribute("role", "alert"); line.textContent = tr("That didn't save:") + " " + tr(e.message || String(e)); ta.focus(); return;
+      line.hidden = false; line.className = "meta m3d-sent bad"; line.setAttribute("role", "alert"); line.textContent = tr("That didn't save:") + " " + tr(e.message || String(e)); ta.focus(); return;
     }
     if (andSend && send) send();
   }

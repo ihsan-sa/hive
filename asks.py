@@ -578,13 +578,20 @@ LIMITED = re.compile(r"hit your .*limit|usage limit|rate.?limit|resets \d|not lo
 class Limited(RuntimeError):
     """The login is at its limit, missing or rejected: nothing was read, the cursor stays, the next timer run retries. Not a failure of the unit."""
 
+def full_name(model, env=os.environ):
+    """What a bare name (`sonnet`) means here: config.json model_ids, as for the agents the starter starts. A timer has no
+    ANTHROPIC_DEFAULT_SONNET_MODEL, so its calls went to the CLI's own older default (5.5 while the prompts were tried on 5.6, 2026-12-22)."""
+    if env.get(f"ANTHROPIC_DEFAULT_{model.upper()}_MODEL") or env.get("ANTHROPIC_BASE_URL"): return model
+    try: return str((json.loads((CORE / "config.json").read_text()).get("model_ids") or {}).get(model) or model)
+    except (OSError, ValueError, AttributeError): return model
+
 def ask_model(prompt, model, timeout=900):
     tmp = HOME / ".cache" / "hive-tmp"; tmp.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "CLAUDE_CONFIG_DIR": login_dir(), "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
-    cmd = [exe, "-p", *([] if long else [prompt]), "--model", model, "--output-format", "json", "--tools", "", "--setting-sources", ""]
+    cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", ""]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
     try: res = json.loads(p.stdout)
     except ValueError: raise RuntimeError(f"claude gave no JSON (exit {p.returncode}): {p.stdout[-300:]} {p.stderr[-300:]}")

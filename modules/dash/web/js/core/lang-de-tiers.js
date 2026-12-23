@@ -1,6 +1,8 @@
 // de: the two ways to pause and a tier's usage levels (ui/worktiers.js), the words Spanish has in lang-es-tiers.js; product-test, 2026-12-17.
 // Exact English keys, as in lang-es.js; __patterns for a level's choice with its share of the week. Merged in lang.js.
 export default {
+  "Take it back and choose again": "Antwort zurücknehmen und neu wählen",
+  "finishing up": "kommt noch zum Ende",
   "Pause gently": "Sanft pausieren",
   "Stop now": "Jetzt anhalten",
   "pause gently": "sanft pausieren",

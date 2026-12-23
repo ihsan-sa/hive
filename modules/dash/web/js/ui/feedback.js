@@ -22,11 +22,12 @@ const FB = { open: false, comment: "" };
 const toMakers = () => !!S.app.settings;
 export const canFeedback = () => !!S.app.app && can("post") && (toMakers() || setupDone());   // to the makers it needs no agents, so it works when setup is what's wrong
 addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.querySelector("dialog.fb[open]")) { e.stopImmediatePropagation(); return; }   // this window's while it is open (the browser closes it): a viewer under it listens on the whole page, took Escape first and threw a half-written note away
   // Ctrl+Alt+S, or Alt+Shift+S. Ctrl+Alt is AltGr on some keyboards, so there it goes by the letter typed (an AltGr letter isn't "s"); a Mac has no AltGr, and Option changes the letter, so there it goes by the key.
   const ctrlAlt = e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (MAC ? e.code === "KeyS" : (e.key || "").toLowerCase() === "s"), altShift = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS";
   if (!(ctrlAlt || altShift) || e.repeat || !canFeedback()) return;
-  e.preventDefault(); openFeedback();
-});
+  e.preventDefault(); e.stopPropagation(); openFeedback();
+}, true);   // first in line: the comment box on a drawing or a document keeps every key to itself, and in there the shortcut did nothing
 addEventListener("boxfeedback", () => { if (canFeedback()) openFeedback(); });   // the same keys with the cursor in root's box, whose page this one can't hear
 
 // Opening feedback must leave the page where it is (the person, 11041326d0c5: Alt+Shift+S scrolled it). The snapshot briefly un-sticks headers and closing

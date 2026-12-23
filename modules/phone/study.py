@@ -1038,6 +1038,7 @@ def keys_of(line):
         result = min(nums, key=lambda i: (_rank(sides[i]), -i), default=None)
         for i, t in enumerate(sides):
             if len(t) == 1 and t[0] in _UNITS:
+                if i == 0 and len(t[0]) == 1 and any(_isnum(x) for o in sides[1:] for x in o): continue   # the v of "v = 5 V" is their name for it, not volts: "your v line" goes
                 if not any(names[j] and len(o) > 1 for j, o in enumerate(sides) if j != i): out.append(("u", "kω" if t[0] == "k" else t[0]))   # not the V of V = I R
                 continue
             if names[i] and len(t) >= 2:
@@ -1053,6 +1054,8 @@ def keys_of(line):
                 out += [k for k in _sums(t, working=i != result or len(sides) == 1 and _rank(t) == 2) if k not in out]; continue
             if not names[i]: out += [("v", v) for v in _values(t)]   # a law's own numbers (the 1/2 of E = 1/2 m v^2) aren't results
         out += [("law", (sides[0], b)) for j, b in enumerate(sides[1:], 1) if _names(sides[0]) and _names(b) and (names[0] or names[j]) and max(len(sides[0]), len(b)) > 1]   # not I V = I^2 R of P = I V = I^2 R: V = I R is a hint there
+    for t in re.split(r"≈|\\approx", _COMMA.sub("", line))[1:]:   # the 5 V of "V = I R ≈ 5 V", the 150 kPa of "p ≈ 150 kPa": _toks drops the sign, so on its own
+        out += [k for k in keys_of(re.split(r"[;,()]|\b(?:so|and)\b", t)[0]) if k[0] in ("v", "t") and k not in out]
     return [("rv", w[0]) if loose and k == "v" and w[0] in (0, 1) and w[1] is None else (k, w) for k, w in out]
 
 
@@ -2199,7 +2202,7 @@ class StudyBrain:
                      "start": len(c.lines), "shown": 0, "held": None, "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
                      "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
-        c.emit("look", n=n, why=q["why"])
+        c.emit("look", f=n, why=q["why"])
         try:
             self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"); self.p.stdin.flush()
         except (OSError, ValueError): self.dead = True; self.busy = None
@@ -2331,7 +2334,7 @@ class StudyBrain:
             c.study_line(text, self, spoken)
             return
         if b.get("cancelled") and not b.get("releasing"): return
-        if ln.upper().startswith("QUIET"): b["quiet"] = True; self.show_bare(b); c.emit("quiet", n=frame); return
+        if ln.upper().startswith("QUIET"): b["quiet"] = True; self.show_bare(b); c.emit("quiet", f=frame); return
         if (mm := re.match(r"(MARK|SHOW)\s*(\{.*\})\s*$", ln)):
             if mm[1] == "MARK":
                 if self.marks >= MAX_MARKS: return

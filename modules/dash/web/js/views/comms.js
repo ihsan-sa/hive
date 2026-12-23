@@ -28,7 +28,7 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan } from "../ui/message.js";
+import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct } from "../ui/message.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideList, sideChats, sync as scSync } from "../ui/sidechat.js";
 import { cvSync } from "../ui/cvmsg.js";
@@ -36,7 +36,7 @@ import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
 import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
-import { pickBar, onPick } from "../ui/pick.js";
+import { pickBar, onPick, shownByAsk } from "../ui/pick.js";
 import { when } from "../ui/when.js";
 import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords } from "../ui/worktiers.js";
 import { downloadMarkdown, printScript } from "../ui/export.js";
@@ -462,7 +462,7 @@ function walk(seg, starts) {
   return [...seg.slice(0, i).filter(p => !p.retry_of), ...walk(pt, starts)];
 }
 const verRedraw = () => { L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
-onPick(() => { L.rebuild = true; L.keep = true; });   // a one-tap choice held, undone or sent: the conversation's cached messages redraw
+onPick(() => { L.rebuild = true; L.keep = !L.stuck; });   // a one-tap choice held, undone or sent: the conversation's cached messages redraw
 const verPick = (root, i, n) => { if (i >= n - 1) VSEL.delete(root); else VSEL.set(root, i); verRedraw(); };
 const verOpts = p => ({ ver: V.info.get(p.id) || null, canEdit: V.edit === p.id, canRetry: V.retry === p.id, retryRoot: V.retry === p.id ? V.retryRoot : null, pick: verPick, redraw: verRedraw });
 // E13: in one conversation, in the app's look, with no search, a page posted again shows as the newest version of the earlier one.
@@ -645,9 +645,10 @@ onJump(jumpTo);
 
 function syncOut(c, box) {
   const th = c.thread; if (!th || !L.out) return;
-  const sig = outSig(th); if (sig === L.outSig) return;
-  const n = outFor(th).length, grew = th === L.outTh && n > L.outN; L.outSig = sig; L.outTh = th; L.outN = n;   // by count: a redraw empties the signature, and a send already waiting is not a new one
-  L.out.replaceChildren(...outFor(th).map(it => localMessage(it, outActions)));
+  const byAsk = shownByAsk(box), out = outFor(th).filter(it => !byAsk.has(it));   // an answer tapped on a question drawn here shows in the question
+  const all = outSig(th), sig = all && all + "|" + out.map(it => it.lid).join(); if (sig === L.outSig) return;
+  const n = out.length, grew = th === L.outTh && n > L.outN; L.outSig = sig; L.outTh = th; L.outN = n;   // by count: a redraw empties the signature, and a send already waiting is not a new one
+  L.out.replaceChildren(...out.map(it => localMessage(it, outActions)));
   if (grew) unpin();   // the reader's own message: show it
   if (heldOpen(box)) return;
   if (grew || L.stuck) { box.scrollTop = box.scrollHeight; L.stuck = true; }
@@ -670,7 +671,7 @@ function syncDrafts(c, box) {
   const fast = L.fast && L.fast.th === th ? L.fast.ds : [];   // E11b: the 0.3 s read is newer than the 1.5 s one
   // E42b: a fast read also brings the code each run here has run since its last post (steps), with or without a draft
   const ds = [...fast.map(f => ({ ...(S.running?.get(f.name) || {}), name: f.name, draft: f.draft, steps: f.steps || [], more: f.more || 0 })),
-    ...(S.live ? S.live.agents : []).filter(a => a.alive !== false && a.draft && a.draft.thread === th && !fast.some(f => f.name === a.name))]
+    ...(S.live ? S.live.agents : []).filter(a => a.alive !== false && a.draft && a.draft.thread === th && !fast.some(f => f.name === a.name)).map(a => ({ ...a, steps: [] }))]   // the live read's steps is a count, not the list
     .map(a => posted(a) || (a.draft && !(maskFor(c) & SHOW.comms) && toAgents(a)) ? { ...a, draft: null } : a).filter(a => a.draft || (a.steps && a.steps.length));
   // The handoff (rethink slice 1): a run's draft leaves the drafts read when its post command ends, and the post reaches this page a poll
   // later, so the reply blinked out for a moment. A draft that was shown here stays, as it last read, until its post is on the page
@@ -895,6 +896,8 @@ function refreshHead(a) {
   const hd = a.querySelector(":scope > .msg-h, :scope > .msg-c > .msg-h"), rc = a.querySelector(":scope > .msg-rc, :scope > .msg-c > .msg-rc");
   if (hd) morph(hd, L.opts.showThread === false ? inConversation(p.th, () => messageHead(p, L.opts)) : messageHead(p, L.opts));   // the same scope as message(), or a refresh renames the agent
   if (rc) morph(rc, messageReceipt(p));
+  const ws = a.querySelector(":scope > .msg-c > .msg-wordslot"), wn = ws && wordAct(p);   // the Approve button goes once the person has pressed
+  if (wn) morph(ws, wn);
 }
 
 // ---- the thread list ----
@@ -1965,7 +1968,16 @@ function planHead(th) {
 }
 // On a phone the title's line is the state word and where it stands; the run's steps and helpers are in the title's menu (review-1204 item 9:
 // "Waiting its turn · 98 steps · 7 he…" was cut on a 390 px screen). They rode here first for the ideas list item 6 (post 120201188aec).
-const titleSub = th => { const s = th && stand(th); return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), standTail(s)) : null; };
+const pausedHere = th => { const p = th && can("tier") ? pauseOf("thread", th, focusOf(th)) : null; return p && p.held ? p : null; };
+const titleSub = th => { const s = th && stand(th), p = s && pausedHere(th);
+  // paused while its run ends: "Working" alone would say the press did nothing. With no run it says where the chat stands, as every other place does.
+  if (p && s.running) return h("span", { class: "cm-title-sub", "data-state": "paused", "data-tone": status("paused").tone }, statusDot("paused"), h("b", null, pausedWords(p)), h("span", { class: "cm-st-t" }, " · ", tr("finishing up")));
+  return s ? h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: s.running }), h("b", null, s.word), planHead(th), standTail(s)) : null; };
+/** Resume on a phone, where the strip that carries it is hidden (chat.css shows this row under 700 px only). */
+function pausedRow(th) {
+  const s = pausedHere(th) ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) : null;
+  return s ? h("div", { class: "cm-paused", "data-key": "paused" }, s) : null;
+}
 function head(c, ctx) {
   if (c.thread && app()) import("../ui/preview.js").then(m => m.autoFiles(c.thread));
   const d = c.thread && S.threads.get(c.thread), n = L.matched.length, off = maskFor(c) !== SHOW.ALL && !C.q.trim() ? L.src.length - n : 0;
@@ -2003,6 +2015,7 @@ function head(c, ctx) {
       c.thread ? jobsToggle(c.thread, true) || h("button", { type: "button", class: "btn cm-more-b", "data-kind": "icon", "aria-label": "More tools", title: "More tools", "aria-expanded": String(more),
         onclick: e => { e.stopPropagation(); C.more = more ? null : c.thread; ctx.update(); } }, icon("more")) : null),
     statusBar(c.thread),   // where it stands: its own row under the title and the tools (hidden on a phone, where the title's sub line says it)
+    c.thread ? pausedRow(c.thread) : null,   // on a phone: Paused, and Resume in one press
     c.thread ? jobRows(c.thread) : null,   // HA-24: the jobs running for it, each with its newest line
     C.menu === "title" ? scrim(() => { C.menu = null; ctx.update(); }) : null,
     C.menu === "title" ? titleMenu(c, n, d, off, ctx) : null,
@@ -2394,7 +2407,7 @@ export function askItem(f, i, text) {
 }
 /** The phone's one button on a waiting row: a two-item menu with Later and Not needed (the three buttons don't fit at 390). */
 function needMore(w) {
-  const k = "nd:" + (w.key || w.th + ":" + (w.post || w.src)), open = C.menu === k, upd = () => L.ctx && L.ctx.update();
+  const k = "nd:" + (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), open = C.menu === k, upd = () => L.ctx && L.ctx.update();
   const [later, moot] = laterButtons(w), item = b => { b.classList.add("menu-i"); b.setAttribute("role", "menuitem"); b.removeAttribute("data-kind"); b.removeAttribute("data-size"); const go = b._on && b._on.click; (b._on ||= {}).click = e => { C.menu = null; go && go(e); upd(); }; return b; };
   return h("span", { class: "pop cm-need-mp" },
     h("button", { type: "button", class: "btn cm-need-more", "data-kind": "icon", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "Later or not needed", title: "Later or not needed",
@@ -2439,8 +2452,12 @@ function homeNeeds(ws) {
     // Look A: the project it belongs to leads the meta line, and Approve, Deny and Comment stay in view under the question (the person, 112915202c52:
     // "the needs me are tagged with the project on the main page"), as on the project page (views/focus.js).
     const la = lookA(), pf = la ? (w.focus ? focusById(w.focus) : focusById(focusOf(w.th))) : null, ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
-    const dup = !!(ptag && lf.th && lf.th !== w.th && needSource(w) === focusName(pf));
-    return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": w.key || w.th + ":" + (w.post || w.src), "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
+    const dup = !!(ptag && needSource(w) === focusName(pf)), inTh = lf.th && lf.th !== w.th, wh = whatWaits(w);
+    // The name of who asks, which a phone leaves out (phone.css). First on the line it has no dot before it, and an empty one marks its place for that rule.
+    const whoBit = lead => who ? [h("span", { class: "cm-need-wsep" }, lead ? null : " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null;
+    // The dot is inside, so a line with no room for these words loses the dot with them.
+    const whatBit = lead => wh ? h("span", { class: "cm-need-what" }, lead ? wh : " \u00b7 " + wh) : null, bare = dup && !inTh;
+    return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
       // A press that began on its link or a button and was let go on the row is called off, not an Answer (WCAG 2.5.2: the click lands on the row they share; drive_app_cancel, 2026-11-26).
       onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
       onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
@@ -2449,8 +2466,8 @@ function homeNeeds(ws) {
       h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
-        lf.th && lf.th !== w.th ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, threadTitle(lf.th))] : null,
-        who ? [h("span", { class: "cm-need-wsep" }, " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null, whatWaits(w) ? [" \u00b7 ", h("span", { class: "cm-need-what" }, whatWaits(w))] : null, w.t ? [" \u00b7 ", when(w.t)] : null),
+        inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, threadTitle(lf.th))] : null,
+        bare ? [whatBit(true), whoBit(!wh)] : [whoBit(), whatBit()], w.t ? [bare && !wh && !who ? null : h("span", { class: "cm-need-tsep", "aria-hidden": "true" }, " \u00b7 "), when(w.t)] : null),
       open && w.src === "live" && p0 ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
       // Its time rests at the right; on hover or focus the actions take its place (data-hover-acts, css §0). On a phone one … holds Later and Not needed and the row tap is Answer.
       la && open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) :
@@ -2467,7 +2484,7 @@ function homeNeeds(ws) {
 const OLDER_ASK = "Go through the older things in Stuff to address with me: clear the ones that are done, obsolete or no longer the focus, decide what an agent can, and bring me only what really needs me, one at a time.";
 function homeOlder(ws) {
   if (!ws.length) return null;
-  const row = w => h("li", { class: "cm-old", "data-key": w.key || w.th + ":" + (w.post || w.src) },
+  const row = w => h("li", { class: "cm-old", "data-key": (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "") },
     h("a", { href: w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w) }, needSource(w)),
     h("span", { class: "cm-old-q" }, " \u2014 ", firstLine(rowWords(w))), whatWaits(w) ? h("span", { class: "meta" }, " \u00b7 ", whatWaits(w)) : null, w.t ? h("span", { class: "meta" }, " \u00b7 ", when(w.t)) : null);
   return h("section", { class: "cm-older", "data-key": "older", "aria-label": "Stuff to address" },

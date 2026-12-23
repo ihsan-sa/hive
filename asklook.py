@@ -16,11 +16,11 @@ An ask is {id, text, th, focus, src, post, t}, as in putaway.py. It shows unless
 error, a step the person asked for and one they put back all show. An ask for a root approval, or about the older Hive, is never judged here; one
 about money, a key or a sign-in, or anything that can't be undone folds only when it is over or the same one shows already (GUARDED, HEAVY). Off unless core/config.json has "ask_look": true.
 """
-import fcntl, hashlib, json, os, re, sys, time
+import datetime, fcntl, hashlib, json, os, re, sys, time
 from pathlib import Path
 CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
-import putaway as P
+import putaway as P, zone
 CACHE, BARS = P.STATE / "asklook.json", P.STATE / "thread-status.jsonl"
 SPOT, SURE, BATCH, KEEP_DAYS, RETRY_S, AGAIN_S = "haiku", "sonnet", 5, 45, 600, 2 * 3600
 flat, secs, day = P.flat, P.secs, P.day
@@ -201,7 +201,7 @@ def put_back(a, shown):
     i = P.ask_id(a)
     return any(s.get("id") == i or P.alike(s, a) for s in shown)
 
-def prompt(part, now): return PROMPT % (time.strftime("%A %B %-d, %Y, %H:%M", time.localtime(now)), "\n\n".join(block(n, x["a"], x["ctx"]) for n, x in enumerate(part, 1)))
+def prompt(part, now): return PROMPT % (datetime.datetime.fromtimestamp(now, zone.tz()).strftime("%A %B %-d, %Y, %H:%M"), "\n\n".join(block(n, x["a"], x["ctx"]) for n, x in enumerate(part, 1)))
 
 def ask(part, call, which, timeout, now):
     try:

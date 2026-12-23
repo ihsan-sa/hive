@@ -283,6 +283,15 @@ function placeFiles() {
   const head = P.root && document.querySelector("#main .cm-head");
   if (head) P.root.style.setProperty("--files-top", Math.round(head.getBoundingClientRect().bottom + 8) + "px");
   if (P.root && sideOn()) P.root.style.setProperty("--files-w", (P.hand ? SIDE_W : Math.max(208, Math.min(SIDE_W, Math.floor(roomRight() - 32)))) + "px");
+  if (P.root) clearBox();
+}
+// Where the card stands over the prompt box's side of the chat (a window too narrow for both), it ends above the box: Send and the model picker stay free.
+function clearBox() {
+  P.root.style.maxHeight = "";
+  const box = document.querySelector("#main .cm-convo .cp-box");
+  if (!box || !P.auto || SHEET.matches) return;
+  const b = box.getBoundingClientRect(), r = P.root.getBoundingClientRect();
+  if (b.right > r.left && b.left < r.right) P.root.style.maxHeight = Math.max(160, Math.floor(b.top - r.top - 8)) + "px";
 }
 // A list that opened by itself goes when the window narrows and it would cover the messages; one opened by hand stays.
 let filesResize = 0;
@@ -299,7 +308,7 @@ const refit = () => {
 addEventListener("resize", refit);
 // The column itself changes with the window's width standing still: the left sidebar kept open or put away, the list of conversations drawn late.
 const colRo = new ResizeObserver(() => { if (P.root && P.list && P.auto) refit(); });
-function watchCol() { colRo.disconnect(); const c = document.querySelector("#main .cm-convo"); if (c) colRo.observe(c); }
+function watchCol() { colRo.disconnect(); for (const c of document.querySelectorAll("#main .cm-convo,#main .cm-convo .cp-box")) colRo.observe(c); }   // the box too: it grows as you type
 export function filesClosedByHand() { try { localStorage.setItem(offKey(), "1"); } catch (e) {} }
 
 function shell() {

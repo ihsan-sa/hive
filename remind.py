@@ -273,6 +273,19 @@ def check(cmd, run=subprocess.run):
     except (subprocess.TimeoutExpired, OSError): return False
 
 
+def person_facts(text, thread, by):
+    """An agent's reminder to the person gets the check its posts get (gotchas.py), when it is set: the agent can still fix the text then,
+    and tick posts as `remind`, which nothing checks (122212587446 told the person a time on the clock of the city they had left)."""
+    try:
+        sys.path.insert(0, str(CORE)); import gotchas
+        got = gotchas.check_post(text, thread, [], ("person",), json.loads((CORE / "config.json").read_text()).get("person_gotchas"), by)
+    except Exception: return   # the check is an extra: a reminder is never lost to it
+    if not got: return
+    facts = "\n".join(l for l in got[0].splitlines() if l.startswith(("- [", "  ")))
+    if got[1]: fail("not set: it goes to the person, and says something the hive already learned does not work for them:\n" + facts)
+    print("remind: set, but it says something the hive already learned does not work for the person:\n" + facts, file=sys.stderr)
+
+
 def add(kind, when, text, to="person", thread=None, store=None, now=None, by="", cond=None, wait=None, log=None):
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
     thread = thread or woke_thread() or fail("which thread? add --thread T")
@@ -280,6 +293,7 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
     to = to.lstrip("@").lower(); check_names(to, *MENTION.findall(text))
     if by and by != "person" and to not in ("person", by.lower()): fail(f"an agent's reminder goes to @person or to itself, not @{to}")
     if not text.strip(): fail("no text")
+    if to == "person" and by and by != "person": person_facts(text, thread, by)
     if kind == "at": due = parse_when(when, now); cron = None
     else:
         cron = when; due = next_after(cron, now)

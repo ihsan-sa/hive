@@ -154,7 +154,7 @@ ASK = {
     "forms": r"\b(fill (in|out) (this|the|a) (form|pdf)|fillable|(this|the) form (asks|wants)|tribunal form)\b",
 }
 ASK_HEAD = re.compile(r"^(@\S+ )?(reply to message \w+: )?\([^)]*\) ?")
-POST_HEAD = re.compile(r"^\[\w+\] \S+ (\S+)")
+POST_HEAD = re.compile(r"^\[(\w+)\] (\S+) (\S+)(?: -> ([^(]*))? ?(?:\(thread ([\w.-]+)\))?")
 
 def ask_pointer_on(): return config().get("skill_ask_pointer") is True
 
@@ -176,11 +176,14 @@ def ask_match(text):
     if "outreach" not in hits and (LETTER.search(t) or GREETING.search(t)): hits.append("likeme")
     return hits
 
-def person_words(out):
-    """The bodies of the person's own posts in `hive read` output (header '[id] time person ...', body lines indented)."""
+def person_words(out, ok=None):
+    """The bodies of the person's own posts in `hive read` output (header '[id] time person -> @to (thread t)', body lines indented);
+    with OK, only of the posts it says yes to."""
     words, mine = [], False
     for line in (out or "").splitlines():
-        if (m := POST_HEAD.match(line)): mine = m.group(1) == "person"; continue
+        if (m := POST_HEAD.match(line)):
+            pid, at, who, to, thread = m.groups()
+            mine = who == "person" and (ok is None or ok({"id": pid, "at": at, "to": (to or "").split(), "thread": thread})); continue
         if mine: words.append(line.strip())
     return "\n".join(w for w in words if w and not w.startswith("✓ posted"))
 
@@ -219,20 +222,40 @@ def attached(paths):
     if imgs and ocr_on(): out += [ocr(f) for f in imgs[-OCR_MAX:]]
     return "\n".join(x for x in out if x)
 
-def thread_words(board, thread, since, tail=8 << 20):
-    """The person's posts in THREAD from SINCE on, with their attached text files, read from the board's last 8 MB. `hive read ... |
-    tail -40` cuts a long post's header off, so its words never count as the person's in the printed output (12041732c9fe, 12-04)."""
-    if not board or not thread or not since: return ""
+def board_tail(board, tail=8 << 20):
     try:
         with open(board, "rb") as fh:
-            fh.seek(0, 2); fh.seek(max(0, fh.tell() - tail)); data = fh.read().decode(errors="replace")
-    except OSError: return ""
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - tail)); return fh.read().decode(errors="replace").splitlines()
+    except (OSError, TypeError): return []
+
+def post_text(lines, pid):
+    """The text of post PID among the board's LINES, or ""."""
+    for line in reversed(lines) if pid else ():
+        if pid not in line: continue
+        try: p = json.loads(line)
+        except ValueError: continue
+        if isinstance(p, dict) and p.get("id") == pid: return str(p.get("text") or "")
+    return ""
+
+def ours(p, rec, cue, since):
+    """Is the person's post P this run's ask? `hive read` prints a whole thread, so what they asked of somebody else, or days ago, stands
+    in it too: 3 of the 5 runs pointed between 12-14 and 12-23 had only read such a thread, and one resumed chat was pointed 51
+    times by the same old posts (122301198a90). It is when it woke the run, when the post that woke the run (CUE) names it, or when it
+    came in from SINCE on and names this agent, or nobody in the run's own thread."""
+    pid, to = str(p.get("id") or ""), {str(x).strip("@, ").lower() for x in p.get("to") or []} - {""}
+    if pid and (pid == rec.get("post") or pid in (rec.get("joined") or []) or pid in cue): return True
+    if str(p.get("at") or "")[:19] < since[:19]: return False
+    return str(rec.get("name") or "").lower() in to if to else p.get("thread") == rec.get("thread")
+
+def thread_words(lines, thread, ok):
+    """The person's posts in THREAD that OK says yes to, with their attached text files, from the board's last LINES. `hive read ... |
+    tail -40` cuts a long post's header off, so its words never count as the person's in the printed output (12041732c9fe, 12-04)."""
     words = []
-    for line in data.splitlines():
+    for line in lines if thread else ():
         if '"person"' not in line or thread not in line: continue
         try: p = json.loads(line)
         except ValueError: continue
-        if not isinstance(p, dict) or p.get("from") != "person" or p.get("thread") != thread or str(p.get("at", "")) < since: continue
+        if not isinstance(p, dict) or p.get("from") != "person" or p.get("thread") != thread or not ok(p): continue
         words.append(str(p.get("text", "")))
         words.append(attached(f.get("path", "") for f in p.get("files") or [] if isinstance(f, dict)))
     return "\n".join(w for w in words if w)
@@ -240,22 +263,24 @@ def thread_words(board, thread, since, tail=8 << 20):
 def ask_pointer(payload, seen_file, rec=None, board=None):
     """The line core/inbox.py adds after an `hive read` whose output holds a post of the person's that reads like an app
     skill's job: once per skill per run (seen_file, shared with pointer). Empty while config.json "skill_ask_pointer" is not true.
-    With the run's record and the board, the person's posts in the thread read (or the run's own) from an hour before the run
-    began count too, whatever the read's pipe kept of them."""
+    With the run's record and the board, only a post that is this run's ask counts (`ours`), and those in the thread read (or the
+    run's own) count whatever the read's pipe kept of them."""
     if not ask_pointer_on() or payload.get("tool_name") != "Bash": return ""
     cmd = (payload.get("tool_input") or {}).get("command", "")
     if not re.search(r"\bh2 read\b", cmd): return ""
     resp = payload.get("tool_response") or {}
     out = resp.get("stdout", "") if isinstance(resp, dict) else str(resp)
-    words = person_words(out)
-    if rec and board:
+    if not (rec and board): words = person_words(out)
+    else:
         m = re.search(r"--thread[ =]([\w.-]+)", cmd)
         thread = m.group(1) if m else rec.get("thread")
         try:
             import datetime as dt
             since = (dt.datetime.fromisoformat(str(rec.get("at"))) - dt.timedelta(hours=1)).isoformat()
         except (TypeError, ValueError): since = ""
-        words = "\n".join(x for x in (words, thread_words(board, thread, since)) if x)
+        lines = board_tail(board); cue = post_text(lines, rec.get("post"))
+        def ok(p): return ours(p, rec, cue, since)
+        words = "\n".join(x for x in (person_words(out, ok), thread_words(lines, thread, ok)) if x)
     hits = ask_match(words)
     if not hits: return ""
     Path(seen_file).parent.mkdir(parents=True, exist_ok=True)

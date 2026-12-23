@@ -9,7 +9,7 @@
 import { h, tr } from "../core/dom.js";
 import { S, can, subscribe } from "../core/store.js";
 import { agentish } from "../core/model.js";
-import { answer, actions } from "../ui/composer.js";
+import { answer, actions, notSent } from "../ui/composer.js";
 import { boxOrigin, boxDraft, focusBox } from "../ui/rootbox.js";
 import { codeBlock } from "./code.js";
 import { sigOf } from "./math.js";
@@ -72,7 +72,12 @@ export function chooseCard(code, { lang, title }) {
     }
     s.it = answer(p.th, text, { reply: { id: p.id, from: p.from, text: p.text, th: p.th } });
     paint();
-    const tick = () => { if (!root.isConnected) return; paint(); if (s.it && s.it.state === "sending") setTimeout(tick, 600); };
+    follow();
+  }
+  // Until it is sent: the outbox redraws only its own bubble, and one that didn't go tries again by itself.
+  function follow() {
+    let was = "";
+    const tick = () => { if (!root.isConnected || !s.it) return; const now = notSent(s.it) ? "failed" : s.it.state; if (now !== was) { was = now; paint(); } if (now !== "sent") setTimeout(tick, 600); };
     setTimeout(tick, 600);
   }
 
@@ -121,10 +126,11 @@ export function chooseCard(code, { lang, title }) {
       const ans = was ? readAnswers(d, was.text) : s.answers;
       body = [h("div", { class: "rc-buy-head" }, tr("Your answers")), summary(ans, true)];
     } else if (s.it) {
-      const failed = s.it.state === "failed";
+      const failed = notSent(s.it);
       body = [h("div", { class: "rc-buy-head" }, tr("Your answers")), summary(s.answers, true)];
       act = h("div", { class: "rc-buy-act" }, h("span", { class: "rc-buy-note", role: "status" }, failed ? `${tr("Couldn't send")}${s.it.err ? ": " + s.it.err : ""}` : tr("Sending…")),
-        failed ? h("button", { type: "button", class: "rc-buy-open", onclick: tap(() => { actions.retry(s.it); setTimeout(() => paint(), 600); }) }, tr("Retry")) : null);
+        failed ? h("button", { type: "button", class: "rc-buy-open", onclick: tap(() => { actions.retry(s.it); paint(); }) }, tr("Retry")) : null,
+        failed ? h("button", { type: "button", class: "rc-buy-no", onclick: tap(async () => { if (await actions.takeBack(s.it)) { s.it = null; s.at = n; } paint(true); }) }, tr("Undo")) : null);
     } else if (s.at >= n && done()) {
       body = [h("div", { class: "rc-buy-head" }, tr(n > 1 ? "Your answers" : "Your answer")), summary(s.answers, false)];
       act = h("div", { class: "rc-buy-act" },

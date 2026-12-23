@@ -252,6 +252,12 @@ function namedWord(text, th) {
   return null;
 }
 const named = (text, th) => { const w = namedWord(text, th); return w ? wordTarget(w, th) : null; };
+/** Was p stopped by the person in this conversation, with nothing from it since? */
+function stoppedHere(th, p) {
+  const ps = S.threads.get(th)?.posts || [];
+  for (let i = ps.length - 1; i >= 0; i--) { if (ps[i].from === p) return false; if (ps[i].stopped === p && ps[i].from === "dash") return true; }
+  return false;
+}
 /** {who: name | "new" | null, why: reply | named | chosen | partner | last | first, server: who the server would wake} */
 export function recipient(th) {
   if (!th) return { who: "new", why: "first" };
@@ -265,6 +271,9 @@ export function recipient(th) {
   const lp = S.threads.get(th)?.posts.at(-1);
   if (lp && lp.stopped && lp.from === "dash" && isAgent(lp.stopped)) return { who: lp.stopped, why: "last", server: sv, stopped: true };
   const p = partner(th);
+  // The one it talked to was stopped and another agent took over: the box is for the one at work, or Stop is missing for its whole run.
+  const heir = p && !isRunning(p) && stoppedHere(th, p) && S.live ? S.live.agents.find(a => a.thread === th && a.alive && a.name) : null;
+  if (heir) return { who: heir.name, why: "last", server: sv };
   if (p) return { who: p, why: sv && sv !== p ? "partner" : "last", server: sv };
   // The target is fetched when the board changes, and a run starting doesn't change the board: an agent already running here still counts.
   const run = !sv && S.live && S.live.agents.find(a => a.thread === th && a.alive && a.name);
@@ -699,7 +708,16 @@ export function answer(th, text, { reply = null, to = null, quote = null, dec = 
 }
 /** The answer already given on the card k: the message on its way or waiting to go again, or one another tab is sending now; null when none. */
 export const answerFor = k => OUT.find(x => x.dec && x.dec.k === k) || readUnsent().map(x => x.dec && x.dec.k === k && claimedElsewhere(x) ? { dec: x.dec, state: "sending", away: true } : null).find(Boolean) || null;
+/** Not sent, also while it tries again by itself: its card keeps Couldn't send, Retry and Undo the whole time. */
+export const notSent = it => it.state === "failed" || (it.state === "sending" && !!it.quiet);
 export const actions = {
+  /** Undo on an answer that couldn't be sent. A try of its own may be under way: wait for it, and take back only what didn't land. False: it was sent. */
+  takeBack: async it => {
+    for (let n = 0; it.state === "sending" && n < 100; n++) await new Promise(r => setTimeout(r, 100));
+    if (it.state === "sending" || it.state === "sent" || (it.net && netLanded(it))) return false;
+    if (OUT.includes(it)) actions.discard(it);
+    return true;
+  },
   // A file lost in a reload can't go again by itself: posting the words alone would leave out what they're about, so Try again
   // puts the message back in its box with the file to attach (WCAG 3.3.4), and nothing is posted until Send.
   retry: async (it, quiet) => {
@@ -757,10 +775,15 @@ function recRecover() {
   });
 }
 if (!/^\/si?\//.test(location.pathname)) setTimeout(recRecover, 0);   // not on a share link's page: a cut-off recording waits for the app
+const NO_MIC = "The microphone isn't available: allow it for this page and try again.", NO_REC = "This browser can't record audio.";
+/** The microphone's own error goes with the next thing done in the box: it says why one press failed, and nothing after that. */
+const micErrGone = d => { if (d.err !== NO_MIC && d.err !== NO_REC) return false; d.err = ""; return true; };
+let micD = null;   // the draft that shows it: leaving the chat clears it there
+addEventListener("hashchange", () => { if (micD && micErrGone(micD)) refresh(); micD = null; });
 function recStart(th, mode = micMode()) {
   if (REC.state || REC.busy) return;
-  const d = draft(th);
-  if (!navigator.mediaDevices || !window.MediaRecorder) { d.err = "This browser can't record audio."; refresh(); return; }
+  const d = draft(th); micErrGone(d);
+  if (!navigator.mediaDevices || !window.MediaRecorder) { d.err = NO_REC; micD = d; refresh(); return; }
   Object.assign(REC, { state: "starting", th, chunks: [], t0: 0, sendOnStop: true, mode });
   const AC = window.AudioContext || window.webkitAudioContext;
   try { REC.ctx = AC ? new AC() : null; } catch (e) { REC.ctx = null; }   // made inside the gesture, so it isn't born suspended
@@ -784,7 +807,7 @@ function recStart(th, mode = micMode()) {
     };
     if (REC.ctx) { try { REC.ctx.createMediaStreamSource(stream).connect(REC.an); } catch (e) {} }
     rec.start(5000); REC.t0 = Date.now(); REC.state = "rec"; refresh();
-  }).catch(() => { recReset(); d.err = "The microphone isn't available: allow it for this page and try again."; refresh(); });
+  }).catch(() => { recReset(); d.err = NO_MIC; micD = d; refresh(); });
 }
 function recStop(sendIt) {
   if (!REC.state) return;
@@ -1637,7 +1660,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
           d.text = n.value; keep(d); CP.hist = null; mdSync(n);
           const moved = acCheck(n, th), sig = (named(d.text, th) || "") + "|" + (!d.text.trim() && !d.files.length) + "|" + isBtw(d.text) + "|" + forCard(th, d.text, d.files) + "|" + !!replyWord(th, d);
           if (d.cardErr) { const w = forCard(th, d.text, d.files) ? cardWhy(d.text) : ""; if (w !== d.err) { d.err = w; d.cardErr = !!w; refresh(); return; } }   // the approval's note follows the edit, and goes once it's fixed
-          if (moved || sig !== CP.sig[th]) refresh();
+          if (micErrGone(d) || moved || sig !== CP.sig[th]) refresh();
         },
         onkeydown: (e, n) => {
           use(th); const a = CP.ac;

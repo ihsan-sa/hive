@@ -158,4 +158,4 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
 }
 
 /* the /call/ page's second button (call.html) */
-.cp-study{height:72px;background:#232328;font-size:22px;margin-top:-8px}
+#cp-study{height:72px;background:#232328;font-size:22px;margin-top:-8px}

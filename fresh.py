@@ -2,9 +2,9 @@
 """hive fresh: the freshness table. One row per downstream artifact with its source(s); a row fails when a source changed after the artifact did,
 when a file is missing, or when a docs file is in no row (so the table cannot quietly fall behind the hive). Time of a file in ~/core is its last
 commit (its mtime if uncommitted edits sit on it); outside ~/core (kb, modules, projects: the ~ repo is an auto backup) it is the mtime; a directory
-is its newest file. The keeper starts a sonnet run per stale row, in the row's thread, with brief(row): the source's diff since the artifact's date.
+is its newest file. The @closed-issues row lists notes that call a closed GitHub issue open. The keeper starts a sonnet run per stale row, in the row's thread, with brief(row): the source's diff since the artifact's date.
 Usage: hive fresh [--json] [--brief]   exit 1 when any row fails."""
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from pathlib import Path
 H = Path(os.environ.get("HIVE_HOME", Path.home())); CORE = Path(os.environ.get("HIVE_CORE", H / "core"))
 
@@ -20,6 +20,7 @@ ROWS = [
     ("@docs-fresh-test", ["modules/dash/web/test/test_docs_fresh.mjs"], "ui-docs"),
     ("core/docs/install.md", ["core/dist/install.sh"], "core-docs"),
     ("@ui-design-watch", ["projects/ui-redesign/human-workflow.md"], "ui-redesign"),
+    ("@closed-issues", ["projects/hive-meta/closed-issues.json"], "meta-knowledge"),
 ]
 COVERED_DIRS = ["core/docs"]   # every .md here must be an artifact or source above
 # No row for docs.hivelab.ca: dist/site/build.sh copies core/docs at each release, and release.sh runs
@@ -61,6 +62,57 @@ def diff_since(rel, t0):
     d = _git("diff", base, "--", str(inner)) if base else _git("log", "-p", "--", str(inner))
     return d[:6000] or f"(no committed diff for {rel} since {iso(t0)}; uncommitted edits? see git status)"
 
+# A note that calls an issue or pull request open after it closed. Only plain claims count ("PR 12 open", "open PR 12", "open on #12", "Open: #12",
+# "Next gap: #12"): a wider net (any "open" near a number) was 4 parts noise to 1 (K203, projects/hive-meta/find-follow-by-source.md).
+# A line that starts with a date is a log entry, true when written. States come from GitHub in one query, kept for STATES_H hours.
+_N = r"(?:\[?(?P<repo>[\w.-]+/)?(?P<name>[\w.-]+)? ?(?:#|(?:PR|issue|pull request) #?)(?P<n>\d{1,5})\b(?:\]\((?P<url>[^)\s]*)\))?)"
+CLAIMS = [re.compile(r"\b(?:[Oo]pen|OPEN)(?! issues| PRs)(?: on|:| issue| pull request)? " + _N), re.compile(r"\b[Nn]ext gap:\**:? " + _N),
+          re.compile(_N + r" (?:is |are |was )?(?:still |left )?\(?open\b(?![- ](?:drain|collector|pad|circuit|source))")]
+STATES_H = 12
+def open_claims(cfg):
+    """[(file, line, repo, number)]: every plain claim in kb/ that an issue or PR of the config's org is open. A bare #N in a file with no repo of its own is left out."""
+    out = []
+    for f in sorted(p("kb").rglob("*.md")):
+        rel = str(f.relative_to(H))
+        if rel.startswith(tuple(cfg.get("skip", []))): continue
+        own = next((r for k, r in cfg.get("files", []) if rel.startswith(k)), None)
+        for i, l in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            if re.match(r"\W*20\d\d-\d\d-\d\d", l): continue
+            for m in (m for c in CLAIMS for m in c.finditer(l)):
+                u = re.search(r"github\.com/([^/]+)/([^/]+)/(?:issues|pull)/(\d+)", m["url"] or "")
+                org, name = (u[1], u[2]) if u else ((m["repo"] or "").rstrip("/") or cfg["org"], m["name"] or "")
+                if org.lower() != cfg["org"].lower(): continue
+                name = cfg.get("names", {}).get(name, name)
+                repo = name if u or m["repo"] or name in cfg.get("names", {}).values() or name in dict(map(reversed, cfg.get("files", []))) else own
+                if repo and (rel, i, repo, int(m["n"])) not in out: out.append((rel, i, repo, int(m["n"])))
+    return out
+def ask_github(cfg, want):
+    """{"repo#n": "OPEN"|"CLOSED"|"MERGED"} for a set of (repo, number), in one query; {} when GitHub can't be asked."""
+    by = {}
+    for r, n in sorted(want): by.setdefault(r, []).append(n)
+    q = " ".join(f'r{i}: repository(owner: "{cfg["org"]}", name: "{r}") {{ name ' + " ".join(f"n{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ state }} ... on PullRequest {{ state }} }}" for n in ns) + " }" for i, (r, ns) in enumerate(by.items()))
+    try:
+        env = {**os.environ, "GH_TOKEN": (H / cfg["token_file"]).read_text().strip()} if cfg.get("token_file") else None
+        r = subprocess.run(["gh", "api", "graphql", "-f", "query={" + q + "}"], capture_output=True, text=True, timeout=30, env=env)
+        data = json.loads(r.stdout).get("data") or {}   # a number that doesn't exist fails the exit code and leaves the rest answered
+    except (OSError, ValueError, subprocess.TimeoutExpired): return {}
+    return {f"{list(by)[int(k[1:])]}#{a[1:]}": v["state"] for k, d in data.items() if d for a, v in d.items() if a != "name" and v and v.get("state")}
+def closed_claims(cfg_rel, ask=ask_github):
+    """(stale lines, how many claims have no known state). Each state is asked again after STATES_H hours, so a reopened one is seen too."""
+    try: cfg = json.loads(p(cfg_rel).read_text())
+    except (OSError, ValueError): return [], 0
+    claims = open_claims(cfg); cf = H / ".hive/closed-issues-cache.json"; now = time.time()
+    try: cache = json.loads(cf.read_text())
+    except (OSError, ValueError): cache = {}
+    want = {(r, n) for _, _, r, n in claims if now - cache.get(f"{r}#{n}", ["", 0])[1] > STATES_H * 3600}
+    if want:
+        got = ask(cfg, want)
+        if got:
+            cache.update({k: [v, now] for k, v in got.items()}); cf.parent.mkdir(exist_ok=True)
+            tmp = cf.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(cache)); tmp.replace(cf)
+    st = lambda r, n: cache.get(f"{r}#{n}", [""])[0]
+    return [f"{f}:{i} calls {r} #{n} open, it is {st(r, n).lower()}" for f, i, r, n in claims if st(r, n) in ("CLOSED", "MERGED")], sum(not st(r, n) for _, _, r, n in claims)
+
 def check(rows=None, coverage=True):
     out = []
     for art, srcs, thread in rows or ROWS:
@@ -68,6 +120,11 @@ def check(rows=None, coverage=True):
         if art == "@docs-fresh-test":
             r = subprocess.run(["node", str(p(srcs[0]))], capture_output=True, text=True, cwd=str(p("modules/dash/web")))
             row["ok"] = r.returncode == 0; row["why"] = "" if row["ok"] else "test_docs_fresh.mjs: " + " | ".join(l for l in r.stdout.splitlines() if l.startswith("FAIL"))[:300]
+            out.append(row); continue
+        if art == "@closed-issues":
+            stale, unknown = closed_claims(srcs[0])
+            row["ok"] = not stale; row["lines"] = stale
+            row["why"] = f"{len(stale)} note line(s) call a closed issue open: " + "; ".join(stale[:5]) if stale else f"{unknown} claim(s) not looked up" if unknown else ""
             out.append(row); continue
         if art == "@ui-design-watch":
             try: last = json.load(open(H / ".hive/ui-design-watch.json")).get("last_run", 0)
@@ -93,6 +150,10 @@ def check(rows=None, coverage=True):
 
 def brief(row):
     """The keeper's brief for a stale row: names the artifact and carries the source's diff since the artifact's date."""
+    if row["artifact"] == "@closed-issues":
+        return ("These lines in kb/ call an issue or pull request open that has closed:\n\n" + "\n".join(row.get("lines", [])) + "\n\n"
+                "For each: read the line and how the issue ended (its closing comment or PR), then correct the claim in place with the date and your name. "
+                "Keep what the line records; if it was only ever true of a past day, date it. Then re-run `hive fresh` and post the row passing in this thread.")
     s = row.get("stale_source") or (row["sources"][0] if row["sources"] else "")
     t = row.get("art_t") or 0
     body = diff_since(s, t) if s and not s.startswith("@") else ("commits with a Release-note: line:\n" + _git("log", f"--since={int(t)}", "--grep=^Release-note:", "--format=%h %s%n%b") if s else "")
@@ -107,7 +168,7 @@ def main(argv):
     rows = check()
     if "--json" in argv: print(json.dumps([{**r, "brief": brief(r)} if not r["ok"] else r for r in rows], indent=1))
     else:
-        for r in rows: print(("ok    " if r["ok"] else "STALE ") + r["artifact"] + ("" if r["ok"] else "  <- " + r["why"]))
+        for r in rows: print(("ok    " if r["ok"] else "STALE ") + r["artifact"] + ("  <- " + r["why"] if r["why"] else ""))
         if "--brief" in argv:
             for r in rows:
                 if not r["ok"]: print("\n--- brief for thread " + r["thread"] + " ---\n" + brief(r))
