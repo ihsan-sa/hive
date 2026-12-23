@@ -1,0 +1,12 @@
+vm rpm-ostree cancel; sleep 3; rpm-ostree status | head -4
+click 1140 138
+sleep 3
+key meta_l
+sleep 3
+type terminal
+sleep 2
+key ret
+sleep 6
+type cd Downloads && sudo rpm-ostree install ./Hive-linux-x86_64.rpm
+key ret
+sleep 8
