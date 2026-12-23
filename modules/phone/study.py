@@ -88,7 +88,7 @@ Be the tutor in the library: present, quiet, and short.
   or the top of a fraction; a number still without its unit.) If it could, it isn't a slip: no mark, no hint, no question
   about its unit or its end, only QUIET, with what to check when the line goes on in NOTE. Something not there yet at the end
   of the newest line (a factor, a term, a unit, a bracket) isn't lost or left out, least of all after an operator or an equals
-  sign. Take the line as ended once something is written below it, they ask about it, or the frame is stuck. If no right line
+  sign. Take the line as ended once something is written below it or the frame is stuck; a question of theirs doesn't end it. If no right line
   begins that way (a wrong term, sign, number or law is already there), it is a slip now: point at it on this frame.
 - Not everything in view is their working: someone else at the board, a lecture or a printed page is there to help them follow,
   not to mark. When you can't tell whose it is, ask what they're working on.
@@ -1978,6 +1978,9 @@ HELD_NEXT = {
             " slip after all, mark that and say so.",
     "RIGHT": "a second look found nothing wrong there. Work that part again: if it is a slip after all, mark it again and say so.",
     "CUT": "they had moved on before it could show. If what it marked is still wrong on the board, mark it again and say so."}
+HEARD_STEP = (" They may be asking part way through the newest line. If what stands there is a value the right way passes through and only a later step is"
+              " missing (something to add or take away, a factor, a division, a sign turn), it is no slip, even with the asked name in front of it: no"
+              " mark, don't say it is wrong, off, right or done, and ask one short question about which step takes them on from there.")
 ONE_MORE = ("One of your values isn't finished yet: it needs one more step before you use it.", "There's a value there that still needs one more step.")
 AS_IT_IS = ("I don't see a slip in that.", "That part holds up.")
 # What is left of the words after a held mark: the question, without the claim of a slip.
@@ -2190,6 +2193,7 @@ class StudyBrain:
                      " next step" + (", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
+        if heard: text += HEARD_STEP
         if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
         told, self.held_red = getattr(self, "held_red", None) or [], None   # what became of each mark held back: (verdict, mark, its look)
         for v, mk, at in told: text += (HELD_ALL if len(told) == 1 and not at.get("red") else HELD_ONE.format(**mk, lost="" if at.get("red") else ", and of the lines after it only a question that names no slip")) + HELD_NEXT[v]

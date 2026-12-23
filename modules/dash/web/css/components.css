@@ -2832,6 +2832,8 @@ text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--in
 /* ===== 15. touch: a message's actions no longer show on every message. A tap focuses the message and shows them.
    Replaces @media (hover:none){.msg-end{opacity:1}} (components.css ~1483). Needs tabindex="-1" on .msg. About 34 px back per message on a phone. ===== */
 @media (hover:none){.msg-end{display:none;opacity:1}.msg:focus-within .msg-end,.msg:focus .msg-end{display:flex}}
+/* a run still working: its "working…" is its only words, so it shows without a hover or a tap (a name alone said nothing) */
+.msg[data-key^="draft:"]>.msg-c>.msg-h>.msg-end{display:inline-flex;height:auto;margin:0;opacity:1}
 
 /* Chat: changes for 2026-11-05 (ui-regen-1105-0932). Sections 1-5 are from last pass and did not land; section 6 on is new. These rules live in components.css today (the .cm-* and .tm-* blocks), not chat.css;
    append them to the end of components.css with components.changes.css. Re-check against the brief (screenshots/consumer/chat-thread-*). */
@@ -4191,8 +4193,11 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .pv-pg[data-paging]{min-height:60vh}
 .pv-s:has(>.pv-pg){scrollbar-gutter:stable}   /* paged.js fits the sheets to the width: a scrollbar that came and went with that fit looped it (390 in look A) */
 .pv-pg>.pv-cut{text-align:center}
+.pg-wait{text-align:center;margin:14px 0;animation:pg-wait .2s .5s both}   /* a short file is done before it shows */
+@keyframes pg-wait{from{opacity:0}}
 .pg-sheets{display:flex;flex-direction:column;align-items:center;gap:10px;width:816px;margin:0 auto}
-.pg-measure{position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none}
+.pg-measure{position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;contain:layout style}
+.pg-measure .pg-sheet{contain:layout style}   /* a page measured doesn't lay out the ones before it again */
 .pg-sheet{position:relative;flex:none;width:816px;height:1056px;padding:48px;box-sizing:border-box;background:#fff;color:#1d1d1f;color-scheme:light;
   border-radius:2px;box-shadow:0 1px 2px rgb(0 0 0/.12),0 4px 18px rgb(0 0 0/.10);overflow:hidden}
 .pg-sheet[data-tall]{height:auto;min-height:1056px}
@@ -4235,7 +4240,7 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .pv-s[data-boxing] .pg-box,.pv-s[data-boxing] .pg-pin{pointer-events:none}
 .pg-box{position:absolute;z-index:2;border:2px solid #C2552C;border-radius:3px;box-sizing:border-box;background:rgb(194 85 44/.06);padding:0;cursor:pointer;font:inherit}
 .pg-box[data-draft]{border-style:dashed;background:none}
-.pg-box>b{position:absolute;left:-2px;top:-20px;min-width:18px;height:18px;padding:0 5px;border-radius:9px 9px 9px 2px;background:#C2552C;color:#fff;font:600 11px/18px ui-sans-serif,system-ui,sans-serif;text-align:center;box-sizing:border-box}
+.pg-box>b{position:absolute;left:-2px;top:-20px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#C2552C;color:#fff;font:600 11px/18px ui-sans-serif,system-ui,sans-serif;text-align:center;box-sizing:border-box}
 .pg-box:hover,.pg-box:focus-visible{background:rgb(194 85 44/.14);outline:none}
 .pg-pin{position:absolute;z-index:2;transform:translateY(-100%);min-width:22px;height:22px;padding:0 6px;border:0;border-radius:11px 11px 11px 2px;box-sizing:border-box;background:#C2552C;color:#fff;font:600 12px/22px ui-sans-serif,system-ui,sans-serif;text-align:center;cursor:pointer;box-shadow:0 0 0 2px #fff,0 1px 4px rgb(0 0 0/.3)}
 .pg-pin>b{font:inherit}
@@ -4991,6 +4996,9 @@ button.ink-mi:active{background:var(--tint)}
 .cp-root .rb{max-width:var(--chat-col);width:100%;margin:0 auto}
 .rb{display:flow-root}   /* rb-over's negative margin stays inside */
 .rb-f.rb-over{position:relative;z-index:40}
+.cp-start{display:flex;gap:4px;width:100%;max-width:var(--chat-col);margin:0 auto 4px}   /* Whiteboard and Document over the signed box (composer.js startRow) */
+.cp-start .btn{color:var(--ink-3)}
+.cp-start .btn:hover{color:var(--ink)}
 .cp-root .rb-f{display:block;width:100%;border:0;background:transparent;color-scheme:normal}
 .cp-root .rb-note{margin-top:var(--s-2,8px);padding:var(--s-2,8px) var(--s-3,12px);border:1px solid var(--edge);border-radius:var(--r-l);background:var(--surface)}
 .cp-root .rb-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}

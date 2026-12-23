@@ -293,6 +293,7 @@ export default {
     "現在のステップを中断して、すぐにこれを読みます。そのステップの作業はやり直しになる場合があります。Escで通常のメッセージに戻ります。",
   "Cancel the interrupt": "割り込みをキャンセル",
   "Replying to": "返信先:",
+  "yourself": "自分",
   "Cancel the reply": "返信をキャンセル",
   "Quoting": "引用中:",
   "a message": "メッセージ",

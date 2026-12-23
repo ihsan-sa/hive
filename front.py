@@ -158,9 +158,27 @@ def one_step(line, row):
     b = key_words(line["text"])
     return any(len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= 0.5 for a in (key_words(row["text"]), key_words(row.get("say"))))
 
-def waiting(foci, needs, now):
+def posted(post, now):
+    """When a post was made, read from its id (month, day, hour and minute on this machine's clock); 0 for an id of another shape."""
+    year = datetime.datetime.fromtimestamp(now).year
+    for y in (year, year - 1) if re.match(r"\d{8}", post) else ():
+        try: t = datetime.datetime.strptime(f"{y}{post[:8]}", "%Y%m%d%H%M").timestamp()
+        except ValueError: continue
+        if t < now + 86400: return t
+    return 0
+
+
+def question(r, kept, later):
+    """The post this row opens at, when the page shows that question as the row (its id is then "p:POST", needs.js askId): the question's look is the newer one, or the question itself was put away. Else ""."""
+    q = r["opens"] or r["post"]; k = "p:" + q; seen = lambda i: (kept.get(i) or {}).get("at") or 0
+    return q if q and (seen(k) and seen(k) >= seen(P.ask_id(r)) or q != r["post"] and k in later) else ""
+
+
+def waiting(foci, needs, now, kept=None, later=None):
     """The asks as the page makes its rows (needs.js waitingOnNow), newest first. Not here: the asks of runs that are open now, and status bars.
-    Each ask of the file stands once, whatever mark its chat carries (filing one is no post, so a mark set before it says nothing about it)."""
+    Each ask of the file stands once, whatever mark its chat carries (filing one is no post, so a mark set before it says nothing about it).
+    A row that opens at a question the page shows as a row of its own stands as that question: its look, its put-away and its link are then the page's."""
+    kept, later = kept or {}, later or {}
     out = []; brief = needs.get("brief") if isinstance(needs.get("brief"), dict) else {}
     for f in rows_of(foci, "foci"):
         s = f.get("summary") if isinstance(f.get("summary"), dict) else {}; at = s.get("needs_at") or []
@@ -168,24 +186,33 @@ def waiting(foci, needs, now):
             if text: out.append({"src": "summary", "focus": f["id"], "th": f.get("thread") or f["id"], "text": str(text), "t": P.secs((at[n] if n < len(at) else None) or s.get("at")) or now, "post": "", "say": ""})
     lines, cards = list(out), {(c.get("focus"), c.get("text")): c for c in rows_of(needs, "cards")}   # cards: the sentence written from the line itself, for a line no row lent one
     rows = [{"src": "file", "th": str(r["thread"]), "post": r.get("post") or "", "opens": r.get("opens") or "", "text": str(r.get("shown") or "").strip() or str(r.get("action") or "").strip(), "say": r.get("say") or "",
-             "t": P.stamp(r.get("at")), "seen": P.stamp(r.get("confirmed"))} for r in rows_of(needs, "waiting") if not r.get("stale") and r.get("thread")]
-    ths = {r["th"] for r in rows}; drop = brief.get("dropped") if isinstance(brief.get("dropped"), dict) else {}
+             "t": P.stamp(r.get("at")), "seen": P.stamp(r.get("confirmed")), "opens_th": str(r.get("opens_th") or ""), "asked": P.stamp(r.get("opens_t"))} for r in rows_of(needs, "waiting") if not r.get("stale") and r.get("thread")]
+    ths = {t for r in rows for t in (r["th"], r["opens_th"])}; drop = brief.get("dropped") if isinstance(brief.get("dropped"), dict) else {}
     wrote = {t: max(x[0] for x in xs) for t, xs in P.person_words().items() if t in ths}; tag = foci.get("tags") or {}; had, took = set(), set()
     for r in sorted(rows, key=lambda r: -r["t"]):
         same = (r["post"] or r["th"], r["text"]); gone = P.secs(drop.get(r["th"]))   # gone: when an agent took the chat's ask back; a later ask stands
-        if not r["text"] or same in had or gone and gone >= r["t"] or wrote.get(r["th"], 0) > max(r["t"], r["seen"]): continue
+        if not r["text"] or same in had or gone and gone >= r["t"] or wrote.get(r["th"], 0) > max(r["t"], r["seen"]) or r["asked"] and wrote.get(r["opens_th"], 0) > max(r["asked"], r["seen"]): continue
         had.add(same); posts = [x for x in (r["post"], r["opens"]) if x]
         # a card's line and a row that open at one post, or say one step, are one; a line stands for one row, so a second one keeps a place of its own
         line = next((x for x in lines if id(x) not in took and (cards.get((x["focus"], x["text"])) or {}).get("post") in posts), None) or next((x for x in lines if id(x) not in took and one_step(x, r)), None)
-        if line: took.add(id(line)); line.update(post=r["post"], opens=r["opens"], say=r["say"], alt=[r])
+        q = question(r, kept, later); ask = {"src": "live", "th": r["opens_th"] or r["th"], "post": q, "opens": q, "text": r["text"], "say": r["say"], "t": posted(q, now) or r["asked"] or r["t"]}
+        at = q and next((x for x in out if any(a["src"] == "live" and a["post"] == q for a in (x, *x.get("alt", ())))), None)
+        if line: took.add(id(line)); line.update(post=r["post"], opens=r["opens"], opens_th=r["opens_th"] or r["th"], say=r["say"], alt=[r, *([ask] if q and not at else ())])
+        elif at and r["post"] != q: at["alt"] = [*at.get("alt", ()), r]
+        elif q and not at: out.append({**ask, "focus": tag.get(ask["th"]) or tag.get(r["th"]) or "", "alt": [r]})
         else: out.append({**r, "focus": tag.get(r["th"]) or ""})
     for x in lines:
         c = cards.get((x["focus"], x["text"]))
         if c: x["say"], x["post"] = x["say"] or c.get("say") or "", x["post"] or c.get("post") or ""
     for x in list(out):   # a row that opens at another row's post is the same ask: it folds into that one, and is back when that one goes
-        o = x.get("opens"); to = o and x["post"] and o != x["post"] and next((y for y in out if y is not x and o in (a["post"] for a in (y, *y.get("alt", ())))), None)
+        o, far = x.get("opens"), x.get("opens_th") not in (None, "", x["th"])   # one filed from another chat also folds into that chat's row, or a card's line, that opens at the same post
+        to = o and x["post"] and o != x["post"] and next((y for y in out if y is not x and any(a["post"] == o or far and a.get("opens") == o and (y["src"] == "summary" or y["th"] == x["opens_th"]) for a in (y, *y.get("alt", ())))), None)
         if to: out.remove(x); to["alt"] = [*to.get("alt", ()), x, *x.get("alt", ())]
-    mine = [x for x in out if x["src"] == "file"]; count = collections.Counter(x["th"] for x in mine); by = {x["th"] for x in mine}
+    for x in out:   # a question's words: the chat's own row's, else those of the one filed from another chat; where several name it, each names a part
+        at = [a for a in x["alt"] if a["src"] == "file" and a["opens"] == x["post"]] if x["src"] == "live" else []
+        own, far = [a for a in at if a["th"] == x["th"]], [a for a in at if a["th"] != x["th"]]
+        for a in own if len(own) == 1 else far if len(far) == 1 else (): x["text"], x["say"] = a["text"], a["say"]
+    mine = [x for x in out if x["src"] != "summary"]; count = collections.Counter(x["th"] for x in mine); by = {x["th"] for x in mine}
     into = {}   # one act that settles several chats is one row (foldSameAct); a chat with two asks keeps both
     for n in rows_of(brief, "needs"):
         for it in rows_of(n, "items"):
@@ -205,9 +232,17 @@ def put_away(a, later, same):
 def first(n, foci, needs, now=None):
     """The first n asks as the page would put them (needs.js queue): [{"text", "say", "post", "thread", "focus"}]; [] while the queue is off. An ask nothing waits on (step 5 and later) isn't among them."""
     if not on(): return []
-    now = now or time.time(); asks_ = waiting(foci, needs, now); kept = load(); same, look_ = P.same(), L.aside() or {}
+    now = now or time.time(); kept = load(); same, look_ = P.same(), L.aside() or {}
     later = {e["key"]: e for e in (rows_of(foci, "later") or P.entries()) if e.get("key") and e.get("what") != "back"}
-    ids = {P.ask_id(a): a for a in asks_}; held = {i: next(filter(None, (put_away(x, later, same) for x in (a, *a.get("alt", ())))), None) for i, a in ids.items()}   # either of a pair put away holds the pair
+    asks_ = waiting(foci, needs, now, kept, later)
+    def off(a, x):   # an agent's put-away of a row filed from another chat, or one older than the question, was about that row alone (needs.js exactLater)
+        e = put_away(x, later, same); agent = e and e.get("from") not in (None, "", "person")
+        return None if x is not a and agent and (x.get("opens_th") not in (None, "", x["th"]) and x["th"] != a["th"] or a["src"] == "live" and e.get("at") and P.stamp(e["at"]) < a["t"]) else e
+    ids = {P.ask_id(a): a for a in asks_}
+    for i, a in ids.items():   # a row with no look of its own takes the best of those folded into it
+        looks = [kept[k] for k in map(P.ask_id, a.get("alt", ())) if k in kept]
+        if i not in kept and looks: kept[i] = min(looks, key=lambda v: place(v, {}, now)[:2])
+    held = {i: next(filter(None, (off(a, x) for x in (a, *a.get("alt", ())))), None) for i, a in ids.items()}   # either of a pair put away holds the pair
     fold = lambda i: (look_.get(i) or {}).get("fold"); copy = lambda i: look_[i].get("of") if fold(i) == "copy" else None
     folded = {i for i in ids if fold(i) and (fold(i) != "copy" or copy(i) in ids and not held[copy(i)] and not fold(copy(i)))}   # a copy folds only while the ask it copies shows
     for i in ids:   # an ask and its copy are one: both stand where the better of the two does

@@ -335,6 +335,10 @@ const SHEET = matchMedia("(max-width:700px)");
 function sheetInert() { const on = !!P.root && SHEET.matches; for (const el of document.querySelectorAll("body > #top, body > #main, body > #mnav")) el.inert = on; }
 SHEET.addEventListener("change", sheetInert);
 
+/** Leave a phone's sheet, so what a button in it shows in the page isn't under it; a panel beside the page stays open. */
+export function leaveSheet() { if (P.root && SHEET.matches) closePreview(); }
+addEventListener("panelopen", leaveSheet);   // an agent's name tapped in the sheet: its page opened under it (panel.js)
+
 export function closePreview() {
   if (!P.root || !leaveOk()) return;
   P.ctl && P.ctl.abort(); clearTimeout(P.live); sideLeave(); unmark();
@@ -392,7 +396,7 @@ function header(it, r) {
     : Object.assign(headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
-      GUESTPV() ? null : button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
+      GUESTPV() ? null : button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
       h("b", { class: "pv-badge", "data-kind": kindOf(it.name) }, badgeOf(it.name)),
       h("div", { class: "pv-n" }, switcher(it), meta ? h("span", { class: "meta" }, meta) : null),
       n > 1 ? h("span", { class: "pv-nav" },
@@ -625,7 +629,7 @@ function showDoc(it) {
   const zoom = button("Fit", () => {}, { kind: "quiet", size: "s", cls: "pv-zoom" }), dl = h("span", { class: "pv-dlslot" });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
-      button("All files", openFiles, { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
+      button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
       h("b", { class: "pv-badge", "data-kind": "pdf" }, "DOC"),
       h("div", { class: "pv-n" }, title),
       headEnd({ open: newTab(location.pathname + href("docs", it.doc)), link: panelLink(panelParam(it)) })),

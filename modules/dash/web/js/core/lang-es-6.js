@@ -28,7 +28,7 @@ export default {
   // the one line after the word
   "on it now": "en ello ahora",
   "on it again since the summary": "otra vez en ello desde el resumen",
-  "still on it after the summary": "sigue en ello después del resumen",
+  "still on it after the summary": "sigue tras el resumen",
   "carrying on after your reply": "sigue tras tu respuesta",
   "not picked up yet": "nadie lo ha recogido aún",
   "taking a break; it carries on by itself": "se toma un descanso; sigue por sí solo",

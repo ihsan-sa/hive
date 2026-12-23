@@ -4,7 +4,7 @@
 // approval card opens with the item's exact "yes:" words, so the person's press counts only on root's own page. Yes shows only when the item
 // can be approved as written (files cleaned, words match, not lapsed). No cancels the item at once through the Outbox (POST /api/outbox
 // reject), as the card's No does. Owner only: the Outbox is read with the "files" right, so other sign-ins see the row as before.
-import { h, tr } from "../core/dom.js";
+import { h, tr, answerNo } from "../core/dom.js";
 import { can, jget, post, emit } from "../core/store.js";
 import { confirm } from "./dialog.js";
 import { openApproval } from "./rootword.js";
@@ -76,7 +76,7 @@ export function outButtons(ds) {
       ds.length > 1 ? h("span", { class: "dec-out-l meta", title: d.subject }, d.subject) : null,
       d.approvable ? button("Yes, send", stop(() => { if (!openApproval(d.thread, d.words)) say(tr("Root's approval card isn't reachable from here; approve it from the thread in the app.")); }),
         { size: "s", cls: "dec-yes", icon: "check", title: `Yes: send the email to ${d.to} (your approval card opens with it)` }) : null,
-      button("No", stop(() => no(d, () => { O.gone.add(d.id); delete O.note[d.id]; emit({ foci: true }); })),
+      button(answerNo(), stop(() => no(d, () => { O.gone.add(d.id); delete O.note[d.id]; emit({ foci: true }); })),
         { size: "s", cls: "dec-no", icon: "close", title: `No: cancel the email to ${d.to}; it never goes` }),
       note || (!d.approvable && d.why) ? h("span", { class: "dec-out-n meta", role: "status" }, note || d.why) : null);
   });

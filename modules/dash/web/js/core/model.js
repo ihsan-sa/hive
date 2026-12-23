@@ -183,6 +183,8 @@ function askedName(n, th) {
     .replace(/[`*_#>]/g, "").replace(/\s+/g, " ").trim().split(/[.!?;](?:\s|$)/)[0];   // its first sentence: "R79 is done. Inbox" read as one name
   const w = titleName(t.replace(/^(?:(?:a|an|the|of|in|on|to|for|and|or|with|at|by|from)\s+)+/i, "")).replace(/[\s?!.,;:\u2026]+$/, "");
   // a rung or post id says nothing to a person ("UI redesign's agent on R79 is done", R-1111a-e): such an agent takes two letters instead
+  // a post that speaks to it ("you said here", "Your points 1, 2") names no subject: "Agent on you said here"
+  if (/^(?:you|your|yours|i|my|we|our|it|its|this|that|these|those|here|there|he|she|they|yes|no|ok|okay|thanks|please|both|all|each|every|some|any|none|most|one|two|three|four|five)\b(?!-)/i.test(w)) return "";
   return w.length >= 3 && !/\b[A-Z]{1,2}-?\d|\b[0-9a-f]{12}\b/.test(w) ? "Agent on " + w : "";
 }
 
@@ -769,6 +771,11 @@ export function postKind(p) {
   if (p.via === "relay" && p.reply_to) { const q = S.byId[p.reply_to]; if (!q) return SHOW.updates; if (q !== p && postKind(q) === SHOW.comms) return p.lv = SHOW.comms; }
   return p.lv = SHOW.updates;
 }
+/** A finished job's own notice, posted in the agent's name (heavy: "heavy: `…` finished rc 0 (auto notify)"): not something the agent said. */
+export const jobNotice = p => /^\s*(@[\w-]+[,:]?\s+)*heavy: `[\s\S]*?` finished rc -?\d+/.test(String(p.text || ""));
+/** A machine's line to an agent: a job's own notice, or a reminder an agent set itself. With Behind the scenes off a conversation leaves these out whole,
+ *  with no "1 message from Agent A" line in their place: they are not something anyone said (design round, 2026-12-23). */
+export const machineLine = p => (p.from === "remind" || jobNotice(p)) && postKind(p) === SHOW.comms;
 /** Every kind of post a thread has: a thread with none of what's on isn't listed. */
 export function threadKinds(d) {
   if (btwParent(d.name)) return SHOW.updates;   // a side question is a process the hive runs, not the conversation: listed under Updates only (11041319bbd0)
@@ -1073,6 +1080,9 @@ export function threadStand(th, read, waits) {
     // posts for a running agent until its run ends, starter.py "posts waiting for a running agent are no extra run"). "Waiting to start" on five
     // finished helpers read as five stuck agents (the person, fusion lab 2026-12-15).
     const w = busyElse ? "Waiting on others" : cur.key === "queued" && cur.why === "memory" ? "Waiting for memory" : RUN_WORD[cur.key], again = cur.key === "queued" ? (busyElse ? `${Name(cur.who)} reads this when it finishes what it's on` : "") : !began ? "on it now" : began > at ? "on it again since the summary" : "still on it after the summary";
+    // A summary that says Done, and only agents have written since: an agent's message queued for a busy one doesn't undo it (design round 12230233e752:
+    // a finished redesign headed "Waiting on others"). Who reads it when is the second fact.
+    if (busyElse && b && b.kind === "done" && !you) return out(b.key, b.word, b.tail || only, offAlso || again, b.line);
     // Nothing written yet: when this run began is the one fact there is (the line under it names the agent and its step). One still waiting to
     // start has no fact to add, so its word stands alone.
     if (!has) return out(cur.key, w, cur.key === "queued" ? again : began ? `this run started ${ago(began)}` : "on it now", offAlso);   // "started 56m ago" didn't say what started (review-1204 item 4)
@@ -1110,7 +1120,9 @@ export function threadStand(th, read, waits) {
   if (end && end.stopped && end.from === "dash" && end.t > at) return out("ended", "Stopped", `You stopped it ${ago(end.t)}`, offAlso);
   // 5. on the list but out of the count: put off, said not needed, or old enough to sit in Stuff to address
   if (off) {
-    if (b && !asked) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);
+    // "Waiting: your answer on ..." waits on the person, never "on others": it says so in the list's word (122302574720)
+    const onYou = !!b && b.kind === "waiting" && /^(?:on |for )?your?\b/i.test(b.tail || "");
+    if (b && !asked && !onYou) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);
     const text = wsay || (asked ? b.tail : "");
     return out("quiet", off[0], text, off[1], asked && sameWords(wtext || text, b.tail) ? b.line : undefined, off[1]);
   }

@@ -47,6 +47,7 @@ function ensure() {
   P.timer = setInterval(() => { if (!document.hidden && P.name && P.kind === "agent") pollAgent(P.name, refresh); }, 2000);
 }
 function show(kind, name, label, draw, href) {
+  dispatchEvent(new Event("panelopen"));   // before it is drawn: a phone's file sheet gives way first (preview.js), so focus ends up here
   ensure();
   P.root.setAttribute("aria-label", tr(label));
   const changed = P.kind !== kind || P.name !== name, newKind = P.kind !== kind;
@@ -92,6 +93,6 @@ export function closePanel() {
 }
 
 // Capture, so Escape closes the panel and doesn't also reach the view under it. A window open on top gets Escape first.
-addEventListener("keydown", e => { if (e.key === "Escape" && P.root && !document.querySelector("dialog[open]")) { e.stopPropagation(); closePanel(); } }, true);
+addEventListener("keydown", e => { if (e.key === "Escape" && P.root && !document.querySelector("dialog[open]")) { e.stopImmediatePropagation(); closePanel(); } }, true);   // Immediate: the file panel's own Escape (preview.js) is on the window too, and took the next one down with it
 document.addEventListener("pointerdown", e => { if (P.root && e.target.closest && !e.target.closest(".panel,.panel-grip,button,a,input,textarea,select,label,dialog,canvas,svg,summary")) closePanel(); });
 addEventListener("hashchange", () => { if (parse().id === "agent") closePanel(); });

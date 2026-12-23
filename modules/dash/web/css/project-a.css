@@ -122,6 +122,11 @@ html[data-look=a] .pj-wait-l .dec{flex:1}
   html[data-look=a] .dec>.btn{padding-inline:9px}
   html[data-look=a] .dec-later{gap:0}
   html[data-look=a] .dec-later .btn{min-width:30px;padding-inline:4px}
+  /* after an ask with choices, Comment, Later and Not needed share the last row: Later and Not needed alone on a row of their own looked like the next ask's (design round 12-23) */
+  html[data-look=a] .pj-wait-l .dec[data-kind=choice]::before{content:"";flex:0 0 100%;order:1}
+  html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-say{order:2;margin-top:-6px}
+  html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-later{order:3;margin-top:-6px}
+  html[data-look=a] .pj-waits li:has(>.pj-wait-l)+li{margin-top:var(--s4)}
 }
 
 /* The home's waiting rows in look A: the project tag leads the meta line, and Approve, Deny and Comment sit under the question in view (the person, 112915202c52) */

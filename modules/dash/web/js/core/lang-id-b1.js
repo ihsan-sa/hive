@@ -1,6 +1,7 @@
 // id: the app words that had Spanish but no id (the agents page, Projects move and merge, boards, outbox confirms);
 // product-test ask k3709, 2026-11-30. Exact English keys. Root stays Root, as in the other tables.
 export default {
+  "No (answer)": "Tidak",
   "A board was plugged in": "Sebuah papan dicolokkan",
   "A new project": "Proyek baru",
   "A project that exists": "Proyek yang sudah ada",

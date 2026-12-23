@@ -12,6 +12,8 @@ export default {
   "‹ Back to the chat": "‹ चैट पर वापस",
   "Open the whiteboard": "व्हाइटबोर्ड खोलें",
   "Not sent: the document isn't saved yet": "नहीं भेजा गया: दस्तावेज़ अभी सहेजा नहीं गया है",
+  "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here.": "वह चैट खोलता है जिसमें आपने यह दस्तावेज़ शुरू किया था, आपके हस्ताक्षरित संदेश बॉक्स के साथ। दस्तावेज़ आपके संदेश के साथ जाता है। अगर कोई एजेंट इसे बदलता है, तो हर संस्करण यहाँ रखा जाता है।",
+  "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.": "इस फ़ाइल की बातचीत आपके हस्ताक्षरित संदेश बॉक्स के साथ खोलता है। यह किस फ़ाइल के बारे में है, यह आपके संदेश के नीचे लिखा जाता है। एक एजेंट फ़ाइल को वहीं बदलता है; हर बदलाव संस्करण में रखा जाता है।",
   "Ask in its own conversation instead": "इसके बजाय इसकी अपनी बातचीत में पूछें",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "कनेक्शन नहीं है। आपने जो लिखा है वह सुरक्षित है और ऑनलाइन वापस आते ही अपने आप भेज दिया जाएगा।",
   "Not sent. What you wrote is kept; Try again sends it.": "नहीं भेजा गया। आपने जो लिखा है वह सुरक्षित है; \"फिर से प्रयास करें\" से यह भेजा जाएगा।",

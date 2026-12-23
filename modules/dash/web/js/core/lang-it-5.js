@@ -296,6 +296,7 @@ export default {
     "Interrompe il passo in corso e legge questo subito. Il lavoro di quel passo potrebbe essere rifatto. Esc torna a un messaggio normale.",
   "Cancel the interrupt": "Annulla l'interruzione",
   "Replying to": "In risposta a",
+  "yourself": "te stesso",
   "Cancel the reply": "Annulla la risposta",
   "Quoting": "Citando",
   "a message": "un messaggio",

@@ -4,6 +4,7 @@ const SELF = {
   "Yes, send…": "Sí, enviar…",
   "Yes, send": "Sí, enviar",
   "No": "No",
+  "No (answer)": "No",
   "No, don't send": "No, no enviar",
   "Nothing changed": "No cambió nada",
   "It is cancelled now and never sent. The agent that asked is told in its thread.": "Se cancela ahora y nunca se envía. El agente que lo pidió se entera en su hilo.",

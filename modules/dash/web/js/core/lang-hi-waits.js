@@ -73,5 +73,9 @@ const SELF = {
   "Latest messages": "नए संदेश",
   "This chat": "यह बातचीत",
   "This chat: where it stands, what is new and its files": "यह बातचीत: अभी कहाँ है, क्या नया है और इसकी फ़ाइलें",
+  "Laying out the pages…": "पन्ने तैयार हो रहे हैं…",
+  "Your requests on hold": "आपके रोके गए अनुरोध",
+  "Nothing new is blocked on you": "आप पर कुछ नया नहीं रुका है",
+  "1 wants your thoughts": "1 को आपकी राय चाहिए",
 };
 export default SELF;

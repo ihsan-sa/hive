@@ -24,6 +24,7 @@ Each tick (a 2-minute user timer; `tick` does nothing unless ~/.hive/sleep_compa
   skip_stop (L176d, off unless the flag lists it): a treated sleep whose agent's last post before its last call (the post's reason, or else its
   last non-empty line) begins with a listed stop word, e.g. "skip_stop": ["Done"], is logged as skipped ("stop Done"), not compacted. L176b: a
   sleep after Done: resumed 13-15% of the time, after Waiting:/Next: 61-73%, and a compaction pays only on a resume.
+  Login at its limit (L191d): a treated sleep whose login the starter has at its limit is logged as skipped; every compaction there would fail.
   Control: logged once per sleep, not compacted. A treated row skipped as "woke while locking" stays in the treated arm (intent to treat).
   Gate: once 10 compactions are logged, a median warm share (cache read / all input, compaction step) under 0.6, or a median cost (warm-up plus
   compaction) over 0.6 M units, renames the flag to sleep_compact.json.gated and the trial stops.
@@ -249,9 +250,11 @@ def ask_text(name, sid):
         return r.stdout.strip()
     except Exception: return ""
 
-def command(spec, sid, line, turns=None):
+def command(spec, sid, line, turns=None, login=None):
     """The run's own argv (the starter keeps it without its prompt) with `line` as the prompt, resuming sid, json out, hooks off; turns caps
-    the agent loop (the warm-up turn: 1). --max-turns is client-side, so the request prefix, and the cache it reads, stay the run's own."""
+    the agent loop (the warm-up turn: 1). --max-turns is client-side, so the request prefix, and the cache it reads, stay the run's own.
+    --allow-account-switch (L191d): with json out, Claude Code refuses to resume a session begun on another account; a starter run (stream-json)
+    isn't refused. Passed only when `login`, the one the session's last run used, is the spec's, so its history goes to no account it hasn't been to."""
     a = list(spec["cmd"]); out = [a[0], "-p", line]
     skip = {"-p", "--include-partial-messages", "--verbose"}; two = {"--input-format", "--resume", "--session-id", "--output-format", "--max-turns"}
     k = 1
@@ -259,7 +262,8 @@ def command(spec, sid, line, turns=None):
         if a[k] in two: k += 2; continue
         if a[k] not in skip: out.append(a[k])
         k += 1
-    return out + (["--max-turns", str(turns)] if turns else []) + ["--resume", sid, "--output-format", "json", "--settings", json.dumps({"disableAllHooks": True})]
+    same = bool(login) and (spec.get("env") or {}).get("CLAUDE_CONFIG_DIR") == login
+    return out + (["--allow-account-switch"] if same else []) + (["--max-turns", str(turns)] if turns else []) + ["--resume", sid, "--output-format", "json", "--settings", json.dumps({"disableAllHooks": True})]
 
 def waking(n):
     """The starter marked a wake for this agent in the last WAKING_S seconds (starter.compacting writes NAME.waking before it reads the lock)."""
@@ -274,16 +278,26 @@ def still_asleep(row):
     return r.get("ended") is not None and T(r["start"]["at"]) <= row["last"]
 
 def said_error(out, err):
-    """The end of what a step printed: its json `result` or `errors`, then stderr (56 of 119 compactions failed from 2026-12-22 with no reason kept)."""
+    """What a step printed: its json `result` or `errors`, then stderr if it says more (56 of 119 compactions failed from 2026-12-22 with no reason
+    kept). Long text keeps its start and its end; mail addresses are taken out (the account refusal names the login's)."""
     try: d = json.loads(out); d = d if isinstance(d, dict) else {}; o = " ".join(str(x) for x in [d.get("result") or "", *(d.get("errors") or [])] if x)
     except (ValueError, TypeError): o = out or ""
-    return " | ".join(x.strip()[-300:] for x in (o, err or "") if x.strip())
+    o, e = (re.sub(r"[^\s@<>\"']+@[^\s@<>\"']+\.\w+", "(mail)", x).strip() for x in (o, err or ""))
+    return " | ".join(x if len(x) <= 700 else x[:350] + " ... " + x[-300:] for x in (o, "" if e and e in o else e) if x)
+
+def login_held(login, model):
+    """When the starter has this login at its limit (starter.json `limits`: LOGIN, or LOGIN#family for one model's own bar), the reset time, else None."""
+    try: lim = json.loads((STATE / "starter.json").read_text()).get("limits") or {}
+    except (OSError, ValueError, AttributeError): return None
+    t = [v for k, v in lim.items() if isinstance(v, (int, float)) and v > now()
+         and (k == login or k.startswith(login + "#") and k.rpartition("#")[2] in str(model or "").lower())]
+    return max(t) if t else None
 
 def step(spec, row, sid, line, env, turns=None):
     """Run one `claude -p` step on the session; (rc, its usage, secs, what it said when it failed)."""
     before, size = cost_state(row["path"]); t1 = now()
     try:
-        p = subprocess.run(command(spec, sid, line, turns), cwd=row.get("cwd") or str(HOME), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+        p = subprocess.run(command(spec, sid, line, turns, row.get("login")), cwd=row.get("cwd") or str(HOME), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
         rc, said = p.returncode, said_error(p.stdout, p.stderr)
     except subprocess.TimeoutExpired: rc, said = "timeout", ""
     after, _ = cost_state(row["path"])
@@ -349,6 +363,8 @@ def tick():
         w = stop_word(row["name"], row["last"]) if t.get("skip_stop") else None
         if w and w in t["skip_stop"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"stop {w}"); continue
         if not row["spec"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why="no launch spec"); continue
+        held = login_held(row["login"], row.get("api_model") or row["model"])
+        if held: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"login at its limit until {iso(held)}"); continue
         compact(row, t)
 
 def dry(any_idle):

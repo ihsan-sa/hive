@@ -13,7 +13,8 @@
                             its last line), so a run woken by `! pgrep -f job` sees whether the job finished or died. Without --log, a
                             .log/.out path named in the text or the check that exists is read the same way; a process-gone check with no
                             log found says that it passes the same way for a finished job and a dead one (hive-meta R101e).
-The thread defaults to the one that woke you (the asking chat). --to is person (the default) or an agent's own name.
+The thread defaults to the one that woke you (the asking chat). --to is an agent's own name, or person. An agent must say which (without
+it the reminder used to ping the person by mistake); typed by the person, it defaults to person.
 The post is made as `remind` into that thread, `@NAME TEXT`, addressed to NAME. Moved here from the arm-remind module so it works on a fresh install."""
 import datetime as dt, fcntl, json, os, re, secrets, subprocess, sys
 from pathlib import Path
@@ -502,6 +503,7 @@ def main(argv):
     if cond is not None and os.environ.get("HIVE_REMIND_NO_IF"): fail("--if can't be set from inside the sandbox (its check runs outside it)")
     by = os.environ.get("HIVE_NAME") or "person"
     if a[:1] in (["at"], ["every"]) and len(a) >= 3:
+        if "--to" not in opts and AGENT.fullmatch(by.lower()): fail(f"not set: say who it is for: --to {by.lower()} wakes you, --to person reaches the person. Put it right after the time and send it again")
         when, rest = a[1], a[2:]
         if a[0] == "at" and len(rest) > 1 and re.fullmatch(r"\d\d:\d\d", rest[0]) and re.fullmatch(r"\d{4}-\d\d-\d\d", when): when, rest = f"{when} {rest[0]}", rest[1:]
         if a[0] == "at" and cond and by != "person":

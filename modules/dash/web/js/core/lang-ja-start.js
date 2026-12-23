@@ -12,6 +12,8 @@ export default {
   "‹ Back to the chat": "‹ チャットに戻る",
   "Open the whiteboard": "ホワイトボードを開く",
   "Not sent: the document isn't saved yet": "送信していません。文書がまだ保存されていません",
+  "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here.": "この文書を書き始めたチャットを、署名付きのメッセージボックスで開きます。文書はメッセージと一緒に送られます。エージェントが変更した場合も、すべてのバージョンがここに残ります。",
+  "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.": "このファイルの会話を、署名付きのメッセージボックスで開きます。どのファイルのことかはメッセージの下に付きます。エージェントがファイルを直接編集します。変更はすべてバージョンに残ります。",
   "Ask in its own conversation instead": "代わりにこの文書の会話で聞く",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "接続がありません。書いた内容は保存され、オンラインに戻ると自動で送信されます。",
   "Not sent. What you wrote is kept; Try again sends it.": "送信していません。書いた内容は保存されています。「再試行」で送信します。",

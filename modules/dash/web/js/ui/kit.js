@@ -54,6 +54,8 @@ export function infoButton(name, text, { size } = {}) {
 }
 
 const FOLDS = new Map();
+/** Open a fold before its page is drawn: a link that names what is inside it lands on it open. */
+export const openFold = key => { FOLDS.set(key, true); };
 /** Section: a titled block. {title, note, actions, id, level} + body nodes. level 1: a part of a long page, with a rule under its title. */
 export function section({ title, name, note, info, actions, id, key, level, fold, summary }, ...body) {   // name: the English name the page keys on (a slug, a nav entry) when the shown title differs
   // fold: a closed row that opens (summary is its quiet one-line count); info: the long sentence, behind an "i" button.

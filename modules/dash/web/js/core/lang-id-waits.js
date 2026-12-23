@@ -73,5 +73,9 @@ const SELF = {
   "Latest messages": "Pesan terbaru",
   "This chat": "Obrolan ini",
   "This chat: where it stands, what is new and its files": "Obrolan ini: sampai di mana, apa yang baru, dan filenya",
+  "Laying out the pages…": "Menata halaman…",
+  "Your requests on hold": "Permintaan Anda yang ditahan",
+  "Nothing new is blocked on you": "Tidak ada yang baru terhambat oleh Anda",
+  "1 wants your thoughts": "1 ingin pendapat Anda",
 };
 export default SELF;

@@ -311,10 +311,12 @@ function askForm(w) {
   // With root's signed box on, the ask is written there, in the file's conversation, so it counts as the person's word; the dash attaches
   // the file's path under it once it posts (aff3f 1201122454c8: "a path is context, not an instruction"; dash.py focus attach, kind "file").
   if (boxOrigin() && boxTakes(th)) return h("div", { class: "wr-askf" },
-    h("span", { class: "wr-ask-l" }, "Ask the Hive"),
+    h("span", { class: "wr-ask-l" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
     h("div", { class: "wr-ask-row" }, button(w.sending ? "Saving…" : "Ask in your message box", () => askBox(w), { kind: "primary", size: "s", busy: w.sending, cls: "wr-ask-box" })),
     w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
-    h("p", { class: "meta wr-ask-h" }, "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions."));
+    h("p", { class: "meta wr-ask-h" }, from ? "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here."
+      : "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.",
+      from ? [" ", ownButton(w)] : null));
   return h("form", { class: "wr-askf", onsubmit: e => { e.preventDefault(); ask(w); } },
     h("label", { class: "wr-ask-l", for: "wr-ask-in" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
     h("div", { class: "wr-ask-row" },
@@ -324,8 +326,9 @@ function askForm(w) {
     w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
     h("p", { class: "meta wr-ask-h" }, from ? "Sends this document to the chat you started it in. If an agent changes it, every version is kept here. " : w.asked ? "Sent. An agent edits this file and its change shows up here. " : "An agent edits this file in place; every change is kept under Versions. ",
       h("a", { href: threadHref(th) }, "Open the conversation"),
-      from && !w.asked ? [" ", button("Ask in its own conversation instead", () => { dropFrom(w.path); paint(w); }, { kind: "quiet", size: "s", cls: "wr-ask-own" })] : null));
+      from && !w.asked ? [" ", ownButton(w)] : null));
 }
+function ownButton(w) { return button("Ask in its own conversation instead", () => { dropFrom(w.path); paint(w); }, { kind: "quiet", size: "s", cls: "wr-ask-own" }); }
 async function askBox(w) {
   if (w.sending) return;
   w.sending = true; w.askErr = null; paint(w);

@@ -36,7 +36,8 @@ export function personLastAt(th) {
 export const answeredAfter = p => { const t = personLastAt(p.th); return t != null && t > p.t; };
 
 /** Plain text of an exchange, as the stream and the search see it. */
-export const yoursText = p => mdPlain(chatText(p) || "");
+// The "yes:" the signed box asks for in front of an approval is for the machine that checks it, not for reading back.
+export const yoursText = p => { const t = mdPlain(chatText(p) || ""); return p.from === "person" && p.via === "word-shell" ? t.replace(/^\s*yes:\s*(\S)/i, (m, c) => c.toUpperCase()) : t; };
 
 /** The exchanges that hold every word of q (in the text, the author or the conversation's name). */
 export function yoursSearch(q, rows = yoursPosts()) {

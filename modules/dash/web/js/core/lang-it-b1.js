@@ -1,6 +1,7 @@
 // it: the app words that had Spanish but no it (the agents page, Projects move and merge, boards, outbox confirms);
 // product-test ask k3709, 2026-11-30. Exact English keys. Root stays Root, as in the other tables.
 export default {
+  "No (answer)": "No",
   "A board was plugged in": "È stata collegata una scheda",
   "A new project": "Un nuovo progetto",
   "A project that exists": "Un progetto esistente",

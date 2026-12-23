@@ -6,7 +6,7 @@
 import { h, copyText, tr, morph } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
-import { isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
+import { jobNotice, isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
@@ -1053,8 +1053,7 @@ export function helperFolds(th, t, done, opts = {}) {
 }
 /** HA-28w: a helper's newest result, one line at the time it was posted, so the conversation's newest messages carry what the helper finished. */
 const NOT_RESULT = new Set(["person", "starter", "keeper"]);
-/** A finished job's own notice, posted in the agent's name (heavy: "heavy: `…` finished rc 0 (auto notify)"): not something the agent said. */
-export const jobNotice = p => /^\s*heavy: `[\s\S]*?` finished rc -?\d+/.test(String(p.text || ""));
+export { jobNotice };   // core/model.js: chatside.js reads it from here
 function helperResult(k) {
   const asker = k.posts[0].from;   // the agent that started the helper: its own later lines (a thanks, a follow-up) are not the helper's result
   for (let i = k.posts.length - 1; i >= 0; i--) { const p = k.posts[i]; if (p.from !== asker && !NOT_RESULT.has(p.from) && !jobNotice(p) && !String(p.text || "").startsWith("@new")) return p; }

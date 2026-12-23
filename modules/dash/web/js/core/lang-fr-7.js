@@ -249,6 +249,7 @@ export default {
   "It stops its current step and reads this at once. Work in that step may be done again. Esc goes back to an ordinary message.": "Il arrête son étape en cours et lit ceci tout de suite. Le travail de cette étape peut être refait. Esc revient à un message ordinaire.",
   "Cancel the interrupt": "Annuler l'interruption",
   "Replying to": "Réponse à",
+  "yourself": "vous-même",
   "Cancel the reply": "Annuler la réponse",
   "Quoting": "Citation de",
   "a message": "un message",

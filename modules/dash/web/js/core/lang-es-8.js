@@ -198,6 +198,7 @@ export default {
     "Detiene su paso actual y lee esto enseguida. Puede que el trabajo de ese paso se repita. Esc vuelve a un mensaje normal.",
   "Cancel the interrupt": "Cancelar la interrupción",
   "Replying to": "Respondiendo a",
+  "yourself": "ti mismo",
   "Cancel the reply": "Cancelar la respuesta",
   "Quoting": "Citando",
   "Attaching": "Adjuntando",

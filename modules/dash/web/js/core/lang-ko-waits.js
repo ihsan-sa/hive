@@ -73,5 +73,9 @@ const SELF = {
   "Latest messages": "최근 메시지",
   "This chat": "이 대화",
   "This chat: where it stands, what is new and its files": "이 대화: 현재 상황, 새로운 내용, 파일",
+  "Laying out the pages…": "페이지를 배치하는 중…",
+  "Your requests on hold": "보류 중인 내 요청",
+  "Nothing new is blocked on you": "나 때문에 새로 멈춘 항목이 없습니다",
+  "1 wants your thoughts": "의견을 구하는 항목 1건",
 };
 export default SELF;
