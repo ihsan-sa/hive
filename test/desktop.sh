@@ -73,4 +73,5 @@ while IFS= read -r line; do
     end) touch "$W/ended" ;;
   esac
 done < "$W/cmd"
-sleep 3; qmp shot "$out/last.png"; chmod -R a+rX "$W/out"
+sleep 3; qmp shot "$out/last.png" || { echo "--- no screenshot: the VM, the runner and its console"; pgrep -c qemu-system; df -h /var/tmp; free -m; dmesg | grep -i -E "oom|qemu|no space" | tail -8; tail -c 3000 "$W/serial.log" | tr -d '\r'; } 2>&1 | hide | tee -a "$out/log.txt"
+chmod -R a+rX "$W/out"
