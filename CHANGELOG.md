@@ -4,10 +4,16 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-22
+
+- Waiting for a message no longer misses one posted while the wait was still starting, and the check of a just-saved file now says when it ran out of time instead of staying silent.
+- When an agent has to be replaced, the new one is now told which of your requests the old one was working on, so those chats no longer go quiet.
+- When an agent's next step waits on a check, a long check is no longer cut short, so the agent isn't started again too early.
+
 ## Fewer sign-outs, 2026-12-22
 
 - A Hive that was cut off while renewing its Claude login now clears the leftover lock itself. Before, its agents could stay signed out.
-- Stopping an agent while Claude renews your sign-in no longer signs your Hive out.
+- Stopping an agent while Claude renews your sign-in no longer signs your Hive out, also when the agent runs without the sandbox.
 - Failure reports now say which kind of sign-in problem it was, such as a login that expired, was revoked or could not be saved, and a login that could not be saved no longer tells you to sign in again.
 
 ## Feed watch and push alerts say more, 2026-12-22

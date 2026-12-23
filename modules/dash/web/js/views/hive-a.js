@@ -8,6 +8,7 @@ import { S, SYS, OUTSIDE, can, jget, post, loadApp, loadAgentCosts, loadHelpers 
 import { threadTitle, agentCard, displayText, labelCodes, agentLabel, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, fileInfo } from "../core/model.js";
 import { helperFold, helperKey, alsoRunning } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
+import { hereTimes } from "../core/localtime.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
 import { button, waiting, figPending, icon, staleNote } from "../ui/kit.js";
@@ -315,7 +316,7 @@ function history(ctx) {
   let first = 0; while (first < Math.min(phone ? FIRST_PHONE : FIRST, ends.length) && head(ends[first]) === head(ends[0])) first++;
   const grouped = list => { const gs = []; for (const p of list) { const k = head(p); if (!gs.length || gs[gs.length - 1].k !== k) gs.push({ k, rows: [] }); gs[gs.length - 1].rows.push(p); } return gs; };
   const to = first + (phone ? PAGE_PHONE : PAGE) * (V.more + 1), recent = grouped(ends.slice(0, first)), older = V.earlier ? grouped(ends.slice(first, to)) : [];
-  const line = p => { const s = String(p.reason || "").replace(/^done:\s*/i, "") || firstSentence(displayText(p)); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const line = p => { const s = hereTimes(String(p.reason || "").replace(/^done:\s*/i, "") || firstSentence(displayText(p)), p.t); return s.charAt(0).toUpperCase() + s.slice(1); };
   const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(V.span === v), onclick: () => { V.span = v; V.earlier = false; V.more = 0; ctx.update(); } }, label);
   const day = (g, key, titled) => h("section", { class: "hv-day", "data-key": key + g.k }, titled ? h("h3", null, g.k) : null, h("ul", null, g.rows.map(p => {
     const text = labelCodes(line(p));
@@ -497,7 +498,7 @@ function owed(ctx) {
       fig("h2", "Wait on you", int(n("person")), "asks back to you"), fig("h3", "Nobody on it", int(n("open")), "not taken yet"),
       graded ? fig("h4", "Runs that delivered", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${int(graded)} graded`) : null),
     list.length ? h("ul", { class: "hv-owed" }, list.map(a => h("li", { "data-key": "a:" + a.id },
-      h("span", { class: "hv-line" }, h("span", { class: "hv-askt", title: a.ask || null }, labelCodes(firstSentence(a.ask || "") || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
+      h("span", { class: "hv-line" }, h("span", { class: "hv-askt", title: a.ask || null }, labelCodes(hereTimes(firstSentence(a.ask || "")) || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
       h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null);
 }
 function historyTab(ctx) {
@@ -512,7 +513,7 @@ function historyTab(ctx) {
     out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
       rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
         return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),
-          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name) }, r.name), r.why ? " · " + firstSentence(r.why) : null)); }))) : null,
+          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name) }, r.name), r.why ? " · " + hereTimes(firstSentence(r.why)) : null)); }))) : null,
       h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),
         L.data && (L.data.rows || []).length ? h("ul", { class: "hv-reqs" }, L.data.rows.slice().sort((a, b) => b[0] - a[0]).map(([ts, a, th, , , x, d], i) => h("li", { "data-key": "s:" + ts + a + i },
           h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, labelCodes(plainStep(x || d || "")))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));

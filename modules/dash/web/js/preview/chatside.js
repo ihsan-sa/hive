@@ -69,7 +69,7 @@ function parts(th) {
 
   // What waits on you here, as the Needs you list and the card over the messages count it.
   const w = waitOf(th), o = openFor(th), asks = [], put = (id, text, t) => { const k = text.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !asks.some(a => a.k === k || (id && a.id === id))) asks.push({ k, id, text, t }); };
-  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || (w.w && w.w.post) || null, clean(mdPlain(w.text)), w.t);
+  if (w && (w.where === "now" || w.where === "older")) put((w.st && w.st.post && w.st.post.id) || (w.w && w.w.post) || null, clean(mdPlain(w.say || w.text)), w.t);
   if (o && doneFor(th) !== o.last) for (const x of o.items.slice(0, 4)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
   if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", "Waiting on you", h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
     h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && S.byId[a.id] ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), time(a.t))))));

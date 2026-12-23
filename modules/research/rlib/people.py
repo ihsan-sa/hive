@@ -16,7 +16,7 @@ LINE_NAME = NAME.replace(r"[A-Z]\.", r"[A-Z]\.?", 1).replace(f"(?:{_PARTICLE}{_S
 SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF))*"  # CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
 HONOR = r"(?:(?:Dr|Prof|Mr|Ms|Mrs|Mx)\.?\s+)?"
 NOT_NAME = set("""has officially stepped steps expect compensation analysis by blvd boulevard ave avenue road rd drive highway parkway suite log copy position profile vertically integrated projects effectiveness governor senator congressman representative act acts report reports offices hub directory services resources contact contacts apply news events calendar careers staff faculty students alumni tech university college community center centre office department school institute program programs campus board foundation technology artificial intelligence data science workforce president vice dean director chief associate assistant executive senior interim the news read more contact student students services academic affairs human resources learn click home about our staff faculty new state national american united north south east west county city district education learning development innovation career careers business engineering computer health online division professional continuing leadership team trustees chancellor provost professor manager coordinator chair head email phone view all meet his her their this that these those when where with from for and page press release media event events research strategic planning economic public relations information systems digital cyber security machine ai it us january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday he she we they you read share follow privacy policy site map search menu working title property management job jobs salary posting vacancy vacancies opening openings breakfast club summit webinar webinars technical pathway pathways academy academies initiative initiatives partnerships solutions lab labs designer librarian librarians sciences trades skills service aid nursing room rooms auditorium criminal therapy assisting recruit officer officers counsel excellence access equitable success audit internal institutional advancement organizational chart police lieutenant technologies assist request info my salon grooming""".split())
-_LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|department|unit|division|regional|operations|office|workforce|career|academic|student|campus|site|general)[ \t]+){{0,2}}(?:{ROLE})\b", re.I)
+_LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|department|unit|division|regional|operations|office|workforce|career|academic|student|campus|site|general)[ \t]+){{0,2}}(?:{ROLE.replace('Vice |', 'Vice[ -]|')})\b", re.I)   # "Vice-President for" too, on a line of its own
 
 
 # Office and abstract nouns that head a label ("Property Management", "Grants Administration"). Shape rule: a label whose every word is one of these, or ends like an abstract noun, is a heading. Nothing here is a common given name or surname.
@@ -114,6 +114,33 @@ def _cut_mid_phrase(post, tail):
 _TOWN_LINE = re.compile(r"[A-Z][\w.'’ -]{1,40},\s*(?:A[BKLRZ]|BC|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ABDEINOST]|N[BCDEHJLMSTVY]|O[HKNR]|P[AER]|QC|RI|S[CDK]|T[NX]|UT|V[AT]|W[AIVY]|YT)\.?(?:\s+[A-Z\d][\w -]{3,9})?")  # a contact card's town: "Allentown, PA", "Allentown, PA. 18101"
 _ORGISH = re.compile(r"\b(?:University|College|Institute|School|Academy|Inc|LLC|Ltd|Corporation|Company|Foundation|Department|Office|Center|Centre|Services|Division)\b")
 _CONTACT = re.compile(r"@|\bemail\b|\[email|^\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}$", re.I)
+
+
+def _broken_post(post, under):
+    """A post the page breaks over several lines, each but the last ending on a joining word: "Vice-President for" / "Academic Affairs &" / "Workforce Development" (Western Piedmont's administration page, 6z13o). The post as printed when it doesn't end that way, or when what is under it can't be the rest of it: a line in small letters, a table's row, another post, a contact, the next person."""
+    got = post
+    for l in under:
+        l = l.strip()
+        if not _CUT_POST.search(got): break
+        if not l[:1].isupper() or _GAP.search(l) or len(l) > 60 or _LINE_ROLE.match(l) or _CONTACT.search(l) or l.endswith((".", ":", "?", "!")): return post
+        if _cell_name(l)[0]: return post   # the next person
+        got += " " + l
+    return post if _CUT_POST.search(got) else got
+
+
+def _unbroken(text):
+    """The page's text with each post _broken_post can put together on one line, for the check to read as people_in read it."""
+    lines = text.split("\n")
+    for i, l in enumerate(lines):
+        if not (_CUT_POST.search(l.strip()) and _LINE_ROLE.match(l.strip())): continue
+        at = [j for j in range(i + 1, min(i + 12, len(lines))) if lines[j].strip()][:3]
+        got = post = l.strip()
+        whole = _broken_post(post, [lines[j] for j in at])
+        for j in at:
+            if got == whole: break
+            got += " " + lines[j].strip(); lines[j] = ""
+        lines[i] = whole
+    return "\n".join(lines)
 
 
 # A directory that prints the post short: "Drew Woodrow Thurman" / "Dir, Workforce Quality & Dev", "VP Inst & Stu Svcs" (Houston CC's profile listing, fnwords157 6z12x). Only a capitalised short rank opening a line, before a comma, a capital or the line's end, is spelled out; "dir" in prose stays.
@@ -227,6 +254,7 @@ def people_in(text, ld=(), alts=None):
             # A long post the page wrapped mid-phrase, its last words opening the next line before the employer: "Associate Dean for Industry Partnerships and Workforce" / "Development, Example College of Engineering" (a college's event PDF, Mack in the fnwords123 review).
             elif len(b) >= 40 and not re.search(r"[,.;:)]$", b) and (w := _WRAP_TAIL.match(c)) and not _TOWN_LINE.fullmatch(c) and not _ORGISH.search(w.group(1)) and not _LINE_ROLE.match(c) and not _cell_name(c)[0] and _cut_mid_phrase(b, w.group(1)):
                 b = b + " " + w.group(1)
+            b = _broken_post(b, lines[li + 2:li + 5])
             add(a, b + (", " + unit if unit and not re.search(r"\b(?:of|for)\b|,", b) and fold(unit) not in fold(b) else ""), "directory")  # a bare post on a unit's staff list is that unit's: "Interim Executive Director" on "Continuing Education & Workforce Training Staff" (DMACC, fnwords106)
     # A cabinet page of boxes, each the post, the name and a link word, a blank line between boxes: "Vice Chancellor for Economic Mobility and Workforce Development" / "Sammi Morrill, Ph.D." / "Profile" (Alamo's administration page, fnwords128). The rules above want the line under the name to be a post, so they read only the boxes whose link word was missing.
     starts_at = [i for i in range(len(lines)) if i == 0 or gap[i]] + [len(lines)]
@@ -1201,8 +1229,9 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
     if len([t for t in fold(clean_name(name)).split() if len(t.strip(".")) > 1]) < 2: return dict(res, status="not-found", note="that isn't a full name, so there's nothing to check")
     if not name_regex(name).search(fold(text)): return dict(res, status="not-found", note="the page has no such name")
     if named_not_person(text, name): return dict(res, status="not-a-person", note="the name appears only as part of a named post or place")
-    share, quote, other_rank = title_on(text, name, title, org)
-    res.update(title_share=round(share, 2), quote=verbatim(text, quote_from_open(text, quote)))
+    whole = _unbroken(text)
+    share, quote, other_rank = title_on(whole, name, title, org)
+    res.update(title_share=round(share, 2), quote=verbatim(whole, quote_from_open(whole, quote)))
     notes = []
     if org and not names_org(org, text) and not res["official"]: notes.append("the page doesn't name the organisation")
     if res["via"] == "archive": notes.append(f"read from an archive copy dated {page.get('snapshot')}: confirm it still holds")
@@ -1231,12 +1260,12 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
             res["other_employer"] = other
             return dict(res, status="partial", note="; ".join([f"the page puts them at {other}, not {org}"] + notes))
     if other_rank: return dict(res, status="partial", note="; ".join([f"the page gives a different post: {other_rank}"] + notes))
-    if share < 0.6 and not title_slot(text, name, title, org): return dict(res, status="partial", note="; ".join(["the name is on the page, the title isn't given as theirs"] + notes))
-    slot = title_slot(text, name, title, org)
+    if share < 0.6 and not title_slot(whole, name, title, org): return dict(res, status="partial", note="; ".join(["the name is on the page, the title isn't given as theirs"] + notes))
+    slot = title_slot(whole, name, title, org)
     if not slot: return dict(res, status="partial", note="; ".join(["no unambiguous name/title slot; read the quoted text"] + notes))
     # A page that is old, an archive copy, or silent on a claim can't stand as a held post today.
     if res["stale"] or res["via"] == "archive" or (claim and (res["claim_share"] == "" or res["claim_share"] < 0.5)): return dict(res, status="partial", note="; ".join(notes))
-    res["quote"] = verbatim(text, quote_from_open(text, slot))
+    res["quote"] = verbatim(whole, quote_from_open(whole, slot))
     if org and not names_org(org, text) and not res["official"]: return dict(res, status="partial")
     if org and not res["official"] and not org_near(text, name, org): return dict(res, status="partial", note="; ".join(["the page names the organisation, but not near this person"] + notes))
     return dict(res, status="verified" if res["official"] else "secondary")

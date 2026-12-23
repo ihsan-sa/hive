@@ -53,7 +53,9 @@ them that an agent writes, so it stays in plain words: no rung ids, post ids, pa
                                       text after the thread on the focus's priorities line is used
   hive focus check add FOCUS "text" | list FOCUS | done ID... | untick ID...   the focus page's to-do list. A step only the
                                       person can do starts "For you:"; ticking one names every place that still tells them
-                                      it waits (its For you line, an ask, a status bar, the card's Needs you), to close with it
+                                      it waits (its For you line, an ask, a status bar, the card's Needs you), to close with it.
+                                      An offer ("For you: if you want ...") nobody takes up ends by itself after 21 days;
+                                      `untick` brings it back for 21 more
   hive focus lint [FOCUS] [--json]      what reads wrong: ids, paths, rung words, test names, long bullets, a summary older than
                                       the focus's newest result post (stale), a focus with threads and no summary (missing), no
                                       In short (no lead), one with no state word, one too long or days older than the lines under
@@ -170,6 +172,12 @@ FOR_YOU_TODO = re.compile(r"^\W*for you\W*:\s*", re.I)   # a to-do the agents pu
 NO_RUSH = re.compile(r"^\W*(?:if|only if|when(?:ever)?|once|after|next time|some ?time|any ?time|optional(?:ly)?)\b"
                      r"|\bif you(?:'d| would)? (?:want|wish|like|prefer|ever)\b|\b(?:say|tell (?:me|us)|let (?:me|us) know) if\b"
                      r"|\bno (?:rush|hurry)\b|\boptional\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b|\b(?:not|don'?t \w+) yet\b", re.I)
+# An offer nobody took up ends by itself after OFFER_DAYS (2026-12-22: 59 open to-dos were the person's, many of them old offers).
+# Narrower than NO_RUSH: a step held for an event ("once the fab replies", "don't press yet") is real, however long the event takes.
+OFFER_DAYS, ENDED = 21, "ends by itself"
+OFFER_TODO = re.compile(r"^\W*(?:only )?if you\b|^\W*when(?:ever)? (?:you|a spare)\b|\bif you(?:'d| would)? (?:want|wish|like|prefer|ever)\b"
+                        r"|\b(?:say|tell (?:me|us)|let (?:me|us) know) if you\b|\bno (?:rush|hurry)\b|\boptional(?:ly)?\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b", re.I)
+HELD_TODO = re.compile(r"^\W*(?:once|after|wait)\b|\b(?:not|don'?t \w+) yet\b", re.I)
 POST_ID = re.compile(r"\b[0-9a-f]{12}\b")   # a post a line names ("post 11160104f457")
 TWIN_GONE = ("offer", "ends by itself")   # a line that came off the person's list this way never waited: its to-do is theirs to take up or leave
 
@@ -191,7 +199,11 @@ def append(rec):
     rec = {**rec, "from": rec.get("from") or who(), "at": rec.get("at") or now()}
     STATE.mkdir(parents=True, exist_ok=True)
     with open(FILE, "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(rec) + "\n")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        if rec.get("kind") == "check":   # its number came from an earlier reading: two to-dos added at once shared one, and the first left its list unseen
+            recs = records()
+            if any(r["kind"] == "check" and r.get("id") == rec.get("id") for r in recs): rec["id"] = check_id(recs)
+        f.write(json.dumps(rec) + "\n")
     return rec
 
 def priorities(text=None):
@@ -647,7 +659,7 @@ def _foci_tags(recs, pri):
             elif r.get("focus") in foci: tags[r["thread"]] = r["focus"]
     return foci, order, tags
 
-def state(recs=None, pri=None, posts=None):
+def state(recs=None, pri=None, posts=None, at=None):
     """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
     recs = records() if recs is None else recs
     foci, order, tags = _foci_tags(recs, pri)
@@ -698,7 +710,7 @@ def state(recs=None, pri=None, posts=None):
             seen[r["focus"]] = look(seen.get(r["focus"]), float(r.get("at") or 0))
     for fid, x in seen.items():
         if fid in foci: foci[fid]["seen"] = x
-    checks = {}
+    checks, again = {}, {}   # again: when an unticked to-do came back
     for r in recs:
         # The person's tick waits for an agent to confirm it (the person, 1108133400fb): done_by "person" and no ok yet. An agent's
         # own done, or its confirm of the person's tick, sets ok: the step is finished and leaves the open list.
@@ -706,7 +718,12 @@ def state(recs=None, pri=None, posts=None):
         elif r["kind"] == "check_done" and r.get("id") in checks:
             c = checks[r["id"]]; c["done"] = r.get("at"); c["done_by"] = r.get("from"); c["ok"] = None if r.get("from") == "person" else {"from": r.get("from"), "at": r.get("at")}
         elif r["kind"] == "check_ok" and r.get("id") in checks and checks[r["id"]]["done"]: checks[r["id"]]["ok"] = {"from": r.get("from"), "at": r.get("at")}
-        elif r["kind"] == "check_untick" and r.get("id") in checks: checks[r["id"]].update(done=None, done_by=None, ok=None, why=r.get("why") or None)
+        elif r["kind"] == "check_untick" and r.get("id") in checks:
+            checks[r["id"]].update(done=None, done_by=None, ok=None, why=r.get("why") or None); again[r["id"]] = r.get("at")
+    at = now() if at is None else at
+    for c in checks.values():   # worked out, never written: an untick, or a longer OFFER_DAYS, brings it back
+        end = float(again.get(c["id"]) or c["at"] or at) + OFFER_DAYS * 86400
+        if not c["done"] and end <= at and is_offer(c): c.update(done=end, done_by=ENDED, ok={"from": ENDED, "at": end})
     for c in checks.values(): foci[c["focus"]]["checks"].append(c)
     for th, fid in tags.items(): foci[fid]["threads"].append(th)
     tracks, track_of, agent_tracks = _tracks(recs, foci, tags)
@@ -1082,6 +1099,11 @@ def days(t, at=None):
     n, unit = (h * 60, "minute") if h < 1 else (h, "hour") if h < 48 else (h / 24, "day")
     return f"{n:.0f} {unit}" + ("" if f"{n:.0f}" == "1" else "s")
 
+def is_offer(c):
+    """A to-do agents put on the person that nothing waits for, so it may end by itself (OFFER_DAYS)."""
+    body = todo_body(c)
+    return body is not None and c.get("from") != "person" and bool(OFFER_TODO.search(body)) and not HELD_TODO.search(body)
+
 def todo_body(c):
     """A to-do the agents put on the person ("For you: order the boards"): the words after the marker, or None for any other to-do."""
     m = FOR_YOU_TODO.match(c.get("text") or "")
@@ -1199,7 +1221,7 @@ def lint(st, posts=None, only=None, waits=None, at=None):
                             "check": c["id"], "twin": str(twin["post"]) if twin and twin.get("post") else None,
                             "fix": (f"its For you line in #{twin['thread']} came off that list: {twin['why']}. " if twin else "no For you line, ask or status bar says it. ")
                                    + f"Settled or dropped: tick it (hive focus check done {c['id']}). Work stops until they do it: write the For you line in its thread, so they are told. "
-                                     "No rush: tick it and add it again as an offer (\"For you: if you want …\"), which stays a to-do and nothing more"})
+                                     "No rush: tick it and add it again as an offer (\"For you: if you want …\"), which ends by itself after 21 days"})
         # An open For you to-do on a card that lists nothing as the person's (2026-12-17): rollup.align() writes the In short's tail
         # from the Needs you lines alone, so ui-redesign and chip-flow read "Nothing is yours." with an App Store key and an Approve open.
         if todo and s and not s.get("needs") and not any(re.match(r"\W*(Needs you|For you|Yours?):", n) for n in s.get("now") or []):
@@ -1682,7 +1704,7 @@ def main(argv=None):
                 if f and g is not f: continue
                 for c in g["checks"]:
                     if a.what == "ticked" and not (c["done"] and not c.get("ok")): continue
-                    print(f"[{'x' if c.get('ok') else '?' if c['done'] else ' '}] {c['id']} {g['id']}: {c['text']}" + (" (ticked by the person: check it, then confirm or untick --why)" if c["done"] and not c.get("ok") else ""))
+                    print(f"[{'x' if c.get('ok') else '?' if c['done'] else ' '}] {c['id']} {g['id']}: {c['text']}" + (" (ticked by the person: check it, then confirm or untick --why)" if c["done"] and not c.get("ok") else f" (an offer nobody took up in {OFFER_DAYS} days: ended by itself)" if c["done_by"] == ENDED else ""))
             return
         known = {c["id"]: c for g in st["foci"] for c in g["checks"]}
         if a.args and not all(x in known for x in a.args):

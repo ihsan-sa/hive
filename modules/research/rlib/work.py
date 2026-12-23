@@ -414,9 +414,10 @@ def head_on_page(title, text):
     else: return ""
     return " ".join(m.group(1).split()) if m else ""
 INTERIM = re.compile(r"\b(?:interim|acting)\b", re.I)
+FUNDRAISING = re.compile(r"\b(?:corporate|foundation)\s*(?:,|and|&|/)\s*(?:corporate|foundation)\b(?:\s+(?:giving|gifts|relations|partnerships|philanthropy|engagement|support))?|\bcorporate\s+(?:giving|gifts|philanthropy|sponsorships?|fundraising)\b", re.I)  # asking companies for money, not training their staff: a "Director, Corporate and Foundation Giving" is no head of corporate training
 HEAD_TITLE = re.compile(r"(?:(?:interim|acting)\s+)?(?:(?:executive|senior|associate|assistant)\s+)?(?:vice\s+president|vice\s+chancellor|vice\s+provost|provost|president|chancellor|director|dean|chief\s+\w+\s+officer)\b[^|;\n]{0,70}")
 STAFF_PAGE = re.compile(r"\b(?:team|staff|directory|leadership|our people|meet the|who we are)\b")
-NEWS_PAGE = re.compile(r"(?:^|[./])(?:news|(?:[a-z0-9]+-)?newsroom|news-?cent(?:er|re)|press|press-releases?|stories|blogs?|announcements?)(?:[./]|$)", re.I)
+NEWS_PAGE = re.compile(r"(?:^|[./])(?:news|news-(?:notes?|items?|releases?)|(?:[a-z0-9]+-)?newsroom|news-?cent(?:er|re)|press|press-releases?|stories|blogs?|announcements?)(?:[./]|$)", re.I)
 LISTED_POST = re.compile(r"(?im)^[^\n]{0,40}\b(?:director|dean|coordinator|specialist|manager|advis[eo]r|counselor|assistant|supervisor|vice president)\b")
 TITLE_NOISE = {"vice", "president", "chancellor", "provost", "director", "dean", "executive", "senior", "associate", "assistant", "interim", "acting", "chief", "officer", "office", "division", "department", "college", "services", "with", "from", "and", "the"}
 
@@ -471,6 +472,28 @@ def post_holder(title, text, name, skip=()):
         else: who = next((x for x in reversed(lines[max(0, i - 2):i]) if x), "")
         if not HOLDER.match(who) or RANK.search(fold(who)): continue
         if title_words(post) & mine: return f"{who}, {post}"
+    return ""
+
+
+TOP_PAGE = re.compile(r"/(?:[\w-]*-)?(?:leadership|cabinet|administration)(?:-[\w-]+)?/?(?:\.\w+)?$", re.I)
+TOP_POST = re.compile(r"\bdean\b|\bvice\s+(?:president|chancellor|provost)\b")
+def unit_post_holder(title, text, name, words):
+    """Another person a leadership page lists in a dean's or vice president's post that names one of `words` (the function words the row's title has), as "Name, Title", or "". Unlike post_holder it takes any such rank, interim or not, and the name on the line after the post as well as before it: Jamestown CC's page reads "Interim Associate Vice President of Academic Affairs & Workforce Development" and under it "Amber Kautzman | 716.338.1320", and doesn't name Ekanger, "vice president of workforce readiness" in a 2020 notice (heldout3 review: WRONG). "" when the page has the person's surname anywhere."""
+    ft, last = fold(title or ""), (fold(people.clean_name(name)).split() or [""])[-1]
+    words = [w for w in words if people.term_regex(w).search(ft)]
+    if not TOP_POST.search(ft) or not words or not last or re.search(rf"(?<![\w-]){re.escape(last)}(?![\w-])", fold(text or "")): return ""
+    lines = [" ".join(x.split()) for x in (text or "").split("\n") if x.strip()]
+    def person(ln):
+        n = re.split(r"\s*[|,]\s*", ln)[0]
+        return n if HOLDER.match(n) and not HEAD_TITLE.search(fold(n)) and not any(people.term_regex(w).search(fold(n)) for w in words) else ""
+    for i, ln in enumerate(lines):
+        fl = fold(ln)
+        if len(ln) > 140 or not TOP_POST.search(fl) or not any(people.term_regex(w).search(fl) for w in words): continue
+        if (who := person(ln)): return f"{who}, {re.split(r'[|,]', ln, maxsplit=1)[-1].strip()}"
+        if not HEAD_TITLE.match(fl): continue   # a sentence that mentions the post
+        after = person(lines[i + 1]) if i + 1 < len(lines) else ""
+        before = person(lines[i - 1]) if i else ""
+        if after or before: return f"{after or before}, {ln}"
     return ""
 
 
@@ -634,6 +657,93 @@ def catalogue_row(r, case, must):
     if not url or not catalogue_base(url) or f"{CATALOGUE_NOTE} ({url})" not in str(r.get("note") or ""): return False
     ed = str(r.get("signal_edit") or "").split()
     return len(ed) == 2 and ed[1] == CATALOGUE_EDIT and bool(catalogue_class(case.page_at(url), must, ed[0]))
+
+
+CLASS_SHELF_EDIT = "unit-class"   # signal_edit's second word when a class still ahead in the unit's own schedule, or on its own course page, is the signal (6z13n): dated by the day it was read
+CLASS_SHELF_NOTE = "the signal is the organisation's, a class still ahead in their unit's own class schedule"
+CLASS_FAMILY = re.compile(r"\bcontinuing[\s_-]*(?:ed\b|education)|\bcontinuinged|workforce|non[\s_-]?credit|community[\s_-]education|personal[\s_-]enrichment|corporate[\s_-](?:training|education)|professional[\s_-]development|lifelong[\s_-]learning|extended[\s_-](?:learning|studies)", re.I)   # a two-year college's non-degree side, whatever it is called: the classes these heads run
+CLASS_SEASON = re.compile(r"\b(winter|spring|summer|fall|autumn)\W{0,3}(20\d\d)\b|\b(20\d\d)\W{0,3}(winter|spring|summer|fall|autumn)\b", re.I)
+CLASS_TERM = re.compile(r"\b(?:winter|spring|summer|fall|autumn|" + _MON[1:-1] + r")\s*(?:[-\u2013/&]\s*[A-Za-z]+\s*)?,?\s+(20\d\d)\b", re.I)
+CLASS_CODE = re.compile(r"^\W*(?:NEW\W+)?([A-Z]{2,4})[\s-]?([A-Z]?\d{2,4})\b")
+CLASS_ROW = re.compile(r"^\W*(?:[A-Z]{2,4}[\s-]?[A-Z]?\d{2,4}\s+)?\d{3,6}\b(.*)$")   # a section's row: "36153 Arranged 4/06-5/27", "CIS E63 701 6:00-7:00p Online T ... 1/19-03/9", "14073 April PRIN"
+CLASS_DAYS = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})\s*[-\u2013]\s*(\d{1,2})/(\d{1,2})(?![\d/])")
+CLASS_MONTH = re.compile(r"^\s+" + _MON + r"\b(?!\s*\d)")
+CLASS_LINES = 36   # lines from a course's name down to its dates
+
+def class_column(lines, i, col):
+    """The lines of the column that starts at character `col` of line `i`, from that line down: a schedule read from a PDF keeps its columns side by side on a line. The next column starts where long runs of words start again and again near here."""
+    starts = collections.Counter(m.start(1) for l in lines[max(0, i - 45):i + 45] for m in re.finditer(r"(?:^|\s{3})\s*(\S(?:\S|\s(?!\s)){14,})", l))
+    near = lambda c: sum(starts[x] for x in (c - 1, c, c + 1))
+    right = min((c for c in starts if c > col + 12 and near(c) >= 6), default=None)
+    return [l[max(0, col - 1):right - 1 if right else None] if not l[:max(0, col - 1)].strip() or not l[max(0, col - 2):col].strip() else "" for l in lines[i:i + CLASS_LINES]]
+
+def class_line(block, says):
+    """The first sentence of a course's lines that says the must word, or ''."""
+    text = " ".join(" ".join(block).split())
+    return next((x for x in people._sentences(text) if len(x.split()) >= 8 and says(x) and x.rstrip(" \"'\u201d\u2019)").endswith((".", "!", "?"))), "")
+
+def unit_class(page, must, day):
+    """(line, last day) of the first AI class of a college's class schedule, or of a course's own page, that ends on or after `day`; None when there is none. A course's own page has the must word in its title and a class date in full (Western Piedmont's AI for Everyday Life, "Dates: April 5, 2027 - May 2, 2027"). A schedule gives each course its name, some lines on it and rows of sections, in columns when it is a PDF: the dates are read down the course's own column, before the next course's code, and get their year from the term the schedule is headed with (South Suburban's "CIS E63-AI Essentials ... 1/19-03/9", CCBC's "36153 Arranged 4/06-5/27", Southern Maryland's "14073 April"). A month alone counts to its last day."""
+    text, day = str((page or {}).get("text") or ""), str(day or "")[:10]
+    ai = [people.term_regex(w) for w in must or ()]
+    says = lambda t: any(r.search(fold(t)) for r in ai)
+    if not text or len(day) != 10 or not ai: return None
+    lines, title = text.splitlines(), str((page or {}).get("title") or "")
+    if says(title):
+        for i, l in enumerate(lines):
+            for m in CLASS_DATE.finditer(l):
+                last = [x for x in CLASS_DATE.finditer(l)][-1]
+                mon, d = (last.group(3) or last.group(1), last.group(4)) if last.group(4) else (last.group(1), last.group(2))
+                try: end = dt.date(int(last.group(5)), extract.MONTHS.index(mon[:3].lower()) + 1, int(d)).isoformat()
+                except ValueError: break
+                prev = next((x for x in reversed(lines[:i]) if x.strip()), "")
+                if end < day or not re.search(r"\b(?:class(?:es)?|sessions?|cohorts?|dates?:|course (?:dates?|begins|starts))", l + "\n" + prev, re.I): break
+                line = next((c for y in lines[:i][::-1] + lines[i:] if (c := class_line([y], says)) and len(c.split()) <= 60), "")   # the nearest sentence above the date, within its own line: a menu's lines run together read as one
+                return (f"{line} {' '.join(prev.split()) + ' ' if prev.strip().endswith(':') else ''}{' '.join(l.split())}", end) if line else None
+    years = collections.Counter(m.group(1) for m in CLASS_TERM.finditer(text + "\n" + title))
+    if not years: return None
+    year = int(years.most_common(1)[0][0])
+    for i, l in enumerate(lines):
+        if not says(l): continue
+        for m in re.finditer(r"(?:^|(?<=\s{3}))\s*(\S(?:\S|\s(?!\s))*)", l):
+            name = m.group(1).strip()
+            if not says(name) or len(name.split()) > 12 or name.endswith((".", ",", ";")) or not re.sub(r"^\W+", "", name)[:1].isupper(): continue
+            col, own = class_column(lines, i, m.start(1)), CLASS_CODE.match(name)
+            block = [name]
+            for cell in col[1:]:
+                row, code = CLASS_ROW.match(cell), CLASS_CODE.match(cell)
+                if row and (x := CLASS_DAYS.search(row.group(1))):
+                    try:
+                        a, b = dt.date(year, int(x.group(1)), int(x.group(2))), dt.date(year, int(x.group(3)), int(x.group(4)))
+                        if b < a: b = b.replace(year=year + 1)
+                    except ValueError: continue
+                elif row and (x := CLASS_MONTH.match(row.group(1))):
+                    mo = extract.MONTHS.index(x.group(1)[:3].lower()) + 1
+                    b = dt.date(year + mo // 12, mo % 12 + 1, 1) - dt.timedelta(days=1)
+                elif code and len(block) > 1 and not (own and own.groups() == code.groups()) and not re.match(r"\W*[A-Z]{2,4}-?\d+\s+tuition", cell):
+                    break   # the next course
+                else:
+                    block.append(cell)
+                    continue
+                if b.isoformat() < day: continue
+                line = class_line(block, says)
+                if not line: break
+                nm = " ".join(name.split())
+                return (line if line.startswith(nm) else f"{nm}: {line}") + f" ({' '.join(x.group(0).split())}, {year})", b.isoformat()
+    return None
+
+def unit_class_row(r, case, must):
+    """Whether a row's signal is a class of its unit's own schedule that was still ahead the day it was read (set by stored_unit_classes), judged again on the stored page."""
+    url, ed = stored_signal_url(r), str(r.get("signal_edit") or "").split()
+    return bool(url) and f"{CLASS_SHELF_NOTE} ({url})" in str(r.get("note") or "") and len(ed) == 2 and ed[1] == CLASS_SHELF_EDIT and bool(unit_class(case.page_at(url), must, ed[0]))
+
+def class_term_over(words, today):
+    """Whether a link's words name a term that has ended ("Fall 2025 class schedule"), or its file was put up more than two years ago."""
+    ends = {"winter": (3, 31), "spring": (6, 15), "summer": (9, 15), "fall": (12, 31), "autumn": (12, 31)}
+    got = [dt.date(int(m.group(2) or m.group(3)), *ends[(m.group(1) or m.group(4)).lower()]) for m in CLASS_SEASON.finditer(words)]
+    if got: return max(got) < today
+    m = re.search(r"/uploads/(20\d\d)/", words)
+    return bool(m) and int(m.group(1)) < today.year - 1
 
 
 EVENT_AFTER = re.compile(r"\b(?:\d{1,2}(?::\d\d)?\s*[ap]\.?\s?m\b|registration|register|venue|location|ballroom|auditorium|doors open)", re.I)
@@ -1144,6 +1254,28 @@ def credited_head(page, ai, title):
     return None
 
 
+OWN_REMIT = re.compile(r"\b(?:workforce|careers?|continuing|corporate|training|community education)\b")
+_UNIT_NAME = r"[A-Z][\w'\u2019-]*(?:(?:,\s+|\s+)(?:(?:and|&)\s+)?[A-Z][\w'\u2019-]*){0,6}"
+CREDITED_UNIT = re.compile(rf"\b(?:Division|School)\s+of\s+({_UNIT_NAME})|\b[Tt]he\s+([A-Z][\w-]*(?:\s+(?:(?:and|&)\s+)?[A-Z][\w-]*){{0,5}})\s+(?:Division|School)\b(?!\s+(?:of|District|Board)\b)")
+def credited_unit(page, ai, title):
+    """The division or school a story credits with its AI work, or "": a sentence with the must word names it, and no such sentence names one that shares a word with `title` or has a careers, workforce or continuing-education remit. Initials count only when the page spells them out ("Division of Business, Public Safety and Technology (BPST)"). South Texas College's story praises "the BPST Division's commitment to staying ahead of the technology curve and ensuring students train on ... AI" and was the signal of the head of its apprenticeship center, which it never names (heldout3 review: WEAK). A department is not read: most are a government's. Each line of prose is read on its own, so a menu above it lends no words."""
+    text = page.get("text") or ""
+    mine = {w for w in title_words(title) if len(w) > 3}
+    found = ""
+    for sent in (x for ln in prose_lines(text).split("\n") for x in re.split(r"(?<=[.!?])[\u201d\"]?\s+(?=[\u201c\"A-Z])", ln)):
+        if not any(r.search(fold(sent)) for r in ai): continue
+        for m in CREDITED_UNIT.finditer(sent):
+            unit = m.group(1) or m.group(2)
+            if re.fullmatch(r"[A-Z&]{2,6}", unit):
+                full = re.search(rf"\b(?:Division|School|Department)\s+of\s+({_UNIT_NAME})\s+\({re.escape(unit)}\)", text)
+                if not full: continue
+                unit = full.group(1)
+            if unit in ("High", "Middle", "Elementary", "Public", "Graduate", "Vocational"): continue
+            if OWN_REMIT.search(fold(unit)) or title_words(unit) & mine: return ""
+            found = found or unit
+    return found
+
+
 def stored_signal_url(r):
     """Where a stored row's signal came from, when it isn't the row's own page: the org's page named in the signal, or the person's own page named in the note (a stored row keeps no `signal_url`)."""
     if r.get("signal_url") and r["signal_url"] != r.get("source_url"): return r["signal_url"]
@@ -1246,7 +1378,7 @@ def row_kind(r):
     """signal_kind of a stored row, where a page in the training section of the person's own unit (SECTION_NOTE, set by section_signals) or a class of its own catalogue (CATALOGUE_NOTE) is the unit speaking of a course it runs: its address says `course`, its sentence is a statement. The note names the page, so it stops counting when the row's signal moves to another."""
     k = signal_kind(r.get("signal"), r.get("source_url"))
     url = stored_signal_url(r)
-    if k != "course" or not url or not any(f"{x} ({url})" in str(r.get("note") or "") for x in (SECTION_NOTE, CATALOGUE_NOTE)): return k
+    if k != "course" or not url or not any(f"{x} ({url})" in str(r.get("note") or "") for x in (SECTION_NOTE, CATALOGUE_NOTE, CLASS_SHELF_NOTE)): return k
     m = re.match(r"\(the organisation's, from (\S+)\)\s*", str(r.get("signal") or ""))
     return signal_kind(f"(the organisation's, from https://site.invalid/) {r['signal'][m.end():]}") if m else k
 
@@ -1718,6 +1850,7 @@ def signal_date_from(r, case):
     shown = date_printed(page.get("text"), sd)
     if (ed := str(r.get("signal_edit") or "").split()) and len(ed) == 2 and ed[0] == sd and ed[1] == CLASS_EDIT: how = "its page's last edit (metadata): the page lists upcoming AI classes" + (f"; first published {str(page.get('published'))[:10]}" if page.get("published") else "")   # Bell's (stored_signal_edits, upcoming_ai_class)
     elif ed and len(ed) == 2 and ed[0] == sd and ed[1] == CATALOGUE_EDIT: how = "the day its unit's class catalogue was read: the class was still ahead"
+    elif ed and len(ed) == 2 and ed[0] == sd and ed[1] == CLASS_SHELF_EDIT: how = "the day its unit's class schedule was read: the class was still ahead"
     elif (ed := str(r.get("signal_edit") or "").split()) and len(ed) == 2 and ed[0] == sd: how = f"its page's last edit (metadata), which changed its AI lines since the archived copy of {ed[1]}" + (f"; first published {str(page.get('published'))[:10]}" if page.get("published") else "")   # Kaylor's (stored_signal_edits)
     elif page.get("date_from") == "event" and str(page.get("date") or "")[:10] == sd: how = SHOWN_ON_PAGE["event"]   # before published: an event page's published field holds its event day, and Mitchell's 2024-09-25 read "published date (metadata)" though the page's datePublished is 2024-07-30 (fnwords147 review)
     elif str(page.get("published") or "")[:10] == sd: how = "its page's published date (metadata)"
@@ -2331,7 +2464,7 @@ class Hunt:
         elif (aw := about_them_signal_why(r)): why = aw  # Bevill State's president on Al Moore, "He brings a level of experience ..." (fnwords158-zr review)
         elif (ow := self.org_signal_only(r)): why = ow
         elif (ow := self.org_signal_weak(r)): why = ow
-        elif weak_signal_url(stored_signal_url(r)) and not catalogue_row(r, self.case, self.must): why = f"the signal's page is not one the module now takes as a signal ({stored_signal_url(r)})"  # a site's own search page echoing our query (Benmouna, fnwords51)
+        elif weak_signal_url(stored_signal_url(r)) and not catalogue_row(r, self.case, self.must) and not unit_class_row(r, self.case, self.must): why = f"the signal's page is not one the module now takes as a signal ({stored_signal_url(r)})"  # a site's own search page echoing our query (Benmouna, fnwords51)
         elif self.max_age and (r["page_date"] or extract.url_date(r["source_url"])) and not self._current_stored(r):  # judged as a live run judges it (held_back); a row stored before url_date read the folder date stays undated otherwise (Linley White's 2011 uploads chart, fnwords51)
             d = r["page_date"] or extract.url_date(r["source_url"])
             try:
@@ -2714,6 +2847,7 @@ class Hunt:
         sp = self.case.page_at(url)
         if not sp: return ""
         if f"{SECTION_NOTE} ({url})" in str(row.get("note") or "") and self.section_offer(row, sp): return ""   # a course page of their own unit's section, which need not name the unit (section_offer)
+        if unit_class_row(row, self.case, self.must): return ""   # a class in their unit's own schedule, the same way
         if catalogue_row(row, self.case, self.must): return ""   # a class in their unit's own catalogue: the catalogue names the unit, the class page need not
         if (k := institution_doc(url, sp.get("title", ""))) and not self.doc_passage_names(row, sp.get("text", ""), excerpt):
             return f"{self.WIDE_DOC} ('{k}'; {url})"
@@ -2739,6 +2873,8 @@ class Hunt:
             return f"{self.UNIT_STORY} (the {su}; {url})"  # Britton (FAU's CA-AI grant, its engineering school's news) and Pappageorge (Moraine Valley's Automation and Engineering Technology Program): a story of one academic unit is that unit's work; a provost's or academic VP's remit spans it (Petrosian kept), and college-wide news names no one unit (6z12zzzzz)
         if not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_owns(row.get("title", ""), sp, url, news_units(row.get("title", ""))) and (ch := credited_head(sp, [people.term_regex(w) for w in self.must], row.get("title", ""))):
             return f"{self.OTHER_UNIT} (its story credits {ch[0]}, {ch[1][:90]}; {url})"  # whatever its shape: a workforce VP's college news (org_signal_shape (b)) is still another dean's when the story says so
+        if not shaped and not ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_owns(row.get("title", ""), sp, url, news_units(row.get("title", ""))) and not self.unit_carry(row, url, sp) and (cu := credited_unit(sp, [people.term_regex(w) for w in self.must], row.get("title", ""))):
+            return f"{self.OTHER_UNIT} (its story credits the {cu} division or school; {url})"  # Garcia: a title with no careers or workforce word gives NO_UNIT nothing to look for
         if not shaped and ACADEMIC_REMIT.search(fold(row.get("title", ""))) and not remit_units(row.get("title", "")) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_story(url, sp, row.get("organisation", "")) and not self.unit_carry(row, url, sp):
             return f"{self.COLLEGE_WIDE} ({url})"  # a provost's or academic VP's title with no careers or workforce unit in it skips NO_UNIT, and a remit spanning every unit is no tie to the college's AI work as a whole: Petrosian on STC's "National interest growing for STC AI efforts", which never names her, was WEAK in 1qi's reviews and again in deans3-1r79 and -1r80 (rung 6z12zzzzzzzz)
         if not shaped and (ru := remit_units(row.get("title", ""))) and not people.name_regex(row["name"]).search(fold(sp.get("text", ""))) and not unit_named_not_in_title(row.get("title", ""), sp.get("text", ""), url, ru) and not program_title_unit(sp.get("title", ""), url, ru) and not self.unit_carry(row, url, sp):  # the page's prose, not its title: a headline's capitals name nothing
@@ -2830,7 +2966,7 @@ class Hunt:
     NO_SIGNAL = "no page of the organisation's site says the signal word yet"   # its heads wait here; refresh_unsignalled gives them the signal once one is found
     LEAKED_FAR = "the signal isn't near this person"
     SPEC_FILTERS = ("the title does not name the role focus", "no function word in the title", "the role doesn't fit the spec", "the signal rests on a ", "the spec's must words aren't on its page", "the signal is the organisation's, not this person's", ROSTER_HELD)
-    READ_AGAIN = ("the signal's page is not one the module now takes", "the page puts them at ", "the page is from ", "a search result says they left", "an interim title, and ", "an interim title on an old", "only in the news, and ", "adult basic education, not ", "the organisation's signal is ", "an event page that doesn't tie them", "the head the case listed above them no longer counts", NO_UNIT)  # the module's own reading of the page: a fix to it (a greeting read as an employer, fnwords41; a 2018 CMS date on a staff page whose text names Fall 2026, fnwords44; a namesake's retirement, fnwords44) must reach the stored rows too
+    READ_AGAIN = ("the signal's page is not one the module now takes", "the page puts them at ", "the page is from ", "a search result says they left", "an interim title, and ", "an interim title on an old", "only in the news, and ", "only in an old or undated story, and ", "adult basic education, not ", "the organisation's signal is ", "an event page that doesn't tie them", "the head the case listed above them no longer counts", NO_UNIT)  # the module's own reading of the page: a fix to it (a greeting read as an employer, fnwords41; a 2018 CMS date on a staff page whose text names Fall 2026, fnwords44; a namesake's retirement, fnwords44) must reach the stored rows too
 
     def stored_readmits(self):
         """A near miss held back only by a spec filter (role focus, function words, roles, signal kinds, must words, org signal), or by the module's reading of who employs them, is judged again on its stored page, as a live run judges it, and comes back when the spec as it now stands passes it and its organisation has room. One the spec passes at a full organisation gets the note 'not listed: the organisation is full' in place of the older spec's reason, and comes back on a later run once a slot frees. Without this a wider spec on a stored case brings nobody back (fnwords35/36). Returns how many came back."""
@@ -3045,8 +3181,9 @@ class Hunt:
         return f"{self.ADULT_ED_NOTE} ({what})"
 
     def good_role(self, t):
+        t = re.sub(r"\b(vice)[-\u2010-\u2013](?=[a-z])", r"\1 ", t, flags=re.I)   # "Vice-President for Academic Affairs & Workforce Development" is the vice president a spec asks for (Western Piedmont, 6z13o)
         if self.exclude and self.exclude.search(t): return False
-        return bool(self.role.search(t)) if self.role else True
+        return bool(self.role.search(FUNDRAISING.sub(" ", t))) if self.role else True
 
     def kind_refused(self, kind):
         """The spec's signal_kinds don't take this kind. A row with no signal at all (a spec with no `must` words) has no kind to refuse."""
@@ -3068,6 +3205,7 @@ class Hunt:
     INTERIM_NOTE = "an interim title, and the organisation's site gives them another post"
     INTERIM_HELD = "an interim title on an old or undated page, and the organisation's site now lists another person in that post"
     NOT_ON_STAFF = "only in the news, and the organisation's own staff page doesn't list them"
+    POST_NOW = "only in an old or undated story, and the organisation's leadership page now lists another person over that work"
     INTERIM_OFF_STAFF = "an interim title on an old or undated page, and the unit's own staff page no longer lists them"
 
     def case_why(self, r):
@@ -3096,6 +3234,12 @@ class Hunt:
         if (NEWS_PAGE.search(f"{path.hostname or ''}{path.path}") or extract.url_date(src)) and self.old_page(r.get("page_date") or extract.url_date(src)):  # a story from this year is as current as the staff page (Willigan, GMU, March 2026)
             u = self.staff_omits(r, pages, own, 3)
             if u and u is not True: return f"{self.NOT_ON_STAFF} ({u})"
+            for pg in (pages if pages is not None else self.org_pages(org, own)) if not u else ():   # not when a staff page names them
+                at = pg.get("final_url") or pg["url"]
+                where = urllib.parse.urlsplit(at).path or ""
+                if at == src or NEWS_PAGE.search(where) or not TOP_PAGE.search(where): continue
+                if pg["date"] and r.get("page_date") and pg["date"] < r["page_date"]: continue
+                if (who := unit_post_holder(title, pg.get("text", ""), name, self.function_words)): return f"{self.POST_NOW} ({who}, {at})"
         return ""
 
     def staff_omits(self, r, pages=None, own="", posts=3):
@@ -4923,6 +5067,155 @@ class Hunt:
         with self.save_lock: self.log_rows.append({"org": org, "angle": "(unit catalogue)", "hits": len(bases), "read": opened, "found": 0, "secs": 0, "at": now()})
         return out, opened, time.monotonic() >= self.deadline
 
+    HEAD_FETCHES = 2   # office pages opened for one college
+    HEAD_LINK = re.compile(CLASS_FAMILY.pattern + r"|\b(?:external|community|enrollment)[\s_-](?:and[\s_-])?outreach|\boutreach[\s_-]initiatives", re.I)
+    HEAD_PAGE = re.compile(r"/(?:[\w-]*-)?(?:leadership|cabinet|administration|administrative-offices)(?:-[\w-]+)?(?:[/.]|$)", re.I)
+    UNIT_HEAD = re.compile(r"\bdean\b|\b(?:vice|v\.?)[\s-]*(?:president|chancellor|provost)\b|\bA?VP\b", re.I)
+
+    def stored_unit_heads(self):
+        """A college on the list with no dean or vice president of its workforce or continuing-education unit gets its leadership page read for one: the page as the case holds it is weighed again when it names one, and otherwise up to HEAD_FETCHES of the offices it links that name such a unit or its outreach are opened (6z13o). In the third held-out drawing CC of Baltimore County's assistant vice president was one link from the saved leadership page. Each college once a case. Runs before stored_unit_classes, so a head found here can take their unit's class. Off with `"unit_events": false`. Returns how many heads came."""
+        if not self.must or self.s.get("unit_events") is False: return 0
+        rows = [*self.leads.values(), *self.near.values()]
+        family = lambda t: bool(CLASS_FAMILY.search(t or "") and self.UNIT_HEAD.search(t or "") and self.good_role(t))
+        # someone a page dated years ago names doesn't hold the post today: Western Piedmont's 2016 dean stood in the way of its vice president
+        holds = lambda r: r.get("check_status") == "verified" and family(r.get("title")) and not (r.get("page_date") and self.old_page(r["page_date"]))
+        held = {r.get("organisation") for r in rows if holds(r)}
+        sites = {}
+        for r in rows:
+            if r.get("official_site") == "yes": sites.setdefault(r.get("organisation"), registrable(domain_of(r.get("source_url", ""))))
+        a = "(unit heads)"
+        names = [o for o in self.orgs if o not in held and (o, a) not in self.tried and self.wants_more(o)]
+        if not names or time.monotonic() >= self.deadline: return 0
+        t0, before = time.monotonic(), set(self.leads) | set(self.near)
+        todo = {}
+        for o in names:   # every college's pages before any is opened: org_pages reads the whole case again once a page is saved
+            pages = [(pg, pg.get("final_url") or pg["url"]) for pg in self.org_pages(o, sites.get(o, "")) if pg.get("status") == "ok"]
+            seen = {u.split("#")[0].rstrip("/") for pg, u in pages} | {pg["url"].split("#")[0].rstrip("/") for pg, _ in pages}
+            again, links = [], []
+            for pg, u in pages:
+                if not self.HEAD_PAGE.search(urllib.parse.urlsplit(u).path): continue
+                if any(family(p["title"]) and people.check(pg, p["name"], p["title"], o, {o: [known]} if (known := self.on_known_site(o, pg)) else self.domains)["status"] == "verified" for p in people.people_in(pg.get("text") or "", pg.get("people_ld"))): again.append(pg)   # a head only an old page names is no head to list: a 2024 catalog's acting dean came back under a college whose guessed site was another's
+                for l in pg.get("links") or []:
+                    if not l: continue
+                    to, words = l[0].split("#")[0], " ".join(str(l[1] if len(l) > 1 else "").split())
+                    path = urllib.parse.urlsplit(to).path
+                    if registrable(domain_of(to)) != registrable(domain_of(u)) or path.lower().endswith(".pdf") or to.rstrip("/") in seen or self.CLASS_SKIP.search(f"{words} {to}"): continue
+                    if self.HEAD_LINK.search(f"{words} {path.replace('/', ' / ')}"): links.append((not CLASS_FAMILY.search(words), len(links), to))
+            if again or links: todo[o] = (again[:2], list(dict.fromkeys(x[2] for x in sorted(links)))[:self.HEAD_FETCHES])
+        opened = collections.Counter()
+        def one(o):
+            again, links = todo[o]
+            for pg in again: self.weigh(o, pg, "(staff link) " + pg["url"])
+            for u in links:
+                if time.monotonic() >= self.deadline: return
+                if any(r.get("organisation") == o and holds(r) for r in [*list(self.leads.values()), *list(self.near.values())]): break
+                opened[o] += 1
+                try: self.weigh(o, fetcher.fetch(u, self.case), "(staff link) " + u)
+                except Exception as e: self.log(f"  unit heads: {u} not read ({type(e).__name__}: {e})")
+            with self.save_lock:
+                self.tried.add((o, a))
+                self.log_rows.append({"org": o, "angle": a, "hits": len(links), "read": opened[o], "found": 0, "secs": 0, "at": now()})
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: list(ex.map(one, sorted(todo)))
+        new = [r for k, r in [*self.leads.items(), *self.near.items()] if k not in before and family(r.get("title"))]
+        for r in new: self.log(f"  unit head: {r['organisation']} \u2014 {r['name']}, {r['title']}")
+        if todo: self.log(f"unit heads: weighed {sum(len(x[0]) for x in todo.values())} saved leadership pages again and opened {sum(opened.values())} office pages at {len(todo)} organisations with no unit head, {len(new)} heads came ({time.monotonic() - t0:.0f}s)")
+        if todo: self._save()
+        return len(new)
+
+    CLASS_FETCHES = 8   # pages and schedules opened for one college
+    CLASS_LISTING = re.compile(r"schedules?\b|catalogue?s?\b|class[\s_-]*listing|course[\s_-]*listing|flexi|\bclasses\b", re.I)
+    CLASS_SKIP = re.compile(r"final[\s_-]*exam|refund|academic[\s_-]*(?:catalog|calendar)|calendar|course[\s_-]*descriptions|welcome|waiver|\bform\b|application|policy|admission-information|mailto:|javascript:|facebook|linkedin|/news|/events?/|/blog|\bpay\b|payroll|payschedule|salar(?:y|ies)|librar|libguide|bookstore|shuttle|parking|visit|appointment|accommodat|tutor|writing|meeting|trustee|advis(?:ing|or)|log[\s_-]?in\b|/apply\b|employee|human[\s_-]*resources|\bexams?\b|\bschedule[\s_-]+(?:an?|your|with)\b|dual[\s_-]*(?:enrol|credit)|high[\s_-]*school|/search/|disburs|financial[\s_-]*aid|\bged\b|hi[\s_-]?set|\besl\b", re.I)
+    CLASS_BACK = re.compile(r"recruit|bncollege|atlassian|sharepoint|libguides|\bmy\.site\.com|instructure|blackboard|brightspace|onmicrosoft|zendesk|youtube|mediasite|ecampus|libwizard|libcal|mymajors|targetx|lightcast|interviewexchange", re.I)   # a college-named shelf at a vendor that holds no classes: its applications, bookstore, help desk, library
+
+    def stored_unit_classes(self):
+        """Held heads whose title names a workforce or continuing-education unit get a dated AI class of that unit's still ahead, found by following the college's own links from the pages the case holds: to the unit's AI course page, or to its class schedule, a PDF or the registration site it links (6z13n). In the third held-out drawing South Suburban, Southern Maryland and CC of Baltimore County ran such classes one or two links from a page already read. One look per college, run and row; at most CLASS_FETCHES pages each. Off with `"unit_events": false`. Returns how many rows took a class."""
+        if not self.must or self.s.get("unit_events") is False: return 0
+        due = lambda r: CLASS_FAMILY.search(r.get("title", "")) and self.unit_events_due(dict(r, unit_events_tried=r.get("unit_class_tried", ""))) and not any(x.startswith((self.UNIT_GIVEN, CATALOGUE_NOTE)) for x in note_items(r["note"]))
+        orgs = collections.defaultdict(list)
+        for r in list(self.near.values()):
+            if due(r): orgs[r["organisation"]].append(r)
+        for r in list(self.leads.values()):
+            if self.class_lead_due(r): orgs[r["organisation"]].append(r)
+        if not orgs: return 0
+        t0, n = time.monotonic(), 0
+        names = sorted(orgs)
+        sites = {o: registrable(domain_of(orgs[o][0].get("source_url", ""))) for o in names}
+        starts = {o: self.org_pages(o, sites[o]) for o in names}   # all of them before any page is opened: org_pages reads the whole case again once a page is saved, and four threads doing that side by side took a replay of heldout3 past 1.5 GB
+        with cf.ThreadPoolExecutor(max_workers=self.workers) as ex: got = list(ex.map(lambda o: self.unit_classes(o, sites[o], starts.pop(o)), names))
+        for org, (found, opened, cut) in zip(names, got):
+            for r in orgs[org]:
+                if cut and not found: continue   # the time ran out: the next run looks
+                r["unit_class_tried"] = "yes"
+                listed = not str(r.get("note", "")).startswith("not listed: ")
+                if not found or not (listed or self.unit_events_due(dict(r, unit_events_tried=""))): continue
+                url, line = found
+                day = dt.date.today().isoformat()
+                r.update(signal=f"(the organisation's, from {url}) {line}", signal_near_person="no", signal_url=url, signal_date=day, signal_edit=f"{day} {CLASS_SHELF_EDIT}")
+                r["note"] = "; ".join(x for x in ["" if listed else "not listed: the signal is the organisation's, not this person's", f"{CLASS_SHELF_NOTE} ({url})"] + [i for i in note_items(r.get("note", ""))[0 if listed else 1:] if not i.startswith(("the signal is the organisation's", "an old signal"))] if x)
+                r["signal_date_from"] = signal_date_from(r, self.case)
+                if "signal_kind" in r: r["signal_kind"] = row_kind(r)
+                n += 1
+        self.log(f"unit classes: opened {sum(o for _, o, _ in got)} pages at {len(names)} organisations for {sum(len(orgs[o]) for o in names)} heads, {n} rows took a class still ahead ({time.monotonic() - t0:.0f}s)")
+        if n: self._save()
+        return n
+
+    def class_lead_due(self, r):
+        """A listed head of such a unit whose organisation signal the report would mark partial for its date, with no dated page in the case to take its place, looks for the class too: Western Piedmont's vice president was listed on a story 18 months old while her unit's AI class was open for the spring (6z13o)."""
+        if r.get("check_status") != "verified" or r.get("official_site") != "yes" or r.get("unit_class_tried") or not CLASS_FAMILY.search(r.get("title", "")) or CLASS_SHELF_NOTE in str(r.get("note", "")): return False
+        c = self.org_signal_dated(r)
+        return bool(c and (old_org_signal_why(c) or unsure_org_signal_why(c)) and not self.dated_org_signal(dict(c)))
+
+    def class_link(self, pg, href, text, site):
+        """(rank, whether the page it leads to is the unit's) of a link that may lead to the unit's AI classes, or None: 0 an AI course page, 1 the unit's class schedule, 2 a page that lists schedules, 3 the unit's page on the college's own registration site."""
+        p = urllib.parse.urlsplit(href)
+        host = (p.hostname or "").lower()
+        reg = registrable(host)
+        booking = reg != site and site and host.split(".")[0] == site.split(".")[0]   # csmd.augusoft.net for csmd.edu: the college's own registration site. A shelf sold to every college (ed2go.com/csmd) is not
+        if p.scheme not in ("http", "https") or not (reg == site or booking) or self.CLASS_BACK.search(host): return None
+        slug = urllib.parse.unquote(p.path).replace("-", " ").replace("_", " ").replace("/", " / ")
+        words = f"{text or ''} {slug}"
+        if self.CLASS_SKIP.search(f"{text or ''} {href}") or class_term_over(f"{words} {href}", dt.date.today()): return None
+        here = f"{pg.get('title') or ''} {urllib.parse.urlsplit(pg.get('final_url') or pg.get('url') or '').path}"
+        unit = bool(CLASS_FAMILY.search(words) or CLASS_FAMILY.search(here))
+        pdf = p.path.lower().endswith(".pdf")
+        if re.search(r"(?<!non)(?<!non[\s-])\bcredit\b", words, re.I): return None
+        if unit and not pdf and any(people.term_regex(w).search(fold(f"{text or ''} {slug}")) for w in self.must): return 0, True
+        if unit and pdf and (self.CLASS_LISTING.search(words) or CLASS_SEASON.search(words)): return 1, True
+        if pdf: return None
+        if self.CLASS_LISTING.search(words): return 2, unit
+        if booking and unit: return 3, True
+        return None
+
+    @side_search("statement")
+    def unit_classes(self, org, site, pages):
+        """((address, line) of the first AI class still ahead that the links of `pages`, the college's in the case, lead to, or None; pages opened; whether the time ran out)."""
+        today, opened, seen, todo, found = dt.date.today().isoformat(), 0, set(), [], None
+        def key(u):
+            p = urllib.parse.urlsplit(u)
+            return registrable((p.hostname or "").lower()), re.sub(r"/+", "/", p.path).rstrip("/").lower(), p.query
+        def links(pg, depth):
+            for l in pg.get("links") or []:
+                if not l or not (got := self.class_link(pg, l[0], l[1] if len(l) > 1 else "", site)): continue
+                m = max((int(x.group(2) or x.group(3)) for x in CLASS_SEASON.finditer(f"{l[1] if len(l) > 1 else ''} {l[0]}".replace("_", " "))), default=0)
+                todo.append((got[0], not got[1], -m, depth, 0 if "://www." in l[0] else 1, len(todo), l[0], got[1]))
+        for pg in pages: links(pg, 0)
+        while todo and not found and opened < self.CLASS_FETCHES and time.monotonic() < self.deadline:
+            todo.sort()
+            rank, _, _, depth, _, _, url, unit = todo.pop(0)
+            if key(url) in seen: continue
+            seen.add(key(url))
+            opened += 1
+            try: pg = fetcher.fetch(url, self.case)
+            except Exception as e: self.log(f"  unit classes: {url} not read ({type(e).__name__}: {e})"); continue
+            if pg.get("status") != "ok": continue
+            at = pg.get("final_url") or pg.get("url") or url
+            if unit and (c := unit_class(pg, self.must, today)):
+                found = (at, c[0])
+                self.log(f"  unit class: {org} \u2014 {at}, until {c[1]}")
+            elif depth < 2: links(pg, depth + 1)
+        with self.save_lock: self.log_rows.append({"org": org, "angle": "(unit classes)", "hits": len(seen), "read": opened, "found": 0, "secs": 0, "at": now()})
+        return found, opened, not found and time.monotonic() >= self.deadline
+
     UNIT_GIVEN = "the signal is their unit's page"
     def give_unit_signal(self, org, url, excerpt, page):
         """Held heads of `org` whose unit the page names take it as their signal, noted as the organisation's, so stored_readmits judges them again. Call under save_lock. Returns how many changed."""
@@ -4981,6 +5274,8 @@ class Hunt:
             fixed += self.dated_unit_news()   # before the held heads' unit search: these rows are verified already, and few
             fixed += self.stored_unit_signals()
             fixed += self.stored_unit_catalogues()   # after the unit search: on Columbia State the search finds the vice president's own words on AI, and a class taken first kept them out. In the floor: a run that used its time up would never open one
+            fixed += self.stored_unit_heads()   # before the classes: a head found here takes their unit's
+            fixed += self.stored_unit_classes()   # after the catalogues, for the same reason
             fixed += self.waited_statements()   # last in the floor: in deans3-1r72 and -1r73 they gave no verified row, the unit search gave Bell and Lea
         finally: self.deadline = end
         fixed += self.stored_unit_events()
@@ -6095,6 +6390,8 @@ class Hunt:
         self.stored_unit_events()
         self.stored_own_signals()
         self.stored_unit_catalogues()   # after every better signal: a class is what a unit has when nothing else is held
+        self.stored_unit_heads()
+        self.stored_unit_classes()
         if self.stored_story_checks(): self._save()
         if self.stored_readmits(): self._save()
         self.stored_departures()

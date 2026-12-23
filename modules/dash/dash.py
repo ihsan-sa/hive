@@ -1068,12 +1068,14 @@ def focus_do(d, full=True, driven=False):
         if r.returncode: raise ValueError((r.stderr or r.stdout or "asklook.py failed").strip()[:200])
         foci_c.t = 0
         return {"ok": True, "shown": i}
-    if "asks" in d:   # what the page shows as the person's, in its order: read behind the answer (ask_pass). off: one already put away, which asklook leaves out
+    if "asks" in d:   # what the page shows as the person's, in its order: read behind the answer (ask_pass). off: one already put away, which asklook leaves out; held: one an agent put in Later, which only front.py reads
         rows = d.get("asks")
         if not isinstance(rows, list) or len(rows) > 200: raise ValueError("bad asks")
         on = [k for k in ASK_PASS if full and not driven and ask_pass_on(k)]
-        rows = [{k: r[k] if k == "t" else str(r[k])[:2100] for k in ("id", "text", "th", "focus", "src", "post", "t", "off") if isinstance(r.get(k), (str, int, float))} for r in rows if isinstance(r, dict)]
-        ran = [ask_pass(k, [r for r in rows if not r.get("off")] if k == "ask_look" else [{a: b for a, b in r.items() if a != "off"} for r in rows]) for k in on]
+        rows = [{k: r[k] if k == "t" else str(r[k])[:2100] for k in ("id", "text", "th", "focus", "src", "post", "t", "off", "held") if isinstance(r.get(k), (str, int, float))} for r in rows if isinstance(r, dict)]
+        of = {"ask_look": lambda r: not r.get("off"), "putaway_match": lambda r: not r.get("held"), "front_queue": lambda r: True}
+        its = {k: [{a: b for a, b in r.items() if a not in ("off", "held")} for r in rows if of[k](r)] for k in on}
+        ran = [ask_pass(k, its[k]) for k in on if its[k]]   # one with nothing to read is not waited for
         return {"ok": True, "judging": bool(ran) and all(ran)}
     if "attach" in d:   # {attach: {th, post, who, where, text, kind?, files?}}: a Needs-you line the person commented on from root's signed box
         # Root's box takes no quote (only a post to reply to), so a summary line's words were lost from the comment (the person,
@@ -4718,7 +4720,7 @@ INDEX = BoardIndex()
 # is not a test session any more, and this can't tell. On a throwaway dash (HIVE_HOME elsewhere) there's nothing to protect, so it's off.
 TEST_LOCK = os.environ.get("HIVE_TEST_LOCK") == "1" or HOME.resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()   # the variable can only turn it on
 TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
-TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime"} | TEST_HOLD
+TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime", "/api/work-tiers"} | TEST_HOLD
 TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|signin|slack-door|share-)")   # reads that do something, or show a secret
 TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
 TEST_KEYS = {"/api/post": {"text", "thread", "reply_to", "files", "simple", "model", "effort", "sig", "interrupt", "edit_of", "retry_of", "files_from", "quote"},
@@ -4751,6 +4753,11 @@ def test_refusal(path, d):
         if a not in runs: return f"{a} isn't running"
         if not own(runs[a]): return f"{a} works in a chat no test made"
         if elsewhere(a): return f"{a} has written in other chats, so it isn't a test agent"
+    def callable_(a):   # a message may also name a test agent that has stopped: every chat it ever ran or wrote in is the tests' own
+        if a in runs or not re.fullmatch(r"a[0-9a-f]{4}", a): return mine(a)
+        past = [e.get("thread") for e in jlines(LOG) if e.get("event") == "start" and e.get("name") == a]
+        if not past: return mine(a)
+        if elsewhere(a) or not all(own(t) for t in past): return f"{a} has worked in other chats, so it isn't a test agent"
     def strangers(t):   # agents in this chat who also work outside the tests' chats: a plain message could wake one
         here = {a for a, ts in wrote.items() if t in ts} | {a for a, th in runs.items() if th == t}
         return sorted(a for a in here if elsewhere(a) or a in runs and not own(runs[a]))
@@ -4760,6 +4767,15 @@ def test_refusal(path, d):
         if extra: return "it carries " + ", ".join(extra)[:120]
         t = d.get("thread")
         if not own(t) and not (path == "/api/post" and t in (None, "")): return "it's about a chat no test made"
+    if path == "/api/work-tiers":   # Pause and Resume of one chat; the rest of this path (a whole tier, a group, a timer job) reaches past the tests' chats
+        what, op = d.get("what"), d.get("op")
+        if op != "unset" and not (op == "set" and d.get("tier") == "off"): return "it changes work tiers, not one chat's pause"
+        if not isinstance(what, str) or not what.startswith("thread:") or not own(what[7:]): return "it pauses or resumes something no test made"
+        if op == "set" and d.get("mode") not in (None, "gentle", "hard"): return "a pause is gentle or hard"
+        met = strangers(what[7:]) if op == "set" else []   # a pause stops every run in the chat; a resume only puts back what was there
+        if met: return f"{', '.join(met)} is in this chat and isn't a test agent, so a pause could stop it"
+        extra = sorted(str(k) for k, v in d.items() if k not in ({"op", "what", "tier", "mode"} if op == "set" else {"op", "what"}) and v not in (None, False, ""))
+        return "it carries " + ", ".join(extra)[:120] if extra else None
     if path in ("/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort"):
         why = mine(d.get("name"))
         if why: return why
@@ -4781,7 +4797,7 @@ def test_refusal(path, d):
     met = sorted({a for c in chats for a in strangers(c)})
     if met: return f"{', '.join(met)} is in this chat and isn't a test agent, so a message here could wake it"
     for a in {m.lower() for m in MENTION.findall(said) + MENTION.findall(text)} - TEST_MAY_START:
-        why = mine(a) if t else "a new chat may only start a new agent"
+        why = callable_(a) if t else "a new chat may only start a new agent"
         if why: return f"it calls `{a}`: {why}"
     if d.get("model") and (not isinstance(d["model"], str) or d["model"] not in TEST_MODELS): return "a test chat runs on opus, sonnet or haiku"
     if d.get("effort") and (not isinstance(d["effort"], str) or d["effort"] not in TEST_EFFORTS): return "a test chat runs at high effort at most"
@@ -6642,15 +6658,15 @@ def track_post_briefs(ids, chunk=1 << 20):
         for i in want: _TP[i] = (None, now)
     return {i: _TP[i] for i in ids if isinstance(_TP.get(i), dict)}
 
-# Two background readings of what the page shows as the person's: which asks are ones they put away in other words (core/putaway.py), and which
-# are over, an agent's to do, optional or another one again (core/asklook.py). Each has its own switch in core/config.json, off unless true.
-ASK_PASS = {"putaway_match": ("putaway.py", "judge", 900), "ask_look": ("asklook.py", "look", 2400)}
+# Three background readings of what the page shows as the person's: which asks are ones they put away in other words (core/putaway.py), which
+# are over, an agent's to do, optional or another one again (core/asklook.py), and what waits on each (core/front.py). Each has its own switch in core/config.json, off unless true.
+ASK_PASS = {"putaway_match": ("putaway.py", "judge", 900), "ask_look": ("asklook.py", "look", 2400), "front_queue": ("front.py", "look", 900)}
 _ASKP, _ASKP_L = {k: {"at": 0.0, "busy": False} for k in ASK_PASS}, threading.Lock()
 def ask_pass_on(k):
     try: return json.loads((HOME / "core" / "config.json").read_text()).get(k) is True
     except (OSError, ValueError, AttributeError): return False
 def ask_pass(k, rows):
-    """One pass of each kind at a time, 20 s apart, in a thread of its own; the foci are read again after it, which carry what it found (`same`, `aside`)."""
+    """One pass of each kind at a time, 20 s apart, in a thread of its own; the foci are read again after it, which carry what it found (`same`, `aside`, `front`)."""
     st, (tool, verb, secs) = _ASKP[k], ASK_PASS[k]
     with _ASKP_L:
         if not rows or st["busy"] or time.time() - st["at"] < 20: return False
@@ -6675,6 +6691,14 @@ def asks_aside():
     v = core_json("asklook.py", "aside", timeout=20)
     return v if isinstance(v, dict) else {}
 
+_FRONT = {}   # the last answer: a read that failed keeps the order as it was
+def front_ranks():
+    """{ask id: {at: [step, worth], what}}: what core/front.py says waits on each ask, which orders the list; None when its switch is off."""
+    if not ask_pass_on("front_queue"): return None
+    v = core_json("front.py", "ranks", timeout=20)
+    if isinstance(v, dict): _FRONT["v"] = v
+    return _FRONT.get("v", {})
+
 def foci_bytes():
     """core/focus.py json: the foci (labels, hand-written summaries, to-do, lint) the home's cards are built from (2026-11-07),
     with each one's share of the hive's runs, posts and cost over the last day and week (activity: focus.py's counts, the costs from Usage here)."""
@@ -6689,6 +6713,7 @@ def foci_bytes():
             if m: x["merged_into"] = {"id": m["to"], "name": next((f.get("name") for f in out.get("foci") or [] if f.get("id") == m["to"]), m.get("to_name")), "move": m["move"]}
     if isinstance(out, dict) and (same := putaway_same()) is not None: out["same"] = same
     if isinstance(out, dict) and (aside := asks_aside()) is not None: out["aside"] = aside
+    if isinstance(out, dict) and (front := front_ranks()) is not None: out["front"] = front
     if isinstance(out, dict):   # R-1205-f: posts filed under a track (hive post --track) get what the lane shows: their chat, time and result line
         tps = [p for f in out.get("foci") or [] for t in f.get("tracks") or [] for p in t.get("posts") or [] if isinstance(p, dict) and p.get("post")]
         br = track_post_briefs([str(p["post"]) for p in tps])

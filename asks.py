@@ -27,7 +27,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
 Entry: {id "kNNNN", at, by, post, when (the post's time), thread, ask, kind, status, owner, evidence, why, done_at}.
 Statuses: open, owned, done, held, person, dropped; directions are "standing".
 """
-import argparse, datetime as dt, importlib, json, os, re, shutil, subprocess, sys, time
+import argparse, datetime as dt, fcntl, importlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves its own folder off the path
@@ -311,13 +311,21 @@ def cmd_show(a):
     for r in jsonl(LEDGER):
         if r.get("id") == a.id and r.get("status"): print(f"  {r.get('at', '')[:16]} {r.get('by', '')}: {r.get('status')} {r.get('why', '') or ''}")
 
+def append_new(rec):
+    """Write a new ask under a number nobody else has: the reader numbers it from a reading made minutes earlier, and of two asks with one
+    number the later hides the first (as in progress.py, 2026-12-22). The lock covers this read and this write only."""
+    with open(LEDGER, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX); items = ledger()
+        if rec["id"] in items: rec["id"] = next_id(items)
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
 def cmd_add(a):
     items = ledger(); posts = {p["id"]: p for p in board() if p.get("id")}
     p = posts.get(a.post)
     rec = {"id": next_id(items), "at": iso(), "by": me(), "post": a.post, "when": p.get("at") if p else iso(),
            "thread": a.thread or (p.get("thread") or p.get("id") if p else a.post), "ask": a.ask.strip(), "kind": a.kind,
            "status": "standing" if a.kind == "direction" else "open"}
-    append(LEDGER, rec); print(fmt(rec))
+    append_new(rec); print(fmt(rec))
 
 def set_status(id_, status, **kw):
     items = ledger()
@@ -511,7 +519,7 @@ def cmd_leftovers(a):
             rec = {"id": next_id(items), "at": iso(), "by": "leftovers", "post": p["id"], "when": p.get("at"), "thread": p.get("thread") or p["id"],
                    "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": p.get("from"), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find
             if after := left_after(n, p): rec["after"] = after
-            append(LEDGER, rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
+            append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
         cur = {**cur, "left_at": b[-1]["at"], "left_post": b[-1]["id"], "left_run": iso()}; CURSOR.write_text(json.dumps(cur))
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
     if not a.dry and not a.no_close: close_leftovers(a)
@@ -667,7 +675,7 @@ def cmd_extract(a):
                 ask = (body.split("\n\n", 1)[-1] if body else ask).strip() + (" (with an attached file)" if "file: " in str(p.get("text", "")) else "")
             rec = {"id": next_id(items), "at": iso(), "by": "extract", "post": p["id"], "when": p.get("at"), "thread": p.get("thread") or p["id"],
                    "ask": ask[:300], "kind": n["kind"], "status": "standing" if n["kind"] == "direction" else "open"}
-            append(LEDGER, rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec)); fresh.append(rec)
+            append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec)); fresh.append(rec)
             if rec["status"] == "open" and (w := responder(p, posts)):
                 o = {"id": rec["id"], "at": iso(), "by": "extract", "status": "owned", "owner": w, "why": f"@{w} was named and already answered in the thread"}
                 append(LEDGER, o); rec.update(o); print(f"  owned by {w}: named in the post and already answered")
@@ -831,6 +839,7 @@ def too_early(e, evidence, by):
     ev = next((p for p in posts if p.get("id") == eid), None)
     if not ev: return f"its evidence {eid[:20]} is not a post in its thread", None
     if ev.get("at", "") <= (e.get("when") or ""): return f"its evidence {eid} is older than the ask", None
+    if ev.get("at", "") <= (e.get("put_back") or ""): return f"its evidence {eid} is older than the second look that put it back", None   # closelook.py
     who = str(ev.get("from", "")).lower()
     if who in NOT_AGENTS: return None if e.get("status") == "person" or who == "person" else (f"its evidence {eid} is not an agent's post", None)
     if e.get("status") == "person" or wants_answer(e.get("ask")): return None
@@ -842,7 +851,7 @@ def split_wait(items, e, wait, post, by):
     """A question closes on its first answer; a step it leaves for the person goes on its own row, so the wait isn't lost with the question (review D3)."""
     rec = {"id": next_id(items), "at": iso(), "by": by, "post": post, "when": e.get("when") or iso(), "thread": e.get("thread") or e.get("post"),
            "ask": str(wait).strip()[:300], "kind": "ask", "status": "person", "why": f"Split from {e['id']}, the step left after {post}"}
-    append(LEDGER, rec); items[rec["id"]] = rec; return rec
+    append_new(rec); items[rec["id"]] = rec; return rec
 
 NEEDS = HOME / "needs-you.json"
 
@@ -912,7 +921,7 @@ def cmd_reconcile(a):
                 # A done whose own why says the delivery isn't shown ("Not counted", "partial", "filing, not the implementation") is the model
                 # contradicting itself: leave the ask as it was, for a later read. 10 such rows since 11-04; k2129 and k2579 were still undone at the audit (2026-11-26, thread meta-person).
                 if key == "done" and NOT_DONE.search(d.get("why") or ""): print(f"~ {e['id']} not marked done: its why says it isn't: {(d.get('why') or '')[:120]}"); continue
-                if key == "done" and not d.get("wait") and (early := too_early(e, d["evidence"], by)):
+                if key == "done" and (not d.get("wait") or e.get("put_back")) and (early := too_early(e, d["evidence"], by)):
                     print(f"~ {e['id']} not marked done: {early[0]}")
                     if (ledger().get(e["id"]) or {}).get("status") == "open" and re.fullmatch(r"a[0-9a-f]{4}", early[1] or ""):   # nobody was on it: the agent that delivered this much is, until it says Done
                         rec = {"id": e["id"], "at": iso(), "by": "reconcile", "status": "owned", "owner": early[1], "evidence": d["evidence"], "why": early[0]}

@@ -117,7 +117,7 @@ function show() {
   place();
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (!pointerDown) show(); }, 260); };
-document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".rc-sel")) pointerDown = true; });
-document.addEventListener("pointerup", () => { pointerDown = false; later(); });
+document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".rc-sel,dialog.fb")) pointerDown = true; });
+document.addEventListener("pointerup", e => { pointerDown = false; if (!e.target.closest?.("dialog.fb")) later(); });   // a press on the feedback card leaves the marked words, and this, as they were (ui/held.js)
 document.addEventListener("pointercancel", () => { pointerDown = false; });
 document.addEventListener("selectionchange", later);

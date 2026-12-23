@@ -33,18 +33,38 @@ function dayName(t, now) {
   return (wd ||= new Intl.DateTimeFormat(LOC, { weekday: "long" })).format(new Date(t));
 }
 
+/** When the thing a summary line tells of happened. The line's own time is when its words were last changed, so an old finish reworded this morning
+ *  read as today's (test job J13, 2026-12-22: work of 10 Dec under Today). What the line links to knows better: a #post counts at its own time, a
+ *  #thread at its newest post by then (not its newest result: an ask or a finish posted without a closing line would hide behind an old one); the newest of several links. Never later than the line's own time. A line that
+ *  links to nothing the board holds keeps its own; null while the older posts are still loading, so it isn't drawn under Today and then taken away. */
+export function happenedAt(text, at, th = null) {
+  const ids = [...String(text || "").matchAll(/(?:^|[^\w&])#([\w-]+(?:\.[\w-]+)*)/g)].map(m => m[1]); if (th) ids.push(th);
+  let best = 0, unread = false;
+  for (const id of ids) {
+    const p = S.byId[id], d = S.threads.get(id);
+    // a chat's id is also its first post's: a link to it means the chat
+    if (d) { const x = d.posts.filter(x => x.t <= at).pop(); if (x) best = Math.max(best, x.t); else unread = true; }
+    else if (p) best = Math.max(best, p.t);
+    else unread = true;
+  }
+  if (best) return Math.min(best, at);
+  return unread && !S.history ? null : at;
+}
+
 /** The events of the last WINDOW for a project: [{at, th?, kind, text}]. rows: the project's chats ({th}); id: the project's id.
  *  more: what the page already holds, so the story tells what the person most wants to see (review 12-04 item 5): waits, the page's
- *  Waiting-on-you items ({t, th?, text}: one in a chat joins that day's "asked you", one for the whole project is its own line), and
+ *  Waiting-on-you items ({t, th?, text, card: from the project's card}: one in a chat joins that day's "asked you", one for the whole project is its own line), and
  *  done, the summary's Lately lines ({at, text}: what the project finished, in the lead's words). */
 export function storyEvents(id, rows, now = Date.now(), more = {}) {
   const from = now - WINDOW, out = [], mine = new Set(rows.map(r => r.th));
   for (const w of more.waits || []) {
-    if (!w.t || w.t < from) continue;
-    if (w.th && mine.has(w.th)) out.push({ at: w.t, th: w.th, kind: "asks", text: short(w.text) });
-    else out.push({ at: w.t, kind: "wait", text: w.text });
+    // a card's ask counts from the post it links to: asked before this week, it is not something that moved (Waiting on you above still holds it)
+    const t = w.t && w.card ? happenedAt(w.text, w.t, w.th) : w.t;
+    if (!t || t < from) continue;
+    if (w.th && mine.has(w.th)) out.push({ at: t, th: w.th, kind: "asks", text: short(w.text) });
+    else out.push({ at: t, kind: "wait", text: w.text });
   }
-  for (const l of more.done || []) if (l.at && l.at >= from) out.push({ at: l.at, kind: "note", text: l.text });
+  for (const l of more.done || []) { const t = l.at && happenedAt(l.text, l.at); if (t && t >= from) out.push({ at: t, kind: "note", text: l.text }); }
   for (const r of rows) {
     const d = S.threads.get(r.th);
     // a start only once the whole board is in (S.history): before that, a chat's first message held may not be its first

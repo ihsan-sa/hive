@@ -6,6 +6,7 @@ import { S, OUTSIDE, SYS, jget, loadAgentCosts, loadHelpers, post, poll, can } f
 import { agentCard, agentSpend, agentState, costsPending, agentStatus, agentLabel, isAgent, isRunning, isWarden, modelName, WARDEN_HINT, sEnd, displayText, agentOn, agentSay, helpersOf } from "../core/model.js";
 import { helperList, took } from "../ui/helpers.js";
 import { DAY, HOUR, MIN, ago, dur, firstSentence, mdPlain, money, now, pct, plural, short, stamp, toks, int } from "../core/format.js";
+import { hereTimes } from "../core/localtime.js";
 import { threadHref } from "../core/router.js";
 import { metrics, cols } from "../templates.js";
 import { button, defs, empty, legend, list, note, pageHeader, rank, section, share, staleNote, statusDot, statusLabel, stats, wardenBadge, figPending } from "../ui/kit.js";
@@ -313,7 +314,7 @@ export function agentPage(n, host = "page") {
   const last = mine[mine.length - 1], on = agentOn(n), me = on && on.said ? on : null;   // what it says it is on (`hive me`), its own words and date
   // the header says what Now's "Doing now" says: its own summary, not the command it is running (the person, 11081941703e); the step is in the block below
   const say = agentSay(n, L ? L.thread : (S.lastSess[n] || {}).thread), task = L && S.byId[L.post];
-  const askText = task ? firstSentence(displayText(task)) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;   // Now's fallback, word for word
+  const askText = task ? hereTimes(firstSentence(displayText(task)), task.t) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;   // Now's fallback, word for word
   return h("div", { class: "agp", "data-key": n, "data-host": host }, metrics({
     header: pageHeader({
       title: h("span", { class: "ref-wrap" }, n, isAgent(n) ? copyButton("@" + n) : null, isWarden(n) ? wardenBadge(WARDEN_HINT) : null),
@@ -389,7 +390,7 @@ function agentPageA(n) {
   const hp = helpersOf(n), hMs = hp.reduce((a, r) => a + (took(r) || 0), 0), hRun = hp.filter(r => r.state === "running").length;
   const last = mine[mine.length - 1], on = agentOn(n), me = on && on.said ? on : null;
   const say = agentSay(n, L ? L.thread : (S.lastSess[n] || {}).thread), task = L && S.byId[L.post];
-  const askText = task ? firstSentence(displayText(task)) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;
+  const askText = task ? hereTimes(firstSentence(displayText(task)), task.t) : "", asked = askText ? "Asked by " + (L.from ? agentLabel(L.from) + ": " : "") + askText : null;
   const lead = say ? (say.before ? "Was on: " : "") + say.text : asked ? asked : isWarden(n) ? WARDEN_HINT : last ? `Last said: ${short(mdPlain(displayText(last)), 220)}` : L ? "Starting" : null;
   const stuck = L && agentState(L).key === "stuck";
   const card = agentCard(n).map(r => !(isAgent(n) && !isWarden(n) && can("post")) ? r : r.k === "Model" ? { ...r, v: modelPicker(n, r, L) } : r.k === "Effort" ? { ...r, v: effortPicker(n, r, L) } : r);

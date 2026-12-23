@@ -16,11 +16,11 @@ import { agentRef } from "../ui/refs.js";
 import { openPreview, fileHref } from "../ui/preview.js";
 import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
-import { waitingLater, waitingAside, laterSays } from "../core/needs.js";
+import { waitingLater, waitingAside, laterSays, rowWords } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { draft, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
-import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
+import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, rowLift, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
 import { quickIs, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
 import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
@@ -32,7 +32,7 @@ import { loadTiers, pauseOf, askPause, pausedStrip, projectControls, PAUSE_SAYS 
 import { lookA } from "../ui/looka.js";
 import { tracks, trackBlocks, tracksOn, personTimes, newTrackDialog } from "../ui/tracks.js";
 import { mergeDialog, splitDialog, historySec, mergedNote, mergedTo } from "../ui/pjmoves.js";
-import { storySec } from "../ui/pjstory.js";
+import { storySec, happenedAt } from "../ui/pjstory.js";
 
 const idOf = arg => (arg === "misc" ? null : arg);
 const say = t => (simpleOn() ? plainPills(t) : pills(t));
@@ -113,7 +113,7 @@ function sinceLine(since, n) {
 
 /** One waiting item on the page: the whole row a button that opens the quick-answer panel; a plain row where this address can't post. */
 function askRow(w, src, ctx, since) {
-  const open = answerer(w), lf = liftIn(w.text), th = lf.th || (w.src !== "summary" && S.threads.has(w.th) ? w.th : null);
+  const open = answerer(w), lf = rowLift(w), th = lf.th || (w.src !== "summary" && S.threads.has(w.th) ? w.th : null);
   const d = w.post && S.threads.get(w.th), p = d ? d.posts.find(x => x.id === w.post) : null, by = (w.st && w.st.who) || (p && p.from) || null;
   const body = [h("span", { class: "fp-ask-x" }, flat(lineText(lf.text))),
     h("span", { class: "fp-ask-m" }, h("span", null, th ? threadTitle(th) : src), by && by !== "person" ? (simpleOn() ? h("span", null, "· " + plainName(by)) : h("span", null, "· ", flat(agentRef(by, { pill: true })))) : null, w.t ? h("span", null, "· ", when(w.t, "t")) : null),
@@ -121,7 +121,7 @@ function askRow(w, src, ctx, since) {
   const key = w.key || w.th + ":" + (w.post || w.src), nw = newSince(w.t, since) ? "" : null;
   if (nw === "") body[0].prepend(newMark());
   if (!open) return h("li", { "data-key": key, "data-new": nw }, h("div", { class: "fp-ask" }, body));
-  return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body),
+  return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body),
     h("div", { class: "fp-ask-b" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", "aria-haspopup": popup(), onclick: open }, "Answer")), moveErr(w));
 }
 
@@ -131,7 +131,7 @@ function laterSec(id, ctx) {
   if (!ls.length) return null;
   return section({ title: `Later · ${ls.length}`, key: "fp-later:" + (id || "misc"), fold: true },
     h("ul", { class: "fp-later" }, ls.map(w => h("li", { class: "fp-later-i", "data-key": "l:" + (w.key || w.th + (w.post || "")) },
-      h("span", { class: "fp-ask-x" }, flat(lineText(w.text)), laterSays(w) ? h("span", { class: "meta" }, " ", laterSays(w)) : null), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
+      h("span", { class: "fp-ask-x" }, flat(lineText(rowWords(w))), laterSays(w) ? h("span", { class: "meta" }, " ", laterSays(w)) : null), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
       can("post") ? button(w.later && w.later.aside ? "Show again" : "Bring back", () => { moveTo(w, "back"); ctx.update(); }, { size: "s", kind: "quiet" }) : null, moveErr(w)))));
 }
 
@@ -328,9 +328,12 @@ function projectPage(ctx, f, x) {
   pjReset(id);
   const redraw = () => ctx.update();
   // since the person last looked: the summary's lines written after that look; with none (or on a first look) the latest results, under their own name
-  const lines = [...sumLines(sum, "lately"), ...sumLines(sum, "now")].sort((a, b) => (b.at || 0) - (a.at || 0));
-  const fresh = since ? lines.filter(l => newSince(l.at, since)) : [];
-  const news = fresh.length ? fresh.slice(0, 5) : sumLines(sum, "lately").slice(0, 3);
+  // new words count as new (`wrote`: a line can say something new and link an old post), but each line shows, and sorts by, when what it links to happened
+  // (ui/pjstory.js happenedAt): an old finish whose words were touched today doesn't say "11m ago" (J13, 12-22)
+  const dated = k => sumLines(sum, k).map(l => ({ ...l, wrote: l.at, at: l.at ? happenedAt(l.text, l.at) : l.at }));
+  const lines = [...dated("lately"), ...dated("now")].sort((a, b) => (b.at || 0) - (a.at || 0));
+  const fresh = since ? lines.filter(l => newSince(l.wrote, since)) : [];
+  const news = fresh.length ? fresh.slice(0, 5) : dated("lately").slice(0, 3);
   const waitTh = new Set(waits.map(w => (w.src !== "summary" ? w.th : liftIn(w.text).th)).filter(Boolean));
   const last = r => S.threads.get(r.th)?.last || 0, working = r => { const s = rowStand(r.th).s; return !!s?.running && !/^queue/.test(s.key); }, rank = r => (waitTh.has(r.th) ? 0 : working(r) ? 1 : 2);
   const live = rows.filter(r => !archived(r.th)).map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || last(b[1]) - last(a[1])).map(a => a[1]);
@@ -348,7 +351,7 @@ function projectPage(ctx, f, x) {
   // and it says what waits on the person and what the project finished, not only which chats started (item 5)
   // a lead's line the Lately section below already shows is not said again in the story (design pass 12-18 item 10: the same line twice, back to back)
   const newsText = new Set(news.map(l => l.text));
-  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: w.text } : liftIn(w.text); return { t: w.t, th: l.th, text: l.text }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
+  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: rowWords(w) } : rowLift(w); return { t: w.t, th: l.th, text: l.text, card: w.src === "summary" }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
   const story = storySec(id, rows, pjSec, "side", storyMore), side = checks.length || made.length || story;
   const newBtn = can("post") ? h("button", { type: "button", class: "pj-new", "data-key": "new", title: `Start a new chat in ${focusName(f)}; the agent it starts works out the rest`, onclick: () => newIn(id) }, icon("plus"), "New chat") : null;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },
@@ -365,9 +368,9 @@ function projectPage(ctx, f, x) {
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
         waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
-          const open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(liftIn(w.text).text))), w.t ? when(w.t, "pj-time") : null];
+          const at = w.t && w.src === "summary" ? happenedAt(w.text, w.t, liftIn(w.text).th) : w.t, open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(rowLift(w).text))), at ? when(at, "pj-time") : null];
           const key = w.key || w.th + ":" + (w.post || w.src);
-          return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + w.text, onclick: open }, body)
+          return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }))) : null,
         // what waits on the person first, then where it stands (design round 12-22, change 3)

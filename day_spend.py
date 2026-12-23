@@ -9,7 +9,7 @@ from pathlib import Path
 
 HOME = Path.home()
 FLOOR, CEIL = 150.0, 300.0
-EVERY_S = 1700   # session files run to hundreds of MB: read them twice an hour, not every watchdog tick
+EVERY_S = 1700   # session files run to hundreds of MB: twice an hour, not every watchdog tick, and only what is new (messages' `pos`)
 
 
 def pricer():
@@ -58,21 +58,31 @@ def session_files(session):
     return one
 
 
-def messages(session, since, price):
-    """[(timestamp, dollars)] of the session's model calls written from `since` on, one per message id (a resumed session's files are copied between logins)."""
-    seen = {}
-    floor = dt.datetime.fromisoformat(since[:19] + "+00:00").timestamp()
+def messages(session, since, price, pos=None):
+    """[(timestamp, dollars)] of the session's model calls written from `since` on, one per message id (a resumed session's files are copied between logins).
+    `pos` (kept by check() between passes): per file, the byte where the lines from `since` on begin, its size then, and that `since`. A session file only grows,
+    so what lies before that byte is never read again; a file that shrank, was replaced, or is asked about an earlier time is read whole."""
+    seen = {}; since = since[:19]
+    floor = dt.datetime.fromisoformat(since + "+00:00").timestamp()
     for path in session_files(session):
         try:
-            if os.path.getmtime(path) < floor: continue
-            with open(path, errors="replace") as f:
+            with open(path, "rb") as f:
+                st = os.fstat(f.fileno())
+                if st.st_mtime < floor: continue
+                key = f"{os.path.basename(path)}:{st.st_ino}"; was = (pos or {}).get(key)
+                at = was[0] if was and was[1] <= st.st_size and was[2] <= since else 0
+                f.seek(at); first = None
                 for ln in f:
-                    if '"usage"' not in ln: continue
+                    here = at
+                    if ln.endswith(b"\n"): at += len(ln)   # a line still being written is read again next time
+                    if b'"usage"' not in ln: continue
                     try: m = json.loads(ln)
                     except ValueError: continue
                     msg = m.get("message") or {}; ts = str(m.get("timestamp", ""))
-                    if m.get("type") == "assistant" and msg.get("usage") and ts[:19] >= since[:19]:
+                    if m.get("type") == "assistant" and msg.get("usage") and ts[:19] >= since:
+                        if first is None: first = here
                         seen[msg.get("id") or m.get("uuid")] = (ts, price(msg.get("model"), msg["usage"]))   # the last line of a message has its full usage
+                if pos is not None: pos[key] = [at if first is None else first, st.st_size, since]
         except OSError: pass
     return list(seen.values())
 
@@ -132,7 +142,9 @@ def check(st, t, runs, post):
     if not price: return []
     now = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
     live = {(r.get("name"), r.get("pid")) for r in runs}
-    bar, found = over(HOME / "log.jsonl", now, price, live)
+    old = (dt.datetime.fromtimestamp(t, dt.timezone.utc) - dt.timedelta(days=3)).strftime("%Y-%m-%d")
+    pos = s["pos"] = {k: v for k, v in s.get("pos", {}).items() if v[2] >= old}
+    bar, found = over(HOME / "log.jsonl", now, price, live, lambda *a: messages(*a, pos))
     told = {k: v for k, v in s.get("told", {}).items() if k.startswith(now[:10])}
     for name, usd, rs in found:
         key = f"{now[:10]} {name}"

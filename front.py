@@ -11,11 +11,12 @@ person acts, in a few words, and by when. Code does the ordering, and the page p
   front.py look < {"asks": [...]}    the dash's background pass
   front.py ranks                     ranks() for the dash's /api/foci
   front.py list                      the answers now, in order
+  front.py first N                   the first N asks as the page puts them, for what reads the list away from the page (the morning note)
 
 An ask is {id, text, th, focus, src, post, t}, as in asklook.py, which decides what folds. Nothing is hidden, folded or closed here: an ask with no
 look yet, or one the model was unsure of, stands in the middle, and one that looks over stands last. Off unless core/config.json has "front_queue": true.
 """
-import concurrent.futures as cf, datetime, fcntl, hashlib, json, os, re, sys, time
+import concurrent.futures as cf, datetime, fcntl, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
@@ -64,7 +65,7 @@ def said(row):
     return {"holds": pick("holds", HOLDS, "unsure"), "open": pick("open", ("yes", "no"), "unsure"), "them": pick("them", ("yes", "no"), "unsure"),
             "gain": pick("gain", ("big", "small"), "some"), "by": date(row.get("by")), "what": what if what and len(what) <= 80 and len(what.split()) <= 12 and not re.search(r"#[\w-]{4,}|https?:|\b[0-9a-f]{12}\b", what) else ""}
 
-PLAIN = [3, 1]   # an ask with no answer (the page has the same numbers)
+PLAIN, FRONT = [3, 1], 7   # an ask with no answer, and how many stand in front (the page has the same numbers)
 
 def place(v, a, now):
     """The sort key: smaller stands higher. An ask that looks over stands last, one an agent could do or nothing waits on above it; then what it holds up, then what it is worth, then the newer."""
@@ -145,6 +146,126 @@ def returns(i, e):
     v = load().get(i)
     return v is not None and place(v, {}, time.time())[0] < 5
 
+MARKS = P.STATE / "thread-meta.json", P.STATE / "important.jsonl", P.STATE / "faded.jsonl", P.STATE / "faded-rules.jsonl"   # as dash.py thread_meta() reads them
+OUTSIDE, FOR_THEM = ("person", "box", "hives", "h0", "h1", "autobox"), re.compile(r"(?<![\w`])@person\b|^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:", re.I | re.M)
+KEY_WORD, GLUE = re.compile(r"[a-z][a-z0-9-]{2,}"), frozenset("the and for you your with from that this then than are was were not but has have had will can its our any all into onto out off who what when where which there their them they".split())
+
+def rows_of(v, k): return [r for r in v.get(k) or [] if isinstance(r, dict)] if isinstance(v, dict) and isinstance(v.get(k), list) else []
+
+def key_words(t): return {w for w in KEY_WORD.findall(str(t or "").lower()) if w not in GLUE}
+
+def one_step(line, row):
+    """Whether a card's line says this row's step (needs.js saidBySummary): the same chat, three shared words, half of the shorter's, with the row's own words or its sentence."""
+    if line["th"] != row["th"] and row["th"] not in re.findall(r"#([\w-]+)", line["text"]): return False
+    b = key_words(line["text"])
+    return any(len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= 0.5 for a in (key_words(row["text"]), key_words(row.get("say"))))
+
+def marks():
+    """{thread: {"pin", "important", "faded", "archived": when}}: the person's marks, and an agent's unless they took it off after it."""
+    try: v = json.loads(MARKS[0].read_text())
+    except (OSError, ValueError): v = {}
+    out = {t: {k: P.secs(x) for k, x in m.items() if isinstance(x, (int, float))} for t, m in (v.items() if isinstance(v, dict) else ()) if isinstance(m, dict)}
+    for path, key, off, keep_ in ((MARKS[1], "important", "impOff", 1000), (MARKS[2], "faded", "fadeOff", 1000), (MARKS[3], "faded", "fadeOff", 50000)):
+        best = {}
+        try: lines = path.read_text(errors="replace").splitlines()[-keep_:]
+        except OSError: continue
+        for line in lines:
+            try: r = json.loads(line); th, t = str(r["thread"]), float(r["at"])
+            except (ValueError, KeyError, TypeError): continue
+            if r.get("off"): best.pop(th, None)
+            else: best[th] = t
+        for th, t in best.items():
+            m = out.setdefault(th, {})
+            if t > m.get(off, 0) and not m.get(key): m[key] = t
+    return out
+
+def hidden(ths, kept):
+    """Which of these chats the page keeps off the list: a side question, one faded, one archived by hand. A later post for the person brings the last two back (threadmeta.js)."""
+    out = {t for t in ths if re.fullmatch(r"btw-.+-[0-9a-f]{4}", t)}; since = {}
+    for t in ths - out:
+        m = kept.get(t) or {}
+        if m.get("pin"): continue
+        if m.get("faded") and not m.get("important"): since[t, "faded"] = int(m["faded"])
+        if m.get("archived"): since[t, "archived"] = m["archived"]
+    left = set(since); names = {t for t, _ in since}
+    try: f = open(P.BOARD, errors="replace") if names else []
+    except OSError: f = []
+    for line in f:   # one line at a time: the board is larger than the memory of the services that ask
+        if not any(t in line for t in names): continue
+        try: p = json.loads(line)
+        except ValueError: continue
+        th = str(p.get("thread")); t = P.stamp(p.get("at"))
+        if th not in names: continue
+        theirs = p.get("from") in OUTSIDE; told = not theirs and (p.get("to") == "person" or "person" in (p.get("to") if isinstance(p.get("to"), list) else ()) or FOR_THEM.search(str(p.get("text") or "")))
+        if (th, "faded") in left and t >= since[th, "faded"] and (theirs or told): left.discard((th, "faded"))
+        if (th, "archived") in left and t > since[th, "archived"] and told: left.discard((th, "archived"))
+    if hasattr(f, "close"): f.close()
+    return out | {t for t, _ in left}
+
+def waiting(foci, needs, now):
+    """The asks as the page makes its rows (needs.js waitingOnNow), newest first. Not here: the asks of runs that are open now, and status bars."""
+    out = []; brief = needs.get("brief") if isinstance(needs.get("brief"), dict) else {}
+    for f in rows_of(foci, "foci"):
+        s = f.get("summary") if isinstance(f.get("summary"), dict) else {}; at = s.get("needs_at") or []
+        for n, text in enumerate(s.get("needs") or []):
+            if text: out.append({"src": "summary", "focus": f["id"], "th": f.get("thread") or f["id"], "text": str(text), "t": P.secs((at[n] if n < len(at) else None) or s.get("at")) or now, "post": "", "say": "", "said": False})
+    rows = [{"src": "file", "th": str(r["thread"]), "post": r.get("post") or "", "text": str(r.get("shown") or "").strip() or str(r.get("action") or "").strip(), "say": r.get("say") or "",
+             "t": P.stamp(r.get("at")), "seen": P.stamp(r.get("confirmed"))} for r in rows_of(needs, "waiting") if not r.get("stale") and r.get("thread")]
+    ths = {r["th"] for r in rows}; bar, drop = L.bars(ths), brief.get("dropped") if isinstance(brief.get("dropped"), dict) else {}
+    off = {t for t in ths if P.secs(drop.get(t)) and P.secs(drop[t]) >= P.secs((bar.get(t) or {}).get("t"))} | hidden(ths, marks())
+    wrote = {t: max(x[0] for x in xs) for t, xs in P.person_words().items() if t in ths}; tag = foci.get("tags") or {}; by = {}
+    for r in sorted(rows, key=lambda r: -r["t"]):
+        if r["th"] in off or not r["text"] or wrote.get(r["th"], 0) > max(r["t"], r["seen"]): continue
+        line = next((x for x in out if x["src"] == "summary" and one_step(x, r)), None)
+        if line: line.update(post=line["post"] or r["post"], say="" if line["said"] else r["say"], said=True)   # one line for several rows says none of theirs
+        elif r["th"] not in by: by[r["th"]] = r; out.append({**r, "focus": tag.get(r["th"]) or ""})
+    cards = {(c.get("focus"), c.get("text")): c for c in rows_of(needs, "cards")}   # the sentence written from the line itself, for a line no row lent one
+    for x in out:
+        c = cards.get((x["focus"], x["text"])) if x["src"] == "summary" else None
+        if c: x["say"], x["post"] = x["say"] or c.get("say") or "", x["post"] or c.get("post") or ""
+    into = {}   # one act that settles several chats is one row (foldSameAct)
+    for n in rows_of(brief, "needs"):
+        for it in rows_of(n, "items"):
+            head = it.get("thread")
+            if head in by and head not in into: into.update({t: head for t in it.get("also") or [] if t in by and t != head and t not in into and t not in into.values()})
+    return sorted((x for x in out if x["src"] == "summary" or x["th"] not in into), key=lambda x: -x["t"])
+
+def put_away(a, later, same):
+    """The put-away that holds this ask off, or None (needs.js exactLater, sameOf). For a card's line it is focus.held_off before what returns() gives back."""
+    e = later.get(P.page_key(a)); t = P.secs(a.get("t"))
+    if e and a["src"] == "summary" and same is not None and e.get("text"):
+        was, text = P.flat(e["text"]), P.flat(a["text"])
+        if was != text and not (len(was) >= 290 and e.get("t") and t and text.startswith(was)): e = None
+    if e and t and e.get("t") and P.secs(e["t"]) < t and e.get("text") != a["text"]: e = None   # asked again since
+    return e or later.get(((same or {}).get(P.ask_id(a)) or {}).get("key"))
+
+def first(n, foci, needs, now=None):
+    """The first n asks as the page would put them (needs.js queue): [{"text", "say", "post", "thread", "focus"}]; [] while the queue is off. An ask nothing waits on (step 5 and later) isn't among them."""
+    if not on(): return []
+    now = now or time.time(); asks_ = waiting(foci, needs, now); kept = load(); same, look_ = P.same(), L.aside() or {}
+    later = {e["key"]: e for e in (rows_of(foci, "later") or P.entries()) if e.get("key") and e.get("what") != "back"}
+    ids = {P.ask_id(a): a for a in asks_}; held = {i: put_away(a, later, same) for i, a in ids.items()}
+    fold = lambda i: (look_.get(i) or {}).get("fold"); copy = lambda i: look_[i].get("of") if fold(i) == "copy" else None
+    folded = {i for i in ids if fold(i) and (fold(i) != "copy" or copy(i) in ids and not held[copy(i)] and not fold(copy(i)))}   # a copy folds only while the ask it copies shows
+    for i in ids:   # an ask and its copy are one: both stand where the better of the two does
+        o = copy(i); pair = [kept[x] for x in (i, o) if x in kept]
+        if o and pair: kept[i] = kept[o] = min(pair, key=lambda v: place(v, {}, now)[:2])
+    stands = {copy(i) for i in ids if copy(i) and not held[i] and i not in folded}; out, had = [], set()
+    for a in order(asks_, kept, now):
+        i = P.ask_id(a)
+        if place(kept.get(i), a, now)[0] >= 5 or i in folded: continue
+        e = held[i]; back = e and e.get("what") == "later" and e.get("from") not in (None, "", "person") and i in kept   # as returns(): one an agent put in Later, looked at, with something waiting on it, and only to a place in front
+        if e and (not back or len(out) >= FRONT or i in stands or (copy(i) or i) in had): continue
+        had.add(copy(i) or i); out.append({"text": P.flat(a["text"]), "say": P.flat(a["say"]), "post": a["post"], "thread": a["th"], "focus": a["focus"]})
+        if len(out) >= n: break
+    return out
+
+def read_first(n):
+    """first() on what is there now. The cards are read by a process of its own, so that its memory is free again before the board is read."""
+    if not on(): return []
+    foci = json.loads(subprocess.run([sys.executable, "-I", str(CORE / "focus.py"), "json"], capture_output=True, text=True, timeout=130, check=True).stdout)
+    return first(n, foci, json.loads((Path.home() / "needs-you.json").read_text()))
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "look":
@@ -152,6 +273,7 @@ def main():
         got = json.loads(sys.stdin.read() or "{}"); got = got.get("asks") if isinstance(got, dict) else got
         got = look([a for a in got if isinstance(a, dict)][:200] if isinstance(got, list) else [])
         print(json.dumps({"asks": len(got), "err": sum(1 for v in got.values() if v.get("err"))}))
+    elif cmd == "first" and len(sys.argv) == 3 and sys.argv[2].isdigit(): print(json.dumps(read_first(int(sys.argv[2])), ensure_ascii=False))
     elif cmd == "ranks": print(json.dumps(ranks()))
     elif cmd == "list":
         r = ranks() or {}

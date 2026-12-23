@@ -25,6 +25,7 @@ REASON = re.compile(r"(Done|Blocked|Needs the person|Waiting|Told to stop):")   
 CLOSED, SAME_WORDS = STATE / "for-you-closed.jsonl", 0.6   # a For you an agent retracted: {post, at, by, why}
 NOT_DELIVERED = ("silent", "nothing")   # as BAD in outcomes.py
 BRIEF_LINES, NEEDS_SHOWN, FOR_YOU_DAYS = 15, 5, 14
+AGED, AGED_NOTE_DAYS = "aged out", 3   # a For you past FOR_YOU_DAYS with no ask behind it (aged_out); its author is told only within these days of that, so a backlog wakes nobody
 # The reasons in the starter's words (WHY_WORDS there; test_away.py holds the two the same)
 WHY_WORDS = {"connection": "no connection to Claude", "restart": "the machine restarted", "stalled": "went silent with nothing running", "other": "ended before it finished", "budget": "reached its budget or turn limit"}
 STOPS = {"limited": "reached the usage limit", "login_rejected": "the Claude login expired", "stopped_by_hand": "stopped by hand", "kill_dropped": "stopped by hand", "wake_failed": "its session couldn't be resumed"}
@@ -120,7 +121,7 @@ def closed_for_yous():
     """{post id: the record} of the For you lines an agent closed with `hive foryou close`. A row with a rule is code's log of a line it dropped, not a retraction: a Done bar can flip back and the line returns."""
     out = {}
     for e in lines(CLOSED):
-        if not e.get("post") or e.get("rule"): continue
+        if not e.get("post") or e.get("rule") not in (None, AGED): continue   # aged out is a real close: age doesn't flip back
         if e.get("reopened"): out.pop(str(e["post"]), None)
         else: out[str(e["post"])] = e
     return out
@@ -424,6 +425,7 @@ def view_rule(r, done, now=None):
 RULE_WHY = {"repeat": "a later line in the thread says nearly the same", "stood down": "a later agent post in the thread says nothing waits on the person", "answered": "the person replied or named its author in the thread", "ask moved": "the ask it belongs to left the person",
             "newer line": "the same agent wrote a newer For you in the thread", "done bar": "the thread's status bar says Done", "ends by itself": "a wait that ends with no one's help", "offer": "an offer: nothing stops until it is answered",
             "deadline passed": "the deadline it stated has passed", "premise gone": "an agent said in the thread that what it asked no longer applies",
+            AGED: f"no answer in {FOR_YOU_DAYS} days and no ask in the register holds it",
             "shop signed in": "it waited on a shop sign-in, and the shop check since says signed in"}
 
 def rule_closes(now=None, posts=None, items=None, links=None, done=None):
@@ -438,6 +440,23 @@ def rule_closes(now=None, posts=None, items=None, links=None, done=None):
         if rule := view_rule(r, done, now): out.append({**r, "rule": rule})
     return out
 
+def age_out_on():
+    """Whether the sweep closes lines by age: `foryou_age_out` in config.json (off unless true)."""
+    try: return json.loads((HERE / "config.json").read_text()).get("foryou_age_out") is True
+    except (OSError, ValueError, AttributeError): return False
+
+def aged_out(now=None, posts=None, items=None, links=None):
+    """For you lines past FOR_YOU_DAYS that the rules still call open and no ask in state person holds. No list looks back that far, so each was lost to the person and
+    still open in its chat (abad5, 12-22: 23 of them, 5 still wanted). Closed once, with a row; an ask in the register never ages out. The bars are read here, with their
+    times, not taken from the caller: a set of Done threads would hide a line written after the bar."""
+    now = now or time.time()
+    posts = list(lines(HOME / "board.jsonl")) if posts is None else posts
+    items = asks.ledger() if items is None else items
+    links = needs_order()[1] if links is None else links
+    done, seen = status_done(), {str(e.get("post")) for e in lines(CLOSED) if e.get("rule") == AGED}   # seen: one reopened stays open
+    return [{**r, "rule": AGED} for r in for_yous(posts, items, links, 0, latest_only=True)
+            if r["at"] < now - FOR_YOU_DAYS * 86400 and not r["asks"] and str(r["post"]) not in seen and not view_rule(r, done, now)]
+
 def unlogged_closes(rows=None):
     """The rule closes with no row yet in the closes file."""
     rows = rule_closes() if rows is None else rows
@@ -449,6 +468,7 @@ def log_rule_closes(now=None, posts=None, items=None, links=None, done=None, wri
     now = now or time.time()
     rows = unlogged_closes(rule_closes(now, posts, items, links, done))
     first = not any(e.get("rule") for e in lines(CLOSED))
+    if age_out_on(): rows = rows + aged_out(now, posts, items, links)
     if rows:
         STATE.mkdir(parents=True, exist_ok=True)
         with open(CLOSED, "a") as f:
@@ -469,6 +489,11 @@ def expire_notes(rows, now):
         if r.get("rule") == "shop signed in":   # the ask is the agent's again: wake it (a4d66/ad748, friction-asks)
             who = r.get("from") or ""; name = f"@{who}" if AGENT.match(who) else f"`{who}`" if who else "whoever owns it"
             out.setdefault(r["thread"], []).append(f"Off the person's list and back to its agent, {name}: ask {r['id']} (\"{clip(r.get('text') or '', 90)}\") waited on them for a sign-in, and {r.get('why') or 'the shop check says signed in'}. Carry on; if the shop still refuses, say what failed and put it back to them.")
+            continue
+        if r.get("rule") == AGED:
+            if r["at"] < now - (FOR_YOU_DAYS + AGED_NOTE_DAYS) * 86400: continue
+            who = r.get("from") or ""; name = f"@{who}" if AGENT.match(who) else f"`{who}`"
+            out.setdefault(r["thread"], []).append(f"Off the person's list: For you {r['post']} (\"{clip(r.get('text') or '', 90)}\") had no answer in {FOR_YOU_DAYS} days. {name}: if it is still theirs and worth their time, file it in one plain sentence, `hive asks add --post {r['post']} --thread {r['thread']} --ask \"...\"`, then `hive asks person ID --why \"...\"`; an ask there doesn't age out. If not, do nothing.")
             continue
         if r.get("rule") != "deadline passed": continue
         d = deadline(r.get("text"), r.get("at")); who = r.get("from") or ""

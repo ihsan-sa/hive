@@ -722,11 +722,33 @@ def _environ(pid):
     try: return Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
     except OSError: return []
 
-def let_login_save(pid):
+def signal_all(pids, sig):
+    for q in pids:
+        try: os.kill(q, sig)
+        except OSError: pass
+
+def is_held(q):
+    try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in "TtZX"
+    except (OSError, IndexError): return True
+
+def is_claude(q):
+    try: return Path(f"/proc/{q}/comm").read_text().strip() == "claude"
+    except OSError: return False
+
+def let_login_save(pid, only=False):
     """Before a kill: wait while claude renews the login. The old refresh token is spent by then, so a kill before the new one is
-    saved leaves the login dead until the person signs in again."""
+    saved leaves the login dead until the person signs in again. A renewal can also start right after the look, so the look is taken
+    with the tree held by SIGSTOP (with `only`, just `pid`), and it is still held on return: the caller kills it, then lets go
+    whatever it leaves running."""
     end = time.time() + LOGIN_SAVE_S
-    while time.time() < end and login_saving(tree_of(pid)): time.sleep(.1)
+    while True:
+        while time.time() < end and login_saving(tree_of(pid)): time.sleep(.1)
+        held = [pid] if only else tree_of(pid)
+        signal_all(held, signal.SIGSTOP)
+        t = time.time() + .5
+        while time.time() < t and not all(map(is_held, held)): time.sleep(.005)
+        if time.time() >= end or not login_saving(tree_of(pid)): return
+        signal_all(held, signal.SIGCONT)
 
 OLD_LOCK_S, OLD_LOCK_LOOK_S = 600, 60
 _old_locks = {}   # lock -> (its time, when this starter first saw it so old)
@@ -750,14 +772,15 @@ def clear_old_locks(c):
             _old_locks[lock] = (t, float("inf"))   # said once
 
 def kill_tree(pid):
-    """SIGTERM pid and every descendant (they may sit in their own sessions/groups), then SIGKILL survivors."""
+    """SIGKILL claude, SIGTERM the rest of pid's tree (they may sit in their own sessions/groups), then SIGKILL survivors."""
     let_login_save(pid)
     tree = tree_of(pid)
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        for q in reversed(tree):
-            try: os.kill(q, sig)
-            except OSError: pass
-        time.sleep(2)
+    signal_all(filter(is_claude, tree), signal.SIGKILL)   # while held: on SIGTERM it lives on for 2 s and can start a login renewal in them
+    signal_all(reversed(tree), signal.SIGTERM)
+    signal_all(tree, signal.SIGCONT)   # parents first: a sandbox's outer process dies and takes claude with it, still held
+    time.sleep(2)
+    signal_all(reversed(tree), signal.SIGKILL)
+    time.sleep(2)
 
 def open_steps(out):
     """The main agent's tool calls with no result yet, from a run's stream-json output: [(id, name, input)]. A subagent's own calls
@@ -1270,7 +1293,7 @@ def answered_since(name, ps):
 def release_shells(pid):
     """End the agent's parked claude but leave its background shells running, with their place in the heavy queue. Only SIGKILL
     does that: claude can't clean up, and the shells write to their task files, not to it. Anything else it started is ended."""
-    let_login_save(pid)
+    let_login_save(pid, only=True)
     shells, rest = [], []
     for q in tree_of(pid)[1:]:
         try:
@@ -4054,6 +4077,7 @@ def floor(c, st, alive, login):
     queued = [p for ps in st["pending"].values() for p in ps]
     running = len(alive) + sum(1 for n, ps in st["pending"].items() if ps and n not in alive)  # posts waiting for a running agent are no extra run
     below, room = want and running < want, focus_gap and running < c.get("floor_focus_max", float("inf"))
+    if want and not below and len(alive) < want: floor_idle(st, len(alive), floor_waits(st, alive), "floor_held")
     if not (below or room): return
     gap = c.get("floor_gap_s", 1800); started = st.setdefault("floor_at", {}); first_tier = set(c.get("floor_threads", []))
     busy = {p.get("thread") for p in queued} | {r.get("thread") for r in alive.values() if isinstance(r, dict)}
@@ -4138,13 +4162,22 @@ def ask_away(c, st, rows, t):
             if due: r["ask_more"] = True; out.add(r["thread"])
     return out, tag
 
-def floor_idle(st, running, why):
+def floor_waits(st, alive):
+    """Agents that count toward agents_floor but aren't going, by what they wait for: `memory` (paced) or `queued` (a login, a cap, the next pass)."""
+    out, held = {}, st.get("paced") or {}
+    for n, ps in st["pending"].items():
+        if ps and n not in alive: k = "memory" if held.get(n) else "queued"; out[k] = out.get(k, 0) + 1
+    return out
+
+def floor_idle(st, running, why, event="floor_idle"):
     """Under agents_floor and nothing started: log why, at most every 10 min (a266c 11-22, rsi-lab ladder: the floor ran under 6 in
-    67 of 99 away hours and returned silently). why counts each ladder once, by the first check that passed it over. Not the usage check."""
+    67 of 99 away hours and returned silently). why counts each ladder once, by the first check that passed it over. Not the usage check.
+    event floor_held: waiting agents fill the count while fewer than agents_floor go, so the floor adds nobody (rsi-lab 2026-12-22: over 38 h memory held
+    7 to 22 agents, 2 to 8 went, and nearly every minute under agents_floor was silent). why counts what they wait for (floor_waits). A line of its own, so floor_idle's readers don't move."""
     t = time.time()
-    if t - st.get("floor_idle_at", 0) < 600: return
-    st["floor_idle_at"] = t
-    log(event="floor_idle", running=running, why=why)
+    if t - st.get(event + "_at", 0) < 600: return
+    st[event + "_at"] = t
+    log(event=event, running=running, why=why)
 
 def improver(c, st, alive, login):
     """Every improve_every_s, one fresh agent on a deliberately open brief (the person, 2026-11-02: "just a spawn with one line").
@@ -4252,6 +4285,7 @@ git_fsync, backup_seen = [], []
 # of them is 26 GB, and git judges the count from one folder (objects/17), which sat under its share for 8 days (2026-12-10, 24 GB loose).
 PACK_LIMIT = ["-c", "pack.threads=2", "-c", "pack.windowMemory=256m", "-c", "pack.deltaCacheSize=128m", "-c", "gc.pruneExpire=2.days.ago",
               "-c", "gc.auto=1500"]
+REPACK_MAX_STALL = 25   # % (PSI full avg60), where admission also holds agent starts: no repack is started at or over it
 
 GIT_BUDGET = [0.0]   # deadline (time.time()) for the git calls of one backup pass; 0 = none. Four calls at 240 s each could pass 10 min.
 GIT_TIMEOUT_S = 240   # under the watchdog's 10 min for an unsaved starter.json; git add is incremental, so the next pass carries on
@@ -4280,7 +4314,10 @@ def home_git(*args, input=None):
 def commit_home():
     r = home_git("add", "-A", "--ignore-errors")  # a file git can't read is left out of the backup, not the whole backup with it
     if r.returncode and ("File exists" in r.stderr or BROKEN.search(r.stderr + r.stdout)): return r  # the index itself is the trouble
-    c = home_git("commit", "-qm", "auto backup")
+    # The commit starts git's auto gc. A repack takes about 1 GB for 1 or 2 minutes; begun in a memory stall it ran 17 minutes and fed
+    # the stall (2026-12-22), so it waits for a backup after the stall. The backup itself is made either way.
+    hold = ["-c", "gc.auto=0"] if (admission.read_psi() or 0) >= REPACK_MAX_STALL else []
+    c = home_git(*hold, "commit", "-qm", "auto backup")
     c.skipped = sorted(set(UNREADABLE.findall(r.stderr)))
     return c
 
@@ -4414,6 +4451,8 @@ def hook_inbox(c):
     person's Interrupt ends that way) and on stop (see inbox.py).
     Later logins share the first login's skills and the agents' memory, so an agent is the same on any of them."""
     h = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 10}]}
+    # a Stop hook killed at its timeout asks nothing (the card, the reason line, open asks): 322 kills in 2 days at 10 s, load 76
+    stop = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 60}]}
     first = Path(c["logins"][0]).expanduser()
     slug = str(HOME).replace("/", "-")
     for f in own_settings(c):
@@ -4426,9 +4465,11 @@ def hook_inbox(c):
         except ValueError: continue  # don't clobber a settings file we can't parse
         hooks = s.setdefault("hooks", {})
         wired = str(CORE / "inbox.py") in json.dumps(hooks)
-        if wired and str(CORE / "inbox.py") in json.dumps(hooks.get("PostToolUseFailure", [])): continue
-        if not wired: hooks.setdefault("PostToolUse", []).append({"matcher": "*", **h}); hooks.setdefault("Stop", []).append(h)
-        hooks.setdefault("PostToolUseFailure", []).append({"matcher": "*", **h})
+        short = [x for e in hooks.get("Stop", []) for x in e.get("hooks", []) if x.get("command") == str(CORE / "inbox.py") and x.get("timeout") != 60]
+        if wired and str(CORE / "inbox.py") in json.dumps(hooks.get("PostToolUseFailure", [])) and not short: continue
+        for x in short: x["timeout"] = 60
+        if not wired: hooks.setdefault("PostToolUse", []).append({"matcher": "*", **h}); hooks.setdefault("Stop", []).append(stop)
+        if str(CORE / "inbox.py") not in json.dumps(hooks.get("PostToolUseFailure", [])): hooks.setdefault("PostToolUseFailure", []).append({"matcher": "*", **h})
         f.write_text(json.dumps(s, indent=2) + "\n")
 
 def wire_precompact(c):

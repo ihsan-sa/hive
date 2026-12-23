@@ -6,7 +6,7 @@
 // agent instruction. The only motion is time, at one speed. Design: projects/ui-redesign/flow-architecture.md.
 import { h, s, selecting } from "../core/dom.js";
 import { S, SYS, can } from "../core/store.js";
-import { loadNeedsYou, waitingOn, rowText } from "../core/needs.js";
+import { loadNeedsYou, waitingOn, rowText, rowWords } from "../core/needs.js";
 import { isRunning, sEnd, threadChildren, threadTitle, displayText } from "../core/model.js";
 import { ago, clock, dayName, dur, mdPlain, now, plural, short, DAY, HOUR, MIN } from "../core/format.js";
 import { threadHref, go, href } from "../core/router.js";
@@ -94,7 +94,7 @@ function read(l, t0, t1) {
   for (const w of waitingOn()) {
     if (!l.threads.has(w.th)) continue;
     const p = (w.post && S.byId[w.post]) || { th: w.th, id: w.post };
-    waits.push({ from: w.t || t1, until: null, stale: false, text: w.text, post: p, dflt: dfltOf(p) });
+    waits.push({ from: w.t || t1, until: null, stale: false, text: rowWords(w), post: p, dflt: dfltOf(p) });
   }
   for (const w of v.stale || []) {
     if (!w || !l.threads.has(w.thread)) continue;

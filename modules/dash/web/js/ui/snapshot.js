@@ -2,6 +2,7 @@
 // keeps the same selectors, tokens and container queries, and the image is drawn on a canvas. A library like html2canvas re-implements CSS and can't read light-dark().
 // Not in the picture: what an iframe shows (a plain box with a line of words stands in its place), and WebGL canvases. A browser that can't do this (Safari taints or blanks it) throws, and the caller offers its other ways.
 import { tr } from "../core/dom.js";
+import { heldText } from "./held.js";
 
 const LIMIT_MS = 4000;
 
@@ -149,9 +150,22 @@ function keepModal(modals, copy, ox, oy) {
     copy.append(shade, t);   // out of whatever it was opened in, which might clip it
   });
 }
+/** Words the person had marked when the overlay opened: a copy has no marking, so they get it as a background, as tall as their line, as the browser's is. */
+function keepMarked(marked, colour) {
+  for (const [from, a, b, t] of marked) {
+    if (!t.isConnected && !t.parentNode) continue;
+    const box = document.createElement("held-words"), mid = t.splitText(a); mid.splitText(b - a);
+    const r = document.createRange(); r.setStart(from, a); r.setEnd(from, b);
+    const tall = r.getClientRects()[0], line = parseFloat(getComputedStyle(from.parentElement).lineHeight), pad = tall && line > tall.height ? (line - tall.height) / 2 : 0;
+    box.style.cssText = `background:${colour};padding:${pad}px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone`;
+    mid.replaceWith(box); box.append(mid);
+  }
+}
 function copyPage(scale, pics) {
   const body = document.body;
   const copy = body.cloneNode(true), all = [...body.querySelectorAll("*")], twins = [...copy.querySelectorAll("*")];
+  const texts = n => { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), l = []; while (w.nextNode()) l.push(w.currentNode); return l; };
+  const held = heldText(), mine = held.length ? texts(body) : [], theirs = held.length ? texts(copy) : [], marked = held.map(([n, a, b]) => [n, a, b, theirs[mine.indexOf(n)]]).filter(m => m[3]);
   const drop = [], stuck = [], modals = [], placed = new Set(), b = body.getBoundingClientRect(), ox = -b.left - body.clientLeft, oy = -b.top - body.clientTop, moved = scrollX || scrollY;
   all.forEach((el, i) => {
     const t = twins[i];
@@ -190,6 +204,7 @@ function copyPage(scale, pics) {
   if (stuck.length) keepStuck(stuck);
   if (modals.length) keepModal(modals, copy, moved ? ox : 0, moved ? oy : 0);
   for (const t of drop) t.remove();
+  keepMarked(marked, "var(--sel)");
   if (scrollX || scrollY) copy.style.translate = `${-scrollX}px ${-scrollY}px`;
   return copy;
 }

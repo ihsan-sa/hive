@@ -4,13 +4,16 @@ The dash serves modules/dash/web straight from disk, so a syntax error in one vi
 someone notices. It happened on 11-04 (dash.py), 11-08 and 11-11 (comms.js, about 25 minutes from 06:55Z, found by a reader test). inbox.py
 calls check(payload) after every tool call. It looks only at files the call could have written: an Edit/Write path, or, for Bash,
 a dash file changed in the last WINDOW seconds whose name is in the command. node checks JS as a module (stdin, so `.js` isn't
-read as CommonJS), Python is compiled without writing bytecode. Cheap (no files, no node) on every other call.
+read as CommonJS), Python is compiled in this process, without writing bytecode. Cheap (no files, no node) on every other call.
+A check that runs out of time says so: it used to count as a file that parses (2026-12-22).
 """
-import os, re, subprocess, time
+import os, re, shlex, subprocess, time, warnings
 from pathlib import Path
 
 DASH = Path.home() / "modules/dash"
 WINDOW = 120
+LIMIT = 5   # seconds for node; the hook that calls this is itself stopped at 10
+UNCHECKED = "could not be checked"
 
 
 def _served(p):
@@ -37,14 +40,19 @@ def _recent(cmd):
 
 
 def _err(f):
+    if f.suffix == ".py":
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore"); compile(f.read_bytes(), str(f), "exec")
+        except SyntaxError as e: return f"line {e.lineno or '?'}: {type(e).__name__}: {e.msg}"[:180]
+        except ValueError as e: return f"line ?: {type(e).__name__}: {e}"[:180]   # a null byte, on older Pythons
+        except OSError: pass
+        return None
     try:
-        if f.suffix == ".py":
-            r = subprocess.run(["python3", "-I", "-c", "import sys;compile(open(sys.argv[1]).read(),sys.argv[1],'exec')", str(f)],
-                               capture_output=True, text=True, timeout=5)
-        else:
-            with open(f, "rb") as fh:
-                r = subprocess.run(["node", "--input-type=module", "--check"], stdin=fh, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired): return None
+        with open(f, "rb") as fh:
+            r = subprocess.run(["node", "--input-type=module", "--check"], stdin=fh, capture_output=True, text=True, timeout=LIMIT)
+    except subprocess.TimeoutExpired: return f"{UNCHECKED}: node took over {LIMIT} s"
+    except OSError: return None   # no node here
     if r.returncode == 0: return None
     lines = [l for l in (r.stderr or "").splitlines() if l.strip()]
     where = next((m.group(1) for l in lines if (m := re.search(r"(?:\[stdin\]|line )[: ]?(\d+)", l))), "?")
@@ -59,7 +67,10 @@ def check(payload):
     elif tool == "Bash": fs = _recent(str(ti.get("command", "")))
     else: return None
     bad = [(f, e) for f in fs if (e := _err(f))]
-    if not bad: return None
+    slow = [f for f, e in bad if e.startswith(UNCHECKED)]; bad = [(f, e) for f, e in bad if f not in slow]
+    late = ("Nobody knows yet whether this file, which the live web app serves straight from disk, still parses: the check ran out of time. "
+            "Run it yourself now:\n" + "\n".join(f"node --input-type=module --check < {shlex.quote(str(f))}" for f in slow)) if slow else None
+    if not bad: return late
     rows = "\n".join(f"- {f.relative_to(Path.home())} {e}" for f, e in bad)
-    return ("The live web app serves this file straight from disk and it no longer parses, so the person's page can be blank "
+    return ((late + "\n\n" if late else "") + "The live web app serves this file straight from disk and it no longer parses, so the person's page can be blank "
             f"right now:\n{rows}\nFix it before anything else (or put the last good copy back), then carry on.")
