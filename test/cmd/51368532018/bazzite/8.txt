@@ -1,0 +1,6 @@
+vm grep -c 1024x1024 /usr/share/icons/hicolor/index.theme; d=/usr/local/share/icons/hicolor/512x512/apps; mkdir -p $d; cp /usr/share/icons/hicolor/1024x1024/apps/hive-app.png $d/; U=$(id -u person); runuser -u person -- env XDG_RUNTIME_DIR=/run/user/$U kbuildsycoca6 >/dev/null 2>&1; ls $d
+sleep 10
+key meta_l
+sleep 6
+type hive
+sleep 8
