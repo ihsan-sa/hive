@@ -1,0 +1,4 @@
+click 555 518
+sleep 3
+click 998 238
+sleep 25
