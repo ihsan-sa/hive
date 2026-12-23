@@ -1,0 +1,3 @@
+type systemctl reboot
+key ret
+sleep 200
