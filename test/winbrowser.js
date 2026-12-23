@@ -6,6 +6,7 @@
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const SITE = process.env.HIVE_SITE || 'https://hivelab.ca', FILE = 'Hive-Setup.exe';
+const ONLY = process.env.WINBROWSER_ONLY || '';     // 'edge:click' runs that one round
 const shots = path.join(__dirname, 'shots'); fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
@@ -43,7 +44,7 @@ async function round(b, how, port) {
   fs.mkdirSync(path.join(home, 'Default'), { recursive: true }); fs.mkdirSync(down);
   fs.writeFileSync(path.join(home, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: down, prompt_for_download: false } }));
   const start = how === 'get' ? `${SITE}/download/?get=${FILE}` : `${SITE}/download/`;
-  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', start], { stdio: 'ignore' });
+  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', start], { stdio: 'ignore' });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await wait(1000); try { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && t.url.includes('/download/')); } catch { } }
@@ -62,6 +63,11 @@ async function round(b, how, port) {
       if (i === 4) screen(tag + '-early');
     }
     screen(tag);
+    if (b.name === 'edge' && how === 'click' && !fs.existsSync(path.join(down, FILE))) {     // held: walk its popup to Keep
+      try { console.log(execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'winkeep.ps1'), shots, tag, down], { encoding: 'utf8', timeout: 180000 }).trim()); }
+      catch (e) { console.log('keep: failed: ' + String(e.stdout || '') + String(e.message).slice(0, 400)); }
+      files = fs.readdirSync(down).map(f => `${f} ${fs.statSync(path.join(down, f)).size}`);
+    }
     const help = (await c.send('Runtime.evaluate', { returnByValue: true, expression: `document.getElementById('help-win').open` })).result.value;
     let words = '';
     try {
@@ -82,11 +88,13 @@ async function round(b, how, port) {
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
+  // The hosted Windows 11 desktop sits under its first-sign-in privacy page; close it so the browser can be seen.
+  console.log('closed first-sign-in: ' + ps(`Get-Process WWAHost,UserOOBEBroker,SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { $_.Name; Stop-Process -Id $_.Id -Force }`));
   let port = 9330, driven = 0, file = null;
   for (const b of browsers) {
     if (!b.exe) { console.log(`browser ${b.name}: not on this runner`); continue; }
     console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
-    for (const how of ['click', 'get']) { const r = await round(b, how, port++); if (r.ok) driven++; file = file || r.file; }
+    for (const how of ['click', 'get']) { if (ONLY && ONLY !== `${b.name}:${how}`) continue; const r = await round(b, how, port++); if (r.ok) driven++; file = file || r.file; }
   }
   if (file) {
     console.log('mark of the web: ' + ps(`(Get-Content -LiteralPath '${file}' -Stream Zone.Identifier) -join ' '`));
