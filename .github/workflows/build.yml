@@ -435,3 +435,17 @@ jobs:
         with:
           name: winkinds
           path: test/shots/winbrowser-*.png
+  # Smart App Control on: does the PowerShell install line work, and which files does Windows block (test/winsac.ps1)?
+  # A commit with [sac only] in its message runs this job alone.
+  winsac:
+    if: ${{ contains(github.event.head_commit.message, '[sac only]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./test/winsac.ps1
