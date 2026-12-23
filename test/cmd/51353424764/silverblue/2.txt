@@ -1,0 +1,12 @@
+key meta_l
+sleep 3
+type files
+sleep 3
+key ret
+sleep 10
+click 815 270
+sleep 1
+key ret
+sleep 5
+key ret
+sleep 60
