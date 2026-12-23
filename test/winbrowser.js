@@ -108,6 +108,15 @@ async function standIn() {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   return { files, flags: [`--host-resolver-rules=MAP hivelab.ca:443 127.0.0.1:${srv.address().port}`, '--ignore-certificate-errors'] };
 }
+// From the open .zip to Hive Setup, with every warning and press on the way. True when Setup came up.
+function setupFromZip(name) {
+  let out = '';
+  try { out = execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'winzip.ps1'), shots, `winbrowser-${os.arch()}-zip-${name}`], { encoding: 'utf8', timeout: 240000 }).trim(); }
+  catch (e) { out = 'zip: failed: ' + String(e.stdout || '') + String(e.message).slice(0, 400); }
+  console.log(`setup from the .zip ${name} fetched:\n${out}`);
+  ps(`Get-Process | Where-Object { $_.MainWindowTitle -match '^Hive Setup' -or $_.Name -match '^Hive' } | Stop-Process -Force; (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }`);
+  return / Hive Setup is open /.test(out);
+}
 async function open(file, name) {
   console.log(`${path.basename(file)} mark of the web: ` + ps(`(Get-Content -LiteralPath '${file}' -Stream Zone.Identifier) -join ' '`));
   spawn('explorer.exe', [file], { stdio: 'ignore' }); await wait(15000);
@@ -118,15 +127,18 @@ async function open(file, name) {
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
-  let port = 9330, driven = 0, file = null;
+  let port = 9330, driven = 0, file = null; const zips = [];
   if (KINDS) {
     const site = await standIn(), got = {};
     for (const b of browsers.filter(b => b.exe)) {
       console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
-      for (const f of site.files) { const r = await round(b, 'click', port++, f, site.flags); if (r.ok) driven++; got[`${b.name} ${f}`] = r.file ? 'finished' : r.ok ? 'held' : 'not driven'; if (r.file && b.name === 'edge') file = r.file; }
+      for (const f of site.files) { const r = await round(b, 'click', port++, f, site.flags); if (r.ok) driven++; got[`${b.name} ${f}`] = r.file ? 'finished' : r.ok ? 'held' : 'not driven'; if (r.file && b.name === 'edge') file = r.file; if (r.file && f.endsWith('.zip')) zips.push([b.name, r.file]); }
     }
     console.log('kinds: ' + Object.entries(got).map(([k, v]) => `${k} ${v}`).join('; '));
-    if (file) await open(file, path.extname(file));
+    if (file && !file.endsWith('.zip')) await open(file, path.extname(file));
+    let up = 0;
+    for (const [name, z] of zips) { await open(z, '.zip-' + name); if (setupFromZip(name)) up++; await wait(3000); }
+    console.log(`setup from the .zip: ${up} of ${zips.length} reached Hive Setup`);
     const control = got[`edge ${LIVE}`];
     if (control !== 'held') { console.log(`FAILED kinds: Edge did not hold the .exe here (${control}), so this stand-in is not like the live site`); process.exit(1); }
     console.log(`ok kinds ${driven} rounds`); process.exit(0);
