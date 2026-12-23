@@ -54,14 +54,14 @@ function reportPlayback(why) {
 }
 async function playBuffer(c, why) {
   if (C.cur !== c || c.buffered) return; c.buffered = true;
-  const el = c.a, url = el.src; el.onended = el.onerror = null; el.removeAttribute("src"); el.load(); URL.revokeObjectURL(url);
+  const el = c.a, url = el.src, at = el.currentTime || 0; el.onended = el.onerror = null; el.removeAttribute("src"); el.load(); URL.revokeObjectURL(url);
   const ac = ctx(); reportPlayback(why + ", audio context " + ac.state);
   let buf;
   try { buf = await ac.decodeAudioData(c.bytes.buffer.slice(0)); } catch (e) { reportPlayback("no voice: " + e.name); }
   if (C.cur !== c) return;
   if (!buf) return next();
   const s = ac.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate(c); s.connect(ac.destination);
-  let pos = 0, t0 = ac.currentTime;
+  let pos = at < buf.duration ? at : 0, t0 = ac.currentTime;   // from where the element stopped, not the start again
   const was = () => pos + (ac.currentTime - t0) * s.playbackRate.value;
   c.a = {   // what the rest of this file asks of an element
     src: "", onended: null, duration: buf.duration,
@@ -71,11 +71,11 @@ async function playBuffer(c, why) {
     pause() { s.onended = null; try { s.stop(); } catch {} },
   };
   s.onended = () => { if (C.cur === c) next(); };
-  s.start();
+  s.start(0, pos);
 }
 export function setLiveSpeed(v) { SLIDER = +v; if (C.cur) C.cur.a.playbackRate = rate(C.cur); }   // the slider moved
 function stopPlayback() { const c = C.cur; C.cur = null; for (const q of C.playing) URL.revokeObjectURL(q.a.src); C.playing = []; if (c) { c.a.onended = c.a.onerror = null; c.a.pause(); URL.revokeObjectURL(c.a.src); } }
-export const __t = { play, remaining, cur: () => C.cur };   // for test/drive_phone_speed.mjs
+export const __t = { play, remaining, cur: () => C.cur, events, C };   // for test/drive_phone_speed.mjs
 
 // Soft hold music: a slow electric-piano arpeggio over a quiet pad, I–vi–IV–V in C, looping until pickup.
 function holdStart() {
@@ -222,6 +222,7 @@ async function events(id) {
       if (!C.lost && Date.now() - since >= LOST_MS) { C.lost = true; draw(); fire({ kind: "unreachable" }); }
       await new Promise(f => setTimeout(f, 1500)); continue;
     }
+    if (C.id !== id) return;   // a late answer of the last call: its lines and its end are not the new call's
     since = 0;
     if (C.lost) { C.lost = false; draw(); fire({ kind: "reachable" }); }
     for (const e of r.events || []) {

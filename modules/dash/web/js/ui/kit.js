@@ -133,6 +133,7 @@ export function button(label, onClick, { kind, size, tone, title, disabled, type
 export function toolsButton(open, onToggle, on = 0) {
   const b = button(on ? `Options (${on})` : "Options", onToggle, { cls: "tools-btn", size: "s", icon: "filter" });
   b.setAttribute("aria-expanded", String(!!open));
+  if (on) b.dataset.on = on;   // the phone shows only the icon: a dot stands for the count
   return b;
 }
 export const toolsMore = el => { el.classList.add("tools-more"); return el; };

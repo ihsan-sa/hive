@@ -3,7 +3,7 @@
 // The "Open for you" card: at the end of a thread, what agents asked or told the person since they last wrote, so they needn't read back.
 import { h } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
-import { isAgent, threadTitle, FOR_YOU, agentLabel, inConversation } from "../core/model.js";
+import { isAgent, threadTitle, FOR_YOU, agentLabel, inConversation, isOver, sameAct } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
 import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
@@ -22,19 +22,21 @@ export function faded(th) {
   const m = meta(th), f = m.faded; if (!f || m.pin || m.important) return false;
   const d = S.threads.get(th); if (!d) return true;
   const from = Math.floor(f / 1000) * 1000;   // posts are stamped to the second and a person's mark to the ms: a message in the same second still counts as after it
-  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t >= from; i--) { const p = d.posts[i]; if (OUTSIDE.has(p.from) || (isAgent(p.from) && (p.men.includes("person") || forYouLine(p)))) return false; }
+  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t >= from; i--) { const p = d.posts[i]; if (OUTSIDE.has(p.from) || (isAgent(p.from) && waitsFor(p))) return false; }
   return true;
 }
+/** An agent's post that is for the person, and whose ask isn't over. */
+const waitsFor = p => (p.men.includes("person") || !!forYouLine(p)) && !isOver(p.id);
 /** Archived by hand or by age, and nothing new for the person since: a post for them brings it back to the list by itself.
  *  An agent's @person or For you: line after the person's last word holds it in the list. By age, as Slack's channels do: quiet for 1 day when it was a short one-off, 7 when it ran longer (4+ posts). Pinned ones stay,
  *  and so does one the person took back out (counted from then). */
 export const QUIET_DAYS = d => (d.posts.length > 3 ? 7 : 1);
 // Asked once per thread per focus per draw, and each answer can walk a whole thread, so an answer is kept until the thread gets a post, its marks change or the minute turns.
-const archivedSeen = new Map();
+const archivedSeen = new Map();   // S.over is part of the key: an ask closing can let a chat go
 export function archived(th) {
   const mark = S.threadMeta && S.threadMeta[th], n = S.threads.get(th)?.posts.length ?? -1, min = Math.floor(Date.now() / 6e4), k = archivedSeen.get(th);
-  if (k && k.mark === mark && k.n === n && k.min === min) return k.v;
-  const v = archivedNow(th); archivedSeen.set(th, { mark, n, min, v }); return v;
+  if (k && k.mark === mark && k.n === n && k.min === min && k.over === S.over) return k.v;
+  const v = archivedNow(th); archivedSeen.set(th, { mark, n, min, over: S.over, v }); return v;
 }
 function archivedNow(th) {
   const m = meta(th), d = S.threads.get(th); if (m.pin) return false;
@@ -44,10 +46,10 @@ function archivedNow(th) {
     const last = Math.max(d.posts.at(-1).t, m.back || 0);
     if (Date.now() - last < QUIET_DAYS(d) * 864e5) return false;
     a = last;
-    for (let i = d.posts.length - 1; i >= 0 && !OUTSIDE.has(d.posts[i].from); i--) if (isAgent(d.posts[i].from) && (d.posts[i].men.includes("person") || forYouLine(d.posts[i]))) return false;   // still waiting on the person (a For you: line too: the replay of 2026-11-09 found 12 archived unanswered)
+    for (let i = d.posts.length - 1; i >= 0 && !OUTSIDE.has(d.posts[i].from); i--) if (isAgent(d.posts[i].from) && waitsFor(d.posts[i])) return false;   // still waiting on the person (a For you: line too: the replay of 2026-11-09 found 12 archived unanswered)
   }
   if (!d) return true;
-  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > a; i--) { const p = d.posts[i]; if (isAgent(p.from) && (p.men.includes("person") || forYouLine(p))) return false; }
+  for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > a; i--) { const p = d.posts[i]; if (isAgent(p.from) && waitsFor(p)) return false; }
   return true;
 }
 
@@ -95,14 +97,18 @@ export function markSeen(ids) {
   saw = null; return true;
 }
 
-/** What's open for the person in a thread: each agent's latest "For you:" line since the person last wrote, that they haven't had on screen. */
+/** What's open for the person in a thread: each agent's latest "For you:" line since the person last wrote, that isn't over and they haven't had on screen.
+ *  Two that ask for one act show once, as the one that says more. Over ones are dropped after the latest is taken, so an agent's older line doesn't come back. */
 export function openFor(th, { seen = true } = {}) {
   const d = S.threads.get(th); if (!d) return null;
   let i0 = 0; for (let i = d.posts.length - 1; i >= 0; i--) if (OUTSIDE.has(d.posts[i].from)) { i0 = i + 1; break; }
   const after = d.posts.slice(i0), by = new Map();
   for (const p of after) if (isAgent(p.from) && forYouLine(p)) by.set(p.from, p);   // the latest per agent: an updated line replaces the old one
-  const items = [...by.values()].filter(p => !seen || !sawIt(p.id)).sort((a, b) => asks(b) - asks(a) || b.t - a.t);
-  return items.length ? { items, last: items.reduce((a, p) => (p.t > a.t ? p : a)).id } : null;
+  const one = [];
+  for (const p of [...by.values()].filter(p => !isOver(p.id)).sort((a, b) => forYouLine(b).length - forYouLine(a).length)) if (!one.some(q => sameAct(forYouLine(p), forYouLine(q)))) one.push(p);
+  const items = one.filter(p => !seen || !sawIt(p.id)).sort((a, b) => asks(b) - asks(a) || b.t - a.t);
+  // `last` counts the closed and folded lines too: a line closing mustn't bring back a card they put away with "Got it"
+  return items.length ? { items, last: [...by.values()].reduce((a, p) => (p.t > a.t ? p : a)).id } : null;
 }
 
 /** jump(id) shows a message in the list; answer(p) starts a reply to it. atEnd: the list sits at its end, so the newest post is on screen. */

@@ -76,7 +76,7 @@ function waitList(rows, key = "waits", ctx) {
   const shown = left > 0 ? rows.slice(0, cap) : rows;
   const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
     const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key);
-    return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) },
+    return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || "") },
       h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
         h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t)].filter(Boolean).join(" \u00b7 "))),
         h("div", { class: "lr-x clamp-2" }, rowWords(w) ? railSay(rowWords(w), 400) : "Waits on you"),
@@ -94,7 +94,7 @@ function waitList(rows, key = "waits", ctx) {
 function rowA(w, key, ctx, post) {
   const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key);
   const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
-  return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th), "data-open": open ? "" : null, "data-dec": "",
+  return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-open": open ? "" : null, "data-dec": "",
     // a press that began on a link or button and was let go on the row is called off, as on the home (WCAG 2.5.2)
     onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
     onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },

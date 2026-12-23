@@ -19,7 +19,8 @@ import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
-import { wordButton, approvalLine, cardSig, rootApproval } from "./rootword.js";
+import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, THREAD_ID } from "./rootword.js";
+import { pendingCards } from "./approvals.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
 import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember } from "./preview.js";
@@ -613,6 +614,19 @@ const STOP_OPTS = new Map();   // how each stop was last drawn (Retry, versions)
 // E203g: what it had started writing when you stopped it (kill_run keeps it with the steps, /api/ran returns it as said).
 function stoppedSaidText(p) { const e = RAN.get(p.id), t = e && e.v && e.v.said; return typeof t === "string" && t.trim() ? t : ""; }
 export { approvalLine };
+/** On a post that asks for a `yes: …` line: Approve only while the card still waits (approvals.js pendingCards); once the person's press counts,
+ *  a quiet "Approved · time". Withdrawn, replaced or sent as an ordinary message: nothing (their own line below says so). null for other posts.
+ *  The wrapper stays on the post so that comms.js can redraw it when the press arrives. */
+export function wordAct(p) {
+  const line = wordAsked(p);
+  if (!line) return null;
+  const slot = kid => h("div", { class: "msg-wordslot", "data-key": "word" }, kid);
+  if (!THREAD_ID.test(p.th || "") || pendingCards(p.th).some(c => c.p.id === p.id)) return slot(wordButton(p));
+  const norm = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase(), words = norm(line);
+  const press = S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && norm(q.text) === words)
+    .find(q => approvalLine(q)?.dataset.tone === "good");
+  return slot(press ? h("p", { class: "msg-approved meta" }, icon("check"), ` Approved · ${clock(press.t)}`) : null);
+}
 export function message(p, opts = {}) {
   if (!S.app.app) return devMessage(p, opts);
   return opts.showThread === false ? inConversation(p.th, () => appMessage(p, opts)) : appMessage(p, opts);   // read in its own conversation, it names agents by their place there
@@ -651,7 +665,7 @@ function appMessage(p, opts) {
       tagChips(p),
       split ? didFold(p, split) : null,
       kind === "agent" || p.stopped ? ranFold(p) : null,   // E203c: a stopped run's steps stay under its stopped line
-      wordButton(p),
+      wordAct(p),
       messageReceipt(p),
       versionBar(p, opts),
       kind === "agent" && (asks || picked(p) === true || choiceOpen(p)) ? askActions(p) : null),

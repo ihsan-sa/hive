@@ -1679,14 +1679,15 @@ def fresh_count():
     except Exception: return None
 
 def asks_numbers(t1):
-    """From the asks register (core/asks.py): open and owned, orphaned (nobody moving them for 6 h), unowned (open with no owner for 6 h, busy thread or not), oldest open in days."""
+    """From the asks register (core/asks.py): open and owned, orphaned (nobody moving them for 6 h), unowned (open with no owner for 6 h, busy thread or not), oldest open one that isn't waiting for its date, in days."""
     try:
         asks = core_mod("asks")
         items = asks.ledger()
     except Exception: return {}
     o = [e for e in asks.open_items(items) if e.get("status") in ("open", "owned") and e.get("kind") != "direction"]
-    oldest = min((e.get("when") or e.get("at") for e in o), default=None)
     t = dt.datetime.fromisoformat(t1)
+    waits = getattr(asks, "not_due", lambda e, t=None: False)   # an owned ask before its `after` date is open, and nobody is late on it
+    oldest = min((e.get("when") or e.get("at") for e in o if not waits(e, t)), default=None)
     stale = getattr(asks, "stale_items", lambda items, t=None: [])(items, t=t)
     orph = [x[0] for x in asks.orphaned(items, t=t)]
     un = getattr(asks, "unowned_items", lambda items, t=None: [])(items, t=t)

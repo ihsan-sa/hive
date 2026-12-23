@@ -17,7 +17,7 @@ import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loade
 
 // Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
 export const T = {
-  tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.004, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
+  tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.0015, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
   never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, sendMs: 15000,
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
@@ -426,7 +426,7 @@ function mark(m) {
 }
 /** One mark as SVG: a hand-drawn stroke in frame pixels (pathLength 1 so CSS can draw it in), or a label tag. */
 function markEl(m, f, i, anim) {
-  const col = COL[m.c] || COL.orange, sw = 0.03 * Math.min(f.w, f.h);
+  const col = COL[m.c] || COL.orange, sw = strokeOf(m, f);
   if (m.k === "label") {
     const g = sv("g", { class: "st-label" + (anim ? " st-draw" : "") }), fs = 0.045 * Math.min(f.w, f.h), x = m.x * f.w, y = m.y * f.h;
     const t = sv("text", { x: x + fs * 0.4, y: y + fs * 0.35, "font-size": fs, fill: "#fff", "font-weight": "600" }); t.textContent = m.t;
@@ -440,15 +440,21 @@ function markEl(m, f, i, anim) {
   return p;
 }
 const rnd = seed => () => { seed = (seed * 16807 + 11) % 2147483647; return (seed % 1000) / 1000 - 0.5; };
+/** How thick a mark's stroke is, in frame pixels. A ring or box is thinner: it goes round the writing (pathFor), which has to stay readable. */
+export function strokeOf(m, f) {
+  return (m.k === "circle" || m.k === "box" ? 0.012 : 0.03) * Math.min(f.w, f.h);
+}
 /** The path for a mark: an ellipse that overshoots its start, a slightly crooked box, two strokes for a tick or cross, an arrow with a head. */
 export function pathFor(m, f, seed) {
   const r = rnd(seed + 1), W = f.w, H = f.h, cx = m.x * W, cy = m.y * H, rx = (m.w || 0.08) * W / 2, ry = (m.h || 0.06) * H / 2, j = v => (v + r() * 0.06 * Math.min(W, H) * 0.1).toFixed(1);
+  // the middle of a ring's or box's stroke runs this far outside the writing's box, so the stroke's inner edge stays clear of it
+  const out = 0.013 * Math.min(W, H);
   if (m.k === "circle") {
-    const pts = [], a0 = -2.2 + r() * 0.4, rx2 = rx * 1.15, ry2 = ry * 1.2;
+    const pts = [], a0 = -2.2 + r() * 0.4, rx2 = rx + out, ry2 = ry + out;
     for (let k = 0; k <= 26; k++) { const a = a0 + k / 24 * Math.PI * 2 * 1.05, s = 1 + r() * 0.06; pts.push(`${(cx + Math.cos(a) * rx2 * s).toFixed(1)} ${(cy + Math.sin(a) * ry2 * s).toFixed(1)}`); }
     return "M" + pts.join(" L");
   }
-  if (m.k === "box") { const x0 = cx - rx * 1.1, x1 = cx + rx * 1.1, y0 = cy - ry * 1.15, y1 = cy + ry * 1.15; return `M${j(x0)} ${j(y0)} L${j(x1)} ${j(y0)} L${j(x1)} ${j(y1)} L${j(x0)} ${j(y1)} L${j(x0)} ${j(y0 - ry * 0.1)}`; }
+  if (m.k === "box") { const x0 = cx - rx - out, x1 = cx + rx + out, y0 = cy - ry - out, y1 = cy + ry + out; return `M${j(x0)} ${j(y0)} L${j(x1)} ${j(y0)} L${j(x1)} ${j(y1)} L${j(x0)} ${j(y1)} L${j(x0)} ${j(y0 - ry * 0.1)}`; }
   if (m.k === "tick") return `M${j(cx - rx)} ${j(cy)} L${j(cx - rx * 0.25)} ${j(cy + ry)} L${j(cx + rx)} ${j(cy - ry)}`;
   if (m.k === "cross") return `M${j(cx - rx)} ${j(cy - ry)} L${j(cx + rx)} ${j(cy + ry)} M${j(cx + rx)} ${j(cy - ry)} L${j(cx - rx)} ${j(cy + ry)}`;
   if (m.k === "underline") {   // a: the server's tilt in degrees (snap_underline: it follows writing that slopes in the camera), turned about the line's lower end
@@ -503,7 +509,7 @@ async function save(f) {
       const fs = 0.045 * Math.min(f.w, f.h), px = m.x * f.w, py = m.y * f.h, w = fs * 0.58 * m.t.length + fs * 0.8;
       x.fillStyle = col; x.beginPath(); x.roundRect ? x.roundRect(px, py - fs * 0.75, w, fs * 1.5, fs * 0.4) : x.rect(px, py - fs * 0.75, w, fs * 1.5); x.fill();
       x.fillStyle = "#fff"; x.font = `600 ${fs}px system-ui, sans-serif`; x.fillText(m.t, px + fs * 0.4, py + fs * 0.35);
-    } else { x.strokeStyle = col; x.lineWidth = 0.03 * Math.min(f.w, f.h); x.stroke(new Path2D(pathFor(m, f, f.n * 7 + i))); }
+    } else { x.strokeStyle = col; x.lineWidth = strokeOf(m, f); x.stroke(new Path2D(pathFor(m, f, f.n * 7 + i))); }
   }
   const blob = await new Promise(r => c.toBlob(r, "image/png"));
   const a = el("a"), u = URL.createObjectURL(blob); a.href = u; a.download = `board-${new Date(f.at).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;

@@ -1702,6 +1702,11 @@ def cmd_module(a):
     for doc in m.get("provides", {}).get("procedures", []) or ["README.md"]: print(f"read first: {d / doc}")
     needs = cat.get(a.name, {}).get("needs")
     if needs: print(f"needs: {needs}")
+    if fresh:
+        try:  # notes that still say this module isn't here
+            sys.path.insert(0, str(CORE)); import missing
+            for l in missing.say(missing.hits([name])): print(l)
+        except Exception: pass
 
 def cmd_update(a):
     """Everything is in update.py, which also runs alone from the timer."""
@@ -1930,13 +1935,14 @@ def open_in(t, ps, asks, ext, last_post=None, known=None, seen=None):
 
 def open_asks_by_thread():
     """Open asks and leftovers from ~/asks.jsonl, by thread: {thread: {id, ...}}. Only those someone should be moving (open, owned): a held or
-    person ask waits on a stated reason and has its own list (hive asks list), so it doesn't make its thread stalled (44 held + 54 person of 127 open on 2026-11-06)."""
+    person ask waits on a stated reason and has its own list (hive asks list), so it doesn't make its thread stalled (44 held + 54 person of 127 open on 2026-11-06). Nor does an owned ask before its `after` date (k0238, set for
+    2027-01-05, was the one stalled thread on 2026-12-22)."""
     out = {}
     try:
         sys.path.insert(0, str(CORE)); import asks as A
         for e in A.open_items(A.ledger()):
             th = e.get("thread") or e.get("post")
-            if th and e.get("status") not in ("held", "person"): out.setdefault(th, set()).add(e["id"])
+            if th and e.get("status") not in ("held", "person") and not A.not_due(e): out.setdefault(th, set()).add(e["id"])
     except Exception: pass
     return out
 
@@ -2760,7 +2766,7 @@ if sys.argv[1:2] == ["skill"]: os.execv(sys.executable, [sys.executable, "-I", s
 sp.add_parser("goals", help="hive goals [--idle] [--json]: every goal (the person's focuses in kb/priorities.md, each project's goals.md, the asks) with its thread, last agent post, who is running and open asks; idle goals named (core/goals.py)")
 sp.add_parser("asks", help="hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)")
 if sys.argv[1:2] == ["asks"]: cmd_asks(argparse.Namespace(rest=sys.argv[2:]))
-sp.add_parser("remember", help="hive remember \"fact\" [--asked] | --replace ID \"fact\" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)")
+sp.add_parser("remember", help="hive remember \"fact\" [--asked] | --replace ID \"fact\" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given or told to read (`kb open memory.md`) (--asked: they said remember). End your reply with *Saved to memory: ...*. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)")
 sp.add_parser("forget", help="hive forget ID: remove a line from the person's memory when they ask (`hive remember --list` shows ids)")
 if sys.argv[1:2] in (["remember"], ["forget"]): cmd_memory(sys.argv[1], sys.argv[2:])
 sp.add_parser("remind", help="hive remind at +1h|09:00|\"2026-11-20 09:00\" TEXT | every \"0 8 * * *\" TEXT [--to NAME] [--thread T] | list [--thread T] | rm ID: a reminder or recurring post into the chat that asked (default the thread that woke you), as `remind`, to person by default; the hive-remind timer posts what is due each minute. Use it for any reminder or scheduled job: never write a systemd timer or cron line. Waiting on something outside (a job's finished file, a printer back on line, a key the person pins)? Add --if \"CMD\" [--wait 24h]: it posts only once that shell check exits 0 (make CMD test that the thing you will read exists, not that what comes before it happened; rechecked every 15 min, posted anyway when the wait runs out), so nobody is woken to say not yet; on a schedule a failing check skips that firing. Not from the sandbox (core/remind.py)")

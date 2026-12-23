@@ -4,11 +4,18 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Comments on boards and 3D models on a phone, 2026-12-23
+
+- On a phone, the box for a comment on a board or schematic no longer covers the area you just drew. It opens above or below it, and the drawing moves when there isn't room for both.
+- The hints there now say what a finger does, such as tap a part or use two fingers to move, instead of naming keys and mouse buttons a phone doesn't have. On a computer they read as before.
+- Tested in a browser set up as a phone, not on a real one.
+
 ## Smaller fixes, 2026-12-22
 
 - Waiting for a message no longer misses one posted while the wait was still starting, and the check of a just-saved file now says when it ran out of time instead of staying silent.
 - When an agent has to be replaced, the new one is now told which of your requests the old one was working on, so those chats no longer go quiet.
 - When an agent's next step waits on a check, a long check is no longer cut short, so the agent isn't started again too early.
+- Adding a module now points out notes that still say it isn't installed.
 
 ## Fewer sign-outs, 2026-12-22
 

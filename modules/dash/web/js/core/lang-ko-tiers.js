@@ -1,6 +1,8 @@
 // ko: the two ways to pause and a tier's usage levels (ui/worktiers.js), the words Spanish has in lang-es-tiers.js; product-test, 2026-12-17.
 // Exact English keys, as in lang-es.js; __patterns for a level's choice with its share of the week. Merged in lang.js.
 export default {
+  "Take it back and choose again": "답을 취소하고 다시 고르기",
+  "finishing up": "마무리하는 중",
   "Pause gently": "천천히 일시 중지",
   "Stop now": "지금 중지",
   "pause gently": "천천히 일시 중지",

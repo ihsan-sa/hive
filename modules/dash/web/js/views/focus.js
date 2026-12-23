@@ -118,7 +118,7 @@ function askRow(w, src, ctx, since) {
   const body = [h("span", { class: "fp-ask-x" }, flat(lineText(lf.text))),
     h("span", { class: "fp-ask-m" }, h("span", null, th ? threadTitle(th) : src), by && by !== "person" ? (simpleOn() ? h("span", null, "· " + plainName(by)) : h("span", null, "· ", flat(agentRef(by, { pill: true })))) : null, w.t ? h("span", null, "· ", when(w.t, "t")) : null),
   ];
-  const key = w.key || w.th + ":" + (w.post || w.src), nw = newSince(w.t, since) ? "" : null;
+  const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), nw = newSince(w.t, since) ? "" : null;
   if (nw === "") body[0].prepend(newMark());
   if (!open) return h("li", { "data-key": key, "data-new": nw }, h("div", { class: "fp-ask" }, body));
   return h("li", { "data-key": key, class: "fp-ask-li", "data-new": nw }, h("button", { type: "button", class: "fp-ask", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body),
@@ -130,7 +130,7 @@ function laterSec(id, ctx) {
   const ls = [...[...waitingLater(), ...waitingAside()].filter(w => (w.focus || focusOf(w.th) || null) === (id || null) || (w.later && w.later.focus === id)), ...hiddenAsks(focusById(id), { later: true })];
   if (!ls.length) return null;
   return section({ title: `Later · ${ls.length}`, key: "fp-later:" + (id || "misc"), fold: true },
-    h("ul", { class: "fp-later" }, ls.map(w => h("li", { class: "fp-later-i", "data-key": "l:" + (w.key || w.th + (w.post || "")) },
+    h("ul", { class: "fp-later" }, ls.map(w => h("li", { class: "fp-later-i", "data-key": "l:" + (w.key || w.th + (w.post || "")) + (w.nth || "") },
       h("span", { class: "fp-ask-x" }, flat(lineText(rowWords(w))), laterSays(w) ? h("span", { class: "meta" }, " ", laterSays(w)) : null), w.later && w.later.at ? when(w.later.at * 1e3, "t") : null,
       can("post") ? button(w.later && w.later.aside ? "Show again" : "Bring back", () => { moveTo(w, "back"); ctx.update(); }, { size: "s", kind: "quiet" }) : null, moveErr(w)))));
 }
@@ -369,7 +369,7 @@ function projectPage(ctx, f, x) {
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
         waits.length ? pjSec("needs", "Waiting on you", null, h("ul", { class: "pj-waits" }, waits.map(w => {
           const at = w.t && w.src === "summary" ? happenedAt(w.text, w.t, liftIn(w.text).th) : w.t, open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(rowLift(w).text))), at ? when(at, "pj-time") : null];
-          const key = w.key || w.th + ":" + (w.post || w.src);
+          const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "");
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }))) : null,

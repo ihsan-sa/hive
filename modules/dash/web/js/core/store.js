@@ -10,7 +10,7 @@ export const SYS = new Set(["starter", "dash", "anon", "all", "400", "mention", 
 const lastApp = () => { try { return localStorage.getItem("appRoute"); } catch (e) { return null; } };
 export const S = {
   app: { route: "open", can: null, app: lastApp() !== "0", pending: lastApp() === null, setup: null },
-  live: null, usage: null, projects: null, agentCosts: null, helpers: null, helpersLive: null, threadNames: {}, threadMeta: {}, shown: [], threadStatus: {}, waitsIn: {}, agentStatus: {},
+  live: null, usage: null, projects: null, agentCosts: null, helpers: null, helpersLive: null, threadNames: {}, threadMeta: {}, over: new Set(), shown: [], threadStatus: {}, waitsIn: {}, agentStatus: {},
   posts: [], byId: {}, threads: new Map(), off: 0, boardStart: null,
   sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, logOff: 0, logStart: null, history: false,
   agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {},
@@ -410,7 +410,12 @@ export async function loadThreadNames() {
 const answered = k => { if (S.waitsIn[k]) return; S.waitsIn[k] = true; S.ver++; emit({ names: true }); };
 /** The person's pins, archive and titles for threads (/api/thread-meta), kept beside the board. */
 export async function loadThreadMeta() {
-  try { const v = await jget("/api/thread-meta"); if (JSON.stringify(v) !== JSON.stringify(S.threadMeta)) { S.threadMeta = v; S.ver++; emit({ names: true }); } } catch (e) {}
+  try {
+    const v = await jget("/api/thread-meta"), over = v["~over"] || []; delete v["~over"];   // the For you lines that are over (dash.py over_asks), sent along with the marks
+    const gone = over.length !== S.over.size || over.some(id => !S.over.has(id));
+    if (gone) S.over = new Set(over);
+    if (gone || JSON.stringify(v) !== JSON.stringify(S.threadMeta)) { S.threadMeta = v; S.ver++; emit({ names: true }); }
+  } catch (e) {}
   answered("meta");
 }
 /** Threads an agent brought up for the person (/api/shown): `hive show THREAD --why ...`. The strip drops each at its end time. */

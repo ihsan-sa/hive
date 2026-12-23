@@ -12,7 +12,7 @@ Ladders (2026-11-06, thread focus-ladders): a `## Ladder` section in a goals.md 
 with a thin brief re-read "nothing left" and repeated it. `hive goals --brief THREAD` hands a round its rung, and `hive goals --rounds` counts how
 many rounds did work rather than report a wait.
 """
-import argparse, datetime as dt, importlib.util, json, os, re, subprocess, sys, time, zlib
+import argparse, datetime as dt, functools, importlib.util, json, os, re, subprocess, sys, threading, time, zlib
 from collections import Counter
 from pathlib import Path
 
@@ -113,7 +113,12 @@ _WHEN = {}   # CHECK -> (time.time() when run, passed)
 WHEN_TTL_S = 300   # the starter imports this module once and lives for hours, so no answer here is kept for the life of a process
 WHEN_FILE = HOME / ".cache" / "hive" / "when.json"   # the answers shared across processes for WHEN_TTL_S: the steer index, hive goals and keeper checks each ran every gate again, and doc-review-view's alone takes 15-20 s (hive-meta Moving, a0a5b 12-04)
 
+WHEN_BG = False   # the starter turns it on (config when_bg): an answer past WHEN_TTL_S is still used, up to WHEN_STALE_S, while a thread gets the new one. All the
+WHEN_STALE_S = 600   # gates expire together, and rerunning 73 of them inside the loop held every launch for about 26 s every six minutes (a2509, 2026-12-23)
+_WHEN_BUSY = threading.Lock()   # one background refresh at a time
+
 def _when_fresh(cmd): return cmd in _WHEN and time.time() - _WHEN[cmd][0] < WHEN_TTL_S
+def _when_usable(cmd): return _when_fresh(cmd) or (WHEN_BG and cmd in _WHEN and time.time() - _WHEN[cmd][0] < WHEN_STALE_S)
 
 def _when_read():
     try: d = json.loads(WHEN_FILE.read_text())
@@ -127,26 +132,52 @@ def _when_write():
     _when_read()
     try:
         WHEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = WHEN_FILE.with_name(f"{WHEN_FILE.name}.{os.getpid()}")
-        tmp.write_text(json.dumps({c: list(v) for c, v in _WHEN.items() if time.time() - v[0] < WHEN_TTL_S})); os.replace(tmp, WHEN_FILE)
+        tmp = WHEN_FILE.with_name(f"{WHEN_FILE.name}.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps({c: list(v) for c, v in list(_WHEN.items()) if time.time() - v[0] < WHEN_TTL_S})); os.replace(tmp, WHEN_FILE)
     except OSError: pass
+
+def _when_run(cmd):
+    """Run one gate now and keep its answer in _WHEN."""
+    p = None
+    try:
+        p = subprocess.Popen(["bash", "-c", cmd],   # bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
+                             cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        ok = p.wait(timeout=WHEN_S) == 0
+    except Exception:
+        ok = False
+        if p and p.poll() is None:   # the whole group, so a hung check's children don't outlive the keeper
+            try: os.killpg(p.pid, 9); p.wait(2)
+            except Exception: pass
+    _WHEN[cmd] = (time.time(), ok)
+
+def _when_run_all(cmds):
+    """Run these gates WHEN_PAR at a time, each with its own WHEN_S, so one that hangs holds one place and not a whole batch."""
+    left = list(cmds)
+    def work():
+        while True:
+            try: c = left.pop(0)
+            except IndexError: return
+            _when_run(c)
+    ts = [threading.Thread(target=work, daemon=True) for _ in range(min(WHEN_PAR, len(left)))]
+    for th in ts: th.start()
+    for th in ts: th.join()
+    _when_write()
+
+def _when_later(cmds):
+    """Refresh these gates in a thread beside the caller, unless a refresh is already running (the next call past WHEN_TTL_S asks again)."""
+    if not cmds or not _WHEN_BUSY.acquire(blocking=False): return
+    def go():
+        try: _when_run_all(cmds)
+        finally: _WHEN_BUSY.release()
+    try: threading.Thread(target=go, daemon=True).start()
+    except Exception: _WHEN_BUSY.release()
 
 def when_ok(cmd):
     """A `when:` gate: CHECK run at most once per WHEN_TTL_S with bash from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut.
-    An answer another process got within WHEN_TTL_S (WHEN_FILE) counts as this one's."""
+    An answer another process got within WHEN_TTL_S (WHEN_FILE) counts as this one's. Under WHEN_BG an older one counts too while a thread refreshes it."""
     if not _when_fresh(cmd): _when_read()
-    if not _when_fresh(cmd):
-        p = None
-        try:
-            p = subprocess.Popen(["bash", "-c", cmd],   # bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
-                                 cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            ok = p.wait(timeout=WHEN_S) == 0
-        except Exception:
-            ok = False
-            if p and p.poll() is None:   # the whole group, so a hung check's children don't outlive the keeper
-                try: os.killpg(p.pid, 9); p.wait(2)
-                except Exception: pass
-        _WHEN[cmd] = (time.time(), ok); _when_write()
+    if not _when_usable(cmd): _when_run(cmd); _when_write()
+    elif not _when_fresh(cmd): _when_later([cmd])
     return _WHEN[cmd][1]
 # a `pgrep -f PAT` (or `pkill -f`, `ps ... | grep PAT`) gate whose PAT matches its own text matches the `bash -c` line that runs it, so the process
 # always looks alive: L195's `! pgrep -f "python3 sc_resume.py"` on meta-load could never open (a0a5b's not-due-wakes replay, 12-05). `[p]ython3` does not match itself.
@@ -180,18 +211,27 @@ def gate_missing(cmd):
         if under and not base.exists():
             return f"gate path missing: `{base}` no longer exists (tmp folders get cleaned), so the glob never matches and the gate can't open; point it at a path that lasts"
     return ""
+@functools.lru_cache(maxsize=16384)   # watch_fresh keys every keeper brief on the board again for each watching rung: 57,000 calls a goals() pass, in the starter's own loop (aba95, 2026-12-22)
 def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
+def board_posts():
+    """The board's posts, read again only when the file has changed. Shared by goals() and watch_fresh: don't change the posts."""
+    try: st = os.stat(BOARD); k = (str(BOARD), st.st_mtime_ns, st.st_size)
+    except OSError: k = (str(BOARD), 0, 0)
+    if k not in _WATCH_BOARD: _WATCH_BOARD.clear(); _WATCH_BOARD[k] = jsonl(BOARD)
+    return _WATCH_BOARD[k]
+_HANDED = {}   # the board_posts() list last scanned, and its _handed()
+def _handed(board): return [(p.get("at", ""), _rkey(p["text"])) for p in board if "**Your rung:**" in (p.get("text") or "")]
 def watch_fresh(watched, rung_text, board=None):
     """An `on-post:THREAD` rung is due when the person has posted in THREAD after the last keeper brief that handed this rung
     ("**Your rung:** ..."); when no brief has handed it yet, after the newest board post its text cites, or at any person post if it cites none. The board is read again when the file changes: a copy kept from before
     a brief was posted shows that rung as never handed out, and it goes out again."""
     if board is None:
-        try: st = os.stat(BOARD); k = (str(BOARD), st.st_mtime_ns, st.st_size)
-        except OSError: k = (str(BOARD), 0, 0)
-        if k not in _WATCH_BOARD: _WATCH_BOARD.clear(); _WATCH_BOARD[k] = jsonl(BOARD)
-        board = _WATCH_BOARD[k]
+        board = board_posts()
+        if _HANDED.get("board") is not board: _HANDED.update(board=board, posts=_handed(board))
+        handed = _HANDED["posts"]
+    else: handed = _handed(board)
     key = _rkey(rung_text)[:70]
-    last = max((p.get("at", "") for p in board if "**Your rung:**" in (p.get("text") or "") and key in _rkey(p.get("text") or "")), default="")
+    last = max((at for at, k in handed if key in k), default="")
     if not last:   # never handed out: a rung that names the post it waits after ("the first note after 11260043152e") counts from that post, not from the thread's first person post (a9323, 11260322f386: a new watch woke a round on a person post from before the rung)
         cited = set(re.findall(r"\b[0-9a-f]{12}\b", rung_text.split("check:")[0]))
         last = max((p.get("at", "") for p in board if p.get("id") in cited), default="") if cited else ""
@@ -306,24 +346,12 @@ WHEN_PAR = 8   # when_prefetch: gates run at once; 42 gates one after another to
 
 def when_prefetch(cmds):
     """Run the `when:` gates not answered within WHEN_TTL_S side by side (WHEN_PAR at a time), each as when_ok runs it, and keep each answer in _WHEN
-    so section()'s when_ok reads it. Same verdicts as one by one: exit 0 opens, non-zero, a WHEN_S timeout or an error keeps the rung shut."""
+    so section()'s when_ok reads it. Same verdicts as one by one: exit 0 opens, non-zero, a WHEN_S timeout or an error keeps the rung shut.
+    Under WHEN_BG only a gate with no usable answer is waited for; the other old ones are refreshed in a thread."""
     _when_read()
-    todo = list(dict.fromkeys(c for c in cmds if not _when_fresh(c))); ran = bool(todo)
-    while todo:
-        batch, todo, run = todo[:WHEN_PAR], todo[WHEN_PAR:], {}
-        for c in batch:
-            try: run[c] = subprocess.Popen(["bash", "-c", c], cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            except Exception: _WHEN[c] = (time.time(), False)
-        end = time.monotonic() + WHEN_S
-        for c, p in run.items():
-            try: ok = p.wait(timeout=max(0.0, end - time.monotonic())) == 0
-            except Exception:
-                ok = False
-                if p.poll() is None:
-                    try: os.killpg(p.pid, 9); p.wait(2)
-                    except Exception: pass
-            _WHEN[c] = (time.time(), ok)
-    if ran: _when_write()
+    old = [c for c in dict.fromkeys(cmds) if not _when_fresh(c)]
+    if (todo := [c for c in old if not _when_usable(c)]): _when_run_all(todo)
+    _when_later([c for c in old if c not in todo and not _when_fresh(c)])
 
 def _when_cmds(txt, t=None):
     """The `when:` gates section() would run for this goals.md: open rungs, not dated ahead (no ON_POST watch, which is read first)."""
@@ -408,7 +436,7 @@ def days(at, t):
     except ValueError: return None
 
 def goals(t=None):
-    t = t or now(); board = jsonl(BOARD); runs = live_runs(); st = thread_state(board, runs, t)
+    t = t or now(); board = board_posts(); runs = live_runs(); st = thread_state(board, runs, t)
     try: asks = asks_module(); items = asks.ledger(); open_asks = [e for e in asks.open_items(items) if e.get("kind") != "direction"]
     except Exception as e: print(f"asks register unreadable: {e}", file=sys.stderr); items, open_asks = {}, []
     directions = [e for e in items.values() if e.get("kind") == "direction" and e.get("status") == "standing"]
@@ -991,6 +1019,16 @@ PERSON_GO = re.compile(r"\b(un-?pause[ds]?|resume[ds]?|carry on|go ahead|start a
 # "pause this until I say to resume" names the go word only as the end of the pause (11271037b019: the keeper's list kept
 # hive-mail-outbound dispatchable). Drop that clause before looking for a go.
 UNTIL_GO = re.compile(r"\b(?:until|till|unless)\s+(?:i|we|told|you(?:'re| are) told)\b[^.,!?;\n]*?\b(?:un-?pause[ds]?|resume[ds]?|carry on|go ahead|start again|continue)\b", re.I)
+# An approval orders an action, it doesn't pause the thread: "yes: Land PR 2196 ..., lifting the landing pause for this one merge only" held its
+# own thread and had the board tool propose pausing the work (2026-12-22). A "yes: pause it" or "yes: stop this" still holds, however it was
+# sent; "yes: Stop the old page" is an action when it came through the approval path and holds, as before, when it was typed in a chat.
+APPROVAL = re.compile(r"yes(?:\s*,\s*standing)?\s*:\s*(?:please\s+)?", re.I)
+HOLD_ITSELF = re.compile(r"(?:pause|hold off|don'?t (?:run|start|touch))\b|(?:stop|halt)\b\s*(?:$|[.,;!]|(?:it|this|that|these|those|here|now|for now|all|any|"
+                         r"everything|work|working|the work|until|till|and wait)\b)", re.I)
+def is_approval(post, text):
+    m = APPROVAL.match(text)
+    if not m or HOLD_ITSELF.match(text[m.end():]): return False
+    return post.get("via") == "word-shell" or not re.match(r"(?:stop|halt)\b", text[m.end():], re.I)
 # "or until tomorrow 1pm": the pause ends at that time on this machine's clock, the day after the post.
 UNTIL_TOMORROW = re.compile(r"\b(?:until|till)\s+tomorrow\s+(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b", re.I)
 
@@ -1060,6 +1098,7 @@ def person_held_of(threads, board=None):
         if age_d > 1.5 and re.search(r"\buntil\s+(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|noon\b|midnight\b|tomorrow\b|tonight\b|this (?:morning|afternoon|evening)\b|later today\b)", text, re.I): continue
         if age_d > 8 and re.search(r"\buntil\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", text, re.I): continue
         if stated_end_passed(text, p.get("at")): continue
+        if is_approval(p, text): continue
         if PERSON_HOLD.search(text) and not PERSON_GO.search(UNTIL_GO.sub("", text)) and not hold_is_question(text):
             out[th] = f"the person's newest post here, {p.get('id')}, reads as a pause: \"{' '.join(text.split())[:80]}\""
     return out

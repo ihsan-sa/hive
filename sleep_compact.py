@@ -273,13 +273,21 @@ def still_asleep(row):
     r = last_runs().get(row["name"]) or {}
     return r.get("ended") is not None and T(r["start"]["at"]) <= row["last"]
 
+def said_error(out, err):
+    """The end of what a step printed: its json `result` or `errors`, then stderr (56 of 119 compactions failed from 2026-12-22 with no reason kept)."""
+    try: d = json.loads(out); d = d if isinstance(d, dict) else {}; o = " ".join(str(x) for x in [d.get("result") or "", *(d.get("errors") or [])] if x)
+    except (ValueError, TypeError): o = out or ""
+    return " | ".join(x.strip()[-300:] for x in (o, err or "") if x.strip())
+
 def step(spec, row, sid, line, env, turns=None):
-    """Run one `claude -p` step on the session; (rc, its usage, secs)."""
+    """Run one `claude -p` step on the session; (rc, its usage, secs, what it said when it failed)."""
     before, size = cost_state(row["path"]); t1 = now()
-    try: rc = subprocess.run(command(spec, sid, line, turns), cwd=row.get("cwd") or str(HOME), env=env, capture_output=True, text=True, timeout=300).returncode
-    except subprocess.TimeoutExpired: rc = "timeout"
+    try:
+        p = subprocess.run(command(spec, sid, line, turns), cwd=row.get("cwd") or str(HOME), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+        rc, said = p.returncode, said_error(p.stdout, p.stderr)
+    except subprocess.TimeoutExpired: rc, said = "timeout", ""
     after, _ = cost_state(row["path"])
-    return rc, usage_diff(before, after), round(now() - t1)
+    return rc, usage_diff(before, after), round(now() - t1), said
 
 def compact(row, t):
     n, sid = row["name"], row["session"]
@@ -296,12 +304,13 @@ def compact(row, t):
         env.update({k: v for k, v in spec.get("env", {}).items() if ENV_KEEP.match(k)})
         # L175e: the first /compact of a resumed run reads the live run's cache up to its next-to-last message (measured 0.95 warm on an agent-shaped
         # session), so the warm-up turn is off unless the flag sets "warm_up": true; the gate still stops a trial whose compactions read cold
-        wrc, wmu, wsecs = step(spec, row, sid, WARM, env, turns=1) if t.get("warm_up") else (None, None, None)
+        wrc, wmu, wsecs, _ = step(spec, row, sid, WARM, env, turns=1) if t.get("warm_up") else (None, None, None, None)
         ask = ask_text(n, sid)
-        rc, mu, secs = step(spec, row, sid, "/compact" + ((" " + ask) if ask else ""), env)
+        rc, mu, secs, said = step(spec, row, sid, "/compact" + ((" " + ask) if ask else ""), env)
         ts = tail_state(Path(row["path"]))
         tot = units(wmu) + units(mu) if (wmu is not None or mu is not None) else None
-        log(trial=t["name"], name=n, session=sid, arm=True, did="compacted" if ts and ts[3] else "failed", rc=rc, warm_rc=wrc, secs=secs, warm_secs=wsecs,
+        ok = bool(ts and ts[3])
+        log(trial=t["name"], name=n, session=sid, arm=True, did="compacted" if ok else "failed", **({} if ok else {"said": said}), rc=rc, warm_rc=wrc, secs=secs, warm_secs=wsecs,
             idle_min=round(row["idle"], 1), ctx=row["ctx"], ask=bool(ask), warm_usage=wmu, usage=mu, warm=warm_share(mu),
             warm_units=round(units(wmu)) if wmu else None, units=round(tot) if tot is not None else None)
     finally: lock.unlink(missing_ok=True)

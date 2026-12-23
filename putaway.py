@@ -18,6 +18,7 @@ import concurrent.futures, datetime, fcntl, functools, hashlib, json, os, re, sy
 from pathlib import Path
 CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
+import zone
 HOME = Path(os.environ.get("HOME") or Path.home())
 STATE = Path(os.environ.get("HIVE_STATE") or HOME / ".hive")
 FOCUS, BOARD, CACHE = STATE / "focus.jsonl", HOME / "board.jsonl", STATE / "putaway.json"
@@ -45,7 +46,7 @@ def stamp(at):
     if isinstance(at, (int, float)): return secs(at)
     try: return datetime.datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
     except ValueError: return 0.0
-def day(t): return time.strftime("%b %-d %H:%M", time.localtime(t)) if t else "?"
+def day(t): return datetime.datetime.fromtimestamp(t, zone.tz()).strftime("%b %-d %H:%M") if t else "?"   # the person's clock (zone.py)
 
 def fnv(t):
     """FNV-1a over the UTF-8 bytes, 32 bits, as the page's own (needs.js): the whole text counts, however long."""
@@ -340,7 +341,7 @@ def verdict(row, cands, ask=None, back=0, heard=(), cut=False):
 def due(v, e, now=None):
     """Put away for later, and the day it names is now close: it shows from two days before to two days after, unless it was put away within those days."""
     if not e or e["what"] != "later" or not v.get("date"): return False
-    try: d = datetime.datetime.fromisoformat(v["date"]).timestamp()
+    try: d = datetime.datetime.fromisoformat(v["date"]).replace(tzinfo=zone.tz()).timestamp()
     except ValueError: return False
     return secs(e.get("at")) < d - DUE <= (now or time.time()) < d + DUE + 86400
 
@@ -361,7 +362,7 @@ def model(prompt, timeout, which=SPOT):
     import asks
     return asks.parse_json(asks.ask_model(prompt, which, timeout=timeout)[0])
 
-def prompt(part): return PROMPT % (time.strftime("%Y-%m-%d"), "\n\n".join(block(n, a, c, h, g) for n, (_, a, c, h, _, _, g) in enumerate(part, 1)))
+def prompt(part): return PROMPT % (datetime.datetime.now(zone.tz()).strftime("%Y-%m-%d"), "\n\n".join(block(n, a, c, h, g) for n, (_, a, c, h, _, _, g) in enumerate(part, 1)))
 
 def tokens(t): return re.findall(r"\w+", flat(t).lower())
 
@@ -482,7 +483,7 @@ def notice(asks_, how="Take the line off", within=40, **k):
             e = by.get(v.get("key"))
             if e:
                 who = e.get("from") or "?"; was, text = flat(e.get("text"))[:140], flat(a.get("text"))[:140]
-                rows.append(f"- \"{text}\"\n  put away {day(secs(e.get('at')))} by {'the person' if who == 'person' else '`' + who + '`, for the person,'} as {'not needed' if e['what'] == 'moot' else 'later'}" + (f": \"{was}\"" if was != text else ""))
+                rows.append(f"- \"{text}\"\n  put away {day(secs(e.get('at')))} {zone.label()} by {'the person' if who == 'person' else '`' + who + '`, for the person,'} as {'not needed' if e['what'] == 'moot' else 'later'}" + (f": \"{was}\"" if was != text else ""))
         if not rows: return None
         return (f"Already put away, so {'this stays' if len(rows) == 1 else 'these stay'} off the person's pages:\n" + "\n".join(rows[:5]) + (f"\n- and {len(rows) - 5} more" if len(rows) > 5 else "")
                 + f"\n{how} and carry on without it. If what you ask has really changed (another choice, price or deadline), say what changed in the line's first words, and it shows.")

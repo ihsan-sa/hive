@@ -10,7 +10,7 @@ import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { askId, laterKey, laterOf, rowWords, opensAt } from "../core/needs.js";
 import { readChoices } from "../core/choices.js";
-import { OUT, answer, answerFor, actions, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
+import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
@@ -111,7 +111,7 @@ export const laterButtons = (w, fail) => [
   laterBtn("Later", "clock", "nd-later", "Later: not now, move it out of the count", () => moveTo(w, "later", fail)),
   laterBtn("Not needed", "close", "nd-moot", "Not needed: it's obsolete or done, drop it", () => moveTo(w, "moot", fail)),
 ];
-const keyOf = w => w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th);
+const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w.nth || "");
 
 /** Approve or Deny in one click (the person, 112915202c52: "i see What needs me like questions and i can approve deny or add comments. Those just
  *  get sent to the relevant thread"). It sends "Approved." or "Denied." through the chat's own path, as a reply to the question (a summary line
@@ -131,9 +131,10 @@ export function decide(w, yes) {   // yes: true, false, "done", or one of choice
 function follow(k, d) {
   DEC.set(k, d);
   // the outbox redraws only the chat; the page with the row hears of Sent or Couldn't send from here
-  const { it } = d; let was = it.state; const tick = setInterval(() => {
+  const { it } = d; let was = notSent(it) ? "failed" : it.state; const tick = setInterval(() => {
     const out = it.state !== "sent" && !OUT.includes(it);
-    if (it.state !== was || out) { was = it.state; emit({ foci: true }); }
+    const now = notSent(it) ? "failed" : it.state;
+    if (now !== was || out) { was = now; emit({ foci: true }); }
     if (was === "sent") putAway(d);
     if (was === "sent" || out) clearInterval(tick); }, 300);
   return d;
@@ -211,7 +212,8 @@ export function decideBar(w, open) {
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": d.yes ? "" : null, "data-state": d.state },
     icon(d.state === "failed" ? "info" : d.yes ? "check" : "close"),
     h("span", null, d.state === "failed" ? `Couldn't send ${saidOf(d.yes)}${d.err ? ": " + d.err : ""}` : `${saidOf(d.yes)} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
-    d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null);
+    d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null,
+    d.state === "failed" ? button("Undo", e => { e && e.stopPropagation(); d.undo(); }, { size: "s", kind: "quiet", cls: "dec-back", title: tr("Take it back and choose again") }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
   const lat = laterButtons(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w), rw = kind === "yn" ? rowWord(w) : null;
   return h("span", { class: "dec", "data-kind": kind, "data-word": rw ? "" : null },
@@ -282,11 +284,12 @@ export function decided(w) {
   const k = keyOf(w); let d = DEC.get(k);
   if (d && d.it.state !== "sent" && !OUT.includes(d.it)) { DEC.delete(k); d = null; }   // discarded, taken back to edit, or gone to another tab
   if (!d) { const it = answerFor(k); if (!it) return null;
-    if (it.away) return { yes: it.dec.yes, state: "sending", err: "", retry: () => {} };
+    if (it.away) return { yes: it.dec.yes, state: "sending", err: "", retry: () => {}, undo: () => {} };
     d = follow(k, { yes: it.dec.yes, it, w, put: false }); }
-  const state = d.it.state === "failed" ? "failed" : d.it.state === "sent" ? "sent" : "sending";
+  const state = notSent(d.it) ? "failed" : d.it.state === "sent" ? "sent" : "sending";
   if (state === "sent") putAway(d);
-  return { yes: d.yes, state, err: d.it.err || "", retry: () => { actions.retry(d.it); emit({ foci: true }); } };
+  return { yes: d.yes, state, err: d.it.err || "", retry: () => { actions.retry(d.it); emit({ foci: true }); },
+    undo: async () => { if (await actions.takeBack(d.it)) DEC.delete(k); emit({ foci: true }); } };
 }
 
 /** The last conversation a line names as #id that this page knows, or null. */

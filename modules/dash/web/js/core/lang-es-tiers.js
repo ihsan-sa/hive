@@ -2,6 +2,8 @@
 // Same rules as lang-es.js: exact English keys, and patterns for the lines built with a name, a time or a share of the week.
 // "Pausar", "Reanudar" and "nivel" are the words of lang-es-2.js's Settings › Work tiers.
 export default {
+  "Take it back and choose again": "Retirar la respuesta y elegir de nuevo",
+  "finishing up": "terminando lo que hace",
   "Pause gently": "Pausar con calma",
   "Stop now": "Parar ya",
   "pause gently": "pausar con calma",

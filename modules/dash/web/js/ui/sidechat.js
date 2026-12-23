@@ -13,6 +13,7 @@ import { displayText, btwText, btwParent, threadTitle, postSource, inConversatio
 import { ago, short, clock, dayName, now, MIN } from "../core/format.js";
 import { button, icon } from "./kit.js";
 import { jump, message, messageHead, messageReceipt, localMessage, draftMessage, marksSig } from "./message.js";
+import { shownByAsk } from "./pick.js";
 import { composer, sideKey, sideTail, releaseSide, outFor, outSig, actions, dropZone, moveDraft } from "./composer.js";
 import { openPreview, closePreview, previewKey, headEnd, panelLink } from "./preview.js";
 import { textOf, selected, askQuote } from "../rich/ask.js";
@@ -284,7 +285,7 @@ const posted = (a, posts) => a.draft && posts.some(p => p.from === a.name && p.t
 function draftsOf(th, posts) {
   const fast = cur.drafts && cur.drafts.th === th ? cur.drafts.ds : [];
   return [...fast.map(f => ({ ...(S.running?.get(f.name) || {}), name: f.name, draft: f.draft, steps: f.steps || [], more: f.more || 0 })),
-    ...(S.live ? S.live.agents : []).filter(a => a.alive !== false && a.draft && a.draft.thread === th && !fast.some(f => f.name === a.name))]
+    ...(S.live ? S.live.agents : []).filter(a => a.alive !== false && a.draft && a.draft.thread === th && !fast.some(f => f.name === a.name)).map(a => ({ ...a, steps: [] }))]   // the live read's steps is a count, not the list
     .map(a => (posted(a, posts) ? { ...a, draft: null } : a)).filter(a => a.draft || (a.steps && a.steps.length));
 }
 const draftSig = ds => ds.map(a => a.name + ":" + (a.draft ? a.draft.text.length : "-") + ":" + (a.steps || []).map(s => (s.running ? "r" : "d") + (s.out || "").length).join("/")).join();
@@ -439,7 +440,8 @@ function logOf(log, th, posts, f, pend, ds) {
     c.ver = S.ver;
     keep.add(p.id); want.push(c.node);
   }
-  for (const x of pend) want.push(localMessage(x, actions));
+  const byAsk = shownByAsk(log);   // an answer tapped on a question drawn here shows in the question
+  for (const x of pend) if (!byAsk.has(x)) want.push(localMessage(x, actions));
   for (const x of ds) want.push(inConversation(th, () => draftMessage(x)));
   // lay them out in order, moving as little as can be: a moved node loses focus and a frame its page
   const old = new Map([...log.children].filter(n => /^(local|draft):/.test(n.dataset.key || "")).map(n => [n.dataset.key, n]));

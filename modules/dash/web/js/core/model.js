@@ -878,11 +878,24 @@ export function heldForYou(th, run) {
   for (let i = d.posts.length - 1, n = 0; i >= 0 && n < 400; i--, n++) if (d.posts[i].from === "person" && run.ids.includes(d.posts[i].id)) return true;
   return false;
 }
+/** This For you line is over: closed by hand, or taken off the person's list by the core's judge (dash.py over_asks; ids come with /api/thread-meta). */
+export const isOver = id => !!(S.over && S.over.has(id));
+// Two asks for one act, by their words: three or more shared (numbers count), and 30% or more of the shorter's. Never when each names something the other doesn't
+// (a name in capitals or a number): "sign in to JLCPCB" and "sign in to LCSC" share most words and are two acts.
+const ACT_GLUE = /^(?:the|and|for|you|your|with|from|that|this|then|than|are|was|were|not|but|have|has|had|will|can|its|our|any|all|into|onto|out|off|who|what|when|where|which|there|their|them|they|here|reply|say|whether|tell)$/;   // a pattern, not a string of words: the language check reads those as words of the app
+const actWords = t => new Set((String(t || "").toLowerCase().match(/[a-z][a-z0-9]{2,}|\d+/g) || []).filter(w => !ACT_GLUE.test(w)));
+const actNames = t => (String(t || "").match(/\b(?:[A-Z]{2,}[a-z0-9]*|\d+)\b|(?<=[a-z0-9,;] )[A-Z][A-Za-z0-9]+/g) || []).map(w => w.toLowerCase());
+export function sameAct(a, b) {
+  const A = actWords(a), B = actWords(b); let n = 0; for (const w of A) if (B.has(w)) n++;
+  if (n < 3 || n < 0.3 * Math.min(A.size, B.size)) return false;
+  return !(actNames(a).some(w => !B.has(w)) && actNames(b).some(w => !A.has(w)));
+}
 /** A thread's state for the person, most urgent first: {key (a STATUS key), label, who, post}. */
 export function threadState(th, read) {
   const d = S.threads.get(th); if (!d) return { key: "none", label: "" };
   const lastYou = d.lastYou || 0;   // kept by the store as posts arrive: scanning every post of every thread on each redraw froze the page
   let ask = null; for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > lastYou; i--) { const p = d.posts[i]; if (isAgent(p.from) && p.men.includes("person")) { ask = p; break; } }
+  if (ask && isOver(ask.id)) ask = null;   // closed: the chat no longer waits on them for it
   if (ask && asksQuestion(ask)) return { key: "asks", label: "waiting for your answer", who: ask.from, post: ask };
   const run = threadRun(th); if (run) return run;
   if (ask && !(read && read(ask))) return { key: "foryou", label: "new reply for you", who: ask.from, post: ask };
@@ -1092,6 +1105,9 @@ export function threadStand(th, read, waits) {
     return cur.key === "limited" ? out("limited", "Paused", simple ? `taking a break; ${on}` : cur.retry ? `stopped (${retryWords(cur.retry)}) ${ago(cur.t)}; ${on}` : `stopped at a usage limit ${ago(cur.t)}; ${on}`, also)
       : out("failed", "Failed", simple ? "ran into a problem; a message makes it try again" : `stopped with an error ${ago(cur.t)}; a message wakes it to try again`, also);
   }
+  // The person stopped it after the summary was written: an older "Done: ..." line is about an earlier task, so it would read as if this one finished.
+  const end = d && d.posts.at(-1);
+  if (end && end.stopped && end.from === "dash" && end.t > at) return out("ended", "Stopped", `You stopped it ${ago(end.t)}`, offAlso);
   // 5. on the list but out of the count: put off, said not needed, or old enough to sit in Stuff to address
   if (off) {
     if (b && !asked) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);

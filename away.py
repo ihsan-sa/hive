@@ -8,7 +8,7 @@ import argparse, datetime as dt, json, math, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))   # run with -I, which leaves this folder off the path
-import asks, foryou, promises
+import asks, foryou, promises, zone
 
 HOME = Path.home()
 STATE = HOME / ".hive"
@@ -126,6 +126,15 @@ def closed_for_yous():
         else: out[str(e["post"])] = e
     return out
 
+def pending_approvals():
+    """Post ids of the approval requests (`hive approve ask`) with no Yes or No yet: the card in the chat still takes a press."""
+    out = set()
+    for f in (STATE / "approvals").glob("*.json"):
+        try: a = json.loads(f.read_text())
+        except (OSError, ValueError): continue
+        if isinstance(a, dict) and a.get("state") == "pending" and a.get("post"): out.add(str(a["post"]))
+    return out
+
 def close_for_yous(posts, by, why):
     """Takes these For you posts off the person's list for good: the one way to retract a line, so a sweep that finds one obsolete changes the evidence and not only the view."""
     STATE.mkdir(parents=True, exist_ok=True)
@@ -193,8 +202,9 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             w, seen = set(norm(r["text"]).split()), later.setdefault(r["thread"], [])
             r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS for o in seen)
             seen.append(w)
-    out, closed = [], closed_for_yous()
+    out, closed, pending = [], closed_for_yous(), pending_approvals()
     for r in rows:
+        if str(r["post"]) in pending: r["approval"] = True   # view_rule: a Done bar doesn't answer it
         repeat, answered, stood, gone = r.pop("repeat", False), r.pop("answered", False), r.pop("stood", None), r.pop("gone", None)
         if str(r["post"]) in closed: continue
         rule = ("repeat" if repeat else "answered" if answered else "premise gone" if gone else "stood down" if stood else "ask moved" if r["asks"] and all(items[k].get("status") != "person" for k in r["asks"])
@@ -417,7 +427,7 @@ def premise_of(e, gone):
 
 def view_rule(r, done, now=None):
     """Why open_on_person leaves out a For you that for_yous kept, or None. With now, a line whose stated deadline passed (past_deadline) goes too, even one tied to an open ask."""
-    if r["thread"] in done and not (isinstance(done, dict) and r["at"] is not None and r["at"] > done[r["thread"]]): return "done bar"   # a set: every line in the thread
+    if r["thread"] in done and not r.get("approval") and not (isinstance(done, dict) and r["at"] is not None and r["at"] > done[r["thread"]]): return "done bar"   # a set: every line in the thread. Never a pending approval: the agent's part is done, the press isn't (k4784: one sat unseen for 3 weeks)
     if now is not None and past_deadline(r["text"], r["at"], now): return "deadline passed"
     if r["asks"]: return None
     return "ends by itself" if BY_THEMSELVES.search(r["text"]) else "offer" if foryou.OFFER.match(r["text"]) else None
@@ -530,7 +540,7 @@ def expire_person(now=None, posts=None, items=None, by="code", shops=None):
 
 def open_on_person(now=None, posts=None, items=None, links=None, done=None):
     """The one answer to "what waits on the person": every surface states pair(this). {"threads": {thread: {"asks": [ids], "for_yous": [post ids], "newest": epoch}}, "asks": rows, "for_yous": rows}.
-    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, the latest from each agent, not in a thread whose status bar says Done, not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
+    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, the latest from each agent, not in a thread whose status bar says Done (a pending approval stays), not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
     An ask stays until the register moves it, whatever the thread's bar says, unless its stated deadline passed or an agent wrote "Premise gone:" in its thread after it went to the person (ask_rule). links and done default to the live files, as posts and items do."""
     now = now or time.time()
     posts = list(lines(HOME / "board.jsonl")) if posts is None else posts
@@ -671,7 +681,7 @@ def row(r, n=0):
     return clip(out, n) if n else out
 
 def text(s, full=False):
-    head = f"While you were away (since {dt.datetime.fromtimestamp(s['since']).astimezone():%a %H:%M}):"
+    head = f"While you were away (since {dt.datetime.fromtimestamp(s['since'], zone.tz()):%a %H:%M} {zone.label()}):"
     if not any(s["counts"].values()): return head + "\nNothing happened."
     out, n = [head], 0 if full else 118
     def part(title, key):

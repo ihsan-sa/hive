@@ -12,7 +12,7 @@ Stdlib only (tesseract and pdftotext are used when present). The starter runs it
 here only means no block."""
 import argparse, datetime as dt, json, math, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kb, focus, memory
+import kb, focus, memory, zone
 
 CAP_FOCI, CAP_THREADS, CARD_MAX, TOTAL_MAX, SAID_MAX = 2, 4, 1200, 5000, 160
 TAIL = 40 << 20             # the board's last 40 MB: about four weeks, the threads a card's "newest" can mean
@@ -139,7 +139,7 @@ def ago(s):
     s = max(0, int(s))
     return f"{s // 60} min" if s < 3600 else f"{s // 3600} h" if s < 2 * 86400 else f"{s // 86400} days"
 
-def local(at): return time.strftime("%b %-d %H:%M", time.localtime(at))
+def local(at): return f"{dt.datetime.fromtimestamp(at, zone.tz()):%b %-d %H:%M} {zone.label()}"   # the person's clock, named
 
 NAME_START = re.compile(r"(?:^|[.!?:;]\s+|\n\s*[-*#>\d.)\s]*|[(\"'\u201c]\s*)$")
 CODE = re.compile(r"[a-z]{2,}\d{2,}[a-z]?")   # a course code or part number ("ece207", "tps63020") is a name however it is written

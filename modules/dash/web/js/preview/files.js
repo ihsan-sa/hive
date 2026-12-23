@@ -29,6 +29,12 @@ function row(name, sub, badge, kind, onclick, cls) {
     h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, ...nameParts(name)), sub ? h("span", { class: "meta" }, sub) : null));
 }
 
+// Which few the card shows before the rest folds: what a person opens. Pages and documents first, then pictures and the rest, and last the
+// working files of a job (patches, code and its tests, logs, "before" pictures). The list itself stays newest first.
+const PAGE = /\.(html?|pdf|md|docx?|xlsx?|pptx?|csv)$/i, WORK = /\.(diff|patch|py|m?js|ts|sh|css|c|h|rs|go|v|sv|log|jsonl?|ya?ml|toml|ini|lock)$|(^|[_. -])before([_. -]|$)/i;
+const rank = x => { const n = String(x.name || "").split("/").pop(), path = String(x.url || x.kb || x.name || "").split(/[?#]/)[0];
+  return x.doc ? 0 : x.url ? (WORK.test(path) ? 2 : 0) : WORK.test(n) ? 2 : PAGE.test(n) ? 0 : 1; };
+export const few = (items, n) => new Set(items.map((x, i) => ({ r: rank(x), i })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, n).map(o => o.i));
 // Like ChatGPT's Outputs and Sources: what agents made, then what you sent; then what the posts link to. Newest first.
 // The card that opens by itself shows a few of each, so it never scrolls; the rest are a click away in the side panel (components.css).
 const AUTO_N = 6, AUTO_FILES = 3, LINKS_N = 40;
@@ -48,10 +54,12 @@ function conversation(open) {
   };
   const files = [...shelf.files].reverse(), links = [...shelf.links].reverse();
   const out = [], src = [];
-  files.forEach(f => (f.from === "person" ? src : out).push(one(f)));
+  const made = files.filter(f => f.from !== "person"), sent = files.filter(f => f.from === "person");
+  made.forEach(f => out.push(one(f))); sent.forEach(f => src.push(one(f)));
   const linkRows = links.map(link);
   const nFiles = Math.min(files.length, Math.max(AUTO_FILES, AUTO_N - links.length)), nLinks = Math.min(links.length, AUTO_N - nFiles);
-  [...out, ...src].slice(nFiles).concat(linkRows.slice(nLinks)).forEach(r => r.classList.add("pf-x"));
+  const keepF = few([...made, ...sent], nFiles), keepL = few(allLinks === th ? links : links.slice(0, LINKS_N), nLinks);
+  [...out, ...src].filter((r, i) => !keepF.has(i)).concat(linkRows.filter((r, i) => !keepL.has(i))).forEach(r => r.classList.add("pf-x"));
   const group = (t, rows) => rows.length ? [h("h3", { class: "pf-h" + (rows.every(r => r.classList.contains("pf-x")) ? " pf-x" : "") }, t, h("span", { class: "pf-c" }, String(rows.length))), ...rows] : [];
   const linkGroup = group("Links", linkRows);
   if (allLinks !== th && linkRows.length > LINKS_N) {
