@@ -1,0 +1,2 @@
+key esc
+vm rpm-ostree status | head -8; rpm -q hive-app; rpm -ql hive-app | grep -E "desktop|bin/|^/opt/[^/]+/[^/]*hive" ; cat /usr/share/applications/hive*.desktop; ls -la /opt/ /opt/*/ /usr/bin/hive*; ls /var/home/person/.local/share/applications
