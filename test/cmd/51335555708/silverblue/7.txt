@@ -1,2 +1,0 @@
-vm ps -eo pid,etime,time,stat,args | grep -E "ostree|skopeo|rpm|software" | grep -v grep; df -h / /var; sleep 30; cat /proc/net/dev
-sleep 120

@@ -1,4 +1,0 @@
-click 1126 126
-sleep 2
-rclick 475 250
-sleep 4

@@ -48,7 +48,9 @@ async function round(b, how, port, FILE = LIVE, extra = []) {
   fs.mkdirSync(path.join(home, 'Default'), { recursive: true }); fs.mkdirSync(down);
   fs.writeFileSync(path.join(home, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: down, prompt_for_download: false } }));
   const start = how === 'get' ? `${SITE}/download/?get=${FILE}` : `${SITE}/download/`;
-  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', ...extra, start], { stdio: 'ignore' });
+  // On the live site, keep this test out of the visit count: the counter's host doesn't resolve (12-23: 8 of 14 "visits" were this test).
+  const quiet = extra.length ? [] : ['--host-resolver-rules=MAP static.cloudflareinsights.com ~NOTFOUND'];
+  const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', ...extra, ...quiet, start], { stdio: 'ignore' });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await wait(1000); try { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && t.url.includes('/download/')); } catch { } }

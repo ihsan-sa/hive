@@ -1,7 +1,0 @@
-click 751 636
-sleep 4
-click 324 483
-sleep 3
-shot
-click 360 636
-sleep 60

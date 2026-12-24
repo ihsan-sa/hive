@@ -1,4 +1,0 @@
-dclick 815 270
-sleep 4
-dclick 475 270
-sleep 45

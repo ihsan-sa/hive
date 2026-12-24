@@ -1,2 +1,0 @@
-click 600 737
-sleep 5

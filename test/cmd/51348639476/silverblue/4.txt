@@ -1,3 +1,0 @@
-shot
-vm uptime
-sleep 2

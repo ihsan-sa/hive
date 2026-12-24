@@ -1,2 +1,0 @@
-shot
-vm rpm-ostree status | head -4; ps -o pid,etime,time,stat,wchan:30 -p 981,1705; which gdb eu-stack; top -b -n1 -H -p 1705 | tail -15

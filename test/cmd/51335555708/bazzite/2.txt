@@ -1,6 +1,0 @@
-click 1045 100
-sleep 2
-click 1229 552
-sleep 1
-click 354 769
-sleep 8

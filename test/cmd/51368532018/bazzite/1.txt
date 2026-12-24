@@ -1,7 +1,0 @@
-vm findmnt -n /boot; rpm-ostree status | head -8
-key meta_l
-sleep 8
-type konsole
-sleep 4
-key ret
-sleep 20

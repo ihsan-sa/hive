@@ -7,6 +7,7 @@ Get the download from https://hivelab.ca/download/ (or use the one you were hand
 ## Steps
 1. Download the file for your system (`Hive-Setup.exe`; on a Mac, `Hive-mac-arm64.zip` if Apple menu, About This Mac shows "Chip Apple M…", or `Hive-mac-x64.zip` if it shows an Intel processor).
 2. Double-click it.
+   - **Windows, in Edge:** the download is held as "isn't commonly downloaded". Point at it in Edge's Downloads list, press **…**, **Keep**, then in the box the small arrow on **Delete** and **Keep anyway**, then **Open file**.
    - **Windows:** "Windows protected your PC" is expected (the app is not signed yet). Press **More info**, then **Run anyway**.
    - **Mac:** "Hive" Not Opened is expected. Press **Done**, open System Settings, Privacy & Security, scroll to Security, press **Open Anyway**, then confirm with your password. Drag Hive to Applications first if it came as a .dmg.
 3. Read the welcome window and press the install button. It may ask for permission once.

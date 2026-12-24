@@ -1,2 +1,0 @@
-vm rpm -ql hive-app | grep -iE "icons|\.desktop|pixmaps"; cat /usr/share/applications/hive*.desktop; for f in $(rpm -ql hive-app | grep png); do ls -l $f; done
-shot

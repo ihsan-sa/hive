@@ -1,1 +1,0 @@
-vm journalctl -b --no-pager --since 13:00:30 --until 13:02:00 | grep -v -E "sshd|GetPackages|rpm-md" | tail -50; ls -l /proc/981/fd | grep -v socket | head -30

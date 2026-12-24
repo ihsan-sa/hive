@@ -1,4 +1,0 @@
-type test
-key ret
-sleep 120
-vm rpm-ostree status; rpm -q hive-app; journalctl -b --no-pager -u rpm-ostreed | tail -30

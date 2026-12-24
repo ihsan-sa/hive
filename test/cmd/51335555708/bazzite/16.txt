@@ -1,2 +1,0 @@
-sleep 30
-vm uptime -s; rpm -q hive-app; journalctl -b -1 -u ostree-finalize-staged --no-pager | tail -8; rpm-ostree status | head -20
