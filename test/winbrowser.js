@@ -151,10 +151,11 @@ async function open(file, name) {
     console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
     for (const how of ['click', 'get']) { if (ONLY && ONLY !== `${b.name}:${how}`) continue; const want = b.name === 'edge' ? 'Hive-Setup.zip' : LIVE, r = await round(b, how, port++, want); if (r.ok) driven++; if (r.file && r.file.endsWith('.zip')) zips.push([`${b.name}-${how}`, r.file]); else file = file || r.file; if (r.ok && b.name === 'edge' && !r.file) held.push(how); }
   }
-  if (file) await open(file, '');
-  let up = 0;
+  let up = 0;     // the .zip first: the .exe's SmartScreen box stays open and would lie over the .zip's window
   for (const [name, z] of zips.slice(0, 1)) { await open(z, '.zip-' + name); if (setupFromZip(name)) up++; console.log(`setup from the live .zip: ${up ? 'reached Hive Setup' : 'did not reach Hive Setup'}`); }
+  if (file) await open(file, '');
   if (held.length) { console.log(`FAILED winbrowser: Edge did not finish Hive-Setup.zip (${held.join(', ')})`); process.exit(1); }
+  if (zips.length && !up) { console.log('FAILED winbrowser: Setup did not open from the live .zip'); process.exit(1); }
   if (!driven) { console.log('FAILED winbrowser: no browser could be driven'); process.exit(1); }
   console.log(`ok winbrowser ${driven} rounds`);
   process.exit(0);
