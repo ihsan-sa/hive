@@ -277,7 +277,9 @@ scroller.addEventListener("wheel", e => {
 }, { passive: false });
 scroller.addEventListener("pointerdown", e => {
   if (!free() || e.button !== 0 || e.target.closest(".map-hc")) return;
-  const b = e.target.closest("[data-body]"), id = b && b.dataset.body, p0 = id && GS.pos && GS.pos.get(id);
+  let b = e.target.closest("[data-body]");
+  if (b && e.pointerType === "touch") { const r = b.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom) b = null; }   // the room round a row is there to be tapped; a finger that drags from it moves the picture, not the agent
+  const id = b && b.dataset.body, p0 = id && GS.pos && GS.pos.get(id);
   if (b && !p0) return;
   const st = { x: e.clientX, y: e.clientY, v0: { ...GS.view }, on: false };
   const mv = ev => {

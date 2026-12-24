@@ -243,6 +243,8 @@ export default {
 [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `${v === "is" ? "termine" : "terminent"} pour ${who === "an agent" ? "un agent" : who}, qui a fini${a ? " (" + a + ")" : ""}${dot}`],
 [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Aucun agent du tableau n'a lancé ceci, donc il n'y a personne à qui écrire à ce sujet. ${w === "Something outside the board" ? "Quelque chose hors du tableau" : w === "the Hive" ? "Le Hive" : w} l'exécute.`],
 [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${+a > 1 ? "agents" : "agent"} et ${n} ${+n > 1 ? "assistants" : "assistant"} ${+a + +n > 1 ? "ont terminé" : "a terminé"} ces dernières 24 heures.`],
+[/^started by (\S+)$/, (_, w) => `lancé par ${w}`],
+[/^started by (\S+) at (.+)$/, (_, w, t) => `lancé par ${w} à ${t}`],
 [/^not started by an agent (is|are) also running\.$/, (_, v) => `sans avoir été lancé${v === "is" ? "" : "s"} par un agent ${v === "is" ? "est aussi en cours" : "sont aussi en cours"}.`],
 [/^(\d+) process(es)?$/, (_, n) => `${n} processus`],
     // from lang-es-kbwipe.js

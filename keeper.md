@@ -44,7 +44,7 @@ then stop. Do coordinating and small fixes yourself; hand anything bigger to an 
    (thread improve, on Opus since 2026-11-18): don't redo it here. If you saw one this round, put it in thread improve as one line.
    Keeper rounds on Sonnet skipped this step in 7 of 16 rounds 11-16..18 when it also held that work (thread improve, a257e).
    What stays yours, each a few minutes. Start with `python3 -I ~/core/keeper_checks.py`: one call (seconds; up to 75 s when the progress timer has been paused), that prints the
-   watchdog's age and posts, the person's noticed-first posts, the runs graded silent or nothing since the last keeper post,
+   watchdog's age and posts, the person's posts about something that didn't work, the runs graded silent or nothing since the last keeper post,
    the lint count, `hive progress`'s off-target and worse numbers, the overdue improve revisits and the tidy misses (about 8 s).
    Name each of its seven lines (watchdog, noticed, runs, lint, progress, due, tidy) in your report and act on what they list:
    that is the progress read, the `--due` list and the tidy audit below, so don't run them again by hand. A step the last keeper wrote down as not

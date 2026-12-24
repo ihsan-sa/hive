@@ -3,8 +3,8 @@
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
 import { h } from "../core/dom.js";
-import { said, S, post } from "../core/store.js";
-import { kindOf, typeOf, fileHref, viewHref } from "../ui/preview.js";
+import { said, S, can, post } from "../core/store.js";
+import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign } from "../ui/preview.js";
 import { parse } from "../core/router.js";
 import { markdown } from "../ui/markdown.js";
 import { fenceBlock } from "../rich/blocks.js";
@@ -12,6 +12,8 @@ import { parseCsv, numOf } from "../rich/table.js";
 import { codeBlock } from "../rich/code.js";
 import { jsonTree } from "./json.js";
 import { KB_API } from "../ui/kbapi.js";
+import { icon } from "../ui/icons.js";
+import { backBeside, fullOver } from "../ui/kit.js";
 
 const TEXT_MAX = 8 * 1048576, SHOW_MAX = 1500000;
 const LANG = { py: "python", pyi: "python", sh: "bash", bash: "bash", zsh: "bash", c: "c", h: "c", cc: "cpp", cpp: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp",
@@ -203,7 +205,7 @@ function grid(t, ext, name) {
       body.map(r => h("div", { class: "tr", role: "row" }, head.map((_, c) => cell(r[c], c, "cell"))))),
     rows.length - 1 > ROWS ? h("p", { class: "meta pv-dim" }, `The first ${ROWS} rows; open it as text or download it for the rest.`) : null);
 }
-// "N rows · M columns" over a CSV or TSV: counted from the text (a quoted field with the separator in it counts once).
+// "N rows · M columns" under a CSV or TSV: counted from the text (a quoted field with the separator in it counts once).
 function tableSize(t, ext, cut) {
   const lines = t.split(/\r?\n/).filter(l => l.trim()), sep = ext === "tsv" ? "\t" : ",";
   if (!lines.length) return null;
@@ -212,11 +214,28 @@ function tableSize(t, ext, cut) {
   return h("p", { class: "meta pv-dim" }, `${cut ? "At least " : ""}${rows} row${rows === 1 ? "" : "s"} · ${cols} column${cols === 1 ? "" : "s"}`);
 }
 
+// A table of numbers can be drawn as traces: its first column and one more hold numbers (not the row of names above them, nor a comment's).
+function plots(t, ext) {
+  const rows = parseCsv(t.slice(0, 20000), ext === "tsv" ? "\t" : ",").filter(r => !/^\s*[#;%]/.test(r[0])).slice(1, 24), num = c => c != null && c.trim() !== "" && isFinite(c), most = i => rows.filter(r => num(r[i])).length > rows.length * .7;
+  return rows.length > 2 && most(0) && rows[0].some((_, i) => i && most(i));
+}
+function plotIt(it) {
+  const b = h("button", { type: "button", class: "btn pv-plot", "data-size": "s", title: "Draw the columns as traces, with cursors and comments" }, icon("wave"), "Plot");
+  b.addEventListener("click", () => import("../ui/preview.js").then(m => { it.design = "sim"; m.asText(it, false); }));
+  return b;
+}
+
 export async function render(it, { source, mode, signal } = {}) {
+  if (isPage(it)) return { node: (await import("./project.js")).projectView(it, { signal }) };   // a project's designs, or the projects
   let k = kindOf(it.name);
-  if (k === "kicad" && !source) return { node: (await import("./cad.js")).cadView(it, { signal }), source: true };   // KiCad's own drawing, with parts and nets to click (cad.js); Source shows the file
-  if (k === "kicad") k = "code";
-  if (k === "model3d") return { node: (await import("./model3d.js")).model3dView(it, { signal }) };   // STEP, STL, VRML, GLB: meshed by the server, turned in <model-viewer>
+  if (isDesign(it) && !source) {   // the design viewer (design.js) with what suits the file: KiCad's own drawing, a model, a chip's layers, traces
+    if (k === "kicad") return { node: (await import("./cad.js")).cadView(it, { signal }), source: true };
+    if (k === "model3d") return { node: (await import("./model3d.js")).modelView(it, { signal }) };
+    if (k === "chip") return { node: (await import("./chip.js")).chipView(it, { signal }) };
+    return { node: (await import("./traces.js")).tracesView(it, { signal }), source: true };
+  }
+  if ((k === "model3d" || k === "chip") && !source) return noPreview(it, S.offline ? "Drawings need a connection to your Hive." : fullOver() ? ["Full mode has ended. Sign in again to see the drawing.", " ", backBeside()] : can("files") ? "This drawing doesn't show here." : "Your sign-in can't show drawings.");
+  if (k === "kicad" || k === "model3d" || k === "plot") k = "code";
   if (it.kb) {   // the Knowledge API gives images and PDFs as bytes and everything else as text, so the rest shows as text
     if (["video", "audio", "xlsx", "docx", "pptx"].includes(k)) return noPreview(it, "This kind of project file doesn't show here yet. Attach it to a message to preview it.");
     // A project page (html) runs in the panel, and a drawing (svg) shows as a picture, both through the server, redacted (R111).
@@ -247,13 +266,12 @@ export async function render(it, { source, mode, signal } = {}) {
       if (mode === "text") return { ...r, node: wrap(h("div", { class: "pv-md" }, markdown(tx.t, null, null, { dated: true, base })), tx.cut ? cutNote() : null) };
       return { ...r, node: (await import("./paged.js")).paged(tx.t, { cut: tx.cut, base }) };
     }
-    case "table": return rich(wrap(grid(tx.t, extOf(it.name), it.name), tableSize(tx.t, extOf(it.name), tx.cut), tx.cut ? cutNote() : null));
+    case "table": return rich(wrap((it.kb || it.id) && !it.box && plots(tx.t, extOf(it.name)) ? h("div", { class: "pv-tbar" }, plotIt(it)) : null, grid(tx.t, extOf(it.name), it.name), tableSize(tx.t, extOf(it.name), tx.cut), tx.cut ? cutNote() : null));
     case "mermaid": return rich(wrap(fenceBlock("mermaid", tx.t)));
     case "latex": {   // \includegraphics finds pictures sent in the same message
       const sibling = n => (!it.kb && it.id && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(n) ? fileHref({ id: it.id, name: n }) : null);
       return rich(wrap((await import("./latex.js")).latex(tx.t, { sibling }), tx.cut ? cutNote() : null));
     }
-    case "touchstone": return rich(wrap(fenceBlock(extOf(it.name) + " title=" + it.name.replace(/\s/g, "_"), tx.t)));
     case "spice": return rich(wrap(fenceBlock("spice title=" + it.name.replace(/\s/g, "_"), tx.t)));
     case "json": {
       if (tx.cut) return { node: asCode("json", it.name, tx), text };

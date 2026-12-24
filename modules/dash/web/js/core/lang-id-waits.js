@@ -22,7 +22,7 @@ const SELF = {
   "Answer with a reply to the request in this conversation": "Jawab dengan balasan atas permintaan di percakapan ini",
   "Approve: sends “Approved.” to the conversation": "Setujui: mengirim “Disetujui.” ke percakapan",
   "Chats in this track": "Obrolan di jalur ini",
-  "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "Perintah dan apa yang dikatakan agen ini disembunyikan: mode penuh berakhir bersama sesi masuk Anda. Masuk lagi untuk melihatnya.",
+  "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "Mode penuh sudah berakhir, jadi perintah dan apa yang dikatakan agen ini disembunyikan. Masuk lagi untuk melihatnya.",
   "Comment: write an answer": "Komentar: tulis jawaban",
   "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "Tidak bisa menyegarkan pemakaian, jadi ini menampilkan yang terakhir dibaca. Sistem terus mencoba.",
   "Delete this side chat?": "Hapus obrolan samping ini?",

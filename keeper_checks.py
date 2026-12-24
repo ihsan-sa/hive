@@ -7,7 +7,7 @@ can name each and act on what it lists.
 
 Prints, since the last keeper result post (or 3 h back):
   watchdog: age of ~/.hive/watchdog.json and the posts in thread watchdog
-  noticed: the person's posts that read as finding a problem first (progress.NOTICED), each with id and thread
+  noticed: the person's posts that tell of something not working that they ran into first (noticed.py reads them every hour), each with id, thread and what is wrong
   runs: runs graded silent or nothing, each with name, thread and why
   lint: the `hive summary lint` count line
   progress: the steer line and the numbers `hive progress` marks worse (the brief's "name the worst numbers")
@@ -20,12 +20,6 @@ import datetime as dt, json, re, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
-NOTICED = re.compile(r"\b(?:hello\?|status\?|not seeing|noticed|isn.t working|broken|nothing happen|why am i not|still (?:not|no|isn|doesn|waiting|nothing|broken|missing)\b|why (?:is|are|does|do)\b[^?.!\n]{0,60}?\b(?:not|no|isn.t|doesn.t|don.t|only|gap|wrong|missing)\b)", re.I)
-QUOTED = re.compile(r'"[^"\n]{1,300}"|\u201c[^\u201d\n]{1,300}\u201d')  # quoted text is a page the person points at, not their report
-try:  # the one definition, when progress.py imports cleanly; the copy above is its 11-19 text
-    sys.path.insert(0, str(HOME / "core")); from progress import NOTICED, QUOTED  # noqa: F811
-except Exception: pass
-
 def rows(path):
     try:
         for line in open(path):
@@ -40,6 +34,18 @@ def since_default(posts, now):
     last = [p["at"] for p in posts if p.get("thread") == "keeper" and p.get("from") not in ("starter", "person") and p.get("at")]
     return max(last) if last else dt.datetime.fromtimestamp(now - 3 * 3600, dt.timezone.utc).isoformat(timespec="seconds")
 
+def noticed_lines(posts, since):
+    """The faults the person met first that were read since the last keeper round. By the hour of the reading, not of the post: the pass comes hourly, and a post
+    made just before a round is read after it."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import noticed
+        early = (dt.datetime.fromisoformat(since) - dt.timedelta(hours=6)).isoformat(timespec="seconds"); ps = noticed.theirs(posts, early); got = noticed.found(ps)
+    except Exception as e: return [f"noticed: couldn't read them ({clip(e, 80)}): `python3 -I ~/core/noticed.py list`"]
+    if got is None: return [f"noticed: not counted, too few of their last {len(ps)} posts have been read (hive-asks.service runs `noticed.py tick` every hour)"]
+    got = [(p, r) for p, r in got if r["at"] > since]
+    return [f"noticed: {len(got)} posts of the person tell of something not working that they ran into first; for each real one, name what should have found it"] + [
+        f"  {p['id']} ({p.get('thread')}): {clip(r['fault'], 140)}" for p, r in got]
+
 def report(posts, outcomes, watchdog, since, now, lint_line=""):
     out = []
     at = (watchdog or {}).get("at")
@@ -47,9 +53,7 @@ def report(posts, outcomes, watchdog, since, now, lint_line=""):
     wd = [p for p in posts if p.get("thread") == "watchdog" and p.get("at", "") > since]
     out.append(f"watchdog: watchdog.json {age}; {len(wd)} posts in thread watchdog since {since[:16]}")
     for p in wd[-5:]: out.append(f"  {p['id']} {p.get('from')}: {clip(p.get('text', ''), 110)}")
-    hits = [p for p in posts if p.get("from") == "person" and not p.get("relay_of") and p.get("at", "") > since and NOTICED.search(QUOTED.sub(" ", str(p.get("text", ""))))]
-    out.append(f"noticed: {len(hits)} person posts read as finding a problem first; each real one is a missing watchdog check")
-    for p in hits: out.append(f"  {p['id']} ({p.get('thread')}): {clip(p.get('text', ''), 110)}")
+    out += noticed_lines(posts, since)
     bad = [r for r in outcomes if r.get("grade") in ("silent", "nothing") and str(r.get("started", "")) > since]
     out.append(f"runs: {len(bad)} graded silent or nothing since {since[:16]} (a person's one is an ask with no answer: check `hive asks list` has it and someone owns it)")
     for r in bad: out.append(f"  {r.get('name')} {r.get('grade')} ({r.get('thread')}, from {r.get('from')}): {clip(r.get('why', ''), 100)}")

@@ -1,6 +1,6 @@
 /* The writer (ui/writer.js, #docs/w/<path>) and the Documents list's Writing section (views/docs.js). One line of controls, then the page:
-   the text, what it makes (the Markdown drawn as typed, or the PDF), or both with a hairline between them. It fills the window; only the
-   text and the preview scroll. On a phone one side shows at a time. */
+   the text (a Markdown document's shows finished as it is typed, ui/livemd.js), and beside it the PDF, the versions or a comparison, with a
+   hairline between them. It fills the window; only the text and what is beside it scroll. On a phone one side shows at a time. */
 .cm-fpane:has(>.wrp){display:flex;flex-direction:column;padding:0}
 .cm-fpane>.page.wrp,html[data-look=a] .cm-fpane>.page.wrp{flex:1 1 0;min-height:0;display:flex;box-sizing:border-box;width:100%;max-width:none;margin:0;padding:0}
 .wr{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -29,20 +29,69 @@ html[data-look=a] .cm[data-side=float] .cm-convo:has(>.cm-fpane>.wrp){padding-in
 .wr-edit{position:relative;min-width:0;min-height:0;display:flex}
 .wr-view{display:flex;flex-direction:column;min-width:0;min-height:0}
 .wr[data-show=both] .wr-view{border-left:1px solid var(--line)}
-/* both sides keep one measure, centred, so a line is as long in the text as in the preview */
-.wr-ta,.wr-md:not([hidden]){--col:44rem;box-sizing:border-box;padding:var(--s6) max(var(--s5),(100% - var(--col))/2) var(--s8)}
-.wr-ta{flex:1;width:100%;min-height:0;margin:0;border:0;border-radius:0;background:none;color:var(--ink);font:var(--fs-body)/1.65 var(--font);tab-size:2;resize:none;overflow:auto}
+/* one measure, centred */
+textarea.wr-ta,.wr .lmd-editor .lmd-content{--col:44rem;box-sizing:border-box;padding:var(--s6) max(var(--s5),(100% - var(--col))/2) var(--s8)}
+textarea.wr-ta{flex:1;width:100%;min-height:0;margin:0;border:0;border-radius:0;background:none;color:var(--ink);font:var(--fs-body)/1.65 var(--font);tab-size:2;resize:none;overflow:auto}
 .wr[data-kind=tex] .wr-ta{--col:52rem;font:var(--fs-small)/1.65 var(--mono)}
 .wr-ta:focus,.wr-ta:focus-visible{outline:none}   /* the caret shows where the keyboard is; the hairline over the text darkens */
 .wr-edit:has(.wr-ta:focus-visible){box-shadow:inset 0 1px 0 var(--edge)}
-.wr-md,.wr-pane{min-height:0;overflow:auto}
-.wr-md:not([hidden]){flex:1}
-.wr-md>:first-child{margin-top:0}
-.wr-md:not([hidden])+.wr-pane{display:none}
+.wr-pane{min-height:0;overflow:auto}
 .wr-pane{flex:1;padding:var(--s2) var(--s5) var(--s7)}
 .wr-ph{display:flex;align-items:center;gap:var(--s2);box-sizing:border-box;min-height:48px;padding:0 var(--s5)}
 .wr[data-show=read] :is(.wr-pane,.wr-ph){padding-inline:max(var(--s5),(100% - 56rem)/2)}
 .wr-ph-t{flex:1;margin:0;font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink)}
+
+/* The live text (ui/livemd.js; the editor's own classes begin with lmd- too). A line holds no margins, only padding: the editor adds up the
+   lines' boxes to know where it is. --d is how deep a line stands in lists, --q in quotes, --ql the lists around its outermost quote. */
+.wr .lmd-editor{--in:24px;--qw:13px;--pad:calc(var(--d,0)*var(--in) + var(--q,0)*var(--qw));flex:1;min-width:0;min-height:0;height:100%;background:none;color:var(--ink)}
+.wr .lmd-editor[hidden]{display:none}
+.wr .lmd-editor.lmd-focused{outline:none}
+.wr .lmd-editor .lmd-scroller{font:var(--fs-body)/1.65 var(--font);overflow:auto}
+.wr .lmd-editor .lmd-content{position:relative;isolation:isolate;caret-color:var(--ink);tab-size:2;overflow-wrap:anywhere}
+.wr .lmd-editor .lmd-line{--pad:calc(var(--d,0)*var(--in) + var(--q,0)*var(--qw));position:relative;padding:0 0 0 var(--pad)}
+.wr .lmd-editor .lmd-gap{line-height:1.1}   /* the empty line between two paragraphs */
+.wr .lmd-editor .lmd-q{color:var(--ink-2)}
+.wr .lmd-editor .lmd-q::after,.wr .lmd-draw::after{content:"";position:absolute;inset:0 auto 0 calc(var(--ql,0)*var(--in));width:calc(var(--q,0)*var(--qw));background:repeating-linear-gradient(to right,var(--line-2) 0 3px,transparent 3px var(--qw));pointer-events:none}
+.wr .lmd-editor .lmd-h{line-height:var(--lh-tight);font-weight:var(--w-bold);padding-top:.7em;padding-bottom:.25em}
+.wr .lmd-editor .lmd-h:first-child{padding-top:0}
+.wr .lmd-h1{font-size:var(--fs-head)}.wr .lmd-h2{font-size:var(--fs-lead)}.wr .lmd-h3{font-size:var(--fs-title)}.wr .lmd-h5,.wr .lmd-h6{color:var(--ink-2)}
+.wr .lmd-foot{color:var(--ink-2);font-size:var(--fs-small)}
+.lmd-strong{font-weight:var(--w-bold)}.lmd-em,.lmd-draw em{font-style:italic;font-synthesis:style}.lmd-del{text-decoration:line-through}
+.lmd-mark,.lmd-mark *{color:var(--ink-3);font-weight:var(--w-regular,400);text-decoration:none}
+.lmd-code1{font-family:var(--mono);font-size:.9em;padding:.05em .3em;border-radius:var(--r-s);background:var(--sunken)}
+.lmd-src1{font-family:var(--mono);font-size:.9em}
+.lmd-fn{font-size:.75em;vertical-align:super;line-height:1}
+.lmd-link{text-decoration:underline;text-decoration-color:color-mix(in oklab,currentColor 40%,transparent);text-underline-offset:2px}
+.lmd-openw{white-space:nowrap}
+.md .lmd-open,.lmd-openw .lmd-open{position:relative;margin-left:6px;padding:1px 8px;border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--surface);color:var(--ink-2);font:var(--fs-meta)/1.5 var(--font);text-decoration:none;cursor:pointer}
+.lmd-openw .lmd-open:hover{color:var(--ink);border-color:var(--edge)}
+.lmd-rule{display:inline-block;width:100%;height:1px;background:var(--line-2);vertical-align:middle}
+.lmd-lang{color:var(--ink-3);font-size:var(--fs-meta);user-select:none}
+/* bullets, numbers and boxes stand in the space their list is moved in by */
+.lmd-marks{display:inline-flex;justify-content:flex-end;box-sizing:border-box;width:calc(var(--k)*var(--in));margin-left:calc(var(--k)*var(--in)*-1);white-space:nowrap;vertical-align:baseline;user-select:none}
+.lmd-b,.lmd-box{flex:none;box-sizing:border-box}
+.lmd-b{width:var(--in);padding-right:9px;color:var(--ink-2);text-align:right}
+.lmd-n{display:flex;justify-content:flex-end;padding-right:6px;font-variant-numeric:tabular-nums}
+.wr .lmd-box{position:relative;top:2px;align-self:center;width:15px;height:15px;min-width:0;min-height:0;margin:0 6px 0 3px;padding:0;border:1.5px solid var(--edge);border-radius:4px;background:var(--surface);color:var(--surface);cursor:pointer}
+.wr .lmd-box:hover{border-color:var(--ink-2)}
+.wr .lmd-box[aria-checked=true]{border-color:var(--ink);background:var(--ink)}
+.wr .lmd-box[aria-checked=true]::before{content:"";box-sizing:border-box;position:absolute;left:3.5px;top:0;width:5px;height:9px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(42deg)}
+.wr .lmd-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.wr .lmd-box::after{content:"";position:absolute;inset:-6px}
+/* code, and the source of a drawing while the caret is in it */
+.wr .lmd-editor :is(.lmd-code,.lmd-srcline){z-index:0;padding-left:calc(var(--pad) + 12px);padding-right:12px;font-family:var(--mono);font-size:var(--fs-small);line-height:1.55}
+.wr .lmd-editor :is(.lmd-code,.lmd-srcline)::before{content:"";position:absolute;z-index:-1;inset:0 0 0 var(--pad);border:solid var(--line);border-width:0 1px;background:var(--sunken)}
+.wr .lmd-editor :is(.lmd-code-a,.lmd-src-a)::before{border-top-width:1px;border-radius:var(--r-m) var(--r-m) 0 0}
+.wr .lmd-editor :is(.lmd-code-z,.lmd-src-z)::before{border-bottom-width:1px;border-radius:0 0 var(--r-m) var(--r-m)}
+.wr .lmd-editor :is(.lmd-code-a.lmd-code-z,.lmd-src-a.lmd-src-z)::before{border-radius:var(--r-m)}
+.wr .lmd-editor :is(.lmd-code-a,.lmd-src-a){padding-top:6px}
+.wr .lmd-editor .lmd-src-z{padding-bottom:6px}
+.wr .lmd-editor .lmd-fence{line-height:1.3;color:var(--ink-3)}
+.wr .lmd-draw{position:relative;display:flow-root;padding:2px 0 2px calc(var(--d,0)*var(--in) + var(--q,0)*var(--qw));cursor:text}
+.wr .lmd-draw>.md{white-space:normal;line-height:1.55}
+.wr .lmd-draw>.md>:is(:first-child,.rc-eq){margin-block:0}   /* the empty lines around it are its margins */
+.wr .lmd-draw[data-open]{padding-top:var(--s2)}
+.wr .lmd-draw[data-kind=table] :is(td,th){min-width:2em}
 
 /* the menu of suggestions at the caret */
 .wr-ac{position:absolute;z-index:6;margin:0;padding:4px 0;list-style:none;min-width:200px;max-width:min(420px,100%);max-height:264px;overflow:auto;
@@ -112,9 +161,10 @@ html[data-look=a] .cm[data-side=float] .cm-convo:has(>.cm-fpane>.wrp){padding-in
   html[data-look=a] .wr-title{padding-left:42px}
   .wr-acts{width:100%}
   .wr-acts>.seg{margin-right:auto;align-items:center}
-  .wr-ta,.wr-md:not([hidden]){padding:var(--s4) var(--s4) var(--s8)}
-  .wr-ta,.wr[data-kind=tex] .wr-ta{font-size:16px}   /* 16px: iOS doesn't zoom into the field */
+  textarea.wr-ta,.wr .lmd-editor .lmd-content{padding:var(--s4) var(--s4) var(--s8)}
+  .wr[data-kind] textarea.wr-ta,.wr .lmd-editor .lmd-scroller{font-size:16px}   /* 16px: iOS doesn't zoom into the field */
   .wr-pane,.wr-ph{padding-inline:var(--s4)}
   .wr-cmp-b{margin-left:0}
 }
-@media (forced-colors:active){.wr-ta:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}
+@media (pointer:coarse){.wr .lmd-box{width:20px;height:20px;margin:0 2px 0 2px}.wr .lmd-box[aria-checked=true]::before{left:5.5px;top:1.5px;width:6px;height:11px}.wr .lmd-box::after{inset:-12px -10px}}
+@media (forced-colors:active){.wr-ta:focus-visible{outline:2px solid Highlight;outline-offset:-2px}.wr .lmd-box[aria-checked=true]{background:Highlight;color:HighlightText;forced-color-adjust:none}}

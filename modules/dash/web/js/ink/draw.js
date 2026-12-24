@@ -684,10 +684,14 @@ export function blankAim(aim, own) {
 // caret under the line, its tip in the nearest gap between two characters, before the first or after the last one. With a fraction
 // bar or a line close under it, the caret hangs from above instead. With no writing beside it, it stays where it was aimed.
 export function caretAt(x, y, own) {
+  // a picture isn't a character: a caret on one stays where it was aimed, close under it, as writing in a photo is small; pen
+  // writing on the photo still takes it, a line written under or beside the photo doesn't
+  const holds = (p, u, v) => u >= p.x && u <= p.x + p.w && v >= p.y && v <= p.y + p.h, on = own.filter(b => b.pic && holds(b, x, y)).at(-1), drop = on ? 4 : 12;
+  own = own.filter(b => !b.pic && (!on || holds(on, b.x + b.w / 2, b.y + b.h / 2)));
   const tall = l => { const h = l.map(b => b.h).sort((a, b) => a - b); return Math.max(12, h[Math.floor((h.length - 1) * .75)]); };
   const off = b => Math.max(0, b.y - y, y - b.y - b.h), near = own.filter(b => Math.abs(b.x + b.w / 2 - x) < 150 + b.w / 2);
   let d = Math.min(...near.map(off));
-  if (!(d <= 40)) return { x, y: y + 12, u: 1, up: false };
+  if (!(d <= 40)) return { x, y: y + drop, u: 1, up: false };
   const joined = l => { const c = []; for (const b of [...l].sort((a, b) => a.x - b.x || a.w - b.w)) { const p = c.at(-1); if (p && p.x + p.w - b.x > .3 * Math.min(p.w, b.w)) { const y1 = Math.max(p.y + p.h, b.y + b.h); p.w = Math.max(p.x + p.w, b.x + b.w) - p.x; p.y = Math.min(p.y, b.y); p.h = y1 - p.y; } else c.push({ ...b }); } return c; };
   const level = near.filter(b => off(b) <= Math.max(d, 8)), h0 = tall(level), H = Math.min(2 * h0, tall(joined(level.filter(b => b.w < 3 * h0)))), u = Math.max(.8, Math.min(2, H / 24)), cy = d > 8 ? y + (near.some(b => off(b) === d && b.y > y) ? d + H / 2 : -d - H / 2) : y;
   const row = near.filter(b => b.y < cy + H * .5 && b.y + b.h > cy - H * .5);
@@ -699,7 +703,7 @@ export function caretAt(x, y, own) {
     const p = ch.at(-1), over = p ? p.x1 - b.x : -1;
     if (p && over > .3 * Math.min(p.x1 - p.x, b.w)) { p.x1 = Math.max(p.x1, b.x + b.w); p.l.push(b); } else ch.push({ x: b.x, x1: b.x + b.w, l: [b] });
   }
-  if (!ch.length) return { x, y: y + 12, u: 1, up: false };
+  if (!ch.length) return { x, y: y + drop, u: 1, up: false };
   // the gaps: before the first, between neighbours, after the last; a gap with no paper in it is likelier inside a letter
   let best = null;
   for (let i = 0; i <= ch.length; i++) {
@@ -1035,7 +1039,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     default: return null;
   }
   if (m.label && !OWN_LABEL.has(k)) {
-    const L = layNote(m.label, 320, N, 4), lw = L.w;
+    const L = layNote(m.label, m.lw || 320, N, m.lw ? 8 : 4), lw = L.w;
     let x = box.x + box.w + 10, y = box.y + Math.min(box.h, 40) / 2 + 7;
     if (caret) { x = box.x + box.w + 7; y = caret.up ? box.y + box.h - 3 : box.y + box.h + 4; }
     if (m.anchor && k !== "arrow" && k !== "line") { x = box.x; y = box.y + box.h + N; }   // on printed words: under them, not over the words after
@@ -1046,7 +1050,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       x = mx + nx * 12 - (nx < -.2 ? lw : nx > .2 ? 0 : lw / 2); y = my + ny * 12 + (ny > .2 ? N : 0) - 2;
     }
     if (x + lw > W - 4) { x = Math.max(4, box.x + box.w - lw); y = caret?.up ? box.y - 6 : box.y + box.h + N + 2; }
-    note = { x: x + (m.ldx || 0), y: y + (m.ldy || 0), ...L, up: !caret ? 0 : caret.up ? 12 : 18 };   // ldx, ldy: moved to keep clear of other notes (clearLabel, below)
+    note = { x: m.lx ?? x + (m.ldx || 0), y: m.ly ?? y + (m.ldy || 0), ...L, up: !caret ? 0 : caret.up ? 12 : 18 };   // ldx, ldy: moved to keep clear of other notes (clearLabel, below); lx, ly, lw: beside a picture (besidePic, below)
   }
   if (note) note.n = N;
   // the line styles: dashed, and a light fill inside a ring or a box
@@ -1216,4 +1220,33 @@ export function clearLabel(b, notes, ink, n, up = 0) {
   if (dy <= n * (up ? .5 : 2)) return { dx: 0, dy };
   for (const y of up ? [-up, 0] : [0]) for (let dx = 4; dx <= 260 && b.x + dx + b.w <= W - 4; dx += 4) if (low(dx, y, 8) == null) return { dx, dy: y };
   return { dx: 0, dy };
+}
+/** Where a mark's words go when they would lie on the person's picture (a photo of their working): in the margin beside it, level
+ *  with the mark, as a tutor writes beside a page and not across its lines; the mark itself stays on the picture. The side the mark
+ *  is nearer to, wrapped to the room there and moved down to the first clear place; the other side when that saves a long way down;
+ *  under the picture when it leaves no margin, unless that is so far off, or so near another picture, that nobody could tell which
+ *  mark they belong to. b: the words' box as first laid; mark: the mark's box; y: the words' first baseline; n: their letter size;
+ *  tail: where an arrow starts, for its words stand there. null: the words are on no picture, are only a short name, or have nowhere
+ *  better: they stay by their mark. */
+export function besidePic(b, mark, label, y, n, notes, ink, tail) {
+  if (b.w <= n * 3) return null;   // a short name ("A", "node 2") stays beside the part it names: off in the margin nobody could tell which
+  const pics = ink.filter(s => s.pic), hit = pics.filter(s => hitBox(b, s.b, 0)); if (!hit.length) return null;
+  const [cx, cy] = tail || [mark.x + mark.w / 2, mark.y + mark.h / 2], on = s => cx >= s.b.x && cx <= s.b.x + s.b.w && cy >= s.b.y && cy <= s.b.y + s.b.h;
+  const p = (pics.filter(on).at(-1) || hit.at(-1)).b, far = (tail ? cy : mark.y + mark.h) + 300, busy = notes.concat(mark), GAP = 10; let best = null;
+  const put = (L, lw, lx, ly, cost, under) => {
+    if (L.w > lw || L.lines.at(-1).endsWith("…")) return;
+    const y0 = ly;
+    for (let k = 0, low; k < 40 && (low = blocked({ x: lx, y: ly - L.top, w: L.w, h: L.h }, busy, ink)) != null; k++) ly = low + 6 + L.top;
+    const top = ly - L.top, from = under ? p.y + p.h : cy;
+    if (top + L.h > far || (!under && top > p.y + p.h)) return;   // beside, but below the photo's foot: under the next photo, not beside this one
+    if (pics.some(({ b: q }) => q !== p && q.x < lx + L.w && q.x + q.w > lx && q.y < top && q.y + q.h > from)) return;   // past another photo: they would seem to be about that one
+    cost += ly - y0;
+    if (!best || cost < best.cost) best = { lw, lx, ly, cost };
+  };
+  const right = W - 4 - (p.x + p.w + GAP), left = p.x - GAP - 4;
+  if (right >= n * 4) { const L = layNote(label, Math.min(right, 320), n, 8); put(L, right, p.x + p.w + GAP, y, Math.max(0, p.x + p.w - mark.x - mark.w) / 4); }
+  if (left >= n * 4) { const L = layNote(label, Math.min(left, 320), n, 8); put(L, left, p.x - GAP - L.w, y, Math.max(0, mark.x - p.x) / 4); }
+  const lw = Math.max(160, Math.min(320, p.w)), L = layNote(label, lw, n, 8), x = Math.max(p.x, Math.min(tail ? cx : mark.x, p.x + p.w - L.w));   // under this photo, not hanging out under the one next to it
+  put(L, lw, Math.max(4, Math.min(x, W - 4 - L.w)), p.y + p.h + GAP + L.top, 200, true);
+  return best && { lw: Math.min(best.lw, 320), lx: best.lx, ly: best.ly };
 }

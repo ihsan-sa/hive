@@ -1301,28 +1301,19 @@ def reaped_signalled(log, posts, t0, t1):
         if bars and (str(max(bars, key=lambda b: b["at"]).get("text", "")).strip().splitlines() or [""])[-1].lower().startswith("waiting:"): n += 1
     return n
 
-# the person finding a problem before the hive did: a chase ("hello?", "status?"), a thing not working or not showing, a "why is X not".
-# Plain "still" and "why is" matched ordinary feedback and design questions (13 of 29 matches on 2026-11-04), so they need a negative with them.
-# Bare "noticed" was 3 of 3 noise 11-08..11-22 (outreach drafts "I noticed you write...", "dig into my neck i noticed"), so it is gone.
-# "still not the same / as / quite" is a comparison in design notes ("a server is still not the same challenge as a switch", 11-25), not a report: the only noise match 10-26..11-25.
-# "broken" as the head of a compound ("the broken-test example", resume feedback 11-22) is a noun phrase, not a report: the only match 11-22..23 and noise.
-# "shouldn't happen", "didn't notice", "isn't good" (11-28: 11281429a8fa, 11281436beed, missed by keeper_checks): over all 3574 person posts to 11-28 they matched 4 posts, all real. Bare "not good" was taste feedback ("that's not good" about a look), so only "isn't good".
-# "not acceptable", "what happened to", "where did ... go" (11-28: 11281812dde9 "ugh this is not acceptable no data should be lost", 1128180900b2 "what happened to it" about a lost voice memo; both missed): over all 3580 person posts to 11-28 they matched 8 posts, all the person finding a loss or failure. Bare "unacceptable" was a standing standard ("anything less than perfect ... is unacceptable", 11-25), so only "not acceptable".
-NOTICED = re.compile(r"\b(?:hello\?|status\?|not seeing|isn.?t working|should(?:n.?t| not) (?:have )?(?:happen|be happening)|did(?:n.?t| not) notice|isn.?t good\b|not acceptable|what happened to\b|where did\b[^?.!\n]{0,40}?\bgo\b|broken(?![-\w])|nothing happen|why am i not|still (?:not(?! (?:the same|as|quite)\b)|no|isn|doesn|waiting|nothing|broken|missing)\b|why (?:is|are|does|do)\b[^?.!\n]{0,60}?\b(?:not|no|isn.t|doesn.t|don.t|only|gap|wrong|missing)\b)", re.I)
-
 # Words inside quotes are a page or a post the person is pointing at, not their report: 'a box around "... catch a broken circuit"' (11-25) was the only match 11-25..26.
 QUOTED = re.compile(r'"[^"\n]{1,300}"|\u201c[^\u201d\n]{1,300}\u201d')
 
-
-def noticed_in(text):
-    return bool(NOTICED.search(QUOTED.sub(" ", str(text))))
-
+def noticed_in(posts, t0, t1):
+    """How many of the person's posts tell of something not working that they ran into before the hive did (core/noticed.py reads them every hour); None while too few are read."""
+    try: f = core_mod("noticed"); got = f.found(f.theirs(posts, t0, t1))
+    except Exception: return None
+    return None if got is None else len(got)
 
 def board_in(posts, t0, t1):
     ps = [p for p in posts if t0 <= p.get("at", "") <= t1]
     person = [p for p in ps if p.get("from") == "person"]
-    noticed = sum(1 for p in person if not p.get("relay_of") and noticed_in(p.get("text", "")))  # a relay is an agent passing on a post already counted (112814306b3f, 11-28)
-    return len(ps), len(person), noticed
+    return len(ps), len(person), noticed_in(posts, t0, t1)
 
 # The Measure's "chase posts a day": a short person post asking after work it waits for ("hello??", "Done yet?", "is our switch done?").
 # Hand-read 12-10..12-17 (projects/hive-meta/person.md "Chase posts"): 10 matches, 7 real; bare "anyone" was 1 of 1 noise (a new topic), so only "anyone there".
@@ -1422,7 +1413,7 @@ def cost_since(t0):
     except (OSError, ValueError, subprocess.SubprocessError, TypeError, AttributeError): return None
 
 COST_CACHE = HOME / ".cache" / "hive-progress-cost.json"
-COST_CACHE_DAYS = 15  # files untouched this long drop out of the cache; --since windows longer than this reparse them
+COST_CACHE_DAYS = 15  # sessions untouched this long drop out of the cache; --since windows longer than this reparse them
 
 def _cost_file(cm, f, ent):
     """One transcript's calls {id: [ts, usd]}, reading only the bytes past the cached offset (transcripts are append-only).
@@ -1482,13 +1473,15 @@ def cost_calls(cm, since):
             files = [main] + (sorted(glob.glob(os.path.join(sub, "*.jsonl"))) if os.path.isdir(sub) else [])
             try: mt = max(os.path.getmtime(f) for f in files)
             except OSError: continue
-            if since and mt < since.timestamp(): continue
+            if since and mt < since.timestamp():   # outside this window, but a wider one may ask next: what was read of it stays
+                if mt >= old: keep.update((f, files_c[f]) for f in files if f in files_c)
+                continue
             msgs = {}
             for f in files:
                 try: ent = _cost_file(cm, f, files_c.get(f))
                 except OSError: continue
                 msgs.update(ent["msgs"])
-                if os.path.getmtime(f) >= old: keep[f] = ent
+                if mt >= old: keep[f] = ent   # by the session's age, not the file's: a long session's old helper files were read again at every run (4 GB each, 2026-12-24)
             if copies[os.path.basename(main)] > 1:
                 seen = counted.setdefault(session, set())
                 msgs = {k: v for k, v in msgs.items() if k not in seen}; seen.update(msgs)
@@ -1523,8 +1516,10 @@ def commits_in(t0, t1):
 
 def projects_unmeasured():
     bad = []
+    if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(d)
+    import plainfile
     for g in sorted(PROJECTS.glob("*/goals.md")):
-        try: txt = g.read_text(errors="replace")
+        try: txt = plainfile.read_text(g, PROJECTS.parent)
         except OSError: continue
         if not MEASURE.search(txt): bad.append(g.parent.name)
     return bad

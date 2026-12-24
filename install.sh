@@ -178,6 +178,7 @@ fi
 pin_service() {
   local sbin="${HIVE_SBIN:-/usr/local/sbin}" units="${HIVE_UNITS:-/etc/systemd/system}"
   [ -d "${HIVE_SYSTEMD_RUN:-/run/systemd/system}" ] && command -v systemctl >/dev/null || { echo "NOTE: no systemd here, so no pin link: messages from the Hive app show as unproved until a key is pinned"; return 1; }
+  [ -w "$units" ] || { echo "NOTE: $units can't be written here (NixOS keeps it read-only), so no pin link: messages from the Hive app show as unproved until a key is pinned"; return 1; }
   cp "$CORE/hive_pin.py" "$sbin/.hive-pin.$$" && chmod 755 "$sbin/.hive-pin.$$" && mv -f "$sbin/.hive-pin.$$" "$sbin/hive-pin" || return 1
   printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link (hive-pin)" "[Socket]" "ListenStream=127.0.0.1:857" "Accept=yes" "MaxConnections=8" \
     "[Install]" "WantedBy=sockets.target" > "$units/hive-pin.socket" || return 1
@@ -196,13 +197,14 @@ if [ "$(id -u)" = 0 ]; then
   U="${1:-hive}"
   command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || die "install git, python3 and curl first"
   # hive-admin lists the Hives here for the app's manager: root-owned, rewritten on every run so a rerun updates it.
+  mkdir -p /usr/local/sbin   # NixOS has no /usr/local
   admin_tool > /usr/local/sbin/hive-admin.$$ && chmod 755 /usr/local/sbin/hive-admin.$$ && mv -f /usr/local/sbin/hive-admin.$$ /usr/local/sbin/hive-admin || die "couldn't write /usr/local/sbin/hive-admin"
   case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
   # Before the rerun's early exit, so a rerun handed a new app key pins it too.
   pin_app "$U" || die "couldn't write the Hive's pins in /var/lib/hive-word"
   PINNER=""; pin_service && PINNER=1
   id "$U" >/dev/null 2>&1 && [ -e "$(eval echo "~$U")/.hive-installed" ] && { echo "$U already has it: sudo -iu $U, then git -C ~/core pull"; exit 0; }
-  new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s /bin/bash "$U"; new=1; }
+  new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s "$([ -x /bin/bash ] && echo /bin/bash || command -v bash)" "$U"; new=1; }
   H="$(eval echo "~$U")"
   # Some systems make homes readable by a group. The Hive's sign-ins are in this one.
   [ -z "$new" ] || chmod 700 "$H"
@@ -317,7 +319,7 @@ codex_get() {
   d="$HOME/.local/bin/.codex.part"; rm -rf "$d"; mkdir -p "$d"
   curl -fsSL --retry 2 -o "$d/c.tgz" "$u" && tar -xzf "$d/c.tgz" -C "$d" && [ -f "$d/codex-$a-unknown-linux-musl" ] \
     && chmod 755 "$d/codex-$a-unknown-linux-musl" && "$d/codex-$a-unknown-linux-musl" --version >/dev/null 2>&1 \
-    && mv -f "$d/codex-$a-unknown-linux-musl" "$HOME/.local/bin/codex"; r=$?
+    && mv -f "$d/codex-$a-unknown-linux-musl" "$HOME/.local/bin/codex" && rm -f "$HOME/.local/bin/codex-code-mode-host"; r=$?   # that one matched the old codex; it comes again below
   rm -rf "$d"; return $r
 }
 if [ "${HIVE_CODEX:-1}" != 0 ] && ! command -v codex >/dev/null && [ ! -x "$HOME/.local/bin/codex" ]; then
@@ -327,6 +329,22 @@ if [ "${HIVE_CODEX:-1}" != 0 ] && ! command -v codex >/dev/null && [ ! -x "$HOME
     [ "$i" = 3 ] || { echo "Codex didn't install (try $i of 3). Trying again in $((i * 10))s."; sleep "${HIVE_RETRY_WAIT:-$((i * 10))}"; }
   done
   [ -n "$ok" ] || echo "NOTE: Codex didn't install, so for now the Hive runs on Claude. The next update tries again, or the app shows how to add it."
+fi
+
+# Codex (0.180 for one) runs every command through a second program beside it. Without that one an agent on ChatGPT starts, can't run
+# anything, and stops (E451, 2026-12-24). It comes from the same release as the codex that is here, so a Hive installed earlier gets its match on
+# its next update. Only for the copy put here above: an npm install brings its own. A release without the file doesn't need it.
+codex_host_get() {
+  case "$(uname -m)" in x86_64 | amd64) a=x86_64 ;; aarch64 | arm64) a=aarch64 ;; *) return 1 ;; esac
+  v="$("$HOME/.local/bin/codex" --version 2>/dev/null | sed -n 's/^codex-cli \([0-9][0-9A-Za-z.-]*\)$/\1/p')"; [ -n "$v" ] || return 1
+  n="codex-code-mode-host-$a-unknown-linux-musl"; d="$HOME/.local/bin/.codex-host.part"; rm -rf "$d"; mkdir -p "$d"
+  code="$(curl -sSL --retry 2 -o "$d/c.tgz" -w '%{http_code}' "${HIVE_CODEX_HOST_URL:-https://github.com/openai/codex/releases/download/rust-v$v/$n.tar.gz}")"; r=$?
+  if [ "$code" = 404 ]; then rm -rf "$d"; return 0; fi
+  [ "$r" = 0 ] && tar -xzf "$d/c.tgz" -C "$d" && [ -f "$d/$n" ] && chmod 755 "$d/$n" && mv -f "$d/$n" "$HOME/.local/bin/codex-code-mode-host"; r=$?
+  rm -rf "$d"; return $r
+}
+if [ "${HIVE_CODEX:-1}" != 0 ] && [ -f "$HOME/.local/bin/codex" ] && [ ! -L "$HOME/.local/bin/codex" ] && [ ! -x "$HOME/.local/bin/codex-code-mode-host" ]; then
+  codex_host_get 2>/dev/null || { sleep "${HIVE_RETRY_WAIT:-10}"; codex_host_get; } || echo "NOTE: part of Codex didn't install, so agents on ChatGPT can't work yet. The next update tries again."
 fi
 
 # The web app is the bundled dash. It's copied fresh, so rerunning this after a pull updates it; the secret stays.
@@ -416,7 +434,7 @@ if [ "$SERVICE" = 1 ]; then
   place "$CORE/hive-progress.service" hive-progress.service; place "$CORE/hive-progress.timer" hive-progress.timer
   systemctl --user daemon-reload
   systemctl --user enable --now hive-progress.timer
-  # The asks register: hourly, the person's new posts become asks in ~/asks.jsonl and delivered ones get marked (hive asks; one or two Sonnet calls).
+  # The asks register: hourly, the person's new posts become asks in ~/asks.jsonl and delivered ones get marked (hive asks; one or two Sonnet calls), and each new post is read for a fault they ran into (noticed.py; one call a post).
   mkdir -p "$U/hive-asks.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-asks.service.d/local.conf"
   place "$CORE/hive-asks.service" hive-asks.service; place "$CORE/hive-asks.timer" hive-asks.timer
   systemctl --user daemon-reload

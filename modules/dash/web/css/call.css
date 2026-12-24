@@ -1,20 +1,22 @@
-/* Colours (design pass 12-15 #3): grey text is --ink-3/--ink-2 (tokens.css has no --muted, so its #aaa fallback was 2.3:1 on white); links and the green buttons are picked for 4.5:1 or more in both themes (white on #1e7e34 is 5.1:1, #0b5cad on white 6.7:1). drive_callpage measures them. */
-body.callpage{margin:0;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);background:var(--bg,#1b1917);color:var(--ink,#eee);font:16px/1.4 system-ui,sans-serif}
+/* The phone's one-tap call page, in the app's own look (k3599, 12-23: it still had the first version's big green buttons). One dark button is the call; everything else is quiet.
+   Grey text is --ink-3/--ink-2 and links are picked for 4.5:1 or more in both themes (design pass 12-15 #3). drive_callpage measures them. */
+body.callpage{margin:0;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);background:var(--bg);color:var(--ink);font:16px/1.45 var(--font)}
 #cp{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px;padding:16px 0 40px}
-.cp-big{height:120px;border:0;border-radius:24px;background:#1e7e34;color:#fff;font-size:28px;font-weight:600}
+.cp-big{height:104px;border:0;border-radius:var(--r-xl);background:var(--ink);color:var(--bg);font:var(--w-bold) 22px/1.2 var(--font)}
 .cp-big:disabled{opacity:.5}.cp-big:active{filter:brightness(.9)}
 .cp-msg{margin:0;min-height:1.2em;color:var(--ink-3);text-align:center}
-h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:8px 0}
+#cp h2{font-size:15px;font-weight:var(--w-bold);color:var(--ink);margin:14px 0 8px}
 .cp-list{display:flex;flex-direction:column;gap:8px}
-.cp-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid var(--line,#444);border-radius:12px;background:var(--surface,#262320)}
+.cp-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border-radius:var(--r-l);background:var(--tint)}
 .cp-row b{display:block}.cp-row small{color:var(--ink-3)}
-.cp-row button,#cp-send button{border:0;border-radius:10px;padding:10px 14px;background:#1e7e34;color:#fff;font-size:15px}
+.cp-row button,#cp-send button{border:0;border-radius:var(--r-pill);padding:10px 16px;background:var(--ink);color:var(--bg);font:var(--w-med) 15px/1.3 var(--font)}
+.cp-row button{background:color-mix(in oklch,var(--ink) 9%,var(--bg));color:var(--ink)}
 .cp-tr{white-space:pre-wrap;font-size:14px;color:var(--ink-2);margin-top:6px}
-.cp-post{padding:10px 12px;border-radius:12px;background:var(--surface,#262320);border:1px solid var(--line,#444);overflow-wrap:anywhere}
-.cp-post.me{background:light-dark(#e3f4e6,#2d3b2f)}.cp-post small{display:block;color:var(--ink-3)}
+.cp-post{padding:10px 12px;border-radius:var(--r-l);overflow-wrap:anywhere}
+.cp-post.me{background:var(--tint)}.cp-post small{display:block;color:var(--ink-3)}
 .cp-post.me small{color:var(--ink-2)}
 .cp-post a{color:light-dark(#0b5cad,#7cc4ff)}
-#cp-send{display:flex;gap:8px;margin-top:8px}#cp-text{flex:1;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line,#444);background:var(--surface,#262320);color:inherit}
+#cp-send{display:flex;gap:8px;margin-top:8px}#cp-text{flex:1;min-width:0;font:16px/1.4 var(--font);padding:11px 14px;border-radius:var(--r-xl);border:1px solid var(--line);background:var(--tint);color:inherit}
 .callpage .ph-call{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:auto;max-height:70vh}
 .callpage .ph-call .btn{min-height:52px;font-size:18px;flex:1}
 .callpage .ph-btns{display:flex;gap:10px}

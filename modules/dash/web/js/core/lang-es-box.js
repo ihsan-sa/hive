@@ -1,6 +1,5 @@
 // es: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
-  "Ask in your message box": "Pregunta en tu cuadro de mensaje",
   "Ask the old machine again for what failed, once its cause is fixed": "Vuelve a pedir a la máquina antigua lo que falló, una vez arreglada la causa",
   "Copies your words and opens your signed box replying to this message: paste them, change them and send": "Copia tus palabras y abre tu cuadro firmado respondiendo a este mensaje: pégalas, cámbialas y envía",
   "Drafted for you: copy it into the box and change what you like.": "Redactado para ti: cópialo en el cuadro y cambia lo que quieras.",

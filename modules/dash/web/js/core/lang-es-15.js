@@ -125,6 +125,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `${v === "is" ? "está terminando" : "están terminando"} para ${who === "an agent" ? "un agente" : who}, que ya acabó${a ? " (" + a + ")" : ""}${dot}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Ningún agente del tablero inició esto, así que no hay nadie a quien escribir sobre ello. Lo ejecuta ${w === "Something outside the board" ? "algo fuera del tablero" : w === "the Hive" ? "el Hive" : w}.`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${pl(a, "agente", "agentes")} y ${help(n)} terminaron en las últimas 24 horas.`],
+    [/^started by (\S+)$/, (_, w) => `iniciado por ${w}`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `iniciado por ${w} a las ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `sin que los iniciara un agente ${v === "is" ? "también está en marcha" : "también están en marcha"}.`],
     [/^(\d+) process(es)?$/, (_, n) => `${n} ${pl(n, "proceso", "procesos")}`],
       // E111b: Now's panel of outside processes, a helper's calls, and Usage's range buttons ("Last 24h")

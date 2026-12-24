@@ -4,6 +4,238 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Ask for a picture in the chat, 2026-12-24
+
+- Ask for a picture ("draw me a fox in the snow") and one comes back in the chat. Then ask for a change to it. It's made on your own ChatGPT sign-in, which you add in Settings under Accounts, and it counts against that plan's limits.
+- With no ChatGPT sign-in you get a simpler drawing, and one line saying why.
+- Agents on a ChatGPT sign-in can run commands again. The installer left out a program that Codex now needs, so they started and then stopped with nothing done. The next update adds it.
+
+## A new chat you're writing stays open, 2026-12-24
+
+- When you send a new chat and start another one right away, the second one stays open while you type. The app used to jump back to the first chat when its message had gone out.
+- If you stay on the page and keep typing, those words go into the chat you just started.
+- A message you send no longer shows twice for a moment.
+
+## The last old words and old buttons are gone, 2026-12-24
+
+- The app now says "project" in the last menus, tips and messages that still said "focus". A chat in no project is under **Chats**.
+- Where full mode has ended, a **Sign in again** button sits beside the words. Some pages told you to press a button at the top of the page, and that button is gone.
+- Settings keeps what you typed under **How I want answers** if full mode ends before it's saved.
+- The history of your notes opens faster after a restart. If it can't be read, the page says so. Before, it could look empty.
+- On a busy day the Machine page lists the first 8 running jobs and the first 4 waiting. **Show all** opens the rest.
+
+## Incoming emails read better on a phone, 2026-12-24
+
+- Mail: words no longer break in the middle on a phone when a sender puts hard spaces between them. Stacks of empty lines in an incoming email show as one.
+
+## Closing a search keeps your place in the chat, 2026-12-24
+
+- When you close a search inside a chat, you're back at the message you were reading. It used to jump to the newest one.
+- Typing only spaces in the search box no longer moves the chat.
+
+## The chat's title stays in view on a phone, 2026-12-24
+
+- On a phone, the end of a long report no longer covers the chat's title and its buttons. The report's name line now goes behind them as you scroll.
+
+## Labels stay off your handwriting, 2026-12-24
+
+- When you put a photo of your work on a sheet and press Check, the tutor's words go in the margin beside the photo or under it. They used to land on top of your writing.
+- A mark for something missing now sits at the line it's about. It used to jump to the photo's bottom corner.
+- If you move or resize the photo after an answer, the words can still land on it.
+
+## A week's notice before a Claude sign-in ends, 2026-12-24
+
+- Settings shows the day each Claude account's sign-in ends. A week before that day you get one line on your list, so you can sign in again in time. The line goes away once you have.
+
+## Put-away asks cost less to check, 2026-12-24
+
+- When a new post lands in a chat, the Hive checks again whether an ask is one you already put away. It used to read all the older posts again each time. Now it reads only the ones that changed.
+
+## A better count of the problems you saw first, 2026-12-24
+
+- The Progress page counts the problems you ran into before the Hive did. It used to look for certain words and missed nearly all of them. Now a model reads each of your posts once. That costs about a cent a post at list price, or comes out of your plan. To turn it off, set `"noticed_a_day": 0` in `config.json`.
+- The number will jump. Those problems were there before, and the old count missed them.
+
+## Clearer words for a buy in progress, 2026-12-24
+
+- The buying page has clear words for more moments of a buy: waiting for Link, checking out, ordered with the receipt still to come, and an order you should check with the shop.
+
+## Maths jobs stop crowding each other, 2026-12-24
+
+- Python maths in an agent's commands now uses one processor core unless the command asks for more. Before, every job tried to use all of them, and on a busy Hive the jobs slowed each other down.
+
+## Documents in Safari, 2026-12-24
+
+- In Safari, a click on a finished table or formula in a document opens its text again. Three quick clicks on a table's last row now show the row as chosen.
+
+## The scoreboard reads less, 2026-12-24
+
+- The scoreboard no longer reads old helper logs again on every run. On a big Hive a repeat run took 24 seconds and now takes 3.
+
+## Fairer turns in the job line, 2026-12-24
+
+- When many jobs wait, one agent with half of the running jobs no longer goes ahead of the others, even if its job has waited 3 hours.
+
+## Boards and parts in a chat say which revision they are, 2026-12-24
+
+- A board, schematic, 3D part, chip layout or simulation an agent sends in a chat now has a card with a small picture of it. The card says which revision it is, how old that is, and whether it is the newest.
+- When it is an older one, a line over the drawing says so, and **Open the newest** and **What changed since** are beside it.
+- 3D parts, chips and simulations say which revision last changed them.
+- A 3D part with no name of its own goes by its file's name. Before, it could say "COMPOUND".
+- Escape in the 3D view lets go of the picked part first. A net you pick on the board no longer dims the schematic.
+- Not tried yet: Firefox, Safari, a real phone.
+
+## One answer, one message, 2026-12-24
+
+- An agent no longer sends its whole answer twice after a hint from the Hive that read like a refusal.
+- When an agent saves a fact about you after it has answered, the note shows in the status lines beside the chat. It used to come as a second message.
+
+## History fills in sooner after a restart, 2026-12-24
+
+- History and the helper list fill in sooner after the app restarts. It keeps what it already read from the logs and reads only what is new.
+
+## Scripts and your JLCPCB sign-in, 2026-12-24
+
+- Once this Hive can sign in to JLCPCB, or keeps a sign-in there, every script an agent wants to run outside the sandbox comes to you, at every power level. A script never runs while the JLCPCB sign-in window is open.
+- **Let models allow scripts**, under **Power and sandbox** in Settings, deletes the kept JLCPCB sign-ins and goes back to the level you picked. You can change it back there.
+
+## Pages that hold still while agents run, 2026-12-24
+
+- Agents, Timeline and the map keep their rows still while agents run, a row in History opens its chat wherever you tap it on a phone, and the "couldn't refresh" note goes away soon after the Hive is back.
+- On a project page, the ⋯ menu stays in its place while a notice bar shows at the top.
+
+## A board that looks real, 2026-12-24
+
+- **Real look** in the 3D view of a board shows a dark board with one strong light, shadows, solder and metal that looks like metal. It is off until you press it.
+- Not tried yet: a real phone.
+- **Expand** fills the window again with a board, a 3D part, a chip or a web page. It had left boards, parts and chips blank and made web pages narrower.
+
+## Safer file views, 2026-12-24
+
+- The app's file, drawing, 3D, simulation and document views no longer show a file through a link an agent planted, or hang on a planted pipe.
+
+## Finding the best deal answers sooner, 2026-12-24
+
+- The search over every shop uses less memory: at most about 860 MB in our two test searches, down from about 1,400 MB. On a busy machine it could be stopped partway and lose every price it had read.
+- The agent is now told to say it has started before it searches. If the full search is stopped or has to wait, it runs two smaller ones instead of joining the long line.
+- `shop search --stores` also takes a shop's site or name, such as `amazon.ca`.
+
+## A usage graph, and the order your Claude plans are used in, 2026-12-24
+
+- Hive > Usage has a graph near the top. Bars show the work done over time, one color for each Claude plan, and lines under them show how full each plan's week is. **Show as a table** lists the same figures in rows.
+- With two or more Claude plans, you can pick how they are used, on the same page: all at once, or one after another in the order you set with the arrows. Before, only the command line could do that.
+- Each plan says when it runs out at the pace of the last six hours, or how much will be left when its week starts again. A line at the top says the same for all your plans together.
+- Work by the hour adds up right. The cost of a long turn used to land whole in the hour the turn ended. Now each hour gets its share.
+- After this update the app reads its old logs once more. Until it is done, the page says it is still reading them and leaves the sums out.
+- Not checked yet: a real phone.
+
+## Answered messages no longer say they were missed, 2026-12-24
+
+- A message no longer turns red with "Hasn't reached the agent" after it was answered. That could happen when two messages sent close together woke the same agent. The line while an agent wakes, and the quote on a sent message, now say the agent and not its code.
+
+## Compare any two revisions of a design, 2026-12-24
+
+- **Changes** on a board, a schematic or a chip layout compares any two revisions: side by side, with a slider, or drawn over each other. Added, removed and moved parts and tracks are listed, and a click goes to each one.
+- 3D parts compare the same three ways, and show how much the size and the volume changed.
+- A comment on a 3D part can sit on one spot of it.
+- Not tried yet: Firefox, Safari, a real phone.
+
+## Documents turn into finished text as you type, 2026-12-24
+
+- The page where you write documents had three views: Write, Both and Preview. Now it's one page. You type Markdown and it turns into finished text as you go: headings, lists, links, tables, formulas and charts. Click a word or a line and its marks come back to edit.
+- The file stays the plain Markdown you typed. **Show the Markdown text** in the ⋯ menu opens it as plain text.
+- A click on a drawn table, formula or chart opens its text. Table cells can't be edited in place yet.
+- Words typed just before you leave the page or close the tab are kept on your device when they couldn't be saved in time. They're back when you open the document again. Before, they could get lost.
+- Not tried yet: Firefox, Safari, a real phone.
+
+## Voice gives its memory back when idle, 2026-12-24
+
+- Voice memos kept about 2 GB of memory in use all day. After 10 minutes without a memo the Hive now gives it back. The first memo after that takes 6 to 40 seconds longer.
+- The cost figures on the **Agents** page stopped refreshing on a Hive with a lot of history, because counting them took longer than the 15 minutes it was allowed. The count now carries on from where it stopped, and a repeat took about half a minute in our check.
+
+## The parts check reads a saved Digi-Key list, 2026-12-24
+
+- `hive-dk-check --list PAGE.txt` reads a saved Digi-Key My Lists page and names each part with less stock than the list wants. Before, it could read only a cart.
+- The job-letter checker no longer lists USD or CAD beside a pay figure as a skill to prove. The figure is still listed, and so is CAD the skill.
+
+## The TV page shows events in words, 2026-12-24
+
+- The Ledger, on the TV page and on its own page, listed many events under the program's internal names, more than a third of them in our check. Each event now has a sentence, in all ten languages. The housekeeping of the program that starts agents isn't listed any more; the log file still has it.
+- A post on the TV page's Ledger takes two lines when it needs them. On one line its words were cut off in the middle.
+- The TV page asked for a file that doesn't exist each time it opened. It doesn't now.
+
+## Delivery dates for your own postal code, 2026-12-24
+
+- When you looked up one item in a shop, the Hive took your postal code and never used it, so Amazon Canada showed delivery dates for somewhere else, up to two weeks late in our check. It now sets the place first and prints it beside the date. If it can't set the place, it says the dates are for another address.
+
+## Boards, chips, 3D parts and simulations open in one kind of screen, 2026-12-23
+
+- Boards, schematics, 3D parts, chip layouts (GDS and OASIS) and simulation results now open the same way: the name, revision and age on top, the views beside them, and the tools at the bottom.
+- The Files panel of a chat lists that chat's designs with small pictures. **All projects**, in the menu on a design's name, lists every project's.
+- The menu on a design's name also goes to the project's other designs, such as from a board to its enclosure.
+- You can compare revisions of a chip or a simulation, and comment on a chip, a simulation or a 3D part. A board has a search for parts and nets.
+- The small pictures are drawn the first time somebody looks, a few seconds each, and kept. One that takes too long to draw shows an icon instead.
+- Not tried yet: Firefox, Safari, a real phone, and two people commenting on one design at the same moment.
+
+## New chat on a project page joins the project, 2026-12-23
+
+- With the signed message box, a chat you started from a project's page was left out of that project. It now goes in, also when you press **New chat** in the sidebar while a project is open.
+- The project shows above the message box before you send. You can pick another one there, or none.
+- Fixed with it: pressing **New chat** right after sending one no longer throws you back to the chat you just sent.
+
+## Astra runs at the effort you pick, 2026-12-23
+
+- When you pick an effort for an agent on Astra or another Codex model, the Hive now passes it to Codex. Before, it passed none, so Astra always ran at its lowest level, low.
+- Codex models have one level above max, called ultra. An agent can ask for it. A Claude agent asked for ultra runs at max, because Claude has no ultra.
+- With no effort picked, a Codex agent still runs at the model's own default. For Astra that is low.
+- If a model doesn't offer the level you asked for, the agent runs at the nearest lower level the model does offer.
+- A Claude agent held at a high effort that moves to Codex at a usage limit now runs Codex at that effort too. That uses your ChatGPT plan faster than before.
+- Fixed the same day: the first agent asked for ultra ran at max. Codex rewrites its list of models each time it starts, and the Hive read that list at a moment when it was empty. The Hive now reads it again until it is whole.
+- Tested with a stand-in for Codex and one real Astra call at ultra. Not yet: the app's effort menu stops at max, so only an agent can ask for ultra.
+
+## One cost for today, and files that stay in their folder, 2026-12-23
+
+- Hive > Usage shows one cost for today and one for this week, the same wherever it appears. Each counts all the work finished in that time, also by agents that started earlier. Tokens count the same way.
+- After the app restarts, those costs show "…" until it has read its logs again. On a Hive with many logs that can take ten minutes or more.
+- If an agent leaves a link in a project or in the notes that leads to a file somewhere else, the app no longer shows that file. A pipe left there no longer makes the app hang.
+- Saving a file or a plan writes into the folder that was checked, even if someone swaps the folder during the save.
+- One view isn't covered yet: the live view of a file still opens it after the check.
+- After you wipe the knowledge base, search no longer shows lines from the wiped notes. If you had just searched for the same words, it could show them for up to two minutes.
+- On a project's page, a long question with answer buttons no longer runs over the column beside it. It shows whole, and any other ask takes two lines.
+- Running jobs and helpers now say CPU or GPU, where they said "processor" or "graphics card". Waiting jobs on the Machine page and in the Jobs list also say which one they are in line for.
+- The top of a chat and the panel beside it now agree on what is waiting for you. An ask that has been closed leaves both, and a chat you just opened shows its own open asks right away instead of waiting for the half-hourly summary.
+- On the TV page, a long agent name in the Agents box now ends in "…". Before, it was cut in the middle of a letter.
+
+## Cases: old KiCad boards open, and the right screw for a 3.0 mm hole, 2026-12-23
+
+- Boards saved by KiCad 4 or 5 now open. Before, some crashed the reader and others read as having no parts.
+- A 3.0 mm mounting hole now gets an M3 screw. Before, it got an M2.5. Holes of 2.0, 2.5, 4.0, 5.0 and 6.0 mm change the same way.
+- A script can give the size of your printer's bed, and the slicer now uses it too. A bed that isn't three sizes is refused before anything is built.
+- The fit check no longer crashes when a part stands taller than the case, and a peg may stand in a mounting hole.
+- More parts get their height from their 3D model, so a case you build again can come out a little different.
+- Tested by opening 14 real boards and making four new cases. None of the four has been printed yet.
+
+## A paused chat says Paused, and an ask shows once, 2026-12-23
+
+- A chat you paused could open as "Waiting to start", with no Resume button, when the app was slow to read your pauses. It now says "Checking…" until it knows, then Paused with Resume. If a read fails, the app tries again by itself.
+- On Needs you, a chat's own ask and the same to-do on its focus card are now one row, and the deadline stays on it. A to-do that covers several chats keeps its own row.
+- In a paused project, every quiet track on its page now says Paused. It used to say Quiet.
+- Warnings at the top, such as "Sign in again to Claude", are now one quiet line. They used to bring the old bar back over the page.
+- The offline line, the phone's call page and the sign-in page now match the rest of the app. The browser's own bar follows light or dark.
+- When your connection drops while a chat is open, the app says so at once, with the time and Try now. Before, that could take 40 seconds, and a plain line covered the page's heading meanwhile. When you're back online, the chat reconnects right away.
+- Tested in a desktop browser at phone size, not yet on a real phone.
+
+## Board routing says when another run won't help, 2026-12-23
+
+- When two router runs in a row leave about as many connections open as the run before, the router says so. It tells the agent to move parts or change the crossing nets, and not to run it again.
+- It follows a board through copies in neighboring folders and small part moves.
+- Tested on the counts from nine real runs that got nowhere. Not yet seen in use on a new board.
+
+## Prints with several colors from the command line, 2026-12-23
+
+- A print with several colors can now start from the command line. Before, it could use only one AMS slot.
+- Tested against a fake printer, not yet on a real print.
+
 ## Study call: someone in front of the board, 2026-12-23
 
 - When a hand, an arm or a body hides part of a line, the tutor waits until it can see the whole line again before it says anything about it. Before, it could say "All correct" over an answer it could not see.
@@ -42,9 +274,21 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - All the controls sit on one line above the document. Your text and the preview fill the rest of the window.
 - Press Write, Both or Preview to choose what you see. The page remembers your choice, and the preview scrolls along with your text.
 - Build PDF, Open PDF, Versions and the document's conversation are under ⋯.
+- Documents over about 4 KB save again. Before, the page said Not saved.
+- Press Enter in a list and the next item starts. Enter on an empty item ends the list.
+- The preview follows the line you are typing, and Escape always closes the ⋯ menu.
 
 ## Smaller fixes, 2026-12-23
 
+- Mail: a letter that waits for you can be approved or rejected there, without going to the Outbox. New mail shows up within about 10 seconds.
+- Mail: words between *stars* in an incoming email show as bold, and its lines run on normally. A link shows as its address in brackets and can't be clicked.
+- A paused chat says Paused everywhere, also when an agent is due to start in it. Its project used to say Working.
+- When an agent hands its work to another one, the receipt under your message follows it to the agent that got it.
+- The quote above the message box no longer names an agent by its code, and a message that couldn't be sent keeps the words you quoted.
+- A question with options lists them once, not twice.
+- On a phone, the round menu button no longer covers the way back in Mail and Knowledge.
+- JLCPCB: the sign-in window notices when you are signed in to the cart. It could keep asking you to sign in.
+- An agent that sets a card for you which points to "the asks above" is now told to write what you should do on the card itself.
 - Stopping a job that waits for the graphics card no longer makes the first job in the line lose its place.
 - The Hive's own Claude runs outside the sandbox no longer start tool servers or shell files an agent left in the login folder.
 - With the sandbox on, signing in from the app, its check that you're signed in and the Design window no longer run anything an agent left in the login folder. If a login ends up holding another account's sign-in, the app says so and asks you to sign in again.
@@ -76,6 +320,8 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Every running job and helper now says which computer it is on, whether it uses the graphics card or the processor or is waiting for the card, and its project if it has one. You see it in a chat's side panel, on the agent's page, on the Machine page and on the Jobs page.
 - On a study sheet, the tutor points at a gap with a small caret when something is missing inside a line. A small circle on empty paper beside a line becomes the same caret, so it no longer reads as a zero.
 - A run on another of your computers now shows in its chat too, with whether it uses the graphics card or the processor, and its project. A job's project is no longer taken from where its script is kept.
+- A project's page sits in a narrower column in the middle of a wide screen. It used to run across the whole page.
+- The Quoting line above the message box is as wide as the box. It used to start at the edge of the page.
 
 ## Comments on boards and 3D models on a phone, 2026-12-23
 

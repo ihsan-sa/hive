@@ -9,19 +9,23 @@ A step is a script to run outside, as the user. Who decides goes by the power le
 Money, credentials, opening the machine, anything sent off the machine with their accounts or keys, publishing private details and deleting repos or history
 go to the person at every level, and so does every step when no Claude login can run a warden, or a warden doesn't answer.
 The person's word is a line in a post from them naming the step and its script's hash. It's no secret: an agent can't post as the person, the hash pins the bytes and the step's state makes it single-use.
+Where this Hive can sign in to the factory, or a factory sign-in is kept, no model's yes runs a step: it goes to the owner at every level (shoplock.py), and
+a step waits while a sign-in is open.
 A step runs once. A broker restart marks a running one failed and never runs it again. A script that was refused can't be asked again.
 """
 import errno, fcntl, hashlib, ipaddress, json, os, re, secrets, selectors, shutil, signal, socket, subprocess, sys, tempfile, threading, time, resource
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sandbox
+import sandbox, shoplock
 
 HOME = Path.home()
 CORE, STATE, RUN, BOARD, SOCKETS = HOME / "core", HOME / ".hive", HOME / "run", HOME / "board.jsonl", sandbox.SOCKETS
 STEPS = STATE / "steps"
 MAX_HEAD, MAX_BLOB, MAX_SCRIPT, MAX_PENDING = 2 ** 20, 100 * 2 ** 20, 64 * 2 ** 10, 5
 STEP_S, WARDEN_S, PERSON_S = 600, 1800, 86400
+LOCK_S = 1500     # how long an allowed step waits for a factory sign-in or a cart run to end; those live 20 minutes at most
+WHOLE = 20000     # characters of a script the owner reads in the post itself, where only the owner may allow it
 WARDEN_NAME = re.compile(r"w[0-9a-f]{4}")
 # Read a mention as the starter and the inbox hook do (inbox.py MENTION, CODE), or a spelling they count gets past this.
 NAMES_WARDEN = re.compile(r"(?<![\w.])@w[0-9a-f]{4}\b", re.I)
@@ -66,9 +70,15 @@ def say(text, to=(), thread=None, files=()):
             if p.get("from") == "starter" and p.get("thread") == thread: return p.get("id")
 
 def post_env(name, via=None):
+    via = via or via_of(name)
     return {"HOME": str(HOME), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": os.environ.get("LANG", "C.UTF-8"), "HIVE_NAME": name, **({"HIVE_POST_VIA": via} if via else {})}
 
 def is_warden(name): return bool(WARDEN_NAME.fullmatch(name))
+def via_of(name):
+    """What marks this agent's posts. A call from a limited sign-in has the phone's own run record, which no agent can write: its posts say so, as they do outside the sandbox."""
+    r = run_of(name)
+    return "limited" if r.get("by") == "phone" and r.get("outside") else None
+
 def run_of(name):
     try: return json.loads((RUN / f"{name}.json").read_text())
     except (OSError, ValueError): return {}
@@ -86,17 +96,23 @@ def all_steps():
         except (OSError, ValueError): pass
     return out
 
+BLANKS = "\u115f\u1160\u3164\uffa0\u2800\u034f\u17b4\u17b5"   # letters, to Python, that nobody can see
+
+def script_text(i):
+    """A step's script as bash reads it. Not read_text(), which makes a line of its own after a bare carriage return where bash sees one long comment."""
+    return (sdir(i) / "script").read_bytes().decode(errors="replace")
+
 def clean(text):
     """For showing: what the reader sees is what's there. No control characters, no way out of the fence, nothing that calls anyone."""
-    text = "".join(ch if ch in "\n\t" or (ch.isprintable()) else "?" for ch in text)
+    text = "".join(ch if ch in "\n\t" or (ch.isprintable() and ch not in BLANKS) else "?" for ch in text)
     return text.replace("```", "'''")
 
 def one_line(text):
     return " ".join(clean(text).replace("`", "'").replace("@", "(at)").split())[:400]
 
-def shown(s):
-    body = clean((sdir(s["id"]) / "script").read_text(errors="replace"))
-    if len(body) > 3000: body = body[:3000] + "\n... (the rest is in the attached file)"
+def shown(s, most=3000):
+    body = clean(script_text(s["id"]))
+    if len(body) > most: body = body[:most] + f"\n... ({len(body) - most} more characters: the whole script is in the attached file)"
     return f"Asked by {s['from']}: {one_line(s['why'])}\n\n```\n{body}\n```\n"
 
 def history(s):
@@ -104,7 +120,7 @@ def history(s):
     past = sorted((x for x in all_steps() if x["from"] == s["from"] and x["id"] != s["id"] and x["asked"] <= s["asked"]), key=lambda x: x["asked"])[-5:]
     if not past: return "This agent has asked no earlier steps.\n"
     def one(x):
-        try: body = clean((sdir(x["id"]) / "script").read_text(errors="replace"))
+        try: body = clean(script_text(x["id"]))
         except OSError: body = ""
         return f"- {x['id']}, {x['state']}" + (f", exit {x['code']}" if x.get("code") is not None else "") + f": {one_line(x['why'])}\n```\n{body[:800]}\n```\n"
     return "This agent's earlier steps, oldest first:\n" + "".join(map(one, past))
@@ -122,10 +138,19 @@ def warden_can_run():
     except (OSError, ValueError): return False
     return any((Path(l).expanduser() / ".credentials.json").exists() for l in c.get("logins", []))
 
+def whole(s):
+    """Said above the script, since the app folds a long one: how much of it there is to read."""
+    t = clean(script_text(s["id"])); n = len(t.splitlines())
+    return (f"The script is {n} line{'s' * (n != 1)} and {len(t)} characters. " +
+            ("Open all of it before you say yes.\n\n" if len(t) <= WHOLE else f"Only the first {WHOLE} characters are below: read the attached file before you say yes.\n\n"))
+
 def ask_person(s, why):
-    s["state"] = "person"; s["until"] = time.time() + PERSON_S; save(s)
+    only = shoplock.owner_only()
+    s["state"] = "person"; s["until"] = time.time() + PERSON_S; s["full"] = bool(only); save(s)
     f = attached(s)
-    say(f"Step {s['id']} would run outside the sandbox, as you, on this machine. {why}\n\n{shown(s)}\n"
+    say(f"Step {s['id']} would run outside the sandbox, as you, on this machine. {why}\n\n"
+        + ("This script can reach everything in your account, your JLCPCB sign-in included.\n\n" + whole(s) if only else "") + shown(s, WHOLE if only else 3000) + "\n"
+        + ("Any other file this script calls isn't shown here, and can change after you say yes.\n" if only else "") +
         "git, make or npm run in a project folder can run code an agent planted there, so check what it runs before you say yes.\n"
         f"To let it run, reply with this exact line: `{word(s)}`\nTo refuse: `{word(s, 'deny')}`\nNo answer in a day and it's dropped.", ["person"], s["thread"], [f])
     shutil.rmtree(f.parent, ignore_errors=True)
@@ -142,7 +167,7 @@ def ask_warden(s, n=1):
 
 def route(s):
     s["level"] = sandbox.power()
-    s["flagged"] = bool(ALWAYS_PERSON.search(s["why"] + "\n" + (sdir(s["id"]) / "script").read_text(errors="replace")))
+    s["flagged"] = bool(ALWAYS_PERSON.search(s["why"] + "\n" + script_text(s["id"])))
     if s["level"] == 1: ask_person(s, "At power level 1, this is yours to decide.")
     elif not warden_can_run(): ask_person(s, "No Claude login here can run the warden, so this is yours to decide.")
     else: ask_warden(s)
@@ -152,13 +177,52 @@ def finish(s, state, text):
     say(f"@{s['from']} Step {s['id']}: {text}", [], s["thread"])
 
 def start_step(s, by):
-    """Run it once. The power level may have dropped to 1 since it was asked: only the person's word carries over then."""
-    if by != "person" and sandbox.power() == 1:
-        return ask_person(s, "The power level is now 1, so this is yours to decide.")
-    s["state"] = "running"; s["by"] = by; s["started"] = time.time(); save(s)
-    threading.Thread(target=run_step, args=(s,), daemon=True).start()
+    """Let it run, once: as soon as no factory sign-in is open."""
+    if why := not_enough(s, by): return ask_person(s, why)
+    s["state"] = "waiting"; s["by"] = by; s["until"] = time.time() + LOCK_S; save(s)
+    threading.Thread(target=run_when_free, args=(s["id"],), daemon=True).start()
 
-def run_step(s):
+LEAVING = threading.Event()   # this broker is on its way out: a step that waits stays waiting, for the next one
+
+def not_enough(s, by):
+    """Why BY's yes doesn't run this step, as things are now: they may have changed since it was asked."""
+    only = shoplock.owner_only()
+    if by == "person":   # a yes to the short card, from before a factory sign-in was possible, wasn't to the whole script
+        return only and not s.get("full") and f"You said yes, but I had shown you a shorter card, and {only}. So here is the whole script: read it and say yes again if you still want it."
+    if sandbox.power() == 1: return "The power level is now 1, so this is yours to decide."
+    if only: return f"It's yours to decide at any power level, because {only}."
+
+def run_when_free(i):
+    """Holds the lock a factory sign-in needs alone from before the last look until the script has ended, so neither starts while the other runs."""
+    fd, why = None, "a factory sign-in stayed open for too long, so it didn't run. Ask it again."
+    while fd is None:
+        s = load(i)
+        if s["state"] != "waiting" or LEAVING.is_set(): return   # the owner took their yes back
+        try: fd = shoplock.take(False)
+        except shoplock.Busy:
+            if time.time() >= s["until"]: break
+            time.sleep(0.5)
+        except OSError as x: why = f"I couldn't check whether a factory sign-in is open ({x.strerror or x}), so it didn't run."; break
+    try:
+        with lock:
+            s = load(i)
+            if s["state"] != "waiting" or LEAVING.is_set(): return   # leaving: the next broker starts it (recover)
+            if fd is None: return finish(s, "failed", why)
+            if why := not_enough(s, s["by"]): return ask_person(s, why)
+            s.pop("until", None); s["state"] = "running"; s["started"] = time.time(); save(s)
+        run_step(s, fd)
+    finally:
+        if fd is not None:
+            fcntl.flock(fd, fcntl.LOCK_UN); os.close(fd)   # given back by name: something the script left running has the same open file
+
+def holding(fd, script):
+    """The command that runs SCRIPT. A shell beside it has the lock too, so if this broker dies a sign-in still waits until the script has ended, 10 minutes
+    and a little at most. The script itself doesn't get it: it could give the lock back, and something it left running would keep it."""
+    bash, limit = shutil.which("bash"), shutil.which("timeout")
+    if not bash: return ["/bin/sh", str(script)]
+    return [bash, "-c", f'"$@" {fd}>&-; exit $?', "step", *([limit, "--foreground", "-k", "5", str(STEP_S + 30)] if limit else []), bash, str(script)]
+
+def run_step(s, fd):
     d = sdir(s["id"]); real = sandbox.account_home()
     code, note = None, ""
     try:
@@ -167,7 +231,8 @@ def run_step(s):
                "PATH": f"{real}/.local/bin:" + os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")}
         def limit(): resource.setrlimit(resource.RLIMIT_FSIZE, (2 ** 30, 2 ** 30)); resource.setrlimit(resource.RLIMIT_NOFILE, NOFILE)
         with open(d / "output", "wb") as out:
-            p = subprocess.Popen([shutil.which("bash") or "/bin/sh", str(d / "script")], cwd=real, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=limit)
+            p = subprocess.Popen(holding(fd, d / "script"), cwd=real, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=limit,
+                                 pass_fds=(fd,))
             try: code = p.wait(STEP_S)
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL); p.wait(); note = f"stopped at the {STEP_S // 60} minute limit"
@@ -196,6 +261,7 @@ def verdict(name, req):
         if v == "deny": finish(s, "denied", f"the warden refused: {why}")
         elif v == "person": ask_person(s, f"The warden says this is yours to decide: {why}")
         elif s.get("flagged"): ask_person(s, f"It looks like it touches money, credentials, the network or your accounts, so it's yours to decide at any power level. The warden didn't refuse it, which isn't a yes: {why}")
+        elif only := shoplock.owner_only(): ask_person(s, f"It's yours to decide at any power level, because {only}. The warden didn't refuse it, which isn't a yes: {why}")
         elif v == "hard" and n == 1 and s["level"] == 2: ask_warden(s, 2)
         else: start_step(s, "warden")
     return {"out": f"step {i}: {v}"}
@@ -207,7 +273,7 @@ def ask(name, req, blobs):
     sha = hashlib.sha256(blobs[0]).hexdigest()
     with lock:
         if any(s["sha"] == sha and s["state"] == "denied" for s in all_steps()): return {"err": "this script was refused already, so it can't be asked again. Change what the refusal named"}
-        if sum(s["from"] == name and s["state"] in ("person", "warden1", "warden2", "running") for s in all_steps()) >= MAX_PENDING:
+        if sum(s["from"] == name and s["state"] in ("person", "warden1", "warden2", "waiting", "running") for s in all_steps()) >= MAX_PENDING:
             return {"err": f"you have {MAX_PENDING} steps open already; wait for those"}
         i = secrets.token_hex(3); sdir(i).mkdir(parents=True, mode=0o700)
         (sdir(i) / "script").write_bytes(blobs[0])
@@ -236,7 +302,7 @@ def tick_board(offset):
             with lock:
                 try: s = load(i.lower())
                 except (OSError, ValueError): continue
-                if s["state"] != "person" or not s["sha"].startswith(sha.lower()): continue
+                if not s["sha"].startswith(sha.lower()) or s["state"] not in (("person",) if verb.lower() == "approve" else ("person", "waiting")): continue
                 if verb.lower() == "approve": start_step(s, "person")
                 else: finish(s, "denied", "the person refused it.")
     return offset + len(chunk)
@@ -247,12 +313,14 @@ def tick_time():
             if time.time() < s.get("until", float("inf")): continue
             if s["state"] == "person": finish(s, "expired", "the person didn't answer within a day, so it won't run.")
             elif s["state"] in ("warden1", "warden2"): ask_person(s, "The warden didn't answer in time, so this is yours to decide.")
+            elif s["state"] == "waiting" and time.time() > s["until"] + 60: finish(s, "failed", "it never got its turn, so it didn't run. Ask it again.")   # its thread ended early
 
 def recover():
-    """A step that was running when the broker died may have done anything: it's failed, and never run again."""
+    """A step that was running when the broker died may have done anything: it's failed, and never run again. One still waiting for the lock never began."""
     with lock:
         for s in all_steps():
             if s["state"] == "running": finish(s, "failed", "the broker restarted while it ran, so I don't know how far it got. It won't run again.")
+            elif s["state"] == "waiting": start_step(s, s["by"])
 
 # ---- ctl.sock
 def post(name, req, blobs):
@@ -665,7 +733,9 @@ def main():
         try:
             try: changed = Path(__file__).stat().st_mtime != me
             except FileNotFoundError: changed = True  # its home was removed (a test's throwaway home): before, this raised every tick and the broker never left; 19 were left over on 11-19, up to 9 days old
-            if changed and not any(s["state"] == "running" for s in all_steps()): return  # updated: the starter starts the new one
+            if changed:   # updated: the starter starts the new one
+                with lock:   # so no waiting step begins in this instant
+                    if not any(s["state"] == "running" for s in all_steps()): LEAVING.set(); return
             offset = tick_board(offset)
             tick_time()
             if time.monotonic() >= count_at:  # a slow leak shows in broker.log long before it stops runs

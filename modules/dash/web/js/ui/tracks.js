@@ -12,9 +12,10 @@ import { stopPutAway, keyWords } from "../core/needs.js";
 import { threadHref, go } from "../core/router.js";
 import { when, exact } from "./when.js";
 import { jump } from "./message.js";
-import { rowStand, lineText, flat } from "../views/comms.js";
+import { rowStand, lineText, flat, pausedHere } from "../views/comms.js";
+import { pauseOf } from "./worktiers.js";
 import { newSince, trackOf } from "../core/foci.js";
-import { draft, focusComposer } from "./composer.js";
+import { newChatIn, focusComposer } from "./composer.js";
 import { docsOf, docLink } from "./docs.js";
 import { post as apiPost } from "../core/store.js";
 import { loadFoci } from "../core/foci.js";
@@ -160,11 +161,11 @@ function firstSeenOf(key, doneAt, seenAt) {
 /** doneShows for a block: its key (a track's conversation, a project's id) keeps the first look after it finished. */
 const doneShowsFor = (key, doneAt, seenAt, pts) => doneShows(doneAt, seenAt, pts, Date.now(), firstSeenOf(key, doneAt, seenAt));
 
-const TK_WORD = { needs: "Needs you", working: "Working", waiting: "Waiting", blocked: "Blocked", done: "Finished", quiet: "Quiet", stopped: "Stopped" };
+const TK_WORD = { needs: "Needs you", working: "Working", waiting: "Waiting", blocked: "Blocked", paused: "Paused", done: "Finished", quiet: "Quiet", stopped: "Stopped" };
 /**
  * A conversation's state as a track shows it, from its stand (model.js threadStand, by its key and word) and its latest result. The stand's keys
  * are its own: "asks" waits on the person; a run on it now ("working", "quiet" while it waits on a job it started, "queue", "queued") is running;
- * "stuck", "failed" and "limited" are stopped short; "quiet" with "Waiting on others", a reply nobody answered or a fresh ask waits, as does "nobody"; "ended" was told to stop; "done" is Done only with
+ * "stuck", "failed" and "limited" are stopped short, unless the person paused it (held); "quiet" with "Waiting on others", a reply nobody answered or a fresh ask waits, as does "nobody"; "ended" was told to stop; "done" is Done only with
  * the word Done ("Quiet" and "Replied" are a chat nobody said was finished, so its latest result says, when nothing was written after it).
  * waits: the needs list has it. lr: its latest result ({t, kind}) or null. last: its last post (ms).
  */
@@ -172,6 +173,7 @@ export function stateOf(s, waits, lr, last) {
   if (waits || (s && s.key === "asks")) return "needs";
   if (s && s.running) return "working";
   const k = s ? s.key : "";
+  if (s && s.held) return "paused";   // the person paused it
   if (k === "stuck" || k === "failed" || k === "limited") return "blocked";
   if (k === "ended") return "stopped";
   if (k === "nobody") return "waiting";   // the person wrote and nobody has picked it up
@@ -190,19 +192,22 @@ function resultsCached(th, d) {
   if (c && c.n === n && c.d === d) return c.rs;
   const rs = resultsOf(d && d.posts, 0); RS.set(th, { n, d, rs }); return rs;
 }
-/** Where one conversation stands, as a track's state (stateOf), with its time and words. */
-function standOf(th, waitTh) {
+/** Where one conversation stands, as a track's state (stateOf), with its time and words. held: on a project's page a quiet chat the person paused says
+ *  Paused, as its own page does: nothing in it starts until Resume (12232205e41b: a paused project's tracks said Quiet unless a run was waiting in one). */
+function standOf(th, waitTh, held = false) {
   const d = S.threads.get(th), s = rowStand(th).s, last = d ? d.last : 0;
   const rs = resultsCached(th, d);
-  return { th, state: stateOf(s, waitTh.has(th), rs[rs.length - 1] || null, last), s, last, rs };
+  const state = stateOf(s, waitTh.has(th), rs[rs.length - 1] || null, last);
+  return { th, state: held && state === "quiet" && pausedHere(th) ? "paused" : state, s, last, rs };
 }
-const RANK = { needs: 0, working: 1, blocked: 2, waiting: 3, quiet: 4, stopped: 5, done: 6 };
+const RANK = { needs: 0, working: 1, blocked: 2, waiting: 3, paused: 4, quiet: 5, stopped: 6, done: 7 };
 const URGENT = RANK.waiting;
 
-/** One track's whole state from its conversation and its linked chats. */
-export function trackState(t, waitTh) {
-  if (!t.th) return emptyTrack(t);
-  const all = [t.th, ...t.kids].map(th => standOf(th, waitTh)), root = all[0];
+/** One track's whole state from its conversation and its linked chats. held: say Paused for the quiet ones the person paused (standOf); the home's
+ *  projects leave it out, since they say the project's own pause and fold the quiet ones. */
+export function trackState(t, waitTh, held = false) {
+  if (!t.th) return emptyTrack(t, held);
+  const all = [t.th, ...t.kids].map(th => standOf(th, waitTh, held)), root = all[0];
   // a linked chat shows through when it is more pressing than the track's own conversation: one that needs the person, runs, is blocked or waits.
   // So a track is finished only when its own conversation is and no chat on it is still any of those (a quiet or stopped helper doesn't hold it open).
   // A named track has no conversation of its own: its newest one stands for it, and any of them shows through.
@@ -229,10 +234,10 @@ export function agentsOn(key, agentTracks = (S.foci && S.foci.agent_tracks) || {
   const on = Object.keys(agentTracks).filter(a => (agentTracks[a] || []).includes(key));
   return { on, working: on.filter(a => running && running.has && running.has(a)) };
 }
-/** A named track with no chat filed under it yet (D25: a track is a lane in its project, it needs no lead thread): working while an agent on it runs, else quiet. */
-function emptyTrack(t) {
+/** A named track with no chat filed under it yet (D25: a track is a lane in its project, it needs no lead thread): working while an agent on it runs, else quiet, or paused with its project. */
+function emptyTrack(t, held) {
   const ag = agentsOn(t.named.key), results = filedOn(t.named.key).map(calm).sort((a, b) => b.t - a.t);
-  return { ...t, key: "n:" + t.named.key, title: t.named.name, state: ag.working.length ? "working" : "quiet", last: Math.max(t.named.made ? t.named.made * 1e3 : 0, results.length ? results[0].t : 0), root: { s: null }, all: [], results, doneAt: 0 };
+  return { ...t, key: "n:" + t.named.key, title: t.named.name, state: ag.working.length ? "working" : held && (pauseOf("focus", t.named.focus) || {}).held ? "paused" : "quiet", last: Math.max(t.named.made ? t.named.made * 1e3 : 0, results.length ? results[0].t : 0), root: { s: null }, all: [], results, doneAt: 0 };
 }
 /** Named tracks with no chat in `ths` yet join the groups as empty ones: tracks (the focus's live tracks, foci.js shape) minus those already grouped. */
 export function withEmpty(groups, tracks = [], focus = "") {
@@ -265,7 +270,7 @@ const chipOf = k => h("a", { class: "trk-chat", href: threadHref(k.th), "data-st
 const lineOf = s => (s && (s.text || (s.lines || [])[0])) || "";
 
 /** A new chat filed under a named track (ROUTING.md step 3): the composer's new-chat draft gets the track's project and the track, and the server files it. */
-function newInTrack(n) { const d = draft(null); d.focus = n.focus; d.track = n.id; go("comms", "~new"); }
+function newInTrack(n) { newChatIn(n.focus, n.id); go("comms", "~new"); }
 
 function block(x, since, update, move) {
   // the summary is the named track's own, else the track conversation's status bar (what it is about; where it stands), its other lines under Show
@@ -310,7 +315,7 @@ function block(x, since, update, move) {
 /** A project's tracks as blocks. rows: the project's conversations (foci.js threadsOf), waitTh: the ones that wait on the person, since: the
  *  person's last look at the page before this visit (ms) or null. Finished tracks the person is done with fold under "Finished earlier". */
 export function trackBlocks(rows, { waitTh = new Set(), since = null, update = () => {}, parentOf, personTimes = [], key = "", move = null, named = [] } = {}) {
-  const ts = withEmpty(groupTracks(rows.map(r => r.th), parentOf, trackOf), named, key).map(t => trackState(t, waitTh));
+  const ts = withEmpty(groupTracks(rows.map(r => r.th), parentOf, trackOf), named, key).map(t => trackState(t, waitTh, true));
   const shows = x => x.state !== "done" || doneShowsFor("t:" + x.key, x.doneAt, since, personTimes);
   const up = ts.filter(shows).sort((a, b) => RANK[a.state] - RANK[b.state] || b.last - a.last), old = ts.filter(x => !shows(x)).sort((a, b) => b.last - a.last);
   // on a phone the first TRK_PHONE tracks show and the rest fold under one button: six tracks at about 250 px each took a focus page past

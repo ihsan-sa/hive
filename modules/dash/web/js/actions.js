@@ -7,6 +7,7 @@ import { threadTitle, tierOf, agentLabel, capFirst, ownStep, plainStep } from ".
 import { TIERS, tier } from "./core/status.js";
 import { confirm } from "./ui/dialog.js";
 import { button, input, field, markBad } from "./ui/kit.js";
+import { planUse } from "./ui/plans.js";
 
 // ---- Kill: the window is the first step, typing the exact code the second. The server checks the code again. ----
 // said: what the view's own row calls this agent, where that isn't agentLabel (look A's Hive page lists agents by code).
@@ -72,7 +73,8 @@ export function askPause(U, l) {
       "Agents already running on it finish their runs. Runs stopped on a limit move to another account.",
       null,
       !others.length ? "This is the last account not paused. Nothing can start until you resume one, not even runs you ask for." : null]
-      : [`The starter can use ${l.name} again. New runs go to whichever account has the most weekly room.`],
+      : [planUse(U).mode === "order" ? `The starter can use ${l.name} again. New runs go to the first account in your order that has room.`
+        : `The starter can use ${l.name} again. New runs go to whichever account has the most weekly room.`],
     onOk: async () => { await post("/api/login-pause", { name: l.name, paused: on }); await pollUsage(true); },
   });
 }

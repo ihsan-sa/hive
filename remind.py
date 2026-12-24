@@ -8,6 +8,8 @@
                             (a job's `finished` file, a printer back on line, a key pinned) wakes nobody to say "not yet". At the due time
                             and every 15 min after, CMD runs (20 s cap, in ~); a one-shot posts when it passes, or after --wait (default
                             24h, at most 7d) anyway, saying the check still failed. A schedule skips a firing whose check fails.
+                            While a reminder you set for yourself this way waits, your `heavy` jobs then running in its thread don't wake you one
+                            by one: the notice of one that ends well comes with the reminder (hive remind each ID: woken by each again).
                             e.g. hive remind at +30m "read deans3/REVIEW.md" --to a1b2c --if "test -e ~/projects/x/deans3/finished"
   --log PATH                the job's log: when the reminder posts, it says how the log ends ("the job's log ends in an error: ..." or
                             its last line), so a run woken by `! pgrep -f job` sees whether the job finished or died. Without --log, a
@@ -21,7 +23,10 @@ from pathlib import Path
 
 HOME = Path.home()
 CORE = Path(__file__).resolve().parent
+sys.path.insert(0, str(CORE))
+from durable import copy_of, load_json, save_json  # noqa: E402
 STATE = HOME / ".hive" / "remind"
+BOARD = HOME / "board.jsonl"
 MAX_ITEMS = 50
 MIN_GAP_MIN = 15          # a schedule can't fire more often than this
 MENTION = re.compile(r"(?<![\w.])@([a-z0-9][a-z0-9_-]*)", re.I)
@@ -244,13 +249,15 @@ def too_often(cron, now):
 
 
 def load(path):
-    try: return json.loads(Path(path).read_text())
-    except (OSError, ValueError): return []
+    """The saved list. A damaged file used to read as none, and the next save wrote that over it: every reminder was gone. Now its copy is used."""
+    v, how = load_json(path, [], lambda v: isinstance(v, (list, dict)), missing_from_copy=True)
+    if how == "unread": raise OSError(f"{path} can't be read just now")   # an empty list here would be saved over it
+    if how == "lost": print(f"remind: {path} is damaged and has no whole copy; what it held is in {path}.bad", file=sys.stderr)
+    return v
 
 
 def save(items, path):
-    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(items, indent=1)); tmp.replace(p)
+    save_json(path, items)
 
 
 def lock(path):
@@ -287,7 +294,8 @@ def person_facts(text, thread, by):
     print("remind: set, but it says something the hive already learned does not work for the person:\n" + facts, file=sys.stderr)
 
 
-def add(kind, when, text, to="person", thread=None, store=None, now=None, by="", cond=None, wait=None, log=None):
+def add(kind, when, text, to="person", thread=None, store=None, now=None, by="", cond=None, wait=None, log=None, d=None, checker=None):
+    d = d or (Path(store).parent / "heavy" if store else HEAVY_DIR)   # another store (a test's) never touches the live markers
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
     thread = thread or woke_thread() or fail("which thread? add --thread T")
     if not THREAD.fullmatch(thread): fail(f"{thread!r} is not a thread id")
@@ -309,6 +317,12 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
             if not cron: item["until"] = (due + dt.timedelta(hours=parse_wait(wait) if wait else WAIT_DEFAULT_H)).isoformat(timespec="minutes")
         elif wait: fail("--wait goes with --if")
         save(items + [item], store)
+    item["holds"] = 0
+    try:   # a check that passes already waits for no job (it only guards the time): the reminder comes at its time, and the jobs' notices as ever
+        if held_by(item, d) and not (checker or check)(cond):
+            with lock(store):
+                if any(i.get("id") == item["id"] for i in load(store)): item["holds"] = hold_jobs(item, d)   # not saved: only for what is printed
+    except Exception as e: print(f"remind: hold_jobs: {e!r}", file=sys.stderr)
     return item
 
 
@@ -350,14 +364,167 @@ def job_end(item):
     return f" (the job's log {where} ends: `{lines[-1][:160]}`)"
 
 
+# A job's rc-0 notice waits for the reminder that waits for the whole set (hive-meta Moving ladder, openjobs.md, 2026-12-24): in 12-17..12-24, 33 runs were
+# woken by "finished rc 0" although the agent's last post said a reminder would wake it when all of it was in; 13 were graded missed ("15 of 24 done, waiting").
+# So a one-shot --if reminder an agent sets for itself leaves BK.hold.ID beside the live files of its `heavy` jobs in that thread: when to stop holding, then
+# the thread, "PID START" of each job and of the script that starts them one after another. heavy writes the notice of a marked job that ended rc 0 to BK.held.ID instead of
+# posting it (a failure still posts at once), and tick looks at the reminder's check right then, so the last job to end wakes the agent within a minute. The
+# reminder's post carries the held lines. Nothing marked still runs and the check fails HOLD_STRANDED_S later: the lines are posted by themselves, naming the
+# agent. A marker whose reminder is gone is cleared, its lines posted. HIVE_HEAVY_NOTIFY_REMIND=0 turns it off.
+HOLD_STRANDED_S = 1200
+
+
+def proc_start(pid):
+    try: return Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError, ValueError): return ""
+
+
+def job_parent(pid):
+    """(pid, start) of the script that started this job, or None: not init, a service manager or the agent itself, which outlive the set."""
+    try:
+        pp = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        comm = os.path.basename(os.readlink(f"/proc/{pp}/exe"))   # not comm: a script started as ./sweep.sh has its own name there
+    except (OSError, IndexError, ValueError): return None
+    return (pp, proc_start(pp)) if pp > 1 and re.fullmatch(r"(ba|da|z)?sh|python[\d.]*|make", comm) else None
+
+
+def held_by(item, d=None, alive=None):
+    """This agent's live jobs in the reminder's thread, which it may wait for."""
+    if os.environ.get("HIVE_HEAVY_NOTIFY_REMIND") == "0" or not item.get("if") or item.get("cron") or not item.get("until"): return []
+    if not AGENT.match(item["to"]) or item["to"] != (item.get("by") or "").lower(): return []
+    return [j for j in live_jobs(d) if ".live." in j["file"] and j["name"].lower() == item["to"] and j["thread"] == item["thread"] and (alive or job_alive)(j)]
+
+
+def hold_jobs(item, d=None, alive=None, parent=job_parent):
+    """Mark those jobs; how many. Any trouble marks none: their notices then come as before."""
+    n, marks = 0, {}
+    for j in held_by(item, d, alive):
+        m = marks.setdefault(j["file"].rsplit(".live.", 1)[0], []); n += 1
+        m.append(f"{j['pid']} {j['start']}"); pp = parent(j["pid"])
+        if pp and f"{pp[0]} {pp[1]}" not in m: m.append(f"{pp[0]} {pp[1]}")
+    until = int(dt.datetime.fromisoformat(item["until"]).timestamp())
+    for bk, m in marks.items():
+        f = (d or HEAVY_DIR) / "notify" / f"{bk}.hold.{item['id']}"; t = f.with_name(f".{f.name}.tmp")
+        t.write_text("\n".join([str(until), "thread " + item["thread"], *m]) + "\n"); t.replace(f)
+    return n
+
+
+def hold_files(rid, d=None):
+    nd = (d or HEAVY_DIR) / "notify"
+    return sorted(nd.glob(f"*.hold.{rid}")), sorted(nd.glob(f"*.held.{rid}"))
+
+
+def held_lines(rid, d=None):
+    out = []
+    for f in hold_files(rid, d)[1]:
+        try: out += notices(f)
+        except OSError: continue
+    return out
+
+
+def notices(f): return [l.strip() for l in f.read_text(errors="replace").splitlines() if l.strip() and not l.startswith("thread ")]   # heavy writes "thread T" before each
+
+
+def ended(rid, d=None):
+    """How many of the jobs marked for this reminder ended fine so far. `heavy` writes the notice for one reminder only; the markers of others that wait for the same job get a line "ended PID"."""
+    n = len(held_lines(rid, d))
+    for f in hold_files(rid, d)[0]:
+        try: n += sum(l.startswith("ended ") for l in f.read_text(errors="replace").splitlines())
+        except OSError: continue
+    return n
+
+
+def also_held(rid, d=None):
+    """Other reminders whose markers name a job this one's do."""
+    marks = hold_files(rid, d)[0]; job = lambda f: {l for l in f.read_text(errors="replace").splitlines()[2:] if l[:1].isdigit()}
+    try: return sorted({g.name.rsplit(".", 1)[1] for f in marks for g in f.parent.glob(f.name.rsplit(".hold.", 1)[0] + ".hold.*") if g != f and job(g) & job(f)})
+    except OSError: return []
+
+
+def release(rid, d=None):
+    """Stop holding for this reminder: (lines held, the files they are in now). The marker goes first: a job that ends meanwhile sees it gone and posts by
+    itself. The files stay, as BK.taken.ID, until settle(files, True) says the lines were told; a tick killed before that leaves them for the next (untake).
+    Only under the store's lock, so a BK.taken.ID seen by a tick is nobody's."""
+    lines, files = [], []
+    for f in hold_files(rid, d)[0]: f.unlink(missing_ok=True)
+    for f in hold_files(rid, d)[1]:   # listed after the markers went, or a file made in between is missed
+        t = f.with_name(f.name.replace(".held.", ".taken."))
+        try: f.rename(t); lines += notices(t); files.append(t)
+        except OSError: continue
+    return lines, files
+
+
+def settle(files, told):
+    """The lines were told: their files go. Not told: they go back to BK.held.ID, with any line a job added there meanwhile."""
+    for t in files:
+        if told: t.unlink(missing_ok=True); continue
+        f = t.with_name(t.name.replace(".taken.", ".held."))
+        try:
+            if f.exists():
+                with open(f, "a") as o: o.write(t.read_text(errors="replace"))
+                t.unlink()
+            else: t.rename(f)
+        except OSError: continue
+
+
+def touch_held(rid, d=None):
+    """HELD_MAX_H counts from the first try to post the lines, not from the job's end: a line can wait days for its reminder."""
+    for f in hold_files(rid, d)[1]:
+        try: os.utime(f)
+        except OSError: continue
+
+
+def untake(d=None): settle(list(((d or HEAVY_DIR) / "notify").glob("*.taken.*")), False)
+
+
+def held_text(lines):
+    ls = [re.sub(r"^heavy: ", "", l) for l in lines]
+    return "\n".join("- " + l for l in ls[:20]) + (f"\n- and {len(ls) - 20} more" if len(ls) > 20 else "")
+
+
+def stranded(rid, d=None, now=None):
+    """Every marked job and its script has ended, and the last one did so HOLD_STRANDED_S ago: nothing of the agent's is still working toward the check."""
+    marks, held = hold_files(rid, d)
+    if not ended(rid, d): return False   # the notice itself may be with another reminder that holds the same job
+    try:
+        if any(proc_start(l.split()[0]) == l.split()[1] for f in marks for l in f.read_text().splitlines()[1:] if len(l.split()) == 2): return False
+        return (now or dt.datetime.now()).timestamp() - max(f.stat().st_mtime for f in held + marks) >= HOLD_STRANDED_S
+    except OSError: return False
+
+
+def post_released(name, thread, lines, why, run=subprocess.run):
+    check_names(name)
+    env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
+    once([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", name, "--thread=" + thread], (f"@{name} These `heavy` jobs of yours finished; {why}\n{held_text(lines)}" if lines else f"@{name} Your `heavy` jobs here have ended; {why}"), env, run)
+
+
+def sweep_holds(ids, d=None, post=post_released):
+    """Markers and held lines of a reminder that is no longer in the list (removed, dropped, or lost with a damaged file)."""
+    marks = [f for g in ("*.hold.*", "*.held.*") for f in ((d or HEAVY_DIR) / "notify").glob(g) if not f.name.startswith(".")]
+    for rid, bk in {(f.name.rsplit(".", 1)[1], re.split(r"\.(?:hold|held)\.", f.name)[0]) for f in marks}:
+        if rid in ids: continue
+        (thread, _, name), old = bk.rpartition("."), False
+        if hold_files(rid, d)[0]: touch_held(rid, d)   # the marker is still there: this is the first try
+        for f in sum(hold_files(rid, d), []):
+            try: thread = next((l[7:] for l in f.read_text(errors="replace").splitlines() if l.startswith("thread ")), thread); old = dt.datetime.now().timestamp() - f.stat().st_mtime > HELD_MAX_H * 3600   # the file name has _ for . and :
+            except OSError: continue
+        lines, files = release(rid, d)
+        if lines and thread:
+            try: post(name, thread, lines, "the reminder that held their notices is gone.")
+            except SystemExit as e: print(f"remind: held notices for {name} not posted: {e}", file=sys.stderr)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                if not old: settle(files, False); continue   # the next tick tries again, for HELD_MAX_H at most
+        settle(files, True)
+
+
 def post_as_remind(item, late=False, run=subprocess.run):
     """Posted as `remind`, never as the person. The setter's own text keeps its mentions; they were checked when set and are checked again now."""
     check_names(item["to"], *MENTION.findall(item["text"]))
     text = (f"@{item['to']} " + item["text"] + (" (this was due earlier; the machine was off or busy)" if late else "")
             + (f" (the check `{item['if']}` still fails; posted because its wait ran out)" if item.get("gave_up") else f" (its check `{item['if']}` now passes)" if item.get("if") else "")
-            + job_end(item))
+            + job_end(item) + (f"\n\nWhile this waited, these jobs of yours finished with no error:\n{held_text(item['held'])}" if item.get("held") else ""))
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
-    r = run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    r = once([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], text, env, run)
     first = ((getattr(r, "stdout", "") or "").strip().splitlines() or [""])[0].strip()
     return first if re.fullmatch(r"[0-9a-f]{12}", first) else None
 
@@ -372,14 +539,18 @@ def undelivered(name, pid, starter=None):
     return any(p.get("id") == pid for k in ("pending", "held") for p in ((st.get(k) or {}).get(name) or []) if isinstance(p, dict))
 
 
-def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None):
+def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None, d=None, post_free=post_released):
+    d = d or (Path(store).parent / "heavy" if store else HEAVY_DIR)
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
     fired = []
     with lock(store):
-        keep = []
-        for it in load(store):
+        untake(d); keep, items = [], load(store)
+        before = json.dumps(items)
+        for i, it in enumerate(items):
             try: due = dt.datetime.fromisoformat(it["due"])
             except (KeyError, TypeError, ValueError): print("remind: dropped an unreadable item", json.dumps(it)[:200], file=sys.stderr); continue
+            if it.get("if") and not it.get("cron") and (n := ended(it["id"], d)) > it.get("held_n", 0):   # a held job just ended: look now
+                due = min(due, now); it = {**it, "held_n": n, "first_due": it.get("first_due", it["due"]), "due": due.isoformat(timespec="minutes")}
             if due > now: keep.append(it); continue
             late = (now - due).total_seconds() > 1800
             if it["cron"] and undelivered(it["to"], it.get("last_id"), starter):
@@ -388,31 +559,43 @@ def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None)
                 if checker(it["if"]): it.pop("gave_up", None)
                 elif it["cron"]: keep.append({**it, "due": next_after(it["cron"], now).isoformat(timespec="minutes")}); continue  # this firing skipped
                 elif now < dt.datetime.fromisoformat(it.get("until") or it["due"]):
-                    keep.append({**it, "due": (now + dt.timedelta(minutes=CHECK_EVERY_MIN)).isoformat(timespec="minutes"), "first_due": it.get("first_due", it["due"])}); continue
+                    keep.append({**it, "due": (now + dt.timedelta(minutes=CHECK_EVERY_MIN)).isoformat(timespec="minutes"), "first_due": it.get("first_due", it["due"])})
+                    if stranded(it["id"], d, now):
+                        lines, files = release(it["id"], d) if held_lines(it["id"], d) else ([], [])
+                        try: post_free(it["to"], it["thread"], lines, f"nothing you had running here is left, and the check of your reminder {it['id']} (`{it['if'][:200]}`) still fails, so look at it."); settle(files, True); release(it["id"], d)
+                        except (SystemExit, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError): settle(files, False)
+                    continue
                 else: it = {**it, "gave_up": True}
                 if it.get("first_due"): late = False   # held on purpose, not missed
+            held, files = release(it["id"], d) if it.get("if") and not it.get("cron") else ([], [])
+            if held: it = {**it, "held": held}
             try: pid = post(it, late)
             except SystemExit as e: print(f"remind: dropped {it.get('id')}: {e}", file=sys.stderr); continue  # a name it may no longer use: retrying won't help
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, KeyError):
                 if it.get("fails", 0) + 1 >= MAX_FAILS: print(f"remind: dropped {it.get('id')} after {MAX_FAILS} failed posts", file=sys.stderr)
-                else: keep.append({**it, "fails": it.get("fails", 0) + 1})
+                else: keep.append({**{k: v for k, v in it.items() if k != "held"}, "fails": it.get("fails", 0) + 1})
+                settle(files, False); touch_held(it["id"], d)
                 continue  # try again next tick
-            fired.append(it["id"]); it.pop("fails", None)
+            fired.append(it["id"]); it.pop("fails", None); settle(files, True)
             if isinstance(pid, str): it["last_id"] = pid
             if it["cron"]: keep.append({**it, "due": next_after(it["cron"], now).isoformat(timespec="minutes")})
-        save(keep, store)
+            save(keep + items[i + 1:], store)   # after each post: a tick killed later in the list doesn't send the first ones again
+        if json.dumps(keep) != before or not copy_of(store).exists(): save(keep, store)
+        try: sweep_holds({i.get("id") for i in keep}, d, post_free)
+        except Exception as e: print(f"remind: sweep_holds: {e!r}", file=sys.stderr)
     return fired
 
 
 def live_jobs(d=None):
     """Every `heavy --notify` wrapper's live file (~/.hive/heavy/notify/THREAD.NAME.live.PID: start time, family, command, thread), dead ones too."""
     out = []
-    for f in sorted(((d or HEAVY_DIR) / "notify").glob("*.live.*")):
-        try: lines, mtime, (bk, pid) = f.read_text(errors="replace").split("\n"), f.stat().st_mtime, f.name.rsplit(".live.", 1)
+    nd = (d or HEAVY_DIR) / "notify"
+    for f in sorted(f for k in ("live", "dead", "ending") for f in nd.glob(f"*.{k}.*")):   # .dead.: a sibling job found the wrapper gone (bsib in heavy); .ending.: its notice is on its way
+        try: lines, mtime, (bk, pid) = f.read_text(errors="replace").split("\n"), f.stat().st_mtime, re.split(r"\.(?:live|dead|ending)\.(?=\d+$)", f.name)
         except (OSError, ValueError): continue
         if "." not in bk or not pid.isdigit(): continue
         thread, name = bk.rsplit(".", 1); lines += [""] * 4
-        out.append({"file": f.name, "pid": int(pid), "start": lines[0], "name": name, "thread": lines[3] or thread, "cmd": lines[2] or lines[1], "mtime": mtime})
+        out.append({"file": f"{bk}.live.{pid}", "pid": int(pid), "start": lines[0], "name": name, "thread": lines[3] or thread, "cmd": lines[2] or lines[1], "mtime": mtime})
     return out
 
 
@@ -425,12 +608,15 @@ def job_alive(j):
 def post_lost(o, run=subprocess.run):
     check_names(o["name"])
     n, cmds = len(o["cmds"]), o["cmds"][:8]
-    text = (f"@{o['name']} The machine restarted just after {o['at']}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:\n"
+    head = (f"Something killed the process that tells you when a `heavy` job of yours ends, after {o['at']}. It was watching {n} job{'s' * (n > 1)}:" if o.get("killed") else
+            f"The machine restarted just after {o['at']}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:")
+    text = (f"@{o['name']} {head}\n"
             + "\n".join("- `" + (c.replace("`", "'") or "(command not recorded)") + "`" for c in cmds) + (f"\n- and {n - 8} more" if n > 8 else "")
+            + ("\n\nThe job itself may have died with it or may still be running, so look first." if o.get("killed") else "")
             + "\n\nNo `finished` notice will come for them, and a reminder that waits for them to finish may never pass. What they wrote is still on disk, "
             "though the last file may be cut short. Restart only what is missing, unless you already have.")
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
-    run([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", o["name"], "--thread=" + o["thread"]], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    once([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", o["name"], "--thread=" + o["thread"]], text, env, run)
 
 
 def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None):
@@ -438,6 +624,7 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
     ended its run on Waiting: was never woken: after the hard reset of 2026-12-20 19:32, six agents were waiting on jobs that were gone.
     Each tick keeps the list of wrappers seen alive; the first tick of a new boot posts once per agent and thread about those now gone. A
     leftover file from an earlier SIGKILL was not on the list, so it is never reported; a job that ended before the restart removed its file.
+    With no restart, a wrapper that was killed (its file is there, its process isn't) is told the same way: nobody else would say so.
     HIVE_HEAVY_LOST_NOTICE=0 turns it off."""
     if os.environ.get("HIVE_HEAVY_LOST_NOTICE") == "0": return []
     d, store, now = d or HEAVY_DIR, store or STATE / "livejobs.json", now or dt.datetime.now()
@@ -445,17 +632,20 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
     except OSError: return []
     if booted is None: booted = next((int(l.split()[1]) for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime")), now.timestamp())
     st = load(store); st = st if isinstance(st, dict) else {}
-    jobs, owed, posted = live_jobs(d), st.get("owed", []), []
-    if st.get("boot") and st["boot"] != boot:
-        seen, at = {tuple(k) for k in st.get("live", [])}, dt.datetime.fromtimestamp(st["ts"]).strftime("%H:%M")
-        groups = {}
+    jobs, owed, posted, nd = live_jobs(d), st.get("owed", []), [], d / "notify"
+    up = [j for j in jobs if alive(j)]   # asked once: a wrapper that dies while this tick runs is on the list for the next
+    on_disk = lambda f: [p for p in (nd / f, *(nd / f.replace(".live.", k) for k in (".dead.", ".ending."))) if p.exists()]
+    if st.get("boot"):
+        seen, at, killed = {tuple(k) for k in st.get("live", [])}, dt.datetime.fromtimestamp(st["ts"]).strftime("%H:%M"), st["boot"] == boot
+        told, groups = {f for o in owed for f in o["files"]}, {}
         for j in jobs:
-            # started between the old boot's last tick and the restart: not on the list, but its file's time says so
-            if not alive(j) and ((j["file"], j["start"]) in seen or st["ts"] - 5 <= j["mtime"] < booted):
-                o = groups.setdefault((j["name"], j["thread"]), {"name": j["name"], "thread": j["thread"], "at": at, "cmds": [], "files": []})
-                o["cmds"].append(j["cmd"]); o["files"].append(j["file"])
+            # started after the last tick (before the restart, when there was one): not on the list, but its file's time says so
+            if j["file"] in told or j in up or not ((j["file"], j["start"]) in seen or st["ts"] - 5 <= j["mtime"] and (killed or j["mtime"] < booted)): continue
+            if not on_disk(j["file"]): continue   # it ended by itself since live_jobs looked: a wrapper removes its file before it exits
+            o = groups.setdefault((j["name"], j["thread"]), {"name": j["name"], "thread": j["thread"], "at": at, "killed": killed, "cmds": [], "files": []})
+            o["cmds"].append(j["cmd"]); o["files"].append(j["file"])
         owed = owed + list(groups.values())
-    st = {"boot": boot, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in jobs if alive(j)], "owed": owed}
+    st = {"boot": boot, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in up], "owed": owed}
     save(st, store)   # before any post: a tick that dies here retries what is owed and finds nothing twice
     for o in owed:
         try: post(o); posted.append((o["name"], o["thread"]))
@@ -467,10 +657,80 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
         o["done"] = True
         for f in o["files"]:   # a pid may come back as a live wrapper with the same file name
             j = next((j for j in live_jobs(d) if j["file"] == f), None)
-            if j and not alive(j): (d / "notify" / f).unlink(missing_ok=True)
+            if j and not alive(j):
+                for p in on_disk(f): p.unlink(missing_ok=True)
         save({**st, "owed": [x for x in owed if not x.get("done")]}, store)
     if owed: save({**st, "owed": [x for x in owed if not x.get("done")]}, store)
-    return posted
+    kept = {f for o in owed if not o.get("done") for f in o["files"]}
+    for j in jobs:   # a .dead. or .ending. file nobody is owed a word about
+        if j not in up and j["file"] not in kept:
+            for k in (".dead.", ".ending."): (nd / j["file"].replace(".live.", k)).unlink(missing_ok=True)
+    return posted + held_notices(nd, now, alive)
+
+
+HELD_MIN, HELD_MAX_H = 40, 72   # a held notice is posted by 30 min (HIVE_HEAVY_NOTIFY_BATCH_CAP_S in heavy); one older than 3 days is no news
+
+def held_notices(nd, now, alive=job_alive, post=None):
+    """Post the end notices `heavy` held for a batch (BK.done) when nothing is left to post them: no job of the batch is live and the process
+    that waits to post them is gone, as after a machine restart (core/test_faults.py case 28c: the agent never heard). BK.owed is the other
+    half: the lines are posted, but not yet with the agent's name. Claimed by rename to BK.done.PID, as post_held in heavy does, so one poster wins."""
+    out, live = [], {j["file"].rsplit(".live.", 1)[0] for j in live_jobs(nd.parent) if alive(j)}
+    def dead(pid):
+        """No poster has this pid: nothing does, or after a restart some other program (or the file was cut short and names none)."""
+        try: return not (pid.isdigit() and re.search(rb"heavy|remind", Path(f"/proc/{pid}/cmdline").read_bytes()))
+        except OSError: return True
+    groups = {}
+    for f in nd.glob("*.*"):
+        if (m := re.fullmatch(r"(.+\..+)\.(done|owed)(?:\.(\d+))?", f.name)) and (not m[3] or dead(m[3])): groups.setdefault(m[1], []).append((m[2], f))
+    for bk, fs in sorted(groups.items()):
+        try:
+            lock = nd / f"{bk}.loop"
+            if bk in live or lock.exists() and not dead(lock.read_text().strip()): continue
+            if not dt.timedelta(minutes=HELD_MIN) <= now - dt.datetime.fromtimestamp(max(f.stat().st_mtime for _, f in fs)) <= dt.timedelta(hours=HELD_MAX_H): continue
+            thread, name = bk.rsplit(".", 1); mine = nd / f"{bk}.done.{os.getpid()}"; lines = []
+            for kind, f in fs:
+                os.replace(f, mine)
+                if kind == "done": lines += [l for l in mine.read_text(errors="replace").splitlines() if l.strip()]
+                mine.write_text("\n".join(lines) + "\n")   # every line claimed so far, so a kill here leaves them for the next tick
+        except (OSError, ValueError): continue   # its own process took it first
+        text = "\n".join(lines) or "heavy: the last job of this batch has ended; the notices above are all of it."
+        try: (post or post_held)(thread, name, text); out.append((name, thread)); mine.unlink(missing_ok=True)
+        except (SystemExit, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            print(f"remind: a held notice for {name} in {thread} was not posted: {e}", file=sys.stderr)
+            os.replace(mine, nd / f"{bk}.{'done' if lines else 'owed'}")   # tried again in HELD_MIN: its age is counted from now
+    return out
+
+
+def post_held(thread, name, text):
+    """As `heavy` posts it: from the agent itself, naming it, which wakes it when it isn't running."""
+    who = "" if name in ("anon", "?") else name
+    env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")} | ({"HIVE_NAME": who} if who else {})
+    once([sys.executable, "-I", str(CORE / "hive"), "post", "--thread=" + thread], text + (f" @{who}" if who else ""), env)
+
+
+def posted(offset, text, thread="", who=""):
+    """Whether a post by who in thread with every line of text was written to the board after byte `offset`: hive post can write it and still
+    fail. Another agent's job can end with the very same line, so the sender and the thread count too."""
+    want = [l.strip() for l in text.splitlines() if l.strip()]
+    try:
+        with BOARD.open("rb") as f:
+            f.seek(0, 2); f.seek(min(offset, f.tell()) if offset <= f.tell() else max(0, f.tell() - 200_000)); rows = f.read().splitlines()
+    except OSError: return False
+    for r in rows:
+        try: r = json.loads(r); t = str(r.get("text", ""))
+        except (ValueError, AttributeError): continue
+        if thread and r.get("thread") != thread or who and r.get("from") != who: continue
+        if want and all(l in t for l in want): return True
+    return False
+
+
+def once(cmd, text, env, run=subprocess.run):
+    """Run an `hive post`; one that fails after its post reached the board counts as sent, so it isn't sent again."""
+    at = BOARD.stat().st_size if BOARD.exists() else 0
+    try: return run(cmd, input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        thread = next((x[9:] for x in cmd if x.startswith("--thread=")), "")
+        if not posted(at, text, thread, cmd[cmd.index("--as") + 1] if "--as" in cmd else env.get("HIVE_NAME", "")): raise
 
 
 def options(a):
@@ -518,7 +778,10 @@ def main(argv):
         if (h := (not cond and own_job_hint(it["text"], it["to"], by.lower(), mins)) or if_job_hint(cond, it["to"], by.lower(), mins)): print(f"{h} (this reminder: {it['id']})", flush=True)
         elif not os.environ.get("HIVE_REMIND_NO_IF") and (h := if_hint(it["text"], cond, by)): print(h, file=sys.stderr)  # the sandbox can't set --if
         if cond and (h := gate_lint(cond)): print(f"remind: this --if never changes its answer: {h} (this reminder: {it['id']}; hive remind rm it and set it again)", flush=True)
-        if by != "person" and it["to"] == by.lower() and (h := heavy_hint(by.lower(), it["thread"])): print(f"{h} (this reminder: {it['id']})", flush=True)
+        if n := it.get("holds"):
+            print(f"heavy: your {n} job{'s' * (n > 1)} running here won't wake you one by one: when one ends well its notice waits for this reminder, whose check is looked at right then. "
+                  f"A job that fails still wakes you at once. To be woken by each: hive remind each {it['id']}", flush=True)
+        elif by != "person" and it["to"] == by.lower() and (h := heavy_hint(by.lower(), it["thread"])): print(f"{h} (this reminder: {it['id']})", flush=True)
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None
         items = [it for it in load(STATE / "reminders.json") if mine(it, by, here) and (not thread or it["thread"] == thread)]
@@ -529,8 +792,19 @@ def main(argv):
             items = load(STATE / "reminders.json"); here = woke_thread() if by != "person" else None
             keep = [i for i in items if i["id"] != a[1] or not mine(i, by, here)]
             if len(keep) == len(items): fail(f"no reminder {a[1]} of yours or in this thread (see: hive remind list)")
-            save(keep, STATE / "reminders.json")
-        print("removed", a[1])
+            save(keep, STATE / "reminders.json")   # another agent's (or the person's) rm: the next tick posts the held lines to the agent they are for
+            held, files = release(a[1]) if any(i["id"] == a[1] and i["to"] == by.lower() for i in items) else ([], [])
+        print("removed", a[1] + (f"\nheld for it until now, finished with no error:\n{held_text(held)}" if held else ""), flush=True)
+        settle(files, True)
+    elif a[:1] == ["each"] and len(a) == 2:
+        with lock(STATE / "reminders.json"):
+            if not any(i["id"] == a[1] and i["to"] == by.lower() for i in load(STATE / "reminders.json")): fail(f"no reminder {a[1]} that wakes you (see: hive remind list); only the agent it wakes can turn this off")
+            more = also_held(a[1]); held, files = release(a[1])
+        print((f"your jobs still wait for {', '.join(more)}: hive remind each {more[0]} too" if more else "your jobs wake you one by one again") + f"; reminder {a[1]} stays"
+              + (f"\nheld until now, finished with no error:\n{held_text(held)}" if held else ""), flush=True)
+        settle(files, True)
+    elif a[:1] == ["posted"] and len(a) == 4:   # for `heavy`: is the text on stdin on the board after byte N, in this thread, from this agent?
+        return 0 if a[1].isdigit() and posted(int(a[1]), sys.stdin.read(), a[2], a[3]) else 1
     elif a[:1] == ["tick"]:
         try: lost_jobs()
         except Exception as e: print(f"remind: lost_jobs: {e!r}", file=sys.stderr)   # never costs a reminder

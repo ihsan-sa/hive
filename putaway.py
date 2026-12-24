@@ -22,6 +22,7 @@ import zone
 HOME = Path(os.environ.get("HOME") or Path.home())
 STATE = Path(os.environ.get("HIVE_STATE") or HOME / ".hive")
 FOCUS, BOARD, CACHE = STATE / "focus.jsonl", HOME / "board.jsonl", STATE / "putaway.json"
+READS, READ_DAYS = STATE / "putaway_reads.json", 7   # what newer() picked out of each part, by the exact prompt: a new post changes a verdict's sign(), and the old parts were read again each time
 SPOT, SURE, BATCH, TOP, KEEP_DAYS, RETRY_S, LONG = "haiku", "sonnet", 6, 8, 45, 600, 2000
 ROOM, ONE = 100_000, 170_000   # bytes of one prompt; of a prompt with one ask alone
 OWN, NEAR, AFTER, BEFORE, SIDE, NEWS, DUE, KIN, KIN_LONG, REST, CHUNK, MORE, UNREAD = 120, 100, 6000, 6000, 6000, 55_000, 2 * 86400, 4, 1500, 500_000, 80_000, 50_000, "(they wrote more in its thread than is shown here)"
@@ -283,19 +284,22 @@ THE POSTS:
 
 Answer with JSON only: {"posts": [their numbers]}, or {"posts": []}."""
 
-def newer(x, call, timeout):
-    """The posts of bg["rest"] that could bear on an ask, picked by the larger model out of all of them: each part is read twice, the second time backwards, and what either picks counts (one read misses one or two in a hundred that sit inside a long post, seldom the same ones). None when they are more than MORE characters (it then shows). Raises when a part went unread both times."""
+def newer(x, call, timeout, save=False):
+    """The posts of bg["rest"] that could bear on an ask, picked by the larger model out of all of them: each part is read twice, the second time backwards, and what either picks counts (one read misses one or two in a hundred that sit inside a long post, seldom the same ones). None when they are more than MORE characters (it then shows). Raises when a part went unread both times. save: a part already read in the same words is not sent again; each answer is kept as it comes, so a run that is stopped loses none."""
     _, a, c, _, _, _, g = x; what = "\n".join([flat(a.get("text"))[:LONG], g.get("post") or "", *(f"(put away: {flat(e.get('text'))[:300]})" + ("\n" + g["old"][e["key"]] if (g.get("old") or {}).get(e["key"]) else "") for e in c)])
     parts = [[]]
     for b in enumerate(g["rest"]):
         if parts[-1] and sum(len(t) for _, t in parts[-1]) + len(b[1]) > CHUNK: parts.append([])
         parts[-1].append(b)
-    picked = set()
+    picked, had = set(), load(READS) if save else {}
     def one(part):
-        got = call(NEWER % (what, "\n".join(f"[{n}] {t}" for n, t in part)), timeout, SURE).get("posts")
+        ask = NEWER % (what, "\n".join(f"[{n}] {t}" for n, t in part)); k = hashlib.sha256(f"{SURE}\n{ask}".encode()).hexdigest()[:32]   # backwards is another prompt: the two reads stay two
+        if k in had: return set(had[k]["posts"])
+        got = call(ask, timeout, SURE).get("posts")
         if not isinstance(got, list): raise ValueError("no list of posts")
         got = {int(n) for n in got}
         if got - {n for n, _ in part}: raise ValueError("a post it was not given")
+        if save: keep({k: {"posts": sorted(got), "at": time.time()}}, READS, READ_DAYS)
         return got
     def safe(part):
         try: return one(part), None
@@ -345,18 +349,18 @@ def due(v, e, now=None):
     except ValueError: return False
     return secs(e.get("at")) < d - DUE <= (now or time.time()) < d + DUE + 86400
 
-def load():
-    try: v = json.loads(CACHE.read_text())
+def load(path=None):
+    try: v = json.loads((path or CACHE).read_text())
     except (OSError, ValueError): return {}
     return v if isinstance(v, dict) else {}
 
-def keep(new):
+def keep(new, path=None, days=KEEP_DAYS):
     if not new: return
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
-    with open(str(CACHE) + ".lock", "w") as l:
+    path = path or CACHE; path.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(path) + ".lock", "w") as l:
         fcntl.flock(l, fcntl.LOCK_EX)
-        v = {k: r for k, r in {**load(), **new}.items() if time.time() - (r.get("at") or 0) < KEEP_DAYS * 86400}
-        tmp = CACHE.with_name(f"putaway.{os.getpid()}.tmp"); tmp.write_text(json.dumps(v)); tmp.replace(CACHE)
+        v = {k: r for k, r in {**load(path), **new}.items() if time.time() - (r.get("at") or 0) < days * 86400}
+        tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp"); tmp.write_text(json.dumps(v)); tmp.replace(path)
 
 def model(prompt, timeout, which=SPOT):
     import asks
@@ -439,7 +443,7 @@ def judge(asks_, ents=None, said=None, timeout=120, call=None, cache=None, save=
     def older(x):   # what the prompt had no room for is read before anything folds, and what bears on the ask goes to the larger model
         if not x[6].get("rest"): return x
         left = min(timeout, end - time.time()) if end else timeout
-        try: got = newer(x, call, left) if left >= 3 else 1 / 0
+        try: got = newer(x, call, left, save) if left >= 3 else 1 / 0
         except Exception as e: return x, {"key": None, "why": "not judged", "err": f"older posts unread: {type(e).__name__}: {e}"[:160]}
         if got is None: return x, {"key": None, "why": "more was posted since than one look can read", "no": ["long"]}
         return (*x[:6], {**x[6], "new": got + x[6]["new"]})

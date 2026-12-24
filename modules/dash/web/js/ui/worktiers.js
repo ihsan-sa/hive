@@ -11,16 +11,29 @@ import { clock, dayName, ago } from "../core/format.js";
 import { section, block, blocks, button, field, fieldErr, input, invalid, statusLabel, waiting } from "./kit.js";
 import { act, isBusy } from "./activity.js";
 import { confirm } from "./dialog.js";
+import { lookA } from "./looka.js";
 
-const T = { data: null, err: null, at: 0, p: null, say: null, name: "", rename: {}, open: {}, logOpen: false, sel: new Set(), last: null };
+const T = { data: null, err: null, at: 0, p: null, again: 0, fails: 0, say: null, name: "", rename: {}, open: {}, logOpen: false, sel: new Set(), last: null };
 const READ_EVERY = 30e3;
 
-/** Read /api/work-tiers (at most every 30 s unless forced); `done` redraws. */
+/** Read /api/work-tiers (at most every 30 s unless forced); `done` redraws. Everyone who asked while a read was out is told when it lands. A first
+ *  read that failed (a busy or restarting server) is tried again after 2 s, 4 s, 8 s, then every 30 s: nothing else would redraw the page (J18). */
+const waitingFor = new Set(), TRIES = 3;
 export function loadTiers(done, force) {
-  if (!force && (T.p || Date.now() - T.at < READ_EVERY)) return T.p;
-  T.p = jget("/api/work-tiers").then(v => { T.data = v; T.err = null; }, e => { T.err = e.message; }).finally(() => { T.at = Date.now(); T.p = null; done && done(); });
+  if (done) waitingFor.add(done);
+  if (!force && (T.p || T.again || Date.now() - T.at < READ_EVERY)) { if (!T.p && !T.again) waitingFor.delete(done); return T.p; }
+  clearTimeout(T.again); T.again = 0;
+  T.p = jget("/api/work-tiers").then(v => { T.data = v; T.err = null; T.fails = 0; }, e => { T.err = e.message; T.fails++; if (e.status === 401 || e.status === 403) T.fails = Infinity; }).finally(() => {
+    T.at = Date.now(); T.p = null;
+    const tell = [...waitingFor];
+    if (!T.data && T.fails < Infinity) T.again = setTimeout(() => { T.again = 0; loadTiers(null, true); }, T.fails > TRIES ? READ_EVERY : 1e3 * 2 ** T.fails);
+    else waitingFor.clear();
+    for (const f of tell) f();
+  });
   return T.p;
 }
+/** True while the first read is out, or is being tried again: what is paused isn't known yet, so no page says a run is about to start. */
+export const tiersUnread = () => !T.data && !!(T.p || T.again) && T.fails <= TRIES;
 
 const tiers = () => (T.data && T.data.tiers) || [];
 const OFF = "off";
@@ -120,7 +133,7 @@ const lvlVal = v => (v == null ? "none" : String(v));
 // isn't offered. The level a tier already has always shows, so one set from the command line still reads as itself.
 const levelFits = (t, k, v) => { if (v === "none" || lvlVal(t[k]) === v) return true; const o = k === "pause_at" ? t.stop_at : t.pause_at; return typeof o !== "number" || (k === "pause_at" ? +v < o : +v > o); };
 
-const KIND = { focus: "Focus", thread: "Thread", job: "Timer" };
+const KIND = { get focus() { return lookA() ? "Project" : "Focus"; }, thread: "Thread", job: "Timer" };
 // Moving many at once (the person, 11160903a362): tick rows (Shift picks a run of them) and move them from the bar at the top, or drag a row
 // (or, when it is ticked, every ticked row) onto another tier. A batch is one POST per item in turn, as the server takes one change a call.
 const splitKey = k => { const i = k.indexOf(":"); return [k.slice(0, i), k.slice(i + 1)]; };
@@ -131,8 +144,8 @@ async function moveMany(keys, to, done) {
   const un = to === "_unset", tt = tiers().find(z => String(z.id) === to), dest = tt ? tt.name : to;
   const todo = keys.filter(k => un ? !k.startsWith("focus:") : String((holderOf(k) || {}).id) !== to);
   if (!todo.length) return;
-  const one = todo.length === 1 ? labelOf(todo[0]) : null, what = one ? (un ? `${one} follows ${todo[0].startsWith("thread:") ? "its focus" : "the default tier"} now.` : `Moved ${one} to ${dest}.`)
-    : un ? `${todo.length} now follow their focus or the default tier.` : `Moved ${todo.length} to ${dest}.`;
+  const one = todo.length === 1 ? labelOf(todo[0]) : null, what = one ? (un ? `${one} follows ${todo[0].startsWith("thread:") ? (lookA() ? "its project" : "its focus") : "the default tier"} now.` : `Moved ${one} to ${dest}.`)
+    : un ? (lookA() ? `${todo.length} now follow their project or the default tier.` : `${todo.length} now follow their focus or the default tier.`) : `Moved ${todo.length} to ${dest}.`;
   let n = 0; T.say = null;
   try {
     const r = await act("tiers-set", one ? what : `Moving ${todo.length}`, async () => { let last; for (const k of todo) { last = await post("/api/work-tiers", un ? { op: "unset", what: k } : { op: "set", what: k, tier: to }); n++; } return last; }, done, what);
@@ -167,7 +180,7 @@ function itemRow(kind, x, t, done) {
         onchange: e => moveMany([key], e.target.value, done) },
         h("option", { value: "", selected: "" }, "Move to…"),
         tiers().filter(z => z.id !== t.id).map(z => h("option", { value: String(z.id) }, z.name)),
-        kind !== "focus" ? h("option", { value: "_unset" }, kind === "thread" ? "Follow its focus" : "Take out of tiers") : null))));
+        kind !== "focus" ? h("option", { value: "_unset" }, kind === "thread" ? (lookA() ? "Follow its project" : "Follow its focus") : "Take out of tiers") : null))));
 }
 /** The bar over the tiers while rows are ticked: how many, where to move them, clear. */
 function selBar(done) {
@@ -178,7 +191,7 @@ function selBar(done) {
     h("select", { class: "input", "aria-label": "Move selected to", disabled: isBusy("tiers-set") || null, onchange: e => { const v = e.target.value; if (v) moveMany(keys, v, done); } },
       h("option", { value: "", selected: "" }, "Move selected to…"),
       tiers().map(z => h("option", { value: String(z.id) }, z.name)),
-      anyFocus ? null : h("option", { value: "_unset" }, "Follow their focus or the default")),
+      anyFocus ? null : h("option", { value: "_unset" }, (lookA() ? "Follow their project or the default" : "Follow their focus or the default"))),
     button("Clear", () => { T.sel.clear(); T.last = null; done(); }, { size: "s", kind: "quiet" }));
 }
 
@@ -199,7 +212,7 @@ function tierBlock(t, done) {
   const rn = T.rename[id] ?? t.name;
   return block({ title: t.name + (t.default ? " (default)" : ""), sub: stopText(t), state: statusLabel(k, words, { title: autoPaused(t) ? AUTO_HINT : STATE_HINT[k] }), key: "tier-" + id, actions: pauseMenu },
     h("div", { class: "tier-drop", "data-key": "drop", ...dropZone(id, done) },
-      items.length ? h("ul", { class: "list tier-items" }, items) : h("p", { class: "field-h" }, t.default ? "Every focus you don't place goes here." : "Nothing is in this tier. Drag something here, or move it from its own tier.")),
+      items.length ? h("ul", { class: "list tier-items" }, items) : h("p", { class: "field-h" }, t.default ? (lookA() ? "Every project you don't place goes here." : "Every focus you don't place goes here.") : "Nothing is in this tier. Drag something here, or move it from its own tier.")),
     id === OFF ? null : h("details", { class: "tier-more", "data-key": "more", open: T.open[id] ? "" : null, ontoggle: e => { T.open[id] = e.target.open; } }, h("summary", null, "Stop point, usage levels, name and more"),
     h("div", { class: "frow" },
       field("Start nothing new past", h("select", { class: "input", "aria-label": `Stop point for ${t.name}`, title: "Past this share of the week's usage, nothing new in this tier starts", onchange: e => change("stop", { tier: id, pct: e.target.value }, done, `${t.name}: stop point saved.`) },
@@ -289,7 +302,7 @@ export function allPaused() {
 const allRun = (op, what, done, mode) => act("tiers-" + op, what, () => post("/api/work-tiers", mode ? { op, tier: "all", mode } : { op, tier: "all" }), done, what).then(r => { if (r && r.tiers) { T.data = r; T.at = Date.now(); } done && done(); });
 /** Pause every work tier (look A's sidebar Pause). A refusal shows in the dialog, which stays open. */
 export function pauseAll(done) {
-  confirm({ title: "Pause all work?", ok: "Pause", body: [h("p", { class: "pause-says" }, PAUSE_SAYS), modePick(), h("p", { class: "meta" }, "To pause one focus or conversation instead, use its own menu. Settings, Work tiers can also pause or stop a tier by itself at a share of the week's usage.")],
+  confirm({ title: "Pause all work?", ok: "Pause", body: [h("p", { class: "pause-says" }, PAUSE_SAYS), modePick(), h("p", { class: "meta" }, (lookA() ? "To pause one project or conversation instead, use its own menu. Settings, Work tiers can also pause or stop a tier by itself at a share of the week's usage." : "To pause one focus or conversation instead, use its own menu. Settings, Work tiers can also pause or stop a tier by itself at a share of the week's usage."))],
     onOk: () => allRun("pause", MODE === "hard" ? "All work is stopped until you resume it." : "All work is pausing gently until you resume it.", done, MODE) });
 }
 /** Lift the pauses pauseAll set; pauses set tier by tier stay. */
@@ -310,7 +323,7 @@ export function askPause(kind, id, fid, done) {
       const also = p.others.map(keyName);
       const go = () => run("resume", { tier: String(p.t.id) }, `${name} runs again.`);
       // the default tier also holds everything with no tier of its own, which no list names (review a937f)
-      if (p.t.default) also.push(tr("every conversation and focus with no work tier of its own"));
+      if (p.t.default) also.push(tr((lookA() ? "every conversation and project with no work tier of its own" : "every conversation and focus with no work tier of its own")));
       if (!also.length) return now(go);
       return confirm({ title: `Resume ${name}?`, ok: "Resume", body: [`It is paused with ${also.length === 1 ? `one other` : `${also.length} others`} that share its work tier; resuming starts them too: ${also.slice(0, 6).join(", ")}${also.length > 6 ? ` and ${also.length - 6} more` : ""}.`], onOk: go });
     }
@@ -320,7 +333,7 @@ export function askPause(kind, id, fid, done) {
     const what = `${keyName(k)} runs again.`;
     const go = () => (back ? run("set", { what: k, tier: back }, what) : run("unset", { what: k }, what)).then(r => { setWas(k, null); return r; });
     if (k === me) return now(go);
-    return confirm({ title: `Resume ${keyName(k)}?`, ok: "Resume", body: [`This conversation is paused with its focus, ${keyName(k)}. Resuming starts the focus and its conversations again.`], onOk: go });
+    return confirm({ title: `Resume ${keyName(k)}?`, ok: "Resume", body: [(lookA() ? `This conversation is paused with its project, ${keyName(k)}. Resuming starts the project and its conversations again.` : `This conversation is paused with its focus, ${keyName(k)}. Resuming starts the focus and its conversations again.`)], onOk: go });
   }
   // Pause. A focus alone in its tier can end at a time; otherwise it lasts until Resume.
   let pick = "none";

@@ -6,6 +6,8 @@ is its newest file. The @closed-issues row lists notes that call a closed GitHub
 Usage: hive fresh [--json] [--brief]   exit 1 when any row fails."""
 import json, os, re, subprocess, sys, time
 from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent))
+import plainfile  # noqa: E402
 H = Path(os.environ.get("HIVE_HOME", Path.home())); CORE = Path(os.environ.get("HIVE_CORE", H / "core"))
 
 # artifact -> (sources, thread). Paths from home. kind "cmd" rows run a command; "watch" reads ui-design-watch state.
@@ -76,7 +78,9 @@ def open_claims(cfg):
         rel = str(f.relative_to(H))
         if rel.startswith(tuple(cfg.get("skip", []))): continue
         own = next((r for k, r in cfg.get("files", []) if rel.startswith(k)), None)
-        for i, l in enumerate(f.read_text(errors="replace").splitlines(), 1):
+        try: text = plainfile.read_text(f, H)
+        except OSError: continue   # a link or a pipe an agent left
+        for i, l in enumerate(text.splitlines(), 1):
             if re.match(r"\W*20\d\d-\d\d-\d\d", l): continue
             for m in (m for c in CLAIMS for m in c.finditer(l)):
                 u = re.search(r"github\.com/([^/]+)/([^/]+)/(?:issues|pull)/(\d+)", m["url"] or "")

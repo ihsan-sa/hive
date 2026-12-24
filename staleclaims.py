@@ -18,12 +18,12 @@ the rule's since date sits in the same sentence (which may wrap across lines; a 
 
 Source convention for kb notes: a line `Source: projects/X@SHA (YYYY-MM-DD)` says which commit the note was read from;
 `sources` lists notes whose repo's default branch has moved past SHA, with how far, so they get re-read."""
-import json, os, re, subprocess, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 H = Path(os.environ.get("HIVE_HOME", Path.home()))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import srcfresh  # noqa: E402
+import plainfile, srcfresh  # noqa: E402
 
 RULES = H / os.environ.get("STALECLAIMS_RULES", "projects/src-freshness/claims.json")
 KB = H / "kb"
@@ -42,9 +42,30 @@ SOURCE = re.compile(r"^Source:\s*(?:~/)?(projects/[A-Za-z0-9_.+-]+)@([0-9a-f]{7,
 MARK_RE = re.compile(r"<!-- stale-claim:([\w.-]+) -->")
 
 
+MAX = 16 << 20   # bytes of one note or rules file: a longer one would fill the memory
+
+
+def _open(p, root=None, write=False):
+    """A plain file agents can write, opened for reading (or WRITE: both), else OSError (plainfile.py)."""
+    return plainfile.opened(p, root, "r+" if write else "r", "surrogateescape" if write else "ignore", MAX)
+
+
+def _text(p, root=None):
+    """The text of a plain file, "" when it isn't one."""
+    try:
+        with _open(p, root) as f: return f.read()
+    except OSError: return ""
+
+
+def _flat(x): return " ".join(str(x).split())   # a rule's words go into a note: never as lines of their own
+
+
 def rules(path=None):
     p = Path(path) if path else RULES
-    try: r = json.loads(p.read_text())
+    try:
+        if path: r = json.loads(p.read_text())
+        else:
+            with _open(p) as f: r = json.load(f)
     except (OSError, ValueError) as e: sys.exit(f"staleclaims: cannot read rules {p}: {e}")
     return r if isinstance(r, list) else r.get("rules", [])
 
@@ -108,7 +129,7 @@ def branch_files(top, ref):
 def sweep(rs, mark=False):
     """{"rules": [...], "hits": [{rule, where, file, line, text, marked}]}. where is "kb" or "repo@ref"."""
     out, checked = [], []
-    kbt = {p: p.read_text(errors="ignore") for p in kb_files()}
+    kbt = {p: _text(p, KB) for p in kb_files()}
     for rule in rs:
         info = {"id": rule["id"], "repo": rule.get("repo"), "ok": True}
         top = srcfresh.checkout_root(rule["repo"]) if rule.get("repo") else None
@@ -140,30 +161,38 @@ def mark_kb(rs, hits):
     done, day = [], time.strftime("%Y-%m-%d")
     for f, rmap in files.items():
         p = H / f
-        lines = p.read_text().splitlines(keepends=True)
-        at = 1 if lines and lines[0].startswith("#") else 0
-        gap = at < len(lines) and not lines[at].strip()
-        k = (1 if at else 0) + len(rmap) + (0 if gap else 1)   # lines this adds above the hits: the note gives their new numbers
-        notes = []
-        for rid, ns in rmap.items():
-            r = by[rid]
-            top = srcfresh.checkout_root(r["repo"]) if r.get("repo") else None
-            fresh = srcfresh.fresh_for(top) if top else None
-            where = f"{fresh} (a fresh copy of {r['repo']}'s default branch)" if fresh else f"{r.get('repo', 'the repo')}'s default branch"
-            ns = [n + k if n > at else n for n in ns]
-            notes.append(f"> **Possibly stale** (sweep {day}): line{'s' if len(ns) > 1 else ''} {', '.join(map(str, ns[:6]))} "
-                         f"state{'' if len(ns) > 1 else 's'} a fact retired on {r.get('since', '?')}; now: {r.get('now', '?')}. "
-                         f"Check against {where}. <!-- stale-claim:{rid} -->\n")
-        lines[at:at] = (["\n"] if at else []) + notes + ([] if gap else ["\n"])
-        p.write_text("".join(lines)); done.append(f)
+        try: fh = _open(p, KB, write=True)
+        except OSError: continue
+        with fh: _mark_one(fh, rmap, by, day)
+        done.append(f)
     return done
+
+
+def _mark_one(fh, rmap, by, day):
+    """Put the notes for one kb file in it, through the handle that was checked."""
+    lines = fh.read().splitlines(keepends=True)
+    at = 1 if lines and lines[0].startswith("#") else 0
+    gap = at < len(lines) and not lines[at].strip()
+    k = (1 if at else 0) + len(rmap) + (0 if gap else 1)   # lines this adds above the hits: the note gives their new numbers
+    notes = []
+    for rid, ns in rmap.items():
+        r = by[rid]
+        top = srcfresh.checkout_root(r["repo"]) if r.get("repo") else None
+        fresh = srcfresh.fresh_for(top) if top else None
+        where = f"{fresh} (a fresh copy of {_flat(r['repo'])}'s default branch)" if fresh else f"{_flat(r.get('repo', 'the repo'))}'s default branch"
+        ns = [n + k if n > at else n for n in ns]
+        notes.append(f"> **Possibly stale** (sweep {day}): line{'s' if len(ns) > 1 else ''} {', '.join(map(str, ns[:6]))} "
+                     f"state{'' if len(ns) > 1 else 's'} a fact retired on {_flat(r.get('since', '?'))}; now: {_flat(r.get('now', '?'))}. "
+                     f"Check against {where}. <!-- stale-claim:{_flat(rid)} -->\n")
+    lines[at:at] = (["\n"] if at else []) + notes + ([] if gap else ["\n"])
+    fh.seek(0); fh.write("".join(lines)); fh.truncate()   # it only ever grows
 
 
 def sources():
     """kb notes with a Source line whose repo's default branch has moved past the cited commit."""
     out = []
     for p in kb_files():
-        t = p.read_text(errors="ignore")
+        t = _text(p, KB)
         for m in SOURCE.finditer(t):
             top = srcfresh.checkout_root(m.group(1))
             ref = srcfresh.default_ref(top) if top else None

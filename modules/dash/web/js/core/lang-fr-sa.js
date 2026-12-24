@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "Utilisation de la semaine pas encore lue",
   "Style": "Style",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Pour les sites qui refusent les agents, comme Etsy ou Mouser : connectez le navigateur du Hive une fois et les agents lisent les pages. Ils n’achètent, ne publient et ne modifient jamais rien. Pas de banques ni de sites de paiement.",
+  "Sign in for a year": "Se connecter pour un an",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "Déconnecté encore et encore ? Une connexion pour un an n'a rien à renouveler avant sa fin. Mais votre Hive ne verra peut-être pas combien du compte est utilisé, et il ne pourra alors pas s'arrêter à votre limite.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude n'a pas accepté ce code. Rouvrez la page de connexion et collez le nouveau code.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude a accepté le code. La connexion est maintenant testée par une courte exécution ; cela peut prendre jusqu'à trois minutes.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude a créé la connexion, mais une exécution de test a échoué, donc rien n'a changé. Réessayez dans quelques minutes.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "La connexion ne s'est pas terminée, donc rien n'a changé. Réessayez.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Connecté au compte $1. La connexion dure jusqu'au $2. Le Hive ne verra peut-être pas combien de ce compte est utilisé, et sa limite ne pourra alors pas retenir les exécutions.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("fr", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Ne pas utiliser $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 de la semaine utilisé"],
+    [/^Sign-in ends (.+)$/, "La connexion expire le $1"],
   ],
 };
 export default SELF;

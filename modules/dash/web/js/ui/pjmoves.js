@@ -32,7 +32,7 @@ export function mergeDialog(f, ctx) {
   return askDialog({ title: `Merge ${focusName(f)} into another project`, ok: "Merge", failText: "Not merged",
     body: [h("label", { class: "field" }, h("span", { class: "field-l" }, "Merge into"), into),
       h("p", { class: "meta" }, [plural(n, "chat"), tk ? plural(tk, "track") : null].filter(Boolean).join(" and ") + " move there, and its open to-dos are copied over. A track with the same name joins the one there."),
-      h("p", { class: "meta" }, "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week."),
+      h("p", { class: "meta" }, "This project is archived, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week."),
       h("label", { class: "field" }, h("span", { class: "field-l" }, "Why (optional)"), why)],
     onOk: async () => {
       if (!into.value) { into.focus(); throw new Error("pick the project to merge into"); }

@@ -268,6 +268,20 @@ Agents run in a sandbox around the Hive's folder, so **they can't see your files
 - **This chat**, the button at the top right of a conversation, opens a panel about it: where it stands, what waits on you, what is new since you last looked, who is on it (with **Interrupt** and **Stop**), its jobs (each with the computer it runs on, whether it uses the graphics card or the processor, and its project if it has one), its side chats, the chat it is part of, and its files (Outputs, what agents made, then Sources, what you sent, then **Links**, the project files and web pages its messages name). On a wide window the panel opens by itself beside the messages; its × puts it away until you press the button again. **All files** under them adds the project folders to browse. A file opens in the same preview and a web page in a new tab, and **All files** in the preview takes you back to the list. A limited sign-in or a shared view has a plain **Files** button there instead.
 - **A copy of a whole project:** **Settings › Projects**, pick it and press **Export**. A zip with its git history lands in your device's Downloads. This works on every system.
 
+### Designs: boards, 3D parts, chips and simulations
+
+A design file opens as something you can look around in, and it follows the newest save. If an agent saves while you have it open, the page changes by itself.
+
+- **Find one:** open **Files** in a conversation for the designs of that conversation, each with a small picture. The menu on a design's name has the project's other designs and **All projects**.
+- **What opens:** KiCad boards and schematics, 3D parts (STEP, STL, 3MF, OBJ, GLB), chip layouts (GDS, OASIS) and simulation results (tables and SPICE output).
+- **Real look:** a button on a board's 3D tab. It draws the board as it would look on your desk, with real colours, metal, solder and shadows. You can still turn it, zoom, cut it open and click a part. Press it again to go back.
+- **Revisions:** the line under the name says which revision you see and how old it is. The arrows go to older and newer ones. While you look at an older one, the page stays on it until you go back to the newest.
+- **What changed:** pick two revisions of a board, a chip or a simulation, and the page lists the changes and marks them. Click a change to go to it.
+- **Comment:** press **C** and click the part, the net or the spot you mean, then type. The comment stays on that spot, and it goes to the conversation the design belongs to.
+- **Find a part or a net:** the search on a board or a schematic goes to it and marks it.
+
+The pages only read your files: you can't edit a board here. Revisions come from the project's git history, so a file that was never committed has none. The first look at a big board takes a while, because it is drawn once and then kept.
+
 ### A terminal in your Hive, and your files
 
 | Your computer | Terminal in the Hive | Where its projects are |
@@ -454,6 +468,7 @@ Every answer above has a test run on each release. Those tests use a stand-in fo
 | The app doesn't load at all | As the Hive's account: `systemctl --user restart hive-dash`. If `hive web` says it isn't set up, `hive web --setup` makes a new address |
 | "The hive isn't running" | **Start the hive** in Settings, or `systemctl --user start hive-starter` |
 | "Sign in again to Claude" | Press **Sign in**, or use **Accounts** in Settings. The agents waiting carry on by themselves |
+| "Sign in again to Claude" keeps coming back (Pro or Max plan) | Press **Sign in for a year** in Settings › Accounts, under **Claude**. It's there while the account isn't signed in. In a terminal, as the Hive's account: `hive login signin NAME --year`. The usual sign-in is renewed every few hours, and Claude sometimes refuses that. This one lasts a year and isn't renewed. It can only run agents, so Usage may show as unknown, and then the account's stop lines can't hold runs back |
 | **Paused**, "stopped at a usage limit" | Wait for the time shown on Usage, add an account or raise the line. Agents usually resume by themselves after the reset. If one hasn't, use **Carry on**. A message you send meanwhile isn't lost: the agent reads it when it carries on |
 | Sent a message and nothing started | You may be at **Agents at once**: look for "Waiting to start". Otherwise check Usage, and turn on **Agent comms** under **Show** to see the Hive's own notes |
 | An agent looks stuck or quiet too long | Ask it where it is. A message wakes it. If it doesn't help, **Stop…** it and start a fresh conversation |

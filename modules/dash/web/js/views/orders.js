@@ -3,7 +3,7 @@
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC, now, DAY } from "../core/format.js";
-import { block, button, empty, pageHeader, section, statusLabel } from "../ui/kit.js";
+import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
@@ -62,7 +62,7 @@ export default {
 
 function page(ctx) {
   const a = lookA();
-  if (!can("logins")) return h("div", { class: "page", "data-width": "narrow" }, empty("Orders need full mode. Sign in again if your hour is up.", { kind: "page", title: "Orders" }));
+  if (!can("logins")) return needFull("Orders");
   const v = O.v;
   if (!O.loading && Date.now() - O.t > 15000) setTimeout(() => load(ctx), 0);   // re-read while the page is open
   const all = (v && v.orders) || [], open = all.filter(o => !over(o)), done = all.filter(over);

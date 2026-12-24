@@ -89,4 +89,4 @@ addEventListener("beforeinstallprompt", e => { installEvt = e; installChanged();
 addEventListener("appinstalled", () => { installEvt = null; installChanged(); });
 
 // Registered wherever service workers exist, not only where Notification does: iPhone Safari has no Notification outside an installed app, and the worker is what makes the page installable (E56c).
-if ("serviceWorker" in navigator && !/^\/(si?|call)\//.test(location.pathname)) navigator.serviceWorker.register("sw.js").catch(() => {});   // not on a share link's page (/s/, /si/) or the call page (/call/, which reaches this file through study.js > rich/math.js since 12-13): no sw.js there
+if ("serviceWorker" in navigator && !/^\/(si?|call|single-screen|dual-screen)\//.test(location.pathname)) navigator.serviceWorker.register("sw.js").catch(() => {});   // not on a share link's page (/s/, /si/), the call page (/call/, which reaches this file through study.js > rich/math.js since 12-13) or a TV page one folder down (/dual-screen/1, /single-screen/dark): no sw.js there

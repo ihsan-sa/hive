@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "주간 사용량을 아직 읽지 못했습니다",
   "Style": "스타일",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Etsy나 Mouser처럼 에이전트를 막는 사이트용: Hive의 브라우저로 한 번 로그인하면 에이전트가 페이지를 읽습니다. 구매, 게시, 변경은 절대 하지 않습니다. 은행이나 결제 사이트는 제외합니다.",
+  "Sign in for a year": "1년 동안 로그인",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "계속 로그아웃되나요? 1년 로그인은 끝날 때까지 갱신할 것이 없습니다. 하지만 Hive가 계정 사용량을 보지 못할 수 있고, 그러면 한도에서 멈출 수 없습니다.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude가 그 코드를 받지 않았습니다. 로그인 페이지를 다시 열고 새 코드를 붙여넣으세요.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude가 코드를 받았습니다. 이제 짧은 실행으로 로그인을 확인합니다. 최대 3분이 걸릴 수 있습니다.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude가 로그인을 만들었지만 테스트 실행이 실패해서 바뀐 것은 없습니다. 몇 분 뒤에 다시 시도하세요.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "로그인이 끝나지 않아서 바뀐 것은 없습니다. 다시 시도하세요.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "$1 계정에 로그인했습니다. $2까지 유지됩니다. Hive가 이 계정의 사용량을 보지 못할 수 있고, 그러면 한도로 실행을 막을 수 없습니다.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ko", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 사용 안 함"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "이번 주 $1 사용"],
+    [/^Sign-in ends (.+)$/, "로그인 만료: $1"],
   ],
 };
 export default SELF;

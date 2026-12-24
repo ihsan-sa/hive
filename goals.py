@@ -12,7 +12,7 @@ Ladders (2026-11-06, thread focus-ladders): a `## Ladder` section in a goals.md 
 with a thin brief re-read "nothing left" and repeated it. `hive goals --brief THREAD` hands a round its rung, and `hive goals --rounds` counts how
 many rounds did work rather than report a wait.
 """
-import argparse, datetime as dt, functools, importlib.util, json, os, re, subprocess, sys, threading, time, zlib
+import argparse, datetime as dt, functools, importlib.util, json, os, re, subprocess, sys, threading, time, zlib, zoneinfo
 from collections import Counter
 from pathlib import Path
 
@@ -78,6 +78,52 @@ def ladders(txt, t=None, live=True):
         if lad["thread"]: lad["section"] = re.split(r"[(:]", m.group(1), maxsplit=1)[0].strip(); out.append(lad)
     return out
 
+UNIT_HOLD = True   # hive-meta R115c (2026-12-24). Off: False
+UNIT_CAP_H = 18    # a run going longer than this holds nothing: it hangs, and the reading is then to say so
+_DAY = re.compile(r"(?<!\d)(?<!--until )(?<!--until=)(?<!--until ['\"])(?<!--until=['\"])(\d{4}-\d{2}-\d{2})(?!\d)")
+def unit_gate(text):
+    """The CHECK that holds a rung or a Next: line while the timed run it reads is still going, or None. A line that reads `journalctl --user -u UNIT` and
+    names a day can't be read before that day's run ends, and a night's run ends hours later than the hour its writer guessed: hive-preview-sweep went on to
+    17:01Z on 12-23 with its rung dated 14:00Z, hive-dash-checks to 18:37Z on 12-22 with its step dated 13:00Z. Both woke an agent that could only wait.
+    Shut only while the unit is starting (a oneshot's whole run), that run began before the end of the latest day named (a later night's run holds nothing)
+    and is under UNIT_CAP_H old. A unit systemd can't show opens it, and of several units one that has ended does: that part can be read (12202151ea71 read
+    the product checks and mended three tests while the sweep went on). The line's own `when:` wins: this is for a line without one."""
+    if not UNIT_HOLD or not text or WHEN.search(text): return None
+    days = []
+    for d in _DAY.findall(text):
+        try: days.append(dt.date.fromisoformat(d))
+        except ValueError: pass
+    units = list(dict.fromkeys(_units(text)))
+    if not days or not units: return None
+    end = (max(days) + dt.timedelta(days=1)).isoformat()
+    return " || ".join(f"{{ set -- $(systemctl --user --timestamp=unix show {u} -p ActiveState -p SubState -p InactiveExitTimestamp 2>/dev/null | sort | cut -d= -f2); "
+                       f"[ \"$1/$3\" != activating/start ] || [ \"${{2#@}}\" -ge \"$(date -d {end} +%s)\" ] || [ $(($(date +%s) - ${{2#@}})) -gt {UNIT_CAP_H * 3600} ]; }}" for u in units)
+
+def _units(text):
+    """Every unit a line reads: one journalctl may name several (`-u a -u b`)."""
+    for m in re.finditer(r"\bjournalctl\b[^`\n|;]*", text):
+        if not re.search(r"\s--user\b", m.group(0)): continue
+        yield from re.findall(r"\s(?:-u\s*|--unit[= ])([A-Za-z0-9][\w@:-]*(?:\.[\w@:-]+)*)", m.group(0))
+
+TORONTO = zoneinfo.ZoneInfo("America/Toronto")   # the clock agents write a login's reset on
+RESET = re.compile(r"\b(?:paused|limit(?:ed)?|blocked|held)\b[^.;\n]{0,60}?\buntil\b[^.;\n]{0,40}?(?<![\d-])(?:(\d{4})-)?(\d{2})-(\d{2}) (\d{2}):(\d{2}) (?:ET|EST|EDT|Toronto)\b")
+def reset_at(text, t):
+    """The latest reset a rung's note says a usage limit holds it to ("cc3 is paused at 70% weekly until its reset Sun 12-20 16:00 Toronto"), as a UTC minute, or None.
+    Its `after:` said only the day, so it woke an agent at 02:42 for a login that came back at 16:00 (everyday E392b, 2026-12-20; hive-meta R115c)."""
+    out = []
+    for y, mo, d, h, mi in RESET.findall(text):
+        for yr in ([int(y)] if y else (t.year - 1, t.year, t.year + 1)):
+            try: at = dt.datetime(yr, int(mo), int(d), int(h), int(mi), tzinfo=TORONTO)
+            except ValueError: continue
+            if y or abs((at - t).days) <= 183: out.append(at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M"))
+    return max(out, default=None)
+
+def after_of(text, t):
+    """The day or UTC minute an open rung waits for: its own date, or the reset its note names when that is later on the same day or after it."""
+    a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text); a = a.group(1) if a else None
+    r = reset_at(text, t)
+    return r if r and r > (a or "") else a
+
 def section(txt, m, heading, t=None, live=True):
     """One ladder's rungs. live=False reads only the text (state, words, after:) and runs no gate or watch, so no rung is marked waiting."""
     t = t or now()
@@ -86,8 +132,7 @@ def section(txt, m, heading, t=None, live=True):
     rungs = []; today = t.date().isoformat()
     day = t.astimezone().date().isoformat()   # a date-only after: is a day on this machine's clock (Toronto, the person's), not UTC: after:2026-12-01 opened at 19:00 Toronto on 11-30 and woke career-plan's send-day reading four evenings running to re-date it (a9e49, 11-24..12-01; affe1)
     for state, text in RUNG.findall(body):
-        a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
-        rungs.append({"state": state, "text": text.strip(), "after": a.group(1) if a else None, "checked": "check:" in text})
+        rungs.append({"state": state, "text": text.strip(), "after": after_of(text, t), "checked": "check:" in text})
     pw_th = th.group(1).lower() if th else ""   # the thread a person-wait rung watches (PERSON_WAIT_FLAG): only one the heading names, since a thread from prose may not be the keeper's (a87af); the hold is for answers the person posts
     for r in rungs if live else ():
         w = ON_POST.search(r["text"])
@@ -96,8 +141,10 @@ def section(txt, m, heading, t=None, live=True):
                 and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
         if c and r["state"] == " " and (why_ := gate_lint(c.group(1)) or gate_missing(c.group(1))): r["gate_bad"] = why_
-        if c and r["state"] == " " and not r.get("waiting") and not (r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))):
+        ahead = r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))
+        if c and r["state"] == " " and not r.get("waiting") and not ahead:
             if not when_ok(c.group(1)): r["watch"] = "when"; r["waiting"] = True
+        elif not c and r["state"] == " " and not r.get("waiting") and not ahead and (ug := unit_gate(r["text"])) and not when_ok(ug): r["watch"] = "a run still going"; r["waiting"] = True
     due = [r for r in rungs if r["state"] == " " and r["checked"] and not r.get("waiting") and (not r["after"] or r["after"] <= (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M")))]
     nxt = due[0] if due else None
     # every park line counts, not just the first: a lapsed line above a fresh one left fellows-prep unparked and woke a1f59 three times in 90 min on 11-22 (ad388)
@@ -325,9 +372,19 @@ def focuses(text):
 
 DONE_FILE = "ladder-done.md"   # ticked rungs moved out of a long goals.md (rsi-loop, 2026-11-17: 149 ticked rungs were 78 KB every keeper round read)
 
+def plan_text(f):
+    """The text of a goals.md, a ladder-done.md or priorities.md; OSError when an agent left a link or a pipe there (plainfile.py)."""
+    if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(d)
+    import plainfile
+    return plainfile.read_text(f, PROJECTS.parent)
+
+def write_plan(f, text):
+    import plainfile   # plan_text read it first
+    plainfile.write_text(f, PROJECTS.parent, text)
+
 def archived_done(g):
     """Ticked rungs kept in ladder-done.md beside this goals.md: they still count as done."""
-    try: return sum(l.startswith("- [x]") for l in (g.parent / DONE_FILE).read_text(errors="replace").splitlines())
+    try: return sum(l.startswith("- [x]") for l in plan_text(g.parent / DONE_FILE).splitlines())
     except OSError: return 0
 
 CONTINUE = re.compile(r"^Continue:[ \t]*(on|off)\b[^\w\n]*(.*)$", re.M | re.I)
@@ -373,11 +430,11 @@ def _when_cmds(txt, t=None):
     """The `when:` gates section() would run for this goals.md: open rungs, not dated ahead (no ON_POST watch, which is read first)."""
     t = t or now(); day = t.astimezone().date().isoformat(); out = []
     for state, text in RUNG.findall(txt):
-        c = WHEN.search(text)
-        if state != " " or not c or ON_POST.search(text): continue
-        a = AFTER.search(text) or GATE.search(text.split("check:")[0]) or CHECK_ON.search(text)
-        if a and a.group(1) > (day if len(a.group(1)) == 10 else t.strftime("%Y-%m-%dT%H:%M")): continue
-        out.append(c.group(1))
+        c = WHEN.search(text); g_ = c.group(1) if c else unit_gate(text)
+        if state != " " or not g_ or ON_POST.search(text): continue
+        a = after_of(text, t)
+        if a and a > (day if len(a) == 10 else t.strftime("%Y-%m-%dT%H:%M")): continue
+        out.append(g_)
     return out
 
 def project_goals():
@@ -385,12 +442,12 @@ def project_goals():
     files = [g for g in sorted(PROJECTS.glob("*/goals.md")) if not g.parent.name.startswith("_")]
     cmds = []
     for g in files:
-        try: cmds += _when_cmds(g.read_text(errors="replace"))
+        try: cmds += _when_cmds(plan_text(g))
         except OSError: pass
     when_prefetch(cmds)
     for g in files:   # lowercase only: the GOALS.md of cloned repos (ece298a-pll, resume) are their own files, not Hive goals
         if g.parent.name.startswith("_"): continue
-        try: txt = g.read_text(errors="replace")
+        try: txt = plan_text(g)
         except OSError: continue
         head = next((l.lstrip("# ").strip() for l in txt.splitlines() if l.strip()), g.parent.name)
         m = MEASURE.search(txt)
@@ -456,7 +513,7 @@ def goals(t=None):
     try: asks = asks_module(); items = asks.ledger(); open_asks = [e for e in asks.open_items(items) if e.get("kind") != "direction"]
     except Exception as e: print(f"asks register unreadable: {e}", file=sys.stderr); items, open_asks = {}, []
     directions = [e for e in items.values() if e.get("kind") == "direction" and e.get("status") == "standing"]
-    try: pri = (KB / "priorities.md").read_text(errors="replace")
+    try: pri = plan_text(KB / "priorities.md")
     except OSError: pri = ""
     rows = []
     projects = project_goals(); pmeasure = {g["project"]: g["measure"] for g in projects}
@@ -534,8 +591,9 @@ def card_pile_due(row, t):
 def ask_due(row, t, every_h=ASK_EVERY_H):
     """True when a ladder whose open rungs all wait on a date is owed its daily ask: the first of them opens ASK_AHEAD_H or more hours from now and no ask was posted in its thread in the last ASK_EVERY_H hours.
     every_h: the floor asks sooner while the person is away and it runs under agents_floor (starter floor_ask_away_h)."""
-    try: gate = dt.datetime.fromisoformat(row["gated_until"]).replace(tzinfo=dt.timezone.utc)
+    try: gate = dt.datetime.fromisoformat(row["gated_until"])
     except ValueError: return False
+    gate = gate.astimezone() if len(row["gated_until"]) == 10 else gate.replace(tzinfo=dt.timezone.utc)   # a bare day opens at midnight on this machine's clock, as in ladder()
     if (gate - t).total_seconds() < ASK_AHEAD_H * 3600: return False
     try: last = dt.datetime.fromisoformat(row.get("asked_at") or "")
     except ValueError: return True
@@ -586,7 +644,7 @@ def with_ladder(row, g, t=None):
         dated = [r for r in open_ if r["checked"]]
         if not lad["next"] and dated and all(r["after"] for r in dated):
             open_ = dated
-            row["gated_until"] = min(r["after"] for r in open_)  # UTC "YYYY-MM-DD[THH:MM]"; the floor starts nobody before it (ae5ec 11-16: a Waiting: cap of 2 h let a keeper in every 2 h on a ladder gated 11 h)
+            row["gated_until"] = min(r["after"] for r in open_)  # "YYYY-MM-DD" (midnight on this machine's clock) or "YYYY-MM-DDTHH:MM" (UTC); the floor starts nobody before it (ae5ec 11-16: a Waiting: cap of 2 h let a keeper in every 2 h on a ladder gated 11 h)
             # a date is when a reading can be taken, not a reason for the goal to stand still until then: once a day such a ladder gets one round that is asked what else
             # would move its measure (ae49e, 2026-11-18: 17 of 28 ladders with an open rung had only dated ones, and nothing in the hive asked any of them for more)
             if not lad["parked"] and (ask_due(row, t or now()) or card_pile_due(row, t or now())): row["ask_more"] = True
@@ -788,9 +846,9 @@ def brief(row):
     head = f"@{to} Keeper round on {row['name']}. The ladder is the `## {row.get('section') or 'Ladder'}` section of {row.get('goals_path') or 'this focus project goals.md (create it, one line a rung)'}: read that whole file, and obey any notes in the section.\n\n"
     rung = f"**Your rung:** {row['rung']}\n\nDo this rung. Land real work, then run its check." if row.get("rung") else "**The ladder has no rung you can take.** Your work this round is to write the next 3 to 5 rungs from the measure in that file, then do the first one. Each rung is a line `- [ ] what. check: how to tell`; a numbered list is not read, so convert one that is there. First read the thread: if the person has said this project is finished or told the keeper to stop on it, write no rungs; add the line `Finished: <their post id>: their reason` under the section heading (the keeper then skips it for good; delete the line if they ask for more) and end with `Done:`."
     if row.get("ask_more") and not row.get("rung"):
-        rung = (f"**The ladder has no rung you can take.** {ASK}; the first opens {row['gated_until'].replace('T', ' ')} UTC. A date is when a reading can be taken, not a reason for the goal to stand still until then. "
+        rung = (f"**The ladder has no rung you can take.** {ASK}; the first opens {row['gated_until'].replace('T', ' ') + (' UTC' if 'T' in row['gated_until'] else '')}. A date is when a reading can be taken, not a reason for the goal to stand still until then. "
                 "Your work this round is to ask what else would move the Measure in that file before then (a cause nobody has tried, a check that can run on what exists now, a part of the goal the dated rungs leave out), "
-                "write the next 3 to 5 rungs from that, each with a `check:`, and do the first one. If you weigh real candidates and none would move it, write one line under the rungs, in place of any older one, "
+                "write the next 3 to 5 rungs from that, each with a `check:`, and do the first one. The first has to be work that can start now and moves the Measure; one more reading of numbers already on file doesn't count. If you weigh real candidates and none would move it, write one line under the rungs, in place of any older one, "
                 "`Weighed YYYY-MM-DD: what you considered and why each would not move the Measure`, so tomorrow's round starts from there. \"The rungs are dated\" is not a finding.")
         # a `[!]` whose block lifted is a rung nobody is shown: 2 of the focus lanes' 24 `[!]` rungs were stale on 11-24 (fund-rsi sealed rows, its nightly back on; ui-redesign `hive me` count, blocked only by a past date) (ad388, meta-moving)
         if row.get("rungs_no_check"):
@@ -849,7 +907,7 @@ def state_row(s, threads, open_asks, t, idle_d=IDLE_D):
 def focus_quiet(t=None, hours=4.0):
     """Focuses of the person's with no agent post for `hours` and nobody running: the number progress.py reports as focus_quiet (lower is better)."""
     t = t or now(); st = thread_state(jsonl(BOARD), live_runs(), t)
-    try: pri = (KB / "priorities.md").read_text(errors="replace")
+    try: pri = plan_text(KB / "priorities.md")
     except OSError: return []
     out = []
     for f in focuses(pri):
@@ -1173,7 +1231,7 @@ def tick_in(paths, words, post):
     hits, why = [], []
     for p in paths:
         f = Path(p).expanduser()
-        try: new, line = tick(f.read_text(errors="replace"), words, post); hits.append((f, new, line))
+        try: new, line = tick(plan_text(f), words, post); hits.append((f, new, line))
         except (OSError, ValueError) as e: why.append(f"{f}: {e}")
     if len(hits) == 1: return hits[0]
     if hits: raise ValueError(f"{words!r} picks an open rung in {len(hits)} goals.md files in this thread: give --file (or --goals)\n  " + "\n  ".join(f"{f}: {l.strip()[:100]}" for f, _, l in hits))
@@ -1220,8 +1278,8 @@ def main():
         elif a.thread: fs = [Path(p).expanduser() for p in tick_paths(goals()["rows"], a.thread)]
         else: sys.exit("give --file (a path or project name) or --thread")
         for f in fs:
-            try: print((f"{f}:\n" if len(fs) > 1 else "") + outline(f.read_text(errors="replace"), a.section))
-            except ValueError as e: sys.exit(f"{f}: {e}")
+            try: print((f"{f}:\n" if len(fs) > 1 else "") + outline(plan_text(f), a.section))
+            except (ValueError, OSError) as e: sys.exit(f"{f}: {e}")
         return
     if a.show is not None and not edits and not a.tick:
         if a.file:
@@ -1229,7 +1287,8 @@ def main():
             except ValueError as e: sys.exit(str(e))
         elif a.thread: fs = [Path(p).expanduser() for p in tick_paths(goals()["rows"], a.thread)]
         else: sys.exit("give --file (a path or project name) or --thread")
-        got = [(f, show_rungs(f.read_text(errors="replace"), a.show)) for f in fs]
+        try: got = [(f, show_rungs(plan_text(f), a.show)) for f in fs]
+        except OSError as e: sys.exit(str(e))
         got = [(f, s) for f, s in got if s]
         if not got: sys.exit(f"no rung holds {a.show!r} in " + ", ".join(map(str, fs)))
         for f, s in got: print((f"{f}:\n" if len(fs) > 1 else "") + s)
@@ -1245,15 +1304,15 @@ def main():
                 if len(ps) != 1: sys.exit(f"{len(ps)} goals.md files run in thread {a.thread}: give --file")
                 f = Path(ps[0]).expanduser()
             else: sys.exit("give --file (a path or project name) or --thread")
-            txt = f.read_text(errors="replace")
+            txt = plan_text(f)
             if op == "weighed":
                 if not a.section: sys.exit("--weighed needs --section WORDS")
                 new, line = set_weighed(txt, a.section, val, a.replace)
             else:
                 if not a.rung: sys.exit(f"--{op} needs --rung WORDS")
                 new, line = (edit_rung(txt, a.rung, "redate", a.why or "", date=val) if op == "redate" else edit_rung(txt, a.rung, op, val))
-        except ValueError as e: sys.exit(str(e))
-        f.write_text(new); print(f"{op} in {f}:\n{line.strip()}"); return
+        except (ValueError, OSError) as e: sys.exit(str(e))
+        write_plan(f, new); print(f"{op} in {f}:\n{line.strip()}"); return
     if a.tick:
         if not a.rung: sys.exit("--tick needs --rung WORDS")
         post = next((e for e in jsonl(BOARD) if e.get("id") == a.tick), None)
@@ -1266,8 +1325,8 @@ def main():
             paths = tick_paths(goals()["rows"], th)
             if not paths: sys.exit(f"no goals.md has a ladder in thread {th}: give --file")
         try: f, new, line = tick_in(paths, a.rung, a.tick)
-        except ValueError as e: sys.exit(str(e))
-        f.write_text(new); print(f"ticked in {f}:\n{line.strip()}"); return
+        except (ValueError, OSError) as e: sys.exit(str(e))
+        write_plan(f, new); print(f"ticked in {f}:\n{line.strip()}"); return
     if a.cont:
         try: sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); fof = lambda th: _F.focus_of(_fst, th)
         except Exception as e: sys.exit(f"focus store unreadable: {e}")
@@ -1308,7 +1367,7 @@ def main():
         if r.get("parked") and not a.force:   # a keeper hand-picking threads posted rounds into a parked ladder every 4 h (fund-rsi, 2026-11-08)
             sys.exit(f"{th} is parked until {r['parked']['until']}: {r['parked']['why'][:120]}\nNo round posted; --force posts one anyway.")
         if r.get("gated_until") and not r.get("rung") and not r.get("ask_more") and not a.force:   # every open rung gated to a later date and today's ask already made: another round could only repeat it (improve-survey, 2026-11-16: keeper rounds at 04:03 and 07:03 after the floor fix)
-            sys.exit(f"{th} has no rung before {r['gated_until']}Z (every open rung carries after:). No round posted; --force posts one anyway.")
+            sys.exit(f"{th} has no rung before {r['gated_until'] + ('Z' if 'T' in r['gated_until'] else '')} (every open rung carries after:). No round posted; --force posts one anyway.")
         if not a.force and (why := tier_held_of([th]).get(th)):   # the starter would only hold the brief, and the next keeper chase it
             sys.exit(f"{th}: its work tier is {why} (`hive tier why {th}`), so the starter would hold the brief. No round posted; --force posts one anyway.")
         if not a.force and (why := person_held_of([th]).get(th)):

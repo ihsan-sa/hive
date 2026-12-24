@@ -53,5 +53,8 @@ const SELF = {
   "Latest graded runs": "Últimas ejecuciones calificadas",
   "Latest steps": "Últimos pasos",
   "Couldn't read the steps.": "No se pudieron leer los pasos.",
+  "API prices, not billed": "a precios de la API, no se cobra",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "Agentes cuenta los agentes iniciados en ese periodo. Tokens y coste cuentan todo el trabajo terminado en él, también el de agentes iniciados antes, a precios de lista de la API; no se le cobra a nadie. El tiempo suma todas las ejecuciones, así que dos agentes a la vez cuentan doble.",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "$1 hoy"]],
 };
 export default SELF;

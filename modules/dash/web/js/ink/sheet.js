@@ -15,7 +15,7 @@ import { parseInk, W, LINE } from "./grammar.js";
 import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
 import { putPic, picItem, picUrl } from "./pics.js";
-import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope, noteBox, hitBox, blocked, clearLabel } from "./draw.js";
+import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope, noteBox, hitBox, blocked, clearLabel, besidePic } from "./draw.js";
 
 // Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
 // 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
@@ -299,13 +299,16 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
       // a mark's label ("right!" by a tick, a word under a ring): the mark stays where it was put, its words move down until clear
       // of other notes (the person, 12011654b6e6: a tick's label ran through a circle's); the person's ink doesn't move it
       // clear of the person's writing too: a tick's label ran through the answer it was ticking (the person's ZX1, 22:10)
-      const { dx, dy } = clearLabel(r.nb, notes, ink, r.note.n, r.note.up);
-      if ((dx || dy) && dy < 2000) r = markG({ ...mm, ldx: dx, ldy: dy }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+      // and off a photo of their working, into the margin beside it: the words ran across the very lines the ring was about
+      const line = m.k === "arrow" || m.k === "line";
+      const side = m.anchor ? null : besidePic(r.nb, r.box, m.label, line ? r.note.y : r.box.y + Math.min(r.box.h, 40) / 2 + 7, r.note.n, notes, ink, m.k === "arrow" && !m.straight ? mm.pts[0] : null);
+      const { dx, dy } = side ? { dx: 0, dy: 0 } : clearLabel(r.nb, notes, ink, r.note.n, r.note.up);
+      if (side || ((dx || dy) && dy < 2000)) r = markG({ ...mm, ...(side || { ldx: dx, ldy: dy }) }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
     }
     if (!r) return;
     if (r.g._emb) { r.g._emb.post = l.post; g.dataset.emb = ""; }   // paintEmbeds looks only in layers that have one
     g.append(r.g);
-    if (r.nb) notes.push(r.nb);
+    if (r.nb) { r.nb.end = m.pts?.[0]?.[1] >= FAR; notes.push(r.nb); }   // end: aimed at the paper's end, so it moves down with it
     if (r.nb && m.k === "text") mine.push(r.nb);
     if (i >= skip) at = r.at; else r.g.dataset.drawn = "";
   });
@@ -361,7 +364,7 @@ export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {
   const erased = K.erasedIds(th, sid), adj = K.adjOf(th, sid), notes = [], ink = [], nIn = new Map();
   const sentAt = new Map(); if (sh) for (const l of sh.layers) if (l.own) for (const st of l.strokes) sentAt.set(st.id, l.t);
   if (sh) for (const l of sh.layers) {
-    if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sent.push(bbox(st.p)); ink.push({ p: st.p, b: sent.at(-1) }); } continue; }
+    if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sent.push(ownBox(st)); ink.push({ p: st.p, b: sent.at(-1) }); } continue; }
     if (l.cleared) continue;
     const g = s("g", { class: "ink-layer", "data-who": l.who, "data-post": l.post }), pen = K.agentPen(th, l.who);
     const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
@@ -390,6 +393,8 @@ const drawnAt = (id, ref) => { const v = parseInt(String(id).slice(0, 5), 36); i
 /** The person's ink an answer posted at time t keeps clear of: every stroke drawn before t. */
 const inkBefore = (all, t) => all.filter(x => x.tm < t);
 const BB = new WeakMap(), bboxOf = p => { let b = BB.get(p); if (!b) BB.set(p, b = bbox(p)); return b; };   // a stroke's box, worked out once
+/** The box of something the person put on the sheet; a picture's says that it is one. */
+const ownBox = st => st.k === "pic" ? { ...bbox(st.p), pic: true } : bbox(st.p);
 /** The person's strokes and pictures as notes keep clear of them ({id, p, b, tm}, pic: true for a picture, whose p is its two
  *  corners), in the order drawn. tm: when drawn, from sentAt (stroke id -> when its post was sent), else now. A picture counts by
  *  its whole box: a note on a photo of the question hid the part it was about (H4 found it; D4 in the H4 audit). */
@@ -988,6 +993,7 @@ export class Sheet {
       const sc = this.sc || this.c.closest(".ink-focus-s"), room = sc ? (this.size ? this.size[1] : sc.clientHeight) : 0;
       if (room > 0) H = Math.max(H, Math.floor((room * (this.k || 1)) / LINE) * LINE);
     }
+    const bare = H; if (pics.length) H = Math.max(H, this.foot || 0);   // foot: what words under a photo needed at the last paint (below)
     this.H = H;
     this.c.style.setProperty("--h", H); this.c.style.setProperty("--rows", this.rows);
     this.lay();
@@ -1015,7 +1021,7 @@ export class Sheet {
     const erased = th ? K.erasedIds(th, sid) : new Set(), adj = th ? K.adjOf(th, sid) : new Map();
     const nIn = new Map();
     for (const l of M.layers) {
-      if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sentBefore.push(bbox(st.p)); ink.push({ p: st.p, b: sentBefore.at(-1) }); } continue; }
+      if (l.own) { for (const st of l.strokes) if (!gone.has(st.id)) { sentBefore.push(ownBox(st)); ink.push({ p: st.p, b: sentBefore.at(-1) }); } continue; }
       if (l.cleared) continue;
       const nth = (nIn.get(l.post) || 0) + 1; nIn.set(l.post, nth);
       // a layer is laid out again when what it keeps clear of changed: the person's ink before it, the notes before it, the width
@@ -1042,6 +1048,10 @@ export class Sheet {
     }
     for (const [k, c] of this.lg) if (!keep.has(k)) { c.g.remove(); this.lg.delete(k); }
     this.laid = { notes, ink, own: sentBefore };
+    // words that went under a photo can end below the paper, and a sheet in the chat cuts off what does: paper under them too
+    this.foot = pics.length ? Math.ceil((Math.max(0, ...notes.filter(b => !b.end).map(b => b.y + b.h).filter(y => y < FAR)) + 8) / LINE) * LINE : 0;
+    const need = Math.max(bare, this.foot);
+    if (need !== H) { this.H = H = need; this.c.style.setProperty("--h", H); this.lay(); this.paintPics(pics, hid.has("person")); }   // the photos are placed in parts of the height
     if (this.mode !== "snap") this.paintEmbeds();
     if (this.sel) this.selShow();   // what a reply still being written keeps clear of (setDraft)
     if (this.seen) this.play();

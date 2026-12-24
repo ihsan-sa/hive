@@ -21,6 +21,7 @@ import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
 import { MN, onMail } from "../core/mailnew.js";
 import { loadTiers, allPaused, pauseAll, resumeAll, PAUSE_SAYS } from "./worktiers.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
+import { newChatIn } from "./composer.js";   // circular, used only on a press
 
 const KEY = "hive.look";
 // Look A's sub-looks (the person, 112814589459: "you can make several sub looks live and i can test them"); css/look-a-sub.css.
@@ -92,13 +93,16 @@ if (typeof window !== "undefined") addEventListener("hashchange", () => { if (M.
 addEventListener("keydown", e => { if (e.key !== "Escape" || !M.open || e.defaultPrevented) return;
   M.open = false; upd && upd(); requestAnimationFrame(() => document.querySelector(".la-moreb")?.focus({ preventScroll: true })); });
 
+/** New chat pressed on a project's page goes in that project; from any other page, in none (the composer shows which, and can change it). */
+const newHere = () => { const at = location.hash, m = /^#focus\/([^/?]+)/.exec(at); if (at !== href("comms", "~new")) newChatIn(m && m[1] !== "misc" ? decodeURIComponent(m[1]) : ""); };
+
 /** The sidebar's top: its toggle and the wordmark, New chat, and the one line on what waits on the person. */
 export function sideTop(ctx, sideBtn) {
   upd = ctx.update;
   const k = can("post") && needsKnown() ? needsKinds() : { blocked: 0, thoughts: 0 }, at = location.hash || "#comms";
   return h("div", { class: "la-top", "data-key": "la-top" },
     h("div", { class: "la-brand" }, sideBtn, h("a", { class: "la-word", href: href("comms"), title: "Home" }, brandMark())),
-    can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null }, icon("new"), h("span", null, "New chat")) : null,
+    can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null, onclick: newHere }, icon("new"), h("span", null, "New chat")) : null,
     // The places the person keeps things, each saying in its hover what is in it (the person, 11281451c2d4: "What's documents? vs knowledge?
     // Maybe some of these should appear under new chat above waiting on you?"): what you write, what the Hive keeps, what agents made.
     TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: tip, "data-key": "t-" + id,

@@ -20,6 +20,8 @@ def main():
         return 0
     if not msg: return 0
     print(msg, file=sys.stderr)
+    try: rec["_hand"].mark()   # after the text is out, so a listener killed before that loses nothing
+    except Exception: pass     # unmarked, it is shown once more
     return 2
 
 

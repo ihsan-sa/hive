@@ -8,7 +8,7 @@
   voice watch [--once]             watch the board: an audio file attached to a post from the person is
                                    transcribed, summarized and answered in that post's thread
 """
-import json, os, re, subprocess, sys, time, tempfile
+import contextlib, json, os, re, subprocess, sys, threading, time, tempfile
 from pathlib import Path
 
 HOME = Path.home()
@@ -23,7 +23,12 @@ PROMPT_HINT = os.environ.get("VOICE_HINT", "Hive, Hive, the board, warden, rootw
 CATCHUP = float(os.environ.get("VOICE_CATCHUP_H", "6"))   # hours back a (re)started service still answers memos it missed
 OTHER = "[other voice?]"   # marks a segment that doesn't sound like the enrolled person
 
+IDLE = float(os.environ.get("VOICE_IDLE_S", "600"))   # seconds without a memo before the service lets the model go (1.9 GB for a few memos a week)
+
 _model = None
+_device = ""   # where the model last ran, for the status while no model is loaded
+_used = 0.0
+_using = threading.Lock()   # held while a memo is read, so the model isn't let go under it
 
 
 def _preload_cuda():
@@ -41,7 +46,8 @@ def _preload_cuda():
 
 
 def load():
-    global _model
+    global _model, _device, _used
+    _used = time.time()
     if _model: return _model
     _preload_cuda()
     from faster_whisper import WhisperModel
@@ -52,7 +58,22 @@ def load():
         print(f"voice: GPU unavailable ({e}); using CPU", file=sys.stderr)
         _model = WhisperModel(MODEL, device="cpu", compute_type="int8")
         _model.device = "cpu"
+    _device = _model.device
     return _model
+
+
+def let_go(idle=IDLE):
+    """Give the model's memory back once nothing has used it for `idle` seconds. The next memo loads it again. True when it did."""
+    global _model
+    if not _model or time.time() - _used < idle or not _using.acquire(blocking=False): return False
+    try:
+        _model = None
+        import ctypes, gc
+        gc.collect()
+        try: ctypes.CDLL("libc.so.6").malloc_trim(0)   # else the freed pages stay with this process
+        except (OSError, AttributeError): pass
+        return True
+    finally: _using.release()
 
 
 def decode(path):
@@ -111,6 +132,13 @@ def _yield_gpu(secs=120):
 
 def transcribe(path):
     """(text, info) with timestamps in segments; VAD drops silence, which stops Whisper's hallucinated filler."""
+    global _used
+    with _using:
+        try: return _transcribe(path)
+        finally: _used = time.time()
+
+
+def _transcribe(path):
     _yield_gpu(); m = load(); a = decode(path)
     segs, info = m.transcribe(a, vad_filter=True, beam_size=5, hotwords=PROMPT_HINT, condition_on_previous_text=False, word_timestamps=True)
     parts = other_voice(a, list(segs))
@@ -150,14 +178,24 @@ def context(thread, n=12, chars=4000):
     return "\n".join(f"{p.get('from')}: {p['text'][:600]}" for p in posts[-n:])[-chars:]
 
 
+def clean_login():
+    """The login folder for a Claude started here (core/sandbox.py outside): with the sandbox on, a new one with the sign-in alone, as agents can write in
+    the login's own folder and Claude Code runs what some files there name."""
+    if (p := str(HOME / "core")) not in sys.path: sys.path.append(p)
+    import sandbox
+    return sandbox.outside(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude") if sandbox.on() else contextlib.nullcontext()
+
+
 def summarize(text, thread=None):
     if len(text.split()) < 8: return f"**Gist:** {text}"
     ctx = context(thread) if thread else ""
     prompt = SUMMARY_PROMPT.replace("TRANSCRIPT:\n", "") + GLOSSARY + (CONTEXT + ctx + "\n</thread>\n\n" if ctx else "") + "TRANSCRIPT:\n" + text
     for attempt in range(3):
         try:
-            r = subprocess.run(["claude", "-p", "--model", SUMMARY_MODEL, "--output-format", "text", "--tools", ""],   # no tools: a summary needs none, and the words may be a limited user's
-                               input=prompt, capture_output=True, text=True, timeout=180, cwd=tempfile.gettempdir())
+            with clean_login() as login, tempfile.TemporaryDirectory() as cwd:   # login None: the sandbox is off, and this runs as it is set up
+                r = subprocess.run(["claude", "-p", "--model", SUMMARY_MODEL, "--output-format", "text", "--tools", "",   # no tools: a summary needs none, and the words may be a limited user's
+                                    *(["--setting-sources", "", "--strict-mcp-config"] if login else [])],
+                                   input=prompt, capture_output=True, text=True, timeout=180, cwd=cwd, env={**os.environ, **({"CLAUDE_CONFIG_DIR": login} if login else {})})
             out = r.stdout.strip()
             if r.returncode == 0 and out: return out
             print(f"voice: summary failed (try {attempt + 1}, rc={r.returncode}): {(r.stderr or out)[:200]}", file=sys.stderr)
@@ -259,11 +297,10 @@ def watch(once=False):
         selftest()
         # The heartbeat beats on its own thread: a long memo on the CPU held the loop for minutes, the app read voice as off
         # (status over 2 minutes old) and its mic fell back to dictation into the box (the person, 1212203700b5).
-        import threading
         def beat():
             while True:
                 time.sleep(30)
-                try: status(True, device=_model.device, model=MODEL)
+                try: let_go(); status(True, device=_device, model=MODEL)
                 except Exception as e: print(f"voice: heartbeat failed: {e}", file=sys.stderr)
         threading.Thread(target=beat, daemon=True).start()
     done = done_set()
@@ -337,7 +374,7 @@ def main(a):
         text, info, summ = memo(a[1]); print(summ, "\n\n--- transcript ---\n", text)
     elif a and a[0] == "watch": watch("--once" in a)
     elif a and a[0] == "setup": setup()
-    elif a and a[0] == "selftest": selftest(); print(f"voice: {MODEL} works on the {_model.device.upper()}")
+    elif a and a[0] == "selftest": selftest(); print(f"voice: {MODEL} works on the {_device.upper()}")
     else: print(__doc__); return 2
 
 

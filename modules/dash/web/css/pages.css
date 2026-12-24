@@ -41,6 +41,25 @@
   .lr.u-acct>.u-acct-a{grid-column:2/-1}
   .lr.u-acct>.meta{display:none}   /* E56b: the "–" for an unread week took the third cell, which sent the status word into the avatar's column and pushed the name 60 px off */
 }
+/* How your plans are used (js/ui/plans.js, both looks): the two choices, and the plans in the person's order */
+.po{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);min-width:0}
+.po-modes{margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.po-modes>.check>input{flex:none;margin:3px 0 0}
+.po-l{display:block;font-weight:600;color:var(--ink)}
+.po-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-m)}
+.po-list>li{display:flex;align-items:center;gap:var(--s2);min-height:44px;padding:4px var(--s1) 4px var(--s3)}
+.po-list>li+li{border-top:1px solid var(--line)}
+.po-n{flex:none;min-width:1.25em;color:var(--ink-3)}
+.po-name{min-width:0;overflow-wrap:anywhere}
+.po-list>li[data-dim] .po-name{color:var(--ink-3)}
+.po-grow{flex:1}
+.po-b[aria-disabled=true]{opacity:.35;cursor:default}
+.po-list+.fmsg,.po-modes+.fmsg{margin:0}
+@container app (width < 700px){
+  .po-modes{grid-template-columns:minmax(0,1fr)}
+  .po .po-b{min-width:44px!important;min-height:44px}   /* look A sizes every icon button in the chat page at 36 px */
+}
+@media (pointer:coarse){.po .po-b{min-width:44px!important;min-height:44px}}   /* a phone on its side is wider than that */
 
 /* Keep the last classic Settings links reachable below the sticky header, even in landscape. */
 @container app (width > 760px){
@@ -71,6 +90,7 @@
 .pv-f[hidden]{display:none}
 .pv-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:var(--fs-meta);color:var(--ink-2)}
 .pv-dim{margin:0 0 var(--s2)}
+.pv-tbar{display:flex;align-items:center;gap:var(--s2);margin:0 0 var(--s2)}
 .pv-err.empty{align-items:center;text-align:center;margin:auto;max-width:42ch}
 .pv-err-a{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s2);margin:0}
 

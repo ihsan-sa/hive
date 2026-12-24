@@ -22,7 +22,7 @@ wakes or interrupts it, it runs `phone answer` and talks from its own session wh
 person hears hold music meanwhile. If it hasn't picked up in SUMMON_S the person hears "still here"; after SUMMON_LONG_S the phone leaves a board note and ends the call. No copy of the agent ever answers. Calling a
 thread starts a new agent on it the same way. The transcript goes on the board when the call ends.
 """
-import base64, io, json, os, re, secrets, shutil, subprocess, sys, threading, time, uuid, wave
+import base64, io, json, os, re, secrets, shutil, signal, subprocess, sys, threading, time, uuid, wave
 import http.client, socket, socketserver
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -183,8 +183,25 @@ def enroll(paths=None):
     print(f"wrote {speaker.ENROL}. To pick it up: systemctl --user restart hive-phone hive-voice, once `phone calls` shows nothing live.")
 
 
+_used = _trimmed = 0.0
+TRIM_AFTER = 60   # seconds without speech work before the freed memory goes back
+
+
+def _trim(now):
+    """Give memory the speech models freed back to the machine, once after each spell of work and never in a call. The models stay
+    loaded: glibc otherwise keeps about 1 GB that loading and a long turn left behind (projects/hive-meta/qwait-gates.md, 2026-12-23)."""
+    global _trimmed
+    if _used <= _trimmed or now - _used < TRIM_AFTER or any(not c.ended for c in list(CALLS.values())): return False
+    import ctypes
+    _trimmed = now
+    try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError): return False   # not glibc
+    return True
+
+
 def models():
-    global _stt, _tts, _beam, _hint
+    global _stt, _tts, _beam, _hint, _used
+    _used = time.time()
     with _mlock:
         if _tts is None:
             _preload_cuda()
@@ -537,6 +554,55 @@ def speakable(t):
     return re.sub(r"\s+", " ", t).strip()
 
 
+class NoBox(RuntimeError):
+    """This Hive's agents run in a sandbox, and it doesn't work here now: nothing is started without it."""
+
+
+BOXED_CALL = """- You can't use the `phone` commands from in here, so you can't put the person through to another agent. Ask that agent on
+  the board instead and tell the person you did, or that they can call it by name themselves."""
+_box_works = []
+
+
+def in_box(name):
+    """core/sandbox.py with NAME's box ready to start, or None where agents run without the sandbox. A brain has an agent's tools, so it runs where
+    agents run. The check takes a second or two and is made once: a sandbox that works goes on working while this service runs."""
+    sb = study.core_sandbox()
+    if not sb.on(): return None
+    if not _box_works:
+        r = sb.check()
+        if r.get("slow"): r = sb.check()   # it only ran out of time, on a busy machine: once more
+        if not r["works"]: raise NoBox(r["why"], bool(r.get("slow")))
+        _box_works.append(True)
+    sb.prepare(name); sb.ensure_broker()
+    if not sb.ready(name): print(f"phone: the broker wasn't ready for {name}: its posts may fail", flush=True)
+    return sb
+
+
+def _born(pid):
+    try: return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError): return None
+
+
+def end_boxed(p):
+    """End a run in the sandbox with all it started. Ending the program we started leaves them running: the box is made to outlive a restart of the starter."""
+    kids = {}
+    for d in Path("/proc").iterdir():
+        try: kids.setdefault(int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]), []).append(int(d.name))
+        except (ValueError, OSError, IndexError): pass
+    tree, todo = {}, [p.pid]
+    while todo: q = todo.pop(); tree[q] = _born(q); todo += kids.get(q, [])
+    for sig, wait in ((signal.SIGTERM, 2), (signal.SIGKILL, 5)):
+        for q, born in reversed(tree.items()):
+            if born and _born(q) == born and (q != p.pid or p.poll() is None):
+                try: os.kill(q, sig)
+                except OSError: pass
+        end = time.time() + wait
+        while time.time() < end:
+            p.poll()   # ours is reaped here
+            if not any(born and _born(q) == born for q, born in tree.items()): return
+            time.sleep(0.05)
+
+
 class Brain:
     """One claude -p process in stream-json mode. Speaks via call.say(); calls call.turn_done() at each result."""
 
@@ -545,16 +611,19 @@ class Brain:
         claude says its session, an end record when it stops, so `hive who`, the Agents page and a later post to NAME (which resumes
         this session) all see it. Only for a brain under a fresh name: a copy of an existing agent must not touch that agent's records."""
         self.call, self.name, self.dead = call, name, False
-        self.register, self.reg, self._rlock = register, None, threading.Lock()
+        self.register, self.reg, self._rlock, self._elock = register, None, threading.Lock(), threading.Lock()
         login = login or best_login()
         self.login = login
         if getattr(call, "limited", False): prompt += "\n" + LIMITED_CALL
+        self.box = sb = in_box(name); self.boxed = bool(sb)
+        if sb: prompt += sb.NOTE + BOXED_CALL
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--model", BRAIN_MODEL, "--dangerously-skip-permissions", "--append-system-prompt", prompt]
         if resume: argv += ["--resume", resume, "--fork-session"]
         env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "HIVE_NAME": name,
                "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
                **({"HIVE_POST_VIA": "limited"} if getattr(call, "limited", False) else {})}   # G1d: a limited sign-in's call; kb then leaves the facts out too
+        if sb: argv, env = sb.wrap(argv, {**env, "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "_BOX_KEEP": "PHONE_CALL HIVE_POST_VIA"}, name)
         self.p = subprocess.Popen(argv, cwd=str(HOME), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1)
         self.out = None
@@ -604,6 +673,7 @@ class Brain:
                 buf, spoke = "", False
                 self.call.turn_done(self)
         self.dead = True
+        self._end_box()   # the run record goes last: core/broker.py reads there that a limited sign-in's call made this agent
         self._ended()
         self.call.brain_exit(self)
 
@@ -635,11 +705,19 @@ class Brain:
             except OSError: pass
             log_event(event="end", name=self.name, session=r["session"], pid=r["pid"], exit=self.p.poll())
 
+    def _end_box(self):
+        with self._elock:   # the reader waits here for a hang-up's stop() to have ended everything
+            box, self.box = self.box, None   # once: after that the pid may be another program's
+            if box: end_boxed(self.p)
+
     def stop(self):
         self.dead = True
         try: self.p.stdin.close()
         except OSError: pass
-        try: self.p.terminate(); self.p.wait(5)
+        try:
+            if self.boxed: self._end_box()
+            else: self.p.terminate()
+            self.p.wait(5)
         except Exception:
             try: self.p.kill()
             except Exception: pass
@@ -846,7 +924,7 @@ class Call:
         if old: threading.Thread(target=old.stop, daemon=True).start()
         self.agent = to
         self.thread = (self.ring or {}).get("thread") or thread_of(to) or self.thread
-        if to.lower() in RECEPTION_NAMES: self.brain = brain_for(self, "Hive", "[phone] The person was put back through to you, the front desk. Pick up in a few words.")
+        if to.lower() in RECEPTION_NAMES: self.brain = self.start_brain(lambda: brain_for(self, "Hive", "[phone] The person was put back through to you, the front desk. Pick up in a few words."))
         else: self.summon(to, f"put through by {old.name if old and old.name != 'phone' else 'the front desk'}: {why or 'no reason given'}")
 
     # the agent itself --------------------------------------------------------
@@ -869,6 +947,18 @@ class Call:
         except (OSError, subprocess.SubprocessError) as e: self.note(f"summon post: {e}")
         threading.Timer(SUMMON_S, self._no_answer, args=(self.summoned,)).start()
 
+    def start_brain(self, make):
+        """make(), or None and the call ended where it can't start: the person isn't left on hold for a brain that never comes."""
+        try: b = make()
+        except Exception as e:
+            self.note(f"no brain: {type(e).__name__}: {e}"); box = isinstance(e, NoBox)
+            why = ("this machine is too busy to start one. Try again in a minute." if e.args[1:] == (True,) else "the sandbox agents run in isn't working on this machine. The Hive's settings page says why.") if box else "the agent couldn't start."
+            self.emit("error", text="Nobody can pick up: " + why)
+            self.end("nobody could pick up"); return None
+        self.brain = b
+        if self.ended: threading.Thread(target=b.stop, daemon=True).start()   # hung up while it started: end() may have seen no brain to stop
+        return b
+
     def _no_answer(self, summoned):
         """Nobody answers a call to a named agent with a copy: the call waits for that agent. A new agent on a thread (not a copy of
         anyone) gets the front-desk brain after SUMMON_S."""
@@ -878,9 +968,9 @@ class Call:
             self.summoned = None
             self.lines.append(("system", f"no new agent picked up in {SUMMON_S}s; the front desk answered"))
             self.agent = fresh_name()
-            self.brain = Brain(self, self.agent, SPEAK_RULES + f"\nYou are agent {self.agent}, a new agent on thread {self.thread}, answering the person's call about it. Read the thread first (hive read --thread {self.thread}, one quick look).",
+            self.brain = self.start_brain(lambda: Brain(self, self.agent, SPEAK_RULES + f"\nYou are agent {self.agent}, a new agent on thread {self.thread}, answering the person's call about it. Read the thread first (hive read --thread {self.thread}, one quick look).",
                                first="[phone] The person called about this thread and is on hold. Pick up: say hi in a few words and ask what they need.",
-                               register=None if self.quiet else {"thread": self.thread, "post": f"phone call {self.id}"})
+                               register=None if self.quiet and not getattr(self, "limited", False) else {"thread": self.thread, "post": f"phone call {self.id}"}))
             return
         self.hold_say("Still here. They'll be right with you.")
         threading.Timer(max(1, SUMMON_LONG_S - SUMMON_S), self._give_up, args=(summoned,)).start()
@@ -984,7 +1074,9 @@ class Call:
 def brain_for(call, name, first):
     """A brain speaking as NAME: a fork of that agent's own session if it has one, else a stand-in that reads its thread."""
     if name.lower() in RECEPTION_NAMES:
-        return Brain(call, "phone", RECEPTION, first=first)
+        if not study.core_sandbox().on(): return Brain(call, "phone", RECEPTION, first=first)
+        # In the sandbox its posts go out under the name of its box, and `phone` counts as the person's own side: it gets an agent's name
+        return Brain(call, fresh_name(), RECEPTION, first=first, register=None if call.quiet and not getattr(call, "limited", False) else {"thread": call.thread, "post": f"phone call {call.id}"})
     st = None if getattr(call, "limited", False) else last_start(name)   # G1d: a limited sign-in's call gets no copy of a session that may hold the person's facts
     prompt = SPEAK_RULES + f"\nYou are agent {name}, on the phone with the person. This is a copy of your session; the original you keeps running. Things you agree to do, do now during the call or post to your thread before it ends."
     if st and st.get("harness", "claude-code") == "claude-code":
@@ -1037,6 +1129,7 @@ def reaper():
     while True:
         time.sleep(15)
         reap(time.time())
+        _trim(time.time())
 
 
 def reap(now):

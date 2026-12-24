@@ -6,7 +6,7 @@
 import { h, copyText, tr, morph } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
-import { jobNotice, isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, threadState, threadChildren, threadTitle } from "../core/model.js";
+import { jobNotice, isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
@@ -23,9 +23,11 @@ import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, THREAD_ID }
 import { pendingCards } from "./approvals.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
-import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember } from "./preview.js";
+import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign } from "./preview.js";
+import { designMeta } from "./designmeta.js";
 import { docMeta } from "./docmeta.js";
 import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
+import { lookA } from "./looka.js";
 
 // ---- read marks ----
 // A live chat link's page (guest.js) draws its one conversation with this same component. S.app.guest says how to name its writers
@@ -77,7 +79,7 @@ export const marksSig = () => SIGS.sig + DELIV.sig + JSON.stringify((S.live && S
 
 /** Where a post stands with one recipient: {key: seen|interrupt|waiting|queued|unseen, tone, text}. null when it doesn't apply.
  *  seen says when it reached the agent when that is known: the hook's time, or the start of the session that had it. */
-export function delivery(p, m) {
+export function delivery(p, m, past = []) {
   if (m === "new") {
     const st = (S.woke[p.id] || [])[0];
     if (st) return { key: "seen", tone: "good", text: S.app && S.app.app ? "An agent started on it" : `${st.name} started on it`, who: st.name };   // the app look names no code (E10)
@@ -90,6 +92,10 @@ export function delivery(p, m) {
   // A post to the warden starts a fresh warden run (w + 4 hex), and one to a dead agent starts its heir: that run has it.
   const took = (S.woke[p.id] || []).find(s => s.name !== m && !p.men.includes(s.name) && (s.heirOf === m || m === "warden" && isWarden(s.name) && s.name !== "rootwarden"));
   if (took) return { key: "seen", tone: "good", text: S.app && S.app.app ? "Read" : `${took.name} took it for ${m}`, who: took.name };   // E203i: the app look names no code ("a5c5c took it for a3d4e" after carrying on a stop)
+  // The starter gave it to m's living heir, which starts on it, is already running, or answered: the log names the two (12232044334c: an answered
+  // message still said "Hasn't reached the agent"). Until the heir has it, the receipt is the heir's own: waiting for its step or its start.
+  const to = (S.toHeir[p.id] || {})[m];
+  if (to && to.heir && to.heir !== m && !past.includes(to.heir)) { const d = delivery(p, to.heir, [...past, m]); if (d) return d.key === "seen" ? { ...d, text: S.app && S.app.app ? "Read" : `${to.heir} took it for ${m}` } : d; }
   const q = S.pending[m], queued = q && (q.ids || []).includes(p.id);
   const set = DELIV.sets[m], last = S.lastSess[m];
   const sess = !queued && last && last.start >= p.t - 2000;
@@ -106,7 +112,7 @@ export function delivery(p, m) {
   if (queued) { const co = parkedCarry(m), at = co && !co.room ? co.at : null;
     return { key: "queued", tone: "info", text: co && !co.room ? (at ? `Waiting for ${m} · it reads this after ${stamp(at)}` : `Waiting for ${m} · it reads this when ${m} is free`) : `Waiting for ${m} to start`, who: m, start: true, at, held: !!co && !co.room }; }
   // Just posted to a sleeping agent: the starter takes a moment to wake it, so it isn't "not reached" yet.
-  if (now() - p.t < 2 * MIN) return { key: "queued", tone: "info", text: `Waking ${m}…`, who: m };
+  if (now() - p.t < 2 * MIN) return { key: "queued", tone: "info", text: `Waking ${m}…`, who: m, waking: true };
   return { key: "unseen", tone: "bad", text: `Hasn't reached ${m}`, who: m };
 }
 /** The board itself says m has it: m replied to it, or posted in its thread after it. */
@@ -152,7 +158,7 @@ export function messageReceipt(p) {
     el.append(icon("stop"), h("span", null, !cut ? `Sent · asking ${X} to stop its step` : stopped ? `${capFirst(X)} stopped its step · it reads this now` : `Sent · ${X} reads it when its current step ends`)); }
   else if (top.key === "unseen") { el.dataset.tone = "bad"; el.append(h("span", { class: "st", "data-tone": "bad", "aria-hidden": "true" }), h("span", null, top.who ? `Hasn't reached ${X}` : top.text)); }
   else if (top.key === "queued") {   // a held message names its agent as the rest do (X: no code in the app look) and, when its run is paused at a limit, when it reads it (HA-16)
-    const at = same.length < 2 && top.at, words = !top.start ? top.text : top.held ? (at ? `Waiting for ${X} · it reads this after ${stamp(at)}` : `Waiting for ${X} · it reads this when ${X} ${same.length > 1 ? "are" : "is"} free`) : `Waiting for ${X} to start`;
+    const at = same.length < 2 && top.at, words = top.waking ? `Waking ${X}…` : !top.start ? top.text : top.held ? (at ? `Waiting for ${X} · it reads this after ${stamp(at)}` : `Waiting for ${X} · it reads this when ${X} ${same.length > 1 ? "are" : "is"} free`) : `Waiting for ${X} to start`;
     el.dataset.tone = "warn"; if (at) el.dataset.at = String(at); el.append(h("span", { class: "st", "data-tone": "warn", "aria-hidden": "true" }), h("span", null, words)); }
   else if (top.key === "waiting") { el.dataset.tone = "warn"; el.append(h("span", { class: "st", "data-tone": "warn", "aria-hidden": "true" }), h("span", null, `Queued · ${X} reads it after its current step`)); }
   else if (stopped) {
@@ -173,7 +179,10 @@ export const VID = /\.(mp4|webm|mov|m4v)$/i;
 export const PAGE = /\.html?$/i;
 export const pageUrl = (p, f) => fileUrl(p, f) + "?view=1";
 export const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
-export const TYPE = { svg: "Picture", video: "Video", audio: "Audio", pdf: "PDF", html: "Web page", md: "Document", table: "Table", notebook: "Notebook", json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Changes", mermaid: "Diagram", code: "Code", text: "Text" };
+export const TYPE = { svg: "Picture", video: "Video", audio: "Audio", pdf: "PDF", html: "Web page", md: "Document", table: "Table", notebook: "Notebook", json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Changes", mermaid: "Diagram", code: "Code", text: "Text",
+  model3d: "3D model", chip: "Chip layout", plot: "Traces", spice: "Circuit" };
+/** The word for a file's type on its card and in the Files list. */
+export const typeWord = (name, k = kindOf(name)) => k === "image" ? "Picture" : /\.kicad_pcb$/i.test(name) ? "Board" : /\.kicad_sch$/i.test(name) ? "Schematic" : TYPE[k] || (name.includes(".") ? badgeOf(name) + " file" : "File");
 const OPEN_VERB = { video: "Play", audio: "Play" };
 
 // An image that won't load (gone, or not copied here) shows as a tile that says so, not the browser's broken icon. error doesn't bubble.
@@ -187,19 +196,20 @@ function attachment(p, f) {
   // a guest link that may not open files: the same card, saying what the file is, with nothing to click
   if (GUEST() && !GUEST().files) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + " (files don't open from this link)" },
     h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[kindOf(f.name)] || (f.name.includes(".") ? badgeOf(f.name) + " file" : "File"), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
-  if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
+    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
+  if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
     h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
   const k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
   // A card, the way Claude shows a file it made: a page with the type on it, the name, type and size, and Open.
   // A file the panel can't show (a zip, a binary) downloads straight away instead (the person, 2026-11-07).
-  const body = [h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[k] || (f.name.includes(".") ? badgeOf(f.name) + " file" : "File"), fsize(f.size)].filter(Boolean).join(" · ")))];
+  const dsg = !GUEST() && isDesign({ id: p.id, name: f.name }), m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
+  const body = [h("b", { "aria-hidden": "true", "data-pic": m && m.pic ? "" : null }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(f.name)),
+    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
   if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
-  return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, onclick: () => viewFile(p, f) },
+  return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, "data-dsg": dsg ? "" : null, onclick: () => viewFile(p, f) },
     ...body, h("span", { class: "msg-open" }, OPEN_VERB[k] || "Open"));
 }
 
@@ -252,6 +262,11 @@ function docCards(p) {
       h("span", { class: "msg-open" }, "Open")));
   }
   return out;
+}
+/** The files and document cards under a message. The chat draws them again by themselves when a card has more to say (comms.js refreshHead). */
+export function messageFiles(p, docs = docCards(p)) {
+  const files = p.files || [];
+  return files.length || docs.length ? h("div", { class: "msg-files" }, fileRow(p, files), docs) : null;
 }
 
 // ---- long posts: the start and the end show, the middle folds, so a report's conclusion is never the hidden part ----
@@ -460,7 +475,7 @@ export function relayLine(p) {
     // R36c: the relayer's why is its own line, in the relayer's name, never inside the quoted post (which is the original author's).
     if (p.relay_why) out.push(h("span", { class: "msg-relay msg-relay-why" }, `${p.relay_by || "The relayer"} says: ${p.relay_why}`)); }
   const cs = copiesOf(p); if (cs.length) out.push(h("span", { class: "msg-relay" }, "Passed on to ", ...cs.flatMap((c, i) => (i ? [", ", threadRef(c.th)] : [threadRef(c.th)]))));
-  for (const id of p.foci || []) { const f = focusById(id); out.push(h("span", { class: "msg-relay" }, "For the focus ", f ? focusName(f) : id)); }
+  for (const id of p.foci || []) { const f = focusById(id); out.push(h("span", { class: "msg-relay" }, (lookA() ? "For the project " : "For the focus "), f ? focusName(f) : id)); }
   return out.length ? h("div", { class: "msg-relays" }, ...out) : null;
 }
 // R8: the post's tags (hive post --tag, plus the thread's focus, the agents and threads it names), one small chip each, in plain words:
@@ -660,7 +675,7 @@ function appMessage(p, opts) {
       p.reply_to ? quote(p) : null,
       EDIT.id === p.id ? editBox(p, opts) : boxes.length && !q.disp ? null : body(q, ws),
       boxes.length ? h("div", { class: "msg-boxes", "data-key": "boxes" }, boxes.map(id => boxEmbed(p.id, id))) : null,
-      files.length || docs.length ? h("div", { class: "msg-files" }, fileRow(p, files), docs) : null,
+      messageFiles(p, docs),
       kind === "agent" ? savedNote(p) : null,
       tagChips(p),
       split ? didFold(p, split) : null,
@@ -983,7 +998,7 @@ function devHead(p, showThread) {
 // Open or not from the start, so a report drawn already open (left open, or opened by a search) closes as a close: the chat holds the control pressed, not the message top.
 const expanded = (on, b) => { b.setAttribute("aria-expanded", String(on)); return b; };
 function devMessage(p, opts) {
-  const long = devBody(p).length > DEV_LONG, files = p.files || [], ws = opts.mark, docs = docCards(p);
+  const long = devBody(p).length > DEV_LONG, ws = opts.mark;
   // A word found past the cut would look like a false match: open the post so it shows.
   if (long && ws && ws.length && !OPEN.has(p.id)) {
     const lc = p.text.toLowerCase(), cut = mdCut(p.text, DEV_CUT).toLowerCase();
@@ -995,7 +1010,7 @@ function devMessage(p, opts) {
     devTools(p, ws),
     rootApproval(p),
     cut(devBodyEl(p, ws)),
-    files.length || docs.length ? h("div", { class: "msg-files" }, fileRow(p, files), docs) : null,
+    messageFiles(p),
     tagChips(p),
     long ? expanded(OPEN.has(p.id), button(moreLabel(p), (e, b) => {
       if (OPEN.has(p.id)) OPEN.delete(p.id); else OPEN.add(p.id);
@@ -1005,6 +1020,12 @@ function devMessage(p, opts) {
     }, { kind: "quiet", size: "s", cls: "msg-more", icon: "chevron" })) : null);
 }
 
+/** The words a message on its way is about ("Ask about this"), drawn as the reply line is: the box let go of its quote when it was sent, and a
+ *  message that didn't go must still say what it asks about (12232044334c). */
+function quoted(it) {
+  const q = it.quote, words = q ? short(mdPlain(inConversation(it.th, () => labelCodes(String(q.text || "")))), 140) : "";
+  return words ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", null, words)) : null;
+}
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
  *  Failed (R7): the bubble turns red and one line says why, with Try again and Copy text; Discard drops it. */
 export function localMessage(it, { retry, edit, discard }) {
@@ -1019,7 +1040,7 @@ export function localMessage(it, { retry, edit, discard }) {
     h("div", { class: "msg-h" }, h("b", { class: "msg-me" }, "You"),
       it.to && !simpleOn() ? [h("span", { class: "msg-to" }, "to"), it.to === "new" ? h("span", { class: "muted" }, "a new agent") : agentRef(it.to)] : null,
       h("span", { class: "msg-end" }, h("time", { class: "meta num msg-time" }, clock(it.t)))),
-    it.reply ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), h("b", null, who(it.reply.from)), h("span", null, short(mdPlain(displayText(it.reply)), 140))) : null,
+    it.reply ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), h("b", null, who(it.reply.from)), h("span", null, short(mdPlain(displayText(it.reply)), 140))) : quoted(it),
     text.trim() ? h("div", { class: "msg-b" }, markdown(text)) : null,
     ink.size || files.length ? h("div", { class: "msg-files" }, ink.size ? inkLine({ th: it.th, id: null, from: "person" }, ink, true) : null, files.map(f => f.url
       ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))

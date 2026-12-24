@@ -5,8 +5,18 @@ KiCad draws them: kicad-cli exports one SVG per board layer and one per schemati
 vias, wires, labels, pins), read from the files' s-expressions, all in the SVGs' own coordinates (board and sheet mm).
 Nothing here edits a file. dash.py loads it on first use (cad_mod()) and serves /api/cad/*.
 """
-import hashlib, json, math, os, re, shutil, subprocess, sys, threading, time
+import hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
+
+
+def _shown():
+    """shownfile.py, one copy for the whole page: how a file an agent may have written is opened."""
+    if "shownfile" not in sys.modules:
+        s = importlib.util.spec_from_file_location("shownfile", Path(__file__).resolve().with_name("shownfile.py")); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.modules["shownfile"] = m
+    return sys.modules["shownfile"]
+
+
+S = _shown()
 
 CACHE = Path(os.environ.get("HIVE_CAD_CACHE") or Path.home() / ".cache" / "hive-cad")
 VERSION = 5   # bump when the index's shape changes, so old caches are rebuilt
@@ -93,7 +103,7 @@ def _sha(files):
     h = hashlib.sha256(str(VERSION).encode())
     for f in files:
         h.update(f.name.encode()); h.update(b"\0")
-        with f.open("rb") as s:
+        with S.src(f) as s:
             for b in iter(lambda: s.read(1 << 20), b""): h.update(b)
     return h.hexdigest()[:24]
 
@@ -136,39 +146,62 @@ def _scoped(cmd):
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=" + JOB_MEM, "-p", "MemorySwapMax=0", *cmd] if _scope_ok else cmd
 
 
-def _job(cmd, timeout):
-    p = subprocess.run(_scoped(cmd), capture_output=True, text=True, timeout=timeout, env={**os.environ, "KICAD_CLI_NO_SPLASH": "1"})
-    if p.returncode == -9: raise TooBig(TOO_BIG)   # SIGKILL: the scope's memory limit (or the kernel's) ended it
+def _job(cmd, timeout, out):
+    """CMD run to its end. OUT: the folder its result goes in, the only one it can write to where the sandbox is on (S.boxed)."""
+    env = {"KICAD_CLI_NO_SPLASH": "1"}
+    p = subprocess.run(_scoped(S.boxed(cmd, out, env)), capture_output=True, text=True, errors="replace", timeout=timeout, env={**os.environ, **env})
+    if p.returncode in (-9, 137): raise TooBig(TOO_BIG)   # SIGKILL: the scope's memory limit (or the kernel's) ended it; 137 is how the box says so
     return p
 
 
-def _run(args, timeout=180):
-    return _job([kicad_cli(), *args], timeout)
+def _run(args, out, timeout=180):
+    return _job([kicad_cli(), *args], timeout, out)
+
+
+SHEET = re.compile(r'\(property\s+"Sheet ?file"\s+"((?:[^"\\]|\\.)*)"')
+def _look(f):
+    """ValueError when KiCad would come by something that isn't a file: beside the design, or a sheet it names. A pipe there would hold KiCad up."""
+    def plain(x):
+        if S.waits(x): raise ValueError(f"{x.name} beside this design is not a plain file, so it isn't drawn")
+    for x in f.parent.iterdir():
+        if x.suffix.startswith(".kicad_") or x.name.endswith("-lib-table"): plain(x)
+    todo, seen = [f] if f.suffix == ".kicad_sch" else [], set()
+    while todo and len(seen) < 400:
+        a = todo.pop()
+        if a in seen: continue
+        seen.add(a); plain(a)
+        try: names = set(SHEET.findall(S.text(a, MAX_FILE)))
+        except OSError: continue   # not there, or not ours to read: KiCad draws the rest
+        todo += [Path(os.path.normpath(d / n)) for n in names for d in {f.parent, a.parent}]
+
+
+def _new(p, words):
+    """A file of this module's own in the cache: put there whole, never through a link a job left at its name."""
+    S.write(p, words)
 
 
 def cache_file(sha, name):
-    """A cached SVG (or a 3D model.glb), or None: sha is the hash an index gave, name one of the files it lists."""
-    if not re.fullmatch(r"[0-9a-f]{24}", sha or "") or not re.fullmatch(r"[A-Za-z0-9_.-]+\.(svg|glb)", name or ""): return None
+    """A cached drawing (an SVG, a 3D model.glb, a board face's .webp or a chip's shapes.bin), or None: sha is the hash an index gave, name one of the files it lists."""
+    if not re.fullmatch(r"[0-9a-f]{24}", sha or "") or not re.fullmatch(r"[A-Za-z0-9_.-]+\.(svg|glb|bin|webp)", name or ""): return None
     f = CACHE / sha / name
     if not f.is_file() and name.endswith(".ink.svg"): _ink(f.with_name(name[:-8] + ".svg"), f)
-    return f if f.is_file() else None
+    return f if f.is_file() and not f.is_symlink() else None   # a job can leave a link there: it leads nowhere
 
 
 def _ink(src, dst):
     """A sheet's drawing without its paper and other pale fills, so two versions can be laid over each other as masks (compare.js)."""
-    if not src.is_file(): return
+    if not src.is_file() or src.is_symlink(): return
     pale = lambda m: m[1] + "none" if sum(k * int(m[2][i:i + 2], 16) for k, i in ((.299, 0), (.587, 2), (.114, 4))) > 215 else m[0]
-    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.{threading.get_ident()}")
-    tmp.write_text(re.sub(r"\b((?:fill|stroke):)#([0-9A-Fa-f]{6})", pale, src.read_text(errors="replace"))); os.replace(tmp, dst)
+    _new(dst, re.sub(r"\b((?:fill|stroke):)#([0-9A-Fa-f]{6})", pale, S.text(src)))
 
 
 def _boxed_svg(src, dst, box):
     """KiCad's SVG with its view cut to box (x, y, w, h in the drawing's own mm), kept as KiCad drew it otherwise."""
-    t = src.read_text(errors="replace")
+    t = S.text(src, root=dst.parent)
     x, y, w, h = box
     t = re.sub(r'width="[^"]*mm" height="[^"]*mm" viewBox="[^"]*"', f'width="{w:.4f}mm" height="{h:.4f}mm" viewBox="{x:.4f} {y:.4f} {w:.4f} {h:.4f}"', t, count=1)
     t = re.sub(r"<title>.*?</title>", "", t, count=1, flags=re.S)
-    dst.write_text(t)
+    _new(dst, t)
 
 
 # ---------- boards ----------
@@ -304,25 +337,26 @@ def _pcb(f):
     d = CACHE / sha; ix = d / "pcb.json"
     with _lock(sha):
         if ix.is_file():
-            os.utime(d); return json.loads(ix.read_text())
-        root = sexpr(f.read_text(errors="replace"))
+            os.utime(d); return json.loads(S.text(ix))
+        root = sexpr(S.text(f))
         if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
+        _look(f)
         idx = pcb_index(root)
         x0, y0, x1, y1 = idx["edge"]; m = max(1.0, 0.04 * max(x1 - x0, y1 - y0))
         box = (r4(x0 - m), r4(y0 - m), r4(x1 - x0 + 2 * m), r4(y1 - y0 + 2 * m))
         tmp = d.with_name(sha + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
         names = [n for _, n, _ in _pcb_layers(root)]
-        p = _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(tmp), str(f)])
+        p = _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(tmp), str(f)], tmp)
         made = {}
         for line in p.stdout.splitlines():
             m2 = re.match(r"Plotted to '(.*)'", line.strip())
             if m2:
-                out = Path(m2[1]); made[out.stem.rsplit("-", 1)[-1]] = out
+                out = tmp / Path(m2[1]).name; made[out.stem.rsplit("-", 1)[-1]] = out
         layers = []
         for L in idx["layers"]:
             src = made.get(L["name"].replace(".", "_")) or made.get(L["id"].replace(".", "_"))
             if not src or not src.is_file(): continue
-            t = src.read_text(errors="replace")
+            t = S.text(src, root=tmp)
             if "<path" not in t and "<circle" not in t and "<polyline" not in t and "<text" not in t: continue
             key = re.sub(r"[^A-Za-z0-9_]", "_", L["id"]) + ".svg"
             _boxed_svg(src, tmp / key, box); src.unlink()
@@ -332,7 +366,7 @@ def _pcb(f):
         if _sha([f] + ([pro] if pro else [])) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
         if not layers: raise RuntimeError("KiCad drew nothing: " + (p.stderr or p.stdout)[-300:])
         idx.update({"v": VERSION, "kind": "pcb", "sha": sha, "name": f.name, "box": list(box), "layers_drawn": layers})
-        (tmp / "pcb.json").write_text(json.dumps(idx, separators=(",", ":")))
+        _new(tmp / "pcb.json", json.dumps(idx, separators=(",", ":")))
         shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
         return idx
 
@@ -342,16 +376,16 @@ def pcb_drc(f):
     f = Path(f); pro = _siblings(f, ".kicad_pro"); sha = _sha([f] + ([pro] if pro else []))
     d = CACHE / sha; out = d / "drc.json"
     with _lock(sha + "drc"):
-        if out.is_file(): return json.loads(out.read_text())
-        d.mkdir(parents=True, exist_ok=True); raw = d / "drc-raw.json"
-        _run(["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], timeout=300)
+        if out.is_file(): return json.loads(S.text(out))
+        _look(f); d.mkdir(parents=True, exist_ok=True); raw = d / "drc-raw.json"
+        _run(["pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], d, timeout=300)
         r = _checks(raw, ("violations", "unconnected_items", "schematic_parity"))
-        out.write_text(json.dumps(r)); raw.unlink(missing_ok=True)
+        _new(out, json.dumps(r)); raw.unlink(missing_ok=True)
         return r
 
 
 def _checks(raw, sections):
-    try: j = json.loads(raw.read_text())
+    try: j = json.loads(S.text(raw, root=raw.parent))
     except (OSError, ValueError): raise RuntimeError("KiCad's check gave no report")
     items = []
     for sec in sections:
@@ -494,9 +528,9 @@ def sch_sheet_index(root, path_uuid, libs_cache):
 
 def _netlist(f, d):
     raw = d / "net.net"
-    p = _run(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(raw), str(f)])
+    p = _run(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(raw), str(f)], d)
     if not raw.is_file(): return {}, []
-    n = sexpr(raw.read_text(errors="replace")); raw.unlink()
+    n = sexpr(S.text(raw, root=d)); raw.unlink()
     def v(node, key, dflt=""):   # a field's value; an empty field such as (title) has none
         k = kid(node or [], key)
         return k[1] if k and len(k) > 1 else dflt
@@ -518,7 +552,7 @@ def sch(f, rel=None):
 def _sch_files(f):
     """The files a schematic's drawing depends on: its own, then every sheet and project beside it."""
     files = sorted(f.parent.glob("*.kicad_sch")) + sorted(f.parent.glob("*.kicad_pro"))
-    return [f] + [x for x in files if x != f and x.stat().st_size <= MAX_FILE][:200]
+    return [f] + [x for x in files if x != f and S.ok(x) and x.stat().st_size <= MAX_FILE][:200]
 
 
 def _sch(f):
@@ -526,12 +560,13 @@ def _sch(f):
     sha = _sha(_sch_files(f))
     d = CACHE / sha; ix = d / "sch.json"
     with _lock(sha):
-        if ix.is_file(): os.utime(d); return json.loads(ix.read_text())
-        root = sexpr(f.read_text(errors="replace"))
+        if ix.is_file(): os.utime(d); return json.loads(S.text(ix))
+        root = sexpr(S.text(f))
         if not root or root[0] != "kicad_sch": raise ValueError("this isn't a KiCad schematic")
+        _look(f)
         tmp = d.with_name(sha + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-        p = _run(["sch", "export", "svg", "-o", str(tmp), str(f)])
-        plotted = [Path(m[1]) for m in (re.match(r"Plotted to '(.*)'", l.strip()) for l in p.stdout.splitlines()) if m]
+        p = _run(["sch", "export", "svg", "-o", str(tmp), str(f)], tmp)
+        plotted = [tmp / Path(m[1]).name for m in (re.match(r"Plotted to '(.*)'", l.strip()) for l in p.stdout.splitlines()) if m]
         nets, nsheets = _netlist(f, tmp)
         root_uuid = (kid(root, "uuid") or [0, ""])[1]
         parsed = {f.name: root}
@@ -540,7 +575,7 @@ def _sch(f):
             for sh in kids(file_root, "sheet"):
                 fn = prop(sh, "Sheetfile") or prop(sh, "Sheet file"); sub = f.parent / fn
                 if fn not in parsed:
-                    try: parsed[fn] = sexpr(sub.read_text(errors="replace")) if sub.is_file() and sub.resolve().is_relative_to(f.parent.resolve()) else None
+                    try: parsed[fn] = sexpr(S.text(sub)) if sub.is_file() and sub.resolve().is_relative_to(f.parent.resolve()) else None
                     except OSError: parsed[fn] = None
                 if parsed[fn] is not None and len(out) < 200: tree(parsed[fn], fn, path + "/" + (kid(sh, "uuid") or [0, ""])[1], prop(sh, "Sheetname") or fn, out)
         order = []; tree(root, f.name, "/" + root_uuid, "Root", order)
@@ -552,7 +587,7 @@ def _sch(f):
         for i, o in enumerate(order):
             src = plotted[i] if i < len(plotted) else None
             if not src or not src.is_file(): continue
-            t = src.read_text(errors="replace"); m = re.search(r'viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"', t)
+            t = S.text(src, root=tmp); m = re.search(r'viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"', t)
             box = [float(v) for v in m.groups()] if m else [0, 0, 297, 210]
             key = f"sheet{i + 1}.svg"; _boxed_svg(src, tmp / key, box); src.unlink()
             si = sch_sheet_index(parsed[o["file"]], o["path"], libs)
@@ -571,7 +606,7 @@ def _sch(f):
         if _sha(_sch_files(f)) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
         if not sheets: raise RuntimeError("KiCad drew nothing: " + (p.stderr or p.stdout)[-300:])
         idx = {"v": VERSION, "kind": "sch", "sha": sha, "name": f.name, "sheets": sheets}
-        (tmp / "sch.json").write_text(json.dumps(idx, separators=(",", ":")))
+        _new(tmp / "sch.json", json.dumps(idx, separators=(",", ":")))
         shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
         return idx
 
@@ -580,16 +615,17 @@ def sch_erc(f):
     f = Path(f); sha = _sha(_sch_files(f))
     d = CACHE / sha; out = d / "erc.json"
     with _lock(sha + "erc"):
-        if out.is_file(): return json.loads(out.read_text())
-        d.mkdir(parents=True, exist_ok=True); raw = d / "erc-raw.json"
-        _run(["sch", "erc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], timeout=300)
-        r = _checks(raw, ()); out.write_text(json.dumps(r)); raw.unlink(missing_ok=True)
+        if out.is_file(): return json.loads(S.text(out))
+        _look(f); d.mkdir(parents=True, exist_ok=True); raw = d / "erc-raw.json"
+        _run(["sch", "erc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(raw), str(f)], d, timeout=300)
+        r = _checks(raw, ()); _new(out, json.dumps(r)); raw.unlink(missing_ok=True)
         return r
 
 
 # ---------- 3D ----------
-MODEL3D = (".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".wrl", ".vrml", ".glb")
+MODEL3D = (".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".wrl", ".vrml", ".glb", ".3mf", ".obj")
 STEP2GLB = Path(__file__).with_name("step2glb.mjs")
+MESH2GLB = Path(__file__).with_name("mesh2glb.py")   # 3MF and OBJ
 GLBMERGE = Path(__file__).with_name("glbmerge.py")
 
 
@@ -598,7 +634,7 @@ def _merge_prims(tmp):
     viewer). glbmerge.py joins them per mesh and material, same triangles; on any failure the unmerged GLB stays."""
     m = tmp.with_name("model.merge.glb")
     try:
-        p = _job([sys.executable, "-I", str(GLBMERGE), str(tmp), str(m)], 300)
+        p = _job([sys.executable, "-I", str(GLBMERGE), str(tmp), str(m)], 300, tmp.parent)
         if p.returncode == 0 and m.is_file() and m.stat().st_size > 20: m.replace(tmp); return json.loads(p.stdout.strip().splitlines()[-1])
     except (TooBig, subprocess.SubprocessError, ValueError, IndexError, OSError): pass
     m.unlink(missing_ok=True); return {}
@@ -609,27 +645,29 @@ def _glb_out(f, sha, make):
     d = CACHE / sha; out = d / "model.glb"; meta = d / "model.json"
     with _lock(sha):
         if out.is_file() and meta.is_file():
-            os.utime(d); return json.loads(meta.read_text())
+            os.utime(d); return json.loads(S.text(meta))
         if (d / "toobig").is_file(): raise RuntimeError(TOO_BIG)
         d.mkdir(parents=True, exist_ok=True); tmp = d / "model.tmp.glb"; tmp.unlink(missing_ok=True)
         try: info = make(tmp) or {}
-        except TooBig: tmp.unlink(missing_ok=True); (d / "toobig").write_text(JOB_MEM); raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
-        if not tmp.is_file() or tmp.stat().st_size < 20: raise RuntimeError("no 3D model came out" + (": " + info.get("err", "") if info.get("err") else ""))
+        except TooBig: tmp.unlink(missing_ok=True); _new(d / "toobig", JOB_MEM); raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
+        if not S.ok(tmp, d) or tmp.stat().st_size < 20: raise RuntimeError("no 3D model came out" + (": " + info.get("err", "") if info.get("err") else ""))
         tmp.rename(out)
         r = {"v": VERSION, "kind": "model3d", "key": sha, "f": out.name, "name": f.name, "size": out.stat().st_size, **{k: v for k, v in info.items() if k != "err"}}
-        meta.write_text(json.dumps(r)); return r
+        _new(meta, json.dumps(r)); return r
 
 
 def model3d(f):
-    """A 3D file (STEP, IGES, BREP, STL, VRML or GLB) as one cached GLB for the viewer: step2glb.mjs (node + occt-import-js) meshes it."""
+    """A 3D file (STEP, IGES, BREP, STL, VRML, 3MF, OBJ or GLB) as one cached GLB for the viewer: step2glb.mjs (node + occt-import-js) meshes a solid."""
     f = Path(f)
     if f.suffix.lower() not in MODEL3D: raise ValueError("not a 3D file this viewer reads")
     if f.stat().st_size > MAX_FILE: raise ValueError("the 3D file is too big to show")
     sha = hashlib.sha256((_sha([f]) + ":3d3").encode()).hexdigest()[:24]
     def make(tmp):
-        if f.suffix.lower() == ".glb": shutil.copyfile(f, tmp); return {}
+        if f.suffix.lower() == ".glb":
+            with S.src(f) as a, tmp.open("xb") as b: shutil.copyfileobj(a, b)
+            return {}
         node = shutil.which("node") or "/usr/bin/node"
-        p = _job([node, str(STEP2GLB), str(f), str(tmp)], 300)
+        p = _job([sys.executable, "-I", str(MESH2GLB), str(f), str(tmp)] if f.suffix.lower() in (".3mf", ".obj") else [node, str(STEP2GLB), str(f), str(tmp)], 300, tmp.parent)
         if p.returncode: return {"err": (p.stderr or p.stdout).strip()[-300:]}
         try: return json.loads(p.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError): return {}
@@ -646,23 +684,57 @@ def _missing_models(out):
     return sorted(files), len(refs) or len(files)
 
 
+OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')
+def _own_models(f):
+    """The 3D models a board names by a path from its own folder, as far as they are there: a new one is a new drawing. KiCad takes a STEP beside a WRL."""
+    out = set(); f = Path(f).resolve(); top = next((d for d in f.parents if (d / ".git").exists() or re.fullmatch(r"rev-[0-9a-f]{24}", d.name)), f.parent.parent)   # its repo, or the past revision written out
+    for p in set(OWN_MODEL.findall(S.text(f))):
+        q = Path(os.path.normpath(f.parent / p))
+        if S.waits(q): raise ValueError(f"the 3D model {q.name} is not a plain file, so this board isn't drawn")
+        out |= {x for x in (q, *(q.with_suffix(e) for e in (".step", ".stp", ".STEP", ".wrl"))) if x.suffix.lower() in (*MODEL3D, ".wrz") and x.is_file() and x.resolve().is_relative_to(top) and S.ok(x) and x.stat().st_size <= MAX_FILE}
+    return sorted(out)[:400]
+
+
+def _glb_sha(f):
+    """The hash a board's 3D file is kept under: the board, its project and the part models it brings along."""
+    pro = _siblings(f, ".kicad_pro")
+    return hashlib.sha256((_sha([f] + ([pro] if pro else []) + _own_models(f)) + (":glb4box" if S.sandboxed() else ":glb4")).encode()).hexdigest()[:24]
+
+
 def pcb_glb(f):
     """A board in 3D: kicad-cli pcb export glb with its parts' 3D models (STEP preferred), tracks, pads, silkscreen and mask, cached by hash."""
     f = Path(f)
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
-    pro = _siblings(f, ".kicad_pro")
-    sha = hashlib.sha256((_sha([f] + ([pro] if pro else [])) + ":glb3").encode()).hexdigest()[:24]
+    sha = _glb_sha(f)
     def make(tmp):
+        _look(f)
         p = _run(["pcb", "export", "glb", "--subst-models", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
-                  "--force", "-o", str(tmp), str(f)], timeout=420)
+                  "--force", "-o", str(tmp), str(f)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
         return {"missing": missing[:40], "missing_n": n, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
     return _glb_out(f, sha, make)
 
 
+REAL = "real1"   # raised when pcbreal.py draws differently: a browser keeps the pictures by name
+def pcb_real(f):
+    """What the 3D view's Real look draws a board with (pcbreal.py): a picture of each face, the board's colours and its solder joints, kept beside its model.glb."""
+    f = Path(f)
+    def make():
+        sha = pcb_glb(f)["key"]; d = CACHE / sha; meta = d / (REAL + ".json")
+        with _lock(sha + ":real"):
+            if meta.is_file(): os.utime(d); return json.loads(S.text(meta))
+            _look(f)
+            p = _job([sys.executable, "-I", str(Path(__file__).with_name("pcbreal.py")), kicad_cli(), str(f), str(d), REAL], 240, d)
+            if p.returncode: raise RuntimeError("the real look didn't come out: " + (p.stderr or p.stdout).strip()[-300:])
+            if _glb_sha(f) != sha: raise Changed()
+            r = {"v": VERSION, "kind": "real", "key": sha, **json.loads(p.stdout)}
+            _new(meta, json.dumps(r)); return r
+    return _steady(make)
+
+
 NOTES = Path(os.environ.get("HIVE_CAD_NOTES") or Path.home() / "kb" / "cad-notes")
 DOC_RX = re.compile(r"(path:[^\x00]{1,400}|file:[0-9a-f]{12}/[A-Za-z0-9_][A-Za-z0-9_.-]*|file:groups/[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*)")
-VIEWS = ("3d", "board", "sch")
+VIEWS = ("3d", "board", "sch", "chip", "plot", "page")
 
 
 def _notes_path(doc):
@@ -670,10 +742,10 @@ def _notes_path(doc):
     return NOTES / (hashlib.sha256(doc.encode()).hexdigest()[:24] + ".json")
 
 
-def _nums(v, *sizes):
-    """v as rounded numbers when it is a list of one of these lengths, else None."""
+def _nums(v, *sizes, exact=False):
+    """v as rounded numbers when it is a list of one of these lengths, else None. exact: to seven figures, not to a place after the point."""
     ok = isinstance(v, list) and len(v) in sizes and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
-    return [round(x, 4) for x in v] if ok else None
+    return [float("%.7g" % x) if exact else round(x, 4) for x in v] if ok else None
 
 
 def notes_mtime(doc):
@@ -687,12 +759,11 @@ def notes_do(d):
     d = {doc: "path:<kb path>" or "file:<post id>/<name>", do, ...}. Stored in ~/kb/cad-notes/<hash>.json, never beside the design.
     A comment keeps where its part stood (place: x, y, turn, side), so its pin goes with the part, and "on", the revision it was made on.
     The caller says who replies (by: "" is the person, else an agent's name), "on" and whether it is fixed: dash.py never takes them from a page."""
-    import fcntl, time
+    import time
     doc = str(d.get("doc") or ""); f = _notes_path(doc); do = d.get("do") or "list"
     NOTES.mkdir(parents=True, exist_ok=True)
-    with open(NOTES / ".lock", "a") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
-        try: nd = json.loads(f.read_text()) if f.is_file() else {}
+    with S.locked(NOTES / ".lock"):
+        try: nd = json.loads(S.whole(f)) if f.is_file() else {}
         except ValueError: nd = {}
         if not isinstance(nd, dict): nd = {}
         nd.setdefault("doc", doc); nd.setdefault("next", 1); nd.setdefault("notes", [])
@@ -707,7 +778,7 @@ def notes_do(d):
         if do == "add":
             if not words: raise ValueError("empty note")
             v = d.get("view") if d.get("view") in VIEWS else "3d"
-            at, area, was = _nums(d.get("at"), 2, 3), _nums(d.get("area"), 4), d.get("place")
+            at, area, was = _nums(d.get("at"), 2, 3, exact=v == "plot"), _nums(d.get("area"), 4), d.get("place")
             n = {"id": nd["next"], "view": v, "target": str(d.get("target") or "")[:200], "at": at,
                  "sheet": str(d.get("sheet") or "")[:200], "text": words, "status": "open", **now}
             if area: n["area"] = area
@@ -744,8 +815,23 @@ def notes_do(d):
                 n["status"] = "done" if do == "done" else "open"
                 if do == "reopen": n.pop("sent", None)
         else: raise ValueError("unknown action")
-        tmp = f.with_suffix(".tmp"); tmp.write_text(json.dumps(nd, indent=1, ensure_ascii=False) + "\n"); os.replace(tmp, f)
+        S.write(f, json.dumps(nd, indent=1, ensure_ascii=False) + "\n", linked=True)
         return {"doc": doc, "notes": ns}
+
+
+def notes_take(doc, olds):
+    """Starts a design's comments from those kept under older names of it (its copies each had their own once). The old files stay as they are."""
+    f = _notes_path(doc); NOTES.mkdir(parents=True, exist_ok=True)
+    with S.locked(NOTES / ".lock"):
+        if f.is_file(): return
+        nd = {"doc": doc, "next": 1, "notes": [], "from": olds}
+        for o in olds:
+            try: ns = json.loads(S.whole(_notes_path(o)))["notes"]; ns = [n for n in ns if isinstance(n, dict) and isinstance(n.get("id"), int)]
+            except (OSError, ValueError, KeyError, TypeError): continue
+            up = nd["next"] - 1   # the first keep their numbers, which agents may have been told
+            for n in ns: nd["notes"].append({**n, "id": n["id"] + up}); nd["next"] = max(nd["next"], n["id"] + up + 1)
+        if not nd["notes"]: return
+        S.write(f, json.dumps(nd, indent=1, ensure_ascii=False) + "\n", linked=True)
 
 
 def prune(keep_days=30, max_mb=2000):

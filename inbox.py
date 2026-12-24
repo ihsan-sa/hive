@@ -70,6 +70,29 @@ def read_new(name, rec):
         except OSError: pass
     return data[:end].decode(errors="replace").splitlines(), done
 
+HAND_WAIT_S = 3   # a tool call's hook has 10 s in all
+class Handing:
+    """One hand-over of posts to NAME: `ps` is what this hook is to show, and mark() goes after they are printed. The mark used to come
+    first, with about 15 checks before the print, so a hook killed or timed out in between lost the post: marked as read, never shown
+    (test_faults.py 2). Hooks of tool calls that ran side by side take turns on the delivered file, so none shows a post twice; one that
+    can't have its turn in time shows nothing and marks nothing (`late`), and the next hook looks again."""
+    def __init__(self, name, ps, wait=HAND_WAIT_S):
+        import fcntl
+        f = STATE / "delivered" / name; f.parent.mkdir(parents=True, exist_ok=True)
+        self.fh, self.late, end = f.open("a+"), False, time.monotonic() + wait   # kept open: the lock is let go when this process ends, however it ends
+        while True:
+            try: fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+            except OSError:
+                if time.monotonic() >= end: self.late = True; break
+                time.sleep(0.05)
+        self.fh.seek(0); got = set(self.fh.read().split())
+        self.ps = [] if self.late else [p for p in ps if p["id"] not in got]
+    def mark(self):
+        sys.stdout.flush()
+        if self.ps: self.fh.write("".join(p["id"] + "\n" for p in self.ps) + f"@{int(time.time())}\n"); self.fh.flush()
+        self.close()
+    def close(self): self.fh.close()
+
 def new_posts(name, rec, seen, lines=None):
     out = []
     for line in lines if lines is not None else BOARD.read_text(errors="replace").splitlines():
@@ -179,6 +202,11 @@ def focus_hint(ps, st=None):
     if not hits: return ""
     return ("\n\nFoci its words also touch (matched on words, not checked):\n" + "\n".join(hits[:4]) +
             "\nIf part of it belongs there, pass it on with `hive relay POSTID FOCUS --why \"...\"` and say in your reply where it went.")
+
+def quiet(note, *a):
+    """What a note says, or "" when it fails: the posts are marked as read only once shown, so one that raises each time would hold up every post after it."""
+    try: return note(*a) or ""
+    except Exception as e: print(f"{getattr(note, '__name__', 'note')}: {type(e).__name__}: {e}", file=sys.stderr); return ""
 
 def person_note(ps):
     """A post from the person among those handed over: ask for a reply with the next tool call, not after the current job. A
@@ -472,8 +500,8 @@ def unlisten(name):
     except OSError: pass
 
 def board_msg(name, rec, ps, lead):
-    return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + gotcha_note(ps, name) + focus_hint(ps)
-            + person_note(ps) + model_note(name, rec, ps))
+    return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps)
+            + quiet(person_note, ps) + quiet(model_note, name, rec, ps))
 
 def listen(name, rec, payload):
     """bin/cc-listen-hook, a second Stop hook that runs beside the turn's end (asyncRewake): with a helper or workflow still open Claude
@@ -514,9 +542,10 @@ def listen(name, rec, payload):
             if not ps: size = -1   # look again: the pause can lift with no new post
         if ps: ps = memory_wall(name, rec, ps, quiet=True)
         if not ps: continue
-        d = STATE / "delivered"; d.mkdir(parents=True, exist_ok=True)
-        with (d / name).open("a") as fh: fh.write("".join(p["id"] + "\n" for p in ps) + f"@{int(time.time())}\n")
+        hand = Handing(name, ps); ps = hand.ps
+        if not ps: hand.close(); size = -1 if hand.late else size; continue
         stop_log(name, rec, "listen", posts=[p["id"] for p in ps])
+        rec["_hand"] = hand   # bin/cc-listen-hook marks them once its text is out
         return board_msg(name, rec, ps, "New on the board for you. Your turn had ended, and your background helper or workflow is still running: it goes on "
                          "by itself and its result still comes to you, so don't stop or restart it. Answer with hive post, then end your turn again:")
 
@@ -678,6 +707,18 @@ def reason_from_post(name, rec, thread, st, since, t=None):
     except OSError: pass
     return got + ("post",)
 
+def copied_bar(name, st):
+    """Is this bar this agent's own, copied from one of its posts by a hook or `hive post` (not set by hand)? Then a newer post outranks it."""
+    return str(st.get("from", "")).lower() == name and str(st.get("via", "")).startswith(("post", "run-end"))
+
+def newer_reason(name, rec, thread, st, since, t=None):
+    """The reason in this agent's newest post there when that post came after its copied bar, else None. A run that stopped on "Waiting: the
+    ruling", got it mid-run and posted "Done:" passed on the old line: the bar kept it and the watchdog woke the agent for a wait it had
+    answered (a084d 12232114cf00; 6 such stops in the 7 days to 2026-12-24)."""
+    ps = [p for p in own_posts(name, rec["at"]) or [] if p.get("thread") == thread]
+    try: return reason_from_post(name, rec, thread, st, since, t) if ps and post_time(ps[-1]) > st["at"] else None
+    except (KeyError, ValueError, TypeError): return None
+
 BAR_SKIP = {"thread-status", "watchdog", "keeper", "improve", "side"}  # as thread_status.SKIP
 
 def bar_line(p):
@@ -725,13 +766,24 @@ def delivered_since(name, at):
     except OSError: return False
     return bool(stamps) and max(stamps) >= at
 
+def came_meanwhile(name, rec):
+    """Did a post come in after this hook read the board, or is another call's hook showing one right now? Looked at under the delivered lock."""
+    hand = Handing(name, [])
+    try:
+        if hand.late: return True
+        ps = new_posts(name, rec, set((STATE / "delivered" / name).read_text().split()), read_new(name, rec)[0])
+        return bool(ps and memory_wall(name, rec, ps))
+    finally: hand.close()
+
 def end_decision(name, rec, post):
     """A run asked to end on its post (`hive post --end`, L48 in projects/hive-meta/load.md). Ending from PostToolUse skips the Stop hook, so this is the
     Stop path run early: the same holds in the same order, the bars at the end. Returns None to end, else what holds it, handed to the run at once
     (these checks are once-only, so what they say can't wait for a Stop that would no longer repeat it). A post handed over by a tool call beside this
     one holds it first: ending would throw it away unread, and the starter counts it as delivered. The reply call this saves is 1.46% of run money."""
-    if delivered_since(name, post_time(post) - END_FRESH_S): why = "A post reached you around this one, so read it first."
+    unread = "A post reached you around this one, so read it first."
+    if delivered_since(name, post_time(post) - END_FRESH_S): why = unread
     else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec) or helper_end_held(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
+    if not why and (came_meanwhile(name, rec) or delivered_since(name, post_time(post) - END_FRESH_S)): why = unread   # last: the checks above take a while
     if why:
         d = STATE / "end-held"; d.mkdir(parents=True, exist_ok=True); (d / name).write_text(post["id"])
         return "Not ended on that post, because:\n\n" + why
@@ -776,7 +828,8 @@ def run_end_bars(name, rec, t=None):
         st = last_status(thread)
         sat = st.get("at") if isinstance(st.get("at"), (int, float)) else 0
         mine = str(st.get("from", "")).lower() == name
-        if mine and sat >= start and not (str(st.get("via", "")).startswith("run-end") and sat < pat): continue  # set by hand this run, or already written for this post
+        newer = sat < pat and copied_bar(name, st) and (str(st.get("via", "")).startswith("run-end") or has_stop_line(bar_line(p)))   # a passing note never replaces a copied reason
+        if mine and sat >= start and not newer: continue  # set by hand this run, or already written for this post
         if not mine and st.get("from") and (sat > pat or t - sat <= STOP_HOLD_S): continue  # another agent's newer or fresh bar is theirs
         line = bar_line(p)
         if not line: continue
@@ -817,7 +870,7 @@ def stop_gate(name, rec, t=None):
     except (OSError, ValueError): n = 0
     st = last_status(thread)
     since = max((at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp(), t - STOP_FRESH_S)
-    got = stop_reason(name, st, since) or reason_from_post(name, rec, thread, st, since, t)
+    got = (copied_bar(name, st) and newer_reason(name, rec, thread, st, since, t)) or stop_reason(name, st, since) or reason_from_post(name, rec, thread, st, since, t)
     def log(event):
         try:
             with (STATE / STOP_LOG).open("a") as fh:
@@ -1655,20 +1708,22 @@ def main():
     lines, done = read_new(name, rec)
     ps = new_posts(name, rec, seen, lines)
     if ps and not os.environ.get("HIVE_DOOR"): ps = memory_wall(name, rec, ps)   # before the delivered mark: a held-back post stays in the starter's queue
-    if ps:
-        with f.open("a") as fh: fh.write("".join(p["id"] + "\n" for p in ps) + f"@{int(time.time())}\n")
-    done()
+    hand = Handing(name, ps) if ps else None
+    if hand: ps = hand.ps
+    if not ps:   # nothing to show: the cursor moves on now, unless another hook holds posts it may never get to show
+        if hand: hand.close()
+        if not (hand and hand.late): done()
     if event == "PostToolUse":  # keep a no-rung keeper run's goals file as it woke to it, for rungs_owed at Stop
         try: rungs_base(name, rec)
         except Exception: pass
-    first = first_line(name, rec) if event != "Stop" else None
-    check = model_check(name, rec) if event != "Stop" else None
+    first = quiet(first_line, name, rec) if event != "Stop" else None
+    check = quiet(model_check, name, rec) if event != "Stop" else None
     if event == "PostToolUse":  # a served dash file that no longer parses blanks the person's page: say so to the editor at once
         try:
             import livecheck
             if (lc := livecheck.check(payload)): check = "\n\n".join(x for x in (lc, check) if x)
         except Exception: pass
-    if event == "PostToolUse": check = "\n\n".join(x for x in (check, overlap_note(name, rec, payload)) if x) or None
+    if event == "PostToolUse": check = "\n\n".join(x for x in (check, quiet(overlap_note, name, rec, payload)) if x) or None
     if event == "PostToolUse":  # an Edit/Write that adds a site word to a file the release ships: say so now, not at the train (siteword.py)
         try:
             import siteword
@@ -1688,6 +1743,12 @@ def main():
         try:
             import shownotes
             if (sn := shownotes.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, sn) if x)
+        except Exception: pass
+    if event == "PostToolUse" and not os.environ.get("HIVE_DOOR"):  # lines it read on a memory or rule page that were changed or removed since (changed.py)
+        try:
+            import changed
+            changed.DIR, changed.LOG = STATE / "changed", STATE / "changed-told.jsonl"
+            if (cn := changed.note(name, payload, lambda: bool(end_post(name, rec, payload)))): check = "\n\n".join(x for x in (check, cn) if x)
         except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure"):  # a pause made after this run began reaches it here, once (pause_note)
         try: pn = pause_note(name, rec)
@@ -1711,7 +1772,7 @@ def main():
             sk = "\n".join(x for x in (skills.pointer(payload, seen), skills.ask_pointer(payload, seen, rec, BOARD)) if x)
         except Exception: pass
     if not ps:
-        if event == "PostToolUse" and not first and not check and (end := end_post(name, rec, payload)):
+        if event == "PostToolUse" and not first and not check and not (hand and hand.late) and (end := end_post(name, rec, payload)):
             why = end_decision(name, rec, end)
             print(json.dumps({"continue": False, "stopReason": "ended on its post (hive post --end)"} if why is None else {"hookSpecificOutput": {"hookEventName": event, "additionalContext": why}}))
             return
@@ -1727,13 +1788,13 @@ def main():
             if event == "PostToolUse":
                 try: wn = wait_note(name, rec, payload, []).strip()
                 except Exception: pass  # a note never holds up a tool call
-                wn = "\n\n".join(x for x in (wn, clock_note(name, rec)) if x)
+                wn = "\n\n".join(x for x in (wn, quiet(clock_note, name, rec)) if x)
             if first or check or sk or wn:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": "\n\n".join(x for x in (first, check, sk, wn) if x)}}))
         return
-    note = person_note(ps)
+    note = quiet(person_note, ps)
     msg = ("New on the board for you while you work (you'll get these automatically; answer with "
-           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + recall_note(name, ps) + gotcha_note(ps, name) + focus_hint(ps) + note + model_note(name, rec, ps))
+           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps) + note + quiet(model_note, name, rec, ps))
     if event == "Stop":
         if an: msg += "\n\n" + an
         print(json.dumps({"decision": "block", "reason": msg}))
@@ -1748,8 +1809,9 @@ def main():
             except Exception: pass
         try: msg += stopped_note(payload, ps)
         except Exception: pass
-        if event == "PostToolUse" and (cn := clock_note(name, rec)): msg += "\n\n" + cn
+        if event == "PostToolUse" and (cn := quiet(clock_note, name, rec)): msg += "\n\n" + cn
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": msg}}))
+    hand.mark(); done()   # only now: they are shown
 
 if __name__ == "__main__":
     stops(float(sys.argv[2]) if sys.argv[2:] else 24.0) if sys.argv[1:2] == ["stops"] else main()

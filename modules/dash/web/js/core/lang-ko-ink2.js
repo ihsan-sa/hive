@@ -33,6 +33,7 @@ const W = {
   "Sent ✓": "보냄 ✓",
   "Show me": "보여 줘",
   "Side chat": "사이드 채팅",
+  "Side chats": "사이드 채팅",
   "Soft": "부드럽게",
   "Start a tutor": "튜터 시작",
   "Start a tutor first, or these go to the chat's agent": "먼저 튜터를 시작하세요. 아니면 채팅의 에이전트에게 갑니다",

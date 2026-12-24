@@ -122,6 +122,19 @@ export default {
   "This can only be changed on this computer.": "Das lässt sich nur auf diesem Computer ändern.",
   "Finishing setup": "Einrichtung wird abgeschlossen",
   "Setup finished": "Einrichtung abgeschlossen",
+  // who allows a script on a Hive with a factory sign-in (ui/setup.js scriptsPart), aabe2 2026-12-24
+  "Letting models allow scripts": "Modelle dürfen ab jetzt Skripte erlauben…",
+  "Sending every script to you": "Jedes Skript geht ab jetzt an dich…",
+  "Models may allow scripts": "Modelle dürfen Skripte erlauben",
+  "Every script comes to you": "Jedes Skript kommt zu dir",
+  "Let models allow scripts?": "Modelle Skripte erlauben lassen?",
+  "This deletes the sign-ins to JLCPCB and its sister sites (LCSC, EasyEDA) kept on this machine. This Hive can't sign in there again until you change this back.": "Das löscht die Anmeldungen bei JLCPCB und den Schwesterseiten (LCSC, EasyEDA), die auf diesem Rechner gespeichert sind. Dieser Hive kann sich dort erst wieder anmelden, wenn du das zurückstellst.",
+  "After that, the level you picked decides who allows a script.": "Danach entscheidet die von dir gewählte Stufe, wer ein Skript erlaubt.",
+  "Delete it and let models allow": "Löschen und Modelle erlauben lassen",
+  "This Hive can sign in to JLCPCB, or keeps a sign-in there, and a script outside the sandbox could use it. So every script comes to you, whichever level is set.": "Dieser Hive kann sich bei JLCPCB anmelden oder hat dort eine gespeicherte Anmeldung, und ein Skript außerhalb der Sandbox könnte sie benutzen. Deshalb kommt jedes Skript zu dir, egal welche Stufe eingestellt ist.",
+  "Let models allow scripts": "Modelle Skripte erlauben lassen",
+  "You let models allow scripts, so this Hive keeps no JLCPCB sign-in.": "Du lässt Modelle Skripte erlauben, deshalb speichert dieser Hive keine JLCPCB-Anmeldung.",
+  "Send every script to me": "Jedes Skript an mich schicken",
   "Turning the sandbox off": "Sandbox wird ausgeschaltet",
   "Turning the sandbox on": "Sandbox wird eingeschaltet",
   "Sandbox off": "Sandbox aus",
@@ -543,7 +556,6 @@ export default {
   "Download PDF": "PDF herunterladen",
   "This is a binary file, so it stays on the machine and isn't shown here.": "Das ist eine Binärdatei, sie bleibt daher auf dem Rechner und wird hier nicht angezeigt.",
   "Write a plan": "Einen Plan schreiben",
-  "Reading your files": "Deine Dateien werden gelesen",
   "Press Save to keep it, or Close to drop it.": "Drück auf Speichern, um es zu behalten, oder auf Schließen, um es zu verwerfen.",
   __patterns: [
     // from lang-es-10.js

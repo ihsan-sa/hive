@@ -11,7 +11,9 @@ export const agentish = n => !!n && (isAgent(n) || (/^[a-z][0-9a-f]{4}$/.test(n)
 export const isWarden = n => /^(warden|rootwarden|w[0-9a-f]{4})$/.test(n);
 export const WARDEN_HINT = "A warden: it judges whether work crosses the hard limits, and doesn't take ordinary work.";
 export const isRunning = n => S.running.has(n);
-export const sEnd = s => s.end ?? (isRunning(s.name) ? now() : s.start);
+/** When a run ended; one still running ends at t. A list that ranks runs reads the clock once and passes it: read again for each run, two running rows swap places whenever a millisecond passes in between. */
+export const sEndAt = (s, t) => s.end ?? (isRunning(s.name) ? t : s.start);
+export const sEnd = s => sEndAt(s, now());
 export function agentThread(n) { const l = sessionsOf(n); return l.length ? l[l.length - 1].thread : null; }   // its last session: a scan back through every session per label was 43 µs a call, 100 ms a draw (2026-11-30)
 
 /** What the app look calls an agent: its conversation's agent ("Project 66's agent"), or "an agent". Outside a conversation the code stays in the hover title; it is always on the agent page, and the developer look shows it. */
@@ -434,6 +436,16 @@ export function tierHours(from, to) {
 
 // ---- usage ----
 export function spendSince(from) { let c = 0; const U = S.usage; if (!U) return 0; for (const f of Object.values(U.files)) for (const h in f.h) if (+h * 1e3 >= from) c += f.h[h]; return c; }
+/** The tokens of that same work. The logs keep no hours for tokens, so a log's tokens are split the way its cost is: half its cost in the span, half its tokens
+ *  (a log that cost nothing, by its hours). Exact, unless the log already had finished turns before `from`. */
+export function toksSince(from) {
+  let n = 0; const U = S.usage; if (!U) return 0;
+  for (const f of Object.values(U.files)) {
+    let c = 0, all = 0, hrs = 0; for (const h in f.h) { all++; if (+h * 1e3 >= from) { hrs++; c += f.h[h]; } }
+    if (hrs) n += (f.t || []).reduce((a, x) => a + x, 0) * (f.c ? Math.min(1, c / f.c) : hrs / all);
+  }
+  return Math.round(n);
+}
 // A usage file is <name>-<MMDD>-<HHMMSS> in the machine's local time. Match by its out name, else by agent and start minute:second.
 const outCache = new Map();
 export function fileInfo(k) {
@@ -545,26 +557,64 @@ export function runway(l, U) {
   const toStop = pr ? ((stop / 100 - pr.at) / pr.rate) * 1e3 : null;
   return { stop, toStop, toReset: reset ? reset - now() : null, before: toStop != null && reset != null && toStop < reset - now() };
 }
-/** When the hive runs out: the accounts in use now each reach their weekly line, at the last 6 hours' pace, or failing that the week's
- * average since it began (the line the who command draws). {at (ms from t, the last in-use account to stop), how: "6h"|"week", per: [{l, toStop, how}]}
- * when every in-use account stops before it resets; {at: null, lasts: true} when one lasts to its reset; null with no account in use or no pace. */
+/** The accounts that can't be used until someone signs in again. */
+const signedOut = () => new Set(((S.app && S.app.app && S.app.setup && S.app.setup.logins) || []).filter(x => !x.signed_in).map(x => x.name));
+/** When an account's week ends: {at (ms), known}. Not known: it gave no reset, or that one has passed with no reading since; then a week on is the guess. */
+function weekEnd(l, t) {
+  const r = [l.limits && l.limits.seven_day && l.limits.seven_day.r, l.resets && l.resets.weekly].filter(Boolean).map(x => x * 1e3), next = r.find(x => x > t);
+  if (next) return { at: next, known: true };
+  let at = r.length ? Math.max(...r) : t; while (at <= t) at += 7 * DAY;
+  return { at, known: false };
+}
+/** How fast each account's week fills, paused ones too: its rise over the last 6 hours, or when none rose the week's average since it began (the line
+ * the who command draws). {how: "6h" | "week", of: Map(account -> points an hour)}, or null when neither says anything yet. */
+function weekPace(ls, t) {
+  const pts = ls.map(l => (l.series || []).filter(x => x[2] != null && x[0] * 1e3 > t - 6 * HOUR)), ts = pts.flat().map(x => x[0]);
+  const hours = ts.length ? (Math.max(...ts) - Math.min(...ts)) / 3600 : 0;   // one span for all, so a pause that moved the agents over doesn't count them twice
+  const rise = p => { let up = p.length ? p[p.length - 1][2] - p[0][2] : 0; for (let i = 1; i < p.length; i++) if (p[i][2] < p[i - 1][2] - .03) up += p[i - 1][2] - p[i][2]; return Math.max(0, up) * 100; };   // a drop of over 3 points is a weekly reset, not less use
+  const six = hours >= .5 ? pts.map(p => rise(p) / hours) : [];
+  if (six.some(v => v > 0)) return { how: "6h", of: new Map(ls.map((l, i) => [l, six[i]])) };
+  const week = ls.map(l => { const e = weekEnd(l, t), v = weekNow(l, t), h = e.known ? (t - e.at + 7 * DAY) / HOUR : 0; return v > 0 && h >= .5 ? v / h : 0; });
+  return week.some(v => v > 0) ? { how: "week", of: new Map(ls.map((l, i) => [l, week[i]])) } : null;
+}
+/** When the accounts run out at this pace, each and all together. use: how they are used, {mode, order} (planUse, plans.js). The whole pace goes on: what the
+ * agents of a paused or full account used, another one takes. "even": each account keeps its own pace and the emptiest takes theirs; "order": the
+ * first with room takes all. Walked in steps to the last reset, where each account starts again at 0.
+ * {how, per: Map(name -> row), all: row}. A row's is: "off" (paused, signed out or a stop line of 0), "used" (used up; at: its reset or null), "out" (at: when),
+ * "left" (it lasts; left: the % unused at its reset, at), "unknown" (no pace, never read, or not read since its reset). Times in ms. */
+export function forecast(U, use, t = now()) {
+  const ls = (U && U.logins) || [], pace = weekPace(ls, t), away = signedOut(), order = use && use.mode === "order" ? use.order || [] : null, per = new Map();
+  const ps = ls.map(l => { const e = weekEnd(l, t), w = planWeight(l), stop = weeklyStop(l, U);
+    return { name: l.name, w, stop, v: weekNow(l, t), end: e.at, known: e.known, off: !!l.paused || away.has(l.name) || !(stop > 0), own: pace ? pace.of.get(l) * w : 0, left: null }; });
+  const on = ps.filter(p => !p.off), read = on.filter(p => p.v != null), full = p => p.v >= p.stop, say = (p, row) => { if (!per.has(p.name)) per.set(p.name, row); };
+  for (const p of ps) if (p.off) say(p, { is: "off" }); else if (p.v != null && full(p)) say(p, { is: "used", at: p.known ? p.end : null }); else if (!pace || p.v == null || !p.known) say(p, { is: "unknown" });
+  const done = all => ({ how: pace && pace.how, per, all });
+  if (!on.length) return done({ is: "off" });
+  if (on.every(p => p.v != null && full(p))) return done({ is: "used", at: Math.min(...on.map(p => (p.known ? p.end : Infinity))) });
+  if (!pace || !read.length) return done({ is: "unknown" });
+  const rank = p => { const i = order.indexOf(p.name); return i < 0 ? order.length : i; }, last = Math.max(...read.map(p => p.end));
+  for (let x = t; x < last;) {
+    const live = read.filter(p => !full(p));
+    if (!live.length) return done(on.length > read.length ? { is: "unknown" } : { is: "out", at: x });   // an account never read comes last, and nothing says how much it has
+    const to = live.reduce((a, p) => ((order ? rank(p) - rank(a) || p.v - a.v : p.v - a.v) < 0 ? p : a)), stays = p => !order && live.includes(p);
+    const more = ps.reduce((a, p) => a + (stays(p) ? 0 : p.own), 0), rate = new Map(live.map(p => [p, ((stays(p) ? p.own : 0) + (p === to ? more : 0)) / p.w / HOUR]));
+    const step = Math.min(HOUR / 2, ...read.map(p => p.end - x), ...live.map(p => (rate.get(p) > 0 ? (p.stop - p.v) / rate.get(p) : Infinity)));
+    x += step;
+    for (const p of live) { p.v += rate.get(p) * step; if (p.v > p.stop - 1e-6) { p.v = p.stop; say(p, { is: "out", at: x }); } }
+    for (const p of read) if (p.end <= x) { p.left ??= 100 - p.v; say(p, { is: "left", left: 100 - p.v, at: p.end }); p.v = 0; p.end += 7 * DAY; }
+  }
+  return done({ is: "left", left: read.reduce((a, p) => a + p.left * p.w, 0) / read.reduce((a, p) => a + p.w, 0), at: last });
+}
+/** When the hive runs out, for the top bar: forecast's overall answer as {at (ms from t), how: "6h"|"week"}; {at: null, lasts: true} when it lasts to the
+ * resets; null with no account in use or no pace. */
 export function runOut(U, t = now()) {
-  const ls = ((U && U.logins) || []).filter(l => inUse(l, U)); if (!ls.length) return null;
-  const per = ls.map(l => {
-    const r = runway(l, U), v = fresh7(l);
-    if (r.toStop != null) return { l, toStop: Math.max(0, r.toStop), toReset: r.toReset, how: "6h" };
-    const start = r.toReset != null ? t + r.toReset - 7 * 864e5 : null;
-    if (start == null || v == null || !(v > 0) || t - start < 18e5 || v >= r.stop) return { l, toStop: null, toReset: r.toReset, how: null };
-    return { l, toStop: ((r.stop - v) * (t - start)) / v, toReset: r.toReset, how: "week" };
-  });
-  if (per.every(x => x.toStop == null)) return null;
-  if (per.some(x => x.toStop == null || (x.toReset != null && x.toStop >= x.toReset))) return { at: null, lasts: true, per };
-  const last = per.reduce((a, x) => (x.toStop > a.toStop ? x : a));
-  return { at: last.toStop, how: per.some(x => x.how === "week") ? "week" : "6h", per };
+  if (!((U && U.logins) || []).some(l => inUse(l, U))) return null;
+  const { all, how } = forecast(U, U.login_order, t);
+  return all.is === "out" ? { at: all.at - t, how } : all.is === "left" ? { at: null, lasts: true } : null;
 }
 /** The next account to come in: the soonest weekly reset among the accounts that can use it. Not a paused one, a signed-out one, one whose line never lets it run, or a reset that has already passed with no new reading. {l, at, in}, or null. */
 export function nextBack(U, t = now()) {
-  const out = new Set(((S.app && S.app.app && S.app.setup && S.app.setup.logins) || []).filter(x => !x.signed_in).map(x => x.name));
+  const out = signedOut();
   const when = l => { const L = l.limits || {}, rs = l.resets || {}; return [L.seven_day && L.seven_day.r, rs.weekly].map(r => (r ? r * 1e3 : 0)).find(r => r > t) ?? null; };
   return (U.logins || []).filter(l => !l.paused && !out.has(l.name) && weeklyStop(l, U) > 0).map(l => ({ l, at: when(l) })).filter(x => x.at != null).sort((a, b) => a.at - b.at).map(x => ({ ...x, in: x.at - t }))[0] || null;
 }

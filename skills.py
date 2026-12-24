@@ -145,6 +145,8 @@ def pointer(payload, seen_file):
 # command a `trigger:` could match; they read the ask with `hive read`. So the ask pointer matches the person's words in what
 # `hive read` printed, and names the app skill once a run. Behind config.json "skill_ask_pointer" (off by default).
 # Patterns tuned on the person's 823 posts 11-25 to 12-02: 10 hit, all real buying or outreach asks.
+# docdesk's everyday words were tried for a day and taken out, 2026-12-24: on 8 more of the person's own asks it scored 11.5 of 64 points
+# against a plain answer (projects/hive-applications/skills-vs-plain, BAR.md). Don't widen this line without a new measurement.
 ASK = {
     "shortlist": r"\b(good deal|worth (it )?(to )?buy(ing)?|should i (buy|order|get(?! rid\b| back\b| in touch\b| started\b| ready\b| on\b))|(buy|buying|purchase) (a|an|this|that|the|one)\b|kijiji|facebook marketplace|in (my|the) cart|for sale)",
     "outreach": r"\b(reach(ing)? out\b|outreach (plan|note|message|email)|should i (message|email|dm|text|contact|write to)|cold (email|note|message|dm)|follow[- ]?up (email|note|message|dm)|follow[- ]?up (with|to) (?-i:[A-Z])|(message|email|dm|note) to (?-i:[A-Z][a-z]+)|what (do|should) i (send|write|say) (to|for|in|back)|(what|how) (do|should) i (write|word|phrase) (the|my|this) (last |first )?(para|paragraph|reply|note|email|message|dm)|(reply|respond) to (him|her|them|(?-i:[A-Z][a-z]+)))",
@@ -152,6 +154,15 @@ ASK = {
     "docdesk": r"\b(what does (this|the) (letter|email|pdf|notice|document|bill|statement) (say|mean|want)|(this|the|attached) (letter|notice|pdf|document) (from|says|asks)|read (this|the) (letter|pdf|document|notice))\b",
     "complaints": r"\b(refund (was )?(refused|denied)|claim (was )?(denied|refused|rejected)|denied my|dispute (the|a|this)|complain(t)? (to|about)|ombudsman|appeal (the|a|this) (decision|denial)|overcharged)\b",
     "forms": r"\b(fill (in|out) (this|the|a) (form|pdf)|fillable|(this|the) form (asks|wants)|tribunal form)\b",
+}
+# The skill's own first command, said in the pointer's line: of 17 runs reminded 12-02 to 12-16, 2 loaded the skill, and a command can
+# be run without loading anything (a4319). jobs and outreach have none that works before the record or the lead list exists.
+FIRST = {
+    "shortlist": 'heavy --quick ~/modules/bin/shop search "WORDS"',
+    "docdesk": "docdesk take PATH... --name NAME",
+    "complaints": "complaints new CASE PAPERS...",
+    "forms": "forms fields FORM.pdf",
+    "likeme": "likeme check < letter.txt",
 }
 ASK_HEAD = re.compile(r"^(@\S+ )?(reply to message \w+: )?\([^)]*\) ?")
 POST_HEAD = re.compile(r"^\[(\w+)\] (\S+) (\S+)(?: -> ([^(]*))? ?(?:\(thread ([\w.-]+)\))?")
@@ -299,8 +310,10 @@ def ask_pointer(payload, seen_file, rec=None, board=None):
         with open(seen_file, "a") as fh: fh.write("".join("ask:" + n + "\n" for n in new))
     except OSError: pass
     names = " and ".join(new) if len(new) < 3 else ", ".join(new[:-1]) + " and " + new[-1]
+    first = "; ".join(f"`{FIRST[n]}`" + (f" ({n})" if len(new) > 1 else "") for n in new if n in FIRST)
     return (f"The person's ask reads like a job for the {names} skill{'s' if len(new) > 1 else ''}: load "
-            f"{'them' if len(new) > 1 else 'it'} with the Skill tool before you answer, unless the ask plainly isn't that.")
+            f"{'them' if len(new) > 1 else 'it'} with the Skill tool before you answer, unless the ask plainly isn't that."
+            + (f" First command to run: {first}." if first else ""))
 
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"): print(__doc__.strip()); return 0

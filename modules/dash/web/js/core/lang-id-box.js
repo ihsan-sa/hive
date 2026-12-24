@@ -1,6 +1,5 @@
 // id: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
-  "Ask in your message box": "Tanyakan di kotak pesan Anda",
   "Ask the old machine again for what failed, once its cause is fixed": "Minta lagi ke mesin lama apa yang gagal, setelah penyebabnya diperbaiki",
   "Copies your words and opens your signed box replying to this message: paste them, change them and send": "Menyalin kata-kata Anda dan membuka kotak bertanda tangan Anda sebagai balasan pesan ini: tempel, ubah, lalu kirim",
   "Drafted for you: copy it into the box and change what you like.": "Disusun untuk Anda: salin ke kotak dan ubah sesuka Anda.",

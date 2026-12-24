@@ -14,8 +14,11 @@ Attribution of one model call (one assistant message):
                  branch when it names one of the project's boards (hive/bms-4s-route).
   agent/thread   the starter run (log.jsonl 'start') the call falls in.
 Prices are a table below (per MTok), checked against the CLI's own costUSD.
+
+What each transcript holds is kept in ~/.cache/hive-cost/calls.db, so a run reads only what was written since
+the last one. Safe to delete: the next run reads everything again.
 """
-import argparse, collections, datetime as dt, glob, json, os, re, sys
+import argparse, collections, datetime as dt, fcntl, glob, hashlib, json, os, re, sqlite3, stat, sys, time, zlib
 
 HOME = os.path.expanduser("~")
 PROJ = os.path.join(HOME, "projects")
@@ -72,6 +75,15 @@ def boards_of(project):
     return _boards[project]
 
 
+def _first_line(p):
+    """The first line of a small plain file, or "" (a folder, a pipe, a link or no such file)."""
+    try: fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except (OSError, ValueError): return ""
+    try: return os.read(fd, 4096).decode("utf-8", "replace").split("\n", 1)[0].strip() if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+    except OSError: return ""
+    finally: os.close(fd)
+
+
 _bases = {}
 def base_project(name):
     """Fold worktrees and per-agent clones into their project:
@@ -80,14 +92,15 @@ def base_project(name):
     if name in _bases:
         return _bases[name]
     out = name
-    try:
-        import subprocess
-        cd = subprocess.run(["git", "-C", os.path.join(PROJ, name), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            capture_output=True, text=True, timeout=5).stdout.strip()
-        if cd.endswith("/.git") and os.path.dirname(os.path.dirname(cd)) == PROJ:
+    # The worktree's own .git file and the "commondir" it leads to say which repo it belongs to. Read, not asked of git: agents write
+    # these folders, and git runs commands a repo's config names. git also took a process per project.
+    dot = os.path.join(PROJ, name, ".git"); gd = f"gitdir: {dot}" if os.path.isdir(dot) else _first_line(dot)   # a folder: its own repo, or a link to another's
+    if gd.startswith("gitdir:"):
+        gd = os.path.join(PROJ, name, gd[7:].strip())
+        try: cd = os.path.realpath(os.path.join(gd, _first_line(os.path.join(gd, "commondir")) or "."))
+        except ValueError: cd = ""   # a zero byte in the name
+        if cd.endswith("/.git") and os.path.dirname(os.path.dirname(cd)) == os.path.realpath(PROJ):
             out = os.path.basename(os.path.dirname(cd))
-    except Exception:
-        pass
     m = re.match(r"^(.*?)-a[0-9a-f]{4}(?:[-a-z0-9]*)?$", out)
     if m and os.path.isdir(os.path.join(PROJ, m.group(1))):
         out = m.group(1)
@@ -154,43 +167,132 @@ def logins():
         return [os.path.join(HOME, ".claude")]
 
 
-def _mtime(f):
-    """A file's mtime, 0 when it went away mid-scan (a session moved between logins or swept)."""
-    try: return os.path.getmtime(f)
-    except OSError: return 0
+CACHE = os.path.join(HOME, ".cache", "hive-cost", "calls.db")
+FORMAT = 1       # raise it when a kept call changes shape: the cache is then built again
+TAIL = 2000      # the bytes before the kept place must be the same ones, or the file is read from the start
+SAVE_S = 5       # a run that is stopped halfway loses at most this much reading
+
+
+def _slim(u):
+    """The parts of a call's usage that price() and tokens_of() read."""
+    out = {k: u[k] for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "speed") if u.get(k)}
+    cc = u.get("cache_creation")
+    if cc: out["cache_creation"] = {k: cc.get(k, 0) or 0 for k in ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")}
+    web = (u.get("server_tool_use") or {}).get("web_search_requests")
+    if web: out["server_tool_use"] = {"web_search_requests": web}
+    return out
+
+
+def _call(raw):
+    """(message id, [time, model, usage, cwd, branch]) of one transcript line, None when it isn't a model call."""
+    if b'"assistant"' not in raw or b'"usage"' not in raw: return None
+    try: d = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError: return None
+    if not isinstance(d, dict) or d.get("type") != "assistant": return None
+    m = d.get("message") or {}
+    if not m.get("usage"): return None
+    return m.get("id") or d.get("uuid"), [d.get("timestamp") or "", m.get("model"), _slim(m["usage"]), d.get("cwd"), d.get("gitBranch")]
+
+
+def _pack(msgs): return zlib.compress(json.dumps(msgs, separators=(",", ":")).encode(), 3)
+def _unpack(b): return json.loads(zlib.decompress(b))
+
+
+def _open_cache():
+    """The kept calls, one row per transcript. Without a cache folder it works in memory, and keeps nothing."""
+    make = ("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, ino INT, size INT, mtime INT, off INT, mark BLOB, msgs BLOB) WITHOUT ROWID")
+    def ready(path):
+        db = sqlite3.connect(path, timeout=60)
+        if db.execute("PRAGMA user_version").fetchone()[0] != FORMAT:
+            db.execute("DROP TABLE IF EXISTS files"); db.execute(f"PRAGMA user_version={FORMAT}")
+        db.execute(make); db.execute("SELECT path FROM files LIMIT 1").fetchone(); db.commit()
+        return db
+    try:
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        try: return ready(CACHE)
+        except sqlite3.OperationalError: raise   # locked or no room: leave the file alone
+        except sqlite3.DatabaseError:            # not a database any more
+            os.unlink(CACHE); return ready(CACHE)
+    except (OSError, sqlite3.Error) as e:
+        print(f"hive-cost: no cache ({e}); reading every transcript", file=sys.stderr)
+        return ready(":memory:")
+
+
+def _mark(fh, off):
+    """A fingerprint of the last bytes before `off`."""
+    fh.seek(max(0, off - TAIL)); return hashlib.blake2b(fh.read(min(off, TAIL)), digest_size=16).digest()
+
+
+def _read_new(f, st, row):
+    """The row for one transcript, reading only past the place kept in `row` (transcripts only grow; one that was replaced or cut is read again)."""
+    off, msgs = 0, {}
+    with open(f, "rb") as fh:
+        if row and row[0] == st.st_ino and row[3] <= st.st_size and _mark(fh, row[3]) == row[4]: off, msgs = row[3], _unpack(row[5])
+        fh.seek(off)
+        for raw in fh:
+            c = _call(raw)
+            if c: msgs[c[0]] = c[1]
+            if not raw.endswith(b"\n"): break   # a last line still being written: counted if whole, and read again next time
+            off += len(raw)
+        return (st.st_ino, st.st_size, st.st_mtime_ns, off, _mark(fh, off), _pack(msgs))
+
+
+def _sync(db, files, every):
+    """Bring the kept rows of `files` {path: stat} up to date; `every`: all transcripts there are, so rows of others go."""
+    lock = None
+    if db.execute("PRAGMA database_list").fetchone()[2]:
+        lock = open(CACHE + ".lock", "w")   # one reader at a time: a second run waits and then finds the work done
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("hive-cost: another run is reading the transcripts, waiting for it", file=sys.stderr); fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        have = {r[0]: r[1:] for r in db.execute("SELECT path, ino, size, mtime FROM files")}
+        gone = [(p,) for p in have if p not in every]
+        if gone: db.executemany("DELETE FROM files WHERE path=?", gone)
+        saved = time.monotonic()
+        for f, st in files.items():
+            if have.get(f) == (st.st_ino, st.st_size, st.st_mtime_ns): continue
+            try: new = _read_new(f, st, db.execute("SELECT ino, size, mtime, off, mark, msgs FROM files WHERE path=?", (f,)).fetchone())
+            except OSError: continue
+            db.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?,?,?,?)", (f, *new))
+            if time.monotonic() - saved > SAVE_S: db.commit(); saved = time.monotonic()
+        db.commit()
+    finally:
+        if lock: lock.close()
+
+
+def _subfiles(main):
+    d = os.path.join(main[:-6], "subagents")
+    try: return sorted(os.path.join(d, n) for n in os.listdir(d) if n.endswith(".jsonl") and not n.startswith("."))
+    except OSError: return []
+
 
 def calls(since=None):
     """Yield dict per model call, deduped by message id, in session order."""
     runs = load_runs()
     mains = [m for login in logins() for m in glob.glob(os.path.join(login, "projects", "*", "*.jsonl"))]
     copies = collections.Counter(os.path.basename(m) for m in mains)
+    parts, every, want = {}, set(), {}   # transcript -> it and its subagents' files; all files; the ones this run needs, with their stat
+    for main in mains:
+        parts[main] = [main] + _subfiles(main); every.update(parts[main]); sts = {}
+        for f in parts[main]:
+            try: sts[f] = os.stat(f)
+            except OSError: pass   # gone mid-scan (a session moved between logins or swept)
+        if since and max((s.st_mtime for s in sts.values()), default=0) < since.timestamp(): del parts[main]
+        else: want.update(sts)
+    db = _open_cache()
+    _sync(db, want, every)
     counted = collections.defaultdict(set)  # session -> message ids already yielded, only for a session stored on more than one login (moved between logins: same messages in each copy)
     for login in logins():
         for main in (m for m in mains if m.startswith(os.path.join(login, "projects") + os.sep)):
             session = os.path.basename(main)[:-6]
-            files = [main] + sorted(glob.glob(os.path.join(main[:-6], "subagents", "*.jsonl")))
-            if since and max((_mtime(f) for f in files), default=0) < since.timestamp():
+            if main not in parts:
                 continue
             msgs = {}  # id -> record (last write wins; usage is final on every copy)
-            for f in files:
-                try:
-                    fh = open(f, errors="replace")
-                except OSError:
-                    continue
-                with fh:
-                    for line in fh:
-                        if '"assistant"' not in line or '"usage"' not in line:
-                            continue
-                        try:
-                            d = json.loads(line)
-                        except ValueError:
-                            continue
-                        if d.get("type") != "assistant":
-                            continue
-                        m = d.get("message") or {}
-                        if not m.get("usage"):
-                            continue
-                        msgs[m.get("id") or d.get("uuid")] = (d.get("timestamp") or "", m.get("model"), m["usage"], d.get("cwd"), d.get("gitBranch"), f != main)
+            for f in parts[main]:
+                row = db.execute("SELECT msgs FROM files WHERE path=?", (f,)).fetchone()
+                if row:
+                    msgs.update((k, (*v, f != main)) for k, v in _unpack(row[0]).items())
             if copies[os.path.basename(main)] > 1:
                 msgs = {k: v for k, v in msgs.items() if k not in counted[session]}
                 counted[session].update(msgs)

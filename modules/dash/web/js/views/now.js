@@ -19,7 +19,7 @@ import { signInWords } from "../ui/shell.js";
 import { armInterrupt } from "../ui/composer.js";
 import { helperKids, helperChip, looseGroup, orphanGroup, ownerEnded, showHelpers, showSwitch } from "../ui/helpers.js";
 import { lookA } from "../ui/looka.js";
-import { hivePage, closeCard, leaveHive, leaveEmbed, embDeck, hiveTitle } from "./hive-a.js";
+import { hivePage, closeCard, leaveHive, leaveEmbed, embDeck, hiveTitle, retryHive } from "./hive-a.js";
 
 const V = {};
 
@@ -219,6 +219,7 @@ export default {
   id: "now", label: () => (newHive() ? "Hive" : S.app.app ? "Agents" : "Now"), about: "what each agent is doing", tab: true,
   escape() { if (!document.querySelector("dialog[open]")) closeCard(); },   // Escape on the Stop window shuts that window only
   leave() { leaveHive(); },
+  back(ctx) { if (newHive()) retryHive(ctx); },
   get deck() { return newHive() ? embDeck() : undefined; },   // the Agents tab's Lineage and Timeline keep their deck controls
   title(arg) { return newHive() ? hiveTitle(arg) : null; },
   render(ctx) {

@@ -275,6 +275,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `${v === "is" ? "está terminando" : "estão terminando"} para ${who === "an agent" ? "um agente" : who}, que já acabou${a ? " (" + a + ")" : ""}${dot}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Nenhum agente do quadro iniciou isto, então não há ninguém a quem escrever sobre isso. Quem executa é ${w === "Something outside the board" ? "algo de fora do quadro" : w === "the Hive" ? "o Hive" : w}.`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${pl(a, "agente", "agentes")} e ${help(n)} terminaram nas últimas 24 horas.`],
+    [/^started by (\S+)$/, (_, w) => `iniciado por ${w}`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `iniciado por ${w} às ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `sem ter sido iniciado por um agente ${v === "is" ? "também está em andamento" : "também estão em andamento"}.`],
     [/^(\d+) process(es)?$/, (_, n) => `${n} ${pl(n, "processo", "processos")}`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `${n} ${pl(n, "processo", "processos")} · Claude Code ou Codex executado por uma sessão ou um programa fora do quadro`],

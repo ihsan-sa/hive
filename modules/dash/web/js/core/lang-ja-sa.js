@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "週の使用量はまだ読み込まれていません",
   "Style": "スタイル",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Etsy や Mouser のようにエージェントを拒むサイト向け：Hive のブラウザーで一度サインインすると、エージェントがページを読めます。購入、投稿、変更は一切しません。銀行や決済サイトは対象外です。",
+  "Sign in for a year": "1年間サインインする",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "何度もサインアウトされますか？1年間のサインインなら、期限が来るまで更新はいりません。ただし、アカウントの使用量がHiveから見えないことがあり、その場合は上限で止まれません。",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claudeはそのコードを受け付けませんでした。サインインページをもう一度開いて、新しいコードを貼り付けてください。",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claudeがコードを受け付けました。短い実行でサインインを確認しています。最長3分かかることがあります。",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claudeはサインインを作成しましたが、テスト実行に失敗したため、何も変わっていません。数分後にもう一度お試しください。",
+  "The sign-in didn't finish, so nothing changed. Try again.": "サインインが完了しなかったため、何も変わっていません。もう一度お試しください。",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "アカウント$1にサインインしました。期限は$2です。このアカウントの使用量がHiveから見えないことがあり、その場合は上限で実行を止められません。".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ja", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 を使わない"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "今週の $1 を使用"],
+    [/^Sign-in ends (.+)$/, "サインインの期限：$1"],
   ],
 };
 export default SELF;

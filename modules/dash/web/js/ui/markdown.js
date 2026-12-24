@@ -86,7 +86,7 @@ function quoteCard(q) {
   // data-you, not data-own: morph (core/dom.js) reads data-own as "leave my children alone" and would keep an edited quote's old words
   // Show more opens a card the three lines cut (qRO marks it data-cut); data-keep holds what the click set through a re-render
   return h("blockquote", { class: "q-ag", "data-keep": "data-open data-cut", ...(/^(you|person)$/i.test(m[1]) || m[1] === tr("You") ? { "data-you": "" } : {}) },
-    h("span", { class: "q-who" }, h("b", null, m[1]), " · " + (m[2] === "summary" ? tr("summary") : m[2])), t,
+    h("span", { class: "q-who" }, h("b", null, says ? labelCodes(m[1]) : m[1]), " · " + (m[2] === "summary" ? tr("summary") : m[2])), t,
     h("button", { type: "button", class: "q-more", "aria-expanded": "false", "data-keep": "aria-expanded", onclick: (e, b) => {
       const bq = b.closest("blockquote"), open = !bq.hasAttribute("data-open"); bq.toggleAttribute("data-open", open); b.setAttribute("aria-expanded", String(open)); } },
       h("span", { class: "q-more-a" }, tr("Show more")), h("span", { class: "q-more-b" }, tr("Show less"))));
@@ -312,6 +312,9 @@ function cells(l) {
 }
 const isTable = (l, n) => l.includes("|") && n != null && n.includes("-") && n.includes("|") && TSEP.test(n);
 const startsBlock = (ls, i) => { const l = ls[i]; return FENCE.test(l) || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || ITEM.test(l) || isTable(l, ls[i + 1]) || (opensDisplay(l) && displayMath(ls, i)); };
+/** The line and word rules above, for the document page's live text (ui/livemd.js): it dresses the Markdown where it is typed and has to read it
+ *  as this file does. Read only: nothing here is changed from there. */
+export const mdRules = { FENCE, TASK, HEAD, HR, QUOTE, ITEM, FOOT, INLINE, indent, isTable, startsBlock };
 
 function blocks(ls) {
   const out = []; let i = 0;

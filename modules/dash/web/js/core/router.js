@@ -8,6 +8,14 @@ export function parse(hash = location.hash) {
 }
 export const href = (id, arg) => "#" + id + (arg != null ? "/" + encodeURIComponent(arg) : "");
 export function go(id, arg) { const h = href(id, arg); if (location.hash === h) dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = h; }
+// How often the page has moved on. A send remembers it, and its new chat opens by itself only if it is still the same: you are where you sent
+// it from (12240846d7e7). New chat pressed on the New chat page changes no address, so its click counts too.
+let moved = 0;
+export const moves = () => moved;
+if (typeof document !== "undefined" && document.addEventListener) {
+  addEventListener("hashchange", () => { moved++; });
+  document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("a[href]"); if (a && a.getAttribute("href") === href("comms", "~new") && !(e.ctrlKey || e.metaKey || e.shiftKey)) moved++; }, true);
+}
 
 // Where things open. Views and components call these, never location directly.
 export const agentHref = n => href("agent", n);

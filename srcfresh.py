@@ -14,8 +14,11 @@ agents to read instead, and warns when a brief names a stale checkout.
 Registry and switch: ~/.config/hive/srcfresh.json {"refresh_on": false, "worktrees": [{"repo", "path", "remote", "branch"}],
 "canonical": {"projects/X": "remote/branch"}}. Paths are from home. refresh resets only worktrees this tool made (it leaves
 a srcfresh-owned mark in the worktree's git dir), and only while refresh_on is true: core's timers run the working tree."""
-import json, os, re, subprocess, sys, time
+import json, os, re, sys, time
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves the script's folder out
+import sandbox  # noqa: E402
 
 H = Path(os.environ.get("HIVE_HOME", Path.home()))
 CONF = H / ".config/hive/srcfresh.json"
@@ -29,12 +32,18 @@ GIT_TIMEOUT = 5   # short: callers sit in hive post and the starter; kb.py's wal
 
 
 def git(cwd, *a, timeout=None):
-    """stdout of a git command, or None on any failure (never raises: callers sit in hive post and the starter)."""
+    """stdout of a git command, or None on any failure (never raises: callers sit in hive post and the starter). Agents write these checkouts, so
+    with the sandbox on it runs in a read-only box with no network (sandbox.git): there a fetch, a checkout or a worktree add fails.
+    A repo that asks for signatures would put the checker's own words in front of every date read here."""
     try:
-        r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, timeout=timeout or GIT_TIMEOUT,
-                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
+        r = sandbox.git(["-C", cwd, "-c", "log.showSignature=false"], *a, timeout=timeout or GIT_TIMEOUT, env={"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
         return r.stdout.strip() if r.returncode == 0 else None
     except Exception: return None
+
+
+def boxed():
+    """The sandbox is on: outside a box git() reads and nothing more, and an agent's box can't see the registry, so no fresh copy is made or moved."""
+    return sandbox.on()
 
 
 def conf():
@@ -94,7 +103,7 @@ def status(path, c=None, do_fetch=False):
     top = checkout_root(path)
     if not top: return None
     c = conf() if c is None else c
-    if do_fetch: fetch(top)
+    fetched = fetch(top) if do_fetch else None
     d = default_ref(top, c)
     branch = git(top, "symbolic-ref", "--short", "-q", "HEAD")
     head = git(top, "rev-parse", "--short", "HEAD")
@@ -108,7 +117,8 @@ def status(path, c=None, do_fetch=False):
     except (OSError, TypeError): s["fetched"] = None
     s["on_default"] = bool(d and branch and d.split("/", 1)[1] == branch and not s["ahead"])
     s["stale"] = bool(s["behind"])
-    s["fresh"] = fresh_for(top, c)
+    if fetched is False: s["not_fetched"] = True   # asked for and it failed: BEHIND is only as of the last fetch
+    s["fresh"] = fresh_for(top, c, d)
     s["is_fresh"] = any((H / w.get("path", "")).resolve() == Path(top).resolve() for w in c.get("worktrees") or [])
     return s
 
@@ -151,10 +161,17 @@ def fresh_entry(top, c=None):
     return next((w for w in ws if same_repo(top, w)), None)
 
 
-def fresh_for(top, c=None):
-    """The registered fresh worktree of the same repository as TOP (path from home), or None."""
+def behind(w, top, ref):
+    """The fresh copy W lacks commits TOP has seen on REF. While nothing refreshes the copies (the sandbox is on) they fall behind."""
+    tip = git(top, "rev-parse", "--verify", "-q", f"refs/remotes/{ref}")
+    return bool(tip) and git(H / w["path"], "rev-list", "--count", f"HEAD..{tip}") != "0"
+
+
+def fresh_for(top, c=None, ref=None):
+    """The registered fresh worktree of the same repository as TOP (path from home), or None. With the sandbox on, only one that holds all TOP
+    has seen of REF."""
     w = fresh_entry(top, c)
-    return w["path"] if w else None
+    return w["path"] if w and not (ref and boxed() and behind(w, top, ref)) else None
 
 
 def say(s):
@@ -162,8 +179,8 @@ def say(s):
     where = f"branch {s['branch']}" if s["branch"] else f"a detached HEAD ({s['head']})"
     line = (f"{s['path']} is a checkout on {where} ({s.get('head_date', '')}), {s['behind']} commits behind {s['default']} "
             f"({s.get('default_date', '')}): its files are not the current design.")
-    if s.get("fresh"): line += f" Read {s['fresh']} instead (a read-only copy of {s['default']}, refreshed by a timer)."
-    else: line += f" Read the default branch with `git -C ~/{s['path']} show {s['default']}:FILE`, or make a fresh copy: `python3 ~/core/srcfresh.py ensure {s['path']} PATH`."
+    if s.get("fresh"): line += f" Read {s['fresh']} instead (a read-only copy of {s['default']}, {'as of its last fetch' if boxed() else 'refreshed by a timer'})."
+    else: line += f" Read the default branch with `git -C ~/{s['path']} show {s['default']}:FILE`" + ("." if boxed() else f", or make a fresh copy: `python3 ~/core/srcfresh.py ensure {s['path']} PATH`.")
     return line
 
 
@@ -238,6 +255,7 @@ def ensure(repo, path, remote=None, branch=None):
     branch and no tracked file of REPO."""
     top = checkout_root(repo)
     if not top: sys.exit(f"srcfresh: {repo} is not a git checkout")
+    if boxed(): sys.exit("srcfresh: the sandbox is on, and with it no fresh copy can be kept up to date: no worktree made")
     ref = f"{remote}/{branch}" if remote and branch else default_ref(top)
     if not ref: sys.exit(f"srcfresh: no remote default branch for {repo}; give --remote and --branch")
     remote, branch = ref.split("/", 1)
@@ -265,6 +283,7 @@ def refresh(dry=False):
     """Fetch each registered repo, then move its fresh worktree to the remote branch tip. The reset and clean run only on a
     worktree this tool made, and only while refresh_on is true (otherwise it says what it would do)."""
     c = conf(); on = bool(c.get("refresh_on")) and not dry
+    if c.get("worktrees") and boxed(): print("srcfresh: the sandbox is on, and with it git only reads the projects: nothing refreshed", file=sys.stderr); return 0   # a setting, not a failure: the timer's next step still runs
     st = {}
     try: st = json.loads(STATE.read_text())
     except (OSError, ValueError): pass
@@ -312,7 +331,8 @@ def _fmt(s):
     flag = "STALE" if s["stale"] else ("fresh" if s.get("is_fresh") else ("side " if not s["on_default"] else "ok   "))
     where = s["branch"] or f"detached {s['head']}"
     return (f"{flag} {s['path']:<40} {where:<32} vs {s['default'] or '?':<14} behind {s['behind'] if s['behind'] is not None else '?':>4}"
-            f" ahead {s['ahead'] if s['ahead'] is not None else '?':>4}" + (f"  fresh: {s['fresh']}" if s.get("fresh") else ""))
+            f" ahead {s['ahead'] if s['ahead'] is not None else '?':>4}" + (f"  fresh: {s['fresh']}" if s.get("fresh") else "")
+            + ("  NOT FETCHED" + (" (the sandbox is on)" if boxed() and not sandbox.boxed_here() else "") if s.get("not_fetched") else ""))
 
 
 def main(argv):

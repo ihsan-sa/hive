@@ -1,4 +1,5 @@
 // Mail: the Hive's mail, read-only. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
+// the other role addresses. An outward email that waits has the Outbox's own Approve and Reject under it; approving still ends on root's card. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC } from "../core/format.js";
@@ -8,17 +9,39 @@ import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
 import { lookA } from "../ui/looka.js";
 import { go, href } from "../core/router.js";
+import { loadOutbox, mailActs } from "./outbox.js";
 
 const M = { data: null, open: null, box: "" };
 const kb = n => n == null ? "" : n < 1024 ? n + " B" : Math.round(n / 1024) + " KB";
+// Mail that came in as HTML has a text copy that writes bold as *word* and a link as <https://…> (Gmail, and most senders' tools). Shown as bold and as
+// a bracketed address: still text nodes only, nothing linked. The nested form "*Title — *Name*" comes first; a star with no partner stays as typed.
+// \r is left out of the first class on purpose: a line end must match one way only, or a stray star in a long email takes minutes to give up on.
+const MARKS = /\*(?=[^\s*])([^*\n]*\s)\*(?=[^\s*])([^*\n]+)\*(?!\w)|(?<![\w*])\*(?=[^\s*])((?:[^*\r\n]|\r?\n(?![ \t]*(?:\r?\n|- )))+?)\*(?![\d*])|<(https?:\/\/[^\s<>]+)>/g;
+// The sender's program also breaks lines at about 76 characters; a long line that runs on is rejoined, lists, quotes and blank lines are left.
+const UNWRAP = /^(?![ \t]*>)(.{55,78})\r?\n(?=\S)(?![-*•>] |\d+[.)] )/gm;
+// Some shops put a non-breaking space between every word, and the page then cuts words in half at the line's end. Only one inside a number is kept.
+const HARD = /(?<!\d)\u00a0|\u00a0(?!\d)/g;
+// The same mails leave stacks of empty lines where the pictures were: two or more become one.
+const GAP = /\n(?:[ \t]*\r?\n){2,}/g;
+export const mailText = text => {
+  const s = text.replace(/\ufeff/g, "").replace(HARD, " ").replace(GAP, "\n\n").replace(UNWRAP, (m, line) => line.trimEnd() + " "), out = []; let at = 0;
+  for (const m of s.matchAll(MARKS)) {
+    const [all, a, b, bold, url] = m; out.push(s.slice(at, m.index)); at = m.index + all.length;
+    if (!url) { out.push(h("strong", null, bold ?? a + b)); continue; }
+    const short = url.length > 60 ? url.slice(0, url.indexOf("/", 8) + 1 || 60) + "…" : url;
+    out.push((/\s$/.test(s.slice(0, m.index)) ? "" : " ") + "(" + short + ")" + (/^\w/.test(s.slice(at)) ? "\n" : ""));
+  }
+  out.push(s.slice(at)); return out;
+};
+const unmarked = s => mailText(s).map(x => typeof x === "string" ? x : x.textContent).join("");
 
-const load = async ctx => { try { M.data = await jget("/api/mail"); markMailSeen(M.data.items); } catch (e) { M.data = { items: [], ...M.data, error: true }; } ctx.update(); };   // a failed refresh keeps what was already read
+const load = async ctx => { try { M.data = await jget("/api/mail"); markMailSeen(M.data.items); if (M.data.items.some(m => (m.msgs || []).some(unsent))) await loadOutbox(ctx); } catch (e) { M.data = { items: [], ...M.data, error: true }; } ctx.update(); };   // a failed refresh keeps what was already read
 
 export default chatPlace("mail", {
   id: "mail", label: "Mail", tab: () => can("files"),
-  poll: { every: 30000, run: load },
+  poll: { every: 10000, run: load },
   render(ctx) {
-    if (!can("files")) return needFull("Mail", "Mail");
+    if (!can("files")) return needFull("Mail");
     const d = M.data;
     if (!d && !M.asked) { M.asked = true; load(ctx); }
     // Look A loads in the reader's own frame and list column, so the page doesn't start narrow and jump left when the mail lands
@@ -43,14 +66,14 @@ export default chatPlace("mail", {
           msgs.map(x => h("div", { class: "mail-msg", "data-dir": x.dir },
             msgs.length > 1 || x.from || x.state ? h("p", { class: "mail-hd" }, [x.from && x.to ? x.from + " to " + x.to : x.from || x.to || "", when(x.at), x.state || ""].filter(Boolean).join(" · ")) : null,
             h("pre", { class: "mail-body" }, x.text),
-            att(x.attachments))),
+            att(x.attachments), actsFor(x, m, ctx))),
           m.truncated ? h("p", { class: "meta" }, "The rest of this message was cut off.") : null) : (last.text || m.text || "").slice(0, 160),
       };
     });
-    const about = "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.";
+    const about = "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.";
     return h("div", { class: "page", "data-width": "narrow", "data-key": "mail" },
       pageHeader(a ? { title: "Mail", hint: about } : { title: "Mail", lead: about + (d.checked ? " Checked " + ago(Date.parse(d.checked)) + "." : "") }),
-      d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
+      d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds." : "Couldn't read your mail. It tries again in 10 seconds.") : null,
       d.error && !rows.length ? null : rows.length || !held ? list(rows, { empty: d.unset ? "Mail isn't connected on this machine." : "No mail yet." }) : null,
       held ? h("p", { class: "mail-held" }, held === 1 ? "One message isn't shown here because it may have grades in it." : held + " messages aren't shown here because they may have grades in them.") : null);
   },
@@ -63,6 +86,8 @@ export default chatPlace("mail", {
 const full = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString(LOC, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); };
 const msgsOf = m => m.msgs || [{ dir: "in", from: m.with, to: m.box, at: m.received_at || m.at, text: m.text, attachments: m.attachments }];
 const status = x => x.dir === "in" ? "Received" : x.state ? x.state : "Sent";
+/** Approve and Reject under an outward email that waits (its row's id is "o-" and the Outbox item's). */
+const actsFor = (x, m, ctx) => unsent(x) && /^o-out-/.test(m.id) ? mailActs(m.id.slice(2), ctx) : null;
 const unsent = x => x.dir === "out" && /^Not sent/.test(x.state || "");
 // Mailboxes (the person, 11281433b5ef: "it should show all the addresses etc and be a mailbox i can see and access and navigate"): a column
 // as in a mail app, All mail, then Inbox, Sent and Not sent, then each of the Hive's addresses, each with its count. #mail/~box/KEY picks one
@@ -91,7 +116,7 @@ function reader(ctx, d) {
       h("span", { class: "mr-who" }, (out ? "To " : "") + (m.with || m.box || "")),
       h("span", { class: "mr-when" }, m.at || m.received_at ? ago(Date.parse(m.at || m.received_at)) : m.date || ""),
       h("span", { class: "mr-sub" }, m.subject || "(no subject)"),
-      h("span", { class: "mr-snip" }, wait ? ms.find(unsent).state : ((last.text || "").replace(/\s+/g, " ").trim().slice(0, 120) || (ms.length > 1 ? ms.length + " emails" : "")))));
+      h("span", { class: "mr-snip" }, wait ? ms.find(unsent).state : ((last.dir === "out" ? last.text || "" : unmarked(last.text || "")).replace(/\s+/g, " ").trim().slice(0, 120) || (ms.length > 1 ? ms.length + " emails" : "")))));
   };
   const field = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [];
   const mail = (x, m) => h("article", { class: "mr-msg", "data-dir": x.dir },
@@ -100,15 +125,16 @@ function reader(ctx, d) {
       field("To", x.to || (x.dir === "in" ? m.box : m.with)),
       field("Date", x.at ? h("span", null, full(x.at), " · ", ago(Date.parse(x.at))) : m.date || ""),   // "just now" its own text, so the language table finds it
       field("Status", unsent(x) ? h("span", null, x.state, " · ", h("a", { href: "#outbox" }, "Open in Outbox")) : status(x))),
-    h("pre", { class: "mail-body mr-body" }, x.text || ""),
-    (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null);
+    h("pre", { class: "mail-body mr-body" }, x.dir === "in" ? mailText(x.text || "") : x.text || ""),
+    (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null,
+    actsFor(x, m, ctx));
   const readPane = shown ? h("section", { class: "mr-read", "aria-label": "Email", "data-key": "mr:" + shown.id },
     h("a", { class: "mr-back", href: boxHref(cur.key) }, icon("chevron-left"), cur.key ? cur.name : "Mail"),
     h("h2", { class: "mr-subj" }, shown.subject || "(no subject)"),
     h("p", { class: "mr-box" }, shown.box || ""),
     msgsOf(shown).map(x => mail(x, shown)),
     shown.truncated ? h("p", { class: "meta" }, "The rest of this email was cut off.") : null) : null;
-  const about = "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.";
+  const about = "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.";
   const boxLi = b => h("li", null, h("a", { class: "mr-bx", href: boxHref(b.key), "aria-current": b === cur ? "true" : null, title: b.name }, h("span", { class: "mr-bx-t" }, b.name), h("span", { class: "mr-bx-n" }, b.n)));
   const boxPane = h("nav", { class: "mr-boxes", "aria-label": "Mailboxes" },
     h("h2", { class: "mr-boxes-h" }, "Mailboxes"),
@@ -119,7 +145,7 @@ function reader(ctx, d) {
     pageHeader({ title: cur.key ? cur.name : "Mail", hint: about }),
     // review-1204 item 10: Mail has no compose, and read as an inbox with the new-message button missing; one line says how one goes out
     h("p", { class: "mr-howto" }, h("span", null, "To send an email, ask an agent in a chat."), " ", h("a", { href: "#outbox" }, "What agents sent")),
-    d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds." : "Couldn't read your mail. It tries again in 30 seconds.") : null,
+    d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, items.length ? "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds." : "Couldn't read your mail. It tries again in 10 seconds.") : null,
     items.length ? h("ul", { class: "mr-rows" }, items.map(row)) : d.error ? null : empty(d.unset ? "Mail isn't connected on this machine." : cur.key ? "Nothing here." : "No mail yet."),
     held ? h("p", { class: "mail-held" }, held === 1 ? "One message isn't shown here because it may have grades in it." : held + " messages aren't shown here because they may have grades in them.") : null);
   if (want && want[0] !== "~" && !open && every.length) setTimeout(() => go("mail"), 0);   // an email that's gone: back to the list

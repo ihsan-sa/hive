@@ -233,7 +233,6 @@ export default {
   "Edit plan": "Editar el plan",
   "This is a binary file, so it stays on the machine and isn't shown here.": "Es un archivo binario, así que se queda en la máquina y no se muestra aquí.",
   "Write a plan": "Escribir un plan",
-  "Reading your files": "Leyendo tus archivos",
   "Press Save to keep it, or Close to drop it.": "Pulsa Guardar para conservarlo o Cerrar para descartarlo.",
   __patterns: [
     [/^(.+?) (hasn't|haven't) seen this$/, (_, n, v) => `${n} ${v === "hasn't" ? "no ha" : "no han"} visto esto`],

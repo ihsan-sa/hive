@@ -10,6 +10,7 @@
     "starter"
   ],
   "poll_s": 3,
+  "math_threads": 1,
   "usage_check_s": 300,
   "commit_s": 300,
   "claude_args": [

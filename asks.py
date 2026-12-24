@@ -441,17 +441,18 @@ def directions_text(items):
     for e in ds: lines.append(f"- {e['ask']} ({e['id']}, {e.get('when', '')[:10]}, post {e.get('post')})")
     return "\n".join(lines) + "\n"
 
-GEN_LINE = re.compile(r"^(# The person's standing directions$|Written by `hive asks directions --write`|- .*\(k\d{4}, [\d-]*, post )")
+GEN_LINE = re.compile(r"^(# The person's standing directions$|Written by `hive asks directions --write`|- .*\((k\d{4}), [\d-]*, post )")
 
-def kept_notes(old):
-    """Hand-written notes in direction.md (anything not generated from the register), kept across --write."""
-    keep = "\n".join(l for l in old.splitlines() if not GEN_LINE.match(l)).strip()
+def kept_notes(old, items):
+    """Hand-written notes in direction.md (anything not generated from the register), kept across --write. A line that cites an ask, not a direction, is a note too."""
+    gen = lambda l: (m := GEN_LINE.match(l)) and (not m[2] or (items.get(m[2]) or {}).get("kind") == "direction")
+    keep = "\n".join(l for l in old.splitlines() if not gen(l)).strip()
     return keep + "\n" if keep else ""
 
 def cmd_directions(a):
     items = ledger(); t = directions_text(items)
     if a.write:
-        notes = kept_notes(DIRECTION.read_text()) if DIRECTION.exists() else ""
+        notes = kept_notes(DIRECTION.read_text(), items) if DIRECTION.exists() else ""
         DIRECTION.write_text(t + ("\n" + notes if notes else "")); print(f"wrote {DIRECTION}")
     else: print(t, end="")
 
@@ -600,7 +601,7 @@ def ask_model(prompt, model, timeout=900):
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
     cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config"]
     import sandbox   # here, not above: with no sandbox on, this is the login itself
-    with sandbox.outside(login_dir()) as d:
+    with sandbox.outside(login_dir(), renew_first=timeout > 60) as d:   # a short timeout: an agent's command is waiting, and is stopped at 60 or 120 s
         p = subprocess.run(cmd, env={**env, "CLAUDE_CONFIG_DIR": d}, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
     try: res = json.loads(p.stdout)
     except ValueError: raise RuntimeError(f"claude gave no JSON (exit {p.returncode}): {p.stdout[-300:]} {p.stderr[-300:]}")

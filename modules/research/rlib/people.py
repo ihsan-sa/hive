@@ -13,7 +13,7 @@ _PARTICLE = r"(?:de|del|della|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|da|d
 NAME = rf"{_W}(?:{_SP}[A-Z]\.)*(?:{_SP}(?:{_PARTICLE}{_SP})*{_W}){{1,2}}"
 _CAP_PARTICLE = r"(?:De|Del|Della|Di|Du|La|Le|Van|Von|Der|Den|Da|Dos|Das)"
 LINE_NAME = NAME.replace(r"[A-Z]\.", r"[A-Z]\.?", 1).replace(f"(?:{_PARTICLE}{_SP})*", f"(?:(?:{_PARTICLE}|{_CAP_PARTICLE}){_SP})*")  # a capitalised particle too, on a line that is only a name: STC's contact block "Olivia De La Rosa" (fnwords158 review); a line or cell that is only a name may drop the initial's dot, "Marittza M Adame" (South Texas's chart); in prose "Plan B Funding" would pass
-SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF))*"  # CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
+SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF)(?!\w))*"  # whole words only: "MSEE" lost its "MS" (6z14k). CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
 HONOR = r"(?:(?:Dr|Prof|Mr|Ms|Mrs|Mx)\.?\s+)?"
 NOT_NAME = set("""has officially stepped steps expect compensation analysis by blvd boulevard ave avenue road rd drive highway parkway suite log copy position profile vertically integrated projects effectiveness governor senator congressman representative act acts report reports offices hub directory services resources contact contacts apply news events calendar careers staff faculty students alumni tech university college community center centre office department school institute program programs campus board foundation technology artificial intelligence data science workforce president vice dean director chief associate assistant executive senior interim the news read more contact student students services academic affairs human resources learn click home about our staff faculty new state national american united north south east west county city district education learning development innovation career careers business engineering computer health online division professional continuing leadership team trustees chancellor provost professor manager coordinator chair head email phone view all meet his her their this that these those when where with from for and page press release media event events research strategic planning economic public relations information systems digital cyber security machine ai it us january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday he she we they you read share follow privacy policy site map search menu working title property management job jobs salary posting vacancy vacancies opening openings breakfast club summit webinar webinars technical pathway pathways academy academies initiative initiatives partnerships solutions lab labs designer librarian librarians sciences trades skills service aid nursing room rooms auditorium criminal therapy assisting recruit officer officers counsel excellence access equitable success audit internal institutional advancement organizational chart police lieutenant technologies assist request info my salon grooming""".split())
 _LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|department|unit|division|regional|operations|office|workforce|career|academic|student|campus|site|general)[ \t]+){{0,2}}(?:{ROLE.replace('Vice |', 'Vice[ -]|')})\b", re.I)   # "Vice-President for" too, on a line of its own
@@ -528,8 +528,8 @@ def title_on(text, name, title, org=""):
     return best[1], quote, below
 
 
-# A verb right after "Name, Title," says what this person did; a capitalised word there would be another employer (folded text loses case, so only known verbs and -ed words count).
-_VERB_AFTER = re.compile(r",\s*(?:spoke|said|says|leads|runs|opened|told|wrote|added|noted|stated|explained|announced|welcomed|presented|discussed|introduced|praised|launched|led|oversees|joined|was (?:appointed|named|elected|selected|invited|honou?red|recogni[sz]ed)|is (?:a|an|the|responsible|leading)|responsible for|addresses|speaks|presents|welcomes|greets|accepts|receives|delivers|congratulates|discusses|highlights|has (?:led|been|served|worked|overseen|built|helped)|will (?:lead|serve|speak|present|oversee|join)|who (?:leads|oversees|is|has|will|serves|directs)|offers|shares|brings|explains|adds|notes|believes|serves|recalls|recalled)\b|,\s*(?!(?:college|university|school|institute)\b)[a-z]{3,}ed\s+(?!college\b|university\b)")
+# A verb right after "Name, Title," says what this person did; a capitalised word there would be another employer (folded text loses case, so only known verbs and -ed words count). "also" may stand before the verb: "..., the director of facilities at UCI Health, also spoke to" (6z14i).
+_VERB_AFTER = re.compile(r",\s*(?:also\s+)?(?:spoke|said|says|leads|runs|opened|told|wrote|added|noted|stated|explained|announced|welcomed|presented|discussed|introduced|praised|launched|led|oversees|joined|was (?:appointed|named|elected|selected|invited|honou?red|recogni[sz]ed)|is (?:a|an|the|responsible|leading)|responsible for|addresses|speaks|presents|welcomes|greets|accepts|receives|delivers|congratulates|discusses|highlights|has (?:led|been|served|worked|overseen|built|helped)|will (?:lead|serve|speak|present|oversee|join)|who (?:leads|oversees|is|has|will|serves|directs)|offers|shares|brings|explains|adds|notes|believes|serves|recalls|recalled)\b|,\s*(?:also\s+)?(?!(?:college|university|school|institute)\b)[a-z]{3,}ed\s+(?!college\b|university\b)")
 
 
 _GIVEN_END = re.compile(r"\s+(?:at|with|from)\s+(?:the\s+)?[A-Z]|[,;.:()\n|–—]|\s-\s|\s+(?:who|which|whose|since|where|when)\s")  # a relative clause ends the post: "director of alumni career and professional development who joined UTAA in 2021" read its "joined" and "2021" as unit words (Spaulding, fnwords155 review)
@@ -586,7 +586,10 @@ def _own(org, phrase):
     return False
 
 
-_SAID = r"(?:said|says|added|adds|noted|notes|explained|explains|stated|according to)"
+_SAID = r"(?:said|says|added|adds|noted|notes|explained|explains|stated|shared|shares|according to)"
+# Letters after a name that are a licence or degree. A closed list: any other capitals there may be an employer ("Jane Doe, IBM, director of ...") (6z14k).
+_CREDS = re.compile(r"^(?:,?\s*(?:Ph\.?\s?D|Ed\.?\s?D|M\.?D|P\.?E|MBA|MPH|MHA|MPA|MSEE|MSME|M\.?S|RN|CHFM|CHC|CHSP|CHESP|FASHE|SASHE|SrHE|FACHE|CEM|CEFP|CFM|PMP|AIA|FAIA|LEED(?:\s(?:AP|GA)(?:\s(?:BD|ID|O)\+[CM])?)?)\b\.?(?=\s*,))+,\s*")
+_THEIR = re.compile(r"^the\s+(?:health\s+)?(?:system|hospital|college|university|organi[sz]ation|company|school|district|institution)['’]s\s+", re.I)   # "says Beth Schenk, the system's chief environmental stewardship officer": the employer the story is about (6z14k)
 
 
 _END_PHONE = re.compile(r"(?:\(?\b\d{3}\)?[ .-]?)?\b\d{3}[ .-]\d{4}$")
@@ -648,13 +651,14 @@ def title_slot(text, name, title, org=""):
             if re.fullmatch(r",[a-z][a-z &-]{2,40}", tail): return True
             if tail.startswith(("|", "—", "–")) and "@" in tail: return True
             if _VERB_AFTER.match(tail): return True
+            if re.match(r"[–—-]\s", tail) and _VERB_AFTER.match("," + tail[1:]): return True  # "Jane Doe – TCC's dean of workforce training – said" (6z14k)
             # An appointment sentence names the unit the post sits in: "... appointed Dean within the College of X."
             if appt and re.fullmatch(r",\s*[a-z][\w ,&'-]{2,80}\.?", tail): return True  # the unit's name continues past a comma
             if appt and re.fullmatch(r"(?:within|in|at)\s+(?:the\s+)?[\w ,&'-]{3,120}\.?", tail): return True
             # "... at Central Piedmont." / "... at the George Mason College of Public Health, was appointed ...": the place is the org itself.
             place, _, rest = tail.partition(",")
-            at = re.fullmatch(r"(?:at|of|with)\s+(?:the\s+)?(.+?)\.?", place.strip())
-            if at and _own(org, at.group(1)) and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
+            at = re.fullmatch(r"(?:at|of|with|for)\s+(?:the\s+)?(.+?)\.?", place.strip())
+            if at and (_own(org, at.group(1)) or _own(org, re.sub(r"\s+in\s+[a-z.]+(?:\s[a-z.]+)?$", "", at.group(1)))) and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
             place, _, rest = tail.lstrip(",").partition(",")  # "Chief Learning Officer, Cuyahoga Community College"
             if tail.startswith(",") and _own(org, place) and len(place.split()) <= 8 and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
             # A title cut at 110 characters ends early: the rest of the post, then the org itself, with no comma between.
@@ -707,9 +711,11 @@ def title_slot(text, name, title, org=""):
             tail = re.sub(rf"^\s*{SUFFIX}", "", " " + tail).strip()  # "Robert Earl, Jr., Director, ..." (BMCC, fnwords131): the comma before Jr. too
             if tail != raw: tail = re.sub(r"^,\s*(?=(?:is|serves as|has been|was|currently)\b)", "", tail)  # "Sammi Morrill, Ph.D., serves as ..." (Alamo): no comma left before the verb
             tail = re.sub(r"^,?\s*(?:(?:Ph\.?\s?D\.?|Ed\.?\s?D\.?|MBA|M\.?D\.?),?\s*)+", "", tail, flags=re.I)
+            tail = _CREDS.sub("", tail)
             if not head:
                 value = re.sub(r"^(?:[,|–—-]\s*|(?:currently\s+)?(?:(?:has been|was|is) (?:appointed|named|promoted|elevated) (?:as |to )?|(?:is|serves as|has been)\s+))", "", tail, count=1, flags=re.I)
-                own = re.match(r"((?:[\w&.-]+\s+){0,4}[\w&.-]+)['’]s\s+", value)
+                value = _THEIR.sub("", value)
+                own = re.match(r"((?:[\w&.-]+\s+){0,4}[\w&.-]+)['’]s\s+(?:\([A-Z]{2,8}\)\s+)?", value)   # the initials in brackets too: "Northcentral Technical College's (NTC) dean" (6z14k)
                 initials = "".join(w[0] for w in re.findall(r"[a-z0-9]+", fold(org)) if w not in ("of", "the", "and", "for", "at"))
                 # "CCAC's Vice President ..." / "MCC's Vice President ...": the org's own initials own the post too (fnwords131).
                 orgpre = re.match(r"((?:[A-Z][\w&.'’-]*\s+){0,5}(?:College|University|Institute))\s+(?=[a-z])", value)  # "Kimberly Lea, Palm Beach State College dean of workforce education and development, has been selected" (a PBSC news story, fnwords155 6z12r): the org's own name, then its post in lowercase

@@ -52,6 +52,12 @@ def due(d, left=290):
 AGAIN = 15   # seconds before whose a sign-in is gets asked again, when it couldn't be told
 PERSONAL = ("max", "pro")   # on these Claude Code asks for no company settings, whoever's token it is. On any other word, or none, it does
 
+def year_ok(state, d, boxed):
+    """Whether the one-year sign-in (`hive login signin NAME --year`) takes login dir d, so an owner is only told of it where it works: a Pro or Max
+    plan, and in a sandbox not one set up on a company or API account. The same rule as the command's own (hive login_year)."""
+    o = read_json(str(d), ".credentials.json").get("claudeAiOauth")
+    return isinstance(o, dict) and o.get("subscriptionType") in PERSONAL and not (boxed and read_json(str(state), "login-accounts.json").get(str(d)) not in (None, "", "personal"))
+
 def org_of(token, sock=None, host="api.anthropic.com"):
     """The id of the organization this token signs in to, asked of Anthropic; None if that can't be told now. sock: the broker's, from inside a box."""
     import http.client, ssl
@@ -120,10 +126,10 @@ def take_login(new, real):
     return True
 
 def ask_renew(sock, real):
-    """From inside: have the broker renew this login's sign-in, and wait for it."""
+    """From inside: have the broker renew this login's sign-in, and wait for it: up to 90 s for a steady network, more if the machine sleeps, then 45 for Claude Code (sandbox.renew)."""
     try:
         with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(50); s.connect(sock); s.sendall(json.dumps({"verb": "renew", "login": real}).encode() + b"\n"); s.recv(4096)
+            s.settimeout(290); s.connect(sock); s.sendall(json.dumps({"verb": "renew", "login": real}).encode() + b"\n"); s.recv(4096)
     except OSError: pass
 
 def pump(a, b):

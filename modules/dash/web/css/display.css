@@ -76,12 +76,14 @@
 .dt-agents>li:first-child,.dt-lg>li:first-child{border-top:0}
 .dt-agents .ref{overflow:hidden}
 .dt-agents .ref[data-kind=thread]{font-weight:400;color:var(--ink-3)}
-.dt-agents .ref-n{overflow:hidden;text-overflow:ellipsis}
+.dt-agents .ref-n,.dt-agents .ref[data-kind=agent] .ref-n{overflow:hidden;text-overflow:ellipsis}   /* the second: components.css lets an agent's name run over its box, which cut it mid-letter here */
 .dt-now{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
 .dt-agents>li[data-tone=bad] .dt-now{color:var(--bad-ink);font-weight:var(--w-bold)}
 .dt-lg .lg-r{flex-wrap:nowrap;padding:4px 0;gap:var(--s2)}
 .dt-lg .lg-t{width:auto;min-width:8.5ch;text-align:right}   /* "9:59 PM" and "10:00 PM" take one width, so the text column does not jump on the hour */
-.dt-lg .lg-b{white-space:nowrap;width:auto}
+.dt-lg .lg-b{white-space:normal;width:auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}   /* two lines, then "…": on one line a post's words were cut mid-letter */
+.dt-lg .st[data-live]{position:static}   /* the live ring is drawn outside its dot, where the clamp above would cut it; the dot alone says it here */
+.dt-lg .st[data-live]::after{content:none}
 
 /* usage */
 .dt-lead{margin-bottom:var(--s2);font-size:var(--fs-body);line-height:1.4;color:var(--ink)}
@@ -107,7 +109,7 @@
 /* the deck's BROWSE, on a TV page */
 [data-deck-here]{outline:3px solid var(--info,var(--ink));outline-offset:2px;border-radius:var(--r-s)}
 /* a narrow agents tile: who and what they're doing matter more than the thread name */
-@container (max-width:420px){.dt-agents>li{grid-template-columns:5.2em minmax(0,1fr)}.dt-agents>li>.ref[data-kind=thread]{display:none}}
+@container (max-width:420px){.dt-agents>li{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.dt-agents>li>.ref[data-kind=thread]{display:none}}
 
 /* No data: a band readable across a room, and the old numbers plainly set back. */
 .dt-lost{display:flex;align-items:center;gap:16px;min-height:72px;padding:12px 24px;border-radius:var(--r-l);background:color-mix(in oklab,var(--bad) 12%,var(--surface))}

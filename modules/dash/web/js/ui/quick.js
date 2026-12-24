@@ -168,7 +168,7 @@ const choiceButtons = (w, press) => (choicesOf(w) || []).map(c => h("button", { 
  *  date in the post that asked was only in the button's tip, which a phone never shows (12220454c9c3). */
 const same = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}$%.]+/gu, " ").replace(/[. ]+$/, "").trim();
 function choiceLines(w) {
-  const cs = choicesOf(w) || [], said = same(rowWords(w)), more = c => same(c.full) !== same(c.label) && !said.includes(same(c.full));
+  const cs = choicesOf(w) || [], said = same(rowWords(w)), more = c => { const f = same(c.full), l = same(c.label), x = f.startsWith(l) ? f.slice(l.length).trim() : f; return x && !said.includes(f) && (/[$€£%]/.test(x) || x.split(" ").length > 3); };   // "(Apache 2.0, suggested)" after a button's own words is not worth printing every option twice (12232023dcdf)
   if (!cs.some(more)) return null;
   return h("span", { class: "dec-opts", role: "list" }, cs.map(c => { const l = c.label, on = c.full.toLowerCase().startsWith(l.toLowerCase());
     return h("span", { class: "dec-opt", role: "listitem", "data-key": "co:" + c.key }, h("b", null, on ? c.full.slice(0, l.length) : l), on ? c.full.slice(l.length) : c.full && same(c.full) !== same(l) ? ": " + c.full : ""); }));
@@ -295,7 +295,7 @@ function target(w) {
   // a bullet that took a file row's post (needs.js saidBySummary) answers that post, so Approve and Comment reply to the agent that asked (the person, 1201005353aa)
   if (w.src === "summary") { const own = ownThread(w.text), q = w.post && S.byId[w.post];
     if (q && agentish(q.from)) return { th: q.th, reply: q, to: null, quote: null, focus: f, post: q };
-    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : "Focus", where: "Needs you", text: w.text }, focus: f, post: (o => (o && o.th === (own || w.th) ? o : null))(askPost(w)) }; }
+    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : (lookA() ? "Project" : "Focus"), where: "Needs you", text: w.text }, focus: f, post: (o => (o && o.th === (own || w.th) ? o : null))(askPost(w)) }; }
   const p = w.post && S.byId[w.post];
   return { th: w.th, reply: p && agentish(p.from) ? p : null, to: null, quote: null, focus: f, post: (p && agentish(p.from) ? p : askPost(w) || p) || null };
 }
@@ -330,7 +330,7 @@ export function quickPanel(update) {
   const after = posts.slice(at >= 0 ? at + 1 : cut);
   const reply = w.src === "reply";   // Reply on a focus page's For you here (views/focus.js): a message, not something waiting
   const where = g.focus && !reply ? focusName(g.focus) : threadTitle(g.th);
-  const head = w.src === "summary" ? "From the focus summary" : reply ? "Reply" : !lookA() ? "Waiting on you" : waitKind(w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
+  const head = w.src === "summary" ? (lookA() ? "From the project summary" : "From the focus summary") : reply ? "Reply" : !lookA() ? "Waiting on you" : waitKind(w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
   const pending = Q.sent.filter(it => !(it.id && S.byId[it.id]) || it.state !== "sent");
   const done = Q.sent.some(it => it.state === "sent");
   const qtext = g.post ? mdPlain(displayText(g.post)).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim() : rowWords(w);
@@ -353,7 +353,7 @@ export function quickPanel(update) {
       h("div", { class: "qa-body" },
         reading ? h("p", { class: "meta qa-note", role: "status" }, "Reading the conversation…") : null,
         !reading && before.length ? h("ol", { class: "qa-ctx", "aria-label": "Before the question" }, before.map(p => msg(p))) : null,
-        !reading && !posts.length ? h("p", { class: "meta qa-note" }, w.src === "summary" ? "This focus has no conversation yet. Your answer starts it, and reaches whoever looks after the focus." : "No messages here yet. Your answer starts the conversation.") : null,
+        !reading && !posts.length ? h("p", { class: "meta qa-note" }, w.src === "summary" ? (lookA() ? "This project has no conversation yet. Your answer starts it, and reaches whoever looks after the project." : "This focus has no conversation yet. Your answer starts it, and reaches whoever looks after the focus.") : "No messages here yet. Your answer starts the conversation.") : null,
         g.post ? h("ol", { class: "qa-ctx", "aria-label": reply ? "The message" : "The question" }, msg(g.post, "qa-ask", reply)) : null,
         after.length ? h("ol", { class: "qa-ctx", "aria-label": reply ? "Since the message" : "Since the question" }, after.map(p => msg(p))) : null,
         pending.length ? h("ul", { class: "qa-out", "aria-live": "polite" }, pending.map(it => h("li", { class: "qa-o", "data-key": "o" + it.lid, "data-state": it.state },

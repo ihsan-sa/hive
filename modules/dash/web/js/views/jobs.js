@@ -5,7 +5,7 @@ import { ago, clock, gb, now, plural, secs, fix } from "../core/format.js";
 import { metrics } from "../templates.js";
 import { empty, pageHeader, section, share, skeleton, stats, statusLabel, pageNav } from "../ui/kit.js";
 import { agentRef } from "../ui/refs.js";
-import { runsOn } from "../ui/helpers.js";
+import { inLine, runsOn } from "../ui/helpers.js";
 import { table } from "../ui/table.js";
 
 const J = { v: null, failed: false };
@@ -18,12 +18,12 @@ const num = (label, render) => ({ label, num: true, render });
 const col = (label, render, lead) => ({ label, render, lead });
 const agentCol = (label, render) => col(label, render, true);   // a phone row leads with the agent (R10 6)
 const cmd = { label: "Command", mono: true, clip: true, render: r => (r.cmd == null ? "not shown" : h("span", { title: r.cmd }, r.cmd)) };
-// Where it runs: its computer, the graphics card or the processor, and its project. No column when the server says none of it.
+// Where it runs: its computer, GPU or CPU, and its project. No column when the server says none of it.
 const onCol = (rows, label = "Runs on", row = r => r) => (rows.some(r => r.machine) ? [col(label, r => runsOn(row(r)))] : []);
 
 function headline(V) {
-  const held = V.gates.filter(g => !g.ok), card = V.queued.filter(q => q.chip === "wait").length, rest = V.queued.length - card;   // the graphics card has a line of its own, which the gates don't hold
-  const why = !V.queued.length ? "" : !rest ? " All of them wait for the graphics card." : !V.running.length ? " The next one can start."
+  const held = V.gates.filter(g => !g.ok), card = V.queued.filter(q => q.chip === "wait").length, rest = V.queued.length - card;   // the GPU has a line of its own, which the gates don't hold
+  const why = !V.queued.length ? "" : !rest ? " All of them wait for the GPU." : !V.running.length ? " The next one can start."
     : held.length ? ` Held back by ${held.map(g => `${g.what} (${g.now}${g.unit}, needs ${g.need})`).join("; ")}.`
     : " Nothing is holding the next start back; jobs start at most every 30 seconds.";
   return { text: `${plural(V.running.length, "job")} running, ${V.queued.length} queued.${why}`, tone: rest && held.length ? "warn" : null };
@@ -93,7 +93,7 @@ export default {
         })),
         section({ fold: innerWidth < 640, title: "Queued", note: "in the order they'll start" }, table({
           rows: V.queued, key: q => q.agent + q.since + q.cmd, fold: { n: 10, id: "jobs-queued" }, empty: "The queue is empty.",
-          columns: [col("Place", q => (q.first ? "first lane" : q.chip === "wait" ? "card " + ++card : String(++pos))), agentCol("Agent", q => who(q.agent)), col("Waiting", q => secs(t - q.since)), ...onCol(V.queued), cmd],
+          columns: [col("Place", q => (q.first ? "first lane" : q.chip === "wait" ? `${++card} for the GPU` : String(++pos))), agentCol("Agent", q => who(q.agent)), col("Waiting", q => secs(t - q.since)), ...onCol(V.queued, "Runs on", inLine), cmd],
         }))]),
         section({ fold: innerWidth < 640, title: app ? "Big work the agents are running" : "Outside the queue", note: app ? null : "the queue's limits don't apply to these" }, table({
           rows: V.outside, key: o => o.who + (o.chip || ""), empty: "Nothing big outside the queue.",

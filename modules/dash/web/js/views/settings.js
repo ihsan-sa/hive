@@ -1,7 +1,7 @@
 // Settings: Everyday, Accounts, Buying, Power and sandbox, Data sharing, Secrets, This device, Set once, Connectors, Modules, Access from outside (R7). Shown only where can() allows each part.
 import { status as st } from "../core/status.js";
 import { h, s, tr, copyText } from "../core/dom.js";
-import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
+import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, FULL_KEPT, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
 import { oneKeyOn, setOneKey } from "../core/onekey.js";
@@ -13,12 +13,12 @@ import { THEMES, getTheme, setTheme } from "../core/theme.js";
 import { lookA, SUBS, getSub, setSub } from "../ui/looka.js";
 import { loginRow } from "./usage.js";
 import { askPause, askStopLine } from "../actions.js";
-import { pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
+import { backBeside, pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
 import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
 import { CHANGED, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
-import { ago, dur, now, plural, fix } from "../core/format.js";
+import { ago, dur, now, plural, fix, LOC } from "../core/format.js";
 import { accountUse, threadTitle } from "../core/model.js";
 import { href, threadHref } from "../core/router.js";
 import { copyButton } from "../ui/refs.js";
@@ -43,7 +43,11 @@ const say = (k, text, tone) => { F.say[k] = text ? { text, tone } : null; };
 // Beside a box that came back with what was typed before the sign-in: it saves when the box is left, as any change does.
 const keptNote = k => F.kept[k] && !F.bad[k] ? h("p", { class: "field-h kept-note", role: "status", "data-key": "kept-" + k }, KEPT_NOTE + " Click in the box, then leave it, to save.") : null;
 // keyed, so Look A can move a section's message into the fold that holds its controls (a refused logo said why only inside the shut Models fold)
-const msg = k => F.say[k] ? h("p", { class: "fmsg", "data-key": "msg-" + k, "data-tone": F.say[k].tone || null, role: "status" }, F.say[k].text) : null;
+const msg = k => F.say[k] ? h("p", { class: "fmsg", "data-key": "msg-" + k, "data-tone": F.say[k].tone || null, role: "status" }, F.say[k].text, F.say[k].tone === "bad" ? back() : null) : null;
+// " Sign in again", after a message that says full mode has ended
+const back = () => { const b = backBeside(); return b ? [" ", b] : null; };
+// a number box's reason; the way back is outside the alert, so it isn't read out with it
+const boxErr = k => [fieldErr("err-" + k, F.bad[k]), F.bad[k] && backBeside() ? h("p", { class: "fmsg", "data-key": "back-" + k }, backBeside()) : null];
 const CAPTEXT = { read: "Read everything", files: "Read files: notes, modules, scripts, projects", post: "Post as you, which starts agents", stop: "Kill agents", tier: "Change work tiers: pause, move, stop points", limits: "Pause logins and change stop lines", logins: "Sign in and add logins", config: "Change settings", modules: "Add and remove modules", plans: "Edit project plans", secrets: "Store secrets" };
 
 async function loadCfg(ctx) {
@@ -59,9 +63,9 @@ async function loadCfg(ctx) {
   const fresh = !F.ed;
   F.ed ||= { max: F.cfg.max_sessions ?? "", kpe: F.cfg.keeper_every_s || 10800, au: F.cfg.auto_update !== false, bud: F.cfg.max_budget_usd ?? "", day: F.cfg.max_daily_usd ?? "", style: F.cfg.answer_style || "" };
   F.saved ||= { max: F.ed.max, bud: F.ed.bud, day: F.ed.day, style: F.ed.style };
-  // A number typed when full mode ended comes back after the sign-in, in its box and marked not saved (store.js keep).
+  // What was typed when full mode ended comes back after the sign-in, in its box and marked not saved (store.js keep).
   if (fresh && T.style != null) { if (T.style.trim() !== String(F.saved.style).trim()) F.ed.style = T.style; else delete T.style; }
-  if (fresh && can("config")) for (const k of ["max", "bud", "day"]) { const v = kept("set." + k); if (v != null && String(v) !== String(F.saved[k])) { F.ed[k] = v; F.kept[k] = true; } else if (v != null && String(v) === String(F.saved[k])) keep("set." + k, null); }
+  if (fresh && can("config")) for (const k of ["max", "bud", "day", "style"]) { const v = kept("set." + k); if (v == null) continue; if (String(v).trim() !== String(F.saved[k]).trim()) { F.ed[k] = v; F.kept[k] = true; } else keep("set." + k, null); }
   ctx.update();
 }
 let upTimer = null;
@@ -478,11 +482,12 @@ function hiveSection(ctx) {
   if (!F.ed) return section({ title: "Everyday", note: "what you change in a normal week; changes save as you make them", level: 1 }, F.cfgErr ? [empty(`Couldn't read the settings: ${F.cfgErr}`, { kind: "error" }), button("Try again", () => { F.cfgErr = null; ctx.update(); return loadCfg(ctx); }, { size: "s" })] : empty("Reading…", { kind: "loading" }));
   const E = F.ed, up = S.app.setup && S.app.setup.starter, brand = brandBlocks(ctx);
   // Each control saves on its own and sends only its own field; a refusal puts the old value back.
-  // key: the number box it came from. If full mode ended, the box keeps what was typed and says so beside itself; the next save tries again.
+  // key: the box it came from. If full mode ended, the box keeps what was typed and says so beside itself; the next save tries again.
   const save = async (fields, undo, mark, key) => {
     try { await post("/api/config", fields); F.lost = false; if (key) { keep("set." + key, null); F.kept[key] = false; } if (mark) { say("hive", ""); flash(mark, ctx.update); } else say("hive", "Saved. The hive uses it within seconds.", "good"); }
     catch (e) {
-      if (key && fullEnded(e)) { F.lost = true; F.saved[key] = F.was[key]; F.bad[key] = e.message; keep("set." + key, String(F.ed[key])); }
+      if (fullEnded(e)) F.lost = true;   // for the switches too, or this section went from under the message
+      if (key && fullEnded(e)) { F.saved[key] = F.was[key]; F.bad[key] = FULL_KEPT; keep("set." + key, String(F.ed[key])); }
       // No network: the typed number stays in the box with the reason beside it, and leaving the box again saves it (WCAG 3.3.1).
       else if (key && unreached(e)) { F.saved[key] = F.was[key]; F.bad[key] = "Couldn't reach the Hive, so this wasn't saved. What you typed is kept: click in the box, then leave it, to save once you're back online."; keep("set." + key, String(F.ed[key])); }
       else { undo(); say("hive", e.message, "bad"); }
@@ -518,16 +523,17 @@ function hiveSection(ctx) {
   // E33: how the person wants answers, given to every new chat (the starter adds ~/answer-style.md to each agent's instructions).
   const saveStyle = () => {
     const was = F.saved.style, v = String(E.style).trim();
-    if (v === String(was).trim()) return;
+    if (v === String(was).trim()) { if (F.kept.style) { F.kept.style = false; keep("set.style", null); } if (F.bad.style) { F.bad.style = ""; ctx.update(); } return; }
+    F.bad.style = "";
     if (v.length > 2000) { say("hive", "How you want answers fits in 2000 characters.", "bad"); ctx.update(); return; }
-    F.saved.style = v;
-    save({ answer_style: v }, () => { F.saved.style = was; }, "How I want answers");   // a refused save keeps what was typed; the next focus-out tries again
+    F.saved.style = v; F.was.style = was;
+    save({ answer_style: v }, () => { F.saved.style = was; }, "How I want answers", "style");   // a refused save keeps what was typed; the next focus-out tries again
   };
   // E39b (projects/everyday MEMORY.md): what new chats are told about the person. core/memory.py writes ~/memory.md; here it's read, deleted and turned off.
   const mem = F.cfg.memory || {};
   const memSet = async (fields, label) => {
     try { const c = await act("memory", label, () => post("/api/config", fields), ctx.update); if (c && c.memory) F.cfg.memory = c.memory; say("memory", ""); if (fields.memory_on != null) flash("Use memory in new chats", ctx.update); }
-    catch (e) { say("memory", e.message, "bad"); loadCfg(ctx); }
+    catch (e) { if (fullEnded(e)) F.lost = true; say("memory", e.message, "bad"); loadCfg(ctx); }
     ctx.update();
   };
   const memWhere = i => i.chat === "settings" ? "added in Settings" : i.gone ? "chat deleted" : h("a", { href: threadHref(i.chat) }, i.title || threadTitle(i.chat) || "the chat");
@@ -562,8 +568,9 @@ function hiveSection(ctx) {
   const everyday = section({ title: "Everyday", note: "what you change in a normal week; changes save as you make them", level: 1, actions: statusLabel(up ? "working" : "ended", up ? "running" : "not running") },
     blocks(
       block({ title: "How I want answers", sub: "Every chat follows this from its next reply, like \"short answers, metric units, no bullet lists\". Saves when you leave the box.", key: "answer-style", actions: savedMark("How I want answers") },
-        h("textarea", { class: "input set-style", rows: 6, maxlength: 2000, "aria-label": "How I want answers", placeholder: "Anything every answer should follow", value: E.style,
-          oninput: (e, n) => { E.style = T.style = n.value; }, onchange: saveStyle, onfocusout: saveStyle })),
+        h("textarea", { class: "input set-style", rows: 6, maxlength: 2000, "aria-label": "How I want answers", placeholder: "Anything every answer should follow", value: E.style, ...invalid("err-style", F.bad.style),
+          oninput: (e, n) => { E.style = T.style = n.value; }, onchange: saveStyle, onfocusout: saveStyle }),
+        boxErr("style"), keptNote("style")),
       memory,
       // E34 (GAPS row 19): every chat as plain text with its files, in one zip, made by the server (/api/export).
       can("config") ? block({ title: "Download my chats", sub: "Every chat as plain text with its files, in one zip. A big Hive takes a minute.", key: "export",
@@ -572,7 +579,7 @@ function hiveSection(ctx) {
       logsBlock(ctx),
       block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit. Saves when you leave the box.",
         actions: [savedMark("Agents at once"), input({ type: "number", min: 1, max: 200, placeholder: "no limit", "aria-label": "Agents at once", value: E.max, ...invalid("err-max", F.bad.max), oninput: (e, n) => { E.max = n.value; F.badIn.max = n.validity.badInput; }, onchange: saveMax, onfocusout: saveMax })] },
-        fieldErr("err-max", F.bad.max), keptNote("max")),
+        boxErr("max"), keptNote("max")),
       // Always on: picking up work that stopped is the Hive's promise, not a switch (the person, 2026-11-08, post 110818074c18). Only the pace is chosen.
       block({ key: "keep-moving", title: "Keep work moving", sub: `${paceSay(E.kpe)}, pick up work that stopped and start work nobody asked for, and sooner once nothing has run for half an hour. It uses your limits.`,
         actions: [h("select", { class: "input", value: E.kpe, "aria-label": "How often to keep work moving", title: "How often to keep work moving",
@@ -588,10 +595,10 @@ function hiveSection(ctx) {
         actions: toggle("Update by itself", E.au, v => { E.au = v; save({ auto_update: v }, () => { E.au = !v; }, "Update by itself"); }) }),
       block({ key: "budget", title: "Budget per run", sub: E.bud === "" ? "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread." : `Each run stops at $${E.bud}, counted at API prices, and says so in its thread. Applies from each run's next start. Empty removes the cap.`,
         actions: [savedMark("Budget per run"), input({ type: "number", min: 0, step: "any", placeholder: "no cap", "aria-label": "Budget per run in dollars", value: E.bud, ...invalid("err-bud", F.bad.bud), oninput: (e, n) => { E.bud = n.value; F.badIn.bud = n.validity.badInput; }, onchange: saveBud, onfocusout: saveBud })] },
-        fieldErr("err-bud", F.bad.bud), keptNote("bud")),
+        boxErr("bud"), keptNote("bud")),
       block({ key: "daily-cap", title: "Daily cap", sub: spent + (E.day === "" ? "Empty means no cap. A cap holds new agents from starting once a day's spend reaches it; running ones finish." : `No new agents start once a day's spend reaches $${E.day}; running ones finish. Empty removes the cap.`),
         actions: [savedMark("Daily cap"), input({ type: "number", min: 0, step: "any", placeholder: "no cap", "aria-label": "Daily cap in dollars", value: E.day, ...invalid("err-day", F.bad.day), oninput: (e, n) => { E.day = n.value; F.badIn.day = n.validity.badInput; }, onchange: saveDay, onfocusout: saveDay })] },
-        fieldErr("err-day", F.bad.day), keptNote("day"))),
+        boxErr("day"), keptNote("day"))),
     msg("brand"), msg("hive"));
   return [everyday, setOnce];
 }
@@ -617,16 +624,19 @@ function useSection() {
     blocks(row("This week", use.week, "Refills"), row("These 5 hours", use.five, "Refills")));
 }
 
+// Beside Sign in for a Pro or Max login Claude has turned down: Claude's sign-in that lasts a year (setup_state's year).
+const yearButton = (l, key, ctx) => l && l.year ? button("Sign in for a year", () => startSignin(key, l.name, false, ctx.update, null, true), { size: "s", kind: "quiet" }) : null;
+const yearHint = l => l && l.year ? h("p", { class: "field-h", "data-key": "year-hint" }, "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.") : null;
 function loginsSection(ctx) {
   if (!can("logins")) return null;
   const logins = (S.app.setup && S.app.setup.logins) || [], yes = logins.filter(l => l.signed_in).length, out = logins.length - yes;
   const state = !logins.length ? statusLabel("off", "none yet") : out ? statusLabel("out", `${out} not signed in`) : statusLabel("working", "signed in");
   if (simpleOn()) {  // one account, no names for it, and nothing about the machinery
-    const on = yes > 0, bad = !on && logins.some(l => l.changed), name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
+    const on = yes > 0, bad = !on && logins.some(l => l.changed), first = logins.find(l => !l.signed_in) || logins[0] || {}, name = first.name || null, yr = on ? null : first;
     return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: on ? "Your Hive works through this account." : bad ? CHANGED : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
       state: statusLabel(on ? "working" : "out", on ? "signed in" : "not signed in"), key: "claude",
-      actions: button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on ? "quiet" : "primary" }) },
-      signinBox("login-first", ctx.update))));
+      actions: [yearButton(yr, "login-first", ctx), button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on ? "quiet" : "primary" })] },
+      yearHint(yr), signinBox("login-first", ctx.update))));
   }
   const other = otherAccounts(ctx) || { rows: [] };
   return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, other.note,
@@ -634,8 +644,8 @@ function loginsSection(ctx) {
       h("p", { class: "field-h" }, "What each has left, pausing it and where it stops are under ", h("a", { href: lookA() ? href("now", "usage") : href("usage") }, "Usage"), "."),
       logins.length ? h("ul", { class: "list" }, logins.map(l => h("li", { class: "lr", "data-key": l.name },
         h("div", { class: "lr-in frow fsplit" }, h("b", null, l.name), l.signed_in ? null : statusLabel("out"),
-          h("span", { class: "frow-end" }, button(l.signed_in || l.changed ? "Sign in again" : "Sign in", () => startSignin("login-" + l.name, l.name, false, ctx.update), { size: "s", kind: l.signed_in ? "quiet" : null }))),
-        changedLine([l]),
+          h("span", { class: "frow-end" }, yearButton(l, "login-" + l.name, ctx), button(l.signed_in || l.changed ? "Sign in again" : "Sign in", () => startSignin("login-" + l.name, l.name, false, ctx.update), { size: "s", kind: l.signed_in ? "quiet" : null }))),
+        changedLine([l]), yearHint(l),
         signinBox("login-" + l.name, ctx.update)))) : null,
       h("form", { class: "frow", onsubmit: e => { e.preventDefault(); if (F.newLogin.trim()) { say("newlogin", null); F.bad.login = ""; startSignin("login-new", F.newLogin.trim(), false, ctx.update, () => { F.newLogin = ""; }); } else { F.bad.login = "Give it a name first, like work."; ctx.update(); } } },
         h("div", { class: "frow-grow", "data-size": "s" }, field("Add another account", input({ placeholder: "a name for it, like work", value: F.newLogin, ...invalid("err-login", F.bad.login), oninput: (e, n) => { F.newLogin = n.value; } }))),
@@ -1170,11 +1180,13 @@ function saSignIn(l, ctx) {
     setTimeout(() => { const el = document.querySelector(`[data-key="g-signin"] li[data-key="${CSS.escape(l.name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 50); },
     { size: "s", kind: "primary", title: s.changed ? CHANGED : "This account's login has run out: sign in to it again" });
 }
+const endDay = t => new Date(t).toLocaleDateString(LOC, { month: "short", day: "numeric", ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 function saAccountRow(U, l, ctx) {
   const r = loginRow(U, l, now()), w = r.gauges[0] || {}, reset = (w.lines || []).find(x => typeof x === "string") || "";
   return h("div", { class: "sa-acct", "data-key": "acct-" + l.name },
     h("div", { class: "sa-acct-h" },
-      h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null),
+      h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null,
+        l.ends ? h("span", { class: "sa-dim" }, `Sign-in ends ${endDay(l.ends * 1000)}`) : null),
       saSignIn(l, ctx),
       can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": `${tr("Don't use this account")}: ${l.name}`, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),
     meter({ value: w.pct, stop: w.stop, label: l.name + " weekly" }),
@@ -1218,10 +1230,12 @@ function saRender(ctx, slug, row) {
   const E = src.everyday, V = src.view, O = src.setOnce;
   // claims first, leftovers after: a source's rest() is read once everything else was taken from it
   const unread = F.ed ? [] : rest(E);   // the settings didn't load: say so on the first section, not inside a shut fold
-  const you = [group("unread", unread), group("answers", take(E, "answer-style")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export", "logs")), part("shares", "Share links", kids(sharesSection(ctx)))];
+  const you = [group("unread", unread), group("answers", take(E, "answer-style", "msg-hive")), group("memory", take(E, "memory")), group("view", take(V, "lang", "theme", "look", "simple")), group("export", take(E, "export", "logs")), part("shares", "Share links", kids(sharesSection(ctx)))];
   const pace = [...take(E, "at-once", "keep-moving"), ...take(O, "budget", "daily-cap", "msg-hive")];
   const notify = take(V, "notify", "push", "phone"), projects = take(E, "projects");
-  const hiveName = take(O, "name", "logo", "msg-brand"), versions = take(O, "version", "up-look", "up-pace", "auto-update");
+  // What a save or a read of the settings has to say (say.hive) is shown in each section that holds such settings: You, Accounts, Updates.
+  // Left among the leftovers it ended in the shut "This Hive" fold, so You showed an old reading as if it were current.
+  const hiveName = take(O, "name", "logo", "msg-brand"), versions = [...take(O, "version", "up-look", "up-pace", "auto-update"), msg("hive")];
   // every claim on the shared sources is made above; a section's body is built when it is asked for, and its leftovers (rest) are read then
   const bodies = { you: () => you,
     accounts: once(() => [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))]),

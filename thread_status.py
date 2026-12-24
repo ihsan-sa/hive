@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 HOME = os.path.expanduser("~")
 SKIP = {"thread-status", "watchdog", "keeper", "improve", "side"}
 MAX = 20
+READ_MAX = 60_000  # characters of a thread with no bar that one sweep reads
 WAIT_HOLD = 24 * 3600  # a `Waiting:` bar an agent set is theirs for this long: the agent changes it when the wait ends
 
 def ts(s):
@@ -95,14 +96,44 @@ def carry(ts_, log=None):
     print(f"thread_status: brief {bid} left {len(miss)} listed thread(s) unrefreshed: {' '.join(miss)}; re-sending {len(again)}", file=sys.stderr)
     return (again + ts_)[:MAX]
 
+def reads(ts_):
+    """One line per thread with the exact read: the posts since its bar was last set whole. A bar with `via` had only its last line replaced
+    by a run's end or a post, so it doesn't count. The brief used to ask for the whole thread: 12-23..12-24 the middle listed thread held
+    72,000 characters and 2,000 since its bar, so the Haiku runs read the newest posts, said so, and were graded short (hive-meta R115a).
+    A thread with no whole bar is read from its start, or its newest posts when it is over READ_MAX characters."""
+    full, posts = {}, {t: [] for t in ts_}
+    try:
+        for l in open(f"{HOME}/.hive/thread-status.jsonl", errors="replace"):
+            try: r = json.loads(l)
+            except ValueError: continue
+            if not r.get("via") and str(r.get("text", "")).strip(): full[r["thread"]] = r["at"]
+    except OSError: pass
+    for l in open(f"{HOME}/board.jsonl", errors="replace"):
+        try: p = json.loads(l)
+        except ValueError: continue
+        if p.get("thread") in posts: posts[p["thread"]].append(p)
+    out = []
+    for t in ts_:
+        if t in full:
+            since = datetime.fromtimestamp(full[t], timezone.utc).isoformat(timespec="seconds")
+            out.append(f"- {t}: `hive read --thread {t} --since {since}` ({sum(ts(p.get('at', '')) > full[t] for p in posts[t])} posts since its bar)"); continue
+        size = n = 0
+        for p in reversed(posts[t]):
+            size += len(str(p.get("text", "")))
+            if n and size > READ_MAX: break
+            n += 1
+        out.append(f"- {t}: `hive read --thread {t} -n {n}` (no bar yet; its newest {n} of {len(posts[t])} posts)" if n < len(posts[t])
+                   else f"- {t}: `hive read --thread {t}` (no bar yet; all {n} posts)")
+    return out
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["current-pct"]: print(current_pct()); sys.exit(0)
     ts_ = carry(stale())
     if not ts_: sys.exit(0)
-    brief = ("This brief is the whole job: do not run kb find or hive search, the threads below are all you read (status runs that searched opened nothing: 60 finds 12-13..16, and 5 of 5 Haiku runs still searched when this line came last, K167b). Refresh thread status bars. For each thread below: `hive read --thread T` (the whole thread, not just the newest posts; add `--since` only if it is very long) and the existing bar with `hive status T --read`, then set it with "
+    brief = ("This brief is the whole job: do not run kb find or hive search, the threads below are all you read (status runs that searched opened nothing: 60 finds 12-13..16, and 5 of 5 Haiku runs still searched when this line came last, K167b). Refresh thread status bars. For each thread below, run its line under Reads and read all it prints: those are the posts its bar has not taken in yet, and the older posts are not part of this job. Read the existing bar with `hive status T --read`, then set it with "
              "`hive status T <<'X'`: line 1 what the thread is about, under 160 chars; then up to eight lines, one per topic, each `Topic: a sentence or two` (the web app draws them as bullets beside the chat, each with its own time), that carry what was finished and found (results, merged work, fixes, figures with their dates) "
              "and the method and progress of every side line the thread opened, so a question about where it stands can be answered from the bar; last the current state, starting Done:, Waiting:, Blocked: or Needs the person: (what is left, on whom, and any thread it depends on), under 160 chars. A newer figure replaces an older one of the same thing. Plain words, written to the person as you. "
-             "Copy every line that still holds word for word, so it keeps its time. A line starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop: is an agent's own reason for stopping: keep it word for word unless a later post shows the work has moved on. Don't post in those threads. "
-             "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent.\nThreads: " + " ".join(ts_))
+             "Copy every line that still holds word for word, so it keeps its time. A line starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop: is an agent's own reason for stopping: keep it word for word unless a later post shows the work has moved on. A Needs the person: line is shown to them alone, as a card, so it says itself what to do, never 'the asks above' or 'the command in a post'; when each thing already has its own post for them, end with Waiting: or Done: instead. Don't post in those threads. "
+             "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent.\nReads:\n" + "\n".join(reads(ts_)) + "\nThreads: " + " ".join(ts_))
     subprocess.run(["hive", "post", "--thread", "thread-status", "--to", "new", "--model", "haiku"], input=brief, text=True,
                    env={**os.environ, "HIVE_NAME": "status-timer"})

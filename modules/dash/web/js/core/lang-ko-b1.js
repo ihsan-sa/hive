@@ -79,7 +79,6 @@ export default {
   "The machine's admin": "머신 관리자",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "트랙과 채팅이 원래 있던 곳으로 돌아갑니다. 그 뒤에 다시 옮긴 것은 지금 있는 곳에 남습니다.",
   "This project has no tracks or chats to move.": "이 프로젝트에는 옮길 트랙이나 채팅이 없습니다.",
-  "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week.": "이 프로젝트는 삭제되지 않고 보관됩니다. 예전 링크는 새 프로젝트를 열고, 일주일 동안 새 프로젝트의 기록에서 병합을 되돌릴 수 있습니다.",
   "This sign-in can't see the machine.": "이 로그인으로는 머신을 볼 수 없습니다.",
   "To-dos": "할 일",
   "To-dos and files": "할 일과 파일",
@@ -104,4 +103,7 @@ export default {
   "the machine": "머신",
   "tick at least one track or chat": "트랙이나 채팅을 하나 이상 선택하세요",
   "· waits on you": "· 나를 기다림",
+  "API prices, not billed": "API 요금 기준, 청구되지 않음",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "‘에이전트’는 그 기간에 시작한 에이전트 수입니다. 토큰과 비용은 그 기간에 끝난 모든 작업을 세며, 더 일찍 시작한 에이전트의 작업도 포함합니다. API 정가 기준이며 아무에게도 청구되지 않습니다. 시간은 모든 실행을 더한 값이라 두 에이전트가 동시에 일하면 두 번 셉니다.",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "오늘 $1"]],
 };

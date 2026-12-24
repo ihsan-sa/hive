@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "O uso da semana ainda não foi lido",
   "Style": "Estilo",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Para sites que recusam agentes, como Etsy ou Mouser: entre uma vez pelo navegador do Hive e os agentes leem as páginas. Eles nunca compram, publicam nem mudam nada. Nada de bancos ou sites de pagamento.",
+  "Sign in for a year": "Entrar por um ano",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "A sessão cai toda hora? Um acesso por um ano não precisa ser renovado até terminar. Mas seu Hive pode não ver quanto da conta foi usado, e aí não consegue parar no seu limite.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "O Claude não aceitou esse código. Abra a página de login de novo e cole o código novo.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "O Claude aceitou o código. Agora o acesso está sendo testado com uma execução curta; isso pode levar até três minutos.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "O Claude criou o acesso, mas uma execução de teste falhou, então nada mudou. Tente de novo em alguns minutos.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "O acesso não foi concluído, então nada mudou. Tente de novo.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Sessão iniciada na conta $1. Vale até $2. O Hive pode não ver quanto desta conta foi usado, e aí o limite não consegue segurar as execuções.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("pt", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Não usar $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 da semana usado"],
+    [/^Sign-in ends (.+)$/, "O login expira em $1"],
   ],
 };
 export default SELF;
