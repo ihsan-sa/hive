@@ -14,7 +14,7 @@ else
   env $E bash /tmp/hive/install.sh "$U" > /tmp/out 2>&1; rc=$?
 fi
 [ $rc = 0 ] && ok "install.sh finished" || bad "install.sh stopped with $rc"
-tail -n 30 /tmp/out | cut -c1-300 | sed 's#http://127[^ ]*#(address)#; s/^/     | /'
+tail -n 30 /tmp/out | cut -c1-300 | sed 's#http://localhost[^ ]*#(address)#; s#http://127[^ ]*#(address)#; s/^/     | /'
 id "$U" >/dev/null 2>&1 || { bad "no user $U"; exit 1; }
 H=$(getent passwd "$U" | cut -d: -f6); sleep 8
 for s in hive-starter hive-dash; do st=$(as "systemctl --user is-active $s" 2>&1); [ "$st" = active ] && ok "$s active" || { bad "$s: $st"; as "journalctl --user -u $s -n 15 --no-pager" 2>&1 | cut -c1-300; }; done
