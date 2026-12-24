@@ -3672,6 +3672,11 @@ def bg_ceiling_env(c):
     v = c.get("bg_wait_ceiling_ms")
     return {} if v is None or isinstance(v, bool) or not isinstance(v, int) or v < 0 else {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": str(v)}
 
+# Claude Code's own notes folder (projects/<dir>/memory in each login): agents wrote to it, nobody kept it up, and its whole index was read out
+# at every start (83 lines, 4,600 tokens). config "auto_memory": false turns that off; its lessons are kb pages now, and shownotes.py brings
+# a page up at the call it is about. The folder is left as it was, so taking the key out puts everything back. Absent: the CLI's default, on.
+def auto_memory_env(c): return {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"} if c.get("auto_memory") is False else {}
+
 def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system, resume=None, quiet=False):
     """(cmd, env, login, effort) for a run: the same for a cold start and for a warm agent booted ahead (prompt None: it reads its
     opening message as stream-json on stdin, and has no post, so no HIVE_THREAD; hive then reads the thread from run/<name>.json)."""
@@ -3686,7 +3691,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     # Opus defaults to a 1M window, so a run grows to 400k+ and pays for all of it on every turn; 36% of spend was above 200k (kb/model-cost.md).
     # Compacting near resume_max_context also keeps a run resumable instead of leaving an heir. 0 or absent: Claude Code's default.
     if c.get("auto_compact_window"): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(c["auto_compact_window"])
-    env.update(bg_ceiling_env(c))
+    env.update(bg_ceiling_env(c)); env.update(auto_memory_env(c))
     if not prov:  # config "model_ids": {"fable": "claude-fable-5-2"} pins what an alias means, without waiting for a CLI update
         for k, v in (c.get("model_ids") or {}).items(): env[f"ANTHROPIC_DEFAULT_{k.upper()}_MODEL"] = str(v)
     if prov:  # main loop's provider_hold just loaded its module and found room
@@ -3742,6 +3747,10 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
 def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None):
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
+    late = []
+    if kind == "warden" and box():   # its session file is in the login folder, which every agent's box can write: it reads the thread again and judges afresh
+        if resume: late = [i for i in dict.fromkeys([*extra, *(p["id"] for p in (woken or {}).get("posts", ()))]) if i not in {p["id"] for p in posts}]
+        resume = None
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
     if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
     pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
@@ -3775,6 +3784,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         if str(first.get("from", "")).lower() == "person":   # R46: "He said yes to $150" in a new thread got a question back (aadf9, 11-13)
             prompt += ("If it reads as the next step of an earlier chat, find that chat (`hive search`, `hive read --since 2d`) and act on the best match, "
                        "saying which one; ask only when nothing matches. ")
+    if late: prompt += f" Posts for you that came in meanwhile: {', '.join(late)} (`hive read` them)."
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
     if not resume: prompt += side_note(posts)
     if not resume: prompt += job_wake_note(posts)
@@ -4617,7 +4627,7 @@ def hook_inbox(c):
     # a Stop hook killed at its timeout asks nothing (the card, the reason line, open asks): 322 kills in 2 days at 10 s, load 76
     stop = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 60}]}
     first = Path(c["logins"][0]).expanduser()
-    slug = str(HOME).replace("/", "-")
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for this home's folder, as sandbox.SLUG
     for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)  # a fresh install may not have logged in yet
         for rel in ("skills", f"projects/{slug}/memory"):

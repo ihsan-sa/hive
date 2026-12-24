@@ -1745,7 +1745,8 @@ export function popMenu(b, m, key) {
   document.body.append(sc, m);
   const r = b.getBoundingClientRect(), mh = m.offsetHeight, mw = m.offsetWidth;
   const top = r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4;
-  Object.assign(m.style, { position: "fixed", top: top + "px", left: Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px" });
+  // On a phone every menu is a sheet at the bottom edge (phone.css). A top set here as well stretched it from the button down, mostly empty.
+  if (!matchMedia("(max-width:699px)").matches) Object.assign(m.style, { position: "fixed", top: top + "px", left: Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px" });
   b.setAttribute("aria-expanded", "true"); b.dataset.open = "";
   // A scroll closes the menu only when it moved the button away from it: the scroll event of a scrollIntoView just before the press comes after it (state walk, #focus, 2026-11-26).
   rowM = { btn: b, th: key, nodes: [sc, m], key: e => { if (e.key === "Escape") { e.stopPropagation(); closeRowMenu(); b.focus(); } }, scroll: e => { if (!m.contains(e.target) && (!b.isConnected || Math.abs(b.getBoundingClientRect().top - r.top) > 2)) closeRowMenu(); } };
@@ -1786,7 +1787,7 @@ function openRowMenu(b, th, ctx) {
   document.body.append(sc, m);
   const r = b.getBoundingClientRect(), mh = m.offsetHeight, mw = m.offsetWidth;
   const top = r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4;
-  Object.assign(m.style, { position: "fixed", top: top + "px", left: Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px" });
+  if (!matchMedia("(max-width:699px)").matches) Object.assign(m.style, { position: "fixed", top: top + "px", left: Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px" });   // a sheet on a phone, as in popMenu
   b.setAttribute("aria-expanded", "true"); b.dataset.open = "";
   rowM = { btn: b, th, nodes: [sc, m], key: e => { if (e.key === "Escape") { e.stopPropagation(); closeRowMenu(); b.focus(); } }, scroll: e => { if (!m.contains(e.target) && (!b.isConnected || Math.abs(b.getBoundingClientRect().top - r.top) > 2)) closeRowMenu(); } };
   document.addEventListener("keydown", rowM.key, true); window.addEventListener("scroll", rowM.scroll, true);

@@ -162,7 +162,7 @@ To look underneath: `hive who`, `hive read --since 2h`, `hive read --thread T`. 
 New here? The [guide and tutorials](https://hivelab.ca/guide/) walk you through it, starting with [your first job](docs/tutorials/01-first-job.md).
 
 ## Install
-**Where it runs:** on a machine that stays on, because agents stop when a laptop sleeps. In order: a small Linux server (rented by the month, a 4 GB plan is a good start), your own Linux machine that stays awake, a Windows PC that stays on (through WSL), or a Mac (a test build, not yet run on a real Mac). You use it from your laptop or phone. On a server, the sign-in lives on that server.
+**Where it runs:** on a machine that stays on, because agents stop when a laptop sleeps. In order: a small Linux server (rented by the month, a 4 GB plan is a good start), your own Linux machine that stays awake, a Windows PC that stays on (through WSL), or a Mac (a test build: people have run it on their own Macs, but we haven't tested it on one ourselves). You use it from your laptop or phone. On a server, the sign-in lives on that server.
 
 **What it runs on:** Claude Code with your Claude subscription, Codex with your ChatGPT subscription, or an API key for either, charged per use. Those are the defaults; for anything else, like a local model, tell your hive to add support. Pro is enough to try one job at a time. Max 5x is the honest start for overnight work. It can use a week's limit quickly, and by default nothing caps how many agents run at once.
 
@@ -278,7 +278,7 @@ To follow along: [updates](https://hivelab.ca/updates/) on the site, or [every r
 
 **Does it work with Codex or other models?** Yes. Each agent is a Claude Code or Codex session, and OpenRouter models work if you set them up. Claude Code is the most tested: agents on Codex or OpenRouter aren't carried on by themselves after a limit yet, and the [guide](https://hivelab.ca/guide/guide#not-tested-yet) says what else isn't tested.
 
-**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04, with a stand-in for Claude. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
+**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04, with a stand-in for Claude. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and our own check of the Mac version on a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
 
 **Who is behind this? Will it be here next year?** One person, directing agents; the [website](https://hivelab.ca) says who. Few people use it so far: mostly its author and friends. It is MIT-licensed and runs on your machine, so it doesn't vanish if the project does, though releases would stop.
 

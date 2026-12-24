@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PreToolUse hook on Bash and Agent: a long foreground call started while the person is talking to this agent is refused once,
 with a note pointing at run_in_background (inbox.prewait has the rule). Once per person post: after one refusal every call goes
-through until the person posts again, so this never blocks an agent for good. Off unless config.json "prewait_note" is "on"; anything it can't read lets the call through."""
+through until the person posts again, so this never blocks an agent for good. Off unless config.json "prewait_note" is "on"; anything it can't read lets the call through.
+Before that, a kb note with a `Stops when:` pattern this call matches refuses it once a run, with the lesson (shownotes.py, on by config.json "shownotes")."""
 import hashlib, json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -11,10 +12,15 @@ def main():
     try:
         import inbox
         name = os.environ.get("HIVE_NAME", "").lower()
-        if not name or os.environ.get("HIVE_DOOR") or not inbox.prewait_on(): return 0
+        if not name or os.environ.get("HIVE_DOOR"): return 0
         d = json.load(sys.stdin)
         rec = json.loads((inbox.RUN / f"{name}.json").read_text())
         if inbox.nested(rec, d): return 0  # a `claude -p` the agent started inherits HIVE_NAME but holds none of its posts
+        try:
+            import shownotes
+            if (told := shownotes.before(name, rec.get("at", ""), d)): print(told, file=sys.stderr); return 2
+        except Exception: pass
+        if not inbox.prewait_on(): return 0
         note, pid = inbox.prewait(name, rec, d)
         if not note: return 0
         seen = inbox.STATE / "prewait-noted"

@@ -25,10 +25,13 @@ MARK = "srcfresh-owned"
 PATH_RE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<=[`'\"(\[]))(?:~/|" + re.escape(str(H)) + r"/)?projects/([A-Za-z0-9_.+-]+[A-Za-z0-9_+-])", re.M)
 
 
-def git(cwd, *a, timeout=5):
+GIT_TIMEOUT = 5   # short: callers sit in hive post and the starter; kb.py's walk raises it for itself
+
+
+def git(cwd, *a, timeout=None):
     """stdout of a git command, or None on any failure (never raises: callers sit in hive post and the starter)."""
     try:
-        r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, timeout=timeout,
+        r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, timeout=timeout or GIT_TIMEOUT,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
         return r.stdout.strip() if r.returncode == 0 else None
     except Exception: return None

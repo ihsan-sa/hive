@@ -10,7 +10,7 @@ import { ago, plural } from "../core/format.js";
 import { href, threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { aimReply, DOC_FROM } from "./composer.js";
-import { button, seg } from "./kit.js";
+import { button, seg, scrim, icon } from "./kit.js";
 import { threadTitle } from "../core/model.js";
 import { mdStream } from "./markdown.js";
 
@@ -18,6 +18,9 @@ const isMac = /Mac|iP(hone|ad)/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? "⌘" : "Ctrl+";
 const SAVE_MS = 1500, POLL_MS = 5000;
 const enc = encodeURIComponent;
+const NARROW = 700;   // under this the page shows one side at a time (the text, or what it makes)
+const VIEW = "dash.write.view";   // how the person last had it on a wide screen: write, both or read
+const viewKept = () => { try { const v = localStorage.getItem(VIEW); return ["write", "both", "read"].includes(v) ? v : "both"; } catch (e) { return "both"; } };
 
 let W = null;
 
@@ -32,7 +35,7 @@ export function writer(path, ctx) {
 export function writerLeave() {
   if (!W) return;
   const w = W; W = null;
-  clearInterval(w.pollT); clearTimeout(w.saveT); clearTimeout(w.viewT);
+  clearInterval(w.pollT); clearTimeout(w.saveT); clearTimeout(w.viewT); w.sizeO.disconnect();
   removeEventListener("beforeunload", w.unload);
   if (w.d && !w.conflict && w.ta.value !== w.saved) post("/api/write", { do: "save", path: w.path, text: w.ta.value, base: w.base }).catch(() => {});
 }
@@ -43,17 +46,20 @@ function make(path) {
   const head = h("div", { class: "wr-head" }), bar = h("div", { class: "wr-bar" }), vbar = h("div", { class: "wr-vbar" }), pane = h("div", { class: "wr-pane" });
   const mdEl = h("div", { class: "md wr-md", "data-rich": "" });
   const edit = h("div", { class: "wr-edit" }, ta, ac), view = h("div", { class: "wr-view" }, vbar, mdEl, pane);
-  const body = h("div", { class: "wr-body" }, edit, view), askEl = h("div", { class: "wr-ask" });
-  const el = h("div", { class: "wr", "data-own": "", "data-sig": path, "data-key": "wr:" + path }, head, bar, body, askEl);
-  const w = { path, el, ta, ac, head, bar, vbar, paneEl: pane, mdEl, body, askEl, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
-    conflict: null, buildRes: null, building: false, pane: null, cmp: null, tab: "write", gen: 0, acOpen: null, ask: "", asked: false, sending: false, keepName: null };
+  const body = h("div", { class: "wr-body" }, edit, view);
+  const el = h("div", { class: "wr", "data-own": "", "data-sig": path, "data-key": "wr:" + path }, head, bar, body);
+  const w = { path, el, ta, ac, head, bar, vbar, paneEl: pane, mdEl, body, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
+    conflict: null, buildRes: null, building: false, pane: null, cmp: null, tab: "write", view: viewKept(), narrow: innerWidth < NARROW, menu: null, gen: 0, acOpen: null, ask: "", asked: false, sending: false, keepName: null };
   w.unload = e => { if (W === w && w.d && w.ta.value !== w.saved) { e.preventDefault(); e.returnValue = ""; } };
   addEventListener("beforeunload", w.unload);
-  ta.addEventListener("input", () => { if (w.inserting) return; w.note = null; later(w); acCheck(w); paint(w); });
+  ta.addEventListener("input", () => { if (w.inserting) return; w.note = null; w.asked = false; later(w); acCheck(w); paint(w); });
   ta.addEventListener("keydown", e => keys(w, e));
   ta.addEventListener("blur", () => acClose(w));
   ta.addEventListener("click", () => acClose(w));
-  ta.addEventListener("scroll", () => acClose(w));
+  ta.addEventListener("scroll", () => { acClose(w); follow(w); });
+  w.sizeO = new ResizeObserver(() => { const n = el.clientWidth < NARROW; if (el.clientWidth && n !== w.narrow) { w.narrow = n; w.menu = null; paint(w); } });
+  w.sizeO.observe(el);
+  el.addEventListener("keydown", e => { if (e.key === "Escape" && w.menu && !e.defaultPrevented) { e.preventDefault(); shut(w); } });
   w.pollT = setInterval(() => { if (W === w && el.isConnected && document.visibilityState === "visible") refresh(w); }, POLL_MS);
   load(w);
   paint(w);
@@ -131,7 +137,7 @@ async function build(w) {
   if (!w.d || w.building) return;
   await save(w);
   if (w.conflict) return;
-  w.building = true; w.pane = "pdf"; w.tab = "view"; paint(w);
+  w.building = true; w.menu = null; showPane(w, "pdf");
   try {
     const r = await post("/api/write", { do: "build", path: w.path });
     w.buildRes = r;
@@ -144,49 +150,99 @@ async function build(w) {
 
 function goLine(w, n) {
   const ta = w.ta, ls = ta.value.split("\n"), at = ls.slice(0, Math.max(0, n - 1)).reduce((s, l) => s + l.length + 1, 0);
-  w.tab = "write"; paint(w);
+  w.tab = "write"; if (w.view === "read") w.view = "both"; paint(w);
   ta.focus(); ta.setSelectionRange(at, at + (ls[n - 1] || "").length);
   ta.scrollTop = Math.max(0, caretAt(w, at).top - ta.clientHeight / 3);
 }
 
 // ---- drawing ----
+const kindOf = w => w.d ? w.d.kind : /\.tex$/.test(w.path) ? "tex" : "md";
+const mainPane = w => kindOf(w) === "md" ? "preview" : "pdf";   // what the text makes; the versions, a comparison and a Markdown's PDF open over it
+/** Which sides show: "write", "both" or "read". Something opened over the preview always shows, beside the text where there is room. */
+function showing(w) {
+  const over = w.pane && w.pane !== mainPane(w);
+  return w.narrow ? (w.tab === "view" ? "read" : "write") : over && w.view === "write" ? "both" : w.view;
+}
+function setView(w, v) {
+  if (w.narrow) w.tab = v === "read" ? "view" : "write";
+  else { w.view = v; try { localStorage.setItem(VIEW, v); } catch (e) {} }
+  w.pane = null; w.cmp = null; paint(w);
+}
+function showPane(w, pane) {
+  w.pane = pane; w.cmp = null; w.tab = "view";
+  if (pane === mainPane(w) && w.view === "write") w.view = "both";   // for now only: the kept choice stays
+  paint(w);
+}
+function shut(w) { w.menu = null; paint(w); }
+/** The preview keeps to the part being written: it scrolls as far down as the text is. */
+function follow(w) {
+  if (w.el.dataset.show !== "both" || w.pane !== "preview") return;
+  const a = w.ta.scrollHeight - w.ta.clientHeight, b = w.mdEl.scrollHeight - w.mdEl.clientHeight;
+  if (a > 0 && b > 0) w.mdEl.scrollTop = b * (w.ta.scrollTop / a);
+}
+
 function paint(w) {
   if (W !== w) return;
-  const d = w.d, kind = d ? d.kind : /\.tex$/.test(w.path) ? "tex" : "md", name = w.path.split("/").pop();
-  w.el.dataset.tab = w.tab;
+  const d = w.d, kind = kindOf(w), name = w.path.split("/").pop(), from = fromOf(w.path);
+  if (!w.pane || (w.pane === "preview" && kind !== "md")) w.pane = mainPane(w);
+  const show = showing(w), p = w.pane;
+  w.el.dataset.show = show; w.el.dataset.kind = kind;
   const st = !d ? null : w.err ? ["bad", "Not saved"] : w.conflict ? ["warn", "Changed in two places"] : w.saving ? ["quiet", "Saving…"] : dirty(w) ? ["quiet", "Edited"] : ["good", "Saved"];
   mount(w.head, h("div", { class: "wr-h" },
-    fromOf(w.path) ? h("a", { class: "cm-back wr-back", href: threadHref(fromOf(w.path)) }, "‹ Back to the chat") : h("a", { class: "cm-back wr-back", href: href("docs") }, "‹ Documents"),
-    h("div", { class: "wr-title" }, h("h1", { class: "wr-name", title: w.path }, name), h("span", { class: "wr-path muted" }, w.path.slice(0, -name.length) || null),
+    h("a", { class: "wr-back", href: from ? threadHref(from) : href("docs") }, from ? "‹ Back to the chat" : "‹ Documents"),
+    h("div", { class: "wr-title" }, h("h1", { class: "wr-name", title: "~/" + w.path }, name),
       st ? h("span", { class: "wr-st", "data-tone": st[0], role: "status" }, st[1]) : null),
     d ? h("div", { class: "wr-acts" },
-      seg([["write", "Write"], ["view", kind === "md" ? "Preview" : "PDF"]], w.tab, t => { w.tab = t; paint(w); }, { label: "Show" }),
-      d.built && d.built.pages ? pdfLink(w.path, d.built.t) : null,
-      button(w.building ? "Building…" : "Build PDF", () => build(w), { kind: "primary", size: "s", busy: w.building, title: `Build the PDF (${MOD}Enter)` })) : null));
+      seg([["write", "Write"], w.narrow ? null : ["both", "Both"], ["read", kind === "md" ? "Preview" : "PDF"]].filter(Boolean), show, v => setView(w, v), { label: "Show" }),
+      askButton(w), moreButton(w)) : null));
   mount(w.bar, h("div", { class: "wr-notes" },
     w.loadErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.loadErr) : null,
     w.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.err, " ", button("Try again", () => { w.err = null; save(w); }, { kind: "quiet", size: "s" })) : null,
     w.conflict ? h("div", { class: "fmsg wr-clash", "data-tone": "warn", role: "alert" },
       h("span", null, "The file changed outside the editor while you were typing here."),
       h("span", { class: "wr-clash-b" },
-        button("Compare", () => { w.pane = "theirs"; w.tab = "view"; paint(w); }, { kind: "quiet", size: "s" }),
+        button("Compare", () => showPane(w, "theirs"), { kind: "quiet", size: "s" }),
         button("Take theirs", () => { put(w, w.conflict.disk); w.saved = w.conflict.disk; w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; paint(w); }, { size: "s" }),
         button("Keep mine", () => { w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; save(w); }, { size: "s", kind: "primary" }))) : null,
+    w.askErr && w.menu !== "ask" ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
+    w.asked && d ? h("p", { class: "fmsg", role: "status" }, "Sent. An agent edits this file and its change shows up here. ", h("a", { href: threadHref(askThread(w)) }, "Open the conversation")) : null,
     w.note ? h("p", { class: "fmsg", role: "status" }, w.note) : null));
   w.ta.hidden = !d;
-  if (!d) { mount(w.vbar, h("span")); w.mdEl.hidden = true; mount(w.paneEl, w.loadErr ? h("span") : h("p", { class: "muted" }, "Reading…")); mount(w.askEl, h("span")); return; }
-  if (!w.pane || (w.pane === "preview" && kind !== "md")) w.pane = kind === "md" ? "preview" : "pdf";
-  const p = w.pane, n = (d.versions || []).length;
-  const opts = (kind === "md" ? [["preview", "Preview"]] : []).concat([["pdf", "PDF"], ["versions", "Versions", null, n]]);
-  mount(w.vbar, seg(opts, p === "compare" ? "versions" : p, k => { w.pane = k; w.cmp = null; paint(w); }, { label: "View" }));
+  if (!d) { mount(w.vbar, h("span")); w.mdEl.hidden = true; mount(w.paneEl, w.loadErr ? h("span") : h("p", { class: "muted" }, "Reading…")); return; }
+  mount(w.vbar, p === "preview" ? h("span") : paneHead(w));
   w.mdEl.hidden = p !== "preview";
   if (p === "preview") { clearTimeout(w.viewT); w.viewT = setTimeout(() => { if (W === w && w.pane === "preview") mdStream(w.mdEl, w.ta.value); }, w.mdEl.firstChild ? 150 : 0); }
   mount(w.paneEl, p === "pdf" ? pdfPane(w) : p === "versions" ? versionsPane(w) : p === "compare" ? comparePane(w) : p === "theirs" ? theirsPane(w) : h("span"));
-  mount(w.askEl, askForm(w));
 }
 
+/** The line over what shows beside the text: its name, what can be done with it, and the way back to the preview. */
+function paneHead(w) {
+  const p = w.pane, b = w.d.built;
+  return h("div", { class: "wr-ph" }, h("h2", { class: "wr-ph-t" }, p === "pdf" ? "PDF" : p === "theirs" ? "Compare" : "Versions"),
+    p === "pdf" && b && b.pages ? pdfLink(w.path, b.t) : null,
+    p === "pdf" ? button(w.building ? "Building…" : "Build PDF", () => build(w), { size: "s", busy: w.building, title: `Build the PDF (${MOD}Enter)`, cls: "wr-build" }) : null,
+    p !== mainPane(w) ? button("Close", () => { w.pane = null; w.cmp = null; w.tab = "write"; paint(w); }, { kind: "icon", size: "s", icon: "close", cls: "wr-ph-x" }) : null);
+}
+
+/** Everything used now and then, behind one button: the PDF, the versions, where the file is. */
+function moreButton(w) {
+  const open = w.menu === "more", b = w.d.built, n = (w.d.versions || []).length;
+  const item = (label, onclick, right) => h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: () => { w.menu = null; onclick(); } }, label, right ? h("span", { class: "menu-i-r" }, right) : null);
+  return h("span", { class: "wr-more pop" },
+    h("button", { type: "button", class: "btn", "data-kind": "icon", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More", title: "More", onclick: () => { w.menu = open ? null : "more"; paint(w); } }, icon("more")),
+    open ? [scrim(() => shut(w)), h("div", { class: "menu", role: "menu", "data-side": "bottom-end", "data-w": "wide", "aria-label": "More" },
+      item("Build PDF", () => build(w), w.narrow ? null : MOD + "Enter"),
+      b && b.pages ? h("a", { class: "menu-i", role: "menuitem", href: pdfHref(w.path, b.t), target: "_blank", rel: "noopener", onclick: () => setTimeout(() => shut(w)) }, "Open PDF") : null,
+      item("Versions", () => showPane(w, "versions"), n ? String(n) : null),
+      h("div", { class: "menu-sep" }),
+      h("a", { class: "menu-i", role: "menuitem", href: threadHref(askThread(w)) }, "Open the conversation"),
+      fromOf(w.path) ? h("button", { type: "button", class: "menu-i wr-ask-own", role: "menuitem", onclick: () => { dropFrom(w.path); shut(w); } }, "Ask in its own conversation instead") : null,
+      h("div", { class: "menu-h wr-path", translate: "no" }, "~/" + w.path))] : null);
+}
+
+const pdfHref = (path, t) => "/api/write/pdf?path=" + enc(path) + "&t=" + t;
 function pdfLink(path, t) {
-  const a = button("Open PDF", null, { kind: "quiet", size: "s", href: "/api/write/pdf?path=" + enc(path) + "&t=" + t, title: "The last built PDF, in a new tab" });
+  const a = button("Open PDF", null, { kind: "quiet", size: "s", href: pdfHref(path, t), title: "The last built PDF, in a new tab" });
   a.target = "_blank"; a.rel = "noopener"; return a;
 }
 function pdfPane(w) {
@@ -244,7 +300,7 @@ function comparePane(w) {
 async function restore(w, n) {
   try {
     const r = await jget(`/api/write/version?path=${enc(w.path)}&n=${n}`);
-    put(w, r.text); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = w.d.kind === "md" ? "preview" : "versions"; w.cmp = null;
+    put(w, r.text); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = null; w.cmp = null;
     await save(w);
   } catch (e) { w.err = "Couldn't restore: " + e.message; }
   paint(w);
@@ -306,29 +362,23 @@ async function saved(w) {
   w.isSaved = !w.err && !w.conflict && !dirty(w);
 }
 function askThread(w) { return fromOf(w.path) || w.d.thread; }   // an empty Send's words go to the agent as the person's, in English (template literal, like tutor.js's)
-function askForm(w) {
-  const th = askThread(w), from = !!fromOf(w.path);
+/** The one main button: the document goes to the chat it was started in, or to its own conversation. */
+function askButton(w) {
+  const th = askThread(w), from = !!fromOf(w.path), label = from ? "Send to the chat" : "Ask the Hive";
   // With root's signed box on, the ask is written there, in the file's conversation, so it counts as the person's word; the dash attaches
   // the file's path under it once it posts (aff3f 1201122454c8: "a path is context, not an instruction"; dash.py focus attach, kind "file").
-  if (boxOrigin() && boxTakes(th)) return h("div", { class: "wr-askf" },
-    h("span", { class: "wr-ask-l" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
-    h("div", { class: "wr-ask-row" }, button(w.sending ? "Saving…" : "Ask in your message box", () => askBox(w), { kind: "primary", size: "s", busy: w.sending, cls: "wr-ask-box" })),
-    w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
-    h("p", { class: "meta wr-ask-h" }, from ? "Opens the chat you started this document in, with your signed message box. The document goes with your message. If an agent changes it, every version is kept here."
-      : "Opens this file's conversation with your signed message box. Which file it's about goes under your message. An agent edits the file in place; every change is kept under Versions.",
-      from ? [" ", ownButton(w)] : null));
-  return h("form", { class: "wr-askf", onsubmit: e => { e.preventDefault(); ask(w); } },
-    h("label", { class: "wr-ask-l", for: "wr-ask-in" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
-    h("div", { class: "wr-ask-row" },
-      h("textarea", { class: "input wr-ask-in", id: "wr-ask-in", rows: "1", placeholder: from ? "Add a note, or just send it" : "Write the conclusion from my notes, fix the build…", "data-key": "ask", value: w.ask,
-        oninput: e => { w.ask = e.target.value; w.asked = false; }, onkeydown: e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(w); } } }),
-      button(w.sending ? "Sending…" : "Send", null, { type: "submit", kind: "primary", size: "s", busy: w.sending })),
-    w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
-    h("p", { class: "meta wr-ask-h" }, from ? "Sends this document to the chat you started it in. If an agent changes it, every version is kept here. " : w.asked ? "Sent. An agent edits this file and its change shows up here. " : "An agent edits this file in place; every change is kept under Versions. ",
-      h("a", { href: threadHref(th) }, "Open the conversation"),
-      from && !w.asked ? [" ", ownButton(w)] : null));
+  if (boxOrigin() && boxTakes(th)) return button(w.sending ? "Saving…" : label, () => askBox(w), { kind: "primary", busy: w.sending, cls: "wr-ask-box", title: from ? threadTitle(th) : null });
+  const open = w.menu === "ask";
+  return h("span", { class: "wr-ask pop" },
+    h("button", { type: "button", class: "btn wr-ask-b", "data-kind": "primary", "aria-haspopup": "dialog", "aria-expanded": String(open), onclick: () => {
+      w.menu = open ? null : "ask"; w.asked = false; paint(w); if (!open) w.head.querySelector(".wr-ask-in")?.focus(); } }, label),
+    open ? [scrim(() => shut(w)), h("form", { class: "menu wr-askf", role: "dialog", "aria-label": label, "data-side": "bottom-end", onsubmit: e => { e.preventDefault(); ask(w); } },
+      h("label", { class: "wr-ask-l", for: "wr-ask-in" }, from ? ["Send to the chat", ": ", threadTitle(th)] : "Ask the Hive"),
+      h("textarea", { class: "input wr-ask-in", id: "wr-ask-in", rows: "3", placeholder: from ? "Add a note, or just send it" : "Write the conclusion from my notes, fix the build…", "data-key": "ask", value: w.ask,
+        oninput: e => { w.ask = e.target.value; }, onkeydown: e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(w); } } }),
+      w.askErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
+      h("div", { class: "wr-ask-row" }, button(w.sending ? "Sending…" : "Send", null, { type: "submit", kind: "primary", size: "s", busy: w.sending })))] : null);
 }
-function ownButton(w) { return button("Ask in its own conversation instead", () => { dropFrom(w.path); paint(w); }, { kind: "quiet", size: "s", cls: "wr-ask-own" }); }
 async function askBox(w) {
   if (w.sending) return;
   w.sending = true; w.askErr = null; paint(w);
@@ -347,8 +397,7 @@ async function ask(w) {
     if (!w.isSaved) { w.askErr = "Not sent: the document isn't saved yet"; w.sending = false; paint(w); return; }
     await post("/api/post", { text: q + "\n\n" + (from ? "(~/" + w.path + ", written in the dash editor. If you change it, edit the file in place; the editor keeps every version.)"
       : "(About ~/" + w.path + ", open in the dash editor. Edit the file in place; the editor picks up the change and keeps every version.)"), thread: askThread(w) });
-    w.ask = ""; w.asked = true;
-    const box = w.askEl.querySelector("textarea"); if (box) box.value = "";
+    w.ask = ""; w.asked = true; w.menu = null;
   } catch (e) { w.askErr = "Couldn't send: " + e.message; }
   w.sending = false;
   if (from && w.asked) { go("comms", from); return; }

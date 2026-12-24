@@ -180,6 +180,17 @@ def verify_row(row, case, cols, find=False, domains=None):
     return best, tries
 
 
+YEAR_OLD_NOTE = "the page is over a year old ({}): look for a newer one that still gives them this title"
+
+
+def year_old_note(res, today=None):
+    """verify's note for a page that names the person and is dated over 12 months ago, or ''. The status stays as it is. people.check has its own note from two years on, and one for an archive copy or an old document; a second one here would repeat it."""
+    if res["status"] not in ("verified", "secondary", "partial") or res.get("stale") or res.get("via") == "archive": return ""
+    try: age = ((today or dt.date.today()) - dt.date.fromisoformat(str(res.get("page_date") or "")[:10])).days
+    except ValueError: return ""
+    return YEAR_OLD_NOTE.format(res["page_date"]) if age > 365 else ""
+
+
 def verify_csv(path, case, out=None, find=False, cols=None, domains=None, workers=4):
     with open(path, newline="", encoding="utf-8-sig") as f:
         rd = csv.DictReader(f)
@@ -192,6 +203,7 @@ def verify_csv(path, case, out=None, find=False, cols=None, domains=None, worker
         results = list(ex.map(lambda r: verify_row(r, case, c, find, domains), rows))
     new = ["check_status", "check_url", "check_quote", "check_via", "check_page_date", "check_read_on", "check_note"]
     for r, (b, tries) in zip(rows, results):
+        b["note"] = "; ".join(x for x in (b["note"], year_old_note(b)) if x)
         r.update(check_status=b["status"], check_url=b["url"], check_quote=b["quote"], check_via=b["via"], check_page_date=b["page_date"], check_read_on=b["as_of"], check_note=b["note"])
     dest = out or str(Path(path).with_suffix("")) + ".checked.csv"
     with open(dest, "w", newline="") as f:

@@ -1046,7 +1046,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       x = mx + nx * 12 - (nx < -.2 ? lw : nx > .2 ? 0 : lw / 2); y = my + ny * 12 + (ny > .2 ? N : 0) - 2;
     }
     if (x + lw > W - 4) { x = Math.max(4, box.x + box.w - lw); y = caret?.up ? box.y - 6 : box.y + box.h + N + 2; }
-    note = { x, y: y + (m.ldy || 0), ...L };   // ldy: moved down to keep clear of other notes (sheet.js layLayer)
+    note = { x: x + (m.ldx || 0), y: y + (m.ldy || 0), ...L, up: !caret ? 0 : caret.up ? 12 : 18 };   // ldx, ldy: moved to keep clear of other notes (clearLabel, below)
   }
   if (note) note.n = N;
   // the line styles: dashed, and a light fill inside a ring or a box
@@ -1185,3 +1185,35 @@ function chart(m, at, r, N) {
 /** Write-on timing: the duration of one part in ms (900 per 600 units of path, capped at 1.6 s; a note by its letters). */
 export const writeMs = d => Math.round(Math.min(1600, Math.max(220, 900 * plen(d) / 600)));
 export const noteMs = lines => Math.min(1600, Math.max(300, lines.join("").length * 45));
+
+// ---------- where words go ----------
+/** Where a mark's words sit once drawn (markParts' parts): its note's box, or a chart's whole box, so notes keep off it and the
+ *  eraser takes it from anywhere on it. null: no words. */
+export const noteBox = p => p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
+  : p.texts ? p.box : null;
+export const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+/** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
+ *  (a point of the stroke inside the box, not just its corners), or their pictures (anywhere on one). null: nothing there.
+ *  pics false: pictures don't count (a mark's label stays by its mark, which may be on a picture). */
+export function blocked(b, notes, ink, pics = true) {
+  let low = null;
+  for (const o of notes) if (hitBox(b, o)) low = Math.max(low ?? -Infinity, o.y + o.h);
+  for (const st of ink) {
+    if (st.pic && !pics) continue;
+    if (!hitBox(b, st.b, 0)) continue;
+    if (st.pic || st.p.some(q => q[0] > b.x - 2 && q[0] < b.x + b.w + 2 && q[1] > b.y - 2 && q[1] < b.y + b.h + 2)) low = Math.max(low ?? -Infinity, st.b.y + st.b.h);
+  }
+  return low;
+}
+/** How far a mark's words move to be clear of notes and of the person's writing: down to the first clear place; or, when that is
+ *  more than about two lines lower, where they stand beside some other line and seem to be about it, along their own line to the first
+ *  clear place on the right. A caret's words hang under the line already, so they go aside after half a line, and up level with it
+ *  first (up). b: the words' box; n: their letter size. */
+export function clearLabel(b, notes, ink, n, up = 0) {
+  const low = (dx, dy, gap = 0) => blocked({ ...b, x: b.x + dx - gap, w: b.w + gap, y: b.y + dy }, notes, ink, false);
+  let dy = 0;
+  for (let k = 0, l; k < 40 && (l = low(0, dy)) != null; k++) dy = l + 6 - b.y;
+  if (dy <= n * (up ? .5 : 2)) return { dx: 0, dy };
+  for (const y of up ? [-up, 0] : [0]) for (let dx = 4; dx <= 260 && b.x + dx + b.w <= W - 4; dx += 4) if (low(dx, y, 8) == null) return { dx, dy: y };
+  return { dx: 0, dy };
+}

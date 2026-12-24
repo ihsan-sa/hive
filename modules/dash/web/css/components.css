@@ -2474,6 +2474,10 @@ body[data-sc-box] #main .cm-msgs *{cursor:crosshair}
 /* the panel: one head row, the chat, the box to type in */
 .pv[data-kind=chat] .pv-h{flex-direction:row;align-items:center;gap:0;padding:6px 6px 6px var(--s3);background:var(--surface)}
 .pv[data-kind=chat] .pv-t{flex:1;min-width:0;gap:var(--s2)}
+@media (max-width:700px){   /* Later and Not needed are their icons on a phone (both have a label for a screen reader): with their words the title had 40 px left */
+  .pv .pv-h .btn:is(.nd-later,.nd-moot){position:relative;width:44px;min-width:44px;padding:0;justify-content:center}
+  .pv .pv-h .btn:is(.nd-later,.nd-moot)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 .pv[data-kind=chat] .pv-badge{min-width:22px;padding:0 5px;border-radius:11px 11px 11px 3px;background:var(--accent);color:var(--on-accent);text-align:center;font-variant-numeric:tabular-nums}
 .pv[data-kind=chat] .pv-n>.meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pv[data-kind=chat] .pv-s{padding:0;overflow:auto;overscroll-behavior:contain;background:var(--surface)}   /* the main chat's ground */

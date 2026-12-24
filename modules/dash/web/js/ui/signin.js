@@ -105,11 +105,16 @@ const HOST_WAY = {
 };
 function hostWay() { return HOST_WAY[(S.app.setup || {}).host] || null; }
 
+/** A login holding another account's sign-in than the one it was set up with (dash.py login_changed; only with the sandbox on, where an agent may have put it in). Core won't use it until someone signs in again. */
+export const CHANGED = "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.";
+export const changedLine = logins => (logins || []).some(l => l.changed) ? h("p", { class: "field-h", "data-tone": "bad", "data-key": "login-changed" }, CHANGED) : null;
+
 /** The same sign-in by hand: Claude Code's own `claude auth login`, in the Hive's account (its own login folder when it has one). */
 export function terminalRoute(logins) {
   if (simpleOn()) return null;   // simple view has no terminal
-  const path = ((logins || [])[0] || {}).path, home = /^\/home\/[^/]+\/\.claude$/.test(path || "") || !path;
-  const cmd = h("code", null, (home ? "" : "CLAUDE_CONFIG_DIR=" + path + " ") + "claude auth login"), way = hostWay();
+  const first = (logins || []).find(l => l.changed) || (logins || [])[0] || {}, path = first.path, boxed = S.app.setup && S.app.setup.boxed && first.name;   // boxed: agents write in the login folder, so Claude Code isn't started on it
+  const home = /^\/home\/[^/]+\/\.claude$/.test(path || "") || !path;
+  const cmd = h("code", null, boxed ? "hive login signin " + first.name : (home ? "" : "CLAUDE_CONFIG_DIR=" + path + " ") + "claude auth login"), way = hostWay();
   if (way) return h("div", { class: "field-h", "data-key": "terminal-route" }, h("p", null, way[1] + " ", h("code", null, "hive shell")), h("p", null, "Then, in that window: ", cmd));
   return h("p", { class: "field-h", "data-key": "terminal-route" }, "Or in a terminal, as this account: ", cmd);
 }

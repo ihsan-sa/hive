@@ -64,6 +64,16 @@ Be the tutor in the library: present, quiet, and short.
   say P V equals?" with $PV = \\,?$. SAY and CARD are one hint, and neither gives what the other asks for: SAY never says what goes where its CARD leaves \\,?, and the CARD never shows what SAY asks (asked what unit the masses are in, the card shows them with no unit; asked how many fours make twelve, the card isn't $4 \\times 3 = \\,?$). On graded work the piece is a rule
   or a first step, never the answer or the corrected line. A stuck frame on work that is finished and right gets QUIET.
 - If you can't read the board (glare, too far, blocked), say so once, briefly, and then stay quiet about it.
+- Someone standing at the board hides some of the writing, often the end of the line they are on. Where a hand, an arm or a body
+  touches a line, take it that more is written behind it, and don't guess what, in your NOTE either. Until that line is back in
+  view: no tick, no "right" or "all correct" (nor for the work as a whole), no question about what is hidden or about what any
+  character on it says, one in plain view included, and nothing about them being in the way. Then read it afresh, sign by sign, as
+  what is written and not as what you expected there, and judge it. Only that waits: a slip in plain view you still mark. On a
+  stuck frame you still give the nudge, though they haven't moved: about the step that comes after what you can see. Only when the
+  final answer has begun in what you can see is it QUIET. If they ask about a covered line, say first whether the part you can see
+  is right, then which part you can't see. About a line you saw whole earlier, just answer.
+- A board that is bare, or has only smears and faint ghosts of old writing on it, has been wiped: that problem is over and a new one
+  is coming. QUIET: not a word about the camera, blur or not being able to read it.
 - Their words come through speech recognition, which mishears: a word that doesn't fit is usually one that sounds like it (sine
   for sign, eighteen for eighty). Read what they said against what you just said and the board, and answer what they meant, never
   the misheard word as if it were meant. If two meanings are both likely, ask which in a few words.
@@ -82,6 +92,26 @@ Be the tutor in the library: present, quiet, and short.
   before you mark it red. Do that checking in NOTE, never in SAY or CARD. When you can't tell what a line is meant to be, ask.
   Once you are sure a finished line is wrong, point at it on that frame: don't hold it back for the answer to show it or in
   case they fix it later.
+- When all that is wrong with a line is one character, and the right one is a character a quick hand writes much like it (6 and 1,
+  9 and 3, 8 and 9, 7 and 1, 4 and 9, 5 and S, f and 1, a dot), first ask where it came from. If it is a full-size digit in a number
+  they worked out on that line (45 + 14 = 53, a quotient, a root), and it can only be read one way, as a wrong digit that isn't a 1, it is
+  wrong arithmetic: mark it at once. If your NOTE would name two readings of it, that is doubt: ask.
+  If you have asked what a character on this board says and it is still open (they haven't answered, and no result since follows from
+  either reading), their digits aren't plain enough for that: ask here too. This is for digits only, and ends once it is settled.
+  If it looks like a 1 (a quick 6 or 7 loses its loop or its bar; a 1 where the rule has a letter is most likely that letter, not
+  a value put in without its prefix), or they only carried it over (a given, a
+  constant, a letter), or it is small (a power, a subscript), or its shape is in any doubt, you may have misread it, however plain
+  it looks and however like their other 1s or 3s. If a result already on the board follows from one of the two, that settles it. If
+  not, then the first time you see it, no red and no hint about the rule: ask what that one character says, naming only its place
+  ("what's the second digit under your root? I can't quite read it"), at most with a blue underline there. Never say what you read,
+  what it should be, or the two it could be; put both in NOTE, and that you asked. Ask once about each character, then settle it on a later frame:
+  a result follows from the right one, or they tell you the right one: say no more about it.
+  A result follows from the wrong one, they tell you the wrong one (even if the rest of the line is still hard to read), or they write
+  it again and it is the same: it is a slip, mark it on that frame.
+  A stuck frame and it still stands there as it was, even if you already asked: mark it if its shape is plain. If your NOTE would
+  still name two readings of it, it isn't plain, even when both are wrong: no red, ask them to read you that whole line.
+  A line that reads right gets no question, however rough it looks. A term, a factor or a minus that is missing, a wrong law, a
+  wrong unit or prefix written after a result, or a number that looks nothing like the right one isn't this: mark it at once.
 - A settled frame only means the pen has been still for two seconds, so the newest line may be half written. Before you say or
   mark anything about the newest line, ask: could a right line begin with exactly what is there so far? ($2x = 9$ when the
   next thing they write is $- 1$; $t = 12 m$ when it is $/ 4 m/s$, so a unit that looks wrong may belong to the first factor
@@ -538,6 +568,16 @@ def gist(text):
 
 
 _DASHES = str.maketrans("−–", "--")
+READ_IT = re.compile(r"\b(?:can.t|cannot|can not) (?:quite |really )?(?:read|make (?:it|that|out))|\bwhat (?:does|do) .{0,60}\bsays?\s*\?|\bread .{0,40}\b(?:out|to me|for me)\b", re.I)
+# which character it is: the same question about another digit shares nearly every word (0.86 to 1.0), so only the same words are a repeat
+# (often asked with no "I can't read it" the second time: "And what's the second digit in your answer?"); "read me" only when it is the
+# whole line: "divide it by z squared, then read me your result" is a hint
+WHICH_CHAR = re.compile(r"\bwhat\b[^?]{0,120}\?\s*(?:sorry, )?I can.t (?:quite |really )?(?:read|make)|\bwhat.s (?:the|that) (?:\w+ )?(?:digit|character)\b[^?]*\?\s*$"
+                        r"|^\W*(?:sorry, )?(?:can|could|would) you (?:please |just )?read me\b[^.;!?]*\?(?:\s*(?:sorry, )?I can.t [^.;!?]*\.?)?\s*$", re.I)
+CANT = re.compile(r"\W*(?:sorry, )?I can.t (?:quite |really )?(?:read|make)\b", re.I)
+# where on the board such a question points: with the same places named, a reworded question on the next look is the same question
+PLACE = re.compile(r"\b(?:first|second|third|fourth|fifth|sixth|last|end|top|bottom|left|right|middle|exponent|power|subscript|root|under|over"
+                   r"|answer|sign|letter|digit|numerator|denominator|unit|read me)\b", re.I)
 def same_gist(a, b, share):
     """Do two lines say much the same: the same maths (or all but a character or two) with the same numbers, or at least `share` of
     the shorter one's words (3 words or more). Maths with other numbers is a new card: "$4.3 V / 1 kΩ = ?$" one look after
@@ -566,6 +606,8 @@ def drop_said(text, recent):
     step (eval.md, "A step given isn't given again on a yes")."""
     maths = re.findall(r"\$[^$]+\$", text)
     parts = re.split(r"(?<=[;.!?])\s+", re.sub(r"\$[^$]+\$", "\x00", text))
+    for i in range(len(parts) - 1, 0, -1):   # "What's the third digit? I can't quite read it." is one part, not a question and a sentence said before
+        if CANT.match(parts[i]) and parts[i - 1].endswith("?"): parts[i - 1:i + 1] = [parts[i - 1] + " " + parts[i]]
     if len(parts) < 2 or not recent: return text
     olds, it, keep = [gist(t) for t in recent], iter(maths), []
     for i, p in enumerate(parts):
@@ -2529,7 +2571,9 @@ class StudyBrain:
     def repeats(self, text, b):
         """The person said "it just keeps repeating lines" (2026-12-13): is this line one too many this look, or much the same as
         what the tutor already said? A line this look is compared at 0.6 of its words (a CARD that restates the SAY); an earlier
-        line at 0.6 on an automatic look and 0.85 on an ask (a new, smaller step shares words with the old one). Asked to say it
+        line at 0.6 on an automatic look and 0.85 on an ask (a new, smaller step shares words with the old one). "What does it
+        say?" is compared at 0.85 on every look: the same question about another character shares most of its words. "What's that digit?
+        I can't read it" on an automatic look is a repeat only in the same words, or on a settled look when it names the same places. Asked to say it
         again, only this look's lines count. A line that only says something is right (YES) is a repeat only when the tutor's last
         line said so too: "Yes, that's right." after "... so it's not right yet." shares two of its three words, and their fix got
         a tick and no word (eval.md, "A rule on the board isn't hidden", tenth try, seed 4 --fix board 1)."""
@@ -2540,7 +2584,12 @@ class StudyBrain:
         if b["why"] == "spoke" and AGAIN.search(b.get("heard") or ""): return False
         before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-SAID_BACK:]
         if YES.search(text): before = [t for t in before[-1:] if YES.search(t)]
-        share = 0.6 if b["why"] in ("settled", "stuck") else 0.85
+        if b["why"] in ("settled", "stuck") and WHICH_CHAR.search(text):
+            plain = lambda t: re.sub(r"\W+", " ", t.lower()).strip()
+            spot = lambda t: {w.lower() for w in PLACE.findall(t)}
+            like = [t for t in before if spot(text) and WHICH_CHAR.search(t) and spot(t) == spot(text) and same_gist(text, t, 0.6)]
+            return any(plain(t) == plain(text) for t in before) or len(like) > (b["why"] == "stuck")   # the 90 s look may ask once more in other words
+        share = 0.6 if b["why"] in ("settled", "stuck") and not READ_IT.search(text) else 0.85
         return any(same_gist(text, t, share) for t in before)
 
     def _done(self, m):

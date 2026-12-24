@@ -7,7 +7,7 @@ import { href } from "../core/router.js";
 import { brandName } from "../core/brand.js";
 import { button, statusLabel, waiting } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
-import { startSignin, signinBox, signingIn, terminalRoute } from "../ui/signin.js";
+import { changedLine, startSignin, signinBox, signingIn, terminalRoute } from "../ui/signin.js";
 import { act, activityLog, isBusy } from "../ui/activity.js";
 import { firstJobs, closeLine, jobsHere } from "../ui/firstjobs.js";
 import { composer, draft, focusComposer, outFor, actions as outActions } from "../ui/composer.js";
@@ -57,6 +57,7 @@ const checkinLine = (pg, up) => {
     button("Turn off", async () => { if (await saveSettings({ setup_checkin: false }, up)) { c.on = false; F.checkinOff = true; up(); } }, { kind: "quiet", size: "s" }));
 };
 
+const redo = s => ((s.logins || []).find(l => l.changed) || {}).name || null;   // the login that holds another account's sign-in, or null for the first one
 function walkthrough(ctx, s) {
   const pg = pageData(ctx.update), up = ctx.update, n = Math.min(Math.max(F.step || 1, 1), 3);
   const go = k => { F.step = k; up(); scrollTo(0, 0); };
@@ -72,7 +73,7 @@ function walkthrough(ctx, s) {
   if (!local()) return h("div", { class: "page wt", "data-key": "start" }, card("away", "Finish this on the Hive's computer", p("Setup is only done on this computer, because it decides what the Hive may do. Open the app there to finish it.")));
   if (!pg) return page(card("reading", "Getting ready", reading()));
   seenStep(pg, [null, "account", "share", "power"][n]);
-  const signIn = api => { F.chose = api ? "api" : "claude"; seenStep(pg, "signin"); startSignin("start", null, api, up); };
+  const signIn = api => { F.chose = api ? "api" : "claude"; seenStep(pg, "signin"); startSignin("start", redo(s), api, up); };
   const logins = s.logins || [], sb = pg.sandbox_check && pg.sandbox_check.state, sbOk = pg.settings.sandbox === "on" && sb === "works";
   if (n === 2) {
     // The three choices are the first two of Settings' own (failure reports, usage reports); the rest stay in Settings.
@@ -119,7 +120,8 @@ function walkthrough(ctx, s) {
           h("span", { class: "av", "data-s": "l" }, "C"),
           h("span", { class: "grow" }, h("b", null, "Claude"), h("span", { class: "meta" }, simpleOn() ? "Your Hive works through your Claude account." : "Use your Claude plan. Agents run on it and use its limits.")),
           s.claude === false ? statusLabel("ended", "not installed") : claudeIn ? statusLabel("working", "signed in")
-            : can("logins") ? button("Sign in", () => signIn(false), { kind: "primary", busy: signingIn(), title: "Sign in to Claude Code" }) : statusLabel("ended", "not signed in")),
+            : can("logins") ? button(logins.some(l => l.changed) ? "Sign in again" : "Sign in", () => signIn(false), { kind: "primary", busy: signingIn(), title: "Sign in to Claude Code" }) : statusLabel("ended", "not signed in")),
+        claudeIn ? null : changedLine(logins),
         s.claude === false ? p("To use it, in a terminal as this account: ", h("code", null, "curl -fsSL https://claude.ai/install.sh | bash"), " Then restart this app.") : null,
         logins.length > 1 ? h("p", { class: "field-h" }, logins.filter(l => l.signed_in).length + " of " + logins.length + " logins signed in.") : null,
         s.claude !== false && !claudeIn && can("logins") ? terminalRoute(logins) : null,
@@ -154,8 +156,9 @@ function simpleStart(ctx, signed) {
   const card = (key, title, ...body) => h("div", { class: "page wt", "data-key": "start" }, h("section", { class: "wt-card", "data-key": key }, h("h2", { class: "wt-t" }, title), body));
   if (signed) return card("ready", "Your Hive is ready", p("Tell it what you want done, in your own words."), button("Start chatting", null, { href: href("comms"), kind: "primary" }));
   if (!can("logins")) return card("away", "Your Hive isn't ready yet", p("The person setting it up still has a step to finish. There's nothing for you to do here. Check back soon."));
-  return card("account", "One step left: add your Claude account", p("Your Hive works through a paid Claude account. Sign in to yours, and it can start."),
-    signinBox("start", ctx.update) || button("Sign in to Claude Code", () => startSignin("start", null, false, ctx.update), { kind: "primary", busy: signingIn() }), terminalRoute(S.app.setup && S.app.setup.logins));
+  const setup = S.app.setup || {}, logins = setup.logins;
+  return card("account", "One step left: add your Claude account", changedLine(logins) || p("Your Hive works through a paid Claude account. Sign in to yours, and it can start."),
+    signinBox("start", ctx.update) || button(redo(setup) ? "Sign in again" : "Sign in to Claude Code", () => startSignin("start", redo(setup), false, ctx.update), { kind: "primary", busy: signingIn() }), terminalRoute(logins));
 }
 
 export default {
@@ -168,7 +171,7 @@ export default {
     if (cfgd && cfgd.setup_done === false) return walkthrough(ctx, s);
     if (F.finished && !hasSent() && can("post")) return setUp(ctx);
     if (simpleOn()) return simpleStart(ctx, signed);
-    const signIn = api => { F.chose = api ? "Use API billing instead" : "Sign in with my Claude subscription"; startSignin("start", null, api, ctx.update); };
+    const signIn = api => { F.chose = api ? "Use API billing instead" : "Sign in with my Claude subscription"; startSignin("start", redo(s), api, ctx.update); };
     const rows = [
       hive("hi", p(cfgd ? "You're set up." : "Hi.", " ", cfgd ? "Hive runs agents on this computer. Tell it what you want done, in your own words, and an agent works on it in the background and answers you here."
         : "Hive runs Claude agents on this computer. Tell it what you want done, in your own words, and an agent works on it in the background and answers you here.")),
@@ -176,7 +179,7 @@ export default {
     if (s.claude === false) rows.push(hive("claude", p("Claude Code isn't installed for this account yet, and the agents need it. In a terminal, as this account:"),
       h("pre", null, h("code", null, "curl -fsSL https://claude.ai/install.sh | bash")), p("Then restart this app: ", h("code", null, "systemctl --user restart hive-dash"))));
     if (!signed) {
-      rows.push(hive("signin", p("First, sign in to Claude. Agents run on your Claude subscription and use its limits. You can use API billing instead, which charges per use."),
+      rows.push(hive("signin", changedLine(s.logins), p("First, sign in to Claude. Agents run on your Claude subscription and use its limits. You can use API billing instead, which charges per use."),
         can("logins") && !F.chose ? h("div", { class: "frow" }, button("Sign in to Claude Code", () => signIn(false), { kind: "primary" }), button("Use API billing instead", () => signIn(true))) : null,
         can("logins") && !F.chose ? terminalRoute(s.logins) : null,
         can("logins") ? null : p(h("span", { class: "muted" }, "This connection can't sign in. Open the app on this computer."))));

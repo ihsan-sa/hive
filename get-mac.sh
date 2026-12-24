@@ -312,7 +312,7 @@ main() {
   [ "${1:-}" != --print-yaml ] || { vm_yaml 4 4; exit 0; }
   [ $# = 0 ] || die "unknown option $1"
   [ "$(uname -s)" = Darwin ] || die "this is the Mac installer. On Linux: curl -fsSL https://hivelab.ca/install.sh | sh"
-  [ "$TESTED" = yes ] || [ -n "${HIVE_MAC_TEST:-}" ] || die "the Mac version is a test build that has never run on a real Mac, so it may not work. To try it anyway:
+  [ "$TESTED" = yes ] || [ -n "${HIVE_MAC_TEST:-}" ] || die "the Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work. To install it:
   curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo. It doesn't need sudo"
   major=$(sw_vers -productVersion | cut -d. -f1)

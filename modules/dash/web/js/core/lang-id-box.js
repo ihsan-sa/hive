@@ -36,5 +36,6 @@ const W = {
   "% of this account's week (100 = no cap)": "% dari minggu akun ini (100 = tanpa batas)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Hive demo bersama-sama berhenti memakai akun ini setelah memakai sebanyak ini dari minggunya; panggilan pergi ke akun lain.",
   "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "Kotak ini hanya menerima gambar yang ditempel saat kursor ada di dalamnya. Kursor sudah ada di dalamnya: tekan Ctrl+V lagi.",
+  "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.": "Akun Claude yang masuk di sini berbeda dari akun saat penyiapan, jadi Hive Anda tidak memakainya. Masuk lagi dengan akun yang Anda inginkan. Jika bukan Anda yang mengubahnya, mungkin sebuah agen.",
 };
 export default W;

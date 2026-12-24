@@ -131,7 +131,7 @@ html[data-look=a] .la-hive .btn.hv-btn.hv-stop:where(:not(:hover)){color:var(--i
    One pick of several (a window, Blocked / Thoughts, Newest / By focus): a --sunken track, 2 px in; the picked one on --surface, ink 500.
    Track = the button height (32 desktop, 36 phone). Text fields: the same height, --edge 1 px (a control's own edge, tokens.css), --r-m. */
 html[data-look=a] .page .seg{display:inline-flex;flex:none;gap:2px;height:var(--ctl);padding:2px;box-sizing:border-box;border:0;border-radius:var(--r-m);background:var(--sunken)}
-html[data-look=a] .page .seg>button{position:relative;display:inline-flex;align-items:center;gap:var(--s1);height:100%;min-height:0;margin:0;padding:0 var(--s3);
+html[data-look=a] .page .seg>button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s1);height:100%;min-height:0;margin:0;padding:0 var(--s3);
   border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-small);cursor:pointer;white-space:nowrap}
 html[data-look=a] .page .seg>button:hover{color:var(--ink)}
 html[data-look=a] .page .seg>button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:var(--w-med)}
@@ -164,7 +164,7 @@ html[data-look=a] :is(.map-tb,.cvp-ctl) .row-a-in{display:inline-flex;gap:2px}
 html[data-look=a] :is(.map-sum,.cvp-count){font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 html[data-look=a] .map-sum,html[data-look=a] .cvp-count:last-child{margin-left:auto}
 html[data-look=a] :is(.map-tb,.cvp-ctl)>.tools-btn{display:none}   /* desktop: every control shows, so Options has nothing to hold */
-html[data-look=a] .yr-tools{flex-wrap:nowrap}
+html[data-look=a] .yr-tools.yr-tools{flex-wrap:nowrap}   /* twice: .page .toolbar in the list above outweighed it, and at 320 the sort button dropped under the search */
 html[data-look=a] .yr-tools .yr-search{flex:1 1 auto}
 html[data-look=a] .yr-tools .yr-by{display:none}   /* the order is the sort icon's menu (Newest first / By focus): the seg was a second copy of it */
 @container app (width < 701px){
@@ -285,20 +285,23 @@ html[data-look=a] .page[data-view=yours] .yr-meta{margin:0 0 calc(var(--s3) - va
 html[data-look=a] .cm .cm-convo>.cm-head{position:absolute;z-index:3;top:0;left:0;right:0;display:flex;align-items:center;gap:var(--s2);
   min-height:var(--tap);padding:var(--s3) var(--s4) var(--s2) calc(var(--s8));box-sizing:content-box;background:var(--bg)!important}
 html[data-look=a] .cm-convo>.cm-head .cm-title-b{display:grid;gap:0;min-width:0;max-width:var(--read-w);margin:0 auto 0 0;padding:0 var(--s2);border:0;border-radius:var(--r-m);background:none;font:inherit;text-align:left;color:var(--ink);cursor:pointer}
+html[data-look=a] .cm-convo>.cm-head .cm-title-b:not(:has(.cm-title-sub)){grid-auto-flow:column;justify-content:start;align-items:center;column-gap:var(--s1)}   /* an empty chat has no second line: its arrow fell under the name */
 html[data-look=a] .cm-convo>.cm-head .cm-title{font-size:var(--fs-title);font-weight:var(--w-bold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:flex;align-items:center;gap:var(--s1);font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-look=a] .cm-convo>.cm-head .cm-tools{display:flex;gap:var(--s1);flex:none}
 @container app (width < 701px){
   html[data-look=a] .cm .cm-convo>.cm-head{padding:6px 6px 6px 54px}
 }
+/* The title menu's rows start at the left, icon then words: the centred .btn above beat components.css's flex-start */
+html[data-look=a] .cm-convo .cm-menu>.btn{justify-content:flex-start}
 /* The search open on a phone: the field has a whole line under the title, from the ≡'s edge to the screen's (the .cm-tools rule above beat chat.css's
    display:contents, so the field ran 100 px past the screen and the page slid sideways: IMG_2366, 122316140006). Test: drive_phone_open.mjs */
 @media (max-width:599px){
   html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tools{display:contents}
-  html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tools>.cm-find{flex:1 0 calc(100% + 38px);width:auto;max-width:none;margin:2px 4px 4px -42px}
+  html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tools>.cm-find{flex:1 0 calc(100% + 38px);width:auto;max-width:none;height:44px;box-sizing:border-box;margin:2px 4px 4px -42px}
   html[data-look=a] .cm-convo>.cm-head[data-find]:not([data-more])>.cm-tt{flex:1 1 0;min-width:0}   /* a long title shortens; it doesn't push the buttons down a line */
   /* More open as well: the field has the first line, the tools the next */
-  html[data-look=a] .cm-convo>.cm-head[data-find][data-more]>.cm-tools>.cm-find{order:-2;flex:1 0 100%;width:auto;max-width:none;margin:2px 0 4px}
+  html[data-look=a] .cm-convo>.cm-head[data-find][data-more]>.cm-tools>.cm-find{order:-2;flex:1 0 100%;width:auto;max-width:none;height:44px;box-sizing:border-box;margin:2px 0 4px}
 }
 
 /* ---- Focus page: wide. Main column and a --rail-w side column, --s7 apart; phone: one column, the side after the main.
@@ -750,7 +753,8 @@ html[data-look=a] .page.sa [data-key=memory] .lr-in>.frow-end{grid-column:2}
   html[data-look=a] .page .toolbar:has(>.ag-cnt)>.seg{order:2;flex:1 0 100%}
   html[data-look=a] .page .toolbar:has(>.ag-cnt)>.seg>*{flex:1;justify-content:center}
   html[data-look=a] .page .toolbar:has(>.ag-cnt)>select,html[data-look=a] .page .toolbar:has(>.ag-cnt)>:has(>select){margin-left:auto}
-  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-fp{order:4}
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-fp{order:4;flex:1 0 100%;min-width:0;max-width:100%;margin-left:0;row-gap:var(--s2)}   /* it holds selects too, so the rule above pushed it off the right edge */
+  html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-fp>select{flex:1 1 140px;min-width:0;max-width:100%}
   html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-cnt{order:5;flex:1 0 100%}
   html[data-look=a] .page .toolbar:has(>.ag-cnt)>.ag-sum{order:6;flex:1 0 100%;margin:0}
   html[data-look=a] .cvp .cvp-ctl:not(:has(>.tools-btn[aria-expanded=true])){display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto}
@@ -773,6 +777,7 @@ html[data-look=a] .cm-home .cm-need .cm-need-m .ref.pill,html[data-look=a] .page
   html[data-look=a] .agp[data-host=panel] .ph-title{padding-left:0}   /* the panel's bar is above it, so the menu button is too */
   /* a picker beside other tools shows whole: 6 px beside each word, no scroll fade for a 4 px overhang */
   html[data-look=a] .page :is(.map-tb,.cvp-ctl) .seg>button{padding:0 6px}
+  html[data-look=a] .page .map-tb>.seg>button{min-width:32px!important;justify-content:center}   /* "1h" alone was 25 px wide */
   html[data-look=a] .page .map-tb>.seg{flex:none}
   /* Knowledge's first page has no crumbs: the empty bar above the search goes */
   html[data-look=a] .kb .kb-top:not(:has(.kb-crumbs *)){display:none}

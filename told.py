@@ -172,8 +172,11 @@ def within(at, spans):
     return bool(at) and any(a and a <= at and (b is None or at <= b) for a, b in spans)
 
 def notes(path):
-    """The memory index of the login a session belongs to: every line of it is read out at each start."""
-    try: return (Path(path).parent / "memory" / "MEMORY.md").read_text() if path else ""
+    """The memory index of the login a session belongs to. Every line of it was read out at each start until config "auto_memory": false; the launch the starter kept says whether this run still got it. None kept: today's setting."""
+    if not path: return ""
+    try: off = (json.loads((STATE / "sleep_compact" / "spec" / f"{Path(path).stem}.json").read_text()).get("env") or {}).get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
+    except (OSError, ValueError, AttributeError): off = load(CORE / "config.json", {}).get("auto_memory") is False
+    try: return "" if off else (Path(path).parent / "memory" / "MEMORY.md").read_text()
     except OSError: return ""
 
 def chat(thread, most=AGENTS):

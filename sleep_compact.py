@@ -63,7 +63,7 @@ def flag():
 
 def boxed():
     """The sandbox is on: agents run in boxes and this runs outside, so it can't resume a session an agent wrote."""
-    import sandbox
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import sandbox  # the unit runs python3 -I, which leaves this folder off the path
     return sandbox.on()
 
 def arm(trial, sid, share):

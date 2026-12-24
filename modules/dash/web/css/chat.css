@@ -462,7 +462,7 @@ html[data-read="1.3"]{--read-scale:1.3}
 /* the markdown layer behind the box keeps the width it was measured at; after a window resize it must not run off the side */
 .cp-bd{max-width:100%}
 /* phone.css flattens .menu-i-t to one clipped line; the composer's menus keep the note under the label */
-.cp-addmenu .menu-i-t,.cp-aamenu .menu-i-t,.cp-mmenu .menu-i-t{display:flex;flex-direction:column;white-space:normal}
+:is(.cp-menu,.cp-addmenu,.cp-aamenu,.cp-mmenu,.cp-fmenu) .menu-i-t{display:flex;flex-direction:column;white-space:normal}
 /* R7 step 4: the For-you dot (design item 26) follows the name line into .msg-c */
 .msg[data-who=agent][data-show=you]:not([data-ask]):not([data-asks])>.msg-c>.msg-h::before{content:"";width:6px;height:6px;margin-right:2px;border-radius:50%;background:var(--accent,#b8730a);flex:none;align-self:center}
 /* R7 step 4: a long report keeps its author line pinned while you scroll it, grouped or not */
@@ -580,7 +580,7 @@ html[data-read="1.3"]{--read-scale:1.3}
   .cm-title-sub[data-state=asks]>b{color:var(--accent-ink)}
 }
 .cm-menu-st{display:none}
-@media (max-width:699px){.cm-menu-st{display:grid;gap:4px;padding:var(--s2) var(--s3) var(--s3);margin-bottom:var(--s1);border-bottom:1px solid var(--line);color:var(--ink-2);max-width:min(340px,86vw);max-height:min(40vh,240px);overflow:auto}.cm-menu-st p{margin:0}}
+@media (max-width:699px){.cm-menu-st{display:grid;gap:4px;padding:var(--s2) var(--s3) var(--s3);margin-bottom:var(--s1);border-bottom:1px solid var(--line);color:var(--ink-2);max-height:min(40vh,240px);overflow:auto}.cm-menu-st p{margin:0}}
 /* E12: version arrows, Edit and Retry under a message; the inline editor */
 .msg-ver{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1,4px) var(--s2,8px);margin-top:var(--s1,4px)}
 .msg-ver>.msg-copy{--h:28px;margin-right:calc(-1 * var(--s1,4px))}

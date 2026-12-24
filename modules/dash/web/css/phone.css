@@ -49,8 +49,9 @@
   .menu-i{min-height:44px;font-size:var(--fs-body)}
   .menu-i-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
   .scrim{background:var(--scrim)}
+  .scrim:has(~.menu){z-index:60}   /* just under the sheet (61): the floating Menu button (45) stayed bright on top of the dim */
   /* the composer's menus sit beside their button on a wide window (chat.css), which ran To and Model off the left edge here and left Attach short of the right one */
-  .cp .menu.cp-menu,.cp .menu.cp-mmenu,.cp .menu.cp-mmenu[data-side=bottom-end],.cp .menu[data-side=top-start]{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:75vh}
+  .cp .menu.cp-menu,.cp .menu.cp-mmenu,.cp .menu.cp-mmenu[data-side=bottom-end],.cp .menu.cp-fmenu,.cp .menu[data-side=top-start]{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:75vh;box-shadow:0 0 0 100vmax var(--scrim)}   /* the shadow is the dim behind it: these have no scrim of their own */
   .dlg{position:fixed;top:auto;bottom:0;left:0;right:0;margin:0;transform:none;width:auto;max-width:none;max-height:85vh;overflow:auto;border-radius:var(--r-xl) var(--r-xl) 0 0;border-bottom:0;padding-bottom:calc(var(--s5) + env(safe-area-inset-bottom,0px));animation:sheetin var(--dur-l) var(--ease)}
   .dlg-a{flex-wrap:wrap}
   .dlg-a .btn{flex:1 1 auto}
@@ -322,6 +323,7 @@
 @container app (width < 700px){
   .page .input:not(textarea){height:40px}
   .ph-after .input:not(textarea){margin-block:-4px}   /* a page head's search box: the 40 px box takes the room of the 32 px one it was, so the Agents page's first row stays in the top half at 800 px (drive_agent_status) */
+  .ph-after .ag-fp>.input:not(textarea){margin-block:0}   /* the opened filters stack in rows: that -4 px ate the gap between them */
   /* a Settings switch: a 44x40 box that takes 44x40 of room (E56f: no negative margin, so it no longer reaches over the row above or
      below); the track is its ::before, the knob its ::after. Only in Settings: the dense rows of Timeline, Focus, Board and Mesh keep theirs. */
   .set-s .switch{width:44px;height:40px;margin:0;border-radius:0;background:none}

@@ -1374,8 +1374,8 @@ def setup_note():
             "Until then it sends nothing, not even failure reports. Here in the terminal: hive setup (Ctrl-C this first). In a browser: the address from hive web.")
 
 def signin_rejected(l, told=None):
-    """The starter's record {since, creds, told} while Claude rejects login dir l, else None. `claude auth status` reads local files only,
-    so it still says signed in. Same rule as the dash's login_rejected: rejected while the credentials file is the one the starter saw refused."""
+    """The starter's record {since, creds, told} while Claude rejects login dir l, else None. `claude auth status` asks nobody whether the
+    sign-in still works, so it still says signed in. Same rule as the dash's login_rejected: rejected while the credentials file is the one the starter saw refused."""
     try:
         if told is None: told = json.loads((STATE / "starter.json").read_text()).get("auth_told") or {}
         a = told.get(str(l))
@@ -1387,17 +1387,24 @@ def signin_rejected(l, told=None):
 
 def signin_cmd(l):
     """What to type to sign login dir l in again."""
+    try:
+        c = read_cfg()
+        if boxed() and str(l) in {str(Path(x).expanduser()) for x in c["logins"]}: return f"hive login signin {login_name(c, l)}"   # agents write in that folder: login_signin
+    except (OSError, ValueError, KeyError): pass
     own = str(l) == str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude")
     return ("" if own else f"CLAUDE_CONFIG_DIR={shlex.quote(str(l))} ") + "claude auth login"
+
+CHANGED = "is now signed in to another account than it was set up with. If you did that, sign in to it once more; if you didn't, an agent may have, and signing in again puts it right. Until then no step is reviewed on it."
 
 def signin_note():
     """What a person in a terminal is told while Claude rejects a login agents run on, or None. The starter's notice needs a screen and
     its post needs the app or a connector, so on a Linux server neither reached an owner who works in a terminal (2026-12-23)."""
     try:
+        logins, off = [str(Path(l).expanduser()) for l in json.loads((CORE / "config.json").read_text())["logins"]], paused_logins()
+        for l in logins if (sb := boxed()) else ():
+            if l not in off and sb.changed(l): return f"The Claude login {login_name(read_cfg(), l)} {CHANGED} Here in the terminal: {signin_cmd(l)}."
         told = json.loads((STATE / "starter.json").read_text()).get("auth_told") or {}
         if not told: return None
-        logins = [str(Path(l).expanduser()) for l in json.loads((CORE / "config.json").read_text())["logins"]]
-        off = paused_logins()
         for l in logins:
             a = signin_rejected(l, told)
             if not a or not a.get("told") or l in off: continue
@@ -1587,9 +1594,12 @@ def module_links(d):
     return out
 
 def module_stop_units(d):
-    """Stop and disable the services and timers a module installed, and take away their unit files and drop-ins. Only this module's: a link into its folder, or in a Hive inside someone's account (units are written out there) a file of that name."""
+    """Stop and disable the services and timers a module installed, and take away their unit files and drop-ins. Only this module's: a link into its folder, in a Hive inside someone's account (units are written out there) a file of that name, or one install.sh marked as written out (no /usr/bin/python3 on the machine)."""
+    def ours(p):
+        try: return p.read_text().startswith("# written out by the Hive install")
+        except (OSError, ValueError): return False
     u, account = HOME / ".config/systemd/user", (HOME / ".hive-account").exists()
-    units = [f.name for f in sorted(d.glob("*.service")) + sorted(d.glob("*.timer")) if ((u / f.name).is_symlink() and (u / f.name).resolve().is_relative_to(d.resolve())) or (account and (u / f.name).is_file())]
+    units = [f.name for f in sorted(d.glob("*.service")) + sorted(d.glob("*.timer")) if ((u / f.name).is_symlink() and (u / f.name).resolve().is_relative_to(d.resolve())) or ((u / f.name).is_file() and not (u / f.name).is_symlink() and (account or ours(u / f.name)))]
     if not units: return
     def ctl(*argv):
         try: return subprocess.run(["systemctl", "--user", *argv], capture_output=True, text=True, timeout=120).returncode == 0
@@ -2108,8 +2118,10 @@ def login_name(c, path):
 def login_env(d):
     return {**{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "HIVE_NAME")}, "CLAUDE_CONFIG_DIR": str(d)}
 
-def login_status(d):
-    """What `claude auth status` says about login dir d, {} if not signed in. Uses no model usage."""
+def login_status(d, own=False):
+    """What `claude auth status` says about login dir d, {} if not signed in. Uses no model usage. With the sandbox on it's read from the files: agents write in
+    that folder, and what they left there can send Claude's own calls, sign-in and all, through a proxy of theirs."""
+    if (sb := boxed()): return sb.status(d, own)
     try:
         s = json.loads(subprocess.run(["claude", "auth", "status", "--json"], env=login_env(d), capture_output=True, text=True, timeout=30).stdout)
         return s if s.get("loggedIn") else {}
@@ -2211,21 +2223,31 @@ def lines_text(c, path):
     return (f"stop at {pct(w) if w is not None else str(c.get('usage_stop_pct', '?')) + '% (global)'} weekly, " + (f"{pct(h)} 5-hour" if h is not None else "no 5-hour stop")
             + (f"; hard stop at {hard}" if hard else ""))
 
+def login_signin(name):
+    """Sign a login in again, in a clean folder: `claude auth login` run on the login itself starts what an agent may have left in it."""
+    c = read_cfg(); hit = [l for l in c["logins"] if name == login_name(c, l)]
+    if not hit: sys.exit(f"Usage: hive login signin NAME. No login called {name}. See: hive login list")
+    if not sys.stdin.isatty(): sys.exit("Signing in needs a terminal: run this yourself, as this account.")
+    d = Path(hit[0]).expanduser()
+    with box().signing_in(d) as new: rc = subprocess.run(["claude", "auth", "login"], env=login_env(new)).returncode
+    if rc: sys.exit(f"The sign-in didn't finish, so {name} is as it was.")
+    print(f"{name} is signed in{' as ' + e if (e := login_status(d).get('email')) else ''}.")
+
 def login_add(name, paused=False):
     c = read_cfg()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name): sys.exit("A login name is lowercase letters, digits and dashes, like cc3.")
     listed = {login_name(c, l): l for l in c["logins"]}
     if name in listed: sys.exit(f"{name} is already a login ({listed[name]}).")
     d = HOME / f".claude-{name}"
-    if not login_status(d):
+    if not login_status(d, own=True):   # an environment's token isn't this login's
         if not sys.stdin.isatty(): sys.exit("Signing in needs a terminal: run this yourself, as this account.")
         print(f"Sign in with the account for {name}. If no browser opens, open the link it prints, then paste the code back here.")
         d.mkdir(exist_ok=True, mode=0o700)
-        subprocess.run(["claude", "auth", "login", "--claudeai"], env=login_env(d))
-    st = login_status(d)
+        with box().signing_in(d) as new: subprocess.run(["claude", "auth", "login", "--claudeai"], env=login_env(new))
+    st = login_status(d, own=True)
     if not st: sys.exit(f"{name} isn't signed in, so nothing changed. Run the command again to retry.")
     for other, l in listed.items():  # the same account twice would look like room it doesn't have
-        if login_status(Path(l).expanduser()).get("email") == st.get("email"):
+        if st.get("email") and login_status(Path(l).expanduser()).get("email") == st["email"]:
             sys.exit(f"That account ({st.get('email')}) is already login {other}, so nothing changed. "
                      f"To use another account: CLAUDE_CONFIG_DIR={d} claude auth logout, then run this again.")
     f, first = d / "settings.json", Path(c["logins"][0]).expanduser() / "settings.json"
@@ -2234,9 +2256,9 @@ def login_add(name, paused=False):
     used = login_weekly(d)
     stop = c["usage_stop_pct"]
     if used is None or used < 100:  # a real one-word run, with the flags agents run with, on the cheapest model
-        with tempfile.TemporaryDirectory() as cwd:
+        with tempfile.TemporaryDirectory() as cwd, box().outside(d) as clean:
             r = subprocess.run(["claude", "-p", "Reply with the single word ok.", "--model", "haiku", "--strict-mcp-config", *c["claude_args"]], cwd=cwd,
-                               env=login_env(d), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+                               env=login_env(clean), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
         if r.returncode and not re.search(r"usage limit|rate limit|hit your limit|limit reached|out of (extra )?usage", r.stdout + r.stderr, re.I):
             sys.exit(f"A test run on {name} failed, so it wasn't added (exit {r.returncode}):\n{(r.stdout + r.stderr)[-800:]}")
     c = read_cfg()  # again: the config may have changed during the sign-in
@@ -2335,6 +2357,7 @@ def cmd_login(a):
     if a.do == "add":
         if not a.name: sys.exit("Usage: hive login add NAME  (for example: hive login add cc3)")
         return login_add(a.name, a.paused)
+    if a.do == "signin": return login_signin(a.name)
     if a.do == "pick":
         # The login the starter would give a new run now (same stop lines, holds and 5-hour lines), so a job that calls claude
         # and waits in heavy's queue picks its login when it starts, not when it was queued (2026-12-16: a4f57's design_bench
@@ -2383,7 +2406,7 @@ def cmd_login(a):
         return
     for l in c["logins"]:
         d = Path(l).expanduser(); st = login_status(d)
-        print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or 'NOT SIGNED IN'}{'  REJECTED, sign in again: ' + signin_cmd(d) if st and signin_rejected(d) else ''}{'  PAUSED' if str(d) in paused_logins() else ''}  ({lines_text(c, str(d))})")
+        print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or ('signed in' if st else 'NOT SIGNED IN')}{'  ANOTHER ACCOUNT than it was set up with, sign in again: ' + signin_cmd(d) if (sb := boxed()) and sb.changed(d) else ''}{'  REJECTED, sign in again: ' + signin_cmd(d) if st and signin_rejected(d) else ''}{'  PAUSED' if str(d) in paused_logins() else ''}  ({lines_text(c, str(d))})")
 
 if len(sys.argv) > 1 and not os.environ.get("HIVE_NAME") and not os.environ.get("HIVE_BROKER") and sys.stderr.isatty():  # a person's own terminal, any command; the door says it itself
     if not sys.argv[1].startswith("-") and (n := signin_note()): print(n, file=sys.stderr)
@@ -2811,8 +2834,8 @@ p = sp.add_parser("waits", help="hive waits [--after 12]: runs that stopped on a
 p.add_argument("--after", type=float, default=12); p.set_defaults(f=cmd_waits)
 p = sp.add_parser("stalled", help="hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with something still open (an ask, a question, a name that got no reply); --all adds resting ones")
 p.add_argument("--quiet", default="2h"); p.add_argument("--within", default="3d"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_stalled)
-p = sp.add_parser("login", help="hive login list | pick [--model M] | order [even | NAME NAME ...] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: even uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
-p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick", "order"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("more", nargs="*", help="with order: the rest of the names"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
+p = sp.add_parser("login", help="hive login list | pick [--model M] | order [even | NAME NAME ...] | add NAME [--paused] | signin NAME | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: even uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; signin signs one in again; a paused login is still read for usage but gets no runs)")
+p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick", "order", "signin"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("more", nargs="*", help="with order: the rest of the names"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off")
 p.add_argument("--hard-weekly", dest="hard_weekly", help="with limit: stop running agents at once at N%% weekly, or off")
 p.add_argument("--hard-five-hour", dest="hard_five_hour", help="with limit: stop running agents at once at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)

@@ -53,7 +53,7 @@ export function loginRow(U, l, t, span = 48 * HOUR) {
   carry(a5); carry(a7);
   const any = a => a.some(v => v != null), series = [a7, ...(!no5 && any(a5) ? [a5] : [])];
   // Signing in lives in Settings; a lapsed account says so here too, because this is where it stops working.
-  const out = S.app.app && ((S.app.setup && S.app.setup.logins) || []).some(x => x.name === l.name && !x.signed_in);
+  const out = S.app.app && ((S.app.setup && S.app.setup.logins) || []).find(x => x.name === l.name && !x.signed_in);
   return {
     key: l.name, name: l.name, tag: l.plan ? (short ? l.plan : `plan: ${l.plan}`) : null, dim: l.paused,
     state: out ? { key: "out" } : l.paused ? { key: "paused", text: "paused: no new runs" } : inUse(l, U) ? { key: "inuse" } : { key: "atstop" },
@@ -61,7 +61,7 @@ export function loginRow(U, l, t, span = 48 * HOUR) {
       : `Stops at ${wStop}% weekly${st.weekly == null ? " (global)" : ""}` + (no5 ? ". No 5-hour limit on this plan." : hStop != null ? `, ${hStop}% 5-hour.` : ", no 5-hour stop."),
     gauges: [weekly, five, ...models].filter(Boolean),
     history: any(a7) || any(a5) ? chart({ series, kind: "step", start, step, max: 100, mark: wStop, compact: true, height: 44, area: false, names: ["weekly", "5-hour"], fmt: v => Math.round(v) + "%" }) : h("span", { class: "meta" }, "no history yet"),
-    actions: [out && can("logins") ? button("Sign in", null, { size: "s", href: href("settings", "accounts") }) : null,
+    actions: [out && can("logins") ? button(out.changed ? "Sign in again" : "Sign in", null, { size: "s", href: href("settings", "accounts") }) : null,
       ...(can("limits") ? [button(S.app.app ? "Stop line" : "Stop lines", () => askLimits(U, l), { size: "s" }), button(l.paused ? "Resume" : "Pause", () => askPause(U, l), { size: "s", kind: "quiet" })] : [])],
   };
 }

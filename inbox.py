@@ -1638,6 +1638,10 @@ def main():
                 import walls
                 note = "\n\n".join(x for x in (note, walls.note(name, rec.get("at", ""), payload)) if x)
             except Exception: pass
+            try:
+                import shownotes
+                note = "\n\n".join(x for x in (note, shownotes.note(name, rec.get("at", ""), payload)) if x)
+            except Exception: pass
         if note: print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": note}}))
         return
     if event in ("PostToolUse", "PostToolUseFailure"): unlisten(name)
@@ -1679,6 +1683,11 @@ def main():
         try:
             import walls
             if (w := walls.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, w) if x)
+        except Exception: pass
+    if event in ("PostToolUse", "PostToolUseFailure") and not os.environ.get("HIVE_DOOR"):  # a kb note whose pattern this call matches: told once a run (shownotes.py)
+        try:
+            import shownotes
+            if (sn := shownotes.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, sn) if x)
         except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure"):  # a pause made after this run began reaches it here, once (pause_note)
         try: pn = pause_note(name, rec)

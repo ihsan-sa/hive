@@ -89,7 +89,7 @@ const COLS = [
   { k: "calls", label: "Calls", num: 1, title: "Model calls, subagents included", get: a => a.calls ?? -1, render: a => (a.calls == null ? "–" : int(a.calls)) },
   { k: "tools", label: "Tools", num: 1, title: "Tool calls in its session logs", get: a => a.tools, render: a => int(a.tools) },
   { k: "posts", label: "Posts", num: 1, get: a => a.posts, render: a => a.posts },
-  { k: "children", label: "Started", num: 1, title: "Agents it started", get: a => a.spawned, render: a => a.spawned },
+  { k: "children", label: "Started", pick: "Agents it started", num: 1, title: "Agents it started", get: a => a.spawned, render: a => a.spawned },
 ];
 
 // ---- Helpers (subagents): the Show control picks Agents (the default), Helpers (one flat list) or Both (each helper under its owner).
@@ -225,7 +225,7 @@ export default {
     const fold = (k, label) => h("details", { class: "now-more ag-f", open: L[k] || null, ontoggle: (e, n) => { if (e.target === n && !!L[k] !== n.open) { L[k] = n.open; ctx.update(); } } }, h("summary", null, label));
     return metrics({
       header: pageHeader({ subnav: pageNav(), title: "Agents", hint: `Every agent that has run, ${s.k === "spawned" && s.d < 0 ? "newest first" : s.k === "spawned" ? "oldest first" : "sorted by the column you chose"}.`, after: toolbar(
-        input({ type: "search", placeholder: matchMedia("(max-width: 640px)").matches ? `Search name, ${S.app.app ? "conversation" : "thread"}, model` : `Search name, ${S.app.app ? "conversation" : "thread"}, model, who started it`, "aria-label": "Search agents", value: L.q, oninput: e => set("q", e.target.value) }),
+        input({ type: "search", placeholder: matchMedia("(max-width: 640px)").matches ? "Search agents" : `Search name, ${S.app.app ? "conversation" : "thread"}, model, who started it`, "aria-label": "Search agents", value: L.q, oninput: e => set("q", e.target.value) }),
         seg(STATUS.filter(x => ["all", "running", "ended", "failed"].includes(x[0]) || x[0] === L.status).map(([k, l]) => [k, k === "all" ? "All" : l]), L.status, v => set("status", v), { label: "Status" }),
         // A phone keeps the list where it starts: Show sits in Filters until it is set off Agents (R67's 420 px line), and the count's helper link switches it too
         // No count on the Helpers choice: it counted every helper of 7 days (616) beside "411 helpers not shown" for the agents listed, two numbers for
@@ -241,9 +241,9 @@ export default {
             picker(S.app.app ? "Started" : "Spawned", L.since, SINCE, v => set("since", v))),
         fold("cOpen", "Columns"),
         !L.cOpen ? null : h("div", { class: "toolbar ag-f ag-fp", "data-key": "columns" }, COLS.map(c => h("label", { class: "meta" }, h("input", { type: "checkbox", checked: on.has(c.k), disabled: c.k === "name" ? "" : null,
-            onchange: e => { const n = new Set(on); e.target.checked ? n.add(c.k) : n.delete(c.k); setPref("agents.cols", [...n]); L.sig = ""; ctx.update(); } }), " " + c.label))),
+            onchange: e => { const n = new Set(on); e.target.checked ? n.add(c.k) : n.delete(c.k); setPref("agents.cols", [...n]); L.sig = ""; ctx.update(); } }), " " + (c.pick || c.label)))),
         narrowed && found.length < all.length - nHouse ? button("Clear", () => { Object.assign(L, { q: "", status: "all", by: "all", since: "all", model: "all", account: "all", limit: PAGE }); ctx.update(); }, { kind: "quiet", size: "s" }) : null,
-        stack ? picker("Sort", s.k, cols.map(c => [c.k, "Sort: " + c.label]), k => { const d = COLS.find(x => x.k === k).num || k === "spawned" ? -1 : 1; setPref("agents.sort", { k, d }); L.limit = PAGE; ctx.update(); }) : null,   // the column headers sort on a desktop; a phone has no header row
+        stack ? picker("Sort", s.k, cols.map(c => [c.k, "Sort: " + (c.pick || c.label)]), k => { const d = COLS.find(x => x.k === k).num || k === "spawned" ? -1 : 1; setPref("agents.sort", { k, d }); L.limit = PAGE; ctx.update(); }) : null,   // the column headers sort on a desktop; a phone has no header row
         // The count and its button are one row on a phone: one digit more once the whole log is in wrapped them apart and pushed the list 48 px (R67). It wraps only where one row does not fit: at 320 px the housekeeping button ran 17 px off the side.
         h("div", { class: "ag-cnt", "data-key": "count" }, mode === "helpers" ? h("span", { class: "meta" }, `${plural(HL.length, "helper")}, started by ${plural(owners(HL), "agent")}`, hUsd(HL) ? " · " + money(hUsd(HL)) : null)
           : mode === "both" && HB.length ? h("span", { class: "meta" }, `${int(found.length + HB.length)} shown: ${plural(found.length, "agent")} and ${plural(HB.length, "helper")}`)
