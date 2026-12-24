@@ -1,4 +1,4 @@
-# bash inside.sh USER account|root
+# bash inside.sh USER account|root|one-line
 U=$1; how=$2; fail=0
 ok() { echo "RESULT ok   $how: $1"; }; bad() { echo "RESULT FAIL $how: $1"; fail=1; }
 as() { su - "$U" -c "export XDG_RUNTIME_DIR=/run/user/\$(id -u); $1"; }
@@ -6,11 +6,15 @@ E="HIVE_PLAIN=1 HIVE_CODEX=0 HIVE_VOICE=0 HIVE_ACCEPT=1 HIVE_RETRY_WAIT=1"
 if [ "$how" = account ]; then
   H=$(getent passwd "$U" | cut -d: -f6); cp -r /tmp/hive "$H/core"; chown -R "$U:" "$H/core"
   as "$E ~/core/install.sh" > /tmp/out 2>&1; rc=$?
+elif [ "$how" = one-line ]; then
+  # What the website serves, piped to sh by someone with sudo. Only the address it clones from is local.
+  cp -r /tmp/hive /tmp/repo; chown -R bob: /tmp/repo
+  su - bob -c "cat /tmp/repo/get.sh | env $E HIVE_REPORT=0 HIVE_REPO=/tmp/repo HIVE_USER=$U sh" > /tmp/out 2>&1; rc=$?
 else
   env $E bash /tmp/hive/install.sh "$U" > /tmp/out 2>&1; rc=$?
 fi
 [ $rc = 0 ] && ok "install.sh finished" || bad "install.sh stopped with $rc"
-tail -n 30 /tmp/out | cut -c1-300 | sed 's/^/     | /'
+tail -n 30 /tmp/out | cut -c1-300 | sed 's#http://127[^ ]*#(address)#; s/^/     | /'
 id "$U" >/dev/null 2>&1 || { bad "no user $U"; exit 1; }
 H=$(getent passwd "$U" | cut -d: -f6); sleep 8
 for s in hive-starter hive-dash; do st=$(as "systemctl --user is-active $s" 2>&1); [ "$st" = active ] && ok "$s active" || { bad "$s: $st"; as "journalctl --user -u $s -n 15 --no-pager" 2>&1 | cut -c1-300; }; done

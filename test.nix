@@ -1,4 +1,4 @@
-# A NixOS machine with no internet: the released Hive installed as a person would, once in a spare account and once as root.
+# A NixOS machine with no internet: the released Hive installed as a person would, once in a spare account, once as root and once with the website's one line by a person with sudo.
 # No login or secret: claude is a stub. HIVE_PLAIN keeps the app's address out of this log.
 { pkgs ? import <nixpkgs> { } }:
 let
@@ -10,6 +10,9 @@ pkgs.testers.runNixOSTest {
     virtualisation = { memorySize = 4096; cores = 2; diskSize = 8192; };
     environment.systemPackages = with pkgs; [ git python3 curl bubblewrap claude iproute2 ];
     users.users.alice = { isNormalUser = true; linger = true; };
+    users.users.bob = { isNormalUser = true; extraGroups = [ "wheel" ]; };
+    # No password to type in a test; the two switches keep it from trying downloads this machine can't make.
+    security.sudo = { wheelNeedsPassword = false; extraConfig = "Defaults env_keep += \"HIVE_CODEX HIVE_VOICE HIVE_ACCEPT\""; };
   };
   testScript = ''
     fail = []
@@ -24,7 +27,7 @@ pkgs.testers.runNixOSTest {
     check("no /usr/bin/python3", sh("test ! -e /usr/bin/python3")[0] == 0)
     machine.copy_from_host("${./inside.sh}", "/tmp/inside.sh")
     sh("cp -r ${./tree} /tmp/hive; chmod -R u+w /tmp/hive")
-    for who, how in (("alice", "account"), ("hive", "root")):
+    for who, how in (("alice", "account"), ("hive", "root"), ("oneline", "one-line")):
         rc, out = sh(f"bash /tmp/inside.sh {who} {how}", 600)
         print(out)
         check(f"{how} install", rc == 0)
