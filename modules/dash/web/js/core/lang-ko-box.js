@@ -36,5 +36,6 @@ const W = {
   "% of this account's week (100 = no cap)": "이 계정 주간 사용량의 % (100 = 한도 없음)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "데모 Hive들이 함께 이 계정 주간 사용량의 이만큼을 쓰면 이 계정 사용을 멈추고, 호출은 다른 계정으로 갑니다.",
   "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "이 상자는 커서가 안에 있을 때만 붙여넣은 이미지를 받습니다. 지금 커서가 안에 있으니 Ctrl+V를 다시 누르세요.",
+  "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.": "설정할 때와 다른 Claude 계정으로 로그인되어 있어 Hive가 이 계정을 사용하지 않습니다. 원하는 계정으로 다시 로그인하세요. 직접 바꾸지 않았다면 에이전트가 바꿨을 수 있습니다.",
 };
 export default W;

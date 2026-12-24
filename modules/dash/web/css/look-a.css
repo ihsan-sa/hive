@@ -309,7 +309,9 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   /* ≡ at the top left and, on the home, New chat at the top right: 44 px, floating over the page */
   html[data-look=a] #main .cm .la-peekb{display:inline-flex;align-items:center;justify-content:center}
   html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(env(safe-area-inset-top,0px) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg);box-shadow:var(--la-float)}
+  html[data-look=a] #main .cm:has(.cp .menu) :is(.la-peekb,.la-newb){z-index:1}   /* under the dim of a sheet opened from the composer (home docks it at z 6), as under every other sheet */
   /* they float over text once the page scrolls, so they take the one soft shadow for what floats; without it a plain disc cut a heading with no edge to show why (design pass 12-15 #17) */
+  html[data-look=a] #main .cm[data-list] .la-peekb{display:none}   /* the list page has its own way back at its top left; the ≡ sat on it */
   html[data-look=a] #main .cm .la-peekb{left:6px}
   html[data-look=a] #main .cm .la-newb{right:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
   html[data-look=a] #main .cm .la-peekb .ic,html[data-look=a] #main .cm .la-newb .ic{width:22px;height:22px}
@@ -463,6 +465,9 @@ html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
   html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w{order:-1}
   /* the open row sits under the ≡, not beside it: it takes the head's whole width back, or nine tools in 318 px wrapped to two lines (a1c2a, la_pages at 390) */
   html[data-look=a] #main .cm:not([data-list]) .cm-head[data-more]>.cm-tools{margin-left:-52px;flex-basis:calc(100% + 52px);max-width:calc(100% + 52px)}
+  /* the ... button stays at the end of the title's line, where it was tapped: with two faces the row was full and it dropped to a line of its own */
+  html[data-look=a] #main .cm:not([data-list]) .cm-head[data-more]>.cm-tools>.cm-more-b{position:absolute;top:6px;right:6px}
+  html[data-look=a] #main .cm:not([data-list]) .cm-head[data-more]>.cm-tt{padding-right:40px;box-sizing:border-box}
   html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w>.avs-pop{left:0;right:auto;max-width:calc(100vw - 16px)}
   html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w .avs-pop-l{align-items:flex-start}
 }
@@ -632,8 +637,9 @@ html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short
   html[data-look=a][data-has-lost] .la-peekb{top:2px}
   html[data-look=a] .banner.lost{padding-inline:56px}
 }
-@media (max-width:700px){   /* the ≡ sits at the left of the line: one short line, the rest is for the wide screen */
-  html[data-look=a] .banner.lost{padding-left:56px;padding-right:var(--s3,12px)}
+@media (max-width:700px){   /* one short line, the rest is for the wide screen; the ≡ and New chat move down under it (they sat on its words and on Try now) */
+  html[data-look=a] .banner.lost{padding-inline:var(--s3,12px)}
+  html[data-look=a][data-has-lost] #main .cm :is(.la-peekb,.la-newb){top:calc(var(--bar-h,0px) + 6px)}
   html[data-look=a] .banner.reconn .reconn-more{display:none}
   html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
   html[data-look=a] .banner.lost .banner-t{text-align:left;flex:1}

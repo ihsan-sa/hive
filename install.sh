@@ -165,6 +165,14 @@ print(f"Hive id: {hive}")
 if pinned: print(f"The app's key {pinned} is pinned{' (withdrawn earlier, so it stays withdrawn)' if keys[pinned].get('revoked') else ''}.")
 PIN
 }
+# The python3 the services run. /usr/bin/python3 wherever there is one. NixOS has none, so there it's the one on PATH, and the services are written with it.
+# The path as found, not where it leads: a system upgrade moves what's behind /run/current-system/sw/bin.
+PY=/usr/bin/python3
+if [ ! -x "$PY" ] && p=$(command -v python3); then
+  case "$p" in /*) ;; *) die "python3 is at $p, which isn't a full path; fix PATH and rerun this" ;; esac
+  case "$p" in *[!A-Za-z0-9_./+-]*) die "python3 is at $p, and the service files can't hold a character in that; put it somewhere plainer" ;; esac
+  PY=$p
+fi
 # Step 3: root's pinner (hive_pin.py), for a Hive on a server with no app beside it. One socket for every Hive here, on a port
 # below 1024 the Hives' users can't bind, on 127.0.0.1 only; each Hive's web app relays the app's request to it (POST /api/pin).
 pin_service() {
@@ -173,7 +181,7 @@ pin_service() {
   cp "$CORE/hive_pin.py" "$sbin/.hive-pin.$$" && chmod 755 "$sbin/.hive-pin.$$" && mv -f "$sbin/.hive-pin.$$" "$sbin/hive-pin" || return 1
   printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link (hive-pin)" "[Socket]" "ListenStream=127.0.0.1:857" "Accept=yes" "MaxConnections=8" \
     "[Install]" "WantedBy=sockets.target" > "$units/hive-pin.socket" || return 1
-  printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link, one request" "[Service]" "ExecStart=/usr/bin/python3 -I $sbin/hive-pin serve" \
+  printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link, one request" "[Service]" "ExecStart=$PY -I $sbin/hive-pin serve" \
     "StandardInput=socket" "StandardOutput=socket" "StandardError=journal" "RuntimeMaxSec=20" "NoNewPrivileges=yes" "PrivateTmp=yes" \
     "ProtectSystem=strict" "ProtectHome=yes" "ReadWritePaths=${HIVE_WORD_DIR:-/var/lib/hive-word}" > "$units/hive-pin@.service" || return 1
   systemctl daemon-reload && systemctl enable --now hive-pin.socket >/dev/null 2>&1 || { echo "NOTE: the pinner's socket didn't start (systemctl status hive-pin.socket)"; return 1; }
@@ -367,14 +375,20 @@ if [ "$SERVICE" = 1 ]; then
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   U="$HOME/.config/systemd/user"
   # %h is always the account's home. In a folder inside it, a unit gets written out with that folder instead, each time this runs.
-  place() { if [ -n "$ACCOUNT" ]; then rm -f "$U/$2"; sed "s|%h|$HOME|g" "$1" > "$U/$2"; else ln -sf "$1" "$U/$2"; fi; }
+  # So is one on a machine with no /usr/bin/python3, with the python3 this found. The first line is how `hive module remove` knows it as the Hive's (module_stop_units).
+  UPATH=/usr/local/bin:/usr/bin:/bin; [ "$PY" = /usr/bin/python3 ] || UPATH="$UPATH:$(dirname "$PY")"
+  place() {
+    if [ -z "$ACCOUNT" ] && [ "$PY" = /usr/bin/python3 ]; then ln -sf "$1" "$U/$2"; return; fi
+    rm -f "$U/$2"   # it may be a link into core, and writing would go through it
+    { [ "$PY" = /usr/bin/python3 ] || echo "# written out by the Hive install"; sed ${ACCOUNT:+-e "s|%h|$HOME|g"} -e "s|/usr/bin/python3|$PY|g" "$1"; } > "$U/$2"
+  }
   # The service's PATH must find claude wherever it was installed (nvm, npm prefix, ...).
   local_conf() {
     if [ -n "$ACCOUNT" ]; then
-      printf '[Service]\nEnvironment=PATH=%s:%s/.local/bin:/usr/local/bin:/usr/bin:/bin\nEnvironment=HOME=%s\nUnsetEnvironment=XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR\nEnvironmentFile=-%s/.config/hive/env\n' \
-        "$(dirname "$(command -v claude)")" "$HOME" "$HOME" "$HOME"
+      printf '[Service]\nEnvironment=PATH=%s:%s/.local/bin:%s\nEnvironment=HOME=%s\nUnsetEnvironment=XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR\nEnvironmentFile=-%s/.config/hive/env\n' \
+        "$(dirname "$(command -v claude)")" "$HOME" "$UPATH" "$HOME" "$HOME"
     else
-      printf '[Service]\nEnvironment=PATH=%s:%%h/.local/bin:/usr/local/bin:/usr/bin:/bin\nEnvironmentFile=-%%h/.config/hive/env\n' "$(dirname "$(command -v claude)")"
+      printf '[Service]\nEnvironment=PATH=%s:%%h/.local/bin:%s\nEnvironmentFile=-%%h/.config/hive/env\n' "$(dirname "$(command -v claude)")" "$UPATH"
     fi
   }
   place "$CORE/hive-starter.service" hive-starter.service

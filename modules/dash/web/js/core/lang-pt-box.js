@@ -36,5 +36,6 @@ const W = {
   "% of this account's week (100 = no cap)": "% da semana desta conta (100 = sem limite)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "As Hives de demonstração param juntas de usar esta conta quando gastam esta parte da semana dela; as chamadas vão para as outras contas.",
   "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "Esta caixa só aceita uma imagem colada com o cursor dentro dela. O cursor está nela agora: pressione Ctrl+V de novo.",
+  "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.": "Aqui está conectada uma conta do Claude diferente da que foi configurada, então seu Hive não a usa. Faça login de novo com a conta que você quer. Se não foi você que mudou, pode ter sido um agente.",
 };
 export default W;

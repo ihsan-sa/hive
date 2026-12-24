@@ -111,6 +111,9 @@ def stood_down(text, to=()):
     found = lines(text)
     if any(not NOTHING.match(l) for l in found): return False
     if found: return True
+    # The words each form of STOOD_DOWN can't do without: most posts hold none, and the clean-up below costs a second over the board.
+    bare = str(text or "").replace("`", "").lower()
+    if not ("nothing" in bare and " you" in bare or any(w in bare for w in ("n't need to", "not need to", "longer need to", "can wait", "no longer needed", "needed any", "is moot"))): return False
     # a one-word span keeps its word (`ae976`, `yes:`): names are backticked by convention, and the phrase can't hide in one word
     prose = "\n".join(l for l in SPAN.sub(lambda m: m[0].strip("`") if len(m[0].split()) == 1 else " ", FENCE.sub(" ", str(text or ""))).splitlines() if not l.lstrip().startswith(">"))
     for m in STOOD_DOWN.finditer(prose):

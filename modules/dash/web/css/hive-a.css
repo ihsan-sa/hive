@@ -284,7 +284,8 @@ html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6p
   html[data-look=a] .la-hive .hv-owed .hv-line{white-space:normal}
 }
 html[data-look=a] .la-hive:not([data-tab=working]) .hv-body{position:relative}   /* a1831: holds the tab's hidden h2 (.vh is absolute) */
-@media (max-width:600px){html[data-look=a] .la-hive:not([data-tab=working]) :is(a.hv-more,a.hv-by){display:inline-flex;align-items:center;min-height:24px}}   /* a1831: 24 px tap targets at phone width */
+@media (max-width:600px){html[data-look=a] .la-hive:not([data-tab=working]) :is(a.hv-more,a.hv-by){display:inline-flex;align-items:center;min-height:24px}
+  html[data-look=a] .la-hive:not([data-tab=working]) .hv-jobs a.hv-by{display:block;line-height:24px}}   /* a1831: 24 px tap targets at phone width; a flex box cuts a long name mid-letter, a block one ends it with dots */
 /* a1831: the Agents tab and its three pages drawn inside it (Lineage, Timeline, All agents; person, 1130162004e1) */
 html[data-look=a] .la-hive[data-tab=agents] .hv-col{max-width:1280px;gap:20px}
 html[data-look=a] .la-hive .hv-subs{display:flex;gap:20px}

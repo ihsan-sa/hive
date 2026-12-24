@@ -28,5 +28,6 @@ const W = {
   "% of this account's week (100 = no cap)": "% de la semana de esta cuenta (100 = sin límite)",
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "Las Hives de demo dejan de usar esta cuenta cuando entre todas gastan esta parte de su semana; las llamadas van a las otras cuentas.",
   "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "Este cuadro solo acepta una imagen pegada con el cursor dentro. El cursor ya está dentro: pulsa Ctrl+V otra vez.",   // ui/rootbox.js boxFiles
+  "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.": "Aquí hay una cuenta de Claude distinta de la que se configuró, así que tu Hive no la usa. Vuelve a iniciar sesión con la cuenta que quieras. Si no la cambiaste tú, puede que lo hiciera un agente.",
 };
 export default W;

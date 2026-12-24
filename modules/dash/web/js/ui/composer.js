@@ -1576,16 +1576,17 @@ function intNote(th, who) {
     h("span", null, h("b", null, `Interrupt ${said(th, who)}.`), " It stops its current step and reads this at once. Work in that step may be done again. Esc goes back to an ordinary message."),
     h("button", { type: "button", class: "cp-x", title: "Cancel the interrupt (Esc)", "aria-label": "Cancel the interrupt", onclick: () => disarm(th) }, "×"));
 }
+const chipText = s => (matchMedia("(max-width: 699px)").matches ? excerpt(s, 60, 40) : excerpt(s));   // the whole 200 characters took seven lines above the box at 320 px
 function replyChip(d) {
   const p = d.reply;
   return h("div", { class: "cp-reply", "data-key": "reply" }, icon("reply"),
-    h("span", null, h("b", null, "Replying to ", p.from === "person" ? "yourself" : simpleOn() ? hiveName() : said(d.th || p.th, p.from)), " · ", h("q", null, excerpt(mdPlain(chatText(p))))),
+    h("span", null, h("b", null, "Replying to ", p.from === "person" ? "yourself" : simpleOn() ? hiveName() : said(d.th || p.th, p.from)), " · ", h("q", null, chipText(mdPlain(chatText(p))))),
     h("button", { type: "button", class: "cp-x", title: "Cancel the reply (Esc)", "aria-label": "Cancel the reply", onclick: () => { d.reply = null; d.replyId = null; keep(d); refresh(); } }, "×"));
 }
 function quoteChip(d) {
   const q = d.quote, first = q.text;
   return h("div", { class: "cp-reply cp-quote", "data-key": "quote" }, icon("reply"),
-    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, excerpt(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
+    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, chipText(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
     h("button", { type: "button", class: "cp-x", title: "Remove the quote (Esc)", "aria-label": "Remove the quote", onclick: () => { d.quote = null; keep(d); refresh(); } }, "×"));
 }
 function filesRow(th, d) {

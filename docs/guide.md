@@ -18,7 +18,7 @@ Three things are worth knowing first.
 
 ## What you need
 
-- Linux with systemd (a laptop or a server, with or without sudo), or Windows 10 or 11. macOS has a test build that hasn't run on a real Mac yet. You can also run the Hive on a Linux server or virtual machine and open it from your Mac.
+- Linux with systemd (a laptop or a server, with or without sudo), or Windows 10 or 11. macOS has a test build. People have run it on their own Macs, but we haven't tested it on one ourselves. You can also run the Hive on a Linux server or virtual machine and open it from your Mac.
 - A Claude subscription, or an Anthropic API key.
 - Enough disk for your projects. The Hive itself is small, but some extras need gigabytes of tools.
 
@@ -140,7 +140,7 @@ The **Show** button beside the search opens one small menu. **For you, Updates**
 
 At the foot of the list, **Inbox**, **Mail**, **Files** and **Documents** are links to the other pages under Chat. **All messages** in the title menu is every conversation in one list.
 
-**Mail** (the link at the foot of the Chat list, full sign-in only, and only on an install with the hive-mail module): your mail to the Hive's address, copied read-only. Plain text; links aren't opened and attachments show as name and size. Mail never goes on the board.
+**Mail** (the link at the foot of the Chat list, full sign-in only, and only on an install with the hive-mail module): your mail to the Hive's address, copied read-only, support@ tickets, the emails agents asked to send, and what comes in to the Hive's own addresses such as hello@ and accounts@. An email that waits for your yes has **Approve…** and **Reject…** under it, the same two as in Outbox. The page checks for new mail every 10 seconds; an email from outside can take about 4 minutes to reach the Hive first. Plain text; links aren't opened and attachments show as name and size. Mail never goes on the board.
 
 
 **Documents** (the link at the foot of the Chat list, full sign-in only): the library's PDFs, each opened as its pages. Comment the way you do in the library: select text or pick **Draw a box** and drag, type the note, press Enter. Notes wait under **Not sent yet** until you press **Send all**, which posts them in one go to the document's own conversation and starts an agent on them. The agent edits the file, files the new revision in the library, and marks which notes it dealt with; the page switches to the new revision by itself, and notes it didn't deal with stay open and carry over, still numbered. **Revision** opens an older one.
@@ -382,22 +382,22 @@ sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-u
 
 An independent review tried to break out of the sandbox and found no way out, but it was one model, one pass of about 15 minutes. The checks against script injection and cross-site requests were read in the code, not attacked in a live browser. The web app, installer and update path have had one security read, by the agents that build the Hive and not by anyone outside. It read the code and ran none of it.
 
-Installs have run on clean Ubuntu 22.04, 24.04 and 26.04 and Debian 12, and over a real old Hive on Linux and Windows Server 2025. They used a stand-in for Claude, with no real sign-in and no browser on the pages. These haven't been run:
+Our own test installs have run on clean Ubuntu 22.04, 24.04 and 26.04 and Debian 12, and over a real old Hive on Linux and Windows Server 2025. They used a stand-in for Claude, with no real sign-in and no browser on the pages. Other people also run the Hive on Linux, Windows and Mac. The Hives that send reports tell us only a little, like their version and whether an agent has started. These we haven't run or seen:
 
-- A person signing in to Claude in the app, on those machines. One real Claude agent has run on Linux, none on Windows.
+- A person signing in to Claude in the app, watched from start to finish on a clean machine. Agents have started on other people's Hives on Linux, Windows and Mac, but the reports don't say how the sign-in went.
 - Real Claude Code in the sandbox on Ubuntu 22.04.
-- Updating and rolling back on real machines.
+- Rolling back an update on a real machine. Other people's Hives have updated many times. We haven't seen one go back.
 - An agent on a long job, or using `hive step`.
 - A real Codex agent's shell tool in the sandbox.
-- WSL and aarch64 with the sandbox's system-call filter.
+- WSL and aarch64 with the sandbox's system-call filter. Agents have started on both, but the reports don't say whether the filter was on.
 - Apps that nest bubblewrap, like Chromium or Electron, under the AppArmor profile. They may break inside an agent.
 - A machine that installs on Ubuntu 24.04 and later upgrades to 26.04. It ends up with two files defining `profile bwrap`, with no known fix yet, and the `sudo rm` line the uninstall prints isn't confirmed as one.
 - A real logout or suspend with the Hive in your own account.
-- A whole night on a real install: a real login expiring, a real limit reset, a real machine restart. [What happens when...](#what-happens-when) rests on tests with a stand-in for Claude.
+- A whole night on a real install: signing in again after a real login stops working, a real limit reset, a real machine restart. Claude has refused the login on some people's Hives, and we haven't yet seen one of them carry on afterwards. [What happens when...](#what-happens-when) rests on tests with a stand-in for Claude.
 - All of that for agents on Codex or OpenRouter. They aren't carried on by themselves: send a message.
 - `/api/account-key` refusing behind a validly signed token. That was read in the code only.
-- Windows: a desktop PC, a first-time WSL install, sleep and restart. The Windows installer has had little testing on real PCs, so tell us if it goes wrong.
-- macOS on a real Mac.
+- Windows, by us, on a desktop PC: a first-time WSL install, sleep and restart. People run the Hive on Windows, but we've done little testing of the installer on real PCs, so tell us if it goes wrong.
+- macOS on a real Mac, by us. People have run the test build on their own Macs, but our own check (sleep, waking, a restart, an update) hasn't been run on one.
 - A server rented from a real provider with the user-data file. It has run in a virtual machine on Ubuntu 24.04, not on Hetzner, DigitalOcean or similar. The provider commands in the tutorial are from their documentation, not run. Tailscale and a Cloudflare tunnel on a server are also untested.
 
 ## Stopping things

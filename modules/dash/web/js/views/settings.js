@@ -17,7 +17,7 @@ import { pageHeader, section, block, blocks, button, field, fieldErr, infoButton
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
 import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
-import { startSignin, signinBox, clearSignin } from "../ui/signin.js";
+import { CHANGED, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
 import { ago, dur, now, plural, fix } from "../core/format.js";
 import { accountUse, threadTitle } from "../core/model.js";
 import { href, threadHref } from "../core/router.js";
@@ -562,7 +562,7 @@ function hiveSection(ctx) {
   const everyday = section({ title: "Everyday", note: "what you change in a normal week; changes save as you make them", level: 1, actions: statusLabel(up ? "working" : "ended", up ? "running" : "not running") },
     blocks(
       block({ title: "How I want answers", sub: "Every chat follows this from its next reply, like \"short answers, metric units, no bullet lists\". Saves when you leave the box.", key: "answer-style", actions: savedMark("How I want answers") },
-        h("textarea", { class: "input set-style", rows: 3, maxlength: 2000, "aria-label": "How I want answers", placeholder: "Anything every answer should follow", value: E.style,
+        h("textarea", { class: "input set-style", rows: 6, maxlength: 2000, "aria-label": "How I want answers", placeholder: "Anything every answer should follow", value: E.style,
           oninput: (e, n) => { E.style = T.style = n.value; }, onchange: saveStyle, onfocusout: saveStyle })),
       memory,
       // E34 (GAPS row 19): every chat as plain text with its files, in one zip, made by the server (/api/export).
@@ -622,10 +622,10 @@ function loginsSection(ctx) {
   const logins = (S.app.setup && S.app.setup.logins) || [], yes = logins.filter(l => l.signed_in).length, out = logins.length - yes;
   const state = !logins.length ? statusLabel("off", "none yet") : out ? statusLabel("out", `${out} not signed in`) : statusLabel("working", "signed in");
   if (simpleOn()) {  // one account, no names for it, and nothing about the machinery
-    const on = yes > 0, name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
-    return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: on ? "Your Hive works through this account." : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
+    const on = yes > 0, bad = !on && logins.some(l => l.changed), name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
+    return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: on ? "Your Hive works through this account." : bad ? CHANGED : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
       state: statusLabel(on ? "working" : "out", on ? "signed in" : "not signed in"), key: "claude",
-      actions: button(on ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on ? "quiet" : "primary" }) },
+      actions: button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on ? "quiet" : "primary" }) },
       signinBox("login-first", ctx.update))));
   }
   const other = otherAccounts(ctx) || { rows: [] };
@@ -634,7 +634,8 @@ function loginsSection(ctx) {
       h("p", { class: "field-h" }, "What each has left, pausing it and where it stops are under ", h("a", { href: lookA() ? href("now", "usage") : href("usage") }, "Usage"), "."),
       logins.length ? h("ul", { class: "list" }, logins.map(l => h("li", { class: "lr", "data-key": l.name },
         h("div", { class: "lr-in frow fsplit" }, h("b", null, l.name), l.signed_in ? null : statusLabel("out"),
-          h("span", { class: "frow-end" }, button(l.signed_in ? "Sign in again" : "Sign in", () => startSignin("login-" + l.name, l.name, false, ctx.update), { size: "s", kind: l.signed_in ? "quiet" : null }))),
+          h("span", { class: "frow-end" }, button(l.signed_in || l.changed ? "Sign in again" : "Sign in", () => startSignin("login-" + l.name, l.name, false, ctx.update), { size: "s", kind: l.signed_in ? "quiet" : null }))),
+        changedLine([l]),
         signinBox("login-" + l.name, ctx.update)))) : null,
       h("form", { class: "frow", onsubmit: e => { e.preventDefault(); if (F.newLogin.trim()) { say("newlogin", null); F.bad.login = ""; startSignin("login-new", F.newLogin.trim(), false, ctx.update, () => { F.newLogin = ""; }); } else { F.bad.login = "Give it a name first, like work."; ctx.update(); } } },
         h("div", { class: "frow-grow", "data-size": "s" }, field("Add another account", input({ placeholder: "a name for it, like work", value: F.newLogin, ...invalid("err-login", F.bad.login), oninput: (e, n) => { F.newLogin = n.value; } }))),
@@ -1165,9 +1166,9 @@ const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "wor
 function saSignIn(l, ctx) {
   const s = ((S.app.setup && S.app.setup.logins) || []).find(x => x.name === l.name);
   if (!s || s.signed_in || !can("logins") || !ctx) return null;
-  return button("Sign in", () => { F.acctOpen = true; startSignin("login-" + l.name, l.name, false, ctx.update);
+  return button(s.changed ? "Sign in again" : "Sign in", () => { F.acctOpen = true; startSignin("login-" + l.name, l.name, false, ctx.update);
     setTimeout(() => { const el = document.querySelector(`[data-key="g-signin"] li[data-key="${CSS.escape(l.name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 50); },
-    { size: "s", kind: "primary", title: "This account's login has run out: sign in to it again" });
+    { size: "s", kind: "primary", title: s.changed ? CHANGED : "This account's login has run out: sign in to it again" });
 }
 function saAccountRow(U, l, ctx) {
   const r = loginRow(U, l, now()), w = r.gauges[0] || {}, reset = (w.lines || []).find(x => typeof x === "string") || "";

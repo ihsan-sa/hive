@@ -569,7 +569,7 @@ main() {
 
   case "$(uname -s)" in
     Linux) ;;
-    Darwin) NOW=macos; die "macOS isn't supported yet. A test build exists that has never run on a real Mac, so it may not work. To try it anyway:
+    Darwin) NOW=macos; die "this line is for Linux. The Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work. To install it:
   curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh" ;;
     *) NOW="not linux"; die "this is the Linux installer. On Windows, in PowerShell: irm https://hivelab.ca/install.ps1 | iex" ;;
   esac

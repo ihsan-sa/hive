@@ -473,7 +473,7 @@ export default {
     if (back && !K.edit && !K.back && back.at === parse(ctx.arg).path) { K.back = true; K.edit = { at: back.at, name: String(back.name || ""), isNew: !!back.isNew, text: String(back.text || ""), version: back.version ?? null, say: KEPT_NOTE + " Press Save to keep it, or Close to drop it." };
       if (back.conflict) Object.assign(K.edit, { conflict: true, version: null, say: CONFLICT, tone: "bad" }); }
     const { path, line } = parse(ctx.arg), d = path ? K.seen.get(path) : null, isFile = !!d && d.type !== "dir", editing = K.edit && K.edit.at === path;
-    const find = (kbd = "/") => h("label", { class: "kb-q" }, icon("search"), input({ type: "search", value: K.q, placeholder: "Search everything: notes, files, posts", "aria-label": "Search the knowledge base", "data-kb-all": "", autocomplete: "off", oninput: (e, n) => { K.q = n.value; K.qPath = path; search(ctx); ctx.update(); } }), kbd ? h("kbd", null, kbd) : null);   // the phone has no "/" key to show
+    const find = (kbd = "/") => h("label", { class: "kb-q" }, icon("search"), input({ type: "search", value: K.q, placeholder: matchMedia("(max-width: 699px)").matches ? "Search the knowledge base" : "Search everything: notes, files, posts", "aria-label": "Search the knowledge base", "data-kb-all": "", autocomplete: "off", oninput: (e, n) => { K.q = n.value; K.qPath = path; search(ctx); ctx.update(); } }), kbd ? h("kbd", null, kbd) : null);   // the phone has no "/" key to show
     const searching = K.q.trim().length >= 2 && K.qPath === path;
     const side = h("nav", { class: "kb-side", "aria-label": "Files" },
       h("div", { class: "kb-top" },

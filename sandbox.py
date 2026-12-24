@@ -7,13 +7,14 @@ nothing starts: there is no quiet fallback.
 Inside, ~ is its own folder (.sandbox/home), so whatever an agent writes to a dotfile is never read by anything outside.
 Only what's listed below is mounted. There's no network but a proxy socket to broker.py, which also takes posts and steps.
 """
-import errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import contextlib, errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HOME = Path.home()
 CORE, STATE, RUN = HOME / "core", HOME / ".hive", HOME / "run"
 SETTINGS, BOX_HOME, SOCKETS = HOME / "settings.json", HOME / ".sandbox" / "home", STATE / "broker"
 INSIDE, PORT = "/run/sandbox", 31280
+LOGIN = "/run/login"   # in the reviewer's box: the login folder agents write in. What its Claude runs on is a clean one, at the usual place
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt",
           "/nix/store", "/nix/var/nix/profiles", "/gnu/store", "/run/current-system")
@@ -30,6 +31,8 @@ WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report c
 LOGIN_READ_ONLY = ("settings.json", "settings.local.json", "CLAUDE.md", "skills", "agents", "commands", "plugins", "hooks", "rules", "output-styles", "workflows", "local", "daemon.json")
 # What Claude Code writes there and runs without asking, in its own run or in one beside it: each box gets empty ones that end with it.
 LOGIN_PRIVATE = ("shell-snapshots", "session-env", "rm-guard", "jobs", "daemon")
+SLUG = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for the folder it keeps this home's sessions and memory in
+JUDGE = re.compile(r"reviewer|warden|w[0-9a-f]{4}")   # the starter's names for the run that judges a step (broker.py WARDEN_NAME)
 ENV_KEEP = {"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "COLORTERM", "HIVE_NAME", "HIVE_DOOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME",
             "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
 # The hardware modules' tool paths (a Hive's environment.d file: HIVE_TOOLS, HWDE_TOOLS_DIR, HWDE_KICAD_CLI, EDA_TOOLCHAIN, ...).
@@ -159,6 +162,7 @@ def _copy_boxed(binds, code, *args):
 
 _COPY = r"""
 import glob, os, re, shutil, sys
+from urllib.parse import quote, unquote
 def clear(root, path):
     # every folder below root as a real folder, and nothing at path
     here = root
@@ -170,6 +174,8 @@ def clear(root, path):
 def one(src, dst, root):
     # a regular file or a folder of them; a link is left behind
     if os.path.islink(src): return
+    try: os.chmod(src, os.stat(src).st_mode | (0o700 if os.path.isdir(src) else 0o600))   # an agent may have closed it
+    except OSError: pass
     if os.path.isfile(src):
         clear(root, dst); shutil.rmtree(dst, ignore_errors=True); shutil.copyfile(src, dst); shutil.copystat(src, dst)
     elif os.path.isdir(src):
@@ -186,6 +192,42 @@ for f in glob.glob(os.path.join(glob.escape(src), "projects", "*", sid + ".jsonl
     if os.path.isdir(f[:-6]): one(f[:-6], to[:-6], dst)
 sys.exit(0 if got else 1)
 """
+_MERGE = _COPY + r"""
+login, slug, mem = sys.argv[1:]
+src = os.path.join(login, "projects", slug, "memory")
+if any(os.path.islink(p) for p in (src, os.path.dirname(src), os.path.join(login, "projects"))) or not os.path.isdir(src): sys.exit(0)
+os.chmod(src, 0o700); moved, failed = {}, 0
+plain = lambda p: os.path.isfile(p) and not os.path.islink(p)
+def text(p):
+    if not plain(p): return ""
+    with open(p, errors="replace") as f: return f.read()
+def same(a, b):   # is everything in a in b already? Links are left behind, so they don't count
+    if os.path.isdir(a) and os.path.isdir(b) and not os.path.islink(b):
+        os.chmod(a, os.stat(a).st_mode | 0o700); return all(os.path.islink(os.path.join(a, n)) or same(os.path.join(a, n), os.path.join(b, n)) for n in os.listdir(a))
+    if not (plain(a) and plain(b)): return False
+    with open(a, "rb") as f, open(b, "rb") as g: return f.read() == g.read()
+for n in sorted(os.listdir(src), key=lambda n: n == "MEMORY.md"):   # the index last: it names a note by the name the note got
+    a, b = os.path.join(src, n), os.path.join(mem, n)
+    try:
+        if os.path.islink(a): continue
+        os.chmod(a, os.stat(a).st_mode | (0o700 if os.path.isdir(a) else 0o600))
+        if n == "MEMORY.md":
+            if not plain(a): continue
+            have, new = text(b), []
+            for l in text(a).splitlines():
+                l = re.sub(r"(\]\(<?(?:\./)?)([^/()#<>]+?)(?=[/)#>]| +[\"'])", lambda m: m[1] + (moved.get(m[2]) or quote(moved.get(unquote(m[2]), "")) or m[2]), l)
+                if l.strip() and l not in have.splitlines(): new.append(l)
+            if new:
+                if not plain(b): clear(mem, b)
+                with open(b, "a") as f: f.write(("" if have.endswith("\n") or not have else "\n") + "\n".join(new) + "\n")
+            continue
+        if os.path.lexists(b) and not same(a, b):   # another login's note of the same name: both stay
+            stem, ext = os.path.splitext(n); stem += "-" + (re.sub(r"[^A-Za-z0-9]+", "-", os.path.basename(login)).strip("-") or "2"); i = 1
+            while os.path.lexists(b) and not same(a, b): moved[n] = stem + (f"-{i}" if i > 1 else "") + ext; b = os.path.join(mem, moved[n]); i += 1
+        if not os.path.lexists(b): one(a, b, mem)
+    except OSError as x: failed += 1; print(n, x, file=sys.stderr)
+sys.exit(3 if failed else 0)
+"""
 _TREE = _COPY + "one(sys.argv[1], sys.argv[2], sys.argv[3])\n"
 
 def move_session(sid, src, dst):
@@ -201,29 +243,101 @@ def _memory():
     m = HOME / ".sandbox" / "memory"
     if not m.is_dir():
         m.mkdir(parents=True)
-        old = (_first_login() or HOME / ".nowhere") / "projects" / str(HOME).replace("/", "-") / "memory"
+        old = (_first_login() or HOME / ".nowhere") / "projects" / SLUG / "memory"
         if old.is_dir() and not old.is_symlink():
             try: _copy_boxed([old.resolve(), m], _TREE, old.resolve(), m, m)
             except (OSError, subprocess.SubprocessError): pass
+    was, done = str(HOME).replace("/", "-"), HOME / ".sandbox" / "memory-merged"
+    if was != SLUG and not done.exists():
+        # A home with a dot or an underscore in it: this folder was mounted under a name Claude Code doesn't use, so agents' notes went to each login's own.
+        try: logins = [Path(l).expanduser().resolve() for l in json.loads((CORE / "config.json").read_text())["logins"]]
+        except (OSError, ValueError, KeyError, TypeError): logins = None   # not told which: tried again at the next start
+        try:
+            if logins is not None and not [l for l in logins if l.is_dir() and _copy_boxed([l, m], _MERGE, l, SLUG, m)]: done.touch()   # a list: every login has its turn
+        except (OSError, subprocess.SubprocessError): pass   # tried again at the next start
     return m
 
-def _unlink_links(root, rel):
-    """rel and its parents below root, if an agent left links there: nothing should resolve through them."""
-    here = Path(root)
-    for part in Path(rel).parts:
-        here = here / part
-        if here.is_symlink(): here.unlink()
+def _unlink_links(root, rel, folders=False):
+    """rel and its parents below root as a box needs them, whatever an agent left there: no link (nothing should resolve through one), no folder shut to us, and
+    nothing of the wrong kind, since no box could start with it there. That is put aside, never deleted. In the shared home the right kind is what HOME has, and
+    what is right stays where it is: moving it takes it from every box that's running. folders=True: every part is a folder (a login's)."""
+    STATE.mkdir(parents=True, exist_ok=True); here = Path(root)
+    with open(STATE / ".box-paths.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)   # two boxes starting at once: the second mustn't put aside what the first has just put right
+        for part in ("", *Path(rel).parts):
+            here = here / part
+            if part and here.is_symlink(): here.unlink(); continue
+            if not here.exists(): continue
+            last = bool(part) and here == Path(root) / rel; folder = folders or not last or (HOME / rel).is_dir()
+            if here.is_dir() != folder and (folder or (HOME / rel).exists()): here.rename(here.with_name(f"{here.name}.aside-{time.time_ns()}"))
+            elif here.is_dir() and here.stat().st_mode & 0o700 != 0o700: here.chmod(here.stat().st_mode & 0o7777 | 0o700)
 
-def _login(d, keep=()):
+ACCOUNTS = STATE / "login-accounts.json"   # {login: whose sign-in it holds}. Mounted in no box
+
+def _env_sign_in(): return bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"))
+
+def pin(login, who=None, wait=True):
+    """Whose sign-in this login holds: noted before the first box that could write in it, and by `hive login signin` (who). A copy is only ever made of that
+    account's (sandbox_inner.whose says why). "" when there's none to note yet. wait=False: a company's account is looked up while the caller goes on."""
+    import sandbox_inner as si
+    login = str(Path(login).expanduser())
+    def note(w):
+        STATE.mkdir(exist_ok=True)
+        with open(STATE / ".login-accounts.lock", "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX); have = si.read_json(str(STATE), ACCOUNTS.name)
+            if who is None and have.get(login): return have[login]
+            si.put(str(STATE), ACCOUNTS.name, {**have, login: w}); return w
+    if who is not None: return note(who)
+    if (was := si.read_json(str(STATE), ACCOUNTS.name).get(login)): return str(was)
+    now, o, _ = si.whose(login, lambda t: None)
+    if not now and not o and _env_sign_in(): now = "none"   # it runs on the environment's; a file is an agent's
+    if now: return note(now)
+    if not o: return ""
+    look = lambda: (i := si.org_of(o["accessToken"])) and note(f"org:{i}")   # the token read here, before the box starts, whatever is in the file by then
+    if wait: return look() or ""
+    threading.Thread(target=look, daemon=True).start(); return ""
+
+def changed(login):
+    """Is another account's sign-in in this login than the one noted? Asks nobody, so one company's for another's isn't seen here; it isn't used either."""
+    import sandbox_inner as si
+    login = str(Path(login).expanduser()); was = si.read_json(str(STATE), ACCOUNTS.name).get(login)
+    if not on() or not was: return False
+    now, o, _ = si.whose(login, lambda t: None)
+    if was == "none": return bool(now or o) and not _env_sign_in()   # it ran on the environment's, and that's gone
+    return not str(was).startswith("org:") if now is None else bool(now) and now != was
+
+def status(login, own=False):
+    """What `claude auth status` would say of a login, read from its files; {} if it isn't signed in. An agent may have written them, so only plain words.
+    own=True: the login's own sign-in, whatever the environment holds."""
+    import sandbox_inner as si
+    login = str(Path(login).expanduser()); who, o, _ = si.whose(login, lambda t: None)
+    if not who and not o: return {"loggedIn": True} if not own and _env_sign_in() else {}
+    a = si.read_json(login, ".claude.json").get("oauthAccount"); e = a.get("emailAddress") if isinstance(a, dict) else None
+    return {"loggedIn": True, "email": e if isinstance(e, str) and re.fullmatch(r"[\w.+-]{1,64}@[\w.-]{1,190}", e, re.A) else None, "subscriptionType": (o or {}).get("subscriptionType")}
+
+def _clean_login(d):
+    """The reviewer's: an empty folder that sandbox_inner fills from the real one, at LOGIN, with the sign-in alone (its --login). The settings are the ones no
+    agent can write. Its session goes to the real folder, where the app and a move to another login look for one; no agent's memory is in there."""
+    d = Path(d); d.mkdir(parents=True, exist_ok=True)
+    s, mem = d / "settings.json", Path("projects") / SLUG / "memory"
+    _unlink_links(d, mem, True); (d / mem.parent).mkdir(parents=True, exist_ok=True)   # a mount in every agent's box (_login), so none can swap it for a link
+    if s.is_symlink(): s.unlink()
+    if not s.exists(): s.write_text("{}\n")
+    held = [x for q in (Path("projects"), mem.parent) for x in ("--bind", str(d / q), f"{LOGIN}/{q}")]   # it can't rename them either
+    return ["--bind", str(d), LOGIN, *held, "--tmpfs", f"{LOGIN}/{mem}", *(["--size", str(64 << 20)] if FLAGS["size"] else []), "--tmpfs", str(d),
+            "--ro-bind", str(s), str(s), "--dir", str(d / "projects"), "--bind", str(d / mem.parent), str(d / mem.parent), "--tmpfs", str(d / mem)]
+
+def _login(d, keep=(), judge=False):
     """A run's login folder, writable: Claude Code refreshes its sign-in there. Other logins aren't mounted.
     What a run outside would load is read-only, and made if it's missing, so it's a mount in every run and no agent can ever swap it for a link.
     A later login's skills are a link to the first login's, which is that kind of folder. So this mounts the link's checked target, never the link."""
     d, args = Path(d), []
     d.mkdir(parents=True, exist_ok=True)
     args += ["--bind", str(d), str(d)]
-    mem = Path("projects") / str(HOME).replace("/", "-") / "memory"
-    _unlink_links(d, mem)
-    args += ["--bind", str(_memory()), str(d / mem)]
+    mem = Path("projects") / SLUG / "memory"
+    _unlink_links(d, mem, True); (d / mem.parent).mkdir(parents=True, exist_ok=True)
+    for p in (d / "projects", d / mem.parent): args += ["--bind", str(p), str(p)]   # a mount can't be renamed: no agent can put a link there for the next box to follow
+    args += ["--tmpfs", str(d / mem)] if judge else ["--bind", str(_memory()), str(d / mem)]
     first, skills = _first_login(), None
     if (d / "skills").is_symlink():
         t = (d / "skills").resolve()
@@ -255,6 +369,68 @@ def ready(name, wait=3.0):
         except OSError: time.sleep(0.05)
     return False
 
+_RENEW, _RENEW_LOCK = {}, threading.Lock()
+RENEWAL = ("claude", "-p", "/cost", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence")
+
+def renew(login, wait=45):
+    """Have Claude Code renew this login's sign-in if it's about to run out. A copy of a sign-in can't renew itself, and `claude -p /cost` does it with no
+    model asked (`claude auth status` doesn't, once the login has been used). In an agent's box, since the folder is agents' to write. Never killed: a renewal cut off before it's saved signs the login out."""
+    from sandbox_inner import due
+    login = str(Path(login).expanduser())
+    with _RENEW_LOCK: lock, last = _RENEW.setdefault(login, (threading.Lock(), [0.0]))
+    with lock:   # a second caller waits, then finds it done
+        if not due(login) or time.time() - last[0] < 60: return
+        last[0] = time.time()
+        prepare("renewal"); ensure_broker(); ready("renewal")
+        a, e = wrap(list(RENEWAL), {"PATH": f"{os.environ.get('PATH', '/usr/bin:/bin')}:{HOME}/.local/bin", "CLAUDE_CONFIG_DIR": login}, "renewal")
+        p = subprocess.Popen(a, env=e, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            p.wait(wait)
+            if due(login): print(f"hive: the sign-in in {login} is about to run out and Claude Code didn't renew it (exit {p.returncode})", file=sys.stderr)
+        except subprocess.TimeoutExpired: threading.Thread(target=p.wait, daemon=True).start()
+
+@contextlib.contextmanager
+def _folder(kind):
+    """A private folder that goes when the caller is done, and the ones a killed caller left."""
+    STATE.mkdir(exist_ok=True)
+    for old in STATE.glob("clean-*-*-*"):
+        try: os.kill(int(old.name.split("-")[2]), 0)
+        except ProcessLookupError: shutil.rmtree(old, ignore_errors=True)
+        except (OSError, ValueError, IndexError, OverflowError): pass
+    d = Path(tempfile.mkdtemp(prefix=f"clean-{kind}-{os.getpid()}-", dir=STATE))
+    try: yield d
+    finally: shutil.rmtree(d, ignore_errors=True)
+
+@contextlib.contextmanager
+def outside(login):
+    """`with outside(login) as d:` the CLAUDE_CONFIG_DIR for a Claude the Hive runs outside the sandbox. An agent can write in the login folder, and Claude
+    Code runs what some files there name, so this is a new one with the sign-in alone. With the sandbox off it's the login: agents aren't kept from anything then."""
+    if not on(): yield str(Path(login).expanduser()); return
+    import sandbox_inner as si
+    login, stop = str(Path(login).expanduser()), threading.Event()
+    with _folder("login") as d:
+        def ask():
+            try: renew(login)
+            except Exception as x: print(f"hive: the sign-in in {login} couldn't be renewed: {x}", file=sys.stderr)   # what's there may still do
+        if si.due(login): ask()
+        who = pin(login); was, _ = si.clean_login(login, str(d), who)
+        t = threading.Thread(target=si.keep_login, args=(login, str(d), who, was, ask, stop), daemon=True); t.start()
+        try: yield str(d)
+        finally: stop.set(); t.join(3)
+
+@contextlib.contextmanager
+def signing_in(login):
+    """`with signing_in(login) as d:` the CLAUDE_CONFIG_DIR for `claude auth login`: it opens a browser, and the login folder can say which program that is.
+    It signs in to a new folder, and the sign-in is moved into the login after."""
+    if not on(): yield str(Path(login).expanduser()); return
+    import sandbox_inner as si
+    with _folder("signin") as d:
+        yield str(d)
+        login = Path(login).expanduser(); login.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if si.take_login(str(d), str(login)):   # whoever signs in here says whose it is from now on. No agent has written in d
+            acc = si.read_json(str(d), ".claude.json").get("oauthAccount"); org = acc.get("organizationUuid") if isinstance(acc, dict) else None
+            pin(login, si.whose(str(d), lambda t: si.org_of(t) or org)[0] or "")
+
 def _tool(name, env):
     """Mounts for a program installed in the account but outside this home: ~/.local/bin/claude when the Hive is in a folder of the account, or nvm.
     Only the program's own folder, and for a node package the global packages and node. Never the prefix: ~/.local holds much else."""
@@ -269,7 +445,11 @@ def _tool(name, env):
     return a
 
 def wrap(argv, env, name, box_home=None, sockets=None):
-    """(argv, env) for this command inside the sandbox. No --die-with-parent: agents outlive a starter restart."""
+    """(argv, env) for this command inside the sandbox. No --die-with-parent: agents outlive a starter restart.
+    The reviewer that judges steps gets a box no agent has written in: an empty home that ends with it, a clean login folder, no agents' memory, and none of the tool
+    servers, skills or CLAUDE.md files that Claude Code picks up on its own. Its word lets a script out, so code of an agent's in there could give it."""
+    judge = bool(JUDGE.fullmatch(name))
+    if judge and os.path.basename(argv[0]) == "claude": argv = [argv[0], "--strict-mcp-config", "--disable-slash-commands", *argv[1:]]
     bw = bwrap()
     if not FLAGS: FLAGS.update(_flags())
     box_home, sockets = Path(box_home or BOX_HOME), Path(sockets or prepare(name))
@@ -294,15 +474,16 @@ def wrap(argv, env, name, box_home=None, sockets=None):
         if os.path.islink(d): a += ["--symlink", os.readlink(d), d]
         elif os.path.isdir(d): a += ["--ro-bind", d, d]
     a += ["--dev", "/dev", "--proc", "/proc", *size, "--tmpfs", "/dev/shm", *size, "--tmpfs", "/tmp", "--tmpfs", "/var", "--dir", "/var/tmp"]
-    a += ["--bind", str(box_home), str(HOME), "--dir", str(HOME / ".cache" / "hive-tmp")]
+    a += [*(["--size", str(512 << 20)] if judge and FLAGS["size"] else []), *(["--tmpfs", str(HOME)] if judge else ["--bind", str(box_home), str(HOME)]), "--dir", str(HOME / ".cache" / "hive-tmp")]
     for r in READ_ONLY: a += ["--ro-bind-try", str(HOME / r), str(HOME / r)]
     for w in WRITABLE: a += ["--bind", str(HOME / w), str(HOME / w)]
     for t in dict.fromkeys(("claude", argv[0])): a += _tool(t, env)
     if (STATE / "delivered" / name).exists(): a += ["--bind", str(STATE / "delivered" / name), str(STATE / "delivered" / name)]
+    if env.get("CLAUDE_CONFIG_DIR") and not judge: pin(env["CLAUDE_CONFIG_DIR"], wait=False)   # before this box can write in it
     for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME"):
-        if env.get(k): a += _login(env[k], ("config.toml", "hooks.json") if k == "CODEX_HOME" else ())
+        if env.get(k): a += _clean_login(env[k]) if judge and k == "CLAUDE_CONFIG_DIR" else _login(env[k], ("config.toml", "hooks.json") if k == "CODEX_HOME" else (), judge)
     a += ["--ro-bind", str(sockets), INSIDE, "--remount-ro", "/", "--chdir", str(HOME), "--"]
-    a += [_python(), "-I", str(CORE / "sandbox_inner.py"), f"{INSIDE}/egress.sock", str(PORT), "--", *argv]
+    a += [_python(), "-I", str(CORE / "sandbox_inner.py"), *(["--login", LOGIN, str(env["CLAUDE_CONFIG_DIR"]), pin(env["CLAUDE_CONFIG_DIR"])] if judge and env.get("CLAUDE_CONFIG_DIR") else []), f"{INSIDE}/egress.sock", str(PORT), "--", *argv]
     if bpf: a = ["/bin/sh", "-c", 'exec "$@" 9<"$0"', str(bpf), *a]  # sh only opens the file and becomes bwrap, whoever starts this and whatever it closes
     proxy = f"http://127.0.0.1:{PORT}"
     # ANTHROPIC_DEFAULT_<ALIAS>_MODEL: the starter sets these from config model_ids (what `fable`, `opus`, ... mean); without them
@@ -311,6 +492,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
          or (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
     e.update(HOME=str(HOME), TMPDIR=str(HOME / ".cache" / "hive-tmp"), HIVE_NAME=name, HIVE_BROKER=f"{INSIDE}/ctl.sock", DISABLE_AUTOUPDATER="1",
              HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy, NO_PROXY="localhost,127.0.0.1", no_proxy="localhost,127.0.0.1")
+    if judge: e.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
     return a, e
 
 _CHECK_LOCK = threading.Lock()

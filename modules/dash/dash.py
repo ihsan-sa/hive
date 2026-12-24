@@ -15,7 +15,7 @@ The web page is web/ next to this file; it does all its own counting in the brow
   hive-dash serve [--port P] web UI on http://127.0.0.1:P/ (loopback only; default 8077)
   hive-dash --json          the snapshot as JSON
 """
-import base64, bisect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib
+import base64, bisect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -295,10 +295,13 @@ def far_read():
 
 def far_lines():
     """job_lines' rows for the jobs other computers take from a queue (machines.json "queue"), running and waiting, that say whose they are (the
-    job file's "by"); one that doesn't is on the Machine page only. "waits": it hasn't started. "off": that computer is off, so nothing moves."""
-    return [{"agent": r["by"], "thread": r.get("thread"), "kind": m["name"], "cmd": r["id"], "what": r.get("what") or r["id"], "since": r.get("since"), "line": None, "at": None,
+    job file's "by"); one that doesn't is on the Machine page only. "waits": it hasn't started. "off": that computer is off, so nothing moves.
+    A job file can name a conversation the board doesn't have (a post's id, once): then "thread" is None, and the page puts the job in its agent's own."""
+    rows = [{"agent": r["by"], "thread": r.get("thread"), "kind": m["name"], "cmd": r["id"], "what": r.get("what") or r["id"], "since": r.get("since"), "line": None, "at": None,
              "machine": m["label"], "chip": r.get("chip"), "project": r.get("project"), "named": None, "waits": k == "queued", "off": m["state"] == "down"}
             for m in far_c.get() for k in ("running", "queued") for r in (m.get("jobs") or {}).get(k) or [] if r.get("by")]
+    if rows: INDEX.refresh()
+    return [{**r, "thread": r["thread"] if r["thread"] in INDEX.threads else None} for r in rows]
 
 
 HEAVY_WAITS = re.compile(r"heavy: (?:.*, )?waiting\b")  # what heavy writes in a job's output while the job stands in line
@@ -8130,9 +8133,20 @@ def slack_door_disconnect(signer=None):
     dash_note(f"The Slack door was disconnected by {signer or 'this machine'}, in the web app: its tokens are deleted and it answers nobody in Slack.", "slack-door")
     return {"said": f"Disconnected. Nothing answers in Slack now{stopped}.", **slack_door_view()}
 
+def login_box():
+    """Core's sandbox module when this Hive's agents are boxed, else None. They can write in the login folders, and Claude Code acts on what some
+    files there say, so nothing here starts it on one: it signs in and runs on a clean folder instead (core/sandbox.py signing_in, outside)."""
+    if not SETTINGS.exists(): return None
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try: import sandbox
+    except ImportError: return None
+    return sandbox if hasattr(sandbox, "signing_in") and sandbox.HOME == HOME and sandbox.on() else None   # an older core hasn't the calls; core only knows its own home
+
+
 class SignIn:
     """`claude auth login` needs a terminal, so this gives it one: a pty the page reads the link from and types the code into. One at a
-    time. It holds no token: Claude Code writes its own credentials into the login's directory."""
+    time. It holds no token: Claude Code writes its own credentials into the login's directory. With the sandbox on it writes them into a
+    clean folder, and core moves the sign-in from there into the login when it ends (login_box)."""
     def __init__(self):
         self.lock = threading.Lock()
         self.proc, self.fd, self.st = None, None, {"state": "idle"}
@@ -8151,23 +8165,40 @@ class SignIn:
             path, new = str(HOME / f".claude-{name}"), True
         with self.lock:
             if self.proc and self.proc.poll() is None: raise ValueError("a sign-in is already under way")
-            self.st = {"state": "starting", "name": name, "new": new, "command": f"CLAUDE_CONFIG_DIR={path} claude auth login", "out": ""}
-            Path(path).mkdir(mode=0o700, exist_ok=True)
+            self.st = {"state": "starting", "name": name, "new": new, "command": f"hive login {'add' if new else 'signin'} {name}" if (box := login_box()) else f"CLAUDE_CONFIG_DIR={path} claude auth login", "out": ""}
+            if not (box and new): Path(path).mkdir(mode=0o700, exist_ok=True)
+            clean = contextlib.ExitStack()
+            try: folder = clean.enter_context(box.signing_in(path)) if box else path
+            except OSError as e:
+                self.st = {**self.st, "state": "failed", "why": f"couldn't make a folder to sign in with ({type(e).__name__})"}
+                return self.st
             master, slave = pty.openpty()
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 2000, 0, 0))  # wide, so the link isn't wrapped
             try:
                 self.proc = subprocess.Popen(["claude", "auth", "login", "--console" if console else "--claudeai"], stdin=slave, stdout=slave, stderr=slave,
-                                             env={**{k: v for k, v in child_env().items() if k != "ANTHROPIC_API_KEY"}, "CLAUDE_CONFIG_DIR": path, "BROWSER": "true", "TERM": "xterm"},
+                                             env={**{k: v for k, v in child_env().items() if k != "ANTHROPIC_API_KEY"}, "CLAUDE_CONFIG_DIR": folder, "BROWSER": "true", "TERM": "xterm"},
                                              cwd=str(HOME), start_new_session=True, close_fds=True)
             except OSError as e:
-                os.close(master); os.close(slave)
+                os.close(master); os.close(slave); self.leave(clean, False)
                 self.st = {**self.st, "state": "failed", "why": f"couldn't run claude ({type(e).__name__})"}
                 return self.st
             os.close(slave); self.fd = master
-        threading.Thread(target=self.watch, args=(self.proc, master, name, path, new), daemon=True).start()
+        threading.Thread(target=self.watch, args=(self.proc, master, name, path, new, clean), daemon=True).start()
         return self.view()
 
-    def watch(self, proc, fd, name, path, new):
+    @staticmethod
+    def leave(clean, take):
+        """Out of the clean folder, which goes. take: move the sign-in made there into the login. Without it the login stays as it was."""
+        class Drop(Exception): pass
+        try:
+            with clean:
+                if not take: raise Drop
+        except Drop: pass
+        except Exception as e:   # said, never raised: the page would wait on "checking" for ever
+            print(f"dash: the sign-in couldn't be moved into its login: {type(e).__name__}: {e}", file=sys.stderr); return f"The sign-in worked, but it couldn't be saved ({type(e).__name__})."
+        return ""
+
+    def watch(self, proc, fd, name, path, new, clean):
         raw, end = b"", time.time() + 900
         while time.time() < end:
             r, _, _ = select.select([fd], [], [], 1)
@@ -8192,12 +8223,15 @@ class SignIn:
         except OSError: pass
         with self.lock:
             self.fd = None
-            if self.st.get("state") == "cancelled": return
-            self.st["state"] = "checking"
+            off = self.st.get("state") == "cancelled"
+            if not off: self.st["state"] = "checking"
+        lost = self.leave(clean, not off and proc.returncode == 0)
+        if off: return
         SETUP.t = 0
-        ok = login_ok(path)
+        ok = login_ok(path) and not lost and (proc.returncode == 0 or not login_box())   # in a clean folder a sign-in that failed left the old one as it was
         res = {"state": "done" if ok else "failed"}
-        if not ok: res["why"] = "Claude Code didn't report a sign-in. Try again, or run the command below in a terminal as this account."
+        if lost: res["why"] = lost
+        elif not ok: res["why"] = "Claude Code didn't report a sign-in. Try again, or run the command below in a terminal as this account."
         elif new:
             r = subprocess.run([str(HIVE_BIN), "login", "add", name], capture_output=True, text=True, env=child_env(), cwd=str(HOME), stdin=subprocess.DEVNULL, timeout=300)
             if r.returncode: res = {"state": "failed", "why": short(r.stderr or r.stdout, 500)}
@@ -8233,6 +8267,20 @@ class DesignRoom:
     # Claude Code's own words on the screen. Standalone Claude Design, and with it this sign-in and grant, closes by this date (its message, 2026-11-03).
     NEEDS_SIGNIN, SIGNED_IN, GRANTED, REVOKED = "run /design-login", "Design-system access authorized", "Design agent access granted", "Design agent access revoked"
     CONNECT_UNTIL = "2026-12-14"
+    # With the sandbox on: Claude Code on a clean folder with the login's sign-in alone, and none of the settings agents can leave in ~/designs. The folder is
+    # new each time, so it's told the person trusts ~/designs, which it would ask at every start. Ctrl-C is a key on the page, for Claude Code only.
+    CLEAN = """import json, os, signal, subprocess, sys
+core, login, here = sys.argv[1:]
+sys.path.insert(0, core)
+import sandbox
+for s in (signal.SIGTERM, signal.SIGHUP): signal.signal(s, lambda *a: sys.exit(1))
+signal.signal(signal.SIGINT, lambda *a: None)
+with sandbox.outside(login) as d:
+    if d == login: sys.exit("the sandbox was turned off just now: start it again")
+    f = os.path.join(d, ".claude.json"); j = json.load(open(f)); j["projects"] = {here: {"hasTrustDialogAccepted": True}}
+    with open(f, "w") as o: json.dump(j, o)
+    sys.exit(subprocess.call(["claude", "--strict-mcp-config", "--setting-sources", "user"], env={**os.environ, "CLAUDE_CONFIG_DIR": d}))
+"""
     # The sign-in page Claude Code gives, on Anthropic's hosts only, because anything can print a link on that screen. No sample of it has survived, so this is forgiving.
     SIGNIN_LINK = re.compile(r"https://(?:[\w-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)/[^\s\"'<>]*")
     STEP_KEEP_S = 120  # how long "approved" or "that failed" stays on the page
@@ -8344,12 +8392,15 @@ class DesignRoom:
             self.who = None
             hit = [l for l in self.open_logins() if l["name"] == name]
             if not hit: raise ValueError("that login isn't open: it's paused, past its weekly line, or not a login")
+            path, box = hit[0]["path"], login_box()
+            if login_changed(path): raise ValueError("this login holds another account's sign-in than the one it was set up with. Sign in to it again first, in Settings")
             self.DIR.mkdir(exist_ok=True)
             self.CONF.write_text("set -g status off\nset -g history-limit 20000\n")
             subprocess.run(["systemctl", "--user", "reset-failed", self.UNIT + ".service"], capture_output=True, timeout=10)
             # env -i: not the dash's environment. An API key there would bill the key and turn artifacts off.
             # --strict-mcp-config: agents can write in the login folder, and a tool server left there would run here, outside any box. The design tools are built in and stay.
-            cmd = ["env", "-i", f"HOME={HOME}", f"PATH={os.environ.get('PATH', '')}", "TERM=xterm-256color", "LANG=C.UTF-8", f"TMPDIR={os.environ.get('TMPDIR') or HOME / '.cache' / 'hive-tmp'}", f"CLAUDE_CONFIG_DIR={hit[0]['path']}", "claude", "--strict-mcp-config"]
+            cmd = ["env", "-i", f"HOME={HOME}", f"PATH={os.environ.get('PATH', '')}", "TERM=xterm-256color", "LANG=C.UTF-8", f"TMPDIR={os.environ.get('TMPDIR') or HOME / '.cache' / 'hive-tmp'}", f"CLAUDE_CONFIG_DIR={path}",
+                   *([sys.executable, "-I", "-c", self.CLEAN, str(HOME / "core"), path, str(self.DIR)] if box else ["claude", "--strict-mcp-config"])]
             r = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={self.UNIT}", "-p", "Type=forking", "-p", "MemoryMax=2G", "-p", "RuntimeMaxSec=21600", f"--working-directory={self.DIR}",
                                 "tmux", "-u", "-S", str(self.SOCK), "-f", str(self.CONF), "new-session", "-d", "-s", "design", "-x", "110", "-y", "40", *cmd], capture_output=True, text=True, timeout=30)
             if r.returncode: raise ValueError("couldn't start it: " + (r.stderr.strip()[:300] or "no reason given"))
@@ -8742,10 +8793,17 @@ SHOP = ShopSignin()
 
 
 def login_ok(path):
-    """Is this login directory signed in? `claude auth status`, which uses no model usage."""
+    """Is this login directory signed in? `claude auth status`, which uses no model usage. With the sandbox on core reads it from the files, and a login
+    that now holds another account's sign-in counts as signed out: core won't use it until someone signs in again (login_changed)."""
+    if (box := login_box()): return bool(box.status(path, own=not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")).get("loggedIn")) and not box.changed(path)   # an API key isn't a sign-in, as below
     env = {**{k: v for k, v in child_env().items() if k != "ANTHROPIC_API_KEY"}, "CLAUDE_CONFIG_DIR": str(path)}
     try: return bool(json.loads(subprocess.run(["claude", "auth", "status", "--json"], env=env, capture_output=True, text=True, timeout=30).stdout).get("loggedIn"))
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError): return False
+
+
+def login_changed(path):
+    """Does this login hold another account's sign-in than the one it was set up with? Only with the sandbox on: there an agent may have put it in."""
+    return bool((box := login_box()) and box.changed(path))
 
 
 def login_rejected(path, told):
@@ -8771,10 +8829,10 @@ def hive_host():
 def setup_state():
     """What the first-run page and the header need: are the logins signed in, is there anything on the board, is the starter up."""
     told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
-    ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told)} for l in logins()]
+    ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told), **({"changed": True} if login_changed(l["path"]) else {})} for l in logins()]
     return {"logins": ls, "signed_in": any(l["signed_in"] for l in ls), "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "has_posts": BOARD.exists() and BOARD.stat().st_size > 0, "starter": starter_up(),
-            "claude": bool(shutil.which("claude")), "other": other_account(), "host": hive_host(),
+            "claude": bool(shutil.which("claude")), "boxed": bool(login_box()), "other": other_account(), "host": hive_host(),
             "person_stop": 100,   # the weekly line for the person's own posts: the fixed 100 in starter.login_for (not a setting; changing it is the warden's call)
             "fallback": bool(((jload(HOME / "core" / "config.json", {}) or {}).get("fallback") or {}).get("agents") or ((jload(HOME / "core" / "config.json", {}) or {}).get("fallback") or {}).get("chain"))}  # runs still start on another provider when no Claude login has room (core/config.json)
 
@@ -9974,7 +10032,7 @@ def accounts_view():
     shown = {n for n, _ in codex_homes()} | {k["name"] for k in key_list()}
     by_hand = [{"name": n, "paused": bool(v.get("paused"))} for n, v in config_providers().items() if n not in shown and hand_made(n, v)]
     told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}   # as setup_state: a login Claude rejected isn't signed in (login_rejected)
-    return {"claude": [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told)} for l in logins()], "codex": CODEX.view(), "keys": key_list(),
+    return {"claude": [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told), **({"changed": True} if login_changed(l["path"]) else {})} for l in logins()], "codex": CODEX.view(), "keys": key_list(),
             "kinds": [{"kind": k, "label": v["label"], "own_url": bool(v.get("own_url"))} for k, v in ACCOUNT_KINDS.items()],
             "by_hand": by_hand, "root": ROOT.get(), "settings_file": SETTINGS.is_file()}
 

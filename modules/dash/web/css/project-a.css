@@ -67,8 +67,10 @@ html[data-look=a] .pj .fp-todo li>span{overflow-wrap:anywhere}
 html[data-look=a] .pj .fp-todo .fp-box{width:18px;height:18px;margin:1px 0 0;border-radius:5px}
 html[data-look=a] .pj .fp-todo input.fp-box:checked,html[data-look=a] .pj .fp-todo li[data-done] .fp-box{background:var(--ink);border-color:var(--ink)}
 html[data-look=a] .pj .fp-todo input.fp-box:checked::after{color:var(--on-ink)}
-html[data-look=a] .pj-menu{z-index:61;width:240px;padding:6px;border-radius:var(--r-l)}
-html[data-look=a] .pj-menu .menu-i{padding:0 var(--s3);font-size:14px}
+@media (min-width:700px){   /* on a phone it is a sheet like every other menu (phone.css) */
+  html[data-look=a] .pj-menu{z-index:61;width:240px;padding:6px;border-radius:var(--r-l)}
+  html[data-look=a] .pj-menu .menu-i{padding:0 var(--s3);font-size:14px}
+}
 html[data-look=a] .pj .fp-brief{padding:var(--s4) var(--s5);border:0;border-radius:var(--r-xl);background:var(--sunken)}
 /* one column: iPad portrait with the sidebar, and narrower */
 @media (max-width:1000px){
@@ -127,6 +129,15 @@ html[data-look=a] .pj-wait-l .dec{flex:1}
   html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-say{order:2;margin-top:-6px}
   html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-later{order:3;margin-top:-6px}
   html[data-look=a] .pj-waits li:has(>.pj-wait-l)+li{margin-top:var(--s4)}
+}
+/* Approve, Deny, Comment and the two icons are 373 px in one line: past the margin at 390, and at 320 the whole page scrolled sideways.
+   Tighter down to 390; narrower than that, Comment and the icons share a second row, as after an ask with choices */
+@media (max-width:699px){html[data-look=a] .cm-fpane .pj-wait-l .dec:has(>.dec-yes)>.btn{padding-inline:9px}}
+@media (max-width:389px){
+  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes){flex-wrap:wrap}
+  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)::before{content:"";flex:0 0 100%;order:1}
+  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)>.dec-say{order:2}
+  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)>.dec-later{order:3}
 }
 
 /* The home's waiting rows in look A: the project tag leads the meta line, and Approve, Deny and Comment sit under the question in view (the person, 112915202c52) */

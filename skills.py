@@ -208,9 +208,14 @@ def ocr(f):
     except OSError: pass
     return t
 
-def attached(paths):
+# What the web app writes for a post that is only a file, and a post that is only somebody's name: no words of the person's own.
+NO_WORDS = re.compile(r"^\s*(@\S+\s*)*(A file\.)?\s*$")
+
+def attached(paths, typed=""):
     """The text of the person's attached .md and .txt files under ~/files (20 KB each): a letter too long for the post comes this way.
-    With config "skill_ask_pointer_ocr" true, the text of up to OCR_MAX attached screenshots (the latest) too."""
+    With config "skill_ask_pointer_ocr" true, the text of up to OCR_MAX attached screenshots (the latest) too. TYPED is what they
+    wrote with the files. When there is any, it says what they want, so a screenshot then counts only if it is itself a letter: one of
+    this app's own phone page, sent with "still a ton of glitches", was read as an outreach job for a phrase on it (122316140006)."""
     out, imgs = [], []
     for f in paths:
         f = Path(str(f))
@@ -219,7 +224,9 @@ def attached(paths):
         if f.suffix.lower() not in (".md", ".txt"): continue
         try: out.append(f.read_text(errors="replace")[:20000])
         except OSError: pass
-    if imgs and ocr_on(): out += [ocr(f) for f in imgs[-OCR_MAX:]]
+    if imgs and ocr_on():
+        seen = [ocr(f) for f in imgs[-OCR_MAX:]]
+        out += seen if NO_WORDS.match(typed) else [t for t in seen if LETTER.search(t) or GREETING.search(t)]
     return "\n".join(x for x in out if x)
 
 def board_tail(board, tail=8 << 20):
@@ -257,7 +264,7 @@ def thread_words(lines, thread, ok):
         except ValueError: continue
         if not isinstance(p, dict) or p.get("from") != "person" or p.get("thread") != thread or not ok(p): continue
         words.append(str(p.get("text", "")))
-        words.append(attached(f.get("path", "") for f in p.get("files") or [] if isinstance(f, dict)))
+        words.append(attached((f.get("path", "") for f in p.get("files") or [] if isinstance(f, dict)), words[-1]))
     return "\n".join(w for w in words if w)
 
 def ask_pointer(payload, seen_file, rec=None, board=None):

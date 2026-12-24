@@ -10,6 +10,7 @@ from pathlib import Path
 HOME = Path.home()
 FLOOR, CEIL = 150.0, 300.0
 EVERY_S = 1700   # session files run to hundreds of MB: twice an hour, not every watchdog tick, and only what is new (messages' `pos`)
+KEPT = "day-spend.json"
 
 
 def pricer():
@@ -60,8 +61,9 @@ def session_files(session):
 
 def messages(session, since, price, pos=None):
     """[(timestamp, dollars)] of the session's model calls written from `since` on, one per message id (a resumed session's files are copied between logins).
-    `pos` (kept by check() between passes): per file, the byte where the lines from `since` on begin, its size then, and that `since`. A session file only grows,
-    so what lies before that byte is never read again; a file that shrank, was replaced, or is asked about an earlier time is read whole."""
+    `pos` (kept by check() between passes): per file, the byte up to which it is read, its size then, that `since`, and the calls found from `since` on
+    ({id: [timestamp, dollars]}). A session file only grows, so a pass reads what was added; a file that shrank, was replaced, or is asked about an earlier
+    time is read whole."""
     seen = {}; since = since[:19]
     floor = dt.datetime.fromisoformat(since + "+00:00").timestamp()
     for path in session_files(session):
@@ -70,21 +72,34 @@ def messages(session, since, price, pos=None):
                 st = os.fstat(f.fileno())
                 if st.st_mtime < floor: continue
                 key = f"{os.path.basename(path)}:{st.st_ino}"; was = (pos or {}).get(key)
-                at = was[0] if was and was[1] <= st.st_size and was[2] <= since else 0
-                f.seek(at); first = None
+                at, calls = (was[0], {k: v for k, v in was[3].items() if v[0][:19] >= since}) if was and was[1] <= st.st_size and was[2] <= since else (0, {})
+                f.seek(at); half = {}
                 for ln in f:
-                    here = at
-                    if ln.endswith(b"\n"): at += len(ln)   # a line still being written is read again next time
+                    whole = ln.endswith(b"\n")
+                    if whole: at += len(ln)   # a line still being written is read again next time
                     if b'"usage"' not in ln: continue
                     try: m = json.loads(ln)
                     except ValueError: continue
                     msg = m.get("message") or {}; ts = str(m.get("timestamp", ""))
                     if m.get("type") == "assistant" and msg.get("usage") and ts[:19] >= since:
-                        if first is None: first = here
-                        seen[msg.get("id") or m.get("uuid")] = (ts, price(msg.get("model"), msg["usage"]))   # the last line of a message has its full usage
-                if pos is not None: pos[key] = [at if first is None else first, st.st_size, since]
+                        (calls if whole else half)[msg.get("id") or m.get("uuid")] = [ts, price(msg.get("model"), msg["usage"])]   # the last line of a message has its full usage
+                if pos is not None: pos[key] = [at, st.st_size, since, calls]
+                seen.update(calls); seen.update(half)
         except OSError: pass
-    return list(seen.values())
+    return [tuple(v) for v in seen.values()]
+
+
+def kept(s):
+    """`pos` of the last pass. In a file of its own: a day's calls run to megabytes, and watchdog.json is written every five minutes."""
+    try: pos = json.loads((HOME / ".hive" / KEPT).read_text())
+    except (OSError, ValueError): pos = {}
+    old = s.pop("pos", None) or {}   # up to 12-23 it was in watchdog.json: where the day's lines begin, with no calls
+    return pos or {k: [v[0], v[1], v[2], {}] for k, v in old.items()}
+
+
+def keep(pos):
+    f = HOME / ".hive" / KEPT; f.parent.mkdir(exist_ok=True)
+    tmp = f.with_suffix(".tmp"); tmp.write_text(json.dumps(pos, separators=(",", ":"))); tmp.replace(f)
 
 
 def bar_of(runs, day):
@@ -143,8 +158,9 @@ def check(st, t, runs, post):
     now = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
     live = {(r.get("name"), r.get("pid")) for r in runs}
     old = (dt.datetime.fromtimestamp(t, dt.timezone.utc) - dt.timedelta(days=3)).strftime("%Y-%m-%d")
-    pos = s["pos"] = {k: v for k, v in s.get("pos", {}).items() if v[2] >= old}
-    bar, found = over(HOME / "log.jsonl", now, price, live, lambda *a: messages(*a, pos))
+    pos = {k: v for k, v in kept(s).items() if v[2] >= old}
+    try: bar, found = over(HOME / "log.jsonl", now, price, live, lambda *a: messages(*a, pos))
+    finally: keep(pos)   # a pass cut off by the watchdog's clock still leaves the next one less to read
     told = {k: v for k, v in s.get("told", {}).items() if k.startswith(now[:10])}
     for name, usd, rs in found:
         key = f"{now[:10]} {name}"

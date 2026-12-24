@@ -57,7 +57,7 @@ function openConv(w, g, opener, yn = false) {
   Q.conv = me; Q.convTh = g.th;   // the thread it opened: a summary line's item has none of its own (target() finds it), so quickIs checks this one
   // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
   const onclose = () => { if (Q.conv === me) Q.conv = null; if (o && o.isConnected && o.hasAttribute("aria-expanded")) o.setAttribute("aria-expanded", "false"); undo(); };
-  openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split("?")[0], tools: mine ? null : () => [...laterButtons(w), moveErr(w)], at: g.reply ? g.reply.id : null, back: o && o !== document.body ? o : null, refocus, onclose }], 0);
+  openPreview([{ chat: g.th, conv: true, name: tr("Conversation"), from: location.hash.split("?")[0], tools: mine ? null : () => [...laterButtons(w, null, "check"), moveErr(w)], at: g.reply ? g.reply.id : null, back: o && o !== document.body ? o : null, refocus, onclose }], 0);
   emit({ foci: true });   // the opener says it is open now, not at the next poll
 }
 export const quickOpen = () => !!Q.w;
@@ -108,9 +108,10 @@ export function moveTo(w, what, fail) {
 export function moveErr(w) { const say = MOVE_ERR.get(keyOf(w)); return say ? h("span", { class: "dec-st need-err", role: "status", "data-state": "failed" }, icon("info"), h("span", null, say)) : null; }
 /** The two quiet buttons beside Answer. Each has an icon and its name as aria-label: the home's waiting rows show the icon alone (css §1), the panel shows both. */
 const laterBtn = (label, ic, cls, title, fn) => { const b = button(label, e => { if (e) e.stopPropagation(); fn(); }, { size: "s", kind: "quiet", cls, title, icon: ic }); b.setAttribute("aria-label", tr(label)); return b; };
-export const laterButtons = (w, fail) => [
+// moot: the icon for Not needed. The panel gives a tick, as a phone shows the icon alone there, next to the panel's own ×
+export const laterButtons = (w, fail, moot = "close") => [
   laterBtn("Later", "clock", "nd-later", "Later: not now, move it out of the count", () => moveTo(w, "later", fail)),
-  laterBtn("Not needed", "close", "nd-moot", "Not needed: it's obsolete or done, drop it", () => moveTo(w, "moot", fail)),
+  laterBtn("Not needed", moot, "nd-moot", "Not needed: it's obsolete or done, drop it", () => moveTo(w, "moot", fail)),
 ];
 const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w.nth || "");
 

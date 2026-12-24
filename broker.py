@@ -439,6 +439,13 @@ def fetch(name, req):
         except subprocess.TimeoutExpired: return {"err": f"starting {mod}'s tool download took too long"}
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+def renew(req):
+    """Have a login's sign-in renewed for a reviewer that runs on a copy of it (sandbox_inner --login). Only a login this Hive runs on."""
+    c = json.loads((CORE / "config.json").read_text())
+    known = [*c.get("logins", []), *(p["config_dir"] for p in (c.get("providers") or {}).values() if isinstance(p, dict) and p.get("config_dir"))]
+    if req.get("login") not in {str(Path(l).expanduser()) for l in known}: return {"err": "not a login of this Hive"}
+    sandbox.renew(req["login"]); return {"out": ""}
+
 def serve_ctl(c, name):
     mine = False
     with c, c.makefile("rb") as r:
@@ -458,7 +465,7 @@ def serve_ctl(c, name):
             if [len(b) for b in blobs] != sizes: raise ValueError("the files were cut off on their way here: send them again")
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else order(name, req, blobs) if verb == "order" else {"err": f"no verb {verb}"})
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else order(name, req, blobs) if verb == "order" else renew(req) if verb == "renew" else {"err": f"no verb {verb}"})
         except (OSError, ValueError, TypeError, ArithmeticError, RecursionError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
         finally:

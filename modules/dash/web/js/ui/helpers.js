@@ -52,15 +52,14 @@ export function projectOf(r, th) {
   const dir = own && (S.app.app ? own.replace(/-a[0-9a-f]{4}$/, "") : own);   // a folder's name can end in an agent's code, which the app look doesn't say
   return f ? { name: focusName(f), id: f.id } : dir ? { name: dir, id: null } : null;
 }
+const brief = (t, n = 40) => (t.length <= n ? t : t.slice(0, n + 1).replace(/\s+\S*$/, "").replace(/[\s,;:.\u2013\u2014-]+$/, "").slice(0, n) + "…");   // a long project name, cut at a word: whole it took three lines under each job
 /** "workshop · graphics card · Optics rig", whole on hover, or null. The computer and the project are names, so they stay out of the language table. computer: false leaves the computer out, for a list under its name. */
 export function runsOn(r, th, { project = true, computer = true } = {}) {
   if (!r.machine) return null;
   const p = project ? projectOf(r, th) : null, name = t => h("span", { "data-content": "" }, t);
   const on = r.off ? "offline" : r.waits ? (r.chip === "gpu" ? CHIP.wait : "waiting its turn") : CHIP[r.chip];
-  const says = [computer && name(r.machine), on, p && name(p.name)].filter(Boolean); if (!says.length) return null;
-  const el = h("span", { class: "ron" }, says.map((x, i) => (i ? [" · ", x] : x)));
-  el.setAttribute("title", el.textContent);
-  return el;
+  const says = [computer && name(r.machine), on, p && name(brief(p.name))].filter(Boolean); if (!says.length) return null;
+  return h("span", { class: "ron", title: [computer && r.machine, on, p && p.name].filter(Boolean).join(" · ") }, says.map((x, i) => (i ? [" · ", x] : x)));
 }
 
 // ---- Now: helper rows under the agent that owns them (or under "Still finishing for an agent that has ended") ----

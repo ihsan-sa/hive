@@ -1,35 +1,48 @@
-/* The writer (ui/writer.js, #docs/w/<path>) and the Documents list's Writing section (views/docs.js). Text on the left, what it makes on the
-   right (the Markdown drawn as typed, the built PDF, the versions); on a phone one at a time, by the Write / Preview switch in the head. */
-.cm-fpane>.page.wrp,.page.wrp{max-width:1480px}
-.wr{display:flex;flex-direction:column;gap:var(--s2);min-width:0}
-.wr-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3)}
-.wr-back{flex-basis:100%;color:var(--ink-3);font-size:var(--fs-small);text-decoration:none;margin-left:-2px}
+/* The writer (ui/writer.js, #docs/w/<path>) and the Documents list's Writing section (views/docs.js). One line of controls, then the page:
+   the text, what it makes (the Markdown drawn as typed, or the PDF), or both with a hairline between them. It fills the window; only the
+   text and the preview scroll. On a phone one side shows at a time. */
+.cm-fpane:has(>.wrp){display:flex;flex-direction:column;padding:0}
+.cm-fpane>.page.wrp,html[data-look=a] .cm-fpane>.page.wrp{flex:1 1 0;min-height:0;display:flex;box-sizing:border-box;width:100%;max-width:none;margin:0;padding:0}
+.wr{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.wr-h{display:flex;align-items:center;gap:var(--s3);min-height:56px;padding:0 var(--s4)}
+html[data-look=a] .cm[data-side=float] .cm-convo:has(>.cm-fpane>.wrp){padding-inline:0}   /* edge to edge: the chat's side margins are for its centred column */
+@media (min-width:700px){html[data-look=a] .cm[data-side=float] .wr-h{padding-left:var(--s8)}}   /* clear of the floating menu button */
+.wr-back{flex:none;margin:0;color:var(--ink-3);font-size:var(--fs-small);text-decoration:none;white-space:nowrap}
 .wr-back:hover{color:var(--ink)}
-.wr-title{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap;flex:1;min-width:0}
-.wr-name{margin:0;font-size:var(--fs-lead);font-weight:var(--w-bold);letter-spacing:var(--track-tight);line-height:var(--lh-tight);overflow-wrap:anywhere}
-.wr-path{font-size:var(--fs-meta);overflow-wrap:anywhere}
-.wr-st{font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
-.wr-st[data-tone=good]{color:var(--good-ink)}
+.wr-title{display:flex;align-items:baseline;gap:var(--s3);flex:1;min-width:0}
+.wr-name{margin:0;min-width:0;font-size:var(--fs-body);font-weight:var(--w-bold);line-height:var(--lh-tight);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wr-st{flex:none;font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
 .wr-st[data-tone=warn]{color:var(--warn-ink)}
 .wr-st[data-tone=bad]{color:var(--bad-ink)}
-.wr-acts{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
-.wr-acts>.seg{display:none}
+.wr-acts{flex:none;display:flex;align-items:center;gap:var(--s2)}
+.wr-acts>.seg{margin-right:var(--s1)}
+.wr-path{overflow-wrap:anywhere;font-weight:var(--w-regular,400);letter-spacing:0}
 .wr-notes:empty{display:none}
-.wr-notes>.fmsg:first-child{margin-top:0}
+.wr-notes{display:grid;gap:var(--s2);padding:0 var(--s4) var(--s3)}
+.wr-notes>.fmsg{margin:0}
 .wr-clash{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);white-space:normal}
 .wr-clash-b{display:inline-flex;gap:var(--s2);flex-wrap:wrap}
 
-.wr-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4);height:calc(100dvh - var(--bar-h,56px) - 230px);min-height:440px}
+.wr-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-top:1px solid var(--line)}
+.wr[data-show=write] .wr-body,.wr[data-show=read] .wr-body{grid-template-columns:minmax(0,1fr)}
+.wr[data-show=write] .wr-view,.wr[data-show=read] .wr-edit{display:none}
 .wr-edit{position:relative;min-width:0;min-height:0;display:flex}
-.wr-ta{flex:1;width:100%;min-height:0;box-sizing:border-box;margin:0;padding:var(--s3) var(--s4);border:1px solid var(--edge);border-radius:var(--r-m);background:var(--surface);color:var(--ink);
-  font:var(--fs-small)/1.6 var(--mono);tab-size:2;resize:none;overflow:auto}
-.wr-ta:focus-visible{outline:2px solid var(--focus);outline-offset:-1px}
-.wr-view{display:flex;flex-direction:column;gap:var(--s2);min-width:0;min-height:0}
-.wr-vbar .seg{flex-wrap:wrap}
+.wr-view{display:flex;flex-direction:column;min-width:0;min-height:0}
+.wr[data-show=both] .wr-view{border-left:1px solid var(--line)}
+/* both sides keep one measure, centred, so a line is as long in the text as in the preview */
+.wr-ta,.wr-md:not([hidden]){--col:44rem;box-sizing:border-box;padding:var(--s6) max(var(--s5),(100% - var(--col))/2) var(--s8)}
+.wr-ta{flex:1;width:100%;min-height:0;margin:0;border:0;border-radius:0;background:none;color:var(--ink);font:var(--fs-body)/1.65 var(--font);tab-size:2;resize:none;overflow:auto}
+.wr[data-kind=tex] .wr-ta{--col:52rem;font:var(--fs-small)/1.65 var(--mono)}
+.wr-ta:focus,.wr-ta:focus-visible{outline:none}   /* the caret shows where the keyboard is; the hairline over the text darkens */
+.wr-edit:has(.wr-ta:focus-visible){box-shadow:inset 0 1px 0 var(--edge)}
 .wr-md,.wr-pane{min-height:0;overflow:auto}
-.wr-md:not([hidden]){flex:1;padding:var(--s3) var(--s4);border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface)}
+.wr-md:not([hidden]){flex:1}
+.wr-md>:first-child{margin-top:0}
 .wr-md:not([hidden])+.wr-pane{display:none}
-.wr-pane{flex:1}
+.wr-pane{flex:1;padding:var(--s2) var(--s5) var(--s7)}
+.wr-ph{display:flex;align-items:center;gap:var(--s2);box-sizing:border-box;min-height:48px;padding:0 var(--s5)}
+.wr[data-show=read] :is(.wr-pane,.wr-ph){padding-inline:max(var(--s5),(100% - 56rem)/2)}
+.wr-ph-t{flex:1;margin:0;font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink)}
 
 /* the menu of suggestions at the caret */
 .wr-ac{position:absolute;z-index:6;margin:0;padding:4px 0;list-style:none;min-width:200px;max-width:min(420px,100%);max-height:264px;overflow:auto;
@@ -73,12 +86,12 @@
 .wr-dl[data-op=skip]{color:var(--ink-3);background:var(--sunken);font-style:italic}
 @media (forced-colors:active){.wr-dl[data-op=add],.wr-dl[data-op=del]{forced-color-adjust:none;border-left:3px solid CanvasText}.wr-ac li[aria-selected=true]{outline:2px solid Highlight}}
 
-/* asking an agent */
-.wr-askf{display:flex;flex-direction:column;gap:var(--s1)}
-.wr-ask-l{font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink-2)}
-.wr-ask-row{display:flex;gap:var(--s2);align-items:flex-end}
-.wr-ask-in{flex:1;min-height:var(--ctl);max-height:160px;resize:vertical;font:var(--fs-small)/1.45 var(--font)}
-.wr-ask-h{margin:0}
+/* asking an agent, where the page has no signed message box: a small form under the button */
+.wr-askf.menu{display:grid;gap:var(--s2);width:340px;max-width:90vw;padding:var(--s3);overflow:visible}
+.wr-ask-l{font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink-2);overflow-wrap:anywhere}
+.wr-ask-row{display:flex;justify-content:flex-end}
+.wr-ask-in{width:100%;box-sizing:border-box;max-height:200px;resize:vertical;font:var(--fs-small)/1.45 var(--font)}
+.wr-askf>.fmsg{margin:0}
 
 /* the Documents list */
 .dl-sec{margin-top:var(--s5)}
@@ -94,11 +107,14 @@
 
 @media (max-width:699px){
   .wr-back{display:none}   /* the chat place's own back arrow is there on a phone */
+  .wr-h,html[data-look=a] .cm .wr-h{flex-wrap:wrap;gap:var(--s2);padding:var(--s1) var(--s4) var(--s2)}
+  .wr-title{flex-basis:100%;min-height:44px;align-items:center}
+  html[data-look=a] .wr-title{padding-left:42px}
   .wr-acts{width:100%}
-  .wr-acts>.seg{display:inline-flex}
-  .wr-acts>.btn[data-kind=primary]{margin-left:auto}
-  .wr-body{grid-template-columns:minmax(0,1fr);height:calc(100dvh - var(--bar-h,56px) - 250px);min-height:360px}
-  .wr[data-tab=write] .wr-view,.wr[data-tab=view] .wr-edit{display:none}
-  .wr-ta{padding:var(--s2) var(--s3);font-size:16px}   /* 16px: iOS doesn't zoom into the field */
+  .wr-acts>.seg{margin-right:auto;align-items:center}
+  .wr-ta,.wr-md:not([hidden]){padding:var(--s4) var(--s4) var(--s8)}
+  .wr-ta,.wr[data-kind=tex] .wr-ta{font-size:16px}   /* 16px: iOS doesn't zoom into the field */
+  .wr-pane,.wr-ph{padding-inline:var(--s4)}
   .wr-cmp-b{margin-left:0}
 }
+@media (forced-colors:active){.wr-ta:focus-visible{outline:2px solid Highlight;outline-offset:-2px}}

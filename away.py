@@ -197,6 +197,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     An agent's `hive foryou close` retracts a line. dropped, a list, collects each line code took off, with its rule.
     latest_only also drops a line when the same agent has a later For you in the thread that asks for the same step again (restates), even an answered one, or says nothing is needed. Two different steps both
     stand: an agent asked for an Approve, two minutes later for some numbers, and the Approve was on no list (12231311ede6). So does a later line in the thread with nearly the same words from anyone: a new agent restating a wait is one wait."""
+    by_post = {}   # post id -> its rows, for a reply to it
     rows, in_thread, asked = [], {}, {}   # asked: thread -> the lines its newest ask stands for, none when that was a plain question to the person
     for p in posts:
         th, who, t, body = p.get("thread"), str(p.get("from", "")).lower(), stamp(p.get("at")), p.get("text") or ""
@@ -207,8 +208,10 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             said = HEADS.sub("", body); plain = " ".join(said.split()); words = WORDS.findall(plain.lower()); few = len(words) <= 4
             back = QUESTION.search(plain) and (few or not SAYS.match(plain))   # "done?" asks; "yes, and when is it ready?" answers
             yes = yes_lines(said)
-            for r in rows:   # a press on Approve sends that card's line: the answer to its own ask, in every thread that offers it, and to no other ("yes: do it" is a plain yes)
-                if any(o.startswith(y[:80].rstrip(". ")) for y in yes for o in r["step"][1]) or p.get("reply_to") == r["post"] and not back: r["answered"] = True
+            if not back:
+                for r in by_post.get(p.get("reply_to"), ()): r["answered"] = True
+            for r in rows if yes else ():   # a press on Approve sends that card's line: the answer to its own ask, in every thread that offers it, and to no other ("yes: do it" is a plain yes)
+                if any(o.startswith(y[:80].rstrip(". ")) for y in yes for o in r["step"][1]): r["answered"] = True
             if back or not words or yes and not few and not SAYS.match(yes[0].split(":", 1)[1].strip()): continue
             for r in asked.get(th, []):   # a yes goes to the newest ask before it
                 if SAYS.match(plain) or few and (SAYS_SHORT.match(plain) or set(words) <= set(WORDS.findall(r["step"][0].lower()))): r["answered"] = True
@@ -229,7 +232,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             if nothing: continue
             asks = {k for k in ASK_ID.findall(line) if k in items} | {k for k in links.get(str(p.get("id")), ()) if k in items}
             r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes)}
-            rows.append(r); new.append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *same]
+            rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *same]
         if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes))]
         before += new
     if latest_only:

@@ -3,9 +3,9 @@
 What we intend to do, in order. These are intentions, not promises, and dates move. The Hive is built by its own agents, so the list changes as they and its users find things.
 
 ## Now: make it work for strangers
-- A real Claude sign-in in the app, and updating and rolling back, checked on machines that aren't ours. (Both are on the guide's [not tested yet](https://hivelab.ca/guide/guide.html#not-tested-yet) list.)
-- Windows on real desktop PCs: first-time WSL setup, sleep and restart.
-- macOS on a real Mac. The test build has not run on one.
+- A real Claude sign-in in the app, and rolling back an update, checked on machines that aren't ours. Other people's Hives already update themselves. (Both checks are on the guide's [not tested yet](https://hivelab.ca/guide/guide.html#not-tested-yet) list.)
+- Windows: our own check on real desktop PCs, with first-time WSL setup, sleep and restart. People already run the Hive on Windows.
+- macOS: our own check on a real Mac. People have run the test build on theirs, but we haven't tested it on one ourselves.
 - A shorter first run: from the install line to a first result in a few minutes, with a sample job to try.
 - Clear errors when a Claude limit is reached or a login expires.
 

@@ -15,7 +15,7 @@ import { parseInk, W, LINE } from "./grammar.js";
 import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
 import { putPic, picItem, picUrl } from "./pics.js";
-import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope } from "./draw.js";
+import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope, noteBox, hitBox, blocked, clearLabel } from "./draw.js";
 
 // Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
 // 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
@@ -208,10 +208,6 @@ export const toUnits = (R, C, k) => {
 };
 
 // ---------- an agent's layer as SVG ----------
-/** Where a mark's words sit once drawn (markParts' parts): its note's box, or a chart's whole box, so notes keep off it and the
- *  eraser takes it from anywhere on it. null: no words. */
-const noteBox = p => p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
-  : p.texts ? p.box : null;
 /** One mark as a <g class=ink-ag>: paths in its pen and its note, with write-on timing from `at` (ms). Returns {g, at} or null. */
 function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
   let p; try { p = markParts(m, seed, own, find, H, z); } catch (e) { console.warn("ink mark", m, e); return null; } if (!p) return null;
@@ -253,7 +249,7 @@ function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
   if (p.embed) { g._emb = { ...p.embed, box: p.box }; g.append(s("rect", { class: "ink-embox", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h })); g._nb = p.box; return { g, at, box: p.box, nb: p.box }; }
   const nb = noteBox(p);
   if (nb) g._nb = nb;
-  return { g, at: at + 120, box: p.box, nb };
+  return { g, at: at + 120, box: p.box, nb, note: p.note };
 }
 
 // ---------- laying out a layer: notes keep clear of each other and of the person's writing ----------
@@ -262,20 +258,6 @@ function boxPoly([x0, y0], [x1, y1]) {
   const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], out = [];
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) out.push([c[i][0] + (c[i + 1][0] - c[i][0]) * j / 4, c[i][1] + (c[i + 1][1] - c[i][1]) * j / 4]);
   out.push([x0, y0]); return out;
-}
-const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
-/** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
- *  (a point of the stroke inside the box, not just its corners), or their pictures (anywhere on one). null: nothing there.
- *  pics false: pictures don't count (a mark's label stays by its mark, which may be on a picture). */
-function blocked(b, notes, ink, pics = true) {
-  let low = null;
-  for (const o of notes) if (hitBox(b, o)) low = Math.max(low ?? -Infinity, o.y + o.h);
-  for (const st of ink) {
-    if (st.pic && !pics) continue;
-    if (!hitBox(b, st.b, 0)) continue;
-    if (st.pic || st.p.some(q => q[0] > b.x - 2 && q[0] < b.x + b.w + 2 && q[1] > b.y - 2 && q[1] < b.y + b.h + 2)) low = Math.max(low ?? -Infinity, st.b.y + st.b.h);
-  }
-  return low;
 }
 /** A mark with its points moved down by f(y) (f from the notes pushed down above them, so what an agent laid out under a note
  *  moves with it: the arrows to it, the next lines). */
@@ -313,13 +295,12 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
       let push = 0, b = r.nb;
       for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
       if (push > 0 && push < 4000) { steps.push([m.pts[0][1], push]); mm = shifted(m, f); r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i)); }
-    } else if (r && r.nb && m.label && !["graph", "stems", "axes"].includes(m.k)) {
+    } else if (r && r.nb && r.note && m.label && !["graph", "stems", "axes"].includes(m.k)) {
       // a mark's label ("right!" by a tick, a word under a ring): the mark stays where it was put, its words move down until clear
       // of other notes (the person, 12011654b6e6: a tick's label ran through a circle's); the person's ink doesn't move it
-      let push = 0, b = r.nb;
       // clear of the person's writing too: a tick's label ran through the answer it was ticking (the person's ZX1, 22:10)
-      for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink, false); if (low == null) break; push = low + 6 - b.y; }
-      if (push > 0 && push < 2000) r = markG({ ...mm, ldy: push }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+      const { dx, dy } = clearLabel(r.nb, notes, ink, r.note.n, r.note.up);
+      if ((dx || dy) && dy < 2000) r = markG({ ...mm, ldx: dx, ldy: dy }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
     }
     if (!r) return;
     if (r.g._emb) { r.g._emb.post = l.post; g.dataset.emb = ""; }   // paintEmbeds looks only in layers that have one

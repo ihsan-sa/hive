@@ -594,12 +594,14 @@ def full_name(model, env=os.environ):
 
 def ask_model(prompt, model, timeout=900):
     tmp = HOME / ".cache" / "hive-tmp"; tmp.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "CLAUDE_CONFIG_DIR": login_dir(), "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+    env = {**os.environ, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
     cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config"]
-    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
+    import sandbox   # here, not above: with no sandbox on, this is the login itself
+    with sandbox.outside(login_dir()) as d:
+        p = subprocess.run(cmd, env={**env, "CLAUDE_CONFIG_DIR": d}, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
     try: res = json.loads(p.stdout)
     except ValueError: raise RuntimeError(f"claude gave no JSON (exit {p.returncode}): {p.stdout[-300:]} {p.stderr[-300:]}")
     if res.get("is_error") or res.get("subtype", "success") != "success" or not res.get("result"):

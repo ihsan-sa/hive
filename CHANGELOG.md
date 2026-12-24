@@ -4,6 +4,28 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: someone in front of the board, 2026-12-23
+
+- When a hand, an arm or a body hides part of a line, the tutor waits until it can see the whole line again before it says anything about it. Before, it could say "All correct" over an answer it could not see.
+- Ask "is that right?" while you stand in the way, and it says which part it can see is right and what it can't see. If you are stuck, it still gives a nudge.
+- Tested with a drawn figure in front of the board, not a real person: nothing said and no red mark on 44 covered pictures of correct boards, and all 10 slips still caught, one of them only at the picture 90 seconds later.
+
+## The reviewer starts from a clean login folder, 2026-12-23
+
+- With the sandbox on, the reviewer that approves an agent's steps now gets a fresh login folder with only your sign-in in it. So do the short Claude runs behind `hive asks` and `hive login`. Nothing an agent left in the shared folder runs there.
+- If the account in a login folder changes, the Hive stops using that login for these runs and tells you. Run `hive login signin NAME` once to confirm the new account.
+- An agent can no longer leave a file or a locked folder that stops other agents from starting.
+
+## Study call: the tutor asks about a character it can't read, 2026-12-23
+- When all that is wrong with a line is one character that a quick hand writes much like the right one (a 6 that looks like a 1), the tutor asks what it says instead of circling it in red. It never says which one is right. If it is a real slip, the red circle comes on the next picture.
+- Tested on 60 correct boards in three hard-to-read hands: none got a wrong red mark, down from 4 with the version before. It asked about a character on 12 of them. It still caught 56 of 60 slips.
+- A wiped board no longer draws a remark that the picture is blurry (0 of 12 wiped boards in the test).
+
+## Compare two revisions of a board, 2026-12-23
+
+- Press **Changes** on the bar over a board or schematic to see two revisions on one drawing: what went is red, what came is blue, and a list says each change in words. N and P step through them.
+- Comments on a board, schematic or 3D model keep the revision they were made on, and the pin moves with its part. An agent's answer shows under the comment, and a fixed one says in which revision.
+
 ## Boards that follow the newest save, 2026-12-23
 
 - Boards and schematics in the side panel now follow the newest save by themselves and keep your place. A bar shows the revision, how old it is and what changed.
@@ -15,9 +37,17 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Circles the tutor draws on your whiteboard now go round just the part they mean, not the writing beside it.
 - When something is missing, the circle goes on the empty spot where it belongs.
 
+## A cleaner page for writing documents, 2026-12-23
+
+- All the controls sit on one line above the document. Your text and the preview fill the rest of the window.
+- Press Write, Both or Preview to choose what you see. The page remembers your choice, and the preview scrolls along with your text.
+- Build PDF, Open PDF, Versions and the document's conversation are under ⋯.
+
 ## Smaller fixes, 2026-12-23
 
+- Stopping a job that waits for the graphics card no longer makes the first job in the line lose its place.
 - The Hive's own Claude runs outside the sandbox no longer start tool servers or shell files an agent left in the login folder.
+- With the sandbox on, signing in from the app, its check that you're signed in and the Design window no longer run anything an agent left in the login folder. If a login ends up holding another account's sign-in, the app says so and asks you to sign in again.
 - The panel under a chat's ⋯ is gone. This chat, the panel beside the messages, has all of it: the whole summary, who is working with Interrupt and Stop, the jobs and the side chats.
 - Agents start sooner: checks on waiting work no longer hold up the starter.
 - In a chat's side panel, Show goes to the message that asks you something, not to an older one of yours.
@@ -30,6 +60,8 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Plugging in a board: if you press Run self-test again right after a failed one, it now runs. The press used to be lost sometimes.
 - In a file's preview, All files now opens the full list.
 - On a phone, searching inside a chat no longer runs past the edge of the screen, and messages no longer show through the line that counts the matches.
+- More phone fixes: the Menu button no longer sits on the chat list's title, the round buttons no longer cover the Reconnecting line and its Try now, a project page no longer slides sideways, its … menu opens as a normal sheet, and the filters on Agents fit the screen. Later and Not needed are icons in the comment panel.
+- Quotes and replies shown above the message box are cut between words, and are shorter on a phone. The box for how you want answers in Settings is taller.
 - Times say "2h ago", not "1.8h ago".
 - A paused chat with an agent still working now says so at its top, as its row in the list does.
 - When Claude Code can't start an agent, your Hive tries again after a minute and tells you only if that fails too. Before, a short hiccup sent you two messages.
@@ -43,6 +75,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - A step an agent needs from you now stays on your list and in the chat's side panel until you answer it, also while an agent is working there, and the chat's heading says Needs you. Before, any message of yours in that chat took it off, and when an agent asked for two things in a row the first one disappeared.
 - Every running job and helper now says which computer it is on, whether it uses the graphics card or the processor or is waiting for the card, and its project if it has one. You see it in a chat's side panel, on the agent's page, on the Machine page and on the Jobs page.
 - On a study sheet, the tutor points at a gap with a small caret when something is missing inside a line. A small circle on empty paper beside a line becomes the same caret, so it no longer reads as a zero.
+- A run on another of your computers now shows in its chat too, with whether it uses the graphics card or the processor, and its project. A job's project is no longer taken from where its script is kept.
 
 ## Comments on boards and 3D models on a phone, 2026-12-23
 

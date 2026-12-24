@@ -220,6 +220,7 @@ def priorities(text=None):
     return out
 
 HEADING = re.compile(r"^(?:#{1,3}\s*)?(in short|in brief|verdict|bottom line|tl;?dr|now|currently|lately|recent(?:ly)?.*|evolution.*|needs? (?:you|me|the person)|decisions?|for you)\s*:?\s*$", re.I)
+@functools.lru_cache(maxsize=65536)   # state() asks it of every line of every saved summary, and most lines stay from one summary to the next
 def heading(line):
     """The part a summary line opens ("lead", "now", "lately", "needs"), or None when it is not a heading."""
     m = HEADING.match(line.strip())
@@ -347,7 +348,9 @@ def lead_state(text):
     if not body: return None, text
     return VERDICT[m.group(1).lower()], body[:1].upper() + body[1:]
 
-def norm(t): return " ".join(str(t).split()).lower()
+@functools.lru_cache(maxsize=65536)   # as heading()
+def _norm(t): return " ".join(t.split()).lower()
+def norm(t): return _norm(str(t))
 # The words of an ask that say what it is about: no #thread or @name, no word every ask shares ("only you", "waits on the person").
 ASK_STOP = frozenset("the and for you your yours with that this from are was has have had not but can will its into only person persons needs need wait waits waiting until when once here there them they their what which".split())
 def ask_words(t): return {w for w in re.findall(r"[a-z0-9]{3,}", re.sub(r"[#@][\w.:-]+", " ", str(t).lower())) if w not in ASK_STOP}
@@ -1006,16 +1009,18 @@ def activity(st, posts, starts, at=None):
     zero = lambda: {w: {"runs": 0, "posts": 0} for w in WINDOWS}
     out = {"windows": dict(WINDOWS), "foci": {f["id"]: zero() for f in st["foci"]}, "misc": zero(), "total": zero(), "threads": {}}
     week = at - WINDOWS["week"]
+    when, first = [ts(p.get("at")) for p in posts], {}   # each thread's earliest post, found once: focus_of reads the whole board for it, thread by thread
+    for t, p in zip(when, posts):
+        if (th := p.get("thread")) not in first or t < first[th][0]: first[th] = (t, p)
     def place(thread, t, what):
-        if thread not in out["threads"]: out["threads"][thread] = focus_of(st, thread, posts)
+        if thread not in out["threads"]: out["threads"][thread] = focus_of(st, thread, [first[thread][1]] if thread in first else [])
         fid = out["threads"][thread]
         for w, span in WINDOWS.items():
             if t >= at - span:
                 for b in (out["foci"][fid] if fid else out["misc"], out["total"]): b[w][what] += 1
     for t, th in starts:
         if t >= week and th: place(th, t, "runs")
-    for p in posts:
-        t = ts(p.get("at"))
+    for t, p in zip(when, posts):
         if t >= week and p.get("from") not in (None, "person"): place(p["thread"], t, "posts")
     return out
 

@@ -41,7 +41,7 @@ It runs as you from `~/hive` (`HIVE_DIR=/path` picks another folder) and needs g
 - The main install gives each Hive the first free port from 8077 to 8176 that no other Hive has. It picks under a lock and keeps the list in `/var/lib/hive/ports`, which only root can write, so two installs at once get two ports and running the install again keeps the same one. Removing a Hive gives its port back.
 - The main install also writes `/usr/local/sbin/hive-admin`. As root, `hive-admin list` (add `--json` for programs) shows each Hive in that Linux system: its user, port, whether it is running, version and home folder. The JSON also has its update state, the memory each Hive's user holds now, and the system's total and available memory (on a Mac or Windows, the VM's). `sudo hive-admin stop USER` stops all of that Hive's services and keeps it stopped after a reboot, and `sudo hive-admin start USER` brings it back. `sudo hive-admin open USER` prints only that Hive's local sign-in address, starting the Hive if it was stopped. The address holds the key to that Hive, so keep it to yourself. All three refuse a Hive that is still installing.
 
-**macOS** has a test build that hasn't run on a real Mac yet. See the guide's [list of what isn't tested](guide.md#not-tested-yet).
+**macOS** has a test build. People have run it on their own Macs, but we haven't tested it on one ourselves. See the guide's [list of what isn't tested](guide.md#not-tested-yet).
 
 **To read the script first,** download it, read it, then run it:
 ```sh
@@ -72,4 +72,4 @@ What it does not cover:
 - **Other Linux versions and non-systemd systems.** Only the three above are tried.
 - **A machine with years of other software on it.** The containers are clean, so a clash with something you already run would not show up here.
 
-<!-- Checked against install.sh 2026-12-11: the only change is the Hive app's setup check-in box (HIVE_SETUP_CHECKIN); an install typed in a terminal leaves it unset and does the same as before, so nothing above changes. -->
+<!-- Checked against install.sh 2026-12-23: it now also links `kb` into ~/.local/bin beside `hive`, for agents to use; nothing above changes. -->

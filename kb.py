@@ -17,7 +17,7 @@ The index refreshes itself at each call from file times; there is no daemon. A f
 searches what's there and walks in a detached child behind its answer (KB_WALK_MAX, default an hour, caps that).
 """
 import argparse, fcntl, hashlib, json, math, os, re, sqlite3, subprocess, sys, time
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 try: import kbuse
 except ImportError: kbuse = None  # a lone copy of this file: kb-search's gate tests one
 H = os.path.expanduser(os.environ.get("KB_HOME", "~"))
@@ -42,7 +42,9 @@ SKIP_DIR = {".git", "node_modules", "__pycache__", "dist", "boards-site-pdfs", "
             "golden", "mutants", "CMakeFiles", "state_snapshots", "pico-sdk", "esp-idf", "build-qemu", "lec", "pdf"}
 # Kept out on purpose: the graded tests hold the answers (they'd rank above the sources), the query log is ours.
 # Agent worktrees are copies of the main checkouts: 25,000 files that repeat the same few. Keep the main ones.
-SKIP_PROJECT = re.compile(r"^projects/(rsi-loop/arms|hive-meta/interp/goals-history|rsi-lab/bench/replay|_wt|[^/]*-a[0-9a-f]{4,5}(-[^/]*)?|[^/]*-zc-[^/]*|[^/]*-wt|[^/]*-land)(/|$)|/(tests/fixtures|pinned|skills|reference/remediations)/|^projects/[^/]*/laptop-design/all/[^/]*/kb/|^projects/kb-search/audit-unread/|^projects/(epstein-files/data|ui-redesign/human/asked/replay)/")
+SKIP_PROJECT = re.compile(r"^projects/(rsi-loop/arms|hive-meta/interp/goals-history|rsi-lab/bench/replay|_wt|[^/]*-a[0-9a-f]{4,5}(-[^/]*)?|[^/]*-zc-[^/]*|[^/]*-wt|[^/]*-land)(/|$)|/(tests/fixtures|pinned|skills|reference/remediations)/|^projects/[^/]*/laptop-design/all/[^/]*/kb/|^projects/kb-search/audit-unread/|^projects/(epstein-files/data|ui-redesign/human/asked/replay)/"
+    # plain copies of a repo that is indexed itself: a snapshot named by its commit, a site's copy of its source, a review's copy of a board (K204)
+    r"|^projects/.*/pcb-?flow-[0-9a-f]{7,40}(/|$)|^projects/(pll-site/public/src|zeus-test/eval/hifi/lite/hardware)(/|$)")
 # A module's own docs, read live from ~/modules (prose only; not its tests, fixtures, design data or the _notes above).
 # Agents' clones of a module under projects/ mostly hold older copies of those same files, so a clone's file that the live module
 # also has is left out when it has the same text or isn't newer; a newer, different one stays (a doc fixed on a branch not merged
@@ -153,31 +155,57 @@ def stale_twins():
     default branch (~/.config/hive/srcfresh.json) is indexed from that worktree alone, not from its main checkout and side
     worktrees, which sit on other branches (thread pll-stale-source, 2026-12-08: the chat taught a divider retired weeks
     before from a checkout 54 commits behind). KB_STALE_TWINS=1 keeps them. Never raises.
-    A twin with commits or .md changes of its own is kept."""
-    if os.environ.get("KB_STALE_TWINS") == "1": return set()
+    Returns {checkout: the .md it changed itself (commits past the default branch, edits, new files)}: only those stay in
+    the index, so nothing unmerged is lost and one edited page no longer keeps a whole old copy (K196, 2026-12-22: 541 behind).
+    When git fails or is too slow, a checkout keeps the last good answer (twins.json by the index; "failed" there says what
+    and when): at load 100 one slow walk had put every old copy back."""
+    if os.environ.get("KB_STALE_TWINS") == "1": return {}
+    memo = os.path.join(CACHE, "twins.json"); last = {}; failed = {}
+    def note(own):
+        try:
+            tmp = f"{memo}.{os.getpid()}"; os.makedirs(CACHE, exist_ok=True)
+            with open(tmp, "w") as f: json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "own": {d: sorted(v) for d, v in own.items()}, "failed": failed}, f)
+            os.replace(tmp, memo)
+        except OSError: pass
+    try:
+        with open(memo) as f: last = {d: set(v) for d, v in json.load(f)["own"].items()}
+    except Exception: pass
     try:
         with open(os.path.join(H, ".config/hive/srcfresh.json")) as f: ws = json.load(f).get("worktrees") or []
         fresh = {os.path.realpath(os.path.join(H, w["path"])) for w in ws}
         repos = set().union(*(_repo_ids(os.path.join(H, w["path"])) for w in ws)) if ws else set()
-        if not repos: return set()
-        base = os.path.join(H, "projects"); out = set()
-        cands = [os.path.join(base, n) for n in os.listdir(base)]
+        if not repos: return {}
+        base = os.path.join(H, "projects"); out = {}
+        def keep(d, why):   # git couldn't say: the last good answer, else the whole checkout stays
+            failed[d] = why
+            if d in last: out[d] = last[d]
+        cands = [os.path.join(base, n) for n in os.listdir(base) if not SKIP_PROJECT.search("projects/" + n)]
         cands = [d for d in cands if os.path.realpath(d) not in fresh and _repo_ids(d) & repos]   # cheap file read first
         if not cands: return out
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))   # realpath: ~/.local/bin/kb is a link here, and from there the import failed unseen
         import srcfresh
+        srcfresh.GIT_TIMEOUT = 30   # a call that times out here reads as "not the same repo" or picks another branch
         wa = [{**w, "path": os.path.join(H, w["path"])} for w in ws]   # absolute: kb's home (KB_HOME) may not be srcfresh's
-        for d in cands:
+        for d in map(os.path.realpath, cands):
             # The same repository as a fresh copy by one git dir or the URL of the remote it follows (a shared fork or
-            # template remote does not count), and nothing of its own to lose: no commits past the default branch and no
-            # changed or new .md (src-fresh-review: an ahead-N worktree must not drop out of the kb).
-            if not any(srcfresh.same_repo(d, w) for w in wa): continue
-            s = srcfresh.status(d, {"worktrees": wa})
-            if not s or s.get("ahead") != 0: continue
-            if srcfresh.git(d, "status", "--porcelain", "--", "*.md"): continue
-            out.add(os.path.realpath(d))
+            # template remote does not count). What it changed itself stays (src-fresh-review: an ahead-N worktree must not
+            # drop out of the kb); when git can't say what that is, the whole checkout stays.
+            if not any(srcfresh.same_repo(d, w) for w in wa):
+                if d in last and None in [srcfresh.common_dir(x) for x in [d] + [w["path"] for w in wa]]: keep(d, "same_repo")
+                continue
+            ref = srcfresh.default_ref(d, {"worktrees": wa})
+            if not ref: keep(d, "default_ref"); continue
+            own = [srcfresh.git(d, "diff", "--name-only", "-z", "HEAD", "--", "*.md", timeout=30),
+                   srcfresh.git(d, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md", timeout=30),
+                   srcfresh.git(d, "diff", "--name-only", "-z", ref + "...HEAD", "--", "*.md", timeout=30)]
+            if None in own: keep(d, "own pages"); continue
+            out[d] = {f for o in own for f in o.split("\0") if f}
+        note(out)
         return out
-    except Exception: return set()
+    except FileNotFoundError: return {}   # nothing registered
+    except Exception as e: failed["all"] = repr(e); note(last); return last
+    finally:
+        if "srcfresh" in sys.modules: sys.modules["srcfresh"].GIT_TIMEOUT = 5
 
 def walk():
     twins = stale_twins()
@@ -199,7 +227,10 @@ def walk():
                 sub[:] = []  # not copies of core (K118, aff07 2026-11-27: printer's docs/a1-mini-relay.md holds the unattended-print rule, e3's gold)
             sub[:] = [s for s in sub if (s not in SKIP_DIR or (src == "core" and d == base and s == "dist")) and not s.startswith(".") and not (src == "core" and d == os.path.join(base, "dist") and s == "site") and not skip.search(os.path.relpath(os.path.join(d, s), H) + "/")
                       and not (src == "kb" and SKIP_DRAFTS.search(os.path.relpath(os.path.join(d, s), H)))
-                      and not (src == "projects" and d == base and os.path.realpath(os.path.join(d, s)) in twins)]
+                      and not (src == "projects" and d == base and twins.get(os.path.realpath(os.path.join(d, s))) == set())]
+            if src == "projects" and d != base:
+                td = os.path.join(base, os.path.relpath(d, base).split(os.sep)[0]); mine = twins.get(os.path.realpath(td)) if twins else None
+                if mine is not None: files = [f for f in files if os.path.relpath(os.path.join(d, f), td) in mine]
             top, live = copy.get(d, (None, None))
             for f in files:
                 p = os.path.join(d, f); rel = os.path.relpath(p, H)
@@ -517,6 +548,7 @@ def rerank(c, hits, words):
     full = sum(idf.values()); top = max(h["score"] for h in hits) or 1
     for h in hits:
         r = c.execute("SELECT title, head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
+        if not r: h["gone"] = True; continue  # reindexed away since the search; crashed a find 2026-12-22
         low = (r[2] or "").lower(); head = ((r[0] or "") + " " + (r[1] or "")).lower()
         pos = sorted((m.start(), st) for st in idf for m in re.finditer(re.escape(st), low))
         best = cur = 0.0; count = {}; j = 0
@@ -532,7 +564,7 @@ def rerank(c, hits, words):
         h["bm"] = h["score"]
         h["score"] = (best + HEADW * inhead) / full + BMW * h["score"] / top
         h["score"] *= WEIGHT.get(h["source"], 1.0)
-    hits.sort(key=lambda x: -x["score"])
+    hits = sorted((h for h in hits if not h.get("gone")), key=lambda x: -x["score"])
     return sink_superseded(hits)
 
 TIE = 0.95  # a superseded passage within 5% of a newer one ranks below it
@@ -1305,6 +1337,10 @@ def cmd_file(a):
         print(f"this reads as a lesson about the {', '.join(mods)} module: put it in the module too (a PR to its docs or a fix, else an issue titled `Lesson: ...`) and add the link here, so other Hives get it")
     if kbuse and kbuse.RARE_KIND.search(a.title + " " + text) and not kbuse.KEEP.search(text):
         print("if this is read rarely and matters when it is (a price, supplier terms, where a credential lives, how to recover something), add a line `kb-keep: why` so the weekly pass never retires it")
+    try:  # lines that still call missing what this note says is there (core/missing.py)
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__))); import missing
+        for l in missing.say(missing.for_note(a.title + "\n" + text, H, (os.path.relpath(full, H),))): print(l)
+    except Exception as e: print(f"(couldn't check for lines this makes old: {e})")
     if not RULE_LINE.search(text[:300]):
         print("tip: open the note with the lesson itself, a line like `Rule: ...` (or Fix:, Never:, Gotcha:); lessons pushed into folders and recall show the first lines, so a story-first note hides its point")
     log({"filed": os.path.relpath(full, H), "to": bool(a.to)})
@@ -1390,7 +1426,10 @@ def cmd_stats(a):
     print(f"{c.execute('select count(*) from doc').fetchone()[0]} docs, {c.execute('select count(*) from chunk').fetchone()[0]} passages, index {os.path.getsize(DB)//2**20} MB")
     for s, n in c.execute("select source,count(*) from doc group by source order by 2 desc"): print(f"  {s}: {n}")
     rs = []
-    try: rs = [json.loads(l) for l in open(QLOG)]
+    try:
+        for l in open(QLOG, errors="replace"):
+            try: rs.append(json.loads(l))
+            except ValueError: pass   # a crash left a run of NUL bytes in the log (2026-12)
     except OSError: pass
     fs = [r for r in rs if "q" in r]; zero = [r["q"] for r in fs if not r["n"]]
     print(f"{len(fs)} searches, {sum(1 for r in rs if 'open' in r)} opens, {sum(1 for r in rs if 'filed' in r)} filed, {sum(1 for r in rs if 'miss' in r)} misses")
