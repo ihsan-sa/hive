@@ -22,7 +22,7 @@ jobs:
       run: |
         T=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ihsan-sa/hive/releases/latest)")
         git clone -q --depth 1 -b "$T" https://github.com/ihsan-sa/hive.git tree; echo "testing $T"; git -C tree checkout -q -B v2
-        # A fix not released yet; once the release has it, the patch no longer applies and is skipped.
-        [ ! -s install.patch ] || { git -C tree apply ../install.patch && git -C tree -c user.name=test -c user.email=test@localhost commit -qam "install.patch" && echo "with install.patch"; } || echo "install.patch skipped"
+        # A fix not released yet; once the release has it, the patch no longer applies and is skipped. The one line installs the newest tag, so the tag moves in this copy.
+        [ ! -s install.patch ] || { git -C tree apply ../install.patch && git -C tree -c user.name=test -c user.email=test@localhost commit -qam "install.patch" && git -C tree tag -f "$T" >/dev/null && echo "with install.patch"; } || echo "install.patch skipped"
     - name: Install it on a NixOS machine
       run: nix-build ${{ matrix.test }} --no-out-link

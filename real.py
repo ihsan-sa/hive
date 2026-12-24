@@ -43,6 +43,7 @@ for _ in range(16):
         for q, n in kids.get(todo.pop(), []): names[q] = n; todo.append(q)
 note(f"process names under a running claude: {sorted(set(names.values()))}, still running: {p.poll() is None}")
 import starter
+note("the installed Hive " + ("has" if hasattr(starter, "CLAUDE_COMM") else "does not have") + " the fix for Claude's process name")
 known = [q for q in names if starter.is_claude(q)]
 note("its command line starts with: " + repr([open(f"/proc/{q}/cmdline").read().split(chr(0))[0] for q, n in names.items() if "claude" in n]))
 say(len(known) == 1, "the Hive recognises the running Claude, so it can stop it cleanly", "" if known else names)
