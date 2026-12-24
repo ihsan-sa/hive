@@ -5,7 +5,7 @@ jobs:
   vm:
     strategy:
       fail-fast: false
-      matrix: {nixpkgs: [nixos-26.05, nixos-26.11]}
+      matrix: {nixpkgs: [nixos-26.05, nixos-26.11], test: [test.nix, real.nix]}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -25,4 +25,4 @@ jobs:
         # A fix not released yet; once the release has it, the patch no longer applies and is skipped.
         [ ! -s install.patch ] || { git -C tree apply ../install.patch && echo "with install.patch"; } || echo "install.patch skipped"
     - name: Install it on a NixOS machine
-      run: nix-build test.nix --no-out-link
+      run: nix-build ${{ matrix.test }} --no-out-link
