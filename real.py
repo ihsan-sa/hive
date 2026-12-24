@@ -20,7 +20,7 @@ say('"loggedIn": false' in out or '"loggedIn":false' in out, "claude auth status
 
 import sandbox as sb
 rc, out = run([str(H / ".local/bin/hive"), "sandbox", "check", "--json"]); say('"works": true' in out, "hive sandbox check", "" if '"works": true' in out else out)
-d = Path(tempfile.mkdtemp(dir=H))
+d = Path(tempfile.mkdtemp(dir=H)); (d / "home").mkdir(); (d / "sock").mkdir()
 def boxed(argv, t=60):
     a, e = sb.wrap(argv, {"PATH": os.environ["PATH"]}, "check", d / "home", d / "sock"); return run(a, e, t)
 rc, out = boxed(["claude", "--version"]); say(rc == 0 and re.search(VER, out), "claude --version inside the sandbox", out)
@@ -50,7 +50,7 @@ web = json.loads((next(H.glob(".h*/web.json"))).read_text()); port = web["port"]
 ck = f"app_session_{port}=" + hmac.new(str(web["secret"]).encode(), b"session", hashlib.sha256).hexdigest()
 def api(path, body=None):
     o = f"http://127.0.0.1:{port}"
-    r = urllib.request.Request(o + path, data=None if body is None else json.dumps(body).encode(), headers={"Cookie": ck, "Origin": o, "Content-Type": "application/json"})
+    r = urllib.request.Request(o + path, data=None if body is None else json.dumps(body).encode(), headers={"Cookie": ck, "Origin": o, "Content-Type": "application/json", "X-H2-Dash": "1", "X-Hive-Dash": "1"})
     try: return json.loads(urllib.request.urlopen(r, timeout=60).read())
     except urllib.error.HTTPError as x: return {"http": x.code, "said": x.read()[:200].decode(errors="replace")}
 s = api("/api/app").get("setup") or {}
