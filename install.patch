@@ -1,28 +1,24 @@
-diff --git a/install.sh b/install.sh
-index dc27abe..679842f 100755
---- a/install.sh
-+++ b/install.sh
-@@ -178,6 +178,7 @@ fi
- pin_service() {
-   local sbin="${HIVE_SBIN:-/usr/local/sbin}" units="${HIVE_UNITS:-/etc/systemd/system}"
-   [ -d "${HIVE_SYSTEMD_RUN:-/run/systemd/system}" ] && command -v systemctl >/dev/null || { echo "NOTE: no systemd here, so no pin link: messages from the Hive app show as unproved until a key is pinned"; return 1; }
-+  [ -w "$units" ] || { echo "NOTE: $units can't be written here (NixOS keeps it read-only), so no pin link: messages from the Hive app show as unproved until a key is pinned"; return 1; }
-   cp "$CORE/hive_pin.py" "$sbin/.hive-pin.$$" && chmod 755 "$sbin/.hive-pin.$$" && mv -f "$sbin/.hive-pin.$$" "$sbin/hive-pin" || return 1
-   printf '%s\n' "[Unit]" "Description=The Hive's one-time pin link (hive-pin)" "[Socket]" "ListenStream=127.0.0.1:857" "Accept=yes" "MaxConnections=8" \
-     "[Install]" "WantedBy=sockets.target" > "$units/hive-pin.socket" || return 1
-@@ -196,13 +197,14 @@ if [ "$(id -u)" = 0 ]; then
-   U="${1:-hive}"
-   command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || die "install git, python3 and curl first"
-   # hive-admin lists the Hives here for the app's manager: root-owned, rewritten on every run so a rerun updates it.
-+  mkdir -p /usr/local/sbin   # NixOS has no /usr/local
-   admin_tool > /usr/local/sbin/hive-admin.$$ && chmod 755 /usr/local/sbin/hive-admin.$$ && mv -f /usr/local/sbin/hive-admin.$$ /usr/local/sbin/hive-admin || die "couldn't write /usr/local/sbin/hive-admin"
-   case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
-   # Before the rerun's early exit, so a rerun handed a new app key pins it too.
-   pin_app "$U" || die "couldn't write the Hive's pins in /var/lib/hive-word"
-   PINNER=""; pin_service && PINNER=1
-   id "$U" >/dev/null 2>&1 && [ -e "$(eval echo "~$U")/.hive-installed" ] && { echo "$U already has it: sudo -iu $U, then git -C ~/core pull"; exit 0; }
--  new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s /bin/bash "$U"; new=1; }
-+  new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s "$([ -x /bin/bash ] && echo /bin/bash || command -v bash)" "$U"; new=1; }
-   H="$(eval echo "~$U")"
-   # Some systems make homes readable by a group. The Hive's sign-ins are in this one.
-   [ -z "$new" ] || chmod 700 "$H"
+diff --git a/starter.py b/starter.py
+index 1312fbdb..0d736572 100755
+--- a/starter.py
++++ b/starter.py
+@@ -804,8 +804,9 @@ def is_held(q):
+     try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in "TtZX"
+     except (OSError, IndexError): return True
+ 
++CLAUDE_COMM = ("claude", ".claude-wrapped")   # the second is Claude Code from nixpkgs, which starts through a wrapper (seen on NixOS 26.05 and 26.11, 2026-12-24)
+ def is_claude(q):
+-    try: return Path(f"/proc/{q}/comm").read_text().strip() == "claude"
++    try: return Path(f"/proc/{q}/comm").read_text().strip() in CLAUDE_COMM
+     except OSError: return False
+ 
+ def let_login_save(pid, only=False):
+@@ -963,7 +964,7 @@ def interrupt_step(name, post_id=None, only=None, min_s=None, then=None):
+     for q in tree_of(rec["pid"])[1:]:
+         try:
+             st_ = Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()
+-            if Path(f"/proc/{st_[1]}/comm").read_text().strip() != "claude": continue   # a direct child of the claude process
++            if not is_claude(st_[1]): continue   # a direct child of the claude process
+             cmd = Path(f"/proc/{q}/cmdline").read_bytes().split(b"\0")
+             out = os.readlink(f"/proc/{q}/fd/1")
+         except (OSError, IndexError): continue

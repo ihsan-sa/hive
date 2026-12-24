@@ -27,7 +27,7 @@ rc, out = boxed(["claude", "--version"]); say(rc == 0 and re.search(VER, out), "
 rc, out = boxed(["claude", "auth", "status", "--json"]); say('"loggedIn": false' in out or '"loggedIn":false' in out, "inside the sandbox it says not signed in", "" if "false" in out else out)
 rc, out = boxed(["claude", "-p", "hi", "--output-format", "json"], 90); note(f"claude -p in the sandbox, not signed in: exit {rc}: {out[:300]}")
 
-# The Hive finds Claude's process by its name when it stops an agent. nixpkgs starts it through a wrapper.
+# The Hive finds Claude's process by its name when it stops an agent, and nixpkgs starts it through a wrapper that changes the name.
 a, e = sb.wrap(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], {"PATH": os.environ["PATH"]}, "check", d / "home", d / "sock")
 p = subprocess.Popen(a, env=e, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 names = {}
@@ -42,7 +42,10 @@ for _ in range(16):
     while todo:
         for q, n in kids.get(todo.pop(), []): names[q] = n; todo.append(q)
 note(f"process names under a running claude: {sorted(set(names.values()))}, still running: {p.poll() is None}")
-say("claude" in names.values(), "the running Claude is called 'claude', the name the Hive looks for", "" if "claude" in names.values() else names)
+import starter
+known = [q for q in names if starter.is_claude(q)]
+note("its command line starts with: " + repr([open(f"/proc/{q}/cmdline").read().split(chr(0))[0] for q, n in names.items() if "claude" in n]))
+say(len(known) == 1, "the Hive recognises the running Claude, so it can stop it cleanly", "" if known else names)
 try: os.killpg(p.pid, 9)
 except OSError: pass
 
