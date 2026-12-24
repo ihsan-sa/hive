@@ -12,6 +12,7 @@ const TONE = { drafted: "off", quoted: "off", waiting: "asks", approved: "workin
 const OVER = new Set(["stocked", "returned", "cancelled"]);
 const over = o => o.over ?? (OVER.has(o.state) || !!o.test);   // the server says when a card is over: finished, a Link test, or left so long nobody will act on it
 const BUY = new Set(["drafted", "quoted", "waiting"]);   // before the order is placed the button hands over; after, it only opens the page
+const blank = u => { try { return /^\/?$|quote/i.test(new URL(u).pathname); } catch { return true; } };   // a shop's front or quote page holds no order yet: the person builds it there (k3761)
 const https = u => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 
 async function load(ctx) {
@@ -31,6 +32,9 @@ function needBy(need) {
   return h("span", { class: "order-soon" }, txt + ", " + (n < 0 ? "already past" : n === 0 ? "today" : n === 1 ? "tomorrow" : "in 2 days"));
 }
 
+// A private seller's listing (Marketplace, Kijiji, Craigslist, an eBay item): there is no order behind the link, only the ad.
+export const AD = /^https:\/\/(?:[\w-]+\.)*(?:facebook\.com\/(?:share\/)?marketplace\/|kijiji\.ca\/|craigslist\.(?:org|ca)\/|ebay\.(?:com|ca|co\.uk|de|fr|it|es)\/itm\/)/i;
+
 function card(o) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
   const done = over(o), need = o.need_by && !done && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
@@ -41,7 +45,7 @@ function card(o) {
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
-    go ? h("div", { class: "frow" }, h("a", { class: "btn", "data-kind": BUY.has(o.state) ? "primary" : null, "data-size": "s", href: o.url, target: "_blank", rel: "noreferrer noopener" }, o.source === "buy" && o.state === "waiting" && /(^|\.)link\.com$/.test(o.host) ? "Open in Link" : BUY.has(o.state) ? "Open the order" : "Open the shop"),
+    go ? h("div", { class: "frow" }, h("a", { class: "btn", "data-kind": BUY.has(o.state) ? "primary" : null, "data-size": "s", href: o.url, target: "_blank", rel: "noreferrer noopener" }, o.source === "buy" && o.state === "waiting" && /(^|\.)link\.com$/.test(o.host) ? "Open in Link" : !blank(o.url) && AD.test(o.url) ? "Open the ad" : BUY.has(o.state) && !blank(o.url) ? "Open the order" : "Open the shop"),
       h("span", { class: "muted order-host" }, o.host)) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: "#comms/t:" + encodeURIComponent(o.thread) }, "conversation")] : null));
 }
@@ -68,7 +72,7 @@ function page(ctx) {
     !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
       : !v.installed ? empty("Orders come with the buy module (hive module add buy).")
       : v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error)
-      : !all.length ? empty("No orders yet. When an agent drafts one with hive order, it shows here.")
+      : !all.length ? empty("No orders yet. Orders your agents get ready show up here.")
       : h("div", { class: "stack" },
         open.length ? h("div", { class: "stack", "data-key": "orders-open" }, open.map(card)) : empty("Nothing open."),
         done.length ? section({ title: "Finished", summary: a ? null : String(done.length), fold: true, key: "orders-done" }, h("div", { class: "stack" }, done.map(card))) : null,

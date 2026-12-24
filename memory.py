@@ -97,6 +97,14 @@ def estimate_on(): return str(config().get("usage-estimate", "off")).lower() == 
 
 def connectors_on(): return str(config().get("step-connectors", "off")).lower() == "on"   # G5c's flag (setup cards per pcb-flow step), off until its check passes
 
+def ending_on(): return str(config().get("order-ending", "off")).lower() == "on"   # k3761's flag (a board job ends in a design, a price and an order to press), off until its check passes
+
+def shop_way():
+    """How the order card gets its link (k3761). The app's factory sign-in runs tools/shop_signin.mjs, which a release doesn't carry: there, naming
+    its Settings sent a person to a page that isn't there."""
+    if (HOME / "modules/dash/tools/shop_signin.mjs").is_file(): return "Once they sign in at Settings › Purchases, fill its cart with the jlc-cart module and link the cart; if they haven't,"
+    return "This app can't sign in to the factory, so don't send them to its Settings for that or offer to fill the cart:"
+
 def caps_on(): return str(config().get("buy-caps", "off")).lower() == "on"   # G5b's flag (hive buy caps from the intake budget), off until G5's check passes
 
 def intake_on(): return str(config().get("intake", "on")).lower() in ("on", "fit")   # G1b's flag, on by default since 2026-12-01 (person, post 12011619a9fe); "intake": "off" turns the brief and --field off
@@ -293,7 +301,7 @@ DOORS = re.compile(r"hives|hive-[\w.-]+|box|support|conn(?:-[\w.-]+)?")
 # header X-Hive-Via, and voice reads the memo's own post), and a phone brain it reached is started marked outside (_Runs.add).
 INSIDE = frozenset({"serial", "status-timer", "nightly", "release-train", "module-train", "watchdog", "memguard", "progress", "improve-judge",
                     "postland", "modules-pull", "outcomes", "close-audit", "kb-pass", "toolver", "cf-guard", "h2cf-watch", "ship-pack",
-                    "weekly-fresh", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice"})
+                    "weekly-fresh", "usecheck", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice"})
 # Another Hive's words under an agent's own name: the link's heads, pasted or forwarded by hand (modules/link, modules/hive-link).
 FOREIGN = re.compile(r"\[(?:answer )?from Hive |UNTRUSTED brief from Hive ")
 
@@ -594,6 +602,19 @@ def brief(thread, saving=True):
                 "`hive buy caps propose --thread THIS_THREAD --budget \"the budget, in their words\"` once: it puts caps drawn from that budget on an "
                 "Approve card for the person and sets nothing. When they have answered it, run `hive buy caps apply CARD`, which writes the caps "
                 "only on their yes. Never set or raise a cap any other way.\n")
+    if ending_on():  # k3761: a job must not stop at files on disk or a figure in chat; the person ends with something to press
+        out += ("A finished design is not the end of the job: go on, without being asked, to one last post that holds all three. (1) The design: "
+                "pictures of the finished thing as it is now (new ones if it changed since they said yes), and its files. (2) The price, all in, for the "
+                "number they want, beside their budget: line by line, each marked quoted or your estimate, with about when it would arrive. Finding it is your "
+                "job, not theirs: the jlc-cart module's `price.mjs` reads the bare-board price with no account, and you work out the rest. If it may pass their "
+                "budget, bring what gets it under in time for them to choose, not after. (3) The order, ready to press: a card on their Orders page "
+                "(`hive module add buy` if `hive order` isn't there, then `hive order new --shop S --item I --total T --url U --why W --thread THIS_THREAD`), one card "
+                "per shop, so the board and a case made elsewhere are two. The board is ordered through their own account at the factory: tell them that as "
+                "soon as you know there will be a board, and that they can open one while you design. " + shop_way() + " link its quote page and list what to "
+                "upload and pick there, in order, and don't hold the post for the account. Before you say a card is on their Orders page, see it in `hive order list`. Never leave them a check only an engineer can make, such as which way round a part sits: make it yourself and say so. "
+                "A card whose link is a quote page holds no order yet: its `--why` says what is left to do there (an account, files to upload) and the whole cost delivered, in their own money. Word the steps for someone who has never ordered a part: quote a shop's term only where they must click it. "
+                "The card pays nothing: they press, check the total and pay in the shop. If something still stands between them and pressing, "
+                "name it in that post first.\n")
     if saving:
         out += ("Save each answer as a field, in the person's own words (the goal's words count), instead of a plain `hive remember`. A default or "
                 "guess of yours is not an answer: keep it out until they confirm it.\n"

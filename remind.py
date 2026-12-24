@@ -135,7 +135,7 @@ def heavy_running(name, d=None):
                 w = who.read_text().split(None, 2)
             except (OSError, ValueError, IndexError, ProcessLookupError, PermissionError): continue
             if w and w[0].lower() == name.lower(): out.append((pid, w[2].strip() if len(w) > 2 else ""))
-        for t in sorted(d.glob("w.*")):
+        for t in sorted([*d.glob("w.*"), *d.glob("gq.*")]):
             try:
                 pid = int(t.name.rsplit(".", 1)[1]); os.kill(pid, 0)
                 if t.read_text().split("\n", 1)[0].strip().lower() == name.lower(): out.append((pid, "(waiting in line)"))

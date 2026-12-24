@@ -521,7 +521,7 @@ def holder_allowance(h):
     return r
 
 BOX_SHAPE = 4  # in a sandbox the run is: bwrap, its init, the supervisor, then the agent's own process. Under that are its jobs.
-box_state = {"ok": None, "at": 0.0}
+box_state = {"ok": None, "at": 0.0, "slow": 0, "told": False}
 
 def run_cost(out):
     """A run's total_cost_usd from its last result line, or None (no result yet, another harness)."""
@@ -545,16 +545,25 @@ def daily_cap_holds(c, st):
     return bool(cap)
 
 def box_holds():
-    """On with a failing check: nothing starts, there's no quiet fallback. The person is told once, and it's tried again each minute."""
-    if not (sb := box()): box_state["ok"] = None; return False
+    """On with a failing check: nothing starts, there's no quiet fallback. The person is told once, and it's tried again each minute. A check that only
+    ran out of time says the machine is busy, not that the sandbox is broken (k3761's run 2: one slow check at load 200 read as a dead Hive): nothing
+    starts on it either, but the person hears only at the third in a row, in those words."""
+    if not (sb := box()): box_state.update(ok=None, slow=0, told=False); return False
     sb.ensure_broker()
     if time.time() - box_state["at"] < (600 if box_state["ok"] else 60): return not box_state["ok"]
-    r, was = sb.check(), box_state["ok"]
-    box_state.update(ok=r["works"], at=time.time())
-    if not r["works"] and was is not False:
-        post(f"No agent can start: the sandbox doesn't work on this machine. {r['why']} {r['fix']} Agents start once that's fixed, or if you choose to run without it in Settings: they then have the full rights of this account.", ["person"])
+    r = sb.check()
+    slow = box_state["slow"] + 1 if r.get("slow") else 0
+    box_state.update(ok=r["works"], at=time.time(), slow=slow)
+    if r["works"]:
+        if box_state["told"]: post("The sandbox works again; starting agents.", ["person"])
+        box_state["told"] = False
+    else:
         log(event="sandbox-failed", why=r["why"])
-    elif r["works"] and was is False: post("The sandbox works again; starting agents.", ["person"])
+        if slow and slow < 3: return True
+        if box_state["told"] != ("slow" if slow else "broken"):
+            box_state["told"] = "slow" if slow else "broken"
+            post("This machine is too busy to start agents: the sandbox check has run out of time three times in a row. I try again every minute, and agents start by themselves once it answers. Closing other heavy programs helps." if slow else
+                 f"No agent can start: the sandbox doesn't work on this machine. {r['why']} {r['fix']} Agents start once that's fixed, or if you choose to run without it in Settings: they then have the full rights of this account.", ["person"])
     return not r["works"]
 
 def cpu_of(name, skip):
@@ -1875,7 +1884,20 @@ def auth_back(st, login):
     for r in back: r["reset"] = 0
     log(event="login_back", login=login, agents=[r["name"] for r in back])
     if a and a.get("told"):
-        post(f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.", [])
+        post((f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.") + alert_pointer(), [])
+
+def alert_pointer():
+    """For the "Signed in again" post: where to turn on phone alerts, so the next rejected login reaches an owner who is away.
+    Nothing once phone alerts, a browser's push or a
+    connector is set up: that owner is told already."""
+    def load(p):
+        try: return json.loads(p.read_text())
+        except (OSError, ValueError): return None
+    v = load(STATE / "phone-alert.json")
+    if isinstance(v, dict) and v.get("on") is True and v.get("topic"): return ""
+    if load(Path.home() / ".local/state/conn/webpush/subscriptions.json"): return ""   # a browser that asked for push
+    if any(p.stem != "webpush" for p in (Path.home() / ".config/hive/conn").glob("*.json")): return ""   # a connector someone set up
+    return " To hear about this on your phone next time, turn on Phone alerts: Settings > Advanced > Notifications."
 
 def app_pointer():
     """For a sign-in post: on a Windows Hive, where only the desktop app can put it on the screen, where to get the app."""
@@ -2401,10 +2423,20 @@ def said_as(p):
     if p.get("relay_of") and p.get("said_by") == "person" and p.get("from") != "person": return {**p, "from": "person"}
     return p
 
+def board_lines(n):
+    """The board's last n lines, read back from its end. Every reader below used to load the whole file for them: at 90 MB that held the loop
+    40 s of a pass on a busy machine (slow_pass `say_slow>recent_posts`, 2026-12-23 16:27Z), to look at 400 posts."""
+    parts, seen = [], 0
+    with BOARD.open("rb") as f:
+        pos = f.seek(0, 2)
+        while pos > 0 and seen <= n:   # one newline more than n, so the last n lines are whole
+            step = min(pos, 1_000_000); pos -= step; f.seek(pos); parts.append(f.read(step)); seen += parts[-1].count(b"\n")
+    return b"".join(reversed(parts)).decode(errors="replace").splitlines()[-n:]
+
 def recent_posts(n=400):
     out = []
     try:
-        for line in BOARD.read_text(errors="replace").splitlines()[-n:]:  # a bad byte must not stop every pass
+        for line in board_lines(n):  # a bad byte must not stop every pass
             try: out.append(json.loads(line))
             except ValueError: pass
     except OSError: pass
@@ -2414,7 +2446,7 @@ def posted_since(name, at):
     """Did agent `name` post to the board at or after `at`?"""
     try:
         since = dt.datetime.fromisoformat(at).timestamp()
-        for line in BOARD.read_text(errors="replace").splitlines()[-2000:]:
+        for line in board_lines(2000):
             p = json.loads(line)
             if p.get("from") == name and not p.get("relay_of") and dt.datetime.fromisoformat(p["at"]).timestamp() >= since: return True  # a relay it made is not its own post
     except Exception: return True  # can't tell: stay quiet
@@ -2440,7 +2472,7 @@ def woke_posts(r):
     ids = list(dict.fromkeys([r.get("post")] + list(r.get("woke") or [])))
     found = {}
     try:
-        for line in BOARD.read_text(errors="replace").splitlines()[-4000:]:
+        for line in board_lines(4000):
             p = json.loads(line)
             if p.get("id") in ids: found[p["id"]] = p
     except Exception: pass
@@ -2452,7 +2484,7 @@ def relay_gotchas(text, thread, r):
     agent is gone and can't fix it; the run's output keeps it); a warn rule relays it with the fact and its fix under it. Logged either way."""
     try:
         import gotchas
-        def posts(): return [json.loads(l) for l in BOARD.read_text(errors="replace").splitlines()[-20000:] if l.strip()]
+        def posts(): return [json.loads(l) for l in board_lines(20000) if l.strip()]
         got = gotchas.check_post(text, thread, posts, (), cfg().get("person_gotchas"), r.get("name", ""))
         if not got: return text
         hits = gotchas.matches(text)
@@ -2608,8 +2640,17 @@ def unpaused(u):
     off = load("paused.json", [])
     return {k: v for k, v in u.items() if k not in off} if isinstance(off, list) else u
 
+def login_order():
+    """The logins in the order the person wants them used up, or [] to use them all at once. ~/.hive/login_order.json, {"mode": "even" |
+    "order", "order": [login paths], "at": ISO time}, set by `hive login order` or the dashboard. Missing, unreadable or malformed: []."""
+    v = load("login_order.json", {})
+    o = v.get("order") if isinstance(v, dict) and v.get("mode") == "order" else None
+    if not isinstance(o, list) or not all(isinstance(x, str) and x for x in o): return []
+    return list(dict.fromkeys(str(Path(os.path.expanduser(x))) for x in o))   # os.path's never raises: Path.expanduser does, on ~nobody
+
 def pick_login(c, u, limits=None, stop=None, model=False):
-    """The login with the most weekly room, skipping any held on a 5-hour/weekly limit (limits: {login: until}) and any
+    """The login with the most weekly room, or with an order set (login_order) the first in it that has room; those not in it come
+    after, by least use, and one with no reading yet comes last either way. Skips any held on a 5-hour/weekly limit (limits: {login: until}) and any
     past its own stop lines (stop_lines). stop: one weekly line for every login instead, and no 5-hour lines
     (login_for's 100 for the person's posts, which go past the stop lines up to a real limit). model: the run's model, so a
     login held only for one model ("login#fable") is skipped for that model (or an unknown one, None) and kept for the others;
@@ -2620,9 +2661,10 @@ def pick_login(c, u, limits=None, stop=None, model=False):
         w, h = stop_lines(c, k) if stop is None else (stop, None)
         f = five.get(k)
         return (v is None or v < w) and (h is None or not isinstance(f, (int, float)) or f < h)
-    ok = [(v is None, v or 0, k) for k, v in u.items() if k != "_checked" and room(k, v)
+    order = {k: i for i, k in enumerate(login_order())}
+    ok = [(v is None, order.get(k, len(order)), v or 0, k) for k, v in u.items() if k != "_checked" and room(k, v)
           and time.time() >= (limits or {}).get(k, 0) and (model is False or not (scope_held(limits, k, model) or share_full(k, model)))]
-    return min(ok)[2] if ok else None
+    return min(ok)[3] if ok else None
 
 APP_CG = f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice"
 
@@ -2707,6 +2749,19 @@ def move_session(sid, src, dst):
         to = dst / f.relative_to(src); to.parent.mkdir(parents=True, exist_ok=True); link_or_copy(f, to)
         if f.with_suffix("").is_dir(): shutil.copytree(f.with_suffix(""), to.with_suffix(""), dirs_exist_ok=True, copy_function=link_or_copy)
     return bool(found)
+
+CACHE_WARM_S = 3600   # how long after a run its context can still be cached, on its own login only
+
+def order_home(n, sid, own, to, run=None):
+    """The login a run resumes on when its own still has room: its own, where its cache can still be warm. With an order set
+    (login_order) it follows that instead, to `to` (the pick), once its last run ended over CACHE_WARM_S ago and if its transcript
+    moves. run: n's last run, read from the log if not given."""
+    if not to or to == own or not login_order(): return own
+    run = run or last_run(n) or {}
+    ended = epoch(run.get("ended") or run.get("at"))
+    if ended is not None and time.time() - ended < CACHE_WARM_S: return own
+    try: return to if move_session(sid, own, to) else own
+    except OSError: return own
 
 def link_or_copy(f, to):
     """A second name for the transcript, not a copy: a session's file reached 1.2 GB and each move between logins left a dead
@@ -2824,7 +2879,9 @@ def wake_home(c, n, run, sid, posts, to, room, limits):
         if facts_barred(c, posts) and holds_facts(run): return None   # G1d: its transcript holds the person's facts, which go to Claude or Codex only (memory_note): an heir
         where = str(Path(prov[1]["config_dir"]).expanduser())
     else:
-        if own in room and pick_login(c, {own: room[own]}, limits, model=run_model(posts)): to = own  # the only login where the cache can still be warm
+        if own in room and pick_login(c, {own: room[own]}, limits, model=run_model(posts)):
+            if (home := order_home(n, sid, own, to, run)) != own: return home   # its transcript is there now
+            to = own  # the only login where the cache can still be warm
         where = to
     if own != where: return to if move_session(sid, own, where) else None
     return to if list(Path(own).glob(f"projects/*/{sid}.jsonl")) else None
@@ -3078,18 +3135,35 @@ def neighbours_note(name, posts):
     out = group_wall(posts, r.stdout.strip()) if r.returncode == 0 else ""
     return "\n\n" + out if out else ""
 
-def livectx_note(c, name, posts):
-    """What the hive already knows on the subject of the person's new message (livectx.py): the focus card(s) it matches and their newest
-    threads, so a fresh agent answers from the live picture and not from one old note (12111223d404). Only for the person's own posts, only
-    with "live_context_on" in config.json. Nothing on an error or a timeout; never holds up or fails a start."""
-    if not c.get("live_context_on"): return ""
-    ids = [p["id"] for p in posts if p.get("id") and str(p.get("from", "")).lower() == "person" and not from_outside(p)][:5]
-    if not ids: return ""
+def livectx_note(c, name, posts, slept=None):
+    """What the hive already knows on the subject of the new message (livectx.py): the focus card(s) it is on, their newest threads and
+    the files the person already sent there, so an agent answers from the live picture and not from one old note (12111223d404).
+    Each part has its own switch in config.json: "live_context_on" for a fresh agent the person's own post starts; "live_context_agents"
+    for one that a brief by another agent starts (k4428: they got nothing), unless it asks for an independent judgement (livectx.judging);
+    "live_context_wake" for one either of them wakes after 2 hours or more asleep, whose memory of the other chats is that old;
+    "live_context_files" for the file lines. A look-up that is late or fails leaves the chat list it printed first (livectx --early) and a "livectx_late" line in the log: on a busy
+    machine an agent got nothing, unseen, and answered from an old number (12231218d42e). Never holds up or fails a start."""
+    own = [p for p in posts if p.get("id") and str(p.get("from", "")).lower() == "person" and not from_outside(p)]
+    agents = [p for p in posts if p.get("id") and re.fullmatch(r"[a-z][0-9a-f]{4}", str(p.get("from", "")).lower()) and not from_outside(p)]
+    ids, on = (own, c.get("live_context_on")) if own else (agents, c.get("live_context_agents"))
+    if not on or not ids or slept is not None and not (c.get("live_context_wake") and asleep_s(slept) >= 7200): return ""
     try:
-        r = subprocess.run([sys.executable, "-I", str(CORE / "livectx.py"), "--for", name, *(x for i in ids for x in ("--post", i))],
+        r = subprocess.run([sys.executable, "-I", str(CORE / "livectx.py"), "--early", "--for", name, *([] if own else ["--agents"]),
+                            *(["--files"] if c.get("live_context_files") else []), *(x for p in ids[:5] for x in ("--post", p["id"]))],
                            capture_output=True, text=True, timeout=8)
-    except (OSError, subprocess.SubprocessError): return ""
-    return "\n\n" + r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else ""
+        out, why = r.stdout, "" if r.returncode == 0 else f"exit {r.returncode}"
+    except subprocess.TimeoutExpired as e: out, why = e.stdout or "", "over 8 s"
+    except (OSError, subprocess.SubprocessError) as e: out, why = "", str(e)[:200]
+    if isinstance(out, bytes): out = out.decode("utf-8", "replace")   # a timeout hands the text over undecoded
+    first, end, full = out.partition("\x1e")
+    out = (first if end else "").strip() if why else (full if end else out).strip()
+    if why: log(event="livectx_late", name=name, why=why, chats=bool(out))
+    return "\n\n" + out if out else ""
+
+def asleep_s(slept):
+    """Seconds since a sleeper's last run ended; 0 when its record doesn't say."""
+    try: return max(0, time.time() - dt.datetime.fromisoformat(str(slept.get("ended"))).timestamp())
+    except (AttributeError, TypeError, ValueError): return 0
 
 def group_wall(posts, text):
     """The neighbours lines without threads in a group (with its own instructions or files) that the new chat isn't in: a chat outside a
@@ -3150,6 +3224,10 @@ KB_FIRST = ("\n\nYou are on a smaller model, and the Hive's memory is in the kno
             "run `kb find` with 2 to 4 key words of this task (and again when you hit a name, error or tool you don't know), "
             "`kb open PATH:LINE` the hits that bear on it, and follow what they say. Skipping this is the most common reason smaller-model runs "
             "redo or contradict earlier work.")
+# Two Haiku runs of 12-23 were given the right chat and the person's own file, ran `kb find` first as told, and repeated a wrong answer another agent had
+# posted that day, without opening either (12231209aeaf). So the person's own files and chats come first, and a post by an agent is not a source.
+OWN_FIRST = (" Before that search, open the person's files and chats listed above that could hold the answer. `kb find` also returns posts by other agents: "
+             "an answer in one can be wrong, so check it against the file, chat or page it rests on before you repeat it.")
 
 def recall_note(name, posts, inline=False):
     """Pointers to our own notes that share words with the posts being handed over (`kb recall`), so related notes turn up
@@ -3670,8 +3748,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     ahead = {"modules": pool.submit(modules_note)} if kind != "warden" and not w else {}
     small = small_model(w["model"] if w else start_model(c, posts))   # Sonnet and Haiku get the passages themselves and an ask to search first (the person, 1212203700b5)
     if kind != "warden" and not resume:  # used below only if the start isn't `asked` too
-        ahead |= {"recall": pool.submit(lambda: recall_note(name, posts, inline=small) + (KB_FIRST if small else "")), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
+        ahead |= {"recall": pool.submit(lambda: recall_note(name, posts, inline=small)), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
         ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts))
+    elif kind != "warden" and slept: ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts, slept))   # the person's post after a long sleep
     pool.shutdown(wait=False)
     hook_inbox(c)  # a login can be added to config.json while the starter runs
     wire_deny(c)
@@ -3757,7 +3836,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     # on a resume wake 11% (5 of 44), by hook 21% (hive-meta recall-measure.md). The hook (inbox.recall_note) still delivers them mid-run.
     if kind != "warden" and not asked and not resume:
         # the live context goes only where the person's facts may go (memory_note's rule: a provider other than Claude or a Codex login gets neither)
-        prompt += ahead["recall"].result() + ahead["neighbours"].result() + (ahead["livectx"].result() if not prov or prov[1].get("harness") == "codex" else "")
+        look = ahead["livectx"].result() if not prov or prov[1].get("harness") == "codex" else ""
+        prompt += look + ahead["recall"].result() + (KB_FIRST + (OWN_FIRST if look else "") if small else "") + ahead["neighbours"].result()
+    elif "livectx" in ahead and not asked and (not prov or prov[1].get("harness") == "codex"): prompt += ahead["livectx"].result()
     if kind != "warden": prompt += group_note(first, fresh=not resume)
     # the gotchas are the person's facts: only where memory_note's provider rule lets them go, and a session given them holds them
     gn = gotcha_note(posts) if kind != "warden" and (not prov or prov[1].get("harness") == "codex") else ""
@@ -4231,7 +4312,7 @@ def ask_away(c, st, rows, t):
     post 11241843934a: on 11-24 the floor passed 18-19 of 42 ladders over as gated in 84 floor_idle lines with 5 runs going, most of them in present hours)."""
     h, hp = c.get("floor_ask_away_h") or 0, c.get("floor_ask_present_h") or 0
     if (h or hp) and "person_at" not in st:   # first pass after this landed: the board reader only sees posts after its offset
-        try: st["person_at"] = max((epoch(p.get("at", "")) or 0 for p in map(json.loads, BOARD.read_text(errors="replace").splitlines()[-20000:]) if p.get("from") == "person"), default=0)
+        try: st["person_at"] = max((epoch(p.get("at", "")) or 0 for p in map(json.loads, board_lines(20000)) if p.get("from") == "person"), default=0)
         except ValueError: st["person_at"] = 0
     away = t - (st.get("person_at") or 0) >= AWAY_S
     h, tag = (h, "ask_away") if away else (hp, "ask_present")
@@ -5174,7 +5255,9 @@ def main():
             if (pv := provider_of(c, r.get("model"))):  # a provider run resumes on its provider, never on a Claude login
                 if time.time() < r["reset"] or provider_hold(c, st, n, pv, pcache, r.get("thread")) or burst_held(c, st, n, [r]): continue
                 to = own
-            elif own in room and time.time() >= r["reset"] and pick_login(c, {own: room[own]}, limits, model=r.get("model")): to = own  # its login has room again
+            elif own in room and time.time() >= r["reset"] and pick_login(c, {own: room[own]}, limits, model=r.get("model")):  # its login has room again
+                to = order_home(n, r["session"], own, pick_login(c, room if run_asked(r) else tier_room(c, r.get("thread"), room), limits, model=r.get("model")))
+                if to != own: log(event="moved", name=n, session=r["session"], src=own, dst=to)
             elif r.get("wait") and time.time() < r["reset"]: continue  # stopped on something other than its login: moving wouldn't help
             elif (dst := login if not (scope_held(limits, login, r.get("model")) or share_full(login, r.get("model"))) else pick_login(c, room, limits, model=r.get("model"))) \
                     and own != dst and move_session(r["session"], own, dst):  # or it moves to one that does (and has its model)

@@ -60,7 +60,7 @@ function conversation(open) {
   const nFiles = Math.min(files.length, Math.max(AUTO_FILES, AUTO_N - links.length)), nLinks = Math.min(links.length, AUTO_N - nFiles);
   const keepF = few([...made, ...sent], nFiles), keepL = few(allLinks === th ? links : links.slice(0, LINKS_N), nLinks);
   [...out, ...src].filter((r, i) => !keepF.has(i)).concat(linkRows.filter((r, i) => !keepL.has(i))).forEach(r => r.classList.add("pf-x"));
-  const group = (t, rows) => rows.length ? [h("h3", { class: "pf-h" + (rows.every(r => r.classList.contains("pf-x")) ? " pf-x" : "") }, t, h("span", { class: "pf-c" }, String(rows.length))), ...rows] : [];
+  const group = (t, rows) => rows.length ? [h("h3", { "aria-level": "2", class: "pf-h" + (rows.every(r => r.classList.contains("pf-x")) ? " pf-x" : "") }, t, h("span", { class: "pf-c" }, String(rows.length))), ...rows] : [];
   const linkGroup = group("Links", linkRows);
   if (allLinks !== th && linkRows.length > LINKS_N) {
     linkGroup.length = LINKS_N + 1;
@@ -70,7 +70,7 @@ function conversation(open) {
   return h("section", { class: "pf-sec pf-here", "aria-label": "In this conversation", "data-none": all ? null : "" },
     ...(all ? [...group("Outputs", out), ...group("Sources", src), ...linkGroup,
       h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles(undefined, true) }, files.length + links.length > AUTO_N ? "All " + all : "All files and links")]
-      : [h("h3", { class: "pf-h" }, "In this conversation"), h("p", { class: "meta pf-none" }, "No files or links here yet. Attach one, or ask an agent to."),
+      : [h("h3", { class: "pf-h", "aria-level": "2" }, "In this conversation"), h("p", { class: "meta pf-none" }, "No files or links here yet. Attach one, or ask an agent to."),
         can("files") ? h("button", { type: "button", class: "pf-more pf-all", onclick: () => openFiles(undefined, true) }, "All files") : null]));
 }
 /** A new post while the list is open: redraw this conversation's part, leaving the folder and documents as they are. */
@@ -88,7 +88,7 @@ export function drawFiles(head, body, { open, close, side }) {
     headEnd({ link: panelLink("files"), esc: !own, close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
   const here = conversation(open);
   // Beside a chat the panel is that chat's: the project folders and the library are behind its "All files" (abad5, 12-21).
-  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h" }, "Project files"), h("div", { class: "pf-dir" })) : null;
+  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).
   const docs = !own && can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
   body.replaceChildren(h("div", { class: "pf" }, own, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
@@ -108,7 +108,7 @@ async function library(box, open) {
   const th = thread(), N = 5;
   const draw = () => {
     const shown = docsAll ? list : list.slice(0, N);
-    box.replaceChildren(...[h("h3", { class: "pf-h" }, "Documents", h("span", { class: "pf-c" }, String(list.length))),
+    box.replaceChildren(...[h("h3", { class: "pf-h", "aria-level": "2" }, "Documents", h("span", { class: "pf-c" }, String(list.length))),
       ...shown.map(d => row(d.title, ["rev " + d.rev, d.drafts ? d.drafts + " unsent" : "", d.open ? d.open + " open notes" : ""].filter(Boolean).join(" · "), "DOC", "pdf",
         () => open([{ doc: d.id, name: d.title, thread: th }], 0))),
       list.length > N ? h("button", { type: "button", class: "pf-row pf-docmore", onclick: () => { docsAll = !docsAll; draw(); } },

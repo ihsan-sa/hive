@@ -4,8 +4,21 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Boards that follow the newest save, 2026-12-23
+
+- Boards and schematics in the side panel now follow the newest save by themselves and keep your place. A bar shows the revision, how old it is and what changed.
+- Step back through a board's older revisions with the arrows or the list, and press Back to newest to return.
+- If a save can't be drawn yet, the last good drawing stays up and the bar says so.
+
+## Whiteboard: the tutor circles just the part it means, 2026-12-23
+
+- Circles the tutor draws on your whiteboard now go round just the part they mean, not the writing beside it.
+- When something is missing, the circle goes on the empty spot where it belongs.
+
 ## Smaller fixes, 2026-12-23
 
+- The Hive's own Claude runs outside the sandbox no longer start tool servers or shell files an agent left in the login folder.
+- The panel under a chat's ⋯ is gone. This chat, the panel beside the messages, has all of it: the whole summary, who is working with Interrupt and Stop, the jobs and the side chats.
 - Agents start sooner: checks on waiting work no longer hold up the starter.
 - In a chat's side panel, Show goes to the message that asks you something, not to an older one of yours.
 - On a phone, tapping an agent's name in that panel opens the agent's page. It used to open underneath the panel.
@@ -16,11 +29,20 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Your Inbox leaves out reminders agents set for themselves.
 - Plugging in a board: if you press Run self-test again right after a failed one, it now runs. The press used to be lost sometimes.
 - In a file's preview, All files now opens the full list.
+- On a phone, searching inside a chat no longer runs past the edge of the screen, and messages no longer show through the line that counts the matches.
+- Times say "2h ago", not "1.8h ago".
 - A paused chat with an agent still working now says so at its top, as its row in the list does.
 - When Claude Code can't start an agent, your Hive tries again after a minute and tells you only if that fails too. Before, a short hiccup sent you two messages.
 - An agent whose memory of a long chat keeps filling up right after it is shortened now carries on with more room. It used to stop the same way again.
 - A step that waits on you keeps its wording unless something about it changed. It used to be reworded after any new message in its chat, so it could look like a new step.
 - Buying: the recording of a checkout is less likely to be deleted by mistake. The grey example number in an empty card field could be misread as a real card number, which deletes the recording.
+- Order cards your agents make now show up on the Orders page. Before, an agent could say a card was waiting there while the page stayed empty.
+- On a very busy machine, one slow safety check no longer reads as "No agent can start: the sandbox doesn't work". The Hive tries again each minute and, if it stays slow, says the machine is too busy.
+- The Machine page now has graphs of processor, memory and disk use over the last hour, day or week, and of the graphics card if it's an NVIDIA one. They fill in from the day you update.
+- It also lists the other computers your Hive has been told about: whether each is on, and what is running there. With only one computer, that is the one you see.
+- A step an agent needs from you now stays on your list and in the chat's side panel until you answer it, also while an agent is working there, and the chat's heading says Needs you. Before, any message of yours in that chat took it off, and when an agent asked for two things in a row the first one disappeared.
+- Every running job and helper now says which computer it is on, whether it uses the graphics card or the processor or is waiting for the card, and its project if it has one. You see it in a chat's side panel, on the agent's page, on the Machine page and on the Jobs page.
+- On a study sheet, the tutor points at a gap with a small caret when something is missing inside a line. A small circle on empty paper beside a line becomes the same caret, so it no longer reads as a zero.
 
 ## Comments on boards and 3D models on a phone, 2026-12-23
 

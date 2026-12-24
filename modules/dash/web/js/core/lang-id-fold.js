@@ -1,10 +1,7 @@
-// id: a conversation's folds (comms.js foldWords, foldRow) and the details button by its title; design pass 2026-12-04 #13 (ui-redesign R-1203-o).
+// id: a conversation's folds (comms.js foldWords, foldRow); design pass 2026-12-04 #13 (ui-redesign R-1203-o).
 // "3 messages between Agent A and Agent B", "Hide 1 update from Agent C": the names as the message heads say them (Agent X), the rest kept.
 const W = {
   "to": "ke",
-  "Show the details": "Tampilkan detail",
-  "Hide the details": "Sembunyikan detail",
-  "Show the summary, who is on it, jobs and helpers": "Tampilkan ringkasan, siapa yang mengerjakan, pekerjaan dan pembantu",
   "Fold them back into one line": "Lipat lagi jadi satu baris",
   "Show them here": "Tampilkan di sini",
   // Start, step 1: the plan line (js/views/start.js noPlanLine; nightly 2026-12-04).

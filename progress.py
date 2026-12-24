@@ -541,6 +541,8 @@ def autojudge(post=True, t=None):
             if sized: why += f"; sized at {e['gain']:g} before landing, came to {seen:g}" + (" net of the control" if e.get("control") else "")
             if not e.get("late"): why += "".join(f"; {label}: {str(e[k])[:100]}" for k, label in (("needs", "rests on"), ("beats", "to beat")) if e.get(k))
             if idle: why += f"; {idle}, so the low count is not a pass"
+            # a worse number with a run count of 0 stays a revert candidate, since a broken change can zero its own count, but the reader is told (i0618: 0 -> 2 by crashes the change had no part in)
+            if reading == "reverted-candidate" and e.get("ran") and run_check(e["ran"])[0] == 0: why += "; its run count reads 0: either its case never came up and something else moved the number, or the change stopped the runs, so find out which before reverting"
             # a failure count that did not move while its case came up is the fix not showing, not the pause (i0594: 1 -> 1, and the reason read "88% paused")
             cases = run_check(e["ran"])[0] if e.get("ran") and reading == "inconclusive" and e.get("want") == "down" and base and after else None
             if cases: why += f"; its case came up (run count {cases:g}) and the failure still shows, with no clear drop: read what still fails, it may be another fault the check also counts"

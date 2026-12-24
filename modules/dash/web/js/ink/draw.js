@@ -652,6 +652,176 @@ export function ringFit(hits, own, aim = null) {
   }
   return { ...ringRound(hits, own.filter(b => !hits.includes(b))), hits };
 }
+/** A circle aimed at clear paper, where something is missing (the "+C" after the last bracket): the aim, trimmed clear of the writing
+ *  beside it; null when it is aimed at writing. Clear: no ink within 14 of its middle on its own row, and not ink on both sides inside
+ *  it (that is a wide aim whose middle falls between two words). */
+const beside = (g, own) => Math.min(...own.filter(b => b.y < g.y + g.h && b.y + b.h > g.y).map(b => Math.max(b.x - g.x - g.w, g.x - b.x - b.w)));   // how far the nearest writing on its row is
+export function blankAim(aim, own) {
+  const cx = aim.x + aim.w / 2, cy = aim.y + aim.h / 2, v = Math.max(8, aim.h / 4), y = cy - v, y1 = cy + v, pad = 6;   // 8 at least: a thin aim a few units off a minus or an = still finds it
+  let l = -Infinity, r = Infinity;
+  for (const b of own) {
+    if (b.y > y1 || b.y + b.h < y) continue;
+    if (b.x + b.w > cx - 14 && b.x < cx + 14) return null;
+    if (b.x < cx) l = Math.max(l, b.x + b.w); else r = Math.min(r, b.x);
+  }
+  if (l > aim.x && r < aim.x + aim.w) return null;
+  if (!own.length || (l === -Infinity && r === Infinity)) return null;
+  const x = Math.max(aim.x, l + pad), x1 = Math.min(aim.x + aim.w, r - pad);
+  return x1 - x < 16 ? null : { ...aim, x, w: x1 - x };
+}
+
+/** The characters a rough circle means: the run of whole characters on its line whose middle is nearest the mark's own. A tutor reads
+ *  the middle off the strokes and gets it right to a few units, but the size it gives is its guide's own (r=20 or 90x30) whatever the
+ *  term, so taking in all the ink that size reaches ringed the sign beside a term and half of the word after it (the study bench: all
+ *  9 rings round the 16 of "m=2 x 16=32g" took in the x and the =). A run pays for its middle's distance from the mark's, for an end
+ *  that splits letters written close together or an exponent from its base, for a sign left hanging at its end, for an = inside it, and
+ *  for a width unlike the mark's. aim: the rect the mark was written with; own: the person's stroke boxes. Returns their boxes, or
+ *  null, and then the ring is fitted as it was before: no line of writing there; letters over 44 tall (a drawing); more than 500
+ *  strokes round the mark (shading); the mark inside a box, a frame or a pair of axes; a sentence with no sign or bracket near; a mark
+ *  taller than its line; no run that fits, or only one with a long stroke of a drawing in it. */
+// Where something is missing: `missing x,y` points at the spot between two characters where it belongs, a gap often only 2 to 4
+// units wide. A ring there takes in a right letter, and an empty ring after a number reads as a zero ("=12" as 120), so it is a
+// caret under the line, its tip in the nearest gap between two characters, before the first or after the last one. With a fraction
+// bar or a line close under it, the caret hangs from above instead. With no writing beside it, it stays where it was aimed.
+export function caretAt(x, y, own) {
+  const tall = l => { const h = l.map(b => b.h).sort((a, b) => a - b); return Math.max(12, h[Math.floor((h.length - 1) * .75)]); };
+  const off = b => Math.max(0, b.y - y, y - b.y - b.h), near = own.filter(b => Math.abs(b.x + b.w / 2 - x) < 150 + b.w / 2);
+  let d = Math.min(...near.map(off));
+  if (!(d <= 40)) return { x, y: y + 12, u: 1, up: false };
+  const joined = l => { const c = []; for (const b of [...l].sort((a, b) => a.x - b.x || a.w - b.w)) { const p = c.at(-1); if (p && p.x + p.w - b.x > .3 * Math.min(p.w, b.w)) { const y1 = Math.max(p.y + p.h, b.y + b.h); p.w = Math.max(p.x + p.w, b.x + b.w) - p.x; p.y = Math.min(p.y, b.y); p.h = y1 - p.y; } else c.push({ ...b }); } return c; };
+  const level = near.filter(b => off(b) <= Math.max(d, 8)), h0 = tall(level), H = Math.min(2 * h0, tall(joined(level.filter(b => b.w < 3 * h0)))), u = Math.max(.8, Math.min(2, H / 24)), cy = d > 8 ? y + (near.some(b => off(b) === d && b.y > y) ? d + H / 2 : -d - H / 2) : y;
+  const row = near.filter(b => b.y < cy + H * .5 && b.y + b.h > cy - H * .5);
+  // a fraction bar or a root's roof spans other characters: a bar is no character then, a root is only its tick
+  const spans = b => b.w > 1.6 * H && row.some(o => o !== b && o.w < b.w * .7 && o.x + o.w / 2 > b.x && o.x + o.w / 2 < b.x + b.w);
+  const cells = row.flatMap(b => !spans(b) ? [b] : b.h < .4 * H ? [] : [{ ...b, w: H / 2 }]).sort((a, b) => a.x - b.x || a.w - b.w);
+  const ch = [];
+  for (const b of cells) {
+    const p = ch.at(-1), over = p ? p.x1 - b.x : -1;
+    if (p && over > .3 * Math.min(p.x1 - p.x, b.w)) { p.x1 = Math.max(p.x1, b.x + b.w); p.l.push(b); } else ch.push({ x: b.x, x1: b.x + b.w, l: [b] });
+  }
+  if (!ch.length) return { x, y: y + 12, u: 1, up: false };
+  // the gaps: before the first, between neighbours, after the last; a gap with no paper in it is likelier inside a letter
+  let best = null;
+  for (let i = 0; i <= ch.length; i++) {
+    const l = i ? ch[i - 1].x1 : -Infinity, r = i < ch.length ? ch[i].x : Infinity, side = Math.min(5 * u, (r - l) / 2);
+    const at = Math.max(l + side, Math.min(r - side, x)), cost = Math.abs(at - x) + 1.5 * Math.max(0, 2 - (r - l));
+    if (!best || cost < best.cost) best = { cost, at, i };
+  }
+  const by = joined(row.filter(b => !spans(b))).filter(b => b.h > .6 * H && b.h < 1.8 * H).sort((a, b) => Math.abs(a.x + a.w / 2 - best.at) - Math.abs(b.x + b.w / 2 - best.at)).slice(0, 5);
+  const mid = (l, z) => l.length ? l.sort((a, b) => a - b)[Math.floor((l.length - 1) / 2)] : z;
+  const low = mid(by.map(b => b.y + b.h), cy + H / 2), top = mid(by.map(b => b.y), cy - H / 2);
+  const hit = (y0, y1) => own.filter(b => b.x < best.at + 6 * u && b.x + b.w > best.at - 6 * u && b.y < y1 && b.y + b.h > y0).reduce((n, b) => n + Math.min(y1, b.y + b.h) - Math.max(y0, b.y) + (b.h < 4 && b.w > 12 ? 4 : 1), 0);
+  const under = hit(low + 3, low + 3 + 13 * u), over = hit(top - 3 - 13 * u, top - 3);
+  return under > 3 && over < under ? { x: best.at, y: top - 3, u, up: true } : { x: best.at, y: low + 3, u, up: false };
+}
+export function pickRun(aim, own) {
+  const cx = aim.x + aim.w / 2, cy = aim.y + aim.h / 2, mx = b => b.x + b.w / 2, my = b => b.y + b.h / 2, over = (v, n) => Math.max(0, v - n);
+  const pct = (a, p) => a.sort((p, q) => p - q)[Math.min(a.length - 1, Math.floor(a.length * p))];
+  const by = own.filter(b => b.h >= 8 && b.y - 6 < cy && b.y + b.h + 6 > cy && Math.abs(mx(b) - cx) < 220);
+  if (!by.length) return null;
+  const H = Math.max(12, pct(by.map(b => b.h), .75)), u = H / 24;   // a capital's height on this line
+  if (H > 44) return null;   // a drawing, not writing
+  own = own.filter(b => b.x < cx + 320 && b.x + b.w > cx - 320 && b.y < cy + 3.5 * H && b.y + b.h > cy - 3.5 * H);
+  if (own.length > 500) return null;   // shading, not writing
+  const flat = b => b.h < .3 * H && b.w > 2 * b.h && b.w > .25 * H;
+  // a fraction: a bar with ink right above and below it. A mark on the bar means all of it, a mark on its top or bottom that part
+  const at = (b, bar) => b !== bar && mx(b) > bar.x - 3 && mx(b) < bar.x + bar.w + 3;
+  const parts = bar => [0, 1].map(low => {
+    const gap = b => low ? b.y - bar.y - bar.h : bar.y - b.y - b.h, ink = own.filter(b => at(b, bar) && gap(b) > -.2 * H && gap(b) < .8 * H && Math.abs(my(b) - my(bar)) < 1.3 * H);
+    // a small letter stands further off the bar than a capital; ink that runs on past the bar's ends is another line of writing
+    const past = own.some(b => !at(b, bar) && b.h > .4 * H && gap(b) > -.2 * H && gap(b) < .8 * H && mx(b) > bar.x - 14 * u && mx(b) < bar.x + bar.w + 14 * u && !own.some(o => o !== bar && flat(o) && at(b, o) && Math.abs(my(o) - my(bar)) < .4 * H));
+    const by = ink.filter(b => gap(b) < .45 * H), y = Math.min(...by.map(b => b.y)), y1 = Math.max(...by.map(b => b.y + b.h));
+    return past ? ink.filter(b => gap(b) < .45 * H || Math.min(b.y + b.h, y1) - Math.max(b.y, y) > .5 * b.h) : ink;
+  });
+  const bars = own.filter(b => flat(b) && Math.abs(my(b) - cy) < 1.4 * H).map(bar => ({ bar, p: parts(bar) })).filter(f => f.p.every(p => p.some(b => !flat(b) && b.h > .4 * H)));
+  // a wire, an axis, an arrow, the box round a step: more than a letter is long, and no fraction's bar
+  const line = b => Math.max(b.w, b.h) > 2.2 * H && !bars.some(f => f.bar === b);
+  if (own.some(b => line(b) && b.w > H && b.h > H && cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h)) return null;
+  // the ink right under the aim: the run holds it, and a mark on an = beside a fraction doesn't mean the fraction
+  const under = own.filter(b => cx > b.x - 1 && cx < b.x + b.w + 1 && cy > b.y - 1 && cy < b.y + b.h + 1).sort((p, q) => p.w * p.h - q.w * q.h)[0];
+  const on = bars.find(f => cx > f.bar.x - 8 * u && cx < f.bar.x + f.bar.w + 8 * u && (!under || under === f.bar || f.p.flat().includes(under)));
+  // the half that is meant (0 above the bar, 1 below), or -1 for the whole fraction: a low bottom pulls the fraction's own middle off its bar
+  const midOf = L => { const q = unionOf(L); return (q.y + q.y1) / 2; }, half = on && Math.abs(my(on.bar) - cy) > .33 * H ? +(cy > my(on.bar)) : -1;
+  const side = half >= 0 && Math.abs(midOf(on.p[half]) - cy) < Math.abs(midOf([on.bar, ...on.p.flat()]) - cy) ? half : -1;
+  const near = own.filter(b => !flat(b) && b.h > .45 * H && b.h < 2.2 * H && b.y - 4 < cy && b.y + b.h + 4 > cy).sort((p, q) => Math.abs(mx(p) - cx) - Math.abs(mx(q) - cx)).slice(0, 7);
+  // the line's middle: its letters', and where only fractions stand near, their bar's (their letters are above it or below it)
+  const inBar = new Set(bars.flatMap(f => [f.bar, ...f.p.flat()])), loose = near.filter(b => !inBar.has(b));
+  const by1 = bars.filter(f => Math.abs(my(f.bar) - cy) < .7 * H).sort((p, q) => Math.abs(mx(p.bar) - cx) - Math.abs(mx(q.bar) - cx))[0];
+  const mid = side >= 0 ? pct(on.p[side].filter(b => !flat(b)).map(my), .5) : on ? my(on.bar) : by1 && (!loose.length || near.length > 1 && inBar.has(near[0]) || loose.length < 2) ? my(by1.bar) : near.length ? pct((loose.length ? loose : near).map(my), .5) : NaN;
+  if (!(mid > -1e9)) return null;
+  const fr = side >= 0 ? [] : bars.filter(f => Math.abs(my(f.bar) - mid) < .7 * H).map(f => [f.bar, ...f.p[0], ...f.p[1]]), inFr = new Set(fr.flat());
+  const row = side >= 0 ? on.p[side] : own.filter(b => !inFr.has(b) && Math.abs(my(b) - mid) < .8 * H && b.h < 2.2 * H);
+  // op: 1 a minus, 2 an =, 3 a plus; up: an exponent
+  const mk = bs => {
+    const q = unionOf(bs), f = bs.filter(flat), o = bs.find(b => !flat(b)), w = q.x1 - q.x, h = q.y1 - q.y;
+    const op = f.length === bs.length && bs.length < 3 ? bs.length : bs.length === 2 && f.length === 1 && o.w < .4 * o.h && o.h < .85 * H && f[0].w > .55 * o.h && Math.abs(mx(o) - mx(f[0])) < .25 * f[0].w && Math.abs(my(o) - my(f[0])) < .25 * o.h ? 3 : 0;
+    // One stroke from a capital's top down (the stem of a p starts lower): a bracket (br) hangs below the line's own letters or is wider than a 1, a slash (sl) is wider still
+    const one = bs.length === 1 && h > .85 * H && q.y < foot - .7 * H, k = w / h, low = q.y1 > foot + .1 * H || h > 1.12 * H;
+    const br = one && k < .385 && (low ? 2 : k > .245 ? 1 : 0), sl = one && h > 1.12 * H && k >= .385 && k < .62;
+    return { bs, x: q.x, x1: q.x1, y: q.y, y1: q.y1, w, h, op, br, sl, dot: !op && h < .45 * H && w < .3 * H && q.y > mid, up: (q.y + q.y1) / 2 < mid - .33 * H && h < .8 * H };
+  };
+  const foot = pct(row.filter(b => !flat(b) && b.h > .4 * H && my(b) > mid - .33 * H).map(b => b.y + b.h), .4);   // where the line's letters stand
+  const ch = [];
+  for (const c of [...row.map(b => mk([b])), ...fr.map(mk)].sort((p, q) => p.x - q.x)) {
+    const l = ch.at(-1), ov = l ? Math.min(l.x1, c.x1) - Math.max(l.x, c.x) : -1;
+    if (l && ov > .4 * Math.max(1, Math.min(l.w, c.w)) && (l.up === c.up || (l.op === 1 || c.op === 1) && Math.min(l.y1, c.y1) - Math.max(l.y, c.y) > -2 * u)) ch[ch.length - 1] = mk([...l.bs, ...c.bs]); else ch.push(c);
+  }
+  if (!ch.length) return null;
+  // 6, 9 and 1 come as narrow as a bracket: without the height it is one only as the other half of a sure one
+  const sure = ch.some(c => c.br === 2);
+  for (const c of ch) if (c.br === 1 && !sure) c.br = 0;
+  // a sentence, not maths: among the seven characters nearest the aim no sign, and no bracket or slash that hangs below the line (the
+  // stem of a K stands on it)
+  const seven = [...ch].sort((p, q) => Math.abs((p.x + p.x1) / 2 - cx) - Math.abs((q.x + q.x1) / 2 - cx)).slice(0, 7);
+  if (ch.length > 9 && !bars.length && !seven.some(c => c.op || (c.br || c.sl) && c.y1 > foot + .1 * H && c.y < foot - .9 * H)) return null;
+  const free = i => !ch[i] || !ch[i + 1] || ch[i + 1].x - ch[i].x1 > 14 * u;
+  // a short label on its own, "R=2": from character i
+  const tag = i => ch[i + 2] && ch[i + 1].op === 2 && !ch[i].op && !ch[i + 2].op && free(i - 1) && free(i + 2);
+  // a decimal point: close to a letter on both sides, where a comma has a space after it
+  const pt = i => ch[i].dot && ch[i - 1] && ch[i + 1] && !ch[i - 1].op && !ch[i + 1].op && ch[i].x - ch[i - 1].x1 < 8 * u && ch[i + 1].x - ch[i].x1 < 8 * u;
+  ch.forEach((c, i) => { c.pt = pt(i); }); ch.forEach(c => { if (c.pt) c.dot = false; });
+  // what it costs to end a run between characters i and i + 1
+  const cut = i => {
+    const a = ch[i], b = ch[i + 1]; if (!a || !b) return 0;
+    if (a.pt || b.pt) return 5;
+    const g = (b.x - a.x1) / u, tight = g < 3 ? .5 : 0;
+    return b.dot ? 0 : b.up ? 5 : a.op || b.op ? tight : Math.min(3, over(12, g) / 3) + tight;
+  };
+  const usual = (aim.w === 40 && aim.h === 32) || (aim.w === 90 && aim.h === 30);
+  // a sign on its own: cheap for a small mark, dear for a wide one, and for a guide-sized one in the middle of a bracket the bracket is meant;
+  // a size of the tutor's own that is much wider than the sign means the sum round it
+  const lone = i => {
+    let l = i - 1, r = i + 1; if (!usual) return aim.w > ch[i].w + 20 * u ? 4.5 : .3;
+    while (l >= 0 && i - l < 5 && !ch[l].br) l--; while (r < ch.length && r - i < 5 && !ch[r].br) r++;
+    return ch[l]?.br && ch[r]?.br && Math.abs((ch[l].x + ch[r].x1) / 2 - cx) < 5 * u ? 5 : aim.w === 90 ? 4.5 : .3;
+  };
+  const held = under ? ch.findIndex(c => c.bs.includes(under)) : -1;
+  let best = null;
+  for (let i = 0; i < ch.length; i++) for (let j = i, y = Infinity, y1 = -Infinity, eq = 0, br = 0, dot = false; j < ch.length; j++) {
+    const a = ch[i], b = ch[j], w = b.x1 - a.x, d = Math.abs((a.x + b.x1) / 2 - cx) / u, one = i === j;
+    if (w > 420) break;
+    y = Math.min(y, b.y); y1 = Math.max(y1, b.y1); br += b.br ? 1 : 0;
+    if (j > i + 1) { eq += ch[j - 1].op === 2 ? 1 : 0; dot ||= ch[j - 1].dot; }   // strictly inside the run
+    const pair = br && br % 2 === 0, end = (k, own) => pair && own.br ? Math.min(.5, cut(k)) : cut(k);
+    let c = (d < 6 ? d * d / 18 : 2 + (d - 6) * .67) + .2 * over(Math.abs((y + y1) / 2 - cy) / u, 6) + end(i - 1, a) + end(j, b);
+    c += usual ? (aim.w === 90 ? .08 : .05) * over(w, aim.w) + (aim.w === 90 ? .035 : .012) * over(aim.w - 20, w) : .2 * over(w, aim.w) + .1 * over(aim.w - 20, w);
+    if (one) c += a.op ? lone(i) + (i && tag(i - 1) ? 6 : 0) : a.dot || a.pt ? 3 : a.br || a.sl ? 8 : 0;
+    else c += (a.op === 2 ? 5 : a.op === 3 ? 2 : a.op ? 1 : 0) + (b.op ? 4 : b.dot ? 1.5 : 0) + (dot || free(i - 1) && free(j) && usual ? 1 : 2.5) * eq + (br % 2 ? 1.5 : 0);
+    c += tag(i) ? j === i + 2 ? -2.5 : one ? 1.5 : 0 : i > 1 && one && tag(i - 2) ? 1.5 : 0;
+    if (held >= 0 && (held < i || held > j)) c += 4;
+    if (dot && ch[i - 1]?.op === 2 && ch[j + 1]?.op === 2 || a.dot && !one) c += 6;   // "1, B" or ", B" of A=1, B=1
+    if (!best || c < best.c) best = { c, i, j, h: y1 - y };
+  }
+  // half a pair of brackets: its other half too, if that stands next to the run
+  if (ch.slice(best.i, best.j + 1).filter(c => c.br).length % 2) {
+    const k = [1, 2].find(k => ch[best.j + k]?.br && (k < 2 || !ch[best.j + 1].op)), l = [1, 2].find(k => ch[best.i - k]?.br && (k < 2 || !ch[best.i - 1].op));
+    if (k) best.j += k; else if (l) best.i -= l;
+  }
+  // taller than its line: it means more than one, unless it sits square on this one
+  if (aim.h > 1.9 * H && aim.h > 1.35 * best.h && (aim.h > 3.6 * H || Math.abs(cy - mid) > .35 * H)) return null;
+  const run = ch.slice(best.i, best.j + 1).flatMap(c => c.bs);
+  return best.c > 25 || run.some(line) ? null : run;
+}
 // the unit ring of shape e at n even steps round, x and y in turn, kept for the next ring: clear() looks at each point of a few
 // shapes for every ring on the page, and the powers were most of what a ring cost
 const RINGS = new Map();
@@ -672,10 +842,12 @@ const unionOf = a => a.reduce((u, b) => ({ x: Math.min(u.x, b.x), y: Math.min(u.
  *  way is drawn squarer, so the ends stay inside, and with a steadier hand. With room round it, a ring too tight on the ink grows
  *  by up to an eighth before each of its first steps squarer. others: the person's other strokes (ringFit), or the
  *  printed letters beside words it rings (sheet.js wordsRect's near: a ring round "sin(x²)" ran through the = before it and the +
- *  after it). Returns {cx, cy, rx, ry, e, j, still} for circleP. */
-export function ringRound(hits, others = []) {
+ *  after it). tidy: hits are the characters it means (pickRun), so a neighbour that fits inside the ring is moved out of too, and one
+ *  beside them moves its side and never its top or bottom (a ring round a lone minus was pressed flat onto it). Returns {cx, cy, rx,
+ *  ry, e, j, still} for circleP. */
+export function ringRound(hits, others = [], tidy = false) {
   const u = unionOf(hits);
-  const row = (b, u) => Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
+  const row = (b, u) => tidy ? b.x + b.w <= u.x + 1 || b.x >= u.x1 - 1 : Math.min(b.y + b.h, u.y1) - Math.max(b.y, u.y) >= .5 * Math.min(b.h, u.y1 - u.y);   // on the ringed ink's line
   const py = u.y1 - u.y < 40 ? 10 : 8;
   let L = u.x - 12, R = u.x1 + 12, T = u.y - py, B = u.y1 + py, e = 2, j = 1, still = "", s = 1;
   // how far out a box sits on the ring at cx, cy (1: on it), at its nearest point and at its farthest corner
@@ -731,7 +903,7 @@ export function ringRound(hits, others = []) {
     const g = ring(), out = 1 + .12 * j, inn = 1 - .05 * j;   // the band the hand strays in (circleP)
     let moved = false;
     for (const b of others) {
-      if (near(b, g) >= out || far(b, g) <= inn) continue;   // clear of the ring, or wholly inside it
+      if (near(b, g) >= out || !tidy && far(b, g) <= inn) continue;   // clear of the ring, or wholly inside it
       const was = [L, R, T, B];
       if (row(b, u)) { if (b.x + b.w / 2 < g.cx) L = Math.max(L, Math.min(u.x - 2, (b.x + b.w + u.x) / 2)); else R = Math.min(R, Math.max(u.x1 + 2, (u.x1 + b.x) / 2)); }
       else if (b.y + b.h / 2 < g.cy) T = Math.max(T, Math.min(u.y - 2, (b.y + b.h + u.y) / 2)); else B = Math.min(B, Math.max(u.y1 + 2, (u.y1 + b.y) / 2));
@@ -777,7 +949,12 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     }
   }
   let fit = !!m.anchor, hits = null, aim = rect;   // fitted round something found (words or the person's ink): pad it; else draw as written
-  if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {
+  const gap = rect && !m.exact && !m.anchor && (k === "circle" || k === "box") ? blankAim(rect, own) : null;
+  let caret = null;
+  if (k === "missing") caret = m.exact ? { x: pts[0][0], y: pts[0][1], u: 1, up: false } : m.anchor ? { x: rect.x + rect.w + 1, y: rect.y + rect.h + 1, u: 1, up: false } : caretAt(...pts[0], own);
+  else if (gap && k === "circle" && aim.w <= 100 && aim.h <= 64 && beside(gap, own) <= 48) caret = caretAt(aim.x + aim.w / 2, aim.y + aim.h / 2, own);   // a small ring on the clear paper of a line means something missing
+  if (gap) rect = gap;   // aimed at clear paper: draw it there, not round the nearest writing
+  else if (rect && !m.exact && !m.anchor && ["circle", "box", "underline", "strike"].includes(k) && own.length) {
     // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at
     // one line and fitted the ring round both (the study bench's SB-14)
     const g = 24, gv = 8, hit = own.filter(b => b.x + b.w / 2 > rect.x - g && b.x + b.w / 2 < rect.x + rect.w + g && b.y + b.h / 2 > rect.y - gv && b.y + b.h / 2 < rect.y + rect.h + gv);
@@ -787,9 +964,15 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; hits = hit; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written
     }
   }
+  const run = k === "circle" && hits ? pickRun(aim, own) : null;
   let paths = [], box = rect, hl = 0, note = null, texts = null, bow = .12;
-  switch (k) {
+  if (caret) {
+    const { x, y, u, up } = caret, s = up ? -1 : 1, a = 6 * u, t = 13 * u;
+    paths = [`M${P(x - a + r.u(-.6, .6), y + s * (t + r.u(-.8, .8)))} Q${P(x - a * .4, y + s * t * .5)} ${P(x, y)} Q${P(x + a * .5, y + s * t * .55)} ${P(x + a + r.u(-.6, .6), y + s * (t + r.u(-.8, .8)))}`];
+    box = { x: x - a, y: up ? y - t : y, w: 2 * a, h: t };
+  } else  switch (k) {
     case "circle": {
+      if (run) { const g = ringRound(run, own.filter(b => !run.includes(b)), true); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
       const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
@@ -854,6 +1037,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   if (m.label && !OWN_LABEL.has(k)) {
     const L = layNote(m.label, 320, N, 4), lw = L.w;
     let x = box.x + box.w + 10, y = box.y + Math.min(box.h, 40) / 2 + 7;
+    if (caret) { x = box.x + box.w + 7; y = caret.up ? box.y + box.h - 3 : box.y + box.h + 4; }
     if (m.anchor && k !== "arrow" && k !== "line") { x = box.x; y = box.y + box.h + N; }   // on printed words: under them, not over the words after
     if (k === "arrow" && !m.straight) { const s = pts[0]; x = s[0] + (pts.at(-1)[0] >= s[0] ? -lw - 8 : 8); y = s[1] + 7; if (x < 4) { x = s[0] - 4; y = s[1] + 26; } }
     else if (k === "line" || k === "arrow") {   // a line's (or a vector's) label beside its middle, above it, not on it (a tree's branch labels sat on the branches)
@@ -861,7 +1045,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       let nx = dy / L, ny = -dx / L; if (ny > 0 || (Math.abs(ny) < .2 && nx < 0)) { nx = -nx; ny = -ny; }   // the side that is up (or right)
       x = mx + nx * 12 - (nx < -.2 ? lw : nx > .2 ? 0 : lw / 2); y = my + ny * 12 + (ny > .2 ? N : 0) - 2;
     }
-    if (x + lw > W - 4) { x = Math.max(4, box.x + box.w - lw); y = box.y + box.h + N + 2; }
+    if (x + lw > W - 4) { x = Math.max(4, box.x + box.w - lw); y = caret?.up ? box.y - 6 : box.y + box.h + N + 2; }
     note = { x, y: y + (m.ldy || 0), ...L };   // ldy: moved down to keep clear of other notes (sheet.js layLayer)
   }
   if (note) note.n = N;

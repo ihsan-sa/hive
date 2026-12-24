@@ -258,6 +258,11 @@ def line_stopped(run, log=()):
     return bool(run.get("line_stopped")) or any(r.get("event") == "end" and r.get("by") == "line_stopped" and r.get("session") == run.get("session")
                                                 and r.get("at") == run.get("ended") for r in log)
 
+def died(run, log):
+    """The starter logged this run as `died` (a lost connection, a context that refilled after every compaction): it resumes the session itself."""
+    return run.get("exit") not in (0, None) and any(r.get("event") == "died" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
+        and run["started"] <= r.get("at", "") <= iso(dt.datetime.fromisoformat(run["ended"]) + dt.timedelta(seconds=LIMIT_S)) for r in log)
+
 def limit_cut(run, log, until=None):
     """A usage limit stopped this run (exit non-zero, a `limited` event for its session within LIMIT_S of its end) after it had posted, and the
     same session's next start is on the same post, within PARK_WAIT_S (moved to another login, or at the reset). The ask runs on in that run,
@@ -770,7 +775,7 @@ def cmd_grade(a):
             post, mine, after = posts_of({**r, "started": so}, posts, by_id)
         sw = switch_only(r, mine, log) or switch_carried(r, mine, log); sup = not sw and superseded(r, log, by_id); pz = not (sw or sup) and person_paused(r, mine, pauses)
         rp = not (sw or sup or pz) and bool(reap_resumed(r, log)); pk = not (sw or sup or pz or rp) and bool(r.get("killed"))   # the person stopped it from the dashboard: its ask is theirs to drop
-        lc = None if sw or sup or pz or rp or pk or not (mine or line_stopped(r)) else limit_cut(r, log, until)   # a stop-line cut is out of the score posted or not
+        lc = None if sw or sup or pz or rp or pk or not (mine or line_stopped(r) or died(r, log)) else limit_cut(r, log, until)   # a stop-line cut or a death the starter resumed is out of the score posted or not (a0e39 12-22 21:01, two deaths read silent, the third run delivered)
         if lc == "": held.append(r["ended"]); continue   # cut by a limit, nothing resumed yet: graded on a later hour, once the reset brings it back or doesn't
         if parked(r, log):
             r = {**r, "parked": True}
@@ -780,7 +785,7 @@ def cmd_grade(a):
         post = ask
         g = "not_asked" if sw or sup or pz or rp or pk or lc else "not_run" if not_run(r, mine, lims, log) else mechanical(r, post, mine, posts)
         if g:
-            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("stopped at the login's stop line and resumed on the same post; that run carries the ask" if line_stopped(r) else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
+            why = "switched model or effort and stopped; the run it resumed as carries the ask, with this run's posts" if sw else "reaped on a background wait and resumed on the same post; that run carries the ask" if rp else ("stopped at the login's stop line and resumed on the same post; that run carries the ask" if line_stopped(r) else DIED_WHY if not mine else "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log) else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask") if lc else "stopped for the person's edit or retry; the run it resumed as carries the ask" if sup else "the person paused it mid-run and it stopped; the run that resumes carries the ask" if pz else "the person stopped it from the dashboard; the starter dropped its ask and doesn't resume it" if pk else "hit a usage limit before posting; the same session resumes on the same post and carries the ask" if g == "not_run" \
                 else ("the waker took the ask back within 10 min" if retracted(r, post, posts) else "the post asked nothing") if g == "not_asked" else "posted nothing" + (" though named" if g == "silent" else " on a reply to its own post by name, as the starter allows" if named(r, post) else "")
             if not a.dry: append(LEDGER, {**r, **({"switch": True} if sw else {}), **({"superseded": True} if sup else {}), **({"person_pause": True} if pz else {}), **({"reap_resumed": True} if rp else {}), **({"limit_resumed": True} if lc else {}), **tag, "at": iso(), "grade": g, "why": why, "posts": len(mine), "by": "rule"})
             graded += 1
@@ -1204,6 +1209,7 @@ def _apply_rereads(found, path, done, out):
     tmp = path.with_name(path.name + ".reread.tmp"); tmp.write_text("\n".join(out) + "\n"); os.replace(tmp, path)
     return len(done)
 
+DIED_WHY = "died before posting and the starter resumed it on the same post; that run carries the ask"
 RERULE_H = 72   # how far back the hourly grade re-applies the out-of-score rules to model grades
 
 def rerule_found(rows, log, posts, since):
@@ -1214,7 +1220,7 @@ def rerule_found(rows, log, posts, since):
     by_id = {p.get("id"): p for p in posts}; pauses = person_pauses(posts); until = iso(now() - dt.timedelta(seconds=SETTLE_S)); found = {}
     lims = limit_times(log)
     for r in rows:
-        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and (line_stopped(r, log) or not_run(r, [], lims, log)))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
+        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and (line_stopped(r, log) or not_run(r, [], lims, log) or died(r, log)))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
         mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
         if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
         elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")
@@ -1222,6 +1228,7 @@ def rerule_found(rows, log, posts, since):
         elif r.get("by") == "rule" and not mine and not_run(r, mine, lims, log): found[r["key"]] = ("limit_resumed", "cut by a usage limit or an expired login before posting; the same session resumed on the same post and carries the ask")
         elif reap_resumed(r, log): found[r["key"]] = ("reap_resumed", "reaped on a background wait and resumed on the same post; that run carries the ask")
         elif line_stopped(r, log) and limit_cut(r, log, until): found[r["key"]] = ("limit_resumed", "stopped at the login's stop line and resumed on the same post; that run carries the ask")
+        elif not mine and died(r, log) and limit_cut(r, log, until): found[r["key"]] = ("limit_resumed", DIED_WHY)
         elif mine and (lc := limit_cut(r, log, until)):
             found[r["key"]] = ("limit_resumed", "cut by a usage limit or a lost connection after posting and resumed on the same post; that run carries the ask" if lc != heir_start(r, log)
                                else "cut by a usage limit after posting and its posts handed to a new agent, which carries the ask")

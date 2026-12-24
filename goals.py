@@ -137,11 +137,26 @@ def _when_write():
         tmp.write_text(json.dumps({c: list(v) for c, v in list(_WHEN.items()) if time.time() - v[0] < WHEN_TTL_S})); os.replace(tmp, WHEN_FILE)
     except OSError: pass
 
+BOX_SOCK = "/run/sandbox/ctl.sock"   # only there inside an agent's own box
+
+def _when_argv(cmd):
+    """(argv, env) for a gate. bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
+    On an install with the sandbox on, agents write the goals.md this comes from and this process is outside, so the gate gets a box of its own
+    (sandbox.check_argv; proven a way out on 2026-12-23, goal-to-board G10f). Inside an agent's own box it runs as it is: the variable alone
+    doesn't count, the box's own socket has to be there."""
+    inside = os.environ.get("HIVE_BROKER") == BOX_SOCK and os.path.exists(BOX_SOCK)
+    if not inside and (HOME / "settings.json").exists():
+        spec = importlib.util.spec_from_file_location("sandbox", CORE / "sandbox.py"); sb = sys.modules.get("sandbox")
+        if sb is None: sb = importlib.util.module_from_spec(spec); spec.loader.exec_module(sb); sys.modules["sandbox"] = sb
+        if sb.on(): return sb.check_argv(cmd)
+    return ["bash", "-c", cmd], None
+
 def _when_run(cmd):
     """Run one gate now and keep its answer in _WHEN."""
     p = None
     try:
-        p = subprocess.Popen(["bash", "-c", cmd],   # bash, not sh (dash): agents test checks in bash, and doc-review-view's `time ... | tail -1 | awk` gate read /usr/bin/time's pagefault line under dash, so it was open on every pass while bash kept it shut (hive-meta Moving, a0a5b 12-02)
+        argv, env = _when_argv(cmd)
+        p = subprocess.Popen(argv, env=env,
                              cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         ok = p.wait(timeout=WHEN_S) == 0
     except Exception:

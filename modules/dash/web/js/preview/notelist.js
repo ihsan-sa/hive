@@ -1,0 +1,93 @@
+// A design's comments as a list, the same in the board and schematic views (cad.js notes2d) and the 3D one (model3d.js).
+// A comment says which revision it was made on and where it stands: not sent, sent to an agent, answered, fixed in a revision, done.
+// An agent answers with designs.py; only the person here ends one, with Done. An answer shows as it comes in, and a box being
+// written in stays as it is through that.
+import { h, tr } from "../core/dom.js";
+import { ago, stamp } from "../core/format.js";
+import { noteBox, deleteButton, button, touch } from "./notebox.js";
+
+const PLACE = { "3d": "3D", board: "board", sch: "schematic" };
+export const placeOf = n => PLACE[n.view] || "3D";
+/** Where a comment stands: "done", "fixed" (an agent says so), "answered", "sent", or "new" while it hasn't been sent. */
+export function stateOf(n) {
+  if (n.status === "done") return "done";
+  const rs = n.replies || [], since = rs.slice(rs.findLastIndex(r => !r.by) + 1);   // what agents said since the person last did
+  return since.some(r => r.fixed) ? "fixed" : !n.sent ? "new" : since.length ? "answered" : "sent";
+}
+/** How many wait for an agent's answer or the person's word, and how many have one to look at. */
+export const countOf = notes => { const s = notes.map(stateOf); return { open: s.filter(k => k !== "done").length, back: s.filter(k => k === "fixed" || k === "answered").length }; };
+/** The Comments button: its count, and a dot when an answer is there to look at. */
+export function paintTool(b, notes, title) {
+  const { open, back } = countOf(notes); b.textContent = tr("Comments"); b.toggleAttribute("data-back", !!back);
+  b.title = open ? tr(`${open} open comment${open === 1 ? "" : "s"}`) + (back ? ", " + tr(`${back} answered`) : "") : tr(title);
+  if (open) b.append(h("span", { class: "cad-ncount" }, String(open)));
+}
+/** A comment's part as it stands in this drawing → where its pin goes. was and is: [x, y, turn, side], KiCad's own (y down, turns counterclockwise). */
+export function follow(at, was, is) {
+  if (!was || !is) return at;
+  if (was[3] !== is[3]) return [is[0], is[1]];   // on the other side of the board now: its middle
+  const a = (is[2] - was[2]) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = at[0] - was[0], y = at[1] - was[1];
+  return [is[0] + x * c + y * s, is[1] - x * s + y * c];
+}
+
+const revName = on => on.n ? `revision ${on.n}` : on.draft ? "work in progress" : "an older revision";   // English: the whole line is translated
+const when = n => n.t ? h("time", { title: stamp(n.t * 1000) }, ago(n.t * 1000)) : "";
+
+/** here: this view ("board" | "sch" | "3d"); api() the notes api; notes() what is kept; set(notes) takes a new list and paints; fail(e);
+ *  sel() the picked id; open(n) shows it on the drawing; send() sends what waits; gone(n) true when its part isn't in this drawing;
+ *  rev(id) shows a revision and compare(older, newer | null) two of them, when the design has any; empty: the words for no comments. */
+export function noteList({ here, api, notes, set, fail, sel, open, send, gone = () => false, rev = null, compare = null, empty }) {
+  const node = h("ol", { class: "m3d-nl" });
+  let box = null, old = false;   // box: the one being written in { id, rid, f }, rid the reply it edits, 0 for a new reply, null for the comment; old: the done ones shown
+  const B = (label, fn, title = label) => button(label, fn, { title });
+  const act = (n, ...a) => api().act(n.id, ...a).then(set);
+  const quiet = p => p.catch(fail);
+  const shut = () => { box = null; paint(); };
+  function write(n, rid, text) {
+    const save = words => (rid === 0 ? act(n, "reply", words) : act(n, "edit", words, rid)).then(shut);
+    box = { id: n.id, rid, f: noteBox({ text, place: rid === 0 ? "Reply" : "Comment", yes: rid === 0 ? "Reply" : "Save", edit: rid === 0 ? "new" : true, cancel: shut, send, save }) };
+    paint(); box.f.focus();
+  }
+  const boxOf = (n, rid) => box && box.id === n.id && box.rid === rid ? box.f : null;
+  function stands(n, k) {
+    const f = k === "fixed" && n.replies.findLast(r => r.fixed), on = n.on;
+    const tag = k === "new" ? tr("Not sent yet") : k === "sent" ? (n.to ? tr("Sent to " + n.to) : tr("Sent")) : k === "answered" ? tr("Answered") : k === "done" ? tr("Done") : f.on ? tr("Fixed in " + revName(f.on)) : tr("Fixed");
+    const from = on && rev && on.rev && on.n && !on.draft ? h("button", { type: "button", class: "m3d-link", title: "Show the revision it was made on", onclick: () => rev(on.rev) }, tr("on " + revName(on))) : on ? h("span", null, tr("on " + revName(on))) : null;
+    // what changed between the revision it was made on and the one it was fixed in
+    const to = f && f.on && (f.on.draft ? null : f.on.rev), what = f && f.on && on && on.rev && compare && (f.on.draft || to !== on.rev) ? h("button", { type: "button", class: "m3d-link", title: "The two revisions on one drawing", onclick: () => compare(on.rev, to) }, "See what changed") : null;
+    return h("p", { class: "meta m3d-nk" }, h("span", { class: "m3d-tag" }, tag), from, what, gone(n) ? h("span", { class: "m3d-gone" }, tr(`${n.target} isn't in this drawing`)) : null);
+  }
+  function reply(n, r) {
+    const f = r.by ? null : boxOf(n, r.id);
+    return h("li", { class: "m3d-r" + (r.by ? "" : " mine") },
+      h("div", { class: "m3d-nh" }, h("b", {}, r.by || tr("You")), h("span", { class: "meta" }, when(r))),
+      f || h("p", { class: "m3d-rt" }, r.text),
+      r.by || f ? null : h("span", { class: "m3d-card-b" }, B("Edit", () => write(n, r.id, r.text), "Edit this reply"), deleteButton(n.id, () => quiet(act(n, "delete", undefined, r.id)))));
+  }
+  function item(n) {
+    const k = stateOf(n), done = k === "done", rs = n.replies || [], on = n.id === sel();
+    const li = h("li", { class: "m3d-n" + (on ? " on" : "") + (done ? " done" : ""), "data-id": n.id, "data-state": k },
+      h("div", { class: "m3d-nh" }, h("button", { type: "button", class: "m3d-pin m3d-pin-s" + (done ? " done" : k === "fixed" ? " fixed" : ""), "aria-label": tr("Show comment") + " " + n.id, onclick: () => open(n) }, String(n.id)),
+        h("b", {}, n.target || placeOf(n)), h("span", { class: "meta" }, n.view !== here && n.target ? placeOf(n) + " · " : "", when(n))),
+      boxOf(n, null) || h("p", { class: "m3d-nt" }, n.text),
+      stands(n, k),
+      rs.length ? h("ul", { class: "m3d-rs" }, rs.map(r => reply(n, r))) : null,
+      boxOf(n, 0) || h("span", { class: "m3d-card-b" },
+        B(done ? "Reopen" : "Done", () => quiet(act(n, done ? "reopen" : "done").then(() => { if (!done && n.id === sel()) { sel(0); set(notes()); } }))), B("Reply", () => write(n, 0, "")),
+        B("Edit", () => write(n, null, n.text)), deleteButton(n.id, () => quiet(act(n, "delete")))));
+    li.addEventListener("click", e => { if (!e.target.closest("button,textarea,form") && !String(getSelection())) open(n); });
+    return li;
+  }
+  function paint() {
+    const ns = notes(), was = document.activeElement, mine = box && box.f.contains(was), top = node.scrollTop;
+    if (box && !ns.some(n => n.id === box.id)) box = null;
+    const open = ns.filter(n => n.status !== "done"), done = ns.filter(n => n.status === "done"), all = old || done.some(n => n.id === sel() || box && box.id === n.id);
+    const more = done.length ? h("li", { class: "m3d-old" }, h("button", { type: "button", class: "m3d-link", "aria-expanded": String(all), onclick: () => { old = !all; if (all) sel(0); paint(); } }, tr("Done") + " · " + done.length)) : null;
+    node.replaceChildren(...open.map(item), ...(more ? [more] : []), ...(all ? done.map(item) : []));
+    if (!ns.length) node.append(h("li", { class: "meta m3d-n0" }, tr(empty(touch()))));
+    node.scrollTop = top; if (mine && box) was.focus({ preventScroll: true });
+  }
+  /** The picked one in view: when it is picked, not each time an answer comes in. */
+  const show = () => node.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  return { node, paint, show };
+}

@@ -1,10 +1,7 @@
-// pt: a conversation's folds (comms.js foldWords, foldRow) and the details button by its title; design pass 2026-12-04 #13 (ui-redesign R-1203-o).
+// pt: a conversation's folds (comms.js foldWords, foldRow); design pass 2026-12-04 #13 (ui-redesign R-1203-o).
 // "3 messages between Agent A and Agent B", "Hide 1 update from Agent C": the names as the message heads say them (Agent X), the rest kept.
 const W = {
   "to": "para",
-  "Show the details": "Mostrar os detalhes",
-  "Hide the details": "Ocultar os detalhes",
-  "Show the summary, who is on it, jobs and helpers": "Mostrar o resumo, quem está nisso, tarefas e ajudantes",
   "Fold them back into one line": "Recolher numa linha de novo",
   "Show them here": "Mostrar aqui",
   // Start, step 1: the plan line (js/views/start.js noPlanLine; nightly 2026-12-04).

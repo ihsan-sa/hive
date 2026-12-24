@@ -151,6 +151,9 @@ export function paged(text, { cut, md: given, zoom, base, whole } = {}) {   // z
   const md = given || markdown(text, null, null, { dated: true, base });
   let ro = null, tries = 0;
   const there = async () => { for (let i = 0; !root.isConnected; i++) { if (i > 100) return false; await new Promise(go => setTimeout(go, 100)); } return true; };   // taken off the screen midway: held for as long, in case it comes back
+  // A picture has no height until it is here, and the pages are cut by height: wait for them, for a few seconds at most. One that
+  // won't load has turned into its file chip by then (markdown.js picture), before the pages are copied from this.
+  const pics = () => Promise.race([Promise.all([...md.querySelectorAll("img")].map(i => new Promise(go => { const on = () => setTimeout(go, 0); if (i.complete) on(); else { i.addEventListener("load", on); i.addEventListener("error", on); } }))), new Promise(go => setTimeout(go, 4000))]);
   const lay = async () => {
     if (!root.isConnected) { if (++tries < 600) requestAnimationFrame(lay); return; }   // measured only once it is on screen (given up after ~10 s off it)
     // Measured off to the side at full size, so the panel's zoom and width don't change where pages break.
@@ -167,6 +170,6 @@ export function paged(text, { cut, md: given, zoom, base, whole } = {}) {   // z
     root.querySelector(".pg-wait").remove();
     root.dispatchEvent(new CustomEvent("pg-laid", { bubbles: true }));
   };
-  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(lay));
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(pics).then(() => requestAnimationFrame(lay));
   return root;
 }

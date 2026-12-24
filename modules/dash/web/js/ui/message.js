@@ -14,7 +14,7 @@ import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref, postHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
-import { replyTo, quoteRef } from "./composer.js";
+import { replyTo, quoteRef, hadUrl } from "./composer.js";
 import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
@@ -189,7 +189,7 @@ function attachment(p, f) {
     h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
     h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [TYPE[kindOf(f.name)] || (f.name.includes(".") ? badgeOf(f.name) + " file" : "File"), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
-    h("img", { src: fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
+    h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
   const k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
@@ -1011,7 +1011,10 @@ export function localMessage(it, { retry, edit, discard }) {
   const failed = it.state === "failed" || (it.quiet && it.state === "sending");   // a resend that went by itself keeps its "Not sent" until it lands (composer.js deliver)
   // ink on its way looks as it will when the board has it: the "✎ …" lines for the agent and its .json/.png don't show, one
   // quiet ink line does (so Send doesn't flash an ordinary bubble of pictures and text first; person, thread 11261907a87c)
-  const ink = inkOf(it.files), text = ink.size ? inkText(it.text) : it.text, files = ink.size ? it.files.filter(f => !INKF.test(f.name)) : it.files;
+  const ink = inkOf(it.files), said = ink.size ? inkText(it.text) : it.text, files = ink.size ? it.files.filter(f => !INKF.test(f.name)) : it.files;
+  // Root's box sends files with no words as "A file.", "N files." or only the picked "@name " (a typed one has no space after it): its stand-in, not the
+  // person's words, so it isn't shown, as displayText does for the post; the files themselves are (rootbox.js filesFor; 12231321dd8d).
+  const text = it.boxed && /^(?:A file\.|\d+ files\.|@[\w.:-]+ )$/.test(said) ? "" : said;
   const kids = [
     h("div", { class: "msg-h" }, h("b", { class: "msg-me" }, "You"),
       it.to && !simpleOn() ? [h("span", { class: "msg-to" }, "to"), it.to === "new" ? h("span", { class: "muted" }, "a new agent") : agentRef(it.to)] : null,

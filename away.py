@@ -165,22 +165,53 @@ def done_but_open(th, text):
     said = ", ".join(t["asks"] + [f"For you {p}" for p in t["for_yous"]])
     return f"hive status: warning: this bar says Done, and {th} still has open on the person: {said}. If it's finished, close them (`hive asks done|hold|drop`, `hive foryou close POST --why ...`). If your part is done and theirs isn't, end the bar `Needs the person: what`."
 
+# Whether an agent's newer For you asks for its older one's step again, by the words they share. The app has the same rule (restates in modules/dash/web/js/core/model.js): change both.
+GLUE = frozenset("the and for you your with from that this then than are was were not but have has had will can its our any all into onto out off who what when where which there their them they here reply say whether tell".split())
+STEP_WORD, STEP_NAME = re.compile(r"[a-z][a-z0-9]{2,}|[0-9]+"), re.compile(r"\b(?:[A-Z]{2,}[a-z0-9]*|[0-9]+)\b|(?<=[a-z0-9,;] )[A-Z][A-Za-z0-9]+")
+YES_LINE = re.compile(r"^[ \t`>]*((?:yes, standing|withdraw standing|yes):[ \t]*.+)$", re.I | re.M)   # what an Approve card sends
+HEADS = re.compile(r"^(?:\s*(?:@[\w.-]+[,:]?(?=\s)|reply to message \w+:|\((?:from [^,)\n]{1,80}, )?(?:web app|in Slack|via the box)[^)\n]*\)))+\s*", re.I)   # what the app and the server put before the person's words
+QUESTION = re.compile(r"\?[\"')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b", re.I)
+
+# What reads as the person's answer: a yes, a no or a done, or four words or fewer that say so. The app has the same words (SAYS in the same file).
+SAYS = re.compile(r"(?:y|n|yes|yep|yeah|yup|no(?! (?:idea|clue|longer|worries))|nope|sure|sent|(?:all |already )?done|(?:i )?approved?|den(?:y|ied)|i did (?:it|that|them)|did (?:it|that|them)(?=\W*$|[.,;!])|do it|go(?=\W*$|\s+(?:ahead|for|with)\b)|(?:ok(?:ay)?|k)\W+(?:go|do|done|sent|yes|sure))\b", re.I)
+SAYS_SHORT, WORDS = re.compile(r"(?:ok(?:ay)?|k)\W*$|(?:hold|stop|cancel|skip|wait|finished)\b", re.I), re.compile(r"[a-z0-9]+(?:['\u2019.][a-z0-9]+)*")
+
+ASKS = re.compile(r"\?[\"')\]*_`]*\s*\Z")   # a post that ends in a question
+
+def yes_lines(body): return [" ".join(x.replace("`", " ").split()).lower() for x in YES_LINE.findall(str(body or ""))]
+
+def restates(old, new):
+    """Whether one line stands for both: they share enough words, and neither names something (a part, a person, a number) where the other names something else. old and new are
+    (line, its post's yes lines). Never two approvals of different lines."""
+    (a, yes_a), (b, yes_b) = old, new
+    if yes_a and yes_b and yes_a[0] != yes_b[0]: return False
+    A, B = ({w for w in STEP_WORD.findall(t.lower()) if w not in GLUE} for t in (a, b))
+    both, short = len(A & B), min(len(A), len(B))
+    if not (both >= 3 and both >= 0.3 * short or both >= 2 and both >= 0.5 * short): return False
+    return not (any(w.lower() not in B for w in STEP_NAME.findall(a)) and any(w.lower() not in A for w in STEP_NAME.findall(b)))
+
 def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     """Every For you line still outstanding: one row a line, gone only on evidence. The ask it names or belongs to left state person,
-    the person replied to that post, or the person wrote in the thread after it and named its author. Another person post in the thread clears nothing.
+    the person replied to that post, sent its `yes:` line, or gave the thread's newest ask a yes, a no, a done or its own words back. A question of theirs answers nothing, and another person post in the thread clears nothing.
     A later post in the thread from the same agent (or the owner of the line's ask) that tells the person nothing waits on them now (foryou.stood_down) overtakes its earlier lines there.
     An agent's `hive foryou close` retracts a line. dropped, a list, collects each line code took off, with its rule.
-    latest_only also drops a line when the same agent has a later post in the thread with a For you of its own, even an answered one: that agent has moved on from it. So does a later line in the thread with nearly the same words from anyone: a new agent restating a wait is one wait."""
-    rows, in_thread, newest = [], {}, {}
+    latest_only also drops a line when the same agent has a later For you in the thread that asks for the same step again (restates), even an answered one, or says nothing is needed. Two different steps both
+    stand: an agent asked for an Approve, two minutes later for some numbers, and the Approve was on no list (12231311ede6). So does a later line in the thread with nearly the same words from anyone: a new agent restating a wait is one wait."""
+    rows, in_thread, asked = [], {}, {}   # asked: thread -> the lines its newest ask stands for, none when that was a plain question to the person
     for p in posts:
         th, who, t, body = p.get("thread"), str(p.get("from", "")).lower(), stamp(p.get("at")), p.get("text") or ""
         if not th or t is None: continue
         if who in PERSON:
-            said = body.lower()   # not the post's `to`: the web app addresses every person post to the thread's agent, so it closed lines nobody answered (ab3be 121523308d08: 12 of 17 "answered" since 1 Dec, 9 never answered)
-            for r in rows:
-                if p.get("reply_to") == r["post"]: r["answered"] = True
-            for r in in_thread.get(th, []):
-                if re.search(rf"@{r['from']}\b", said): r["answered"] = True
+            # Read by its words. Not by the post's `to`: the web app addresses every person post to the thread's agent (ab3be 121523308d08: 12 of 17 "answered" since 1 Dec, 9 never answered).
+            # Nor by an agent's name in it: a message that only mentioned one took all its lines off (12231311ede6).
+            said = HEADS.sub("", body); plain = " ".join(said.split()); words = WORDS.findall(plain.lower()); few = len(words) <= 4
+            back = QUESTION.search(plain) and (few or not SAYS.match(plain))   # "done?" asks; "yes, and when is it ready?" answers
+            yes = yes_lines(said)
+            for r in rows:   # a press on Approve sends that card's line: the answer to its own ask, in every thread that offers it, and to no other ("yes: do it" is a plain yes)
+                if any(o.startswith(y[:80].rstrip(". ")) for y in yes for o in r["step"][1]) or p.get("reply_to") == r["post"] and not back: r["answered"] = True
+            if back or not words or yes and not few and not SAYS.match(yes[0].split(":", 1)[1].strip()): continue
+            for r in asked.get(th, []):   # a yes goes to the newest ask before it
+                if SAYS.match(plain) or few and (SAYS_SHORT.match(plain) or set(words) <= set(WORDS.findall(r["step"][0].lower()))): r["answered"] = True
             continue
         if not (AGENT.match(who) or who in WATCHERS) or th in SELF_THREADS or t < cut: continue
         if foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
@@ -189,13 +220,18 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
         if (pg := premise_line(body)):   # "Premise gone: why" (ad748, 2026-11-25: a printer unplugged, a project paused): the speaker's own earlier lines, and any it names by ask or post id
             for r in in_thread.get(th, []):
                 if premise_covers(pg, who, r["from"], {str(items[k].get("owner") or "").lower() for k in r["asks"]}, set(r["asks"]) | {str(r["post"])}): r.setdefault("gone", p.get("id"))
+        yes, before, new = yes_lines(body), in_thread.setdefault(th, []), []
         for m in FOR_YOU.finditer(body):
-            newest[(th, who)] = p.get("id")
-            line = " ".join(m[1].split())
-            if NOTHING.match(line): continue
+            line = " ".join(m[1].split()); nothing = NOTHING.match(line)
+            same = [] if nothing else [r for r in before if restates(r["step"], (line, yes))]
+            for r in before if nothing else same:
+                if r["from"] == who: r["again"] = True
+            if nothing: continue
             asks = {k for k in ASK_ID.findall(line) if k in items} | {k for k in links.get(str(p.get("id")), ()) if k in items}
-            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks)}
-            rows.append(r); in_thread.setdefault(th, []).append(r)
+            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes)}
+            rows.append(r); new.append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *same]
+        if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes))]
+        before += new
     if latest_only:
         later = {}
         for r in reversed(rows):
@@ -205,10 +241,11 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     out, closed, pending = [], closed_for_yous(), pending_approvals()
     for r in rows:
         if str(r["post"]) in pending: r["approval"] = True   # view_rule: a Done bar doesn't answer it
-        repeat, answered, stood, gone = r.pop("repeat", False), r.pop("answered", False), r.pop("stood", None), r.pop("gone", None)
+        repeat, answered, stood, gone, again = r.pop("repeat", False), r.pop("answered", False), r.pop("stood", None), r.pop("gone", None), r.pop("again", False)
+        del r["step"]
         if str(r["post"]) in closed: continue
         rule = ("repeat" if repeat else "answered" if answered else "premise gone" if gone else "stood down" if stood else "ask moved" if r["asks"] and all(items[k].get("status") != "person" for k in r["asks"])
-                else "newer line" if latest_only and newest.get((r["thread"], r["from"])) != r["post"] else None)
+                else "newer line" if latest_only and again else None)
         if rule:
             if dropped is not None: dropped.append({**r, "rule": rule})
             continue
@@ -432,8 +469,8 @@ def view_rule(r, done, now=None):
     if r["asks"]: return None
     return "ends by itself" if BY_THEMSELVES.search(r["text"]) else "offer" if foryou.OFFER.match(r["text"]) else None
 
-RULE_WHY = {"repeat": "a later line in the thread says nearly the same", "stood down": "a later agent post in the thread says nothing waits on the person", "answered": "the person replied or named its author in the thread", "ask moved": "the ask it belongs to left the person",
-            "newer line": "the same agent wrote a newer For you in the thread", "done bar": "the thread's status bar says Done", "ends by itself": "a wait that ends with no one's help", "offer": "an offer: nothing stops until it is answered",
+RULE_WHY = {"repeat": "a later line in the thread says nearly the same", "stood down": "a later agent post in the thread says nothing waits on the person", "answered": "the person replied to it, sent its yes line, or answered yes, no or done in the thread", "ask moved": "the ask it belongs to left the person",
+            "newer line": "the same agent asked for it again in a newer For you in the thread, or said there that nothing is needed", "done bar": "the thread's status bar says Done", "ends by itself": "a wait that ends with no one's help", "offer": "an offer: nothing stops until it is answered",
             "deadline passed": "the deadline it stated has passed", "premise gone": "an agent said in the thread that what it asked no longer applies",
             AGED: f"no answer in {FOR_YOU_DAYS} days and no ask in the register holds it",
             "shop signed in": "it waited on a shop sign-in, and the shop check since says signed in"}
@@ -540,7 +577,7 @@ def expire_person(now=None, posts=None, items=None, by="code", shops=None):
 
 def open_on_person(now=None, posts=None, items=None, links=None, done=None):
     """The one answer to "what waits on the person": every surface states pair(this). {"threads": {thread: {"asks": [ids], "for_yous": [post ids], "newest": epoch}}, "asks": rows, "for_yous": rows}.
-    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, the latest from each agent, not in a thread whose status bar says Done (a pending approval stays), not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
+    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, each agent's step once however often it restates it, not in a thread whose status bar says Done (a pending approval stays), not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
     An ask stays until the register moves it, whatever the thread's bar says, unless its stated deadline passed or an agent wrote "Premise gone:" in its thread after it went to the person (ask_rule). links and done default to the live files, as posts and items do."""
     now = now or time.time()
     posts = list(lines(HOME / "board.jsonl")) if posts is None else posts

@@ -10,6 +10,7 @@ const VERB = {
   box: "box", rect: "box", rectangle: "box", square: "box",
   underline: "underline", under: "underline",
   strike: "strike", strikethrough: "strike", cross_out: "strike",
+  missing: "missing", insert: "missing", caret: "missing", gap: "missing",
   arrow: "arrow", line: "line", vector: "arrow", phasor: "arrow",
   check: "check", tick: "check", ok: "check", "✓": "check", "✔": "check",
   cross: "cross", x: "cross", wrong: "cross", "✗": "cross", "✘": "cross",
@@ -161,7 +162,7 @@ export function markLine(raw) {
   // a colour says something (help/ink.md "Colours"): unasked, a tick is green and a cross red, as a tutor's pen would mark them
   if (!color) { const said = { check: "green", cross: "red" }[verb]; if (said) mk.color = said; }
   if (/[a-z]{2,}/i.test(left)) mk.loose = true;   // words after the numbers: on an offer sheet that's prose ("Box 3, 4 apples into crates")
-  const need = { circle: 1, box: 1, underline: 1, strike: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2, dot: 1, graph: 1, stems: 1, axes: 1, image: 1, embed: 1,
+  const need = { circle: 1, box: 1, underline: 1, strike: 1, missing: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2, dot: 1, graph: 1, stems: 1, axes: 1, image: 1, embed: 1,
     resistor: 2, capacitor: 2, inductor: 2, diode: 2, vsource: 2, isource: 2, ground: 1, wire: 2, node: 1, opamp: 1, block: 1, table: 1, brace: 2 }[verb];
   if (verb === "table") { mk.rows = qs.map(q => q[1].split("|").map(c => c.trim())).slice(0, 20); mk.label = null; if (!mk.rows.length) return { bad: raw }; }
   if (verb === "image" && !mk.label) return { bad: raw };

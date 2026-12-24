@@ -550,8 +550,9 @@ def close_leftovers(a):
             set_status(e["id"], "dropped", why=f"its owner {e['owner']} ended post {pid} with Done: after filing it; the remainder was optional"); print(f"= {e['id']} dropped: owner finished in {pid}")
 
 def login_dir(skip=(), room_only=False):
-    """The Claude login with the most weekly room, judged the way the starter does (pick_login): ~/.hive/usage.json and usage_5h.json
-    (its readings), login_limits.json (the person's stop lines), paused.json, and starter.json's limits (logins held on a hit limit).
+    """The Claude login with the most weekly room, or the first with room in the person's order (login_order.json), judged the way the
+    starter does (pick_login): ~/.hive/usage.json and usage_5h.json (its readings), login_limits.json (the person's stop lines),
+    paused.json, and starter.json's limits (logins held on a hit limit).
     The first login in config order was wrong half the time: a weekly-limited one answers 429 to every call, silently, 2026-11-04.
     skip: login dirs not to pick (the rsi bench asks for another account when its own login is at its limit).
     room_only: None when no login has room, not the fallback login (the rsi project lane made a dead call on the held ~/.claude, 12-14)."""
@@ -563,6 +564,8 @@ def login_dir(skip=(), room_only=False):
     st, u, five, lines, paused = state("starter.json", {}), state("usage.json", {}), state("usage_5h.json", {}), state("login_limits.json", {}), state("paused.json", [])
     t = time.time(); paused = set(paused) | set(st.get("paused_logins", [])); held = st.get("limits", {})
     stop = cfg.get("usage_stop_pct", 100)
+    o = state("login_order.json", {}); o = o.get("order") if o.get("mode") == "order" else []   # as starter.login_order: anything malformed is no order
+    o = [str(Path(os.path.expanduser(x))) for x in o] if isinstance(o, list) and all(isinstance(x, str) and x for x in o) else []
     ok = []
     for l in cfg.get("logins", []):
         d = str(Path(l).expanduser())
@@ -571,8 +574,8 @@ def login_dir(skip=(), room_only=False):
         w, h, v, f = mine.get("weekly", stop), mine.get("five_hour"), u.get(d), five.get(d)
         if v is not None and w is not None and v >= w: continue
         if h is not None and isinstance(f, (int, float)) and f >= h: continue
-        ok.append((v is None, v or 0, d))
-    if ok: return min(ok)[2]
+        ok.append((v is None, o.index(d) if d in o else len(o), v or 0, d))
+    if ok: return min(ok)[3]
     if room_only: return None
     return os.environ.get("CLAUDE_CONFIG_DIR") or str(HOME / ".claude")
 
@@ -595,7 +598,7 @@ def ask_model(prompt, model, timeout=900):
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
-    cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", ""]
+    cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config"]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))
     try: res = json.loads(p.stdout)
     except ValueError: raise RuntimeError(f"claude gave no JSON (exit {p.returncode}): {p.stdout[-300:]} {p.stderr[-300:]}")

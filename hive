@@ -755,6 +755,8 @@ def cmd_post(a):
         sys.exit("hive post: nothing posted. --tick, --focus-done, --focus-add, --card-line, --card-done, --status and --track don't pass the sandbox yet: post without them, then run hive goals --tick, hive focus check, hive focus line, hive status and hive focus track F ID --post POST as their own commands.")
     if os.environ.get("HIVE_BROKER"):
         forward({"verb": "post", "thread": a.thread, "to": a.to, "model": a.model, "effort": getattr(a, "effort", None), "reply_to": a.reply_to, "done": getattr(a, "done", None) or [], "tags": getattr(a, "tag", None) or [], "interrupt": bool(getattr(a, "interrupt", False)), "end": bool(getattr(a, "end", False)), "as_written": bool(getattr(a, "as_written", False)), "text": text}, a.file or [])
+    if getattr(a, "status", None) and not re.search(r"\w", a.status.replace("\\n", "\n")):   # it replaces the whole bar: 11 chats lost theirs to --status - in three days
+        sys.exit(f"hive post: nothing posted. --status {a.status!r} has no words, and it would replace the thread's whole bar. Give the bar's text itself there (stdin is the post's body), or post without --status and set the bar with hive status THREAD <<'X'.")
     if (why := card_precheck(a)):
         sys.exit(f"hive post: nothing posted. {why}. Fix the line and send the post again with it.")
     if (why := tick_precheck(a)):
@@ -1117,6 +1119,10 @@ def setup_ask(a, me, d):
     if not setup_on(): sys.exit('hive approve ask --setup: setup cards are off here (config.json "setup-cards": "on" turns them on)')
     k = setup_kind(a.setup or "")
     if not k: sys.exit(f"hive approve ask --setup: KIND is one of {', '.join(SETUP_KINDS)} or reach:CHANNEL")
+    # k3761: a released app has no factory sign-in (tools/shop_signin.mjs isn't exported), so the card sent a person to a page with nothing on it
+    if a.setup == "signin:jlcpcb" and not (HOME / "modules/dash/tools/shop_signin.mjs").is_file():
+        sys.exit("hive approve ask --setup signin:jlcpcb: this app can't sign in to JLCPCB, so the card would lead nowhere. Go on without it: price the job from "
+                 "the factory's published rates, and tell the person what to upload on the factory's own page")
     test = (a.test or "").strip()
     parked = " ".join((a.parked or "").split())
     if len(parked) > 300: sys.exit(f"hive approve ask --setup: --parked is {len(parked)} chars; say in one sentence (under 300) what waits on the step")
@@ -1133,7 +1139,7 @@ def setup_ask(a, me, d):
     clip = lambda t, n: t if len(t) <= n else t[:n - 1].rstrip() + "…"
     text = (f"@person: a step only you can take.\nFor you: {what}, in {place}.\n\n"
             f"Setup step {aid} from {me}: {clip(' '.join(a.why.split()), 150)}\n\nParked until then: {clip(parked, 140)}\n\n"
-            f"Nothing to answer here: the card clears by itself once the check passes (`{clip(' '.join(test.split()), 60)}`). "
+            f"Nothing to answer here: the card clears by itself once the step is done. "
             "If you won't do this step, answer No under this post.")
     text = text if len(text) <= PING_MAX else text[:PING_MAX - 1] + "…"   # the clips above keep it under the ping cap; this holds it for a long name
     r = subprocess.run([sys.executable, str(CORE / "hive"), "post", "--thread", a.thread], input=text, text=True, capture_output=True)
@@ -2135,6 +2141,39 @@ def paused_logins():
         return v if isinstance(v, list) else []
     except (OSError, ValueError): return []
 
+def next_login(c, model=False):
+    """The login the starter would give a new run now: same order, stop lines, holds and 5-hour lines. None: no room."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import starter
+    u = starter.unpaused(starter.load("usage.json", {}))
+    return starter.pick_login(c, u, (starter.load("starter.json", {}) or {}).get("limits") or {}, model=model)
+
+def set_order(mode, order):
+    STATE.mkdir(exist_ok=True)
+    t = STATE / f".login_order.json.{os.getpid()}"
+    t.write_text(json.dumps({"mode": mode, "order": order, "at": now()}, indent=1)); t.replace(STATE / "login_order.json")  # the starter reads it at every pick
+
+def login_order(c, names):
+    """Show how new runs pick a login, or set it: `even` uses them all at once, NAME NAME ... uses the first up before the next."""
+    by = {login_name(c, l): l for l in c["logins"]}
+    if names == ["even"]:
+        try: kept = json.loads((STATE / "login_order.json").read_text())["order"]  # the list stays in the file for the next time; even ignores it
+        except (OSError, ValueError, KeyError, TypeError): kept = []
+        set_order("even", kept if isinstance(kept, list) else [])
+    elif names:
+        if bad := [n for n in names if n not in by]: sys.exit(f"No login called {', '.join(bad)}, so nothing changed. The logins: {', '.join(by)}.")
+        set_order("order", [by[n] for n in dict.fromkeys(names)])
+    to = next_login(c); import starter   # next_login put core on the path
+    order, u, rows = starter.login_order(), starter.load("usage.json", {}), []  # the readings the starter picks by, not a new read of each login
+    for l in c["logins"]:
+        d = str(Path(l).expanduser()); rows.append((u.get(d) is None, order.index(d) if d in order else len(order), u.get(d) or 0, d))
+    print("In order: new runs use the first login up to its stop line, then the next. When an earlier one has room again they go back to it." if order else
+          "Even: all logins at once. A new run goes to the one with the most weekly room.")
+    for i, (_, _, _, d) in enumerate(sorted(rows), 1):
+        print(f"{i:>2}. {login_name(c, d):<12} weekly {pct(u.get(d)):<8}" + "".join(f"  {w}" for w, on in (
+            ("PAUSED", d in paused_logins()), ("not in the order", order and d not in order), ("<- new runs now", d == to)) if on))
+    if not to: print("No login has room now, so new runs wait.")
+    if names: print("Agents already running stay where they are.")
+
 def set_paused(path, on):
     v = [x for x in paused_logins() if x != path] + ([path] if on else [])
     STATE.mkdir(exist_ok=True)
@@ -2196,7 +2235,7 @@ def login_add(name, paused=False):
     stop = c["usage_stop_pct"]
     if used is None or used < 100:  # a real one-word run, with the flags agents run with, on the cheapest model
         with tempfile.TemporaryDirectory() as cwd:
-            r = subprocess.run(["claude", "-p", "Reply with the single word ok.", "--model", "haiku", *c["claude_args"]], cwd=cwd,
+            r = subprocess.run(["claude", "-p", "Reply with the single word ok.", "--model", "haiku", "--strict-mcp-config", *c["claude_args"]], cwd=cwd,
                                env=login_env(d), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
         if r.returncode and not re.search(r"usage limit|rate limit|hit your limit|limit reached|out of (extra )?usage", r.stdout + r.stderr, re.I):
             sys.exit(f"A test run on {name} failed, so it wasn't added (exit {r.returncode}):\n{(r.stdout + r.stderr)[-800:]}")
@@ -2206,13 +2245,16 @@ def login_add(name, paused=False):
     c["logins"].append(home); c.setdefault("login_names", {})[home] = name
     write_cfg(c)
     room = used is None or used < stop
+    try: sys.path.insert(0, str(Path(__file__).resolve().parent)); import starter; order = starter.login_order()
+    except Exception: order = []  # it's added by now: only the words below depend on this
     print(f"Added {name} ({st.get('email')}, {st.get('subscriptionType') or 'plan unknown'}), weekly usage {pct(used)}.")
     print(f"It's paused, so the starter won't use it. To start using it: hive login resume {name}, or Resume on the dashboard." if paused else
-          f"The starter uses it within {c['usage_check_s'] // 60} min" + (", for new runs, whichever login has the most room."
+          f"The starter uses it within {c['usage_check_s'] // 60} min" + ((", for new runs, once the logins in your order are full. To place it: hive login order NAME NAME ..." if order else ", for new runs, whichever login has the most room.")
           if room else f" once it's under the {stop}% stop line."))
     print("It shows on the dashboard's Usage tab, in `hive who` and in `hive login list`.")
     text = (f"Login {name} is added but paused, by `hive login add --paused`: the starter won't use it, and the hold in kb/priorities.md stands." if paused else
-            f"Login {name} is added (weekly usage {pct(used)}, stop line {stop}%), by `hive login add`. New runs go to whichever login has the most room. "
+            f"Login {name} is added (weekly usage {pct(used)}, stop line {stop}%), by `hive login add`. "
+            + ("New runs go to it once the logins in the person's order are full (hive login order). " if order else "New runs go to whichever login has the most room. ")
             + "The hold in kb/priorities.md stands: a new login doesn't lift it, only the person does.")
     cmd_post(argparse.Namespace(text=[text], to=None, thread="keeper", as_="hive-login", model=None, file=None, reply_to=None, routed=False))
 
@@ -2289,6 +2331,7 @@ def cmd_setup(a):
     print("You can change all of this later in the web app's Settings (hive web) or by running hive setup again. Now: hive")
 
 def cmd_login(a):
+    if a.more and a.do != "order": sys.exit(f"hive login {a.do}: too many names: {' '.join(a.more)}")
     if a.do == "add":
         if not a.name: sys.exit("Usage: hive login add NAME  (for example: hive login add cc3)")
         return login_add(a.name, a.paused)
@@ -2297,13 +2340,11 @@ def cmd_login(a):
         # and waits in heavy's queue picks its login when it starts, not when it was queued (2026-12-16: a4f57's design_bench
         # cohort sat 30+ min in the queue on cc3, which hit its 5-hour limit 15 min into the runs; two cohorts were lost).
         # In a heavy job: heavy timeout N sh -c 'CLAUDE_CONFIG_DIR=$(hive login pick) exec CMD'. Exit 1, nothing printed: no room.
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import starter
-        u = starter.unpaused(starter.load("usage.json", {}))
-        lg = starter.pick_login(read_cfg(), u,
-                                (starter.load("starter.json", {}) or {}).get("limits") or {}, model=a.model or False)
+        lg = next_login(read_cfg(), a.model or False)
         if not lg: sys.exit(1)
         print(Path(lg).expanduser()); return
     c = read_cfg()
+    if a.do == "order": return login_order(c, [x for x in (a.name, a.new, *a.more) if x])
     if a.do in ("pause", "resume"):
         hit = [l for l in c["logins"] if a.name == login_name(c, l)]
         if not hit: sys.exit(f"Usage: hive login {a.do} NAME. No login called {a.name}. See: hive login list")
@@ -2448,7 +2489,7 @@ def cmd_status(a):
                 if r.get("thread") == th: best = r
         except OSError: pass
         print(best["text"] if best else "(no status yet)"); return
-    lines = [l.strip() for l in (words or sys.stdin.read()).strip().splitlines() if l.strip()]
+    lines = [l.strip() for l in (words if words.strip(" -") else sys.stdin.read()).splitlines() if re.search(r"\w", l)]   # a lone - means stdin, as in hive post, and a line without a word says nothing: 13 bars on 2026-12-21 to 23 were or began with a bare dash
     lines, twice = one_state(lines)
     kept = lines if len(lines) <= STATUS_LINES else lines[:STATUS_LINES - 1] + lines[-1:]   # the last line says where it stands: it is never the one that goes
     full = "\n".join(kept)
@@ -2770,8 +2811,8 @@ p = sp.add_parser("waits", help="hive waits [--after 12]: runs that stopped on a
 p.add_argument("--after", type=float, default=12); p.set_defaults(f=cmd_waits)
 p = sp.add_parser("stalled", help="hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with something still open (an ask, a question, a name that got no reply); --all adds resting ones")
 p.add_argument("--quiet", default="2h"); p.add_argument("--within", default="3d"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_stalled)
-p = sp.add_parser("login", help="hive login list | pick [--model M] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
-p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
+p = sp.add_parser("login", help="hive login list | pick [--model M] | order [even | NAME NAME ...] | add NAME [--paused] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: even uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; a paused login is still read for usage but gets no runs)")
+p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick", "order"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("more", nargs="*", help="with order: the rest of the names"); p.add_argument("--paused", action="store_true", help="with add: add it paused")
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off")
 p.add_argument("--hard-weekly", dest="hard_weekly", help="with limit: stop running agents at once at N%% weekly, or off")
 p.add_argument("--hard-five-hour", dest="hard_five_hour", help="with limit: stop running agents at once at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
@@ -2803,9 +2844,30 @@ sp.add_parser("buy", help="hive buy ask --thread T --merchant M --url U --item I
 if sys.argv[1:2] == ["buy"]:
     if not (MODULES / "buy" / "buy.py").is_file(): sys.exit("hive buy is the buy module now: hive module add buy (the person's steps are at Settings › Buying in the app)")
     os.execv(sys.executable, [sys.executable, "-I", str(MODULES / "buy" / "buy.py")] + sys.argv[2:])
-sp.add_parser("order", help="hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID: a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)")
+sp.add_parser("order", help="hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)")
+if sys.argv[1:3] == ["order", "pack"]:
+    sys.path.insert(0, str(CORE)); import cartpack
+    pk = argparse.ArgumentParser(prog="hive order pack", description="Hand over a JLCPCB cart: the files and choices for an order card you made, still waiting. The owner sees them on the card and presses; nothing is uploaded or paid now. A new package replaces the last.",
+                                 epilog="options (a JSON object): " + "; ".join(f"{k}: {v[1]}" for k, v in cartpack.OPTIONS.items()) + ". Needed: " + ", ".join(cartpack.NEEDED) + ".")
+    pk.add_argument("id"); pk.add_argument("--gerber", required=True, help="the gerber and drill files, a zip"); pk.add_argument("--bom", required=True, help="CSV"); pk.add_argument("--cpl", required=True, help="CSV"); pk.add_argument("--options", required=True, help="a JSON file")
+    pa = pk.parse_args(sys.argv[3:])
+    if not os.environ.get("HIVE_BROKER"): sys.exit("hive order pack is for agents in a sandbox: outside one there is no broker to keep the package")
+    try: po = json.loads(Path(pa.options).read_text())
+    except (OSError, ValueError) as x: sys.exit(f"hive: --options {pa.options}: {x}")
+    if sum(os.path.getsize(f) for f in (pa.gerber, pa.bom, pa.cpl) if os.path.isfile(f)) > cartpack.MAX_FILES: sys.exit(f"hive: not packed: the files are over {cartpack.MAX_FILES >> 20} MB together")
+    forward({"verb": "order", "args": ["pack", pa.id], "options": po}, [pa.gerber, pa.bom, pa.cpl])
 if sys.argv[1:2] == ["order"]:
     if not (MODULES / "buy" / "order.py").is_file(): sys.exit("hive order comes with the buy module: hive module add buy")
+    if os.environ.get("HIVE_BROKER") and sys.argv[2:3] and sys.argv[2] not in ("-h", "--help") and not {"-h", "--help"} & set(sys.argv[3:]):
+        # in the sandbox ~/.hive is the box's own, which the Orders page never reads: the broker keeps the card outside, as this run (goal-to-board, k3761)
+        rest, files = sys.argv[2:], []
+        for i, x in enumerate(rest):
+            k, eq, v = x.partition("=")
+            if k not in ("--parts", "--receipt") or not (eq or rest[i + 1:]): continue
+            v = v if eq else rest[i + 1]
+            if k == "--parts": files.append(v)
+            else: rest[i if eq else i + 1] = ("--receipt=" if eq else "") + os.path.abspath(os.path.expanduser(v))
+        forward({"verb": "order", "args": rest}, files)
     os.execv(sys.executable, [sys.executable, "-I", str(MODULES / "buy" / "order.py")] + sys.argv[2:])
 sp.add_parser("continue", help="hive continue list [--json] | stats [--baseline] [--since D] [--until D]: the continuation pilot, where a run ending on `Next:` in a thread whose goals.md has `Continue: on` is carried on (core/continuation.py)")
 sp.add_parser("judge", help="hive judge stats [--since D] [--lift] [--json] | log [-n N] | replay [--hours H] [--models a,b] | case SNAPSHOT: the stop judge, a trial on half the goal threads each day: when a run stops with nothing else carrying its work on, a separate model reads the goal, its open rungs and the run's posts and says done, blocked, wait or continue; continue and wait wake the agent once. Disagree with a wake by posting a line `Judge missed: why` and stopping. On while ~/.hive/judge-trial.json is in its window (core/judge.py)")

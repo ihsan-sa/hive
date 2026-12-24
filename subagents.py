@@ -70,6 +70,9 @@ def drop_cache(fh):
     except (OSError, AttributeError, ValueError): pass
 
 
+def tilde(d): return "~" + d[len(str(HOME)):] if d and (d == str(HOME) or d.startswith(str(HOME) + "/")) else d
+
+
 def iso(ts): return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat(timespec="seconds")
 
 
@@ -87,7 +90,7 @@ def claude_helpers(since, cm, memo=None):
                 r = hit[1]; yield {**r, "state": "done" if r["state"] == "done" else "running" if time.time() - mt < LIVE else "stopped", "moved": mt}; continue
             try: meta = json.loads(Path(f[:-6] + ".meta.json").read_text())
             except (OSError, ValueError): meta = {}
-            first = last = None; msgs = {}; tools = 0
+            first = last = cwd = None; msgs = {}; tools = 0
             try:
                 with open(f, errors="replace") as fh:
                     for line in fh:
@@ -95,6 +98,7 @@ def claude_helpers(since, cm, memo=None):
                         except ValueError: continue
                         ts = e.get("timestamp")
                         if ts: first = first or ts; last = ts
+                        cwd = e.get("cwd") or cwd
                         m = e.get("message") or {}
                         if e.get("type") == "assistant" and m.get("usage"):
                             msgs[m.get("id") or len(msgs)] = (m.get("model"), m["usage"])
@@ -110,6 +114,7 @@ def claude_helpers(since, cm, memo=None):
                  "model": meta.get("pickedEffortModel") or meta.get("model"), "mode": meta.get("requestShape"),
                  "depth": meta.get("spawnDepth"), "start": first, "end": last, "state": state, "calls": len(msgs),
                  "tools": tools, "out_tokens": out_tok, "usd": usd, "file": f, "moved": mt}
+            r["cwd"] = tilde(cwd)   # the folder it worked in last: the dashboard tells its project from it
             if memo is not None: memo[f] = (key, r)
             yield r
 
@@ -135,7 +140,7 @@ def codex_helpers(since, codex_home=HOME / ".codex"):
                "model": r["model"] if "model" in k else None, "mode": None, "depth": None,
                "start": iso(ms("created_at_ms", "created_at")), "end": iso(ms("updated_at_ms", "updated_at")),
                "state": state, "calls": None, "tools": None, "out_tokens": r["tokens_used"], "usd": None,
-               "file": r["rollout_path"], "moved": moved}
+               "file": r["rollout_path"], "moved": moved, "cwd": tilde(r["cwd"]) if "cwd" in k else None}
 
 
 SUBCMD_SKIP = {"auth", "login", "logout", "update", "upgrade", "doctor", "mcp", "mcp-server", "config", "setup-token", "install", "completion",
@@ -289,7 +294,7 @@ def processes(runs=None, now=None):
         desc = _prompt(w, args)
         try: cwd = os.readlink(f"/proc/{pid}/cwd")
         except OSError: cwd = None
-        if cwd: cwd = "~" + cwd[len(str(HOME)):] if cwd == str(HOME) or cwd.startswith(str(HOME) + "/") else cwd
+        cwd = tilde(cwd)
         typ = k
         by = None
         if not agent:

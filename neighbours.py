@@ -85,7 +85,7 @@ def main():
     if not mine: return
     hits = score("\n".join(str(p.get("text") or "") for p in mine), {thread_of(p) for p in mine}, board, t0)[:CAP]
     if not hits: return  # like a recall that finds nothing, it leaves no pointer to count
-    print("Live threads that may already cover this (matched on words, not checked; ask, borrow or stand down, and the minutes show whether it has stalled):")
+    print("Live threads that may already cover this (matched on words, not checked; ask, borrow or stand down, and the minutes show whether it has stalled). An answer an agent gave there is not a source: check it against the person's own files and chats first:")
     print("\n".join(lines_for(hits, board, t0)))
     if a.who: os.environ["HIVE_NAME"] = a.who
     # the shape of a recall pointer, marked, so kbuse follows it the same way and counts it apart from the notes

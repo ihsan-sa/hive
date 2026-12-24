@@ -376,29 +376,49 @@ function landNotes() {
 }
 function prune() {
   landNotes();
-  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || Date.now() - OUT[i].t > 120e3)) { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
+  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || Date.now() - OUT[i].t > 120e3)) { passOn(OUT.splice(i, 1)[0]); }
+}
+// The landed post draws its picture from the bytes this page still has (message.js attachment), so it doesn't go blank while the same picture loads again.
+const HAD = new Map();
+const hadKey = (id, f) => id + "/" + f.size + "/" + f.name;
+export function hadUrl(id, f) {
+  // the post is often drawn before prune() sees it: its bubble, still in OUT, has the picture
+  const same = x => x.url && x.name === f.name && x.size === f.size;
+  for (const it of OUT) if (it.boxed && it.files.some(same) && (it.id || boxLanded(it)) && it.id === id) return it.files.find(same).url;
+  return HAD.get(hadKey(id, f)) || null;
+}
+function passOn(it) {
+  for (const f of it.files) if (f.url) { const k = hadKey(it.id, f); if (it.boxed && it.id && !HAD.has(k)) HAD.set(k, f.url); else URL.revokeObjectURL(f.url); }
+  while (HAD.size > 20) { const [k, u] = HAD.entries().next().value; HAD.delete(k); URL.revokeObjectURL(u); }
 }
 // Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
 // page's own box does (the person, 11291600: "it takes too long for messages to get sent when i click send. it should be instant"). Nothing here
 // posts it: the bubble is only drawn, settles when the board has the post (its id from "posted", or the same words from the person after it
 // began), and goes if the box says "not-sent" (its words stay in the box). It is never kept as unsent, so no Try again could post it unsigned.
 // One post settles one bubble (CLAIMED), and only a post from at most 2 s before Send was pressed: the same words said twice don't take both.
+// Root's time can be up to 4 min before the press (the box fetches it ahead), so a post already on the page at the press never counts (it.old),
+// and of two bubbles with the same words the older one settles first: a second files-only send ("A file.") took the first one's post and
+// vanished (12231321dd8d). A new conversation (th null) lands as the post that starts one.
 const CLAIMED = new Set();
-const boxLanded = it => { const ps = (S.threads.get(it.th) || {}).posts || [];
+const sameWords = (p, it) => p.from === "person" && String(p.text || "").trim() === it.text.trim();
+const boxPosts = th => th ? (S.threads.get(th) || {}).posts || [] : S.posts || [];
+const boxLanded = it => { const ps = boxPosts(it.th);
+  if (it.id || OUT.find(x => x.boxed && !x.id && x.th === it.th && x.text.trim() === it.text.trim()) !== it) return false;
   const t0 = it.at || it.t;   // root's clock once the box said "sent" (rootbox.js sent): a device clock a few seconds fast left the bubble unmatched (120517407c69)
   for (let i = ps.length - 1; i >= 0 && ps[i].t >= t0 - 2000; i--) {
-    const p = ps[i]; if (p.from !== "person" || CLAIMED.has(p.id) || String(p.text || "").trim() !== it.text.trim()) continue;
+    const p = ps[i]; if (!sameWords(p, it) || CLAIMED.has(p.id) || it.old.has(p.id) || !it.th && p.th !== p.id) continue;
     CLAIMED.add(p.id); it.id = p.id; return true;   // the id: rootbox.js reap attaches a Needs-you quote to it when the box's "posted" comes late
   }
   return false; };
-export function boxSending(th, text) {
-  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: [], reply: null, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
+export function boxSending(th, text, files = []) {
+  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: files.map(f => ({ ...f, url: f.file && IMGNAME.test(f.name) ? URL.createObjectURL(f.file) : null })), reply: null, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
+  it.old = new Set(boxPosts(it.th).filter(p => sameWords(p, it)).map(p => p.id));
   OUT.push(it); refresh(); return it;
 }
 export function boxSettle(it, how, id) {
   const i = OUT.indexOf(it); if (i < 0) return;
-  if (how === "gone") OUT.splice(i, 1);
-  else { it.state = "sent"; if (id) it.id = id; }
+  if (how === "gone") { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
+  else { it.state = "sent"; if (id) { it.id = id; CLAIMED.add(id); } }
   refresh();
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
@@ -668,9 +688,10 @@ function mdSync(n) {
   const w = n.clientWidth, h = n.scrollHeight, key = w + "|" + h + "|" + n.className;
   if (!fresh && bd.getAttribute("data-geo") === key) { if (CP.md.has(mdKey(n))) { tw.setAttribute("data-md", ""); bd.scrollTop = n.scrollTop; } return; }
   tw.setAttribute("data-md", "");   // shown so it can be measured; dropped below if it doesn't line up
-  if (bd.getAttribute("data-w") !== String(w) || !bd.style.font) {
+  if (bd.getAttribute("data-w") !== String(w) || !bd.style.fontSize) {
     const c = getComputedStyle(n);
-    for (const k of ["font", "padding", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "textIndent"]) bd.style[k] = c[k];
+    // The font by its parts: computed "font" reads empty in this browser, and the layer then drew 14 px letters over a phone's 16 px box (2026-12-23).
+    for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontKerning", "fontVariantNumeric", "fontVariantLigatures", "fontFeatureSettings", "textRendering", "padding", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "textIndent"]) bd.style[k] = c[k];
     bd.style.width = w + "px"; bd.setAttribute("data-w", String(w));   // the box's wrapping width, scrollbar excluded
   }
   const ok = Math.abs(bd.scrollHeight - h) <= 1;
