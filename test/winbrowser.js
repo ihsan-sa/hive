@@ -130,6 +130,9 @@ async function open(file, name) {
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
+  // The ARM runner's first sign-in leaves Windows' "Choose privacy settings" page over the whole desktop, on top of every click.
+  console.log('first sign-in page: ' + ps(`New-Item -Force HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\OOBE | Out-Null; Set-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\OOBE DisablePrivacyExperience 1 -Type DWord; $p = Get-Process | Where-Object { $_.Name -match '^(WWAHost|CloudExperienceHost.*|UserOOBEBroker|WebExperienceHost.*)$' }; if ($p) { $p | Stop-Process -Force; 'closed ' + (($p | ForEach-Object Name) -join ', ') } else { 'none' }`));
+  await wait(3000); screen(`winbrowser-${os.arch()}-desktop`);
   let port = 9330, driven = 0, file = null; const zips = [], held = [];
   if (KINDS) {
     const site = await standIn(), got = {};
