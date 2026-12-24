@@ -1,6 +1,7 @@
 // What a Windows visitor's browser does with Hive-Setup.exe: Edge and Chrome, as installed on the runner, open the live
 // download page, once by a real click on the Windows button and once through the home page's ?get= link (which starts the
-// file with no click on that page). Each round prints the browser's own words for the download, whether the file was
+// file with no click on that page). On the live page Edge must be handed Hive-Setup.zip and finish it, and Setup must open
+// from inside it (page change of 0.3.6); Chrome gets the .exe. Each round prints the browser's own words for the download, whether the file was
 // finished or held, and saves screenshots. Then the finished file is opened the way a double-click does.
 // With WINBROWSER_KINDS set to a folder, it opens each file in that folder instead (the same installer as .exe, .zip and
 // .msi), from a stand-in for the site on this machine: the browser is told that hivelab.ca is here, so it judges the files
@@ -47,7 +48,7 @@ async function round(b, how, port, FILE = LIVE, extra = []) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-')), down = path.join(home, 'down');
   fs.mkdirSync(path.join(home, 'Default'), { recursive: true }); fs.mkdirSync(down);
   fs.writeFileSync(path.join(home, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: down, prompt_for_download: false } }));
-  const start = how === 'get' ? `${SITE}/download/?get=${FILE}` : `${SITE}/download/`;
+  const start = how === 'get' ? `${SITE}/download/?get=${LIVE}` : `${SITE}/download/`;
   // On the live site, keep this test out of the visit count: the counter's host doesn't resolve (12-23: 8 of 14 "visits" were this test).
   const quiet = extra.length ? [] : ['--host-resolver-rules=MAP static.cloudflareinsights.com ~NOTFOUND'];
   const child = spawn(b.exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${home}`, '--no-first-run', '--force-renderer-accessibility', '--no-default-browser-check', '--window-size=1000,740', '--window-position=0,0', ...extra, ...quiet, start], { stdio: 'ignore' });
@@ -129,7 +130,7 @@ async function open(file, name) {
 (async () => {
   if (process.platform !== 'win32') { console.log('winbrowser: a Windows runner only'); return; }
   console.log(ps(`(Get-CimInstance Win32_OperatingSystem).Caption; 'SmartScreen for apps: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer).SmartScreenEnabled; 'policy EnableSmartScreen: ' + (Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System -ErrorAction SilentlyContinue).EnableSmartScreen; 'Edge policy: ' + ((Get-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -ErrorAction SilentlyContinue) | Out-String).Trim(); 'Smart App Control state (0 off, 1 on, 2 evaluation): ' + (Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState`));
-  let port = 9330, driven = 0, file = null; const zips = [];
+  let port = 9330, driven = 0, file = null; const zips = [], held = [];
   if (KINDS) {
     const site = await standIn(), got = {};
     for (const b of browsers.filter(b => b.exe)) {
@@ -148,9 +149,12 @@ async function open(file, name) {
   for (const b of browsers) {
     if (!b.exe) { console.log(`browser ${b.name}: not on this runner`); continue; }
     console.log(`${b.name} ${ps(`(Get-Item '${b.exe}').VersionInfo.ProductVersion`)}`);
-    for (const how of ['click', 'get']) { if (ONLY && ONLY !== `${b.name}:${how}`) continue; const r = await round(b, how, port++); if (r.ok) driven++; file = file || r.file; }
+    for (const how of ['click', 'get']) { if (ONLY && ONLY !== `${b.name}:${how}`) continue; const want = b.name === 'edge' ? 'Hive-Setup.zip' : LIVE, r = await round(b, how, port++, want); if (r.ok) driven++; if (r.file && r.file.endsWith('.zip')) zips.push([`${b.name}-${how}`, r.file]); else file = file || r.file; if (r.ok && b.name === 'edge' && !r.file) held.push(how); }
   }
   if (file) await open(file, '');
+  let up = 0;
+  for (const [name, z] of zips.slice(0, 1)) { await open(z, '.zip-' + name); if (setupFromZip(name)) up++; console.log(`setup from the live .zip: ${up ? 'reached Hive Setup' : 'did not reach Hive Setup'}`); }
+  if (held.length) { console.log(`FAILED winbrowser: Edge did not finish Hive-Setup.zip (${held.join(', ')})`); process.exit(1); }
   if (!driven) { console.log('FAILED winbrowser: no browser could be driven'); process.exit(1); }
   console.log(`ok winbrowser ${driven} rounds`);
   process.exit(0);

@@ -5,9 +5,9 @@ here touches your own files: the Hive runs in its own Linux system (Windows: WSL
 Get the download from https://hivelab.ca/download/ (or use the one you were handed), not the terminal install line.
 
 ## Steps
-1. Download the file for your system (`Hive-Setup.exe`; on a Mac, `Hive-mac-arm64.zip` if Apple menu, About This Mac shows "Chip Apple M…", or `Hive-mac-x64.zip` if it shows an Intel processor).
+1. Download the file for your system (`Hive-Setup.exe`, or `Hive-Setup.zip` in Edge; on a Mac, `Hive-mac-arm64.zip` if Apple menu, About This Mac shows "Chip Apple M…", or `Hive-mac-x64.zip` if it shows an Intel processor).
 2. Double-click it.
-   - **Windows, in Edge:** the download is held as "isn't commonly downloaded". Point at it in Edge's Downloads list, press **…**, **Keep**, then in the box the small arrow on **Delete** and **Keep anyway**, then **Open file**.
+   - **Windows, in Edge:** the page gives you `Hive-Setup.zip`, which Edge does not hold. Press **Open file**, then double-click **Hive-Setup** inside it. (If you took `Hive-Setup.exe`, Edge holds it as "isn't commonly downloaded": point at it in the Downloads list, press **…**, **Keep**, the small arrow on **Delete**, **Keep anyway**, then **Open file**.)
    - **Windows:** "Windows protected your PC" is expected (the app is not signed yet). Press **More info**, then **Run anyway**.
    - **Mac:** "Hive" Not Opened is expected. Press **Done**, open System Settings, Privacy & Security, scroll to Security, press **Open Anyway**, then confirm with your password. Drag Hive to Applications first if it came as a .dmg.
 3. Read the welcome window and press the install button. It may ask for permission once.
